@@ -137,7 +137,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc G — 2D avancée
 
-### [ ] Phase 25 — 2D et 2.5D avancées
+### [x] Phase 25 — 2D et 2.5D avancées
 - **Livrables :** lumières et ombres 2D, normal maps, tilemaps (carré, iso, hexagonal, auto-tiling, import .tmx), parallax, météo 2D, options pixel art (RotSprite, palette swap, outline), mode 2.5D (sprites dans un monde 3D éclairé).
 - **Validé si :** 100 000 sprites à 60 FPS sur PC modeste et une scène 2.5D éclairée par le soleil 3D.
 
