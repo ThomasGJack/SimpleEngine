@@ -47,7 +47,7 @@ use crate::movement::{
     player_color,
 };
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, ControlState, FLAG_AVATAR, FLAG_MOVING, InputFrame,
     NETCODE_PROTOCOL_ID, POSITION_STEP, PROTOCOL_VERSION, RejectReason, SNAPSHOT_DIMENSION_2D,
     SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES_3D, ServerMessage, Snapshot, SnapshotEntity,
     connection_config, decode_json, encode_json, entry_size_for, quantize_angle,
@@ -131,6 +131,23 @@ pub struct PlayerSession {
 /// Cherche une session inconnue en mémoire (base de données…) quand un client présente un
 /// jeton. Appelé pendant le handshake : doit rester rapide.
 pub type SessionLoader = Box<dyn FnMut(&str) -> Option<PlayerSession>>;
+
+/// Contrôle d'une autre entité que l'avatar (phase 30 : véhicules, montures), branché par
+/// le gameplay avec [`NetServer::set_control_hook`] sans que le réseau en dépende.
+///
+/// Le crochet voit **chaque** entrée d'un vrai joueur, dans l'ordre de leur numéro, avant
+/// la marche de l'avatar : s'il la consomme (le joueur conduit), l'avatar ne marche pas.
+/// L'entité pilotée doit avancer d'un pas exactement par entrée consommée : c'est ce que le
+/// client rejoue pour sa prédiction, à partir de [`ControlHook::control_state`].
+pub trait ControlHook: Send {
+    /// Applique `input` (une entrée de `dt` secondes) du joueur dont l'avatar est `avatar`.
+    /// Renvoie `true` si l'entrée est consommée (l'avatar ne marche pas).
+    fn apply_input(&mut self, world: &mut World, avatar: Entity, input: MoveInput, dt: f32)
+    -> bool;
+
+    /// État complet de l'entité pilotée par `avatar` (joint à son instantané), ou `None`.
+    fn control_state(&mut self, world: &World, avatar: Entity) -> Option<ControlState>;
+}
 
 /// Marque l'entité d'un bot (côté serveur).
 #[derive(bevy_ecs::component::Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -270,6 +287,8 @@ pub struct NetServer {
     dimension: u8,
     session_loader: Option<SessionLoader>,
     departed: Vec<PlayerSession>,
+    /// Contrôle des véhicules / montures (phase 30), s'il est branché.
+    control_hook: Option<Box<dyn ControlHook>>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -384,6 +403,7 @@ impl NetServer {
             },
             session_loader: None,
             departed: Vec::new(),
+            control_hook: None,
         })
     }
 
@@ -408,6 +428,11 @@ impl NetServer {
     /// données). Sans elle, un jeton inconnu (serveur redémarré) donne une nouvelle session.
     pub fn set_session_loader(&mut self, loader: SessionLoader) {
         self.session_loader = Some(loader);
+    }
+
+    /// Branche le contrôle d'entités pilotées (phase 30 : véhicules), voir [`ControlHook`].
+    pub fn set_control_hook(&mut self, hook: Box<dyn ControlHook>) {
+        self.control_hook = Some(hook);
     }
 
     /// Sessions des joueurs en jeu, avec leur position actuelle (sauvegarde par lots).
@@ -948,7 +973,7 @@ impl NetServer {
             apply_input
         };
         for viewer in self.viewers.values_mut() {
-            let Some((start, _)) = plane_pose(world, viewer.entity) else {
+            let Some((mut start, _)) = plane_pose(world, viewer.entity) else {
                 continue;
             };
             let mut transform = start;
@@ -964,6 +989,17 @@ impl NetServer {
                             break;
                         };
                         viewer.last_applied = seq;
+                        if let Some(hook) = self.control_hook.as_mut()
+                            && hook.apply_input(world, viewer.entity, input, dt)
+                        {
+                            // Entrée consommée (conduite) : l'avatar a pu être déplacé par le
+                            // crochet (descente du véhicule), on repart de sa pose réelle.
+                            if let Some((now, _)) = plane_pose(world, viewer.entity) {
+                                start = now;
+                                transform = now;
+                            }
+                            continue;
+                        }
                         transform = step(transform, input, dt, speed);
                     }
                 }
@@ -1029,6 +1065,13 @@ impl NetServer {
         let (my_position, my_rotation, my_height, my_flags) =
             (me.position, me.rotation, me.height, me.flags);
         let dimension = self.dimension;
+        // Entité pilotée (véhicule) : état complet pour la prédiction, et pas de doublon
+        // quantifié dans les entités de l'instantané.
+        let control = match (&viewer.kind, self.control_hook.as_mut()) {
+            (ViewerKind::Remote { .. }, Some(hook)) => hook.control_state(world, viewer.entity),
+            _ => None,
+        };
+        let controlled = control.as_ref().map(|c| c.net_id);
         let cell = self.grid.cell_of(my_position);
         let origin = self.grid.cell_center(cell);
         let mut reliable: Vec<Vec<u8>> = Vec::new();
@@ -1111,7 +1154,7 @@ impl NetServer {
         let tick = self.tick;
         let mut candidates: Vec<(f32, u32)> = Vec::new();
         for (net_id, known) in &viewer.known {
-            if *net_id == viewer_id {
+            if *net_id == viewer_id || Some(*net_id) == controlled {
                 continue;
             }
             let Some(t) = self.tracked.get(net_id) else {
@@ -1177,9 +1220,13 @@ impl NetServer {
                 flags: my_flags,
             }),
             entities,
+            control,
         }
         .encode();
-        debug_assert!(snapshot.len() <= SNAPSHOT_HEADER_BYTES_3D + SNAPSHOT_BUDGET);
+        debug_assert!(
+            snapshot.len()
+                <= SNAPSHOT_HEADER_BYTES_3D + SNAPSHOT_BUDGET + 5 + crate::protocol::CONTROL_STATE_MAX
+        );
         let mut bytes = snapshot.len() + PACKET_OVERHEAD;
         bytes += reliable.iter().map(Vec::len).sum::<usize>();
         if let ViewerKind::Remote { client_id } = viewer.kind {

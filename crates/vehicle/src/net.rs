@@ -1,0 +1,431 @@
+//! Réseau : le serveur simule tous les véhicules, le conducteur prédit le sien.
+//!
+//! - Serveur : [`VehicleControlHook`] (branché par [`install_net_server`]) reçoit chaque
+//!   entrée d'un vrai joueur. Au volant, elle fait avancer **son** véhicule d'un pas
+//!   ([`crate::physics::step`]) au lieu de faire marcher l'avatar ; `USE` (front montant)
+//!   fait monter dans le véhicule libre le plus proche ou descendre. L'état complet du
+//!   véhicule (67 octets) part dans l'instantané du conducteur.
+//! - Client : [`VehicleClient`] relit cet état, rejoue les entrées pas encore confirmées
+//!   avec la même fonction (prédiction : réponse immédiate aux commandes), mesure l'écart
+//!   et le résorbe en douceur à l'affichage ; les autres véhicules sont interpolés par
+//!   `se_net` et reçoivent ici un tangage / roulis visuel déduit de leur trajectoire.
+
+use std::collections::HashMap;
+
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
+use glam::Vec3;
+use se_ecs::Transform3d;
+use se_net::{ControlHook, ControlState, MoveInput, NetClient, NetId, NetServer};
+
+use crate::components::{InputEdge, Seated, Vehicle, VehicleControls};
+use crate::controls::BUTTON_USE;
+use crate::ground::{Ground, GroundResource};
+use crate::params::{VehicleKind, VehicleParams};
+use crate::physics::{GRAVITY, step, wrap_angle};
+use crate::seats::{
+    enter_vehicle, entity_of, exit_vehicle, nearest_free_vehicle, seat_transform,
+};
+use crate::state::VehicleState;
+use crate::systems::apply_step;
+
+/// Crochet serveur : conduite par les entrées des joueurs, montée / descente.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct VehicleControlHook;
+
+impl ControlHook for VehicleControlHook {
+    fn apply_input(&mut self, world: &mut World, avatar: Entity, input: MoveInput, dt: f32) -> bool {
+        let previous = world.get::<InputEdge>(avatar).map_or(0, |e| e.0);
+        world.entity_mut(avatar).insert(InputEdge(input.buttons));
+        let use_pressed = input.pressed(BUTTON_USE) && previous & BUTTON_USE == 0;
+        if let Some(seated) = world.get::<Seated>(avatar).copied() {
+            let Some(vehicle) = entity_of(world, seated.vehicle) else {
+                world.entity_mut(avatar).remove::<Seated>();
+                return false;
+            };
+            if use_pressed {
+                // Trop rapide : la demande est ignorée (le joueur réessaiera à l'arrêt).
+                let _ = exit_vehicle(world, avatar, false);
+                return true;
+            }
+            if seated.seat == 0 {
+                apply_step(world, vehicle, input, dt);
+                if let (Some(v), Some(s)) = (
+                    world.get::<Vehicle>(vehicle).cloned(),
+                    world.get::<VehicleState>(vehicle).copied(),
+                ) {
+                    let pose = seat_transform(&v, &s, 0);
+                    if let Some(mut t) = world.get_mut::<Transform3d>(avatar) {
+                        t.translation = pose.translation;
+                        t.rotation = pose.rotation;
+                    }
+                }
+            }
+            return true;
+        }
+        if use_pressed {
+            let at = world
+                .get::<Transform3d>(avatar)
+                .map_or(Vec3::ZERO, |t| t.translation);
+            if let Some(vehicle) = nearest_free_vehicle(world, at) {
+                return enter_vehicle(world, avatar, vehicle, None).is_ok();
+            }
+        }
+        false
+    }
+
+    fn control_state(&mut self, world: &World, avatar: Entity) -> Option<ControlState> {
+        let seated = world.get::<Seated>(avatar)?;
+        if seated.seat != 0 {
+            return None;
+        }
+        // Recherche linéaire en lecture seule (quelques joueurs au volant par tick).
+        let entity = world
+            .iter_entities()
+            .find(|e| e.get::<se_command::EntityId>() == Some(&seated.vehicle))?
+            .id();
+        let net_id = world.get::<NetId>(entity)?.0;
+        let state = world.get::<VehicleState>(entity)?;
+        Some(ControlState {
+            net_id,
+            data: state.encode(),
+        })
+    }
+}
+
+/// Branche la conduite des véhicules sur le serveur réseau.
+pub fn install_net_server(net: &mut NetServer) {
+    net.set_control_hook(Box::new(VehicleControlHook));
+}
+
+/// Statistiques de prédiction du véhicule local.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct VehiclePredictionStats {
+    /// États serveur relus (réconciliations).
+    pub reconciliations: u64,
+    /// Réconciliations avec un écart > 1 mm.
+    pub corrections: u64,
+    /// Plus grand écart corrigé (m).
+    pub max_correction: f32,
+    /// Pas de physique rejoués au total.
+    pub replayed_steps: u64,
+}
+
+/// Vitesse de résorption d'un écart de prédiction (par seconde, exponentielle).
+const CORRECTION_RATE: f32 = 10.0;
+
+/// Prédiction du véhicule conduit par ce client et habillage des véhicules distants.
+#[derive(Debug, Default)]
+pub struct VehicleClient {
+    vehicle: Option<u32>,
+    params: Option<(serde_json::Value, VehicleParams)>,
+    /// Tick serveur du dernier état relu.
+    base_tick: u32,
+    /// (numéro de la dernière entrée appliquée, état prédit).
+    predicted: Option<(u32, VehicleState)>,
+    previous: Option<VehicleState>,
+    correction: Vec3,
+    yaw_correction: f32,
+    stats: VehiclePredictionStats,
+    visuals: HashMap<u32, Visual>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Visual {
+    position: Vec3,
+    yaw: f32,
+    velocity: Vec3,
+    yaw_rate: f32,
+    pitch: f32,
+    roll: f32,
+}
+
+impl VehicleClient {
+    /// Nouveau client sans véhicule.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Véhicule conduit (identifiant réseau), s'il y en a un.
+    #[must_use]
+    pub fn vehicle(&self) -> Option<u32> {
+        self.vehicle
+    }
+
+    /// Statistiques de prédiction.
+    #[must_use]
+    pub fn stats(&self) -> VehiclePredictionStats {
+        self.stats
+    }
+
+    /// État prédit (dernier pas client), s'il y en a un.
+    #[must_use]
+    pub fn predicted_state(&self) -> Option<VehicleState> {
+        self.predicted.map(|(_, s)| s)
+    }
+
+    /// À appeler après chaque `NetClient::update` : relit l'état serveur s'il est nouveau
+    /// (réconciliation) ou avance la prédiction des entrées envoyées depuis.
+    pub fn update(&mut self, client: &NetClient, ground: &dyn Ground, dt: f32) {
+        let decay = (-CORRECTION_RATE * dt).exp();
+        self.correction *= decay;
+        self.yaw_correction *= decay;
+        let Some(control) = client.control() else {
+            self.vehicle = None;
+            self.predicted = None;
+            self.previous = None;
+            self.correction = Vec3::ZERO;
+            self.yaw_correction = 0.0;
+            return;
+        };
+        let net_id = control.state.net_id;
+        if self.vehicle != Some(net_id) {
+            self.vehicle = Some(net_id);
+            self.predicted = None;
+            self.previous = None;
+            self.params = None;
+        }
+        // Paramètres répliqués (composant « Vehicle ») : relus seulement s'ils changent.
+        let Some(value) = client
+            .entities()
+            .get(&net_id)
+            .and_then(|e| e.components.get("Vehicle"))
+        else {
+            return;
+        };
+        if self.params.as_ref().is_none_or(|(v, _)| v != value) {
+            match serde_json::from_value::<Vehicle>(value.clone()) {
+                Ok(v) => self.params = Some((value.clone(), v.params)),
+                Err(_) => return,
+            }
+        }
+        let Some((_, params)) = self.params.clone() else {
+            return;
+        };
+        let step_dt = client.step_seconds();
+        if control.tick != self.base_tick || self.predicted.is_none() {
+            self.base_tick = control.tick;
+            let Some(base) = VehicleState::decode(&control.state.data) else {
+                return;
+            };
+            self.reconcile(client, &params, base, control.ack_input, ground, step_dt);
+        }
+        // Entrées envoyées depuis le dernier pas prédit : la réponse est immédiate.
+        if let Some((mut seq, mut state)) = self.predicted {
+            for (s, input) in client.pending_inputs() {
+                if s > seq {
+                    self.previous = Some(state);
+                    state = step(&params, &state, input, ground, step_dt);
+                    seq = s;
+                }
+            }
+            self.predicted = Some((seq, state));
+        }
+    }
+
+    /// Repart de l'état serveur `base` (entrées ≤ `ack` appliquées), rejoue les entrées en
+    /// attente et compare à l'ancienne prédiction **au même numéro d'entrée**.
+    fn reconcile(
+        &mut self,
+        client: &NetClient,
+        params: &VehicleParams,
+        base: VehicleState,
+        ack: u32,
+        ground: &dyn Ground,
+        step_dt: f32,
+    ) {
+        let old = self.predicted;
+        let mut state = base;
+        let mut last = ack;
+        let mut before_last = base;
+        let mut delta: Option<(Vec3, f32)> = None;
+        let compare = |now: &VehicleState, old: &VehicleState| {
+            (now.position - old.position, wrap_angle(now.yaw - old.yaw))
+        };
+        if let Some((old_seq, old_state)) = old
+            && old_seq == ack
+        {
+            delta = Some(compare(&base, &old_state));
+        }
+        for (seq, input) in client.pending_inputs() {
+            if seq <= ack {
+                continue;
+            }
+            before_last = state;
+            state = step(params, &state, input, ground, step_dt);
+            last = seq;
+            self.stats.replayed_steps += 1;
+            if let Some((old_seq, old_state)) = old
+                && seq == old_seq
+            {
+                delta = Some(compare(&state, &old_state));
+            }
+        }
+        self.stats.reconciliations += 1;
+        if let Some((d, yaw)) = delta {
+            let error = d.length();
+            if error > 1e-3 {
+                self.stats.corrections += 1;
+                self.stats.max_correction = self.stats.max_correction.max(error);
+            }
+            // L'affichage ne saute pas : l'écart est résorbé en quelques images.
+            self.correction -= d;
+            self.yaw_correction -= yaw;
+            if let Some(previous) = &mut self.previous {
+                previous.position += d;
+                previous.yaw += yaw;
+            }
+        }
+        match old {
+            Some((old_seq, _)) if last > old_seq => self.previous = Some(before_last),
+            None => self.previous = Some(state),
+            Some(_) => {}
+        }
+        self.predicted = Some((last, state));
+    }
+
+    /// Pose affichée du véhicule local : prédiction interpolée dans le tick client, plus
+    /// l'écart de correction en cours de résorption.
+    #[must_use]
+    pub fn display_transform(&self, client: &NetClient) -> Option<Transform3d> {
+        let (_, current) = self.predicted?;
+        let previous = self.previous.unwrap_or(current);
+        let alpha = client.tick_alpha();
+        let a = previous.transform(&Transform3d::IDENTITY);
+        let b = current.transform(&Transform3d::IDENTITY);
+        let mut shown = a.lerp(&b, alpha);
+        shown.translation += self.correction;
+        shown.rotation.y += self.yaw_correction.to_degrees();
+        Some(shown)
+    }
+
+    /// À appeler après `NetClient::sync_world` : pose le véhicule local prédit (et son
+    /// conducteur à sa place), et donne aux véhicules distants un tangage / roulis visuel.
+    pub fn sync_world(&mut self, client: &NetClient, world: &mut World, ground: &dyn Ground, dt: f32) {
+        if let (Some(net_id), Some(shown)) = (self.vehicle, self.display_transform(client))
+            && let Some(entity) = client.mirror_entity(net_id)
+        {
+            if let Some(mut t) = world.get_mut::<Transform3d>(entity) {
+                t.translation = shown.translation;
+                t.rotation = shown.rotation;
+            }
+            if let (Some(player), Some((_, params))) = (client.player(), self.params.clone())
+                && let Some(avatar) = client.mirror_entity(player)
+            {
+                let state = VehicleState {
+                    position: shown.translation,
+                    yaw: shown.rotation.y.to_radians(),
+                    pitch: shown.rotation.x.to_radians(),
+                    roll: shown.rotation.z.to_radians(),
+                    ..VehicleState::default()
+                };
+                let vehicle = Vehicle {
+                    type_name: String::new(),
+                    params,
+                    seats: 0,
+                };
+                let pose = seat_transform(&vehicle, &state, 0);
+                if let Some(mut t) = world.get_mut::<Transform3d>(avatar) {
+                    t.translation = pose.translation;
+                    t.rotation = pose.rotation;
+                }
+            }
+        }
+        self.remote_visuals(client, world, ground, dt);
+    }
+
+    fn remote_visuals(&mut self, client: &NetClient, world: &mut World, ground: &dyn Ground, dt: f32) {
+        let dt = dt.max(1e-4);
+        let mut seen = Vec::new();
+        for (net_id, remote) in client.entities() {
+            if Some(*net_id) == self.vehicle {
+                continue;
+            }
+            let Some(kind) = remote
+                .components
+                .get("Vehicle")
+                .and_then(|v| serde_json::from_value::<Vehicle>(v.clone()).ok())
+                .map(|v| v.kind())
+            else {
+                continue;
+            };
+            let Some(entity) = client.mirror_entity(*net_id) else {
+                continue;
+            };
+            let Some(mut t) = world.get_mut::<Transform3d>(entity) else {
+                continue;
+            };
+            seen.push(*net_id);
+            let yaw = t.rotation.y.to_radians();
+            let position = t.translation;
+            let entry = self.visuals.entry(*net_id).or_insert(Visual {
+                position,
+                yaw,
+                velocity: Vec3::ZERO,
+                yaw_rate: 0.0,
+                pitch: 0.0,
+                roll: 0.0,
+            });
+            // Vitesse et lacet lissés d'après la pose interpolée (aucune donnée en plus sur
+            // le réseau : les instantanés ne portent que le plan, la hauteur et le lacet).
+            let smooth = 1.0 - (-8.0 * dt).exp();
+            let velocity = (position - entry.position) / dt;
+            let yaw_rate = wrap_angle(yaw - entry.yaw) / dt;
+            entry.velocity += (velocity - entry.velocity) * smooth;
+            entry.yaw_rate += (yaw_rate - entry.yaw_rate) * smooth;
+            entry.position = position;
+            entry.yaw = yaw;
+            let horizontal = Vec3::new(entry.velocity.x, 0.0, entry.velocity.z).length();
+            let (pitch, roll) = match kind {
+                VehicleKind::Plane => (
+                    entry.velocity.y.atan2(horizontal.max(1.0)),
+                    (horizontal * entry.yaw_rate / GRAVITY).atan().clamp(-1.0, 1.0),
+                ),
+                VehicleKind::Moto => (
+                    0.0,
+                    (horizontal * entry.yaw_rate / GRAVITY).atan().clamp(-0.8, 0.8),
+                ),
+                VehicleKind::Boat => ((horizontal / 18.0).min(1.0) * 0.12, 0.0),
+                VehicleKind::Car | VehicleKind::Horse => {
+                    let (sin, cos) = yaw.sin_cos();
+                    let fwd = Vec3::new(-sin, 0.0, -cos);
+                    let right = Vec3::new(cos, 0.0, -sin);
+                    let h = |p: Vec3| ground.height(p.x, p.z);
+                    (
+                        (h(position + fwd * 1.3) - h(position - fwd * 1.3)).atan2(2.6),
+                        (h(position + right * 0.8) - h(position - right * 0.8)).atan2(1.6),
+                    )
+                }
+            };
+            entry.pitch += (pitch - entry.pitch) * smooth;
+            entry.roll += (roll - entry.roll) * smooth;
+            t.rotation.x = entry.pitch.to_degrees();
+            t.rotation.z = entry.roll.to_degrees();
+        }
+        self.visuals.retain(|id, _| seen.contains(id));
+    }
+}
+
+/// Entrée locale d'un véhicule conduit sans réseau (jeu solo, éditeur) : écrit
+/// `VehicleControls` sur le véhicule de `driver`.
+pub fn set_local_controls(world: &mut World, driver: Entity, controls: VehicleControls) {
+    let Some(seated) = world.get::<Seated>(driver).copied() else {
+        return;
+    };
+    if seated.seat != 0 {
+        return;
+    }
+    if let Some(vehicle) = entity_of(world, seated.vehicle) {
+        world.entity_mut(vehicle).insert(controls);
+    }
+}
+
+/// Sol partagé du monde, ou le sol plat par défaut.
+#[must_use]
+pub fn world_ground(world: &World) -> GroundResource {
+    world
+        .get_resource::<GroundResource>()
+        .cloned()
+        .unwrap_or_default()
+}

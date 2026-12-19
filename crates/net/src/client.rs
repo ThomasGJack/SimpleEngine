@@ -28,7 +28,7 @@ use crate::movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, apply_input, apply_input_facing, from_plane, plane_of,
 };
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, FLAG_AVATAR, FLAG_MOVING,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, ControlState, FLAG_AVATAR, FLAG_MOVING,
     INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, PROTOCOL_VERSION, SNAPSHOT_DIMENSION_3D,
     ServerMessage, Snapshot, connection_config, decode_json, encode_json,
 };
@@ -172,6 +172,21 @@ struct Welcome {
     avatar_clips: Option<(String, String)>,
 }
 
+/// Dernier état reçu de l'entité pilotée par ce client (phase 30 : véhicule, monture).
+///
+/// Le module de gameplay (ex. `se_vehicle`) le relit, rejoue
+/// [`NetClient::pending_inputs`] avec la même règle que le serveur et affiche le résultat :
+/// c'est la prédiction du conducteur.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlUpdate {
+    /// Tick serveur de l'instantané.
+    pub tick: u32,
+    /// Dernière entrée appliquée par le serveur dans cet état.
+    pub ack_input: u32,
+    /// Entité et état encodé.
+    pub state: ControlState,
+}
+
 /// Statistiques de prédiction (tests, titre de la fenêtre).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PredictionStats {
@@ -224,6 +239,9 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Entité pilotée (véhicule) au dernier instantané : l'avatar n'est alors pas prédit
+    /// (il est assis), c'est le gameplay qui prédit l'entité pilotée.
+    control: Option<ControlUpdate>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -264,6 +282,7 @@ impl NetClient {
             accumulator: Duration::ZERO,
             input_seq: 0,
             pending: VecDeque::new(),
+            control: None,
             predicted: None,
             previous_predicted: None,
             correction: Vec2::ZERO,
@@ -438,6 +457,41 @@ impl NetClient {
         Duration::from_secs_f64(1.0 / self.tick_rate())
     }
 
+    /// Entité pilotée et son dernier état serveur (phase 30), `None` si le joueur marche.
+    #[must_use]
+    pub fn control(&self) -> Option<&ControlUpdate> {
+        self.control.as_ref()
+    }
+
+    /// Entrées envoyées et pas encore confirmées par le serveur (numéro, entrée), dans l'ordre.
+    pub fn pending_inputs(&self) -> impl Iterator<Item = (u32, MoveInput)> + '_ {
+        self.pending.iter().copied()
+    }
+
+    /// Numéro de la dernière entrée envoyée (0 = aucune).
+    #[must_use]
+    pub fn last_input_seq(&self) -> u32 {
+        self.input_seq
+    }
+
+    /// Durée d'un tick logique (s), celle du serveur.
+    #[must_use]
+    pub fn step_seconds(&self) -> f32 {
+        self.step().as_secs_f32()
+    }
+
+    /// Fraction du tick client en cours, dans `[0, 1]` (interpolation de la prédiction).
+    #[must_use]
+    pub fn tick_alpha(&self) -> f32 {
+        ((self.accumulator.as_secs_f64() * self.tick_rate()) as f32).clamp(0.0, 1.0)
+    }
+
+    /// Entité du monde miroir qui représente `net_id` (après [`Self::sync_world`]).
+    #[must_use]
+    pub fn mirror_entity(&self, net_id: u32) -> Option<Entity> {
+        self.mirror.get(&net_id).copied()
+    }
+
     /// Avance le client de `dt` : réseau, entrées à pas fixe (`input` = touches tenues),
     /// envoi des paquets.
     pub fn update(&mut self, dt: Duration, input: MoveInput) {
@@ -554,7 +608,11 @@ impl NetClient {
         }
         let dt = self.step().as_secs_f32();
         self.previous_predicted = Some(predicted);
-        self.predicted = Some(self.step_input(predicted, input, dt, speed));
+        // Au volant, l'entrée conduit le véhicule (prédit par le gameplay) : l'avatar, assis,
+        // ne marche pas.
+        if self.control.is_none() {
+            self.predicted = Some(self.step_input(predicted, input, dt, speed));
+        }
         let recent: Vec<(u32, MoveInput)> = self
             .pending
             .iter()
@@ -613,6 +671,7 @@ impl NetClient {
                     self.predicted = None;
                     self.previous_predicted = None;
                     self.correction = Vec2::ZERO;
+                    self.control = None;
                 }
                 self.welcome = Some(Welcome {
                     client_id,
@@ -688,6 +747,11 @@ impl NetClient {
         let shown = self.render_tick();
         self.clock.observe(tick);
         self.three_d = snapshot.dimension == SNAPSHOT_DIMENSION_3D;
+        self.control = snapshot.control.clone().map(|state| ControlUpdate {
+            tick: snapshot.tick,
+            ack_input: snapshot.ack_input,
+            state,
+        });
         let player = self.player();
         for e in snapshot.own.iter().chain(&snapshot.entities) {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
@@ -716,8 +780,10 @@ impl NetClient {
         }
         let dt = self.step().as_secs_f32();
         let mut replayed = server;
-        for (_, input) in &self.pending {
-            replayed = self.step_input(replayed, *input, dt, speed);
+        if self.control.is_none() {
+            for (_, input) in &self.pending {
+                replayed = self.step_input(replayed, *input, dt, speed);
+            }
         }
         match self.predicted {
             None => {
