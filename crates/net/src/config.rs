@@ -14,6 +14,7 @@
 //! aoi_cell_size = 50.0                # zone d'intérêt : cellules de 50 m
 //! bot_area = [500.0, 500.0]           # demi-taille de la zone des bots
 //! respawn_mode = "last_position"      # ou "spawn" : où réapparaît un joueur qui revient
+//! client_budget_bytes_per_sec = 8000  # phase 35 : budget d'envoi par client (o/s)
 //! ```
 
 use std::net::IpAddr;
@@ -88,6 +89,10 @@ pub struct ServerConfig {
     /// Où réapparaît un joueur qui revient : `"last_position"` (défaut) ou `"spawn"`.
     #[serde(default)]
     pub respawn_mode: RespawnMode,
+    /// Budget d'envoi par client, en octets/s, surcoût des paquets compris (phase 35).
+    /// Les entités les plus importantes passent d'abord quand il est atteint.
+    #[serde(default = "ServerConfig::default_client_budget")]
+    pub client_budget_bytes_per_sec: u32,
 }
 
 impl Default for ServerConfig {
@@ -107,6 +112,7 @@ impl Default for ServerConfig {
             aoi_cell_size: Self::default_cell_size(),
             bot_area: Self::default_bot_area(),
             respawn_mode: RespawnMode::default(),
+            client_budget_bytes_per_sec: Self::default_client_budget(),
         }
     }
 }
@@ -139,6 +145,9 @@ impl ServerConfig {
     fn default_bot_area() -> Vec2 {
         Vec2::splat(500.0)
     }
+    fn default_client_budget() -> u32 {
+        crate::bandwidth::DEFAULT_CLIENT_BUDGET
+    }
 
     /// Lit et valide un texte `.seserver`.
     ///
@@ -167,6 +176,15 @@ impl ServerConfig {
             return Err(err(format!(
                 "aoi_cell_size = {} hors limites (1 à 10 000 m)",
                 config.aoi_cell_size
+            )));
+        }
+        let budgets = crate::bandwidth::MIN_CLIENT_BUDGET..=crate::bandwidth::MAX_CLIENT_BUDGET;
+        if !budgets.contains(&config.client_budget_bytes_per_sec) {
+            return Err(err(format!(
+                "client_budget_bytes_per_sec = {} hors limites ({} à {} octets/s)",
+                config.client_budget_bytes_per_sec,
+                budgets.start(),
+                budgets.end()
             )));
         }
         if config.slots == 0 || config.slots > 4096 {
@@ -209,6 +227,14 @@ mod tests {
         assert_eq!(config.port, 6000);
         assert_eq!(config.slots, 64);
         assert_eq!(config.tick_rate, 20.0);
+        assert_eq!(config.client_budget_bytes_per_sec, 8000);
+        let err = ServerConfig::from_toml(
+            "version = 1\nclient_budget_bytes_per_sec = 10",
+            "a.seserver",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("2000"), "{err}");
         let err = ServerConfig::from_toml("version = 2", "a.seserver")
             .unwrap_err()
             .to_string();

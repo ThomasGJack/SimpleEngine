@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/combat"]
 
 [workspace.package]
 version = "0.1.0"
@@ -28,6 +28,7 @@ se_assets = { path = "crates/assets" }
 se_pixel = { path = "crates/pixel" }
 se_build = { path = "crates/build" }
 se_platform = { path = "crates/platform" }
+se_combat = { path = "crates/combat" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -84,6 +85,9 @@ renet2_netcode = { version = "1.0", default-features = false, features = ["nativ
 
 # Phase 10 : persistance PostgreSQL
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }
+
+# Phase 35 : compression des paquets réseau (zstd, dictionnaire intégré)
+zstd = { version = "0.14", default-features = false }
 
 # Phase 14 : pixel art (import Aseprite)
 asefile = "0.3"

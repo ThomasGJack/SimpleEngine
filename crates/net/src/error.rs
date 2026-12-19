@@ -42,6 +42,14 @@ pub enum NetError {
         /// Noms disponibles.
         known: String,
     },
+    /// Valeur refusée (budget hors limites, joueur inconnu…).
+    #[error("{what} : {reason}")]
+    InvalidValue {
+        /// Ce qui est refusé.
+        what: String,
+        /// Pourquoi, et ce qui existe.
+        reason: String,
+    },
 }
 
 impl NetError {

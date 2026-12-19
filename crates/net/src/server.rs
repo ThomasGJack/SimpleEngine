@@ -34,13 +34,19 @@ use renet2_netcode::{
 use se_ecs::{ComponentRegistry, Name, SerializedComponents, Sprite, Transform};
 
 use crate::aoi::{AoiGrid, Cell, ENTER_RADIUS, LEAVE_RADIUS};
+use crate::bandwidth::{BandwidthBudget, BandwidthStats, BandwidthSummary};
+use crate::bitpack::{bits_needed, gamma_len, zigzag};
 use crate::bots::BotBrain;
+use crate::compress::PacketCodec;
 use crate::config::RespawnMode;
 use crate::movement::{MoveInput, NetId, Player, Replicated, apply_input, player_color};
+use crate::packed::{self, PACKED_HEADER_BYTES};
+use crate::priority::{NetImportance, default_importance, keep_most_important, priority_gain};
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, InputFrame, NETCODE_PROTOCOL_ID,
-    POSITION_STEP, PROTOCOL_VERSION, RejectReason, SNAPSHOT_HEADER_BYTES, ServerMessage, Snapshot,
-    SnapshotEntity, connection_config, decode_json, encode_json, entry_size, quantize_angle,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, InputFrame,
+    NETCODE_PROTOCOL_ID, POSITION_STEP, PROTOCOL_VERSION, RejectReason, SNAPSHOT_HEADER_BYTES,
+    ServerMessage, Snapshot, SnapshotEntity, connection_config, decode_json, encode_json,
+    entry_size, quantize_angle, quantize_coord,
 };
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
@@ -66,6 +72,9 @@ const REFRESH_TICKS: u32 = 40;
 const COMPONENT_CHECK_TICKS: u32 = 4;
 /// Surcoût estimé par paquet (UDP + IP + `netcode` + `renet2`), pour les mesures de débit.
 pub const PACKET_OVERHEAD: usize = 28 + 40;
+/// Taille estimée d'un message d'apparition JSON (avant compression), pour étaler les
+/// apparitions sous le budget (phase 35).
+const SPAWN_JSON_ESTIMATE: usize = 200;
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
 pub type SessionToken = String;
@@ -120,6 +129,23 @@ pub struct PlayerSession {
 /// jeton. Appelé pendant le handshake : doit rester rapide.
 pub type SessionLoader = Box<dyn FnMut(&str) -> Option<PlayerSession>>;
 
+/// Demande de tir reçue d'un joueur (phase 35), à valider par `se_combat`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FireRequest {
+    /// Entité du tireur.
+    pub shooter: u32,
+    /// Connexion du tireur (0 pour un tir injecté par le serveur / l'IA).
+    pub client_id: u64,
+    /// Numéro du tir chez le client.
+    pub seq: u32,
+    /// Point visé (m).
+    pub aim: Vec2,
+    /// Tick affiché par le client au moment du tir.
+    pub render_tick: f64,
+    /// Tick réseau du serveur à la réception.
+    pub received_tick: u32,
+}
+
 /// Marque l'entité d'un bot (côté serveur).
 #[derive(bevy_ecs::component::Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Bot;
@@ -145,6 +171,12 @@ pub struct ViewerStats {
     pub rtt_ms: Option<f64>,
     /// Entités connues (dans la zone d'intérêt).
     pub visible: usize,
+    /// Budget d'envoi (octets/s, phase 35).
+    pub budget_bytes_per_sec: u32,
+    /// Apparitions en attente (budget atteint).
+    pub pending_spawns: usize,
+    /// Bande passante détaillée de la dernière seconde (phase 35).
+    pub bandwidth: BandwidthSummary,
 }
 
 #[derive(Debug)]
@@ -181,6 +213,10 @@ struct Tracked {
     key: (i32, i32, u8),
     /// Cellule de la grille AOI.
     cell: Cell,
+    /// Importance réseau (phase 35).
+    importance: f32,
+    /// Ticks depuis le dernier mouvement.
+    still_ticks: u32,
 }
 
 /// Ce qu'un spectateur sait d'une entité.
@@ -188,6 +224,8 @@ struct Tracked {
 struct Known {
     sent: Option<(i32, i32, u8)>,
     redundant: u8,
+    /// Priorité accumulée depuis le dernier envoi (phase 35).
+    priority: f32,
 }
 
 #[derive(Debug)]
@@ -209,10 +247,16 @@ struct Viewer {
     /// Octets par tick sur la dernière seconde (tampon circulaire).
     bytes: Vec<u32>,
     ticks_seen: u32,
+    /// Phase 35 : budget d'envoi, mesures, apparitions en attente, taux de compression
+    /// observé des messages fiables.
+    budget: BandwidthBudget,
+    stats: BandwidthStats,
+    pending: Vec<u32>,
+    reliable_ratio: f32,
 }
 
 impl Viewer {
-    fn new(entity: Entity, name: String, kind: ViewerKind, ring: usize) -> Self {
+    fn new(entity: Entity, name: String, kind: ViewerKind, ring: usize, budget: u32) -> Self {
         Self {
             entity,
             name,
@@ -223,6 +267,10 @@ impl Viewer {
             cell: None,
             bytes: vec![0; ring.max(1)],
             ticks_seen: 0,
+            budget: BandwidthBudget::new(budget),
+            stats: BandwidthStats::new(ring),
+            pending: Vec::new(),
+            reliable_ratio: 3.0,
         }
     }
 
@@ -250,6 +298,11 @@ pub struct NetServer {
     bytes_sent_last_tick: usize,
     session_loader: Option<SessionLoader>,
     departed: Vec<PlayerSession>,
+    /// Phase 35 : compression zstd, mode phase 9 (comparaison), demandes de tir reçues.
+    codec: PacketCodec,
+    legacy: bool,
+    compress_snapshots: bool,
+    fire_requests: Vec<FireRequest>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -335,6 +388,10 @@ impl NetServer {
             bytes_sent_last_tick: 0,
             session_loader: None,
             departed: Vec::new(),
+            codec: PacketCodec::new(),
+            legacy: false,
+            compress_snapshots: true,
+            fire_requests: Vec::new(),
         })
     }
 
@@ -453,6 +510,9 @@ impl NetServer {
                     measured_bytes_per_sec: client_id.map(|id| self.server.bytes_sent_per_sec(id)),
                     rtt_ms: client_id.map(|id| self.server.rtt(id) * 1000.0),
                     visible: v.known.len(),
+                    budget_bytes_per_sec: v.budget.bytes_per_sec,
+                    pending_spawns: v.pending.len(),
+                    bandwidth: v.stats.summary(),
                 }
             })
             .collect()
@@ -639,11 +699,27 @@ impl NetServer {
     }
 
     fn on_reliable(&mut self, client_id: u64, bytes: &[u8], world: &mut World) {
-        let awaiting = self
-            .clients
-            .get(&client_id)
-            .is_some_and(|s| matches!(s.state, SlotState::AwaitingHello { .. }));
-        if !awaiting {
+        let state = self.clients.get(&client_id).map(|s| &s.state);
+        if let Some(SlotState::Playing { net_id, .. }) = state {
+            // Phase 35 : demandes de tir (le reste est ignoré une fois en jeu).
+            if let Ok(ClientMessage::Fire {
+                seq,
+                aim,
+                render_tick,
+            }) = decode_json(bytes, "tir")
+            {
+                self.fire_requests.push(FireRequest {
+                    shooter: *net_id,
+                    client_id,
+                    seq,
+                    aim: Vec2::from(aim),
+                    render_tick,
+                    received_tick: self.tick,
+                });
+            }
+            return;
+        }
+        if !matches!(state, Some(SlotState::AwaitingHello { .. })) {
             return;
         }
         let hello: ClientMessage = match decode_json(bytes, "hello") {
@@ -673,7 +749,16 @@ impl NetServer {
             protocol_version,
             name,
             session_token,
-        } = hello;
+        } = hello
+        else {
+            self.reject(
+                client_id,
+                RejectReason::InvalidHello {
+                    detail: "« hello » attendu en premier".into(),
+                },
+            );
+            return;
+        };
         if protocol_version != PROTOCOL_VERSION {
             self.reject(client_id, version_reason(protocol_version));
             return;
@@ -769,7 +854,13 @@ impl NetServer {
         let ring = self.ring_len();
         self.viewers.insert(
             net_id,
-            Viewer::new(entity, name.clone(), ViewerKind::Remote { client_id }, ring),
+            Viewer::new(
+                entity,
+                name.clone(),
+                ViewerKind::Remote { client_id },
+                ring,
+                self.config.client_budget_bytes_per_sec,
+            ),
         );
         if let Some(slot) = self.clients.get_mut(&client_id) {
             slot.state = SlotState::Playing {
@@ -848,7 +939,13 @@ impl NetServer {
             world.entity_mut(entity).insert(Bot);
             self.viewers.insert(
                 net_id,
-                Viewer::new(entity, name, ViewerKind::Bot { brain }, ring),
+                Viewer::new(
+                    entity,
+                    name,
+                    ViewerKind::Bot { brain },
+                    ring,
+                    self.config.client_budget_bytes_per_sec,
+                ),
             );
             ids.push(net_id);
         }
@@ -967,6 +1064,7 @@ impl NetServer {
             if viewer.known.remove(net_id).is_some() {
                 reliable.push(despawn(*net_id));
             }
+            viewer.pending.retain(|id| id != net_id);
         }
         let mut entering: Vec<u32> = Vec::new();
         if viewer.cell == Some(cell) {
@@ -992,6 +1090,11 @@ impl NetServer {
                 }
                 keep
             });
+            viewer.pending.retain(|net_id| {
+                tracked
+                    .get(net_id)
+                    .is_some_and(|t| AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS)
+            });
             entering.extend(
                 self.grid
                     .around(cell, ENTER_RADIUS)
@@ -1005,6 +1108,24 @@ impl NetServer {
         }
         entering.sort_unstable();
         entering.dedup();
+        let optimized = !self.legacy;
+        let mut available = if optimized {
+            viewer.budget.refill(self.config.tick_rate)
+        } else {
+            usize::MAX
+        };
+        if optimized {
+            // Phase 35 : les apparitions attendent leur tour (les plus proches d'abord) au
+            // lieu d'arriver toutes d'un coup ; seul le joueur local apparaît tout de suite.
+            for net_id in entering.drain(..) {
+                if net_id == viewer_id {
+                    viewer.pending.insert(0, net_id);
+                } else if !viewer.pending.contains(&net_id) {
+                    viewer.pending.push(net_id);
+                }
+            }
+            entering = self.pick_spawns(viewer_id, viewer, my_position, cell, available);
+        }
         for net_id in entering {
             let Some(t) = self.tracked.get(&net_id) else {
                 continue;
@@ -1021,6 +1142,7 @@ impl NetServer {
                 Known {
                     sent: None,
                     redundant: 0,
+                    priority: 0.0,
                 },
             );
         }
@@ -1033,7 +1155,238 @@ impl NetServer {
             }
         }
 
-        // Instantané : delta, 10 Hz au loin, priorité par distance, budget d'octets.
+        // Messages fiables : un lot compressé (phase 35) ou un message par entité (phase 9).
+        let mut reliable_out: Vec<Vec<u8>> = Vec::new();
+        let (mut raw_bytes, mut wire_bytes) = (0usize, 0usize);
+        if optimized && !reliable.is_empty() {
+            let (batch, raw) = self.codec.pack_reliable(&reliable);
+            raw_bytes += raw;
+            wire_bytes += batch.len();
+            if raw >= crate::compress::COMPRESS_THRESHOLD {
+                let ratio = raw as f32 / batch.len().max(1) as f32;
+                viewer.reliable_ratio = 0.8 * viewer.reliable_ratio + 0.2 * ratio;
+            }
+            reliable_out.push(batch);
+        } else {
+            let n: usize = reliable.iter().map(Vec::len).sum();
+            raw_bytes += n;
+            wire_bytes += n;
+            reliable_out = reliable;
+        }
+
+        let (snapshot, snapshot_raw, entity_count, entity_bytes) = if optimized {
+            available =
+                available.saturating_sub(wire_bytes + PACKET_OVERHEAD + PACKED_HEADER_BYTES);
+            self.packed_snapshot(
+                viewer_id,
+                viewer,
+                my_position,
+                my_rotation,
+                origin,
+                available,
+            )
+        } else {
+            self.legacy_snapshot(viewer_id, viewer, my_position, my_rotation, origin)
+        };
+        raw_bytes += snapshot_raw + PACKET_OVERHEAD;
+        wire_bytes += snapshot.len() + PACKET_OVERHEAD;
+        if optimized {
+            viewer.budget.spend(wire_bytes);
+        }
+        viewer
+            .stats
+            .record(self.tick, raw_bytes, wire_bytes, entity_count, entity_bytes);
+        if let ViewerKind::Remote { client_id } = viewer.kind {
+            for message in reliable_out {
+                self.server
+                    .send_message(client_id, CHANNEL_RELIABLE, message);
+            }
+            self.server
+                .send_message(client_id, CHANNEL_UNRELIABLE, snapshot);
+        }
+        wire_bytes
+    }
+
+    /// Phase 35 : choisit les apparitions en attente qui tiennent dans le budget (les plus
+    /// proches d'abord). Le reste attend les ticks suivants.
+    fn pick_spawns(
+        &self,
+        viewer_id: u32,
+        viewer: &mut Viewer,
+        my_position: Vec2,
+        cell: Cell,
+        available: usize,
+    ) -> Vec<u32> {
+        if viewer.pending.is_empty() {
+            return Vec::new();
+        }
+        let tracked = &self.tracked;
+        let known = &viewer.known;
+        viewer.pending.retain(|id| {
+            !known.contains_key(id)
+                && tracked.get(id).is_some_and(|t| {
+                    *id == viewer_id || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                })
+        });
+        let mut by_distance: Vec<(f32, u32)> = viewer
+            .pending
+            .iter()
+            .filter_map(|id| {
+                let t = tracked.get(id)?;
+                let d = if *id == viewer_id {
+                    -1.0
+                } else {
+                    t.position.distance(my_position)
+                };
+                Some((d, *id))
+            })
+            .collect();
+        let order = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+        const MAX_SPAWNS_PER_TICK: usize = 64;
+        if by_distance.len() > MAX_SPAWNS_PER_TICK {
+            by_distance.select_nth_unstable_by(MAX_SPAWNS_PER_TICK, order);
+            by_distance.truncate(MAX_SPAWNS_PER_TICK);
+        }
+        by_distance.sort_by(order);
+        // Les apparitions peuvent prendre la moitié du budget du tick ; leur taille JSON est
+        // divisée par le taux de compression observé pour ce client.
+        let allowance = (available / 2) as f32 * viewer.reliable_ratio.max(1.0);
+        let mut used = 0.0f32;
+        let mut chosen = Vec::new();
+        for (_, id) in by_distance {
+            let estimate = SPAWN_JSON_ESTIMATE as f32;
+            if !chosen.is_empty() && used + estimate > allowance && id != viewer_id {
+                break;
+            }
+            used += estimate;
+            chosen.push(id);
+        }
+        viewer.pending.retain(|id| !chosen.contains(id));
+        chosen
+    }
+
+    /// Phase 35 : instantané compact sous budget, entités choisies par importance.
+    /// Renvoie `(paquet, octets avant compression, entités, octets des entités)`.
+    fn packed_snapshot(
+        &mut self,
+        viewer_id: u32,
+        viewer: &mut Viewer,
+        my_position: Vec2,
+        my_rotation: f32,
+        origin: Vec2,
+        entity_budget: usize,
+    ) -> (Vec<u8>, usize, usize, usize) {
+        let tick = self.tick;
+        let mut candidates: Vec<(f32, u32)> = Vec::new();
+        let mut max_coord = 0u32;
+        for (net_id, known) in &mut viewer.known {
+            if *net_id == viewer_id {
+                continue;
+            }
+            let Some(t) = self.tracked.get(net_id) else {
+                continue;
+            };
+            let changed = known.sent != Some(t.key);
+            let refresh = (tick.wrapping_add(*net_id)) % REFRESH_TICKS == 0;
+            if !(changed || known.redundant > 0 || refresh) {
+                known.priority = 0.0;
+                continue;
+            }
+            let error = known.sent.map_or(4.0, |s| {
+                let dx = (t.key.0 - s.0) as f32 * POSITION_STEP;
+                let dy = (t.key.1 - s.1) as f32 * POSITION_STEP;
+                (dx * dx + dy * dy).sqrt()
+            });
+            let distance = t.position.distance(my_position);
+            known.priority += priority_gain(t.importance, distance, error);
+            let qx = zigzag(i32::from(quantize_coord(t.position.x, origin.x)));
+            let qy = zigzag(i32::from(quantize_coord(t.position.y, origin.y)));
+            max_coord = max_coord.max(qx).max(qy);
+            candidates.push((known.priority, *net_id));
+        }
+        // Estimation du coût d'une entrée, puis ajustement exact après encodage.
+        let width = bits_needed(max_coord).max(1);
+        let budget_bits = entity_budget * 8;
+        let mut keep = 0;
+        if !candidates.is_empty() && budget_bits > 0 {
+            let span = candidates.iter().map(|c| c.1).max().unwrap_or(1);
+            let mut guess = (budget_bits / (2 * width as usize + 12)).max(1);
+            for _ in 0..2 {
+                let id_bits = gamma_len(span / guess.max(1) as u32) as usize;
+                let entry = 2 * width as usize + 2 + id_bits;
+                guess = (budget_bits / entry).max(1);
+            }
+            keep = guess.min(candidates.len());
+        }
+        keep_most_important(&mut candidates, keep);
+        let mut entities: Vec<SnapshotEntity> = candidates
+            .iter()
+            .filter_map(|(_, id)| {
+                let t = self.tracked.get(id)?;
+                Some(SnapshotEntity {
+                    net_id: *id,
+                    position: t.position,
+                    rotation: t.rotation,
+                })
+            })
+            .collect();
+        // Les moins prioritaires sortent jusqu'à tenir dans le budget.
+        let fits = |list: &[SnapshotEntity]| {
+            let mut sorted = list.to_vec();
+            sorted.sort_by_key(|e| e.net_id);
+            packed::entities_bits(&sorted, origin)
+        };
+        let mut bits = fits(&entities);
+        while bits > budget_bits && !entities.is_empty() {
+            let drop = (entities.len() / 10).max(1);
+            entities.truncate(entities.len() - drop);
+            bits = fits(&entities);
+        }
+        for e in &entities {
+            let (Some(t), Some(known)) =
+                (self.tracked.get(&e.net_id), viewer.known.get_mut(&e.net_id))
+            else {
+                continue;
+            };
+            known.priority = 0.0;
+            if known.sent == Some(t.key) {
+                known.redundant = known.redundant.saturating_sub(1);
+            } else {
+                known.redundant = REDUNDANT_SENDS;
+                known.sent = Some(t.key);
+            }
+        }
+        let count = entities.len();
+        let raw = packed::encode_packed(&Snapshot {
+            tick,
+            ack_input: viewer.last_applied,
+            origin,
+            own: Some(SnapshotEntity {
+                net_id: viewer_id,
+                position: my_position,
+                rotation: my_rotation,
+            }),
+            entities,
+        });
+        let raw_len = raw.len();
+        let wire = if self.compress_snapshots {
+            self.codec.pack_unreliable(raw)
+        } else {
+            raw
+        };
+        (wire, raw_len, count, bits.div_ceil(8))
+    }
+
+    /// Instantané de la phase 9 (format type 3, budget fixe, priorité par distance) :
+    /// gardé pour comparer avant / après (`set_legacy_replication`).
+    fn legacy_snapshot(
+        &mut self,
+        viewer_id: u32,
+        viewer: &mut Viewer,
+        my_position: Vec2,
+        my_rotation: f32,
+        origin: Vec2,
+    ) -> (Vec<u8>, usize, usize, usize) {
         let near = self.grid.cell_size();
         let tick = self.tick;
         let mut candidates: Vec<(f32, u32)> = Vec::new();
@@ -1089,6 +1442,7 @@ impl NetServer {
                 rotation: t.rotation,
             });
         }
+        let count = entities.len();
         let snapshot = Snapshot {
             tick,
             ack_input: viewer.last_applied,
@@ -1102,29 +1456,40 @@ impl NetServer {
         }
         .encode();
         debug_assert!(snapshot.len() <= SNAPSHOT_HEADER_BYTES + SNAPSHOT_BUDGET);
-        let mut bytes = snapshot.len() + PACKET_OVERHEAD;
-        bytes += reliable.iter().map(Vec::len).sum::<usize>();
-        if let ViewerKind::Remote { client_id } = viewer.kind {
-            for message in reliable {
-                self.server
-                    .send_message(client_id, CHANNEL_RELIABLE, message);
-            }
-            self.server
-                .send_message(client_id, CHANNEL_UNRELIABLE, snapshot);
-        }
-        bytes
+        let len = snapshot.len();
+        (
+            snapshot,
+            len,
+            count,
+            len.saturating_sub(SNAPSHOT_HEADER_BYTES),
+        )
     }
 
     /// Attribue les `NetId`, relève positions, cellules, disparitions et composants modifiés.
     fn track_entities(&mut self, world: &mut World, registry: &ComponentRegistry) -> Changes {
-        let mut query = world.query::<(Entity, &Replicated, Option<&NetId>, Option<&Transform>)>();
-        let found: Vec<(Entity, Option<NetId>, Transform)> = query
+        let mut query = world.query::<(
+            Entity,
+            &Replicated,
+            Option<&NetId>,
+            Option<&Transform>,
+            Option<&Player>,
+            Option<&NetImportance>,
+        )>();
+        let found: Vec<(Entity, Option<NetId>, Transform, bool, Option<f32>)> = query
             .iter(world)
-            .map(|(e, _, id, t)| (e, id.copied(), t.copied().unwrap_or_default()))
+            .map(|(e, _, id, t, player, importance)| {
+                (
+                    e,
+                    id.copied(),
+                    t.copied().unwrap_or_default(),
+                    player.is_some(),
+                    importance.map(|i| i.0),
+                )
+            })
             .collect();
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
-        for (entity, id, transform) in found {
+        for (entity, id, transform, is_player, forced) in found {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -1141,6 +1506,13 @@ impl NetServer {
                     if entry.cell != cell {
                         moved.push((net_id, cell));
                     }
+                    if (entry.key.0, entry.key.1) == (key.0, key.1) {
+                        entry.still_ticks = entry.still_ticks.saturating_add(1);
+                    } else {
+                        entry.still_ticks = 0;
+                    }
+                    entry.importance =
+                        forced.unwrap_or_else(|| default_importance(is_player, entry.still_ticks));
                     entry.entity = entity;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
@@ -1158,6 +1530,8 @@ impl NetServer {
                             rotation: transform.rotation,
                             key,
                             cell,
+                            importance: forced.unwrap_or_else(|| default_importance(is_player, 0)),
+                            still_ticks: 0,
                         },
                     );
                 }
@@ -1200,6 +1574,95 @@ impl NetServer {
             moved,
             removed,
         }
+    }
+
+    /// Demandes de tir reçues depuis le dernier appel (phase 35).
+    pub fn drain_fire_requests(&mut self) -> Vec<FireRequest> {
+        std::mem::take(&mut self.fire_requests)
+    }
+
+    /// Envoie le résultat d'un tir au tireur et à tous les joueurs qui voient la cible ou
+    /// le tireur. Renvoie le nombre de destinataires.
+    pub fn send_combat_event(&mut self, event: &CombatEvent) -> usize {
+        let bytes = encode_json(&ServerMessage::Combat(event.clone()));
+        let mut sent = 0;
+        for (id, viewer) in &self.viewers {
+            let ViewerKind::Remote { client_id } = viewer.kind else {
+                continue;
+            };
+            let concerned = *id == event.shooter
+                || viewer.known.contains_key(&event.shooter)
+                || event.target.is_some_and(|t| viewer.known.contains_key(&t));
+            if concerned {
+                self.server
+                    .send_message(client_id, CHANNEL_RELIABLE, bytes.clone());
+                sent += 1;
+            }
+        }
+        sent
+    }
+
+    /// Phase 35 : change le budget d'envoi (octets/s) d'un joueur / bot, ou de tous (et des
+    /// suivants) si `net_id` est `None`. Renvoie le nombre de spectateurs touchés.
+    ///
+    /// # Errors
+    /// Budget hors limites, ou joueur inconnu (avec la liste des joueurs).
+    pub fn set_client_budget(
+        &mut self,
+        bytes_per_sec: u32,
+        net_id: Option<u32>,
+    ) -> Result<usize, NetError> {
+        use crate::bandwidth::{MAX_CLIENT_BUDGET, MIN_CLIENT_BUDGET};
+        if !(MIN_CLIENT_BUDGET..=MAX_CLIENT_BUDGET).contains(&bytes_per_sec) {
+            return Err(NetError::InvalidValue {
+                what: "budget d'envoi".into(),
+                reason: format!(
+                    "{bytes_per_sec} octets/s hors limites ({MIN_CLIENT_BUDGET} à {MAX_CLIENT_BUDGET})"
+                ),
+            });
+        }
+        match net_id {
+            Some(id) => {
+                let Some(viewer) = self.viewers.get_mut(&id) else {
+                    let known: Vec<String> =
+                        self.viewers.keys().take(50).map(u32::to_string).collect();
+                    return Err(NetError::InvalidValue {
+                        what: "joueur".into(),
+                        reason: format!(
+                            "entité {id} introuvable ; joueurs et bots existants : {}",
+                            known.join(", ")
+                        ),
+                    });
+                };
+                viewer.budget.bytes_per_sec = bytes_per_sec;
+                Ok(1)
+            }
+            None => {
+                self.config.client_budget_bytes_per_sec = bytes_per_sec;
+                for viewer in self.viewers.values_mut() {
+                    viewer.budget.bytes_per_sec = bytes_per_sec;
+                }
+                Ok(self.viewers.len())
+            }
+        }
+    }
+
+    /// Phase 35 : revient à la réplication de la phase 9 (format type 3, budget fixe de
+    /// 700 o par tick, sans compression) pour comparer avant / après.
+    pub fn set_legacy_replication(&mut self, legacy: bool) {
+        self.legacy = legacy;
+    }
+
+    /// `true` si la réplication de la phase 9 est active.
+    #[must_use]
+    pub fn legacy_replication(&self) -> bool {
+        self.legacy
+    }
+
+    /// Active / coupe la tentative de compression zstd des instantanés (les lots fiables
+    /// restent compressés).
+    pub fn set_snapshot_compression(&mut self, enabled: bool) {
+        self.compress_snapshots = enabled;
     }
 
     /// Coupe toutes les connexions (arrêt propre du serveur).

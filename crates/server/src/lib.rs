@@ -14,6 +14,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use se_combat::{Combat, CombatConfig};
 use se_core::Engine;
 use se_net::{
     NetServer, Replicated, ReplicationRegistry, ServerConfig, ServerEvent, WORLD_SAVE_FILE,
@@ -57,6 +58,8 @@ pub struct GameServer {
     pub restored: bool,
     /// Sauvegarde des joueurs (phase 10), si elle est branchée.
     pub persistence: Option<Persistence>,
+    /// Combat (phase 35) : historique des positions, validation des tirs.
+    pub combat: Combat,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -84,6 +87,11 @@ impl GameServer {
         let mut engine = Engine::new(config.tick_rate)?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
+        // Phase 35 : santé, armes et importance réseau dans les scènes et le MCP.
+        se_combat::register_components(&mut engine.registry)?;
+        engine
+            .registry
+            .register::<se_net::NetImportance>("NetImportance")?;
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);
@@ -104,7 +112,9 @@ impl GameServer {
             let count = load_replicated_scene(&mut engine, scene)?;
             println!("scène « {} » : {count} entités répliquées", scene.display());
         }
-        let mut net = NetServer::bind(config, ReplicationRegistry::base())?;
+        let mut replication = ReplicationRegistry::base();
+        replication.add("Health", &engine.registry)?;
+        let mut net = NetServer::bind(config, replication)?;
         net.assign_net_ids(&mut engine.world);
         if let Some(p) = &persistence {
             net.set_session_loader(p.loader());
@@ -118,6 +128,7 @@ impl GameServer {
             resources,
             restored,
             persistence,
+            combat: Combat::new(CombatConfig::new(config.tick_rate)),
             next_tick: now,
             last_receive: now,
         })
@@ -129,7 +140,10 @@ impl GameServer {
         let step = self.engine.step().as_secs_f32();
         self.net.apply_inputs(&mut self.engine.world, step);
         self.engine.tick();
+        self.combat.equip_players(&mut self.engine.world);
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        // Positions du tick qui vient de partir : base de la compensation de lag.
+        self.combat.record(self.net.tick(), &mut self.engine.world);
         self.ticks.record(begin.elapsed());
     }
 
@@ -140,6 +154,7 @@ impl GameServer {
         let dt = now - self.last_receive;
         self.last_receive = now;
         self.net.receive(dt, &mut self.engine.world);
+        self.resolve_fire();
         if let Some(mut mcp) = self.mcp.take() {
             mcp.pump(self);
             self.mcp = Some(mcp);
@@ -171,6 +186,20 @@ impl GameServer {
                 }
             }
             self.engine.world.insert_non_send(manager);
+        }
+        events
+    }
+
+    /// Phase 35 : valide les tirs reçus (compensation de lag) et diffuse les résultats.
+    pub fn resolve_fire(&mut self) -> Vec<se_net::CombatEvent> {
+        let requests = self.net.drain_fire_requests();
+        let mut events = Vec::with_capacity(requests.len());
+        for request in requests {
+            let event = self
+                .combat
+                .resolve(&mut self.engine.world, &request, self.net.tick());
+            self.net.send_combat_event(&event);
+            events.push(event);
         }
         events
     }

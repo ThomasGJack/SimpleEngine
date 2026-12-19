@@ -24,8 +24,9 @@ use crate::movement::MoveInput;
 
 /// Version du protocole de jeu. À incrémenter à chaque changement incompatible des messages.
 /// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`) ; 3 = phase 13
-/// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés).
-pub const PROTOCOL_VERSION: u32 = 4;
+/// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés) ;
+/// 5 = phase 35 (instantanés compacts, lots zstd, `fire` / `combat`).
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -77,6 +78,47 @@ pub enum ClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_token: Option<String>,
     },
+    /// Phase 35 : le joueur tire vers `aim` (point visé, en m) en voyant le monde au tick
+    /// `render_tick` (tick fractionnaire affiché par l'interpolation). Le serveur rembobine
+    /// les cibles à ce tick (compensation de lag) et valide tout lui-même.
+    Fire {
+        /// Numéro du tir chez le client (renvoyé dans le résultat).
+        seq: u32,
+        /// Point visé (m).
+        aim: [f32; 2],
+        /// Tick serveur affiché par le client au moment du tir.
+        render_tick: f64,
+    },
+}
+
+/// Résultat d'un tir, décidé par le serveur (phase 35) : envoyé au tireur et aux joueurs
+/// qui voient la cible.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CombatEvent {
+    /// Entité du tireur.
+    pub shooter: u32,
+    /// Numéro du tir chez le tireur.
+    pub seq: u32,
+    /// Entité touchée.
+    #[serde(default)]
+    pub target: Option<u32>,
+    /// `true` si une cible a été touchée.
+    pub hit: bool,
+    /// Dégâts infligés.
+    #[serde(default)]
+    pub damage: f32,
+    /// Santé restante de la cible.
+    #[serde(default)]
+    pub health_left: Option<f32>,
+    /// La cible est morte.
+    #[serde(default)]
+    pub killed: bool,
+    /// Rembobinage appliqué (ms).
+    #[serde(default)]
+    pub rewind_ms: f32,
+    /// Raison d'un échec ou d'un refus (lisible).
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// Raison d'un refus de connexion.
@@ -190,6 +232,8 @@ pub enum ServerMessage {
         /// Message affiché aux joueurs.
         message: String,
     },
+    /// Phase 35 : résultat d'un tir validé (ou refusé) par le serveur.
+    Combat(CombatEvent),
 }
 
 /// Encode un message fiable en JSON.
@@ -417,6 +461,10 @@ impl Snapshot {
     /// # Errors
     /// [`NetError::Decode`] si le paquet est tronqué ou d'un autre type.
     pub fn decode(bytes: &[u8]) -> Result<Self, NetError> {
+        // Phase 35 : instantané compact (bit à bit).
+        if bytes.first() == Some(&crate::packed::KIND_SNAPSHOT_PACKED) {
+            return crate::packed::decode_packed(bytes);
+        }
         let mut r = ByteReader::new(bytes, "instantané");
         let kind = r.u8()?;
         if kind != KIND_SNAPSHOT {
