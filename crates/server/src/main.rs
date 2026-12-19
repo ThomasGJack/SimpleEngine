@@ -11,6 +11,9 @@
 //!   --ticks N             s'arrête après N ticks
 //!   --seconds N           s'arrête après N secondes
 //!   --headless            accepté pour la cohérence ; le serveur n'a jamais de fenêtre
+//!   --resources D         ressources (D/<nom>/<nom>.seres) : scripts server/ + shared/
+//!                         exécutés ici, client/ + shared/ envoyés aux joueurs ; console sur
+//!                         l'entrée standard (`restart <ressource>`, `list`, `stop`, `help`)
 //! ```
 
 use std::path::PathBuf;
@@ -21,14 +24,17 @@ use se_core::{ENGINE_NAME, ENGINE_VERSION, Engine};
 use se_net::{
     NetServer, PROTOCOL_VERSION, Replicated, ReplicationRegistry, ServerConfig, ServerEvent,
 };
+use se_resources::{ConsoleCommand, ResourceManager, Side};
+use se_script::{ScriptHost, register_script_component, run_scripts};
 
 const OPTIONS_LIST: &str =
-    "--config, --port, --bind, --scene, --tick-rate, --ticks, --seconds, --headless";
+    "--config, --port, --bind, --scene, --tick-rate, --ticks, --seconds, --headless, --resources";
 
 struct Options {
     config: ServerConfig,
     ticks: Option<u64>,
     seconds: Option<f64>,
+    resources: Option<PathBuf>,
 }
 
 fn parse_value<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -64,6 +70,7 @@ impl Options {
             config: ServerConfig::default(),
             ticks: None,
             seconds: None,
+            resources: None,
         };
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
@@ -80,6 +87,10 @@ impl Options {
                 "--ticks" => options.ticks = Some(parse_value("--ticks", it.next())?),
                 "--seconds" => options.seconds = Some(parse_value("--seconds", it.next())?),
                 "--headless" => {}
+                "--resources" => {
+                    options.resources =
+                        Some(it.next().context("--resources attend un dossier")?.into());
+                }
                 other => {
                     bail!("option inconnue « {other} » ; options disponibles : {OPTIONS_LIST}")
                 }
@@ -90,12 +101,102 @@ impl Options {
     }
 }
 
+/// Démarre les ressources de `dir` côté serveur et installe leurs scripts.
+fn start_resources(engine: &mut Engine, dir: &std::path::Path) -> Result<ResourceManager> {
+    register_script_component(&mut engine.registry)?;
+    let mut manager = ResourceManager::scan(dir, Side::Server)?;
+    let mut host = ScriptHost::new(dir, engine.registry.clone())?;
+    host.watch()?;
+    manager.install_filter(&mut host);
+    for report in manager.start_all(&mut host) {
+        println!("{}", report.summary("démarrée"));
+    }
+    for info in manager.list() {
+        if let Some(e) = info.error {
+            println!("ressource « {} » : {e}", info.name);
+        }
+    }
+    // Les joueurs reçoivent les paquets à leur arrivée : rien à diffuser maintenant.
+    manager.drain_outbox();
+    engine.world.insert_non_send(host);
+    engine.add_fixed_systems(run_scripts);
+    println!(
+        "ressources : « {} » ({} démarrée(s)) — console : « help »",
+        dir.display(),
+        manager.started().len()
+    );
+    Ok(manager)
+}
+
+/// Lit l'entrée standard sur un fil.
+fn spawn_console() -> std::sync::mpsc::Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let stdin = std::io::stdin();
+        let mut line = String::new();
+        while stdin.read_line(&mut line).is_ok_and(|n| n > 0) {
+            if tx.send(std::mem::take(&mut line)).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+/// Exécute une ligne de console sur les ressources.
+fn console_line(engine: &mut Engine, manager: &mut ResourceManager, line: &str) -> String {
+    if line.trim().is_empty() {
+        return String::new();
+    }
+    let command = match ConsoleCommand::parse(line) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
+    let Some(mut host) = engine.world.get_non_send_mut::<ScriptHost>() else {
+        return "scripts désactivés".to_owned();
+    };
+    command
+        .execute(manager, &mut host)
+        .unwrap_or_else(|e| format!("erreur : {e}"))
+}
+
+/// Diffuse aux joueurs les paquets préparés par un (re)démarrage.
+fn broadcast_bundles(net: &mut NetServer, manager: &mut ResourceManager) {
+    for bundle in manager.drain_outbox() {
+        let value = serde_json::to_value(&bundle).unwrap_or_default();
+        let n = net.broadcast_resource(&value);
+        println!(
+            "ressource « {} » envoyée à {n} joueur(s) ({} o)",
+            bundle.resource,
+            bundle.byte_len()
+        );
+    }
+}
+
+/// Envoie à un nouveau joueur les scripts de toutes les ressources démarrées.
+fn send_all_bundles(net: &mut NetServer, manager: &mut ResourceManager, client_id: u64) {
+    for name in manager.started() {
+        match manager.client_bundle(&name) {
+            Ok(bundle) => {
+                let value = serde_json::to_value(&bundle).unwrap_or_default();
+                net.send_resource(client_id, &value);
+            }
+            Err(e) => eprintln!("ressource « {name} » : {e}"),
+        }
+    }
+}
+
 fn main() -> Result<()> {
     let options = Options::parse()?;
     let config = &options.config;
     let mut engine = Engine::new(config.tick_rate)?;
     // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
     se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
+    let mut resources = match &options.resources {
+        Some(dir) => Some(start_resources(&mut engine, dir)?),
+        None => None,
+    };
+    let console = resources.is_some().then(spawn_console);
     if let Some(scene) = &config.scene {
         let count = engine.load_scene(scene)?;
         // Toutes les entités de la scène sont répliquées vers les clients.
@@ -137,6 +238,14 @@ fn main() -> Result<()> {
                 next_tick = now + step; // serveur gelé (débogueur…) : pas de rattrapage massif
             }
         }
+        if let (Some(manager), Some(console)) = (resources.as_mut(), console.as_ref()) {
+            while let Ok(line) = console.try_recv() {
+                println!("{}", console_line(&mut engine, manager, &line));
+            }
+        }
+        if let Some(manager) = resources.as_mut() {
+            broadcast_bundles(&mut net, manager);
+        }
         for event in net.drain_events() {
             match event {
                 ServerEvent::PlayerJoined {
@@ -144,10 +253,15 @@ fn main() -> Result<()> {
                     name,
                     net_id,
                     resumed,
-                } => println!(
-                    "+ {name} (client {client_id}, entité {net_id}){}",
-                    if resumed { ", session reprise" } else { "" }
-                ),
+                } => {
+                    println!(
+                        "+ {name} (client {client_id}, entité {net_id}){}",
+                        if resumed { ", session reprise" } else { "" }
+                    );
+                    if let Some(manager) = resources.as_mut() {
+                        send_all_bundles(&mut net, manager, client_id);
+                    }
+                }
                 ServerEvent::Rejected { client_id, reason } => {
                     println!("refus du client {client_id} : {}", reason.message());
                 }

@@ -14,6 +14,7 @@ se_script.workspace = true
 se_input.workspace = true
 se_i18n.workspace = true
 se_audio.workspace = true
+se_resources.workspace = true
 se_assets.workspace = true
 se_pixel.workspace = true
 bevy_ecs.workspace = true
