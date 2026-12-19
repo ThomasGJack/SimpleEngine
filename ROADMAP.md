@@ -72,6 +72,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 ### [ ] Phase 13 — Mise à jour du cœur (niveau 3)
 - **Livrables :** annonce de mise à jour avec compte à rebours, sauvegarde monde + positions, écran de mise à jour côté client, redémarrage serveur, reconnexion automatique.
 - **Validé si :** scénario complet avec 10 clients : annonce → redémarrage → tous reconnectés et repositionnés en moins de 30 s.
+- **État :** partie 1 faite (annonce + compte à rebours, écran de mise à jour, instantané du monde, relance du serveur avec `--restore`). Reste la reconnexion automatique par jeton et la persistance des positions, livrées par la phase 10, puis le test à 10 clients.
 
 ---
 
