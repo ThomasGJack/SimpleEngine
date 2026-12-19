@@ -149,3 +149,27 @@ fn rotation_turns_sprite_counterclockwise() {
     let b = r.render(&camera, &[standing]).unwrap();
     assert!(!is_white(&b, 44, 32) && is_white(&b, 32, 20));
 }
+
+#[test]
+fn uv_rect_shows_spritesheet_frame_and_texture_can_be_replaced() {
+    let Some(mut r) = renderer() else { return };
+    // Bande 2×1 : rouge à gauche, vert à droite.
+    let sheet = ImageData::from_rgba(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]).unwrap();
+    let texture = r.load_texture(&sheet).unwrap();
+    let camera = Camera2d::new(Vec2::ZERO, 2.0);
+    let mut sprite = Sprite::new(texture, Vec2::ZERO, Vec2::splat(2.0));
+    sprite.uv = Sprite::uv_from_pixels([1, 0, 1, 1], (2, 1));
+    let img = r.render(&camera, &[sprite]).unwrap();
+    let p = img.pixel(32, 32).unwrap();
+    assert!(p[1] > 200 && p[0] < 50, "frame 2 (verte) attendue : {p:?}");
+    // Rechargement à chaud : même identifiant, nouvelle image (taille différente).
+    let blue = ImageData::from_rgba(1, 1, vec![0, 0, 255, 255]).unwrap();
+    r.replace_texture(texture, &blue).unwrap();
+    sprite.uv = Sprite::FULL_UV;
+    let p = r.render(&camera, &[sprite]).unwrap().pixel(32, 32).unwrap();
+    assert!(
+        p[2] > 200 && p[1] < 50,
+        "texture remplacée attendue : {p:?}"
+    );
+    assert!(r.replace_texture(se_render::TextureId(99), &blue).is_err());
+}

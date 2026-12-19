@@ -13,6 +13,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 pub struct Viewport {
     sprites: SpriteRenderer,
     textures: SceneTextures,
+    last_reload_check: Option<std::time::Instant>,
     target: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32))>,
     /// Texture enregistrée auprès d'egui.
     pub texture_id: Option<egui::TextureId>,
@@ -31,6 +32,7 @@ impl Viewport {
         Self {
             sprites,
             textures: SceneTextures::new(asset_root),
+            last_reload_check: None,
             target: None,
             texture_id: None,
             camera: Camera2d::new(Vec2::ZERO, 12.0),
@@ -87,8 +89,30 @@ impl Viewport {
             }
             self.target = Some((texture, view, size));
         }
+        // Rechargement à chaud des images modifiées (spritesheets du pixel art, PNG externes).
+        if self
+            .last_reload_check
+            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(500))
+        {
+            self.last_reload_check = Some(std::time::Instant::now());
+            let sprites_renderer = &mut self.sprites;
+            for (_, result) in self
+                .textures
+                .reload_changed(&mut |id, path: &std::path::Path| {
+                    let img = load_image(path)?;
+                    sprites_renderer.replace_texture(gpu, id, &img)?;
+                    Ok::<_, se_render::RenderError>((img.width(), img.height()))
+                })
+            {
+                if let Err(e) = result {
+                    eprintln!("{e}");
+                }
+            }
+        }
         let mut load = |path: &std::path::Path| {
-            load_image(path).and_then(|img| self.sprites.load_texture(gpu, &img))
+            let img = load_image(path)?;
+            let size = (img.width(), img.height());
+            self.sprites.load_texture(gpu, &img).map(|id| (id, size))
         };
         let alpha = engine.alpha();
         let sprites = collect_sprites(

@@ -39,6 +39,7 @@ use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
 use se_physics::{PhysicsConfig, add_physics_systems, register_physics_components};
+use se_pixel::{AnimLibrary, animate_sprites, register_pixel_components};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
 use se_script::{ScriptHost, register_script_component, run_scripts};
 use winit::application::ApplicationHandler;
@@ -47,6 +48,9 @@ use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
+
+/// Intervalle de vérification des images modifiées sur le disque.
+const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
 
 const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --demo-spin, \
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
@@ -172,6 +176,12 @@ fn build_engine(options: &Options) -> Result<Engine> {
     }
     register_script_component(&mut engine.registry)?;
     register_physics_components(&mut engine.registry)?;
+    // Pixel art : animations de spritesheets (.seanim relus à chaud).
+    register_pixel_components(&mut engine.registry)?;
+    engine
+        .world
+        .insert_resource(AnimLibrary::new(asset_root(options)));
+    engine.add_fixed_systems(animate_sprites);
     let scripts = options
         .scripts
         .clone()
@@ -270,7 +280,7 @@ fn run_headless_mcp(options: &Options, mut engine: Engine, mut mcp: McpRuntime) 
         if !mcp.run.paused {
             engine.advance(elapsed);
         }
-        print_script_logs(&engine, &mut log_seq);
+        print_script_logs(&mut engine, &mut log_seq);
         if options.ticks.is_some_and(|max| engine.tick_count() >= max) {
             break;
         }
@@ -296,7 +306,7 @@ fn run_without_window(options: &Options) -> Result<()> {
             fast: options.fast,
         },
     );
-    print_script_logs(&engine, &mut 0);
+    print_script_logs(&mut engine, &mut 0);
     save_if_asked(&mut engine, options.save.as_deref())?;
     let seconds = report.elapsed.as_secs_f64();
     say!(
@@ -328,12 +338,18 @@ struct App {
     /// Historique des raccourcis clavier quand le MCP est éteint.
     local_history: CommandHistory,
     paused: bool,
+    last_reload_check: Instant,
     modifiers: ModifiersState,
     error: Option<anyhow::Error>,
 }
 
 /// Affiche les nouveaux messages des scripts (erreurs avec fichier et ligne).
-fn print_script_logs(engine: &Engine, seq: &mut u64) {
+fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
+    if let Some(mut library) = engine.world.get_resource_mut::<AnimLibrary>() {
+        for message in library.take_messages() {
+            say!("{message}");
+        }
+    }
     if let Some(host) = engine.world.get_non_send::<ScriptHost>() {
         for log in host.logs.since(*seq) {
             say!("{log}");
@@ -366,6 +382,7 @@ impl App {
             fps: 0.0,
             total_frames: 0,
             sprite_count: 0,
+            last_reload_check: now,
             log_seq: 0,
             paused,
             mcp,
@@ -498,7 +515,28 @@ impl App {
         let Some(renderer) = &mut self.renderer else {
             return Ok(FrameStatus::Skipped);
         };
-        let mut load = |path: &Path| load_image(path).and_then(|img| renderer.load_texture(&img));
+        // Rechargement à chaud des images (spritesheets exportées par l'éditeur pixel art ou
+        // le MCP, PNG remplacés à la main) : vérifié deux fois par seconde.
+        let now = Instant::now();
+        if now.duration_since(self.last_reload_check) >= TEXTURE_RELOAD_INTERVAL {
+            self.last_reload_check = now;
+            let reloaded = self.textures.reload_changed(&mut |id, path: &Path| {
+                let img = load_image(path)?;
+                renderer.replace_texture(id, &img)?;
+                Ok::<_, se_render::RenderError>((img.width(), img.height()))
+            });
+            for (image, result) in reloaded {
+                match result {
+                    Ok(()) => say!("image « {image} » rechargée à chaud"),
+                    Err(e) => say!("{e}"),
+                }
+            }
+        }
+        let mut load = |path: &Path| {
+            let img = load_image(path)?;
+            let size = (img.width(), img.height());
+            renderer.load_texture(&img).map(|id| (id, size))
+        };
         let sprites = collect_sprites(
             &mut self.engine.world,
             &self.engine.registry,
@@ -533,7 +571,7 @@ impl App {
         if !self.paused {
             self.engine.advance(elapsed);
         }
-        print_script_logs(&self.engine, &mut self.log_seq);
+        print_script_logs(&mut self.engine, &mut self.log_seq);
 
         let Some(renderer) = &mut self.renderer else {
             return Ok(());

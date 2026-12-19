@@ -14,6 +14,7 @@ se_command.workspace = true
 se_script.workspace = true
 se_mcp.workspace = true
 se_physics.workspace = true
+se_pixel.workspace = true
 client = { path = "../client" }
 bevy_ecs.workspace = true
 glam.workspace = true

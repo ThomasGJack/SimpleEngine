@@ -141,7 +141,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aeb9553e62312c8756a5979254fc6d7da8bbeb5986a1e17037fab932f7037917"
 dependencies = [
  "clipboard-win",
- "image",
+ "image 0.25.9",
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -172,6 +172,20 @@ name = "as-raw-xcb-connection"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "175571dd1d178ced59193a6fc02dde1b972eb0bc56c892cde9beeceac5bf0f6b"
+
+[[package]]
+name = "asefile"
+version = "0.3.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "556cab74f613f2bcf3ab5dc5bbd2220fe2e1a4e7380fbaff96c5333a117066b4"
+dependencies = [
+ "bitflags 2.13.2",
+ "byteorder",
+ "flate2",
+ "image 0.24.9",
+ "log",
+ "nohash",
+]
 
 [[package]]
 name = "ash"
@@ -690,6 +704,7 @@ dependencies = [
  "se_mcp",
  "se_net",
  "se_physics",
+ "se_pixel",
  "se_render",
  "se_script",
  "se_ui",
@@ -727,6 +742,12 @@ checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "color_quant"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
 
 [[package]]
 name = "concurrent-queue"
@@ -1083,6 +1104,7 @@ dependencies = [
  "se_ecs",
  "se_mcp",
  "se_physics",
+ "se_pixel",
  "se_render",
  "se_script",
  "serde",
@@ -2001,6 +2023,18 @@ dependencies = [
 
 [[package]]
 name = "image"
+version = "0.24.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5690139d2f55868e080017335e4b94cb7414274c74f1669c84fb5feba2c9f69d"
+dependencies = [
+ "bytemuck",
+ "byteorder",
+ "color_quant",
+ "num-traits",
+]
+
+[[package]]
+name = "image"
 version = "0.25.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6506c6c10786659413faa717ceebcb8f70731c0a60cbae39795fdf114519c1a"
@@ -2601,6 +2635,12 @@ dependencies = [
  "cfg_aliases",
  "libc",
 ]
+
+[[package]]
+name = "nohash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0f889fb66f7acdf83442c35775764b51fed3c606ab9cee51500dbde2cf528ca"
 
 [[package]]
 name = "nohash-hasher"
@@ -3857,6 +3897,7 @@ dependencies = [
 name = "se_command"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bevy_ecs",
  "se_core",
  "se_ecs",
@@ -3922,6 +3963,7 @@ dependencies = [
  "se_ecs",
  "se_i18n",
  "se_input",
+ "se_pixel",
  "se_script",
  "serde",
  "serde_json",
@@ -3966,6 +4008,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_pixel"
+version = "0.1.0"
+dependencies = [
+ "asefile",
+ "bevy_ecs",
+ "image 0.25.9",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_render"
 version = "0.1.0"
 dependencies = [
@@ -3973,7 +4030,7 @@ dependencies = [
  "bytemuck",
  "glam 0.34.3",
  "gltf",
- "image",
+ "image 0.25.9",
  "pollster",
  "thiserror 2.0.21",
  "wgpu",

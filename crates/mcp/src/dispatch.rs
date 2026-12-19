@@ -56,7 +56,7 @@ pub struct ToolContext<'a> {
     pub screenshot: Option<ScreenshotFn<'a>>,
 }
 
-type Out = Result<(Vec<ToolContent>, String), String>;
+pub(crate) type Out = Result<(Vec<ToolContent>, String), String>;
 
 fn arg_id(args: &Map<String, Value>) -> Result<EntityId, String> {
     args.get("id")
@@ -66,18 +66,18 @@ fn arg_id(args: &Map<String, Value>) -> Result<EntityId, String> {
         .ok_or_else(|| "argument « id » manquant ou invalide (entier ≥ 1 attendu)".to_owned())
 }
 
-fn arg_str<'a>(args: &'a Map<String, Value>, name: &str) -> Result<&'a str, String> {
+pub(crate) fn arg_str<'a>(args: &'a Map<String, Value>, name: &str) -> Result<&'a str, String> {
     args.get(name)
         .and_then(Value::as_str)
         .ok_or_else(|| format!("argument « {name} » manquant (texte attendu)"))
 }
 
-fn confirmed(args: &Map<String, Value>) -> bool {
+pub(crate) fn confirmed(args: &Map<String, Value>) -> bool {
     args.get("confirm").and_then(Value::as_bool) == Some(true)
 }
 
 /// Chemin relatif sûr sous `root`, avec l'extension `ext`.
-fn safe_path(root: &Path, rel: &str, ext: &str) -> Result<PathBuf, String> {
+pub(crate) fn safe_path(root: &Path, rel: &str, ext: &str) -> Result<PathBuf, String> {
     let rel_path = Path::new(rel);
     let ok = !rel.is_empty()
         && rel_path
@@ -97,12 +97,17 @@ fn safe_path(root: &Path, rel: &str, ext: &str) -> Result<PathBuf, String> {
     Ok(root.join(rel_path))
 }
 
-fn json_text(value: &Value) -> ToolContent {
+pub(crate) fn json_text(value: &Value) -> ToolContent {
     ToolContent::Text(serde_json::to_string_pretty(value).unwrap_or_default())
 }
 
 impl ToolContext<'_> {
-    fn execute(&mut self, client: &str, tool: &str, command: Command) -> Result<Value, String> {
+    pub(crate) fn execute(
+        &mut self,
+        client: &str,
+        tool: &str,
+        command: Command,
+    ) -> Result<Value, String> {
         let source = CommandSource::Mcp {
             client: client.to_owned(),
             tool: tool.to_owned(),
@@ -528,6 +533,7 @@ impl ToolContext<'_> {
             "get_logs" => self.get_logs(args),
             "write_script" => self.write_script(args),
             "reload_script" => self.reload_script(args),
+            other if let Some(out) = self.call_pixel(client, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
                 Err(format!(
                     "outil « {other} » inconnu ; outils : {}",

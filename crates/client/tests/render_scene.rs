@@ -35,7 +35,8 @@ fn render(
     let alpha = engine.alpha();
     let mut load = |path: &Path| {
         let image = ImageData::from_png_file(path)?;
-        r.load_texture(&image)
+        let size = (image.width(), image.height());
+        r.load_texture(&image).map(|id| (id, size))
     };
     let sprites = collect_sprites(
         &mut engine.world,
@@ -110,7 +111,8 @@ fn rendering_interpolates_between_ticks() {
     assert!((alpha - 0.5).abs() < 1e-3);
     let mut load = |path: &Path| {
         let image = ImageData::from_png_file(path)?;
-        r.load_texture(&image)
+        let size = (image.width(), image.height());
+        r.load_texture(&image).map(|id| (id, size))
     };
     let sprites = collect_sprites(
         &mut engine.world,

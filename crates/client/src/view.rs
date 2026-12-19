@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use bevy_ecs::world::World;
@@ -37,10 +38,22 @@ pub fn load_image(path: &Path) -> Result<se_render::ImageData, se_render::Render
     se_render::ImageData::from_png_file(path)
 }
 
+/// Texture chargée et ce qu'il faut pour la recharger à chaud.
+#[derive(Debug, Clone, Copy)]
+struct Loaded {
+    id: TextureId,
+    size: (u32, u32),
+    modified: Option<SystemTime>,
+}
+
+fn modified_time(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
 /// Textures chargées, par chemin d'image de la scène.
 pub struct SceneTextures {
     asset_root: PathBuf,
-    by_image: HashMap<String, TextureId>,
+    by_image: HashMap<String, Loaded>,
 }
 
 impl SceneTextures {
@@ -71,34 +84,70 @@ impl SceneTextures {
         self.by_image.is_empty()
     }
 
-    /// Texture de `image`, chargée avec `load` à la première demande.
+    /// Texture de `image` et sa taille en pixels, chargée avec `load` à la première demande.
     ///
     /// # Errors
     /// Erreur de `load` (fichier absent, PNG invalide), avec le chemin complet essayé.
     pub fn get_or_load<E>(
         &mut self,
         image: &str,
-        load: &mut impl FnMut(&Path) -> Result<TextureId, E>,
-    ) -> Result<TextureId>
+        load: &mut impl FnMut(&Path) -> Result<(TextureId, (u32, u32)), E>,
+    ) -> Result<(TextureId, (u32, u32))>
     where
         E: std::error::Error + Send + Sync + 'static,
     {
-        if let Some(id) = self.by_image.get(image) {
-            return Ok(*id);
+        if let Some(loaded) = self.by_image.get(image) {
+            return Ok((loaded.id, loaded.size));
         }
         let path = if image == BUILTIN_WHITE {
             PathBuf::from(BUILTIN_WHITE)
         } else {
             self.asset_root.join(image)
         };
-        let id = load(&path).with_context(|| {
+        let modified = modified_time(&path);
+        let (id, size) = load(&path).with_context(|| {
             format!(
                 "image « {image} » du sprite introuvable ou invalide (dossier d'assets : « {} »)",
                 self.asset_root.display()
             )
         })?;
-        self.by_image.insert(image.to_owned(), id);
-        Ok(id)
+        self.by_image
+            .insert(image.to_owned(), Loaded { id, size, modified });
+        Ok((id, size))
+    }
+
+    /// Rechargement à chaud : recharge avec `replace` (même identifiant de texture) chaque
+    /// image dont le fichier a changé depuis son chargement. Renvoie, par image, `Ok` ou
+    /// l'erreur (l'ancienne texture reste alors affichée et on réessaiera au prochain
+    /// changement du fichier).
+    pub fn reload_changed<E: std::fmt::Display>(
+        &mut self,
+        replace: &mut impl FnMut(TextureId, &Path) -> Result<(u32, u32), E>,
+    ) -> Vec<(String, Result<(), String>)> {
+        let mut report = Vec::new();
+        let mut names: Vec<&String> = self.by_image.keys().collect();
+        names.sort();
+        let names: Vec<String> = names.into_iter().cloned().collect();
+        for image in names {
+            let path = self.asset_root.join(&image);
+            let modified = modified_time(&path);
+            let Some(loaded) = self.by_image.get_mut(&image) else {
+                continue;
+            };
+            if modified.is_none() || modified == loaded.modified {
+                continue;
+            }
+            loaded.modified = modified;
+            let result = match replace(loaded.id, &path) {
+                Ok(size) => {
+                    loaded.size = size;
+                    Ok(())
+                }
+                Err(e) => Err(format!("image « {image} » non rechargée : {e}")),
+            };
+            report.push((image, result));
+        }
+        report
     }
 }
 
@@ -120,7 +169,7 @@ pub fn collect_sprites<E>(
     registry: &ComponentRegistry,
     alpha: f32,
     textures: &mut SceneTextures,
-    load: &mut impl FnMut(&Path) -> Result<TextureId, E>,
+    load: &mut impl FnMut(&Path) -> Result<(TextureId, (u32, u32)), E>,
 ) -> Result<Vec<se_render::Sprite>>
 where
     E: std::error::Error + Send + Sync + 'static,
@@ -135,7 +184,10 @@ where
             continue;
         };
         let transform = interpolated_transform(&entity_ref, alpha).unwrap_or_default();
-        let texture = textures.get_or_load(&sprite.image, load)?;
+        let (texture, texture_size) = textures.get_or_load(&sprite.image, load)?;
+        let uv = sprite.region.map_or(se_render::Sprite::FULL_UV, |rect| {
+            se_render::Sprite::uv_from_pixels(rect, texture_size)
+        });
         sprites.push(se_render::Sprite {
             texture,
             position: transform.translation,
@@ -143,6 +195,7 @@ where
             rotation: transform.rotation,
             color: sprite.color,
             filter: sprite.filter.map(to_render_filter),
+            uv,
         });
     }
     Ok(sprites)
@@ -177,20 +230,20 @@ mod tests {
     fn textures_are_loaded_once_and_errors_name_the_image() {
         let mut textures = SceneTextures::new("/assets");
         let mut calls = 0;
-        let mut load = |path: &Path| -> Result<TextureId, std::io::Error> {
+        let mut load = |path: &Path| -> Result<(TextureId, (u32, u32)), std::io::Error> {
             calls += 1;
             if path.ends_with("absent.png") {
                 Err(std::io::Error::new(std::io::ErrorKind::NotFound, "absent"))
             } else {
-                Ok(TextureId(7))
+                Ok((TextureId(7), (4, 4)))
             }
         };
         assert_eq!(
             textures.get_or_load("a.png", &mut load).unwrap(),
-            TextureId(7)
+            (TextureId(7), (4, 4))
         );
         assert_eq!(
-            textures.get_or_load("a.png", &mut load).unwrap(),
+            textures.get_or_load("a.png", &mut load).unwrap().0,
             TextureId(7)
         );
         let err = format!(
@@ -202,5 +255,38 @@ mod tests {
             "{err}"
         );
         assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn changed_files_are_reloaded_with_same_texture() {
+        let dir = std::env::temp_dir().join(format!("se_view_reload_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.png");
+        std::fs::write(&file, b"v1").unwrap();
+        let mut textures = SceneTextures::new(&dir);
+        let mut load = |_: &Path| -> Result<(TextureId, (u32, u32)), std::io::Error> {
+            Ok((TextureId(3), (2, 2)))
+        };
+        textures.get_or_load("a.png", &mut load).unwrap();
+        let mut replaced = Vec::new();
+        let mut replace = |id: TextureId, _: &Path| -> Result<(u32, u32), String> {
+            replaced.push(id);
+            Ok((8, 2))
+        };
+        assert!(textures.reload_changed(&mut replace).is_empty());
+        // Date de modification différente (certains systèmes n'ont qu'une précision d'1 s).
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        let report = textures.reload_changed(&mut replace);
+        assert_eq!(report.len(), 1);
+        assert!(report[0].1.is_ok());
+        assert_eq!(replaced, vec![TextureId(3)]);
+        assert_eq!(textures.get_or_load("a.png", &mut load).unwrap().1, (8, 2));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

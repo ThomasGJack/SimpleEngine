@@ -91,6 +91,10 @@ pub struct Sprite {
     /// Filtrage propre à ce sprite ; absent = filtrage du projet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<SpriteFilter>,
+    /// Partie de l'image affichée, en pixels `[x, y, largeur, hauteur]` depuis le coin haut
+    /// gauche (frame d'une spritesheet) ; absent = toute l'image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<[u32; 4]>,
 }
 
 impl Sprite {
@@ -110,6 +114,7 @@ impl Sprite {
             size: Self::default_size(),
             color: Self::default_color(),
             filter: None,
+            region: None,
         }
     }
 }

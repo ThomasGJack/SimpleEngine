@@ -19,7 +19,7 @@ pub struct ToolDef {
     pub permission: Permission,
 }
 
-fn object(properties: Value, required: &[&str]) -> Value {
+pub(crate) fn object(properties: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": properties, "required": required })
 }
 
@@ -176,5 +176,6 @@ pub fn tool_defs() -> Vec<ToolDef> {
     ];
     // Phase 7 : actions d'entrée, traductions, sons.
     defs.extend(crate::game_data::defs());
+    defs.extend(crate::pixel::pixel_tool_defs());
     defs
 }

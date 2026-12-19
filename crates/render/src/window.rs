@@ -117,6 +117,18 @@ impl WindowRenderer {
         self.sprites.load_texture(&self.gpu, image)
     }
 
+    /// Remplace l'image d'une texture (rechargement à chaud).
+    ///
+    /// # Errors
+    /// Voir [`SpriteRenderer::replace_texture`].
+    pub fn replace_texture(
+        &mut self,
+        id: crate::TextureId,
+        image: &crate::ImageData,
+    ) -> Result<(), RenderError> {
+        self.sprites.replace_texture(&self.gpu, id, image)
+    }
+
     /// Taille actuelle de la surface en pixels.
     #[must_use]
     pub fn size(&self) -> (u32, u32) {
