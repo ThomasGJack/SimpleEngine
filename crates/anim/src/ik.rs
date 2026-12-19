@@ -45,7 +45,11 @@ pub fn two_bone_ik(
     let (Some(ga), Some(gb), Some(gc)) = (globals.get(ia), globals.get(ib), globals.get(ic)) else {
         return 0.0;
     };
-    let (a, b, c) = (ga.w_axis.truncate(), gb.w_axis.truncate(), gc.w_axis.truncate());
+    let (a, b, c) = (
+        ga.w_axis.truncate(),
+        gb.w_axis.truncate(),
+        gc.w_axis.truncate(),
+    );
     let t = c.lerp(target, weight.clamp(0.0, 1.0));
     let l1 = (b - a).length();
     let l2 = (c - b).length();
@@ -79,10 +83,7 @@ pub fn two_bone_ik(
     let qa = Quat::from_rotation_arc((b - a).normalize(), (b_new - a).normalize());
     let ra_new = (qa * ra).normalize();
     let c_after_a = b_new + qa * (c - b);
-    let qb = Quat::from_rotation_arc(
-        (c_after_a - b_new).normalize(),
-        (c_new - b_new).normalize(),
-    );
+    let qb = Quat::from_rotation_arc((c_after_a - b_new).normalize(), (c_new - b_new).normalize());
     let rb_new = (qb * qa * rb).normalize();
     let rp = rotation_of(&parent_a);
     if let Some(n) = pose.nodes.get_mut(ia) {
@@ -105,8 +106,13 @@ mod tests {
     #[test]
     fn end_reaches_reachable_target_and_keeps_rotation() {
         let s = chain();
-        let root = Mat4::from_rotation_translation(Quat::from_rotation_y(0.7), Vec3::new(3.0, 0.5, -2.0));
-        for target_local in [Vec3::new(0.5, 1.6, 0.3), Vec3::new(-1.0, 1.2, 0.0), Vec3::new(0.0, 2.9, 0.1)] {
+        let root =
+            Mat4::from_rotation_translation(Quat::from_rotation_y(0.7), Vec3::new(3.0, 0.5, -2.0));
+        for target_local in [
+            Vec3::new(0.5, 1.6, 0.3),
+            Vec3::new(-1.0, 1.2, 0.0),
+            Vec3::new(0.0, 2.9, 0.1),
+        ] {
             let mut pose = crate::pose::LocalPose::rest(&s);
             let target = root.transform_point3(target_local);
             let pole = root.transform_point3(Vec3::new(0.0, 2.0, 1.0));
@@ -129,7 +135,15 @@ mod tests {
     fn unreachable_target_stretches_toward_it() {
         let s = chain();
         let mut pose = crate::pose::LocalPose::rest(&s);
-        let miss = two_bone_ik(&s, &mut pose, Mat4::IDENTITY, [1, 2, 3], Vec3::new(3.0, 1.0, 0.0), Vec3::Z, 1.0);
+        let miss = two_bone_ik(
+            &s,
+            &mut pose,
+            Mat4::IDENTITY,
+            [1, 2, 3],
+            Vec3::new(3.0, 1.0, 0.0),
+            Vec3::Z,
+            1.0,
+        );
         assert!((miss - 1.0).abs() < 1e-2, "{miss}");
     }
 }

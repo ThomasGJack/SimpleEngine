@@ -213,7 +213,11 @@ pub fn step_interactions(world: &mut World, tick: u64, rate: f32) {
 }
 
 fn ia_duration(d: f32) -> f32 {
-    if d.is_finite() && d > 0.0 { d } else { default_duration() }
+    if d.is_finite() && d > 0.0 {
+        d
+    } else {
+        default_duration()
+    }
 }
 
 /// Côté client : temps des interactions d'après le tick serveur affiché (`server_tick`,
@@ -304,22 +308,40 @@ mod tests {
     fn pair_is_placed_face_to_face_then_removed() {
         let mut world = World::new();
         let a = world
-            .spawn((EntityId(1), Transform3d::from_xyz(0.0, 0.0, 0.0), Interaction::handshake(2)))
+            .spawn((
+                EntityId(1),
+                Transform3d::from_xyz(0.0, 0.0, 0.0),
+                Interaction::handshake(2),
+            ))
             .id();
         let b = world
-            .spawn((EntityId(2), Transform3d::from_xyz(3.0, 0.0, 0.0), Interaction::handshake(1)))
+            .spawn((
+                EntityId(2),
+                Transform3d::from_xyz(3.0, 0.0, 0.0),
+                Interaction::handshake(1),
+            ))
             .id();
         let lonely = world
-            .spawn((EntityId(3), Transform3d::IDENTITY, Interaction::handshake(9)))
+            .spawn((
+                EntityId(3),
+                Transform3d::IDENTITY,
+                Interaction::handshake(9),
+            ))
             .id();
         step_interactions(&mut world, 10, 20.0);
-        assert!(world.get::<Interaction>(lonely).is_none(), "partenaire absent : retirée");
+        assert!(
+            world.get::<Interaction>(lonely).is_none(),
+            "partenaire absent : retirée"
+        );
         let (ia, ib) = (
             world.get::<Interaction>(a).unwrap().clone(),
             world.get::<Interaction>(b).unwrap().clone(),
         );
         assert_eq!((ia.start_tick, ib.start_tick), (11, 11));
-        let (ta, tb) = (world.get::<Transform3d>(a).unwrap(), world.get::<Transform3d>(b).unwrap());
+        let (ta, tb) = (
+            world.get::<Transform3d>(a).unwrap(),
+            world.get::<Transform3d>(b).unwrap(),
+        );
         assert!((ta.translation - Vec3::new(1.125, 0.0, 0.0)).length() < 1e-5);
         assert!((tb.translation - Vec3::new(1.875, 0.0, 0.0)).length() < 1e-5);
         assert!((ta.forward() - Vec3::X).length() < 1e-5);

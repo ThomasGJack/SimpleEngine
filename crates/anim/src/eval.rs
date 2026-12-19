@@ -152,7 +152,12 @@ pub fn evaluate_entity(
 
 /// Palette d'os (repère du modèle) de `entity`, `None` si pas de squelette.
 #[must_use]
-pub fn entity_palette(world: &World, entity: Entity, extra: f32, root: Option<Mat4>) -> Option<Vec<Mat4>> {
+pub fn entity_palette(
+    world: &World,
+    entity: Entity,
+    extra: f32,
+    root: Option<Mat4>,
+) -> Option<Vec<Mat4>> {
     evaluate_entity(world, entity, extra, root).map(|r| r.palette())
 }
 

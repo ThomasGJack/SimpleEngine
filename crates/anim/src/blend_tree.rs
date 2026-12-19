@@ -111,7 +111,10 @@ mod tests {
         }
         weights_2d(&pts, Vec2::new(0.5, 0.5), &mut w);
         assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-5);
-        assert!(w[1] > 0.0 && w[3] > 0.0 && w[2] == 0.0 && w[4] == 0.0, "{w:?}");
+        assert!(
+            w[1] > 0.0 && w[3] > 0.0 && w[2] == 0.0 && w[4] == 0.0,
+            "{w:?}"
+        );
         assert!((w[1] - w[3]).abs() < 1e-5, "symétrie {w:?}");
     }
 }

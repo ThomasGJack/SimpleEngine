@@ -238,8 +238,12 @@ impl AnimGraphAsset {
         for state in self.states.values() {
             match &state.motion {
                 Motion::Clip { name, .. } => out.push(name),
-                Motion::Blend1d { children, .. } => out.extend(children.iter().map(|c| c.clip.as_str())),
-                Motion::Blend2d { children, .. } => out.extend(children.iter().map(|c| c.clip.as_str())),
+                Motion::Blend1d { children, .. } => {
+                    out.extend(children.iter().map(|c| c.clip.as_str()))
+                }
+                Motion::Blend2d { children, .. } => {
+                    out.extend(children.iter().map(|c| c.clip.as_str()))
+                }
             }
         }
         out.sort_unstable();
@@ -261,7 +265,11 @@ impl AnimGraphAsset {
         let states = || self.states.keys().cloned().collect::<Vec<_>>().join(", ");
         let params = || {
             let p: Vec<_> = self.parameters.keys().cloned().collect();
-            if p.is_empty() { "aucun".to_owned() } else { p.join(", ") }
+            if p.is_empty() {
+                "aucun".to_owned()
+            } else {
+                p.join(", ")
+            }
         };
         if self.states.is_empty() {
             return Err("aucun état ; ajouter au moins un état dans « states »".into());
@@ -756,13 +764,22 @@ mod tests {
         let mut g = AnimGraphAsset::locomotion_template();
         g.entry = "voler".into();
         let err = g.validate().unwrap_err();
-        assert!(err.contains("voler") && err.contains("locomotion, salut"), "{err}");
+        assert!(
+            err.contains("voler") && err.contains("locomotion, salut"),
+            "{err}"
+        );
         let mut g = AnimGraphAsset::locomotion_template();
         g.transitions[0].conditions[0].parameter = "sauter".into();
         let err = g.validate().unwrap_err();
-        assert!(err.contains("sauter") && err.contains("dir_x, dir_y, saluer, vitesse"), "{err}");
+        assert!(
+            err.contains("sauter") && err.contains("dir_x, dir_y, saluer, vitesse"),
+            "{err}"
+        );
         let err = AnimGraphAsset::from_json("{\"version\": 2}").unwrap_err();
-        assert!(err.contains("JSON invalide") || err.contains("version"), "{err}");
+        assert!(
+            err.contains("JSON invalide") || err.contains("version"),
+            "{err}"
+        );
     }
 
     #[test]

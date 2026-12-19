@@ -41,8 +41,8 @@ pub use eval::{
 };
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
 pub use graph::{
-    AnimGraph, AnimGraphAsset, Blending, Condition, CondOp, GRAPH_EXTENSION, GRAPH_VERSION,
-    Motion, ParamDef, ParamKind, StateDef, Transition,
+    AnimGraph, AnimGraphAsset, Blending, CondOp, Condition, GRAPH_EXTENSION, GRAPH_VERSION, Motion,
+    ParamDef, ParamKind, StateDef, Transition,
 };
 pub use ik::two_bone_ik;
 pub use interaction::{HANDSHAKE, Interaction};
@@ -53,4 +53,4 @@ pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
     load_skeleton_glb,
 };
-pub use system::{anim_step, install_anim, register_anim_components};
+pub use system::{AnimSettings, anim_step, install_anim, register_anim_components};

@@ -123,7 +123,11 @@ impl LocalPose {
     pub fn globals(&self, skeleton: &Skeleton, root: Mat4) -> Vec<Mat4> {
         let mut out: Vec<Mat4> = Vec::with_capacity(self.nodes.len());
         for (node, trs) in skeleton.nodes.iter().zip(&self.nodes) {
-            let parent = node.parent.and_then(|p| out.get(p)).copied().unwrap_or(root);
+            let parent = node
+                .parent
+                .and_then(|p| out.get(p))
+                .copied()
+                .unwrap_or(root);
             out.push(parent * trs.matrix());
         }
         out
@@ -162,7 +166,11 @@ impl BoneMask {
     ///
     /// # Errors
     /// [`AnimError::UnknownBone`] avec la liste des os existants.
-    pub fn from_roots(skeleton: &Skeleton, roots: &[String], model: &str) -> Result<Self, AnimError> {
+    pub fn from_roots(
+        skeleton: &Skeleton,
+        roots: &[String],
+        model: &str,
+    ) -> Result<Self, AnimError> {
         if roots.is_empty() {
             return Ok(Self::all(skeleton));
         }
@@ -263,7 +271,10 @@ pub(crate) mod tests {
         let mut half = rest.clone();
         half.blend(&bent, 0.5);
         let angle = half.nodes[1].rotation.angle_between(Quat::IDENTITY);
-        assert!((angle - std::f32::consts::FRAC_PI_4).abs() < 1e-4, "{angle}");
+        assert!(
+            (angle - std::f32::consts::FRAC_PI_4).abs() < 1e-4,
+            "{angle}"
+        );
         // Masque « b » : a (le seul os animé) n'est pas touché.
         let mask = BoneMask::from_roots(&s, &["b".to_owned()], "test").unwrap();
         assert_eq!(mask.weights, vec![0.0, 0.0, 1.0, 1.0, 0.0]);
@@ -276,6 +287,9 @@ pub(crate) mod tests {
         let err = BoneMask::from_roots(&s, &["bras".to_owned()], "m.glb")
             .unwrap_err()
             .to_string();
-        assert!(err.contains("bras") && err.contains("racine, a, b, c, d"), "{err}");
+        assert!(
+            err.contains("bras") && err.contains("racine, a, b, c, d"),
+            "{err}"
+        );
     }
 }

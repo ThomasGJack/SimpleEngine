@@ -135,7 +135,11 @@ impl BoneMap {
         let mut pairs = Vec::new();
         let mut names = Vec::new();
         for (si, name, table) in candidates {
-            let name = if table && mirrored { swap_side(&name) } else { name };
+            let name = if table && mirrored {
+                swap_side(&name)
+            } else {
+                name
+            };
             if let Some(ti) = target.node_index(&name)
                 && !pairs.iter().any(|(_, t)| *t == ti)
             {
@@ -171,7 +175,10 @@ impl BoneMap {
     /// Paire dont l'os cible est le plus proche de la racine (le bassin).
     #[must_use]
     pub fn root_pair(&self, target: &Skeleton) -> Option<(usize, usize)> {
-        self.pairs.iter().copied().min_by_key(|(_, t)| depth(target, *t))
+        self.pairs
+            .iter()
+            .copied()
+            .min_by_key(|(_, t)| depth(target, *t))
     }
 }
 
@@ -210,10 +217,15 @@ pub fn retarget_clip(
         let mut gt: Vec<Mat4> = Vec::with_capacity(target.nodes.len());
         let mut local = rest_t.clone();
         for (ti, node) in target.nodes.iter().enumerate() {
-            let parent = node.parent.and_then(|p| gt.get(p)).copied().unwrap_or(Mat4::IDENTITY);
+            let parent = node
+                .parent
+                .and_then(|p| gt.get(p))
+                .copied()
+                .unwrap_or(Mat4::IDENTITY);
             if let (Some(si), Some(rest_global)) = (src_of[ti], gt0.get(ti)) {
                 let delta = rot(&gs[si]) * rot(&gs0[si]).inverse();
-                let world = (map.facing * delta * map.facing.inverse() * rot(rest_global)).normalize();
+                let world =
+                    (map.facing * delta * map.facing.inverse() * rot(rest_global)).normalize();
                 local.nodes[ti].rotation = (rot(&parent).inverse() * world).normalize();
                 if root.is_some_and(|(_, r)| r == ti) {
                     let moved = (gs[si].w_axis - gs0[si].w_axis).truncate();
@@ -288,10 +300,34 @@ mod tests {
         let mut s = Skeleton::default();
         s.nodes = vec![
             node("Armature", None, Vec3::ZERO, Quat::IDENTITY, 0.01),
-            node("mixamorig:Hips", Some(0), Vec3::new(0.0, 100.0, 0.0), twist, 1.0),
-            node("mixamorig:LeftUpLeg", Some(1), twist.inverse() * Vec3::new(10.0, -5.0, 0.0), Quat::IDENTITY, 1.0),
-            node("mixamorig:LeftLeg", Some(2), twist.inverse() * Vec3::new(0.0, -45.0, 0.0), Quat::IDENTITY, 1.0),
-            node("mixamorig:RightUpLeg", Some(1), twist.inverse() * Vec3::new(-10.0, -5.0, 0.0), Quat::IDENTITY, 1.0),
+            node(
+                "mixamorig:Hips",
+                Some(0),
+                Vec3::new(0.0, 100.0, 0.0),
+                twist,
+                1.0,
+            ),
+            node(
+                "mixamorig:LeftUpLeg",
+                Some(1),
+                twist.inverse() * Vec3::new(10.0, -5.0, 0.0),
+                Quat::IDENTITY,
+                1.0,
+            ),
+            node(
+                "mixamorig:LeftLeg",
+                Some(2),
+                twist.inverse() * Vec3::new(0.0, -45.0, 0.0),
+                Quat::IDENTITY,
+                1.0,
+            ),
+            node(
+                "mixamorig:RightUpLeg",
+                Some(1),
+                twist.inverse() * Vec3::new(-10.0, -5.0, 0.0),
+                Quat::IDENTITY,
+                1.0,
+            ),
         ];
         // Clip : la cuisse gauche part vers l'avant (+Z source) de 60° ; le bassin monte de 10 cm.
         let lift = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_3);
@@ -304,14 +340,20 @@ mod tests {
                     property: AnimProperty::Rotation,
                     interpolation: Interpolation::Linear,
                     times: vec![0.0, 1.0],
-                    values: vec![Vec4::from(Quat::IDENTITY), Vec4::from(twist.inverse() * lift * twist)],
+                    values: vec![
+                        Vec4::from(Quat::IDENTITY),
+                        Vec4::from(twist.inverse() * lift * twist),
+                    ],
                 },
                 AnimChannel {
                     node: 1,
                     property: AnimProperty::Translation,
                     interpolation: Interpolation::Linear,
                     times: vec![0.0, 1.0],
-                    values: vec![Vec3::new(0.0, 100.0, 0.0).extend(0.0), Vec3::new(0.0, 110.0, 0.0).extend(0.0)],
+                    values: vec![
+                        Vec3::new(0.0, 100.0, 0.0).extend(0.0),
+                        Vec3::new(0.0, 110.0, 0.0).extend(0.0),
+                    ],
                 },
             ],
         });
@@ -323,11 +365,41 @@ mod tests {
         let mut s = Skeleton::default();
         s.nodes = vec![
             node("personnage", None, Vec3::ZERO, Quat::IDENTITY, 1.0),
-            node("bassin", Some(0), Vec3::new(0.0, 0.95, 0.0), Quat::IDENTITY, 1.0),
-            node("cuisse.G", Some(1), Vec3::new(0.1, 0.0, 0.0), Quat::IDENTITY, 1.0),
-            node("tibia.G", Some(2), Vec3::new(0.0, -0.45, 0.0), Quat::IDENTITY, 1.0),
-            node("cuisse.D", Some(1), Vec3::new(-0.1, 0.0, 0.0), Quat::IDENTITY, 1.0),
-            node("tibia.D", Some(4), Vec3::new(0.0, -0.45, 0.0), Quat::IDENTITY, 1.0),
+            node(
+                "bassin",
+                Some(0),
+                Vec3::new(0.0, 0.95, 0.0),
+                Quat::IDENTITY,
+                1.0,
+            ),
+            node(
+                "cuisse.G",
+                Some(1),
+                Vec3::new(0.1, 0.0, 0.0),
+                Quat::IDENTITY,
+                1.0,
+            ),
+            node(
+                "tibia.G",
+                Some(2),
+                Vec3::new(0.0, -0.45, 0.0),
+                Quat::IDENTITY,
+                1.0,
+            ),
+            node(
+                "cuisse.D",
+                Some(1),
+                Vec3::new(-0.1, 0.0, 0.0),
+                Quat::IDENTITY,
+                1.0,
+            ),
+            node(
+                "tibia.D",
+                Some(4),
+                Vec3::new(0.0, -0.45, 0.0),
+                Quat::IDENTITY,
+                1.0,
+            ),
         ];
         s
     }
@@ -346,7 +418,12 @@ mod tests {
         let map = BoneMap::auto(&src, &dst);
         // Gauche Mixamo (+X, regarde +Z) = −X une fois tourné vers −Z : côté « .D » ici.
         assert!(map.mirrored);
-        assert!(map.names.contains(&("mixamorig:LeftUpLeg".into(), "cuisse.D".into())), "{:?}", map.names);
+        assert!(
+            map.names
+                .contains(&("mixamorig:LeftUpLeg".into(), "cuisse.D".into())),
+            "{:?}",
+            map.names
+        );
         assert!(map.unmapped_target.contains(&"personnage".to_owned()));
         assert!((map.scale - 0.95).abs() < 1e-3, "{}", map.scale);
         let clip = retarget_clip(&src, &src.clips[0], &dst, &map, 30.0);

@@ -71,7 +71,12 @@ impl AnimAssets {
     /// # Errors
     /// Fichier absent ou invalide (l'erreur est gardée : pas de relecture à chaque tick).
     pub fn skeleton(&self, model: &str) -> Result<Arc<Skeleton>, AnimError> {
-        if let Some(found) = self.skeletons.read().ok().and_then(|m| m.get(model).cloned()) {
+        if let Some(found) = self
+            .skeletons
+            .read()
+            .ok()
+            .and_then(|m| m.get(model).cloned())
+        {
             return found;
         }
         let loaded = load_skeleton_glb(&self.root.join(model)).map(Arc::new);
@@ -110,11 +115,14 @@ impl AnimAssets {
                     known: source.clip_names().join(", "),
                 })?;
             let map = BoneMap::auto(&source, &target);
-            let clip = source.clips.get(index).ok_or_else(|| AnimError::UnknownClip {
-                clip: clip_name.to_owned(),
-                model: source_path.to_owned(),
-                known: source.clip_names().join(", "),
-            })?;
+            let clip = source
+                .clips
+                .get(index)
+                .ok_or_else(|| AnimError::UnknownClip {
+                    clip: clip_name.to_owned(),
+                    model: source_path.to_owned(),
+                    known: source.clip_names().join(", "),
+                })?;
             let mut out = retarget_clip(&source, clip, &target, &map, 30.0);
             out.name = name.to_owned();
             return Ok(Arc::new(out));

@@ -214,7 +214,9 @@ pub fn update(
     let dt = dt.max(1e-4);
     let mut targets = Vec::with_capacity(legs.len());
     for (leg, foot) in legs.iter().zip(fik.feet.iter_mut()) {
-        let am = model.get(leg.chain[2]).map_or(Vec3::ZERO, |m| m.w_axis.truncate());
+        let am = model
+            .get(leg.chain[2])
+            .map_or(Vec3::ZERO, |m| m.w_axis.truncate());
         let aw = root.transform_point3(am);
         let forward_speed = foot
             .previous
@@ -253,13 +255,17 @@ pub fn update(
     let mut h: f32 = 0.0;
     for ((leg, foot), target) in legs.iter().zip(fik.feet.iter_mut()).zip(targets.iter_mut()) {
         let hip = root.transform_point3(
-            model.get(leg.chain[0]).map_or(Vec3::ZERO, |m| m.w_axis.truncate()),
+            model
+                .get(leg.chain[0])
+                .map_or(Vec3::ZERO, |m| m.w_axis.truncate()),
         );
         let reach = REACH * leg.length;
         let mut dxz = ((*target - hip) * Vec3::new(1.0, 0.0, 1.0)).length();
         if dxz >= reach && foot.lock.is_some() {
             // Verrou hors de portée : le pied est replanté sous sa position animée.
-            let am = model.get(leg.chain[2]).map_or(Vec3::ZERO, |m| m.w_axis.truncate());
+            let am = model
+                .get(leg.chain[2])
+                .map_or(Vec3::ZERO, |m| m.w_axis.truncate());
             let aw = root.transform_point3(am);
             let g = ground
                 .ground_height(aw.x, aw.z, aw.y.max(root_y) + 0.6)
@@ -314,13 +320,23 @@ pub fn apply(fik: &FootIk, skeleton: &Skeleton, pose: &mut LocalPose, root: Mat4
             .and_then(|p| globals.get(p))
             .copied()
             .unwrap_or(root);
-        let local = parent.inverse().transform_vector3(Vec3::Y * fik.pelvis_offset);
+        let local = parent
+            .inverse()
+            .transform_vector3(Vec3::Y * fik.pelvis_offset);
         if let Some(n) = pose.nodes.get_mut(pelvis) {
             n.translation += local;
         }
     }
     for (leg, (target, pole)) in legs.iter().zip(targets) {
-        two_bone_ik(skeleton, pose, root, leg.chain, target, pole + Vec3::Y * fik.pelvis_offset, 1.0);
+        two_bone_ik(
+            skeleton,
+            pose,
+            root,
+            leg.chain,
+            target,
+            pole + Vec3::Y * fik.pelvis_offset,
+            1.0,
+        );
     }
 }
 

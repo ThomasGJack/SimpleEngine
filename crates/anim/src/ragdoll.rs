@@ -57,7 +57,10 @@ const RADIUS: f32 = 0.05;
 /// Démarre la simulation depuis la pose monde `globals`.
 pub fn start(rag: &mut Ragdoll, globals: &[Mat4], dt: f32) {
     let v = Vec3::from(rag.impulse) * dt;
-    rag.points = globals.iter().map(|m| m.w_axis.truncate().to_array()).collect();
+    rag.points = globals
+        .iter()
+        .map(|m| m.w_axis.truncate().to_array())
+        .collect();
     rag.previous = globals
         .iter()
         .map(|m| (m.w_axis.truncate() - v).to_array())
@@ -172,7 +175,11 @@ pub fn globals(rag: &Ragdoll, skeleton: &Skeleton, root: Mat4) -> Option<Vec<Mat
                 m.to_scale_rotation_translation().1 * rest.nodes[i].rotation
             })
         });
-        out.push(Mat4::from_scale_rotation_translation(scale, rot.normalize(), pos(i)));
+        out.push(Mat4::from_scale_rotation_translation(
+            scale,
+            rot.normalize(),
+            pos(i),
+        ));
     }
     Some(out)
 }
@@ -186,9 +193,9 @@ mod tests {
     fn run() -> Ragdoll {
         let s = chain();
         let root = Mat4::from_translation(Vec3::new(0.0, 1.0, 0.0));
-        let mut rag = Ragdoll::with_impulse([1.0, 0.0, 0.0]);
+        let mut rag = Ragdoll::with_impulse([0.4, 0.0, 1.0]);
         start(&mut rag, &LocalPose::rest(&s).globals(&s, root), 0.05);
-        for _ in 0..80 {
+        for _ in 0..120 {
             step(&mut rag, &s, &FlatGround(0.0), 0.05);
         }
         rag
