@@ -71,10 +71,10 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** crate `assets`, hash par fichier, `.semanifest`, diff client/serveur, téléchargement HTTP en arrière-plan, purge du cache, chargement par zone, outil MCP `push_assets`.
 - **Validé si :** remplacement d'une texture côté serveur → les clients la téléchargent et l'affichent sans redémarrer ; l'ancienne disparaît du cache.
 
-### [ ] Phase 13 — Mise à jour du cœur (niveau 3)
+### [x] Phase 13 — Mise à jour du cœur (niveau 3)
 - **Livrables :** annonce de mise à jour avec compte à rebours, sauvegarde monde + positions, écran de mise à jour côté client, redémarrage serveur, reconnexion automatique.
 - **Validé si :** scénario complet avec 10 clients : annonce → redémarrage → tous reconnectés et repositionnés en moins de 30 s.
-- **État :** partie 1 faite (annonce + compte à rebours, écran de mise à jour, instantané du monde, relance du serveur avec `--restore`). Reste la reconnexion automatique par jeton et la persistance des positions, livrées par la phase 10, puis le test à 10 clients.
+- **Fait :** `crates/server/tests/core_update.rs` : 10 vrais clients UDP sur l'arène réseau, annonce avec compte à rebours (3 s, réannoncée chaque seconde), `GameServer::shutdown_for_update` (joueurs sauvegardés, message « redémarrage », instantané du monde de 33 entités, arrêt), nouveau serveur sur le même port avec `restore` : les 10 clients reviennent seuls avec leur jeton, à leur position, en ~1,3 s (critère < 30 s). Essai manuel avec les vrais binaires + PostgreSQL : `update 3 version 0.2` → relance avec `--restore` → « session reprise », même jeton.
 
 ---
 
