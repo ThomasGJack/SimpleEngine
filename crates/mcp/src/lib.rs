@@ -22,6 +22,7 @@ mod journal;
 mod model_info;
 mod pixel;
 mod server;
+mod terrain;
 mod tools;
 
 pub use bridge::{McpRequest, ToolContent, ToolReply};
@@ -33,4 +34,5 @@ pub use config::{
 pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
 pub use journal::{McpLog, McpLogEntry};
 pub use server::{McpServer, client_config_snippet};
+pub use terrain::TerrainCache;
 pub use tools::{ToolDef, tool_defs};
