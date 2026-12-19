@@ -15,10 +15,28 @@ pub struct GpuContext {
 }
 
 impl GpuContext {
-    /// Crée une instance wgpu. Les variables `WGPU_BACKEND` etc. sont respectées.
+    /// Crée une instance wgpu avec les backends par défaut ([`Self::default_backends`]).
+    /// La variable `WGPU_BACKEND` (ex. `vulkan`, `dx12`, `gl`) l'emporte si elle est définie.
     #[must_use]
     pub fn create_instance() -> wgpu::Instance {
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = Self::default_backends();
+        wgpu::Instance::new(desc.with_env())
+    }
+
+    /// Backends ouverts par défaut.
+    ///
+    /// Sous Windows : Vulkan et DX12 seulement. Ouvrir aussi OpenGL charge le pilote GL
+    /// du constructeur même s'il n'est pas utilisé, et celui d'AMD (`atio6axx.dll`) fait
+    /// planter le processus à la fermeture (`STATUS_STACK_BUFFER_OVERRUN`, constaté en phase 1).
+    /// Ailleurs : tous les backends (OpenGL sert de secours sous Linux sans Vulkan).
+    #[must_use]
+    pub fn default_backends() -> wgpu::Backends {
+        if cfg!(windows) {
+            wgpu::Backends::VULKAN | wgpu::Backends::DX12
+        } else {
+            wgpu::Backends::all()
+        }
     }
 
     /// Crée un contexte sans fenêtre (tests, serveur, captures).

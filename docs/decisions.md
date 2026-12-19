@@ -117,5 +117,6 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Pivot des sprites | Centre du sprite | Convention la plus simple pour rotation/physique plus tard |
 | Couleurs | Textures et surface en sRGB | Les PNG s'affichent avec leurs vraies couleurs |
 | Filtrage | Défaut du projet (`nearest` par défaut) + surcharge par sprite (`Sprite::filter`) ; deux samplers créés une fois, choisis à chaque dessin | Bascule instantanée sans recharger les textures |
+| Backends GPU | Windows : Vulkan + DX12 uniquement ; autres OS : tous. `WGPU_BACKEND` force un choix | Le pilote OpenGL d'AMD, chargé même inutilisé, plantait la démo à la fermeture (5 sur 30 lancements, 0 sur 50 sans OpenGL) |
 | Vsync | Activée par défaut (`AutoVsync`), coupable (`set_vsync`) | 60 FPS stables sur écran 60 Hz |
 | Tests GPU | Rendu hors écran réel (`OffscreenRenderer`), ignoré sans GPU sauf `SE_REQUIRE_GPU=1` | Vérifie le rendu sans fenêtre, réutilisable pour `screenshot` (phase 5) |
