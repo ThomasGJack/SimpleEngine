@@ -5,13 +5,14 @@
 //! applique directement avec [`enter_vehicle`] / [`exit_vehicle`].
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::Without;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{EntityId, IdAllocator};
 use se_ecs::Transform3d;
 
 use crate::VehicleError;
-use crate::components::{Seated, Seats, Vehicle, seat_offset};
+use crate::components::{Seated, Seats, Vehicle, VehicleAi, seat_offset};
 use crate::ground::GroundResource;
 use crate::state::VehicleState;
 
@@ -289,10 +290,12 @@ pub fn exit_vehicle(world: &mut World, passenger: Entity, force: bool) -> Result
     Ok(())
 }
 
-/// Véhicule le plus proche de `at` avec une place libre, à portée de main.
+/// Véhicule le plus proche de `at` avec une place libre, à portée de main (hors bots).
 #[must_use]
 pub fn nearest_free_vehicle(world: &mut World, at: Vec3) -> Option<Entity> {
-    let mut q = world.query::<(Entity, &Vehicle, &VehicleState, Option<&Seats>)>();
+    // Un véhicule conduit par un bot (`VehicleAi`) n'est pas libre.
+    let mut q = world
+        .query_filtered::<(Entity, &Vehicle, &VehicleState, Option<&Seats>), Without<VehicleAi>>();
     let mut best: Option<(f32, Entity)> = None;
     for (entity, v, state, seats) in q.iter(world) {
         let occupied = seats.map_or(0, Seats::count);

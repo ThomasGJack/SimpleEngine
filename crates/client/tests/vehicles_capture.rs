@@ -132,11 +132,20 @@ fn ai_spawns_vehicles_and_takes_a_screenshot() {
         assert_eq!(out["seat"], 0, "{out}");
     }
     // Ils roulent : moto penchée dans un virage, bateau qui déjauge, voiture qui accélère.
-    session.json("vehicle_drive", json!({"id": ids[2], "throttle": 1, "steer": -1}));
+    session.json(
+        "vehicle_drive",
+        json!({"id": ids[2], "throttle": 1, "steer": -1}),
+    );
     session.json("vehicle_drive", json!({"id": ids[3], "throttle": 1}));
     session.json("vehicle_drive", json!({"id": ids[0], "throttle": 1}));
-    session.json("vehicle_drive", json!({"id": ids[5], "throttle": 1, "buttons": ["sprint"]}));
-    session.json("vehicle_drive", json!({"id": ids[4], "buttons": ["throttle_up"]}));
+    session.json(
+        "vehicle_drive",
+        json!({"id": ids[5], "throttle": 1, "buttons": ["sprint"]}),
+    );
+    session.json(
+        "vehicle_drive",
+        json!({"id": ids[4], "buttons": ["throttle_up"]}),
+    );
     session.call("pause", json!({})).unwrap();
     session.call("step", json!({"n": 12})).unwrap();
     let status = session.json("vehicle_status", json!({}));
@@ -144,7 +153,11 @@ fn ai_spawns_vehicles_and_takes_a_screenshot() {
     assert_eq!(status["total"], 6);
     let moto = &status["vehicles"][2];
     assert!(moto["roll_deg"].as_f64().unwrap().abs() > 5.0, "{moto}");
-    assert!(status["vehicles"][3]["flags"].to_string().contains("in_water"));
+    assert!(
+        status["vehicles"][3]["flags"]
+            .to_string()
+            .contains("in_water")
+    );
     assert!(status["vehicles"][4]["altitude"].as_f64().unwrap() > 10.0);
 
     let reply = match session.call(
