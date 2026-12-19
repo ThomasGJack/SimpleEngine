@@ -10,6 +10,7 @@ publish.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true
 se_command.workspace = true
+se_i18n.workspace = true
 bevy_ecs.workspace = true
 serde.workspace = true
 serde_json.workspace = true

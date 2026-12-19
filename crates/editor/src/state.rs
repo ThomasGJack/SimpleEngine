@@ -87,6 +87,8 @@ pub struct EditorState {
     capturer: Capturer,
     /// Dernier build (bouton « Build » ou outil `build_game`) déjà annoncé dans la console.
     build_seen: u64,
+    /// Actions (`input.toml`), audio et traductions des scripts (phase 7).
+    pub game_io: client::game_io::GameIo,
 }
 
 const CONSOLE_LIMIT: usize = 2_000;
@@ -120,7 +122,9 @@ impl EditorState {
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
+        let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
         let mut state = Self {
+            game_io,
             engine,
             history: CommandHistory::default(),
             run: RunState { paused: true },
@@ -138,6 +142,7 @@ impl EditorState {
             mcp_error: None,
             mcp_log: McpLog::default(),
         };
+        state.flush_game_messages();
         if let Some(e) = watch_error {
             state.say(
                 Severity::Warn,
@@ -336,7 +341,17 @@ impl EditorState {
             self.take_snapshot();
         }
         self.run.paused = true;
+        self.game_io.before_ticks(&mut self.engine.world);
         self.engine.run_ticks(n);
+        self.game_io.after_ticks(&mut self.engine.world);
+        self.flush_game_messages();
+    }
+
+    fn flush_game_messages(&mut self) {
+        let messages: Vec<String> = self.game_io.messages.drain(..).collect();
+        for m in messages {
+            self.say(Severity::Info, m);
+        }
     }
 
     /// Arrête la simulation et restaure la scène d'avant la lecture.
@@ -362,6 +377,7 @@ impl EditorState {
         if let Some(mut keys) = world.get_resource_mut::<se_core::PressedKeys>() {
             keys.0.clear();
         }
+        self.game_io.stop(&mut self.engine.world);
         self.say(Severity::Info, "simulation arrêtée, scène restaurée");
     }
 
@@ -373,8 +389,11 @@ impl EditorState {
                 // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
                 self.take_snapshot();
             }
+            self.game_io.before_ticks(&mut self.engine.world);
             self.engine.advance(elapsed);
+            self.game_io.after_ticks(&mut self.engine.world);
         }
+        self.flush_game_messages();
         self.collect_script_logs();
         self.collect_build_result();
     }

@@ -179,6 +179,7 @@ impl ApplicationHandler for App {
                 let to_game =
                     self.state.mode() == PlayMode::Playing && self.ui.game_focus && !wants_keyboard;
                 if to_game || !pressed {
+                    self.state.game_io.handle_key_event(key);
                     client::keys::apply_key(
                         &mut self.state.engine.world,
                         &key.logical_key,
@@ -186,7 +187,10 @@ impl ApplicationHandler for App {
                     );
                 }
             }
-            WindowEvent::Focused(false) => client::keys::release_all(&mut self.state.engine.world),
+            WindowEvent::Focused(false) => {
+                client::keys::release_all(&mut self.state.engine.world);
+                self.state.game_io.release_all(&mut self.state.engine.world);
+            }
             _ => {}
         }
         if repaint && let Some(gfx) = &self.gfx {

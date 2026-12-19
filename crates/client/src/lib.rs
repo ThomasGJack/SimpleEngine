@@ -14,6 +14,7 @@ pub mod capture;
 pub mod console;
 pub mod demo;
 pub mod game;
+pub mod game_io;
 pub mod keys;
 pub mod mcp_runtime;
 pub mod net_game;
