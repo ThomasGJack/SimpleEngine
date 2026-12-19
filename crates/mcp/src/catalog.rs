@@ -76,6 +76,26 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
     ("catalogue", &["find_tools", "tool_coverage"]),
+    (
+        "boutique",
+        &[
+            "store_list_items",
+            "store_add_item",
+            "store_grant_currency",
+            "store_purchase",
+        ],
+    ),
+    (
+        "communauté",
+        &[
+            "list_servers",
+            "ban_player",
+            "unban_player",
+            "list_reports",
+            "resolve_report",
+            "post_news",
+        ],
+    ),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.
