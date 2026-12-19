@@ -19,7 +19,7 @@ se_mcp = { path = "crates/mcp" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
-wgpu = "31"
+wgpu = "30"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 bytemuck = { version = "1", features = ["derive"] }
@@ -43,6 +43,12 @@ tokio-util = "0.7"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 toml = "1"
+
+# Phase 6 : éditeur
+egui = "0.38"
+egui-wgpu = { version = "0.38", default-features = false }
+egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
+egui_dock = "0.23"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

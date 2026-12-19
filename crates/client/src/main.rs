@@ -31,7 +31,7 @@ use anyhow::{Context, Result, bail};
 use client::capture::Capturer;
 use client::demo::spin_scene;
 use client::mcp_runtime::McpRuntime;
-use client::view::{SceneTextures, collect_sprites, find_asset_root, sprite_bounds};
+use client::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use glam::Vec2;
 use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
@@ -504,7 +504,7 @@ impl App {
             return Ok(());
         };
         let alpha = self.engine.alpha();
-        let mut load = |path: &Path| renderer.load_png_file(path);
+        let mut load = |path: &Path| load_image(path).and_then(|img| renderer.load_texture(&img));
         let sprites = collect_sprites(
             &mut self.engine.world,
             &self.engine.registry,
@@ -571,14 +571,18 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput {
-                event:
-                    KeyEvent {
-                        logical_key,
-                        state: ElementState::Pressed,
-                        ..
-                    },
+                event: KeyEvent {
+                    logical_key, state, ..
+                },
                 ..
-            } => self.on_key(event_loop, &logical_key),
+            } => {
+                let pressed = state == ElementState::Pressed;
+                client::keys::apply_key(&mut self.engine.world, &logical_key, pressed);
+                if pressed {
+                    self.on_key(event_loop, &logical_key);
+                }
+            }
+            WindowEvent::Focused(false) => client::keys::release_all(&mut self.engine.world),
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {

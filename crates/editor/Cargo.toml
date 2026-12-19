@@ -9,6 +9,23 @@ publish.workspace = true
 [dependencies]
 se_core.workspace = true
 se_render.workspace = true
+se_ecs.workspace = true
+se_command.workspace = true
+se_script.workspace = true
+se_mcp.workspace = true
+client = { path = "../client" }
+bevy_ecs.workspace = true
+glam.workspace = true
+winit.workspace = true
+wgpu.workspace = true
+pollster.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+egui-winit.workspace = true
+egui_dock.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
 
 [lints]
 workspace = true

@@ -7,5 +7,6 @@
 
 pub mod capture;
 pub mod demo;
+pub mod keys;
 pub mod mcp_runtime;
 pub mod view;

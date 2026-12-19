@@ -1,0 +1,515 @@
+//! État de l'éditeur, sans GPU ni fenêtre (testable) : moteur, historique, lecture,
+//! sélection, console, serveur MCP.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use bevy_ecs::entity::Entity;
+use client::capture::Capturer;
+use se_command::{
+    Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, assign_ids,
+    entity_by_id, existing_ids,
+};
+use se_core::{Engine, SceneOrder};
+use se_ecs::SerializedComponents;
+use se_mcp::{
+    McpConfig, McpLog, McpServer, RunState, ScreenshotRequest, ToolContext, handle_request,
+};
+use se_render::TextureFilter;
+use se_script::{LogLevel, ScriptHost, register_script_component, run_scripts};
+
+/// Gravité d'une ligne de console.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    /// Information.
+    Info,
+    /// Avertissement.
+    Warn,
+    /// Erreur.
+    Error,
+}
+
+/// Ligne de la console.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsoleLine {
+    /// Gravité.
+    pub severity: Severity,
+    /// Texte.
+    pub text: String,
+}
+
+/// Copie de la scène prise au lancement de la lecture, restaurée à l'arrêt.
+#[derive(Debug, Clone)]
+struct PlaySnapshot {
+    entities: Vec<(EntityId, Option<u64>, SerializedComponents)>,
+}
+
+/// Mode d'exécution affiché dans la barre d'outils.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayMode {
+    /// Édition : la simulation n'a pas été lancée.
+    Edit,
+    /// Simulation en cours.
+    Playing,
+    /// Simulation lancée puis mise en pause.
+    Paused,
+}
+
+/// Tout l'état de l'éditeur.
+pub struct EditorState {
+    /// Moteur (monde, registre, ticks).
+    pub engine: Engine,
+    /// Historique partagé par l'éditeur et l'IA.
+    pub history: CommandHistory,
+    /// Lecture / pause (partagé avec les outils MCP `run`, `pause`, `step`).
+    pub run: RunState,
+    snapshot: Option<PlaySnapshot>,
+    /// Entité sélectionnée.
+    pub selected: Option<EntityId>,
+    /// Console (moteur + scripts).
+    pub console: VecDeque<ConsoleLine>,
+    script_log_seq: u64,
+    /// Dossier des assets du projet.
+    pub assets_root: PathBuf,
+    /// Scène ouverte.
+    pub scene_path: Option<PathBuf>,
+    /// Configuration MCP (Paramètres > IA).
+    pub mcp_config: McpConfig,
+    /// Fichier de la configuration MCP.
+    pub mcp_config_path: PathBuf,
+    /// Serveur MCP en marche.
+    pub mcp: Option<McpServer>,
+    /// Dernière erreur de démarrage du serveur MCP.
+    pub mcp_error: Option<String>,
+    /// Journal IA.
+    pub mcp_log: McpLog,
+    capturer: Capturer,
+}
+
+const CONSOLE_LIMIT: usize = 2_000;
+
+impl EditorState {
+    /// Éditeur pour le projet dont les assets sont dans `assets_root`. Les scripts sont
+    /// cherchés dans `<assets_root>/scripts` (créé au besoin).
+    ///
+    /// # Errors
+    /// Moteur ou machine Luau impossible à créer.
+    pub fn new(
+        assets_root: impl Into<PathBuf>,
+        mcp_config_path: impl Into<PathBuf>,
+    ) -> anyhow::Result<Self> {
+        let assets_root = assets_root.into();
+        let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
+        register_script_component(&mut engine.registry)?;
+        let scripts = assets_root.join("scripts");
+        std::fs::create_dir_all(&scripts)?;
+        let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
+        let watch_error = host.watch().err();
+        engine.world.insert_non_send(host);
+        engine.add_fixed_systems(run_scripts);
+        let mcp_config_path = mcp_config_path.into();
+        let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
+        let mut state = Self {
+            engine,
+            history: CommandHistory::default(),
+            run: RunState { paused: true },
+            snapshot: None,
+            selected: None,
+            console: VecDeque::new(),
+            script_log_seq: 0,
+            capturer: Capturer::new(assets_root.clone(), TextureFilter::Nearest),
+            assets_root,
+            scene_path: None,
+            mcp_config,
+            mcp_config_path,
+            mcp: None,
+            mcp_error: None,
+            mcp_log: McpLog::default(),
+        };
+        if let Some(e) = watch_error {
+            state.say(
+                Severity::Warn,
+                format!("rechargement à chaud indisponible : {e}"),
+            );
+        }
+        Ok(state)
+    }
+
+    /// Ajoute une ligne à la console.
+    pub fn say(&mut self, severity: Severity, text: impl Into<String>) {
+        if self.console.len() == CONSOLE_LIMIT {
+            self.console.pop_front();
+        }
+        self.console.push_back(ConsoleLine {
+            severity,
+            text: text.into(),
+        });
+    }
+
+    /// Mode actuel.
+    #[must_use]
+    pub fn mode(&self) -> PlayMode {
+        match (self.snapshot.is_some(), self.run.paused) {
+            (false, _) => PlayMode::Edit,
+            (true, false) => PlayMode::Playing,
+            (true, true) => PlayMode::Paused,
+        }
+    }
+
+    // ----- Commandes -----
+
+    /// Exécute une commande au nom de l'éditeur (annulable). Les erreurs vont en console.
+    pub fn execute(&mut self, command: Command) -> Option<CommandOutput> {
+        let result = self.history.execute(
+            &mut self.engine.world,
+            &self.engine.registry,
+            CommandSource::Editor,
+            command,
+        );
+        self.report(result)
+    }
+
+    fn report(&mut self, result: Result<CommandOutput, CommandError>) -> Option<CommandOutput> {
+        match result {
+            Ok(out) => Some(out),
+            Err(e) => {
+                self.say(Severity::Error, e.to_string());
+                None
+            }
+        }
+    }
+
+    /// Annule la dernière commande (de l'éditeur ou de l'IA).
+    pub fn undo(&mut self) {
+        let r = self.history.undo(
+            &mut self.engine.world,
+            &self.engine.registry,
+            CommandSource::Editor,
+        );
+        if let Some(out) = self.report(r) {
+            self.say(Severity::Info, format!("annulé : {}", out.summary));
+        }
+    }
+
+    /// Rétablit la dernière commande annulée.
+    pub fn redo(&mut self) {
+        let r = self.history.redo(
+            &mut self.engine.world,
+            &self.engine.registry,
+            CommandSource::Editor,
+        );
+        if let Some(out) = self.report(r) {
+            self.say(Severity::Info, format!("rétabli : {}", out.summary));
+        }
+    }
+
+    /// Entité ECS de `id`, si elle existe.
+    pub fn entity(&mut self, id: EntityId) -> Option<Entity> {
+        entity_by_id(&mut self.engine.world, id).ok()
+    }
+
+    /// Crée une entité vide nommée, la sélectionne.
+    pub fn create_entity(&mut self, name: &str, at: [f32; 2]) {
+        let components = [
+            ("Name".to_owned(), serde_json::json!(name)),
+            (
+                "Transform".to_owned(),
+                serde_json::json!({ "translation": at }),
+            ),
+            (
+                "Sprite".to_owned(),
+                serde_json::json!({ "image": client::view::BUILTIN_WHITE }),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        if let Some(out) = self.execute(Command::CreateEntity {
+            id: None,
+            components,
+            scene_order: None,
+        }) {
+            self.selected = out.entity;
+        }
+    }
+
+    /// Supprime l'entité sélectionnée.
+    pub fn delete_selected(&mut self) {
+        if let Some(id) = self.selected.take() {
+            self.execute(Command::DeleteEntity { id });
+        }
+    }
+
+    // ----- Scènes -----
+
+    /// Ouvre une scène (remplace le monde, vide l'historique).
+    pub fn open_scene(&mut self, path: &Path) {
+        self.stop();
+        match self.engine.load_scene(path) {
+            Ok(count) => {
+                assign_ids(&mut self.engine.world, &self.engine.registry);
+                self.history.clear();
+                self.selected = None;
+                self.scene_path = Some(path.to_path_buf());
+                self.say(
+                    Severity::Info,
+                    format!("scène « {} » ouverte : {count} entités", path.display()),
+                );
+            }
+            Err(e) => self.say(Severity::Error, e.to_string()),
+        }
+    }
+
+    /// Sauvegarde la scène ouverte (ou dans `scenes/sans_titre.sescene`).
+    pub fn save_scene(&mut self) {
+        if self.mode() != PlayMode::Edit {
+            self.say(
+                Severity::Warn,
+                "arrêtez la simulation avant de sauvegarder (la scène serait enregistrée en cours de partie)",
+            );
+            return;
+        }
+        let path = self
+            .scene_path
+            .clone()
+            .unwrap_or_else(|| self.assets_root.join("scenes/sans_titre.sescene"));
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match self.engine.save_scene(&path) {
+            Ok(()) => {
+                self.say(
+                    Severity::Info,
+                    format!("scène sauvegardée : {}", path.display()),
+                );
+                self.scene_path = Some(path);
+            }
+            Err(e) => self.say(Severity::Error, e.to_string()),
+        }
+    }
+
+    // ----- Lecture -----
+
+    fn take_snapshot(&mut self) {
+        assign_ids(&mut self.engine.world, &self.engine.registry);
+        let world = &mut self.engine.world;
+        let mut entities = Vec::new();
+        for id in existing_ids(world) {
+            let Ok(entity) = entity_by_id(world, id) else {
+                continue;
+            };
+            let order = world.get::<SceneOrder>(entity).map(|o| o.0);
+            if let Ok(components) = self.engine.registry.serialize_entity(world, entity) {
+                entities.push((id, order, components));
+            }
+        }
+        self.snapshot = Some(PlaySnapshot { entities });
+    }
+
+    /// Lance (ou reprend) la simulation. Au premier lancement, la scène est mémorisée.
+    pub fn play(&mut self) {
+        if self.snapshot.is_none() {
+            self.take_snapshot();
+        }
+        self.run.paused = false;
+    }
+
+    /// Met en pause.
+    pub fn pause(&mut self) {
+        self.run.paused = true;
+    }
+
+    /// Exécute `n` ticks (met en pause d'abord).
+    pub fn step(&mut self, n: u64) {
+        if self.snapshot.is_none() {
+            self.take_snapshot();
+        }
+        self.run.paused = true;
+        self.engine.run_ticks(n);
+    }
+
+    /// Arrête la simulation et restaure la scène d'avant la lecture.
+    pub fn stop(&mut self) {
+        self.run.paused = true;
+        let Some(snapshot) = self.snapshot.take() else {
+            return;
+        };
+        let world = &mut self.engine.world;
+        for id in existing_ids(world) {
+            if let Ok(e) = entity_by_id(world, id) {
+                world.despawn(e);
+            }
+        }
+        for (id, order, components) in snapshot.entities {
+            let _ = Command::CreateEntity {
+                id: Some(id),
+                components,
+                scene_order: order,
+            }
+            .apply(world, &self.engine.registry);
+        }
+        if let Some(mut keys) = world.get_resource_mut::<se_core::PressedKeys>() {
+            keys.0.clear();
+        }
+        self.say(Severity::Info, "simulation arrêtée, scène restaurée");
+    }
+
+    /// Avance le temps réel : ticks dus si la simulation tourne, appels MCP, logs.
+    pub fn update(&mut self, elapsed: Duration) {
+        self.pump_mcp();
+        if !self.run.paused {
+            if self.snapshot.is_none() {
+                // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
+                self.take_snapshot();
+            }
+            self.engine.advance(elapsed);
+        }
+        self.collect_script_logs();
+    }
+
+    fn collect_script_logs(&mut self) {
+        let lines: Vec<(Severity, String)> = match self.engine.world.get_non_send::<ScriptHost>() {
+            Some(host) => host
+                .logs
+                .since(self.script_log_seq)
+                .map(|l| {
+                    let sev = match l.level {
+                        LogLevel::Info => Severity::Info,
+                        LogLevel::Warn => Severity::Warn,
+                        LogLevel::Error => Severity::Error,
+                    };
+                    self.script_log_seq = l.seq;
+                    (sev, l.to_string())
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        for (sev, text) in lines {
+            self.say(sev, text);
+        }
+    }
+
+    // ----- MCP -----
+
+    /// Démarre le serveur MCP avec la configuration actuelle.
+    pub fn start_mcp(&mut self) {
+        self.stop_mcp();
+        match McpServer::start_http(self.mcp_config.clone()) {
+            Ok(server) => {
+                if let Some(url) = server.url() {
+                    self.say(Severity::Info, format!("serveur MCP actif : {url}"));
+                }
+                self.mcp = Some(server);
+                self.mcp_error = None;
+            }
+            Err(e) => {
+                self.say(Severity::Error, format!("MCP : {e}"));
+                self.mcp_error = Some(e);
+            }
+        }
+    }
+
+    /// Arrête le serveur MCP.
+    pub fn stop_mcp(&mut self) {
+        if let Some(mut server) = self.mcp.take() {
+            server.stop();
+            self.say(Severity::Info, "serveur MCP arrêté");
+        }
+    }
+
+    /// Enregistre la configuration MCP (et redémarre le serveur s'il tournait).
+    pub fn save_mcp_config(&mut self) {
+        if let Err(e) = self.mcp_config.save(&self.mcp_config_path) {
+            self.say(Severity::Error, e.to_string());
+            return;
+        }
+        self.say(
+            Severity::Info,
+            format!(
+                "configuration MCP enregistrée : {}",
+                self.mcp_config_path.display()
+            ),
+        );
+        if self.mcp.is_some() || self.mcp_config.enabled {
+            if self.mcp_config.enabled {
+                self.start_mcp();
+            } else {
+                self.stop_mcp();
+            }
+        }
+    }
+
+    /// URL du serveur MCP en marche.
+    #[must_use]
+    pub fn mcp_url(&self) -> Option<String> {
+        self.mcp.as_ref().and_then(McpServer::url)
+    }
+
+    fn pump_mcp(&mut self) {
+        let Some(server) = &self.mcp else { return };
+        let requests: Vec<_> = server.requests.try_iter().collect();
+        for request in requests {
+            let capturer = &mut self.capturer;
+            let mut capture =
+                |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
+            let mut ctx = ToolContext {
+                engine: &mut self.engine,
+                history: &mut self.history,
+                run: &mut self.run,
+                log: &mut self.mcp_log,
+                assets_root: &self.assets_root,
+                screenshot: Some(&mut capture),
+            };
+            handle_request(&mut ctx, request);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> (EditorState, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("se_editor_state_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let s = EditorState::new(dir.join("assets"), dir.join("mcp.toml")).unwrap();
+        (s, dir)
+    }
+
+    #[test]
+    fn play_then_stop_restores_scene_and_ids() {
+        let (mut s, dir) = state();
+        s.create_entity("balle", [1.0, 2.0]);
+        let id = s.selected.unwrap();
+        s.play();
+        assert_eq!(s.mode(), PlayMode::Playing);
+        s.execute(Command::SetComponent {
+            id,
+            name: "Transform".into(),
+            value: serde_json::json!({"translation": [9, 9]}),
+        });
+        s.create_entity("autre", [0.0, 0.0]);
+        s.stop();
+        assert_eq!(s.mode(), PlayMode::Edit);
+        assert_eq!(existing_ids(&mut s.engine.world), vec![id]);
+        let e = s.entity(id).unwrap();
+        let t = s.engine.world.get::<se_ecs::Transform>(e).unwrap();
+        assert_eq!(t.translation, glam::Vec2::new(1.0, 2.0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn undo_redo_and_console() {
+        let (mut s, dir) = state();
+        s.create_entity("a", [0.0, 0.0]);
+        s.undo();
+        assert!(existing_ids(&mut s.engine.world).is_empty());
+        s.redo();
+        assert_eq!(existing_ids(&mut s.engine.world).len(), 1);
+        s.undo();
+        s.undo(); // rien à annuler → console
+        assert_eq!(s.console.back().unwrap().severity, Severity::Error);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
