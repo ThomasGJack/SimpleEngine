@@ -44,7 +44,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 ## Bloc B — Multijoueur
 
-### [ ] Phase 8 — Client / serveur
+### [x] Phase 8 — Client / serveur
 - **Livrables :** binaires `server` (headless) et `client`, `renet2`, handshake avec version de protocole et jeton de session, réplication des composants marqués, prédiction du joueur local, interpolation des autres.
 - **Validé si :** 2 clients sur le même serveur se voient bouger de façon fluide avec 100 ms de latence simulée ; un client avec mauvaise version de protocole reçoit un message clair.
 
@@ -64,7 +64,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** crate `resources`, manifeste `.seres`, dossiers `server/`, `client/`, `shared/`, commandes `restart <ressource>`, outils MCP `list_resources`, `restart_resource`.
 - **Validé si :** 10 clients connectés, modification d'un script serveur et client d'une ressource → rechargement sans aucune déconnexion ni perte d'état.
 
-### [ ] Phase 12 — Streaming d'assets (niveau 2)
+### [x] Phase 12 — Streaming d'assets (niveau 2)
 - **Livrables :** crate `assets`, hash par fichier, `.semanifest`, diff client/serveur, téléchargement HTTP en arrière-plan, purge du cache, chargement par zone, outil MCP `push_assets`.
 - **Validé si :** remplacement d'une texture côté serveur → les clients la téléchargent et l'affichent sans redémarrer ; l'ancienne disparaît du cache.
 

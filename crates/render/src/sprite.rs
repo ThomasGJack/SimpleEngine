@@ -296,6 +296,38 @@ impl SpriteRenderer {
         Ok(id)
     }
 
+    /// Remplace le contenu de la texture `id` par `image` (rechargement à chaud d'un asset) :
+    /// l'identifiant reste valable, l'ancienne texture GPU est libérée.
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownTexture`] si `id` n'existe pas,
+    /// [`RenderError::InvalidImageSize`] si l'image dépasse la taille maximale du GPU.
+    pub fn replace_texture(
+        &mut self,
+        gpu: &GpuContext,
+        id: TextureId,
+        image: &ImageData,
+    ) -> Result<(), RenderError> {
+        let count = self.textures.len();
+        if id.0 as usize >= count {
+            return Err(RenderError::UnknownTexture {
+                requested: id.0,
+                existing: format_ids(0..u32::try_from(count).unwrap_or(u32::MAX)),
+            });
+        }
+        let texture = GpuTexture::upload(
+            &gpu.device,
+            &gpu.queue,
+            &self.texture_layout,
+            &self.samplers,
+            image,
+        )?;
+        if let Some(slot) = self.textures.get_mut(id.0 as usize) {
+            *slot = texture;
+        }
+        Ok(())
+    }
+
     /// Lit un fichier PNG et l'envoie au GPU.
     ///
     /// # Errors

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use se_assets::AssetServer;
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_mcp::{McpLog, McpServer, RunState, ToolContext, handle_request};
@@ -22,6 +23,8 @@ pub struct McpRuntime {
     pub capturer: Option<Capturer>,
     /// Dossier des assets.
     pub assets_root: PathBuf,
+    /// Serveur de streaming d'assets (`--serve-assets`), utilisé par `push_assets`.
+    pub asset_server: Option<AssetServer>,
 }
 
 impl McpRuntime {
@@ -42,6 +45,7 @@ impl McpRuntime {
                 log: &mut self.log,
                 assets_root: &self.assets_root,
                 screenshot: Some(&mut capture),
+                asset_server: self.asset_server.as_ref(),
             };
             let line = format!("[mcp] {} → {}", request.client, request.tool);
             handle_request(&mut ctx, request);

@@ -173,6 +173,12 @@ pub fn tool_defs() -> Vec<ToolDef> {
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Scripts,
         },
+        ToolDef {
+            name: "push_assets",
+            description: "Publie les assets modifiés (PNG, OGG…) vers les clients connectés : recalcule le manifeste (hash par fichier) du dossier assets, et les clients téléchargent en arrière-plan ce qui a changé puis l'affichent sans redémarrer. Renvoie la révision et les fichiers ajoutés / modifiés / supprimés.",
+            schema: object(json!({}), &[]),
+            permission: Scenes,
+        },
     ];
     // Phase 7 : actions d'entrée, traductions, sons.
     defs.extend(crate::game_data::defs());

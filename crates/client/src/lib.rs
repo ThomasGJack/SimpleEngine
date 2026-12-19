@@ -4,14 +4,15 @@
 //! sprites avec interpolation, ou tourne sans fenêtre (`--headless`).
 //! Phase 5 : serveur MCP (`--mcp`) pour piloter le moteur depuis une IA.
 //! Phase 7 : démo Pong (`pong`) avec menu traduit, manette, audio par bus et UI en jeu.
-//! Le réseau (renet2, prédiction) arrivera en phase 8.
 //! Phase 17 : scènes 3D (`Model3d`, `Camera3d`, `DirectionalLight`), à l'écran et en capture.
+//! Phase 8 : mode multijoueur (`--connect IP:PORT`, module [`net_game`]).
 
 pub mod capture;
 pub mod demo;
 pub mod game_io;
 pub mod keys;
 pub mod mcp_runtime;
+pub mod net_game;
 pub mod pong;
 pub mod view;
 pub mod view3d;

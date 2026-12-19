@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,6 +21,8 @@ se_input = { path = "crates/input" }
 se_audio = { path = "crates/audio", default-features = false }
 se_ui = { path = "crates/ui" }
 se_i18n = { path = "crates/i18n" }
+se_net = { path = "crates/net" }
+se_assets = { path = "crates/assets" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -58,12 +60,19 @@ egui_dock = "0.23"
 
 # Phase 15 : physique (déterminisme multiplateforme, sans SIMD ni parallélisme)
 rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
+# Phase 12 : streaming d'assets
+sha2 = "0.10"
+ureq = { version = "3", default-features = false }
 
 # Phase 7 : input, audio, UI en jeu
 gilrs = "0.11"
 kira = { version = "0.12", default-features = false, features = ["ogg", "vorbis", "wav", "pcm"] }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout", "content_size"] }
 ab_glyph = "0.2"
+
+# Phase 8 : réseau client/serveur
+renet2 = "1.0"
+renet2_netcode = { version = "1.0", default-features = false, features = ["native_transport"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

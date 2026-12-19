@@ -18,11 +18,19 @@
 //!   --mcp-port N      port MCP (remplace celui de la configuration)
 //!   --mcp-stdio NOM   serveur MCP sur stdin/stdout, au nom du client NOM de la configuration
 //!   --paused          démarre en pause (l'IA avance avec step)
+//!   --connect IP:PORT mode multijoueur (voir `client::net_game` pour ses options)
+//!   --serve-assets A  publie le dossier d'assets en streaming sur A (ex. 127.0.0.1:7879) ;
+//!                     l'outil MCP push_assets annonce les fichiers modifiés aux clients
+//!   --asset-server U  télécharge les assets depuis le serveur U (ex. http://127.0.0.1:7879)
+//!                     et les recharge à chaud quand ils changent
+//!   --asset-cache D   cache des assets téléchargés (défaut : .simpleengine/asset_cache)
+//!   --zones Z1,Z2     zones à télécharger en plus de « common » (« all » : toutes)
 //! ```
 //!
 //! Touches : `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
 //! `Ctrl+Z` annuler, `Ctrl+Y` / `Ctrl+Maj+Z` rétablir, `Espace` pause.
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -34,6 +42,7 @@ use client::mcp_runtime::McpRuntime;
 use client::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use client::view3d::{self, SceneModels};
 use glam::Vec2;
+use se_assets::{AssetEvent, AssetServer, AssetStreamer, StreamerConfig, SyncReport, ZoneSet};
 use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
@@ -49,7 +58,8 @@ use winit::window::{Window, WindowId};
 
 const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --demo-spin, \
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
-                            --mcp-config, --mcp-port, --mcp-stdio, --paused";
+                            --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
+                            --asset-server, --asset-cache, --zones";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -82,6 +92,10 @@ struct Options {
     mcp_port: Option<u16>,
     mcp_stdio: Option<String>,
     paused: bool,
+    serve_assets: Option<SocketAddr>,
+    asset_server: Option<String>,
+    asset_cache: PathBuf,
+    zones: ZoneSet,
 }
 
 fn parse_number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -112,6 +126,10 @@ impl Options {
             mcp_port: None,
             mcp_stdio: None,
             paused: false,
+            serve_assets: None,
+            asset_server: None,
+            asset_cache: PathBuf::from(".simpleengine/asset_cache"),
+            zones: ZoneSet::default(),
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -154,6 +172,38 @@ impl Options {
                     STDOUT_RESERVED.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 "--paused" => options.paused = true,
+                "--serve-assets" => {
+                    let value = args
+                        .next()
+                        .context("--serve-assets attend une adresse, ex. 127.0.0.1:7879")?;
+                    options.serve_assets = Some(value.parse().map_err(|_| {
+                        anyhow::anyhow!(
+                            "--serve-assets : « {value} » n'est pas une adresse IP:port valide"
+                        )
+                    })?);
+                }
+                "--asset-server" => {
+                    options.asset_server = Some(
+                        args.next()
+                            .context("--asset-server attend une URL, ex. http://127.0.0.1:7879")?,
+                    );
+                }
+                "--asset-cache" => {
+                    options.asset_cache = args
+                        .next()
+                        .context("--asset-cache attend un dossier")?
+                        .into();
+                }
+                "--zones" => {
+                    let value = args
+                        .next()
+                        .context("--zones attend une liste, ex. foret,ville")?;
+                    options.zones = if value == "all" {
+                        ZoneSet::All
+                    } else {
+                        ZoneSet::only(value.split(',').map(str::trim).filter(|z| !z.is_empty()))
+                    };
+                }
                 other if other.starts_with("--") => {
                     bail!("option « {other} » inconnue ; options : {OPTIONS_LIST}")
                 }
@@ -205,8 +255,63 @@ fn asset_root(options: &Options) -> PathBuf {
         .unwrap_or_else(|| find_asset_root(&options.scene))
 }
 
-/// Démarre le serveur MCP si demandé (`--mcp` ou `--mcp-stdio`).
-fn start_mcp(options: &Options, with_capture: bool) -> Result<Option<McpRuntime>> {
+/// Démarre le serveur de streaming d'assets si demandé (`--serve-assets`).
+fn start_asset_server(options: &Options) -> Result<Option<AssetServer>> {
+    let Some(bind) = options.serve_assets else {
+        return Ok(None);
+    };
+    let server = AssetServer::start(asset_root(options), bind)?;
+    say!(
+        "assets : streaming de « {} » sur {} ({} fichiers, révision {})",
+        server.root().display(),
+        server.url(),
+        server.manifest().files.len(),
+        server.manifest().revision
+    );
+    Ok(Some(server))
+}
+
+/// Démarre le streaming depuis `--asset-server` et attend la première synchronisation.
+fn start_streamer(options: &Options) -> Result<Option<(AssetStreamer, SyncReport)>> {
+    let Some(url) = &options.asset_server else {
+        return Ok(None);
+    };
+    let mut config = StreamerConfig::new(url.clone(), options.asset_cache.clone());
+    config.zones = options.zones.clone();
+    let streamer = AssetStreamer::start(config)?;
+    say!("assets : téléchargement initial depuis {url}…");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline {
+        match streamer.next_timeout(Duration::from_millis(200)) {
+            Some(AssetEvent::Synced(report)) => {
+                say!("{}", describe_sync(&report));
+                return Ok(Some((streamer, report)));
+            }
+            Some(AssetEvent::Error(e)) => say!("assets : {e} (nouvel essai)"),
+            None => {}
+        }
+    }
+    bail!("serveur d'assets « {url} » injoignable depuis 60 s : vérifiez --asset-server")
+}
+
+fn describe_sync(report: &SyncReport) -> String {
+    format!(
+        "assets : révision {} — {} téléchargé(s) ({} octets), {} retiré(s), {} purgé(s) du cache",
+        report.revision,
+        report.downloaded.len(),
+        report.bytes,
+        report.removed.len(),
+        report.purged.len()
+    )
+}
+
+/// Démarre le serveur MCP si demandé (`--mcp` ou `--mcp-stdio`). Il reprend le serveur
+/// d'assets (outil `push_assets`).
+fn start_mcp(
+    options: &Options,
+    with_capture: bool,
+    asset_server: &mut Option<AssetServer>,
+) -> Result<Option<McpRuntime>> {
     if !options.mcp && options.mcp_stdio.is_none() {
         return Ok(None);
     }
@@ -246,6 +351,7 @@ fn start_mcp(options: &Options, with_capture: bool) -> Result<Option<McpRuntime>
         log: McpLog::default(),
         capturer: with_capture.then(|| Capturer::new(assets_root.clone(), options.filter)),
         assets_root,
+        asset_server: asset_server.take(),
     }))
 }
 
@@ -258,11 +364,29 @@ fn save_if_asked(engine: &mut Engine, save: Option<&Path>) -> Result<()> {
 }
 
 /// Sans fenêtre, avec MCP : boucle temps réel qui traite les appels de l'IA.
-fn run_headless_mcp(options: &Options, mut engine: Engine, mut mcp: McpRuntime) -> Result<()> {
+fn run_headless_mcp(
+    options: &Options,
+    mut engine: Engine,
+    mut mcp: McpRuntime,
+    streamer: Option<&AssetStreamer>,
+) -> Result<()> {
     let mut last = Instant::now();
     let mut log_seq = 0;
     loop {
         mcp.pump(&mut engine);
+        while let Some(event) = streamer.and_then(AssetStreamer::try_next) {
+            match event {
+                AssetEvent::Synced(report) => {
+                    say!("{}", describe_sync(&report));
+                    if let Some(capturer) = &mut mcp.capturer
+                        && let Err(e) = capturer.apply_sync(&report)
+                    {
+                        say!("assets : {e}");
+                    }
+                }
+                AssetEvent::Error(e) => say!("assets : {e}"),
+            }
+        }
         let now = Instant::now();
         let elapsed = (now - last).min(Duration::from_millis(250));
         last = now;
@@ -282,8 +406,13 @@ fn run_headless_mcp(options: &Options, mut engine: Engine, mut mcp: McpRuntime) 
 
 fn run_without_window(options: &Options) -> Result<()> {
     let mut engine = build_engine(options)?;
-    if let Some(mcp) = start_mcp(options, true)? {
-        return run_headless_mcp(options, engine, mcp);
+    let mut asset_server = start_asset_server(options)?;
+    let streamer = start_streamer(options)?;
+    if let Some(mut mcp) = start_mcp(options, true, &mut asset_server)? {
+        if let (Some(capturer), Some((_, report))) = (&mut mcp.capturer, &streamer) {
+            capturer.apply_sync(report).map_err(anyhow::Error::msg)?;
+        }
+        return run_headless_mcp(options, engine, mcp, streamer.as_ref().map(|(s, _)| s));
     }
     if options.ticks.is_none() {
         say!("headless sans limite de ticks : Ctrl+C pour arrêter");
@@ -324,6 +453,10 @@ struct App {
     sprite_count: usize,
     log_seq: u64,
     mcp: Option<McpRuntime>,
+    /// Streaming d'assets depuis un serveur (`--asset-server`).
+    streamer: Option<AssetStreamer>,
+    /// Serveur d'assets quand le MCP est éteint (sinon il est dans `mcp`).
+    _asset_server: Option<AssetServer>,
     /// Historique des raccourcis clavier quand le MCP est éteint.
     local_history: CommandHistory,
     paused: bool,
@@ -344,7 +477,13 @@ fn print_script_logs(engine: &Engine, seq: &mut u64) {
 }
 
 impl App {
-    fn new(options: Options, mut engine: Engine, mcp: Option<McpRuntime>) -> Self {
+    fn new(
+        options: Options,
+        mut engine: Engine,
+        mcp: Option<McpRuntime>,
+        streamer: Option<(AssetStreamer, SyncReport)>,
+        asset_server: Option<AssetServer>,
+    ) -> Self {
         let paused = options.paused;
         let asset_root = options
             .assets
@@ -355,11 +494,22 @@ impl App {
         for message in game_io.messages.drain(..) {
             say!("{message}");
         }
+        let mut textures = SceneTextures::new(asset_root.clone());
+        let mut mcp = mcp;
+        let streamer = streamer.map(|(streamer, report)| {
+            // Aucune texture chargée : seule la résolution vers le cache change.
+            let mut none = |_, _: &Path| Ok::<(), std::io::Error>(());
+            let _ = textures.apply_sync(&report, &mut none);
+            if let Some(capturer) = mcp.as_mut().and_then(|m| m.capturer.as_mut()) {
+                let _ = capturer.apply_sync(&report);
+            }
+            streamer
+        });
         Self {
             game_io,
             options,
             engine,
-            textures: SceneTextures::new(asset_root.clone()),
+            textures,
             models: SceneModels::new(asset_root),
             window: None,
             renderer: None,
@@ -375,6 +525,8 @@ impl App {
             log_seq: 0,
             paused,
             mcp,
+            streamer,
+            _asset_server: asset_server,
             local_history: CommandHistory::default(),
             modifiers: ModifiersState::default(),
             error: None,
@@ -504,6 +656,23 @@ impl App {
         let Some(renderer) = &mut self.renderer else {
             return Ok(FrameStatus::Skipped);
         };
+        while let Some(event) = self.streamer.as_ref().and_then(AssetStreamer::try_next) {
+            match event {
+                AssetEvent::Synced(report) => {
+                    let mut reload = |id, path: &Path| renderer.replace_png_file(id, path);
+                    match self.textures.apply_sync(&report, &mut reload) {
+                        Ok(n) => say!("{} ; {n} texture(s) rechargée(s)", describe_sync(&report)),
+                        Err(e) => say!("{} ; {e:#}", describe_sync(&report)),
+                    }
+                    if let Some(capturer) = self.mcp.as_mut().and_then(|m| m.capturer.as_mut())
+                        && let Err(e) = capturer.apply_sync(&report)
+                    {
+                        say!("assets : {e}");
+                    }
+                }
+                AssetEvent::Error(e) => say!("assets : {e}"),
+            }
+        }
         let mut load = |path: &Path| load_image(path).and_then(|img| renderer.load_texture(&img));
         let sprites = collect_sprites(
             &mut self.engine.world,
@@ -651,10 +820,12 @@ impl ApplicationHandler for App {
 
 fn run_with_window(options: Options) -> Result<()> {
     let engine = build_engine(&options)?;
-    let mcp = start_mcp(&options, true)?;
+    let mut asset_server = start_asset_server(&options)?;
+    let streamer = start_streamer(&options)?;
+    let mcp = start_mcp(&options, true, &mut asset_server)?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut app = App::new(options, engine, mcp);
+    let mut app = App::new(options, engine, mcp, streamer, asset_server);
     event_loop.run_app(&mut app)?;
     if let Some(err) = app.error.take() {
         return Err(err);
@@ -680,6 +851,11 @@ fn run_with_window(options: Options) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // Mode multijoueur (phase 8) : options et boucle propres, voir `client::net_game`.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--connect") {
+        return client::net_game::run(args);
+    }
     let options = Options::parse()?;
     if options.headless {
         run_without_window(&options)

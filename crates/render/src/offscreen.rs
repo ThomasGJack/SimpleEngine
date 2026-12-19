@@ -74,6 +74,18 @@ impl OffscreenRenderer {
         self.sprites.load_texture(&self.gpu, image)
     }
 
+    /// Remplace le contenu de la texture `id` (même identifiant).
+    ///
+    /// # Errors
+    /// Voir [`SpriteRenderer::replace_texture`].
+    pub fn replace_texture(
+        &mut self,
+        id: crate::TextureId,
+        image: &ImageData,
+    ) -> Result<(), RenderError> {
+        self.sprites.replace_texture(&self.gpu, id, image)
+    }
+
     /// Rend `sprites` vu par `camera` et renvoie l'image obtenue.
     ///
     /// # Errors
