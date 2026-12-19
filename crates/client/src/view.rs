@@ -22,6 +22,21 @@ pub fn find_asset_root(scene_path: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+/// Image intégrée au moteur : carré blanc (teinté par `Sprite::color`), pratique pour
+/// prototyper sans fichier (raquettes, murs, balles…).
+pub const BUILTIN_WHITE: &str = "@white";
+
+/// Décode l'image d'un sprite : fichier PNG, ou image intégrée ([`BUILTIN_WHITE`]).
+///
+/// # Errors
+/// Fichier illisible ou PNG invalide.
+pub fn load_image(path: &Path) -> Result<se_render::ImageData, se_render::RenderError> {
+    if path.file_name().is_some_and(|n| n == BUILTIN_WHITE) {
+        return se_render::ImageData::from_rgba(4, 4, vec![255; 4 * 4 * 4]);
+    }
+    se_render::ImageData::from_png_file(path)
+}
+
 /// Textures chargées, par chemin d'image de la scène.
 pub struct SceneTextures {
     asset_root: PathBuf,
@@ -71,7 +86,11 @@ impl SceneTextures {
         if let Some(id) = self.by_image.get(image) {
             return Ok(*id);
         }
-        let path = self.asset_root.join(image);
+        let path = if image == BUILTIN_WHITE {
+            PathBuf::from(BUILTIN_WHITE)
+        } else {
+            self.asset_root.join(image)
+        };
         let id = load(&path).with_context(|| {
             format!(
                 "image « {image} » du sprite introuvable ou invalide (dossier d'assets : « {} »)",

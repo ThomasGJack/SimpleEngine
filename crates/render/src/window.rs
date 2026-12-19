@@ -49,12 +49,7 @@ impl WindowRenderer {
             .ok_or(RenderError::UnsupportedSurface)?;
         // Préférer un format sRGB : les couleurs des PNG s'affichent telles quelles.
         let caps = surface.get_capabilities(&gpu.adapter);
-        if let Some(srgb) = caps
-            .formats
-            .iter()
-            .copied()
-            .find(wgpu::TextureFormat::has_srgb_suffix)
-        {
+        if let Some(srgb) = caps.formats.iter().copied().find(|f| f.is_srgb()) {
             config.format = srgb;
         }
         config.present_mode = wgpu::PresentMode::AutoVsync;
@@ -99,7 +94,7 @@ impl WindowRenderer {
         self.sprites.load_png_file(&self.gpu, path)
     }
 
-    /// Envoie une image déjà décodée au GPU (texte rastérisé, UI, images générées).
+    /// Charge une image déjà décodée comme texture de sprite.
     ///
     /// # Errors
     /// Voir [`SpriteRenderer::load_texture`].

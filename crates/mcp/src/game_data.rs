@@ -136,7 +136,11 @@ fn map_json(map: &InputMap) -> Value {
     let actions: Map<String, Value> = map
         .actions()
         .map(|a| {
-            let list = map.bindings(a).iter().map(|b| Value::String(b.to_string())).collect();
+            let list = map
+                .bindings(a)
+                .iter()
+                .map(|b| Value::String(b.to_string()))
+                .collect();
             (a.to_owned(), Value::Array(list))
         })
         .collect();

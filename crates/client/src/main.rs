@@ -31,11 +31,12 @@ use anyhow::{Context, Result, bail};
 use client::capture::Capturer;
 use client::demo::spin_scene;
 use client::mcp_runtime::McpRuntime;
-use client::view::{SceneTextures, collect_sprites, find_asset_root, sprite_bounds};
+use client::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use glam::Vec2;
 use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
+use se_physics::{PhysicsConfig, add_physics_systems, register_physics_components};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
 use se_script::{ScriptHost, register_script_component, run_scripts};
 use winit::application::ApplicationHandler;
@@ -168,6 +169,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
         engine.add_fixed_systems(spin_scene);
     }
     register_script_component(&mut engine.registry)?;
+    register_physics_components(&mut engine.registry)?;
     let scripts = options
         .scripts
         .clone()
@@ -182,6 +184,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         engine.world.insert_non_send(host);
         engine.add_fixed_systems(run_scripts);
     }
+    // Après les scripts : la physique voit leurs déplacements dans le même tick.
+    add_physics_systems(&mut engine, PhysicsConfig::default());
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
     say!(
@@ -504,7 +508,7 @@ impl App {
             return Ok(());
         };
         let alpha = self.engine.alpha();
-        let mut load = |path: &Path| renderer.load_png_file(path);
+        let mut load = |path: &Path| load_image(path).and_then(|img| renderer.load_texture(&img));
         let sprites = collect_sprites(
             &mut self.engine.world,
             &self.engine.registry,
@@ -571,14 +575,18 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput {
-                event:
-                    KeyEvent {
-                        logical_key,
-                        state: ElementState::Pressed,
-                        ..
-                    },
+                event: KeyEvent {
+                    logical_key, state, ..
+                },
                 ..
-            } => self.on_key(event_loop, &logical_key),
+            } => {
+                let pressed = state == ElementState::Pressed;
+                client::keys::apply_key(&mut self.engine.world, &logical_key, pressed);
+                if pressed {
+                    self.on_key(event_loop, &logical_key);
+                }
+            }
+            WindowEvent::Focused(false) => client::keys::release_all(&mut self.engine.world),
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {

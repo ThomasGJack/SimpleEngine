@@ -182,3 +182,32 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Captures | Rendu hors écran avec un contexte GPU dédié (`Capturer`), PNG en base64 ; cadre toute la scène par défaut | Indépendant de la fenêtre et du mode headless |
 | Chemins | Relatifs au dossier `assets` (scènes) ou des scripts, sans `..` ni racine, extension vérifiée | Pas d'accès hors du projet |
 | stdio | `client --mcp-stdio <client>` : permissions de ce client de la configuration ; les messages du moteur passent sur stderr | stdout est réservé au protocole |
+
+## Éditeur (phase 6)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Versions | `egui` / `egui-wgpu` (sans fonctionnalités par défaut) / `egui-winit` 0.38, `egui_dock` 0.23 ; **`wgpu` ramené de 31 à 30** | `egui-wgpu` 0.38 dépend de `wgpu` 30 ; deux versions de `wgpu` dans le même binaire sont incompatibles |
+| Thème | « Forge Doux » choisi par Thomas : fond #18191c, panneaux #232428, accent #f08a3c, rayons 10/6 px ; polices Manrope (UI) et JetBrains Mono (valeurs), licence OFL, embarquées | Maquettes validées |
+| Viewport | Scène rendue par `SpriteRenderer` dans une texture sRGB, lue par egui via une vue `Rgba8Unorm` | Pas de double conversion gamma (surface egui non sRGB) |
+| Lecture | Play prend un instantané de la scène (IDs compris) ; Stop le restaure ; Step = pause + N ticks ; un `run` MCP passe aussi l'éditeur en lecture | Les écritures des scripts ne sont pas annulables (phase 4) |
+| Inspecteur | Transform en champs numériques avec aperçu en direct, une seule commande annulable au relâchement ; autres composants en JSON (« Appliquer ») | Undo propre, pas une entrée par pixel glissé |
+| Clavier en jeu | Ressource `PressedKeys` (noms en minuscules) + `input.key_down(nom)` en Luau ; dans l'éditeur, le clavier va au jeu seulement en lecture avec la souris sur le viewport | Minimum pour le Test Pong ; le système d'actions (`input.toml`, manettes) reste en phase 7 |
+| Composant `Data` | Objet JSON libre, enregistré avec `Script` | L'état de gameplay d'un script (vitesse, score) vit dans l'ECS, pas dans des variables Luau |
+| Sprite `@white` | Image intégrée (carré blanc 4×4) | Une IA peut faire des formes colorées sans fichier PNG |
+| MCP | L'éditeur lance le même serveur que le client (`.simpleengine/mcp.toml` du projet) ; Paramètres > IA modifie ce fichier et redémarre le serveur | Une seule configuration, une seule surface d'outils |
+
+## Physique (phase 15)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_physics` (`crates/physics`), sans GPU : AABB maison (`Aabb`, `move_and_slide`) + `rapier2d` | Le serveur headless l'embarque sans wgpu ; l'AABB suffit pour les déplacements simples sur carte en tuiles |
+| Version | `rapier2d` 0.36 avec `enhanced-determinism` (pas de SIMD ni de parallélisme) | Même résultat bit pour bit sur toutes les plateformes ; 500 objets = 0,44 ms par tick en release, largement sous le budget de 50 ms |
+| État | L'état vit dans l'ECS (`Transform` + `RigidBody.velocity`/`angular_velocity`) ; le monde `rapier2d` (ressource `Physics`) est un cache reconstruit au besoin | Règle d'or n° 1 : recharger une scène ou un script ne perd rien ; scripts, commandes et MCP modifient la physique en modifiant les composants |
+| Synchronisation | Chaque tick : ECS → rapier (création, reconstruction si réglages/forme/échelle changent, téléportation si `Transform` modifié, vitesse si modifiée), un pas de `FixedStep`, rapier → ECS | Une seule source de vérité, pas d'API physique séparée à apprendre pour l'IA |
+| Ordre | Système `physics_step` ajouté après les scripts ; corps créés/supprimés dans l'ordre des `EntityId` (puis index ECS) | Les déplacements des scripts sont vus dans le même tick ; l'ordre d'insertion dans rapier conditionne le déterminisme |
+| Types de corps | `dynamic`, `fixed`, `kinematic` (piloté par son `Transform`, pousse les corps dynamiques) ; `Collider` sans `RigidBody` = obstacle immobile | Couvre murs, sols, plateformes et PNJ déplacés par script |
+| Formes | `{"box": {"half_extents": [x, y]}}` ou `{"circle": {"radius": r}}`, multipliées par l'échelle du `Transform` | Enum « externe » : la forme interne `"type"` de serde est incompatible avec `arbitrary_precision` des scènes |
+| Erreurs | Collider invalide ou `RigidBody` sans `Collider` : entité ignorée, raison lisible dans `Physics::warnings()` | Pas de panique de rapier sur des données venant de l'IA |
+| Serveur | `install_physics(&mut engine, PhysicsConfig)` ; le client l'installe aussi (jeu solo = serveur local). Le binaire `server` (phase 8) appellera la même fonction | Calcul côté serveur, le client réseau se contentera d'afficher les `Transform` répliqués |
+| Gravité | `PhysicsConfig.gravity`, défaut `(0, -9,81)` ; `Vec2::ZERO` pour une vue de dessus | Genres visés variés (plateforme, vue de dessus) |

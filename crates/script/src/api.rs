@@ -1,4 +1,4 @@
-//! API moteur exposée aux scripts : `entity`, `world`, `log`.
+//! API moteur exposée aux scripts : `entity`, `world`, `input`, `log`.
 //!
 //! Les fonctions sont créées pour la durée d'un tick (`Lua::scope`) : elles empruntent le
 //! monde ECS sans copie, et un script qui garderait une référence vers elles ne peut plus
@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use bevy_ecs::world::World;
 use mlua::{Lua, Table, Value as LuaValue, Variadic};
 use se_command::{Command, EntityId, entity_by_id, existing_ids};
-use se_core::Tick;
+use se_core::{PressedKeys, Tick};
 use se_ecs::{ComponentRegistry, SerializedComponents};
 
 use crate::convert::{json_to_lua, lua_to_json};
@@ -192,6 +192,20 @@ pub(crate) fn with_api<R>(
         )?;
         world_t.set_readonly(true);
 
+        let input = lua.create_table()?;
+        input.set(
+            "key_down",
+            scope.create_function(|_, key: String| {
+                let key = key.to_lowercase();
+                Ok(ctx
+                    .world
+                    .borrow()
+                    .get_resource::<PressedKeys>()
+                    .is_some_and(|k| k.0.contains(&key)))
+            })?,
+        )?;
+        input.set_readonly(true);
+
         let log = lua.create_table()?;
         for (name, level) in [
             ("info", LogLevel::Info),
@@ -216,6 +230,7 @@ pub(crate) fn with_api<R>(
         api.raw_set("entity", entity)?;
         api.raw_set("world", world_t)?;
         api.raw_set("log", log)?;
+        api.raw_set("input", input)?;
         api.set_readonly(true);
         Ok(f())
     })

@@ -10,7 +10,7 @@ mod interpolation;
 mod scene;
 mod time;
 
-pub use engine::{DEFAULT_TICK_RATE, Engine, FixedStep, Tick};
+pub use engine::{DEFAULT_TICK_RATE, Engine, FixedStep, PressedKeys, Tick};
 pub use error::CoreError;
 pub use headless::{HeadlessOptions, HeadlessReport, run_headless};
 pub use interpolation::{PreviousTransform, interpolated_transform, snapshot_previous_transforms};

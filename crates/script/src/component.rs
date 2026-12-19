@@ -20,10 +20,19 @@ impl Script {
     }
 }
 
-/// Enregistre le composant `Script` (nom « Script ») dans le registre.
+/// Données de jeu libres d'une entité (vitesse, score, état…), en JSON.
+///
+/// C'est là que les scripts rangent leur état : il vit dans l'ECS, survit au rechargement
+/// des scripts et se sauvegarde avec la scène. Ex. `{"vx": 4, "vy": 2}`.
+#[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Data(pub serde_json::Map<String, serde_json::Value>);
+
+/// Enregistre les composants `Script` et `Data` dans le registre.
 ///
 /// # Errors
-/// [`EcsError::DuplicateName`] s'il est déjà enregistré.
+/// [`EcsError::DuplicateName`] s'ils sont déjà enregistrés.
 pub fn register_script_component(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
-    registry.register::<Script>("Script")
+    registry.register::<Script>("Script")?;
+    registry.register::<Data>("Data")
 }
