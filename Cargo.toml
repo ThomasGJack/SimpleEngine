@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/terrain"]
 
 [workspace.package]
 version = "0.1.0"
@@ -28,6 +28,7 @@ se_assets = { path = "crates/assets" }
 se_pixel = { path = "crates/pixel" }
 se_build = { path = "crates/build" }
 se_platform = { path = "crates/platform" }
+se_terrain = { path = "crates/terrain" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -88,6 +89,11 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 
 # Phase 14 : pixel art (import Aseprite)
 asefile = "0.3"
+
+# Phase 26 : le terrain (bruit, érosion, maillage de 1001×1001 points) est optimisé même en
+# debug, sinon les tests et l'outil MCP mettent des dizaines de secondes.
+[profile.dev.package.se_terrain]
+opt-level = 2
 
 [workspace.lints.rust]
 unsafe_code = "deny"
