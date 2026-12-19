@@ -17,6 +17,7 @@ pub mod config;
 pub mod error;
 pub mod interpolation;
 pub mod lag;
+pub mod layer;
 pub mod movement;
 pub mod protocol;
 pub mod replication;
@@ -30,6 +31,7 @@ pub use config::{RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, Se
 pub use error::NetError;
 pub use interpolation::{InterpolationBuffer, ServerClock};
 pub use lag::{LagSettings, LaggySocket};
+pub use layer::{DEFAULT_LAYER, Layer};
 pub use movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, apply_input, player_color,
 };
@@ -38,6 +40,7 @@ pub use protocol::{
     Snapshot, SnapshotEntity, connection_config,
 };
 pub use replication::ReplicationRegistry;
+pub use server::handoff::{Arrival, ExportedKind, ExportedViewer, NET_ID_STRIDE, OwnedViewer};
 pub use server::{
     Bot, NetServer, PlayerSession, ServerEvent, SessionLoader, SessionToken, ViewerStats,
 };

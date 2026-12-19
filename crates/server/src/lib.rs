@@ -5,10 +5,12 @@
 //! avec les outils propres au serveur (`list_players`, `server_metrics`, `spawn_bots`,
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
+pub mod cluster;
 pub mod mcp;
 pub mod metrics;
 pub mod persistence;
 pub mod resources;
+pub mod shard_tools;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -57,6 +59,10 @@ pub struct GameServer {
     pub restored: bool,
     /// Sauvegarde des joueurs (phase 10), si elle est branchée.
     pub persistence: Option<Persistence>,
+    /// Phase 34 : sharding (zone ou instance d'un cluster), s'il est branché.
+    pub shard: Option<se_shard::ShardNode>,
+    /// Phase 34 : durée de travail du tick en cours (logique puis réplication).
+    tick_work: Duration,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -118,6 +124,8 @@ impl GameServer {
             resources,
             restored,
             persistence,
+            shard: None,
+            tick_work: Duration::ZERO,
             next_tick: now,
             last_receive: now,
         })
@@ -125,12 +133,36 @@ impl GameServer {
 
     /// Un tick logique complet : entrées, logique, réplication. Mesuré.
     pub fn tick(&mut self) {
+        self.tick_simulate();
+        self.tick_replicate();
+    }
+
+    /// Première moitié du tick : entrées, logique, puis (phase 34) transferts aux
+    /// frontières et fantômes envoyés aux shards voisins.
+    pub fn tick_simulate(&mut self) {
         let begin = Instant::now();
         let step = self.engine.step().as_secs_f32();
         self.net.apply_inputs(&mut self.engine.world, step);
         self.engine.tick();
+        if let Some(shard) = self.shard.as_mut() {
+            shard.outgoing(&mut self.net, &mut self.engine.world, &self.engine.registry);
+        }
+        self.tick_work = begin.elapsed();
+    }
+
+    /// Seconde moitié du tick : (phase 34) messages des shards voisins, puis réplication.
+    /// Mesuré (les deux moitiés, sans l'attente entre elles).
+    pub fn tick_replicate(&mut self) {
+        let begin = Instant::now();
+        if let Some(shard) = self.shard.as_mut() {
+            shard.incoming(&mut self.net, &mut self.engine.world, &self.engine.registry);
+        }
         self.net.send(&mut self.engine.world, &self.engine.registry);
-        self.ticks.record(begin.elapsed());
+        let work = std::mem::take(&mut self.tick_work) + begin.elapsed();
+        self.ticks.record(work);
+        if let Some(shard) = self.shard.as_mut() {
+            shard.record_tick(work);
+        }
     }
 
     /// Relève le réseau et les appels MCP ; exécute le tick s'il est dû. À appeler en boucle

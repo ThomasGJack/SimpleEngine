@@ -8,13 +8,20 @@ use glam::Vec2;
 use crate::movement::MoveInput;
 
 /// Cerveau d'un bot : marche au hasard dans une zone rectangulaire.
-#[derive(Debug, Clone)]
+///
+/// Sérialisable (phase 34) : un bot transféré d'un shard à l'autre garde son cerveau et
+/// continue exactement la même marche.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BotBrain {
     rng: u64,
     input: MoveInput,
     ticks_left: u32,
     area_min: Vec2,
     area_max: Vec2,
+    /// Phase 34 : voyageur, marche en ligne droite vers ce point puis en tire un autre
+    /// (traverse les frontières des zones bien plus souvent qu'une marche au hasard).
+    #[serde(default)]
+    target: Option<Vec2>,
 }
 
 impl BotBrain {
@@ -27,7 +34,18 @@ impl BotBrain {
             ticks_left: 0,
             area_min,
             area_max,
+            target: None,
         }
+    }
+
+    /// Phase 34 : bot voyageur n° `seed`, qui va de point en point (tirés au hasard dans
+    /// `[area_min, area_max]`) en ligne droite, par les 8 directions.
+    #[must_use]
+    pub fn traveler(seed: u64, area_min: Vec2, area_max: Vec2) -> Self {
+        let mut brain = Self::new(seed, area_min, area_max);
+        let target = brain.random_position();
+        brain.target = Some(target);
+        brain
     }
 
     /// Nombre pseudo-aléatoire (xorshift64*).
@@ -47,6 +65,9 @@ impl BotBrain {
 
     /// Entrée du tick, sachant la position actuelle du bot.
     pub fn next_input(&mut self, position: Vec2) -> MoveInput {
+        if let Some(target) = self.target {
+            return self.travel(position, target);
+        }
         let outside_x = position.x < self.area_min.x || position.x > self.area_max.x;
         let outside_y = position.y < self.area_min.y || position.y > self.area_max.y;
         if outside_x || outside_y {
@@ -80,6 +101,28 @@ impl BotBrain {
     }
 }
 
+impl BotBrain {
+    fn travel(&mut self, position: Vec2, target: Vec2) -> MoveInput {
+        let mut delta = target - position;
+        if delta.abs().max_element() < 1.5 {
+            let next = self.random_position();
+            self.target = Some(next);
+            delta = next - position;
+        }
+        let axis = |d: f32| {
+            if d > 0.75 {
+                1
+            } else if d < -0.75 {
+                -1
+            } else {
+                0
+            }
+        };
+        self.input = MoveInput::new(axis(delta.x), axis(delta.y));
+        self.input
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,5 +138,22 @@ mod tests {
             pos += input.direction() * 0.2;
             assert!(pos.abs().max_element() < 12.0, "{pos}");
         }
+    }
+
+    #[test]
+    fn traveler_reaches_targets_and_roundtrips() {
+        let mut brain = BotBrain::traveler(3, Vec2::new(-100.0, -10.0), Vec2::new(100.0, 10.0));
+        let mut pos = Vec2::ZERO;
+        let (mut min_x, mut max_x) = (0.0f32, 0.0f32);
+        for _ in 0..20_000 {
+            let input = brain.next_input(pos);
+            pos += input.direction() * 0.2;
+            min_x = min_x.min(pos.x);
+            max_x = max_x.max(pos.x);
+        }
+        assert!(min_x < -60.0 && max_x > 60.0, "{min_x} {max_x}");
+        let json = serde_json::to_string(&brain).unwrap();
+        let back: BotBrain = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, brain);
     }
 }

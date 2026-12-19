@@ -7,7 +7,7 @@
 //!   en douceur à l'affichage.
 //! - Autres entités : affichées ≈ 100 ms dans le passé, interpolées entre deux instantanés.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -52,6 +52,12 @@ pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 /// Silence du serveur (aucun instantané) au-delà duquel la connexion est jugée perdue,
 /// sans attendre le délai de `netcode` (15 s) : serveur tué, câble débranché…
 pub const SERVER_SILENCE: Duration = Duration::from_secs(3);
+/// Phase 34 : après un transfert de shard, les entités de l'ancien serveur que le nouveau
+/// n'a pas annoncées dans ce délai sont retirées (hors de sa zone d'intérêt).
+pub const TRANSFER_STALE_AFTER: Duration = Duration::from_secs(1);
+/// Phase 34 : nombre de ticks pendant lesquels toutes les entrées non confirmées sont
+/// renvoyées au nouveau serveur après un transfert.
+const TRANSFER_RESEND_TICKS: u8 = 3;
 
 /// Paramètres de connexion.
 #[derive(Debug, Clone)]
@@ -211,6 +217,20 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Phase 34 : transfert vers un autre shard en cours (début).
+    transferring: Option<Instant>,
+    /// Phase 34 : transferts réussis.
+    transfers: u32,
+    /// Phase 34 : décalage ajouté aux ticks du serveur (ticks continus d'un shard à l'autre).
+    tick_offset: i64,
+    /// Phase 34 : le prochain instantané fixe `tick_offset`.
+    rebase_ticks: bool,
+    /// Phase 34 : instant du dernier instantané reçu.
+    last_snapshot_at: Option<Instant>,
+    /// Phase 34 : entités de l'ancien shard pas encore confirmées par le nouveau.
+    stale: Option<(Instant, HashSet<u32>)>,
+    /// Phase 34 : ticks restants où toutes les entrées en attente sont renvoyées.
+    resend_all: u8,
 }
 
 fn now_since_epoch() -> Duration {
@@ -265,6 +285,13 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            transferring: None,
+            transfers: 0,
+            tick_offset: 0,
+            rebase_ticks: false,
+            last_snapshot_at: None,
+            stale: None,
+            resend_all: 0,
         })
     }
 
@@ -272,6 +299,68 @@ impl NetClient {
     #[must_use]
     pub fn reconnects(&self) -> u32 {
         self.reconnects
+    }
+
+    /// Phase 34 : transferts de shard réussis (frontière de zone, instance).
+    #[must_use]
+    pub fn transfers(&self) -> u32 {
+        self.transfers
+    }
+
+    /// Phase 34 : `true` pendant un transfert de shard (l'état reste `Connected`).
+    #[must_use]
+    pub fn is_transferring(&self) -> bool {
+        self.transferring.is_some()
+    }
+
+    /// Adresse du serveur actuel (change après un transfert de shard).
+    #[must_use]
+    pub fn server_addr(&self) -> SocketAddr {
+        self.options.server
+    }
+
+    /// Phase 34 : passe sur un autre shard sans quitter la partie : nouvelle connexion avec
+    /// le jeton, monde miroir, prédiction et entrées en attente conservés.
+    fn start_transfer(&mut self, addr: SocketAddr, token: String) {
+        self.transport.disconnect();
+        let _ = self.transport.send_packets(&mut self.client);
+        self.options.server = addr;
+        self.options.session_token = Some(token);
+        match open_transport(&self.options) {
+            Ok(transport) => {
+                self.transport = transport;
+                self.client = RenetClient::new(connection_config(), false);
+                self.hello_sent = false;
+                self.connecting_for = Duration::ZERO;
+                self.silence = Duration::ZERO;
+                self.transferring = Some(Instant::now());
+            }
+            Err(err) => self.start_reconnect(err.to_string()),
+        }
+    }
+
+    /// Transfert : connexion `netcode` bloquée, on rouvre une socket ; entités périmées.
+    fn transfer_upkeep(&mut self, dt: Duration) {
+        if self.transferring.is_some() && !self.client.is_connected() {
+            self.connecting_for += dt;
+            if self.connecting_for >= CONNECT_RETRY
+                && let Some(token) = self.options.session_token.clone()
+            {
+                let addr = self.options.server;
+                self.start_transfer(addr, token);
+            }
+        }
+        if let Some((deadline, _)) = &self.stale
+            && Instant::now() >= *deadline
+            && let Some((_, stale)) = self.stale.take()
+        {
+            let player = self.player();
+            for net_id in stale {
+                if Some(net_id) != player {
+                    self.entities.remove(&net_id);
+                }
+            }
+        }
     }
 
     /// Passe en reconnexion automatique (si elle est permise), sinon en « déconnecté ».
@@ -447,6 +536,7 @@ impl NetClient {
         if let Err(err) = self.transport.update(dt, &mut self.client) {
             self.disconnected(format!("{err:?}"));
         }
+        self.transfer_upkeep(dt);
         if !self.client.is_connected() && self.state == ClientState::Connecting {
             self.connecting_for += dt;
             if self.connecting_for >= CONNECT_RETRY {
@@ -540,11 +630,19 @@ impl NetClient {
         let dt = self.step().as_secs_f32();
         self.previous_predicted = Some(predicted);
         self.predicted = Some(apply_input(predicted, input, dt, speed));
+        // Après un transfert : toutes les entrées non confirmées, pour que le nouveau shard
+        // reprenne la suite exacte.
+        let take = if self.resend_all > 0 && self.transferring.is_none() {
+            self.resend_all -= 1;
+            MAX_PENDING_INPUTS
+        } else {
+            INPUT_REDUNDANCY
+        };
         let recent: Vec<(u32, MoveInput)> = self
             .pending
             .iter()
             .rev()
-            .take(INPUT_REDUNDANCY)
+            .take(take)
             .rev()
             .copied()
             .collect();
@@ -574,7 +672,18 @@ impl NetClient {
                 player_speed,
                 ..
             } => {
-                if self.reconnect_since.take().is_some() {
+                if self.transferring.take().is_some() {
+                    // Phase 34 : nouveau shard, même partie. Rien n'est oublié : les ticks
+                    // du nouveau serveur sont recalés, les entités qu'il n'annonce pas sont
+                    // retirées après `TRANSFER_STALE_AFTER`.
+                    self.transfers += 1;
+                    self.rebase_ticks = true;
+                    self.resend_all = TRANSFER_RESEND_TICKS;
+                    self.stale = Some((
+                        Instant::now() + TRANSFER_STALE_AFTER,
+                        self.entities.keys().copied().collect(),
+                    ));
+                } else if self.reconnect_since.take().is_some() {
                     // Nouvelle session (peut-être un nouveau serveur) : tout ce qui vient de
                     // l'ancienne est oublié ; les apparitions suivent ce message.
                     self.reconnects += 1;
@@ -582,6 +691,7 @@ impl NetClient {
                     self.mirror_reset = true;
                     self.clock = ServerClock::default();
                     self.last_snapshot_tick = 0;
+                    self.tick_offset = 0;
                     self.pending.clear();
                     self.input_seq = 0;
                     self.predicted = None;
@@ -604,6 +714,14 @@ impl NetClient {
                 self.client.disconnect();
             }
             ServerMessage::Spawn { net_id, components } => {
+                if let Some((_, stale)) = &mut self.stale {
+                    stale.remove(&net_id);
+                }
+                if let Some(entity) = self.entities.get_mut(&net_id) {
+                    // Déjà connue (transfert de shard) : l'interpolation continue.
+                    entity.components = components;
+                    return;
+                }
                 let mut buffer = InterpolationBuffer::default();
                 if let Some(t) = transform_of(&components) {
                     buffer.push(f64::from(self.last_snapshot_tick), t);
@@ -640,17 +758,35 @@ impl NetClient {
                 // Le serveur s'arrête : inutile d'attendre la fin du délai de `netcode`.
                 self.start_reconnect("le serveur redémarre".to_owned());
             }
+            ServerMessage::Transfer {
+                addr,
+                session_token,
+            } => self.start_transfer(addr, session_token),
         }
     }
 
     fn on_snapshot(&mut self, snapshot: &Snapshot) {
-        if snapshot.tick <= self.last_snapshot_tick {
+        if self.transferring.is_some() {
+            return; // reste de l'ancien shard
+        }
+        if std::mem::take(&mut self.rebase_ticks) {
+            // Premier instantané d'un nouveau shard : ses ticks prolongent ceux de l'ancien.
+            let elapsed = self
+                .last_snapshot_at
+                .map_or(1.0, |at| at.elapsed().as_secs_f64() * self.tick_rate());
+            let expected = i64::from(self.last_snapshot_tick) + (elapsed.round() as i64).max(1);
+            self.tick_offset = expected - i64::from(snapshot.tick);
+        }
+        let mapped = (i64::from(snapshot.tick) + self.tick_offset).clamp(0, i64::from(u32::MAX));
+        let snapshot_tick = mapped as u32;
+        if snapshot_tick <= self.last_snapshot_tick {
             return; // en retard ou dupliqué
         }
+        self.last_snapshot_at = Some(Instant::now());
         let previous = (self.last_snapshot_tick > 0).then(|| f64::from(self.last_snapshot_tick));
-        self.last_snapshot_tick = snapshot.tick;
+        self.last_snapshot_tick = snapshot_tick;
         self.stats.snapshots += 1;
-        let tick = f64::from(snapshot.tick);
+        let tick = f64::from(snapshot_tick);
         // Instant affiché à l'écran juste avant cet instantané (voir `push_after`).
         let shown = self.render_tick();
         self.clock.observe(tick);

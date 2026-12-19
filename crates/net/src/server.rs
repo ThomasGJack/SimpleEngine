@@ -36,6 +36,7 @@ use se_ecs::{ComponentRegistry, Name, SerializedComponents, Sprite, Transform};
 use crate::aoi::{AoiGrid, Cell, ENTER_RADIUS, LEAVE_RADIUS};
 use crate::bots::BotBrain;
 use crate::config::RespawnMode;
+use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{MoveInput, NetId, Player, Replicated, apply_input, player_color};
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, InputFrame, NETCODE_PROTOCOL_ID,
@@ -44,6 +45,8 @@ use crate::protocol::{
 };
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
+
+pub mod handoff;
 
 /// Délai laissé à un client pour envoyer `hello` après la connexion.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -155,6 +158,8 @@ enum SlotState {
     Rejected { at: Instant },
     /// En jeu : contrôle l'entité `net_id`.
     Playing { net_id: u32, token: SessionToken },
+    /// Phase 34 : transféré vers un autre shard, coupure à `at` si le client ne part pas seul.
+    Transferred { at: Instant },
 }
 
 #[derive(Debug)]
@@ -181,6 +186,8 @@ struct Tracked {
     key: (i32, i32, u8),
     /// Cellule de la grille AOI.
     cell: Cell,
+    /// Couche (phase 34).
+    layer: u32,
 }
 
 /// Ce qu'un spectateur sait d'une entité.
@@ -209,6 +216,8 @@ struct Viewer {
     /// Octets par tick sur la dernière seconde (tampon circulaire).
     bytes: Vec<u32>,
     ticks_seen: u32,
+    /// Couche vue au tick précédent (phase 34).
+    layer: u32,
 }
 
 impl Viewer {
@@ -223,6 +232,7 @@ impl Viewer {
             cell: None,
             bytes: vec![0; ring.max(1)],
             ticks_seen: 0,
+            layer: DEFAULT_LAYER,
         }
     }
 
@@ -250,6 +260,8 @@ pub struct NetServer {
     bytes_sent_last_tick: usize,
     session_loader: Option<SessionLoader>,
     departed: Vec<PlayerSession>,
+    /// Phase 34 : joueurs transférés depuis un autre shard, attendus avec leur jeton.
+    arrivals: HashMap<SessionToken, handoff::Arrival>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -335,6 +347,7 @@ impl NetServer {
             bytes_sent_last_tick: 0,
             session_loader: None,
             departed: Vec::new(),
+            arrivals: HashMap::new(),
         })
     }
 
@@ -519,6 +532,7 @@ impl NetServer {
             }
         }
         self.expire_slots();
+        self.expire_arrivals(world);
     }
 
     fn expire_slots(&mut self) {
@@ -529,7 +543,9 @@ impl NetServer {
                 SlotState::AwaitingHello { since } if now - since > HELLO_TIMEOUT => {
                     kick.push(*id);
                 }
-                SlotState::Rejected { at } if now >= at => kick.push(*id),
+                SlotState::Rejected { at } | SlotState::Transferred { at } if now >= at => {
+                    kick.push(*id);
+                }
                 _ => {}
             }
         }
@@ -727,6 +743,13 @@ impl NetServer {
         } else {
             name
         };
+        // Phase 34 : joueur transféré depuis un autre shard (son avatar existe déjà ici).
+        if let Some(t) = &token
+            && self.arrivals.contains_key(t)
+        {
+            self.accept_arrival(client_id, t.clone(), world);
+            return;
+        }
         // Jeton inconnu en mémoire (serveur redémarré) : la base de données le connaît peut-être.
         if let Some(t) = &token
             && !self.sessions.contains_key(t)
@@ -955,7 +978,12 @@ impl NetServer {
         let Some(me) = self.tracked.get(&viewer_id) else {
             return 0;
         };
-        let (my_position, my_rotation) = (me.position, me.rotation);
+        let (my_position, my_rotation, my_layer) = (me.position, me.rotation, me.layer);
+        if viewer.layer != my_layer {
+            // Changement de couche : zone d'intérêt recalculée entièrement.
+            viewer.layer = my_layer;
+            viewer.cell = None;
+        }
         let cell = self.grid.cell_of(my_position);
         let origin = self.grid.cell_center(cell);
         let mut reliable: Vec<Vec<u8>> = Vec::new();
@@ -972,12 +1000,16 @@ impl NetServer {
         if viewer.cell == Some(cell) {
             for (net_id, entity_cell) in &changes.moved {
                 let distance = AoiGrid::cell_distance(*entity_cell, cell);
+                let other_layer = self
+                    .tracked
+                    .get(net_id)
+                    .is_some_and(|t| t.layer != my_layer);
                 if viewer.known.contains_key(net_id) {
-                    if distance > LEAVE_RADIUS && *net_id != viewer_id {
+                    if (distance > LEAVE_RADIUS || other_layer) && *net_id != viewer_id {
                         viewer.known.remove(net_id);
                         reliable.push(despawn(*net_id));
                     }
-                } else if distance <= ENTER_RADIUS || *net_id == viewer_id {
+                } else if (distance <= ENTER_RADIUS && !other_layer) || *net_id == viewer_id {
                     entering.push(*net_id);
                 }
             }
@@ -985,7 +1017,9 @@ impl NetServer {
             let tracked = &self.tracked;
             viewer.known.retain(|net_id, _| {
                 let keep = tracked.get(net_id).is_some_and(|t| {
-                    *net_id == viewer_id || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                    *net_id == viewer_id
+                        || (AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                            && t.layer == my_layer)
                 });
                 if !keep {
                     reliable.push(despawn(*net_id));
@@ -996,7 +1030,8 @@ impl NetServer {
                 self.grid
                     .around(cell, ENTER_RADIUS)
                     .map(|(id, _)| id)
-                    .filter(|id| !viewer.known.contains_key(id)),
+                    .filter(|id| !viewer.known.contains_key(id))
+                    .filter(|id| tracked.get(id).is_some_and(|t| t.layer == my_layer)),
             );
             if !viewer.known.contains_key(&viewer_id) {
                 entering.push(viewer_id);
@@ -1117,14 +1152,27 @@ impl NetServer {
 
     /// Attribue les `NetId`, relève positions, cellules, disparitions et composants modifiés.
     fn track_entities(&mut self, world: &mut World, registry: &ComponentRegistry) -> Changes {
-        let mut query = world.query::<(Entity, &Replicated, Option<&NetId>, Option<&Transform>)>();
-        let found: Vec<(Entity, Option<NetId>, Transform)> = query
+        let mut query = world.query::<(
+            Entity,
+            &Replicated,
+            Option<&NetId>,
+            Option<&Transform>,
+            Option<&Layer>,
+        )>();
+        let found: Vec<(Entity, Option<NetId>, Transform, u32)> = query
             .iter(world)
-            .map(|(e, _, id, t)| (e, id.copied(), t.copied().unwrap_or_default()))
+            .map(|(e, _, id, t, layer)| {
+                (
+                    e,
+                    id.copied(),
+                    t.copied().unwrap_or_default(),
+                    layer.map_or(DEFAULT_LAYER, |l| l.0),
+                )
+            })
             .collect();
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
-        for (entity, id, transform) in found {
+        for (entity, id, transform, layer) in found {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -1138,9 +1186,11 @@ impl NetServer {
             let key = key_of(transform.translation, transform.rotation);
             match self.tracked.get_mut(&net_id) {
                 Some(entry) => {
-                    if entry.cell != cell {
+                    // Un changement de couche est traité comme un changement de cellule.
+                    if entry.cell != cell || entry.layer != layer {
                         moved.push((net_id, cell));
                     }
+                    entry.layer = layer;
                     entry.entity = entity;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
@@ -1158,6 +1208,7 @@ impl NetServer {
                             rotation: transform.rotation,
                             key,
                             cell,
+                            layer,
                         },
                     );
                 }

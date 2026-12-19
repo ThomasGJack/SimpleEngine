@@ -24,8 +24,9 @@ use crate::movement::MoveInput;
 
 /// Version du protocole de jeu. À incrémenter à chaque changement incompatible des messages.
 /// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`) ; 3 = phase 13
-/// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés).
-pub const PROTOCOL_VERSION: u32 = 4;
+/// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés) ;
+/// 5 = phase 34 (`transfer` : changement de shard invisible).
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -189,6 +190,15 @@ pub enum ServerMessage {
     Restarting {
         /// Message affiché aux joueurs.
         message: String,
+    },
+    /// Phase 34 : le joueur passe sur un autre serveur (frontière de zone, instance). Le
+    /// client se connecte à `addr` avec `session_token` en gardant son monde miroir et sa
+    /// prédiction : aucun écran de chargement, aucun saut.
+    Transfer {
+        /// Adresse UDP du nouveau serveur.
+        addr: std::net::SocketAddr,
+        /// Jeton à présenter au nouveau serveur (il l'attend déjà).
+        session_token: String,
     },
 }
 
