@@ -32,4 +32,10 @@ pub use three::{
     Interpolation, MaterialData, MeshData, ModelData, ModelId, ModelInstance, NodeData, Renderer3d,
     SHADOW_MAP_SIZE, Skeleton, SkinData, SkinVertex, Vertex3d,
 };
+pub use three::{
+    BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
+    CrowdModelId, CrowdPlanner, CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
+    IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
+    impostor_fade, joint_names, quantize_time, select_level,
+};
 pub use window::{FrameStatus, WindowRenderer};

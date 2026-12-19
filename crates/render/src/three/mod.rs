@@ -1,9 +1,12 @@
 //! Rendu 3D (phase 17) : modèles `.glb`, caméra perspective, lumière directionnelle,
 //! matériaux PBR simples et ombres.
+//! Phase 33 : foules (animation sur GPU, LOD, imposteurs, fusion des équipements).
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
 
 mod animation;
 mod camera;
+mod crowd;
+mod crowd_gpu;
 mod light;
 mod model;
 mod renderer;
@@ -12,6 +15,13 @@ pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
 pub use camera::Camera3d;
+pub use crowd::{
+    BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
+    CrowdModelId, CrowdPlanner, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
+    IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, PlannedInstance, impostor_fade, joint_names,
+    quantize_time, select_level,
+};
+pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
 pub use light::DirectionalLight;
 pub use model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
 pub use renderer::{AnimationPose, Frame3d, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE};

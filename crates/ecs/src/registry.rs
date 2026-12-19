@@ -79,6 +79,8 @@ impl ComponentRegistry {
         let _ = registry.register::<Camera3d>("Camera3d");
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
         let _ = registry.register::<Animator>("Animator");
+        let _ = registry.register::<crate::CrowdPriority>("CrowdPriority");
+        let _ = registry.register::<crate::CrowdOutfit>("CrowdOutfit");
         registry
     }
 
