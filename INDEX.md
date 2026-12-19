@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 5 (terminée)
+Dernière mise à jour : phase 15 (terminée)
 
 ---
 
@@ -17,6 +17,7 @@ Dernière mise à jour : phase 5 (terminée)
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture | 1 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) |
 | `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) |
+| `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
 | `editor` (paquet `editor`, binaire) | Éditeur egui | 0, 6 | Créé (squelette) |
 | `input` | Système d'actions | 7 | À créer |
 | `audio` | kira | 7 | À créer |
@@ -124,7 +125,7 @@ Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture,
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `main` | `crates/client/src/main.rs` | `main()` | `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused` ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
+| `main` | `crates/client/src/main.rs` | `main()` | Physique installée après les scripts. `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused` ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
 | `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load`, `len`), `collect_sprites`, `find_asset_root`, `sprite_bounds` | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
 | `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`) | Capture PNG hors écran (outil `screenshot`) |
 | `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`) | Branche le serveur MCP sur la boucle du client |
@@ -163,6 +164,27 @@ Tests et démo :
 | `crates/render/tests/offscreen.rs` | Rendu GPU réel hors écran : nearest ≠ linear, Y vers le haut, rotation anti-horaire, 1000 sprites, texture inconnue. Sans GPU : ignoré, sauf si `SE_REQUIRE_GPU=1` |
 | `crates/render/examples/sprite.rs` | Démo phase 1 : `cargo run -p se_render --example sprite`. `F`/`Espace` = nearest↔linear, flèches/ZQSD = caméra, molette = zoom, `V` = vsync, FPS dans le titre. Options `--filter`, `--no-vsync`, `--seconds N`, `--stress-resize` |
 | `assets/test/smiley_16.png` | Sprite pixel art 16×16 de test |
+
+### physics (`se_physics`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/physics/src/lib.rs` | ré-exports ci-dessous, `rapier2d` | Point d'entrée, sans GPU |
+| `aabb` | `crates/physics/src/aabb.rs` | `Aabb` (`new`, `from_center`, `center`, `half_extents`, `translated`, `intersects`, `contains_point`, `penetration`, `move_and_slide`), `AabbHits`, `SlideResult` | Collisions AABB maison (déplacement qui glisse, sans traverser) |
+| `components` | `crates/physics/src/components.rs` | `RigidBody` (`new`, `dynamic`, `fixed`, `kinematic` ; champs `kind`, `velocity`, `angular_velocity`, `gravity_scale`, `linear_damping`, `angular_damping`, `lock_rotation`, `ccd`), `BodyKind`, `Collider` (`cuboid`, `circle`, `validate` ; `shape`, `friction`, `restitution`, `density`, `sensor`), `ColliderShape` (`Box`, `Circle`) | Composants « RigidBody » et « Collider » (JSON) |
+| `world` | `crates/physics/src/world.rs` | `Physics` (`step`, `body_count`, `collider_count`, `warnings`, `entities_at_point`, `rapier`), `PhysicsConfig` (`gravity`), `DEFAULT_GRAVITY`, `physics_step` (système exclusif), `register_physics_components`, `add_physics_systems`, `install_physics` | Monde `rapier2d` synchronisé avec l'ECS à chaque tick, ordre stable par `EntityId` |
+| `error` | `crates/physics/src/error.rs` | `PhysicsError` (`InvalidCollider`, `EntitySkipped`) | « entité 12 ignorée par la physique : RigidBody sans Collider… » |
+
+Tests et démo :
+
+| Fichier | Rôle |
+|---|---|
+| `crates/physics/tests/determinism.rs` | Validation : 500 objets, 400 ticks à 20 Hz, deux exécutions identiques, budget 50 ms/tick vérifié en release |
+| `crates/physics/tests/sync.rs` | Chute, sol, téléportation, vitesse, cinématique qui pousse, suppression, avertissements, sauvegarde → rechargement |
+| `crates/physics/tests/common/mod.rs` | Scène de test : bac + N objets (générateur pseudo-aléatoire déterministe) |
+| `crates/physics/examples/physics_demo.rs` | `cargo run --release -p se_physics --example physics_demo -- [--scene F] [--shots DOSSIER] [--ticks N]` : temps par tick, empreinte de l'état, captures GPU |
+| `assets/scenes/physics_500.sescene` | Scène de démo : `cargo run -p client -- assets/scenes/physics_500.sescene` |
+| `assets/test/box_16.png`, `assets/test/circle_32.png` | Sprites blancs (teintés par `Sprite.color`) |
 
 ### editor (binaire)
 

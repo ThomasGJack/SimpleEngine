@@ -1,0 +1,25 @@
+[package]
+name = "se_physics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+se_core.workspace = true
+se_ecs.workspace = true
+se_command.workspace = true
+bevy_ecs.workspace = true
+glam.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+rapier2d.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+se_render.workspace = true
+anyhow.workspace = true
+
+[lints]
+workspace = true
