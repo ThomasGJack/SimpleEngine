@@ -13,5 +13,7 @@ pub use animation::{
 };
 pub use camera::Camera3d;
 pub use light::DirectionalLight;
-pub use model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
-pub use renderer::{AnimationPose, Frame3d, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE};
+pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
+pub use renderer::{
+    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
+};

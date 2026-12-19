@@ -172,6 +172,7 @@ where
                 tint: model.tint,
                 pose: None,
                 joints: None,
+                morph_weights: None,
             });
             if let Some(animator) = entity_ref.get::<Animator>() {
                 // Temps interpolé entre deux ticks, comme les positions.

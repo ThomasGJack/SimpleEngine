@@ -4372,6 +4372,7 @@ dependencies = [
  "gltf",
  "image 0.25.9",
  "pollster",
+ "serde_json",
  "thiserror 2.0.21",
  "wgpu",
  "winit",
