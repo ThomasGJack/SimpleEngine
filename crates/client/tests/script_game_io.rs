@@ -1,0 +1,176 @@
+//! Actions, audio et traductions accessibles depuis Luau (suite de la phase 7).
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+
+use se_audio::{AudioEngine, Bus};
+use se_command::{EntityId, entity_by_id};
+use se_core::Engine;
+use se_input::PhysicalInput;
+use se_script::{
+    Data, LogLevel, Script, ScriptHost, ScriptI18n, register_script_component, run_scripts,
+};
+
+const SCRIPT: &str = r#"--!strict
+function on_tick(self: number, dt: number)
+    local d = entity.get(self, "Data")
+    if input.just_pressed("jump") then
+        d.jumps += 1
+        audio.play("effects", "audio/bounce.ogg")
+    end
+    d.right = input.value("right")
+    d.axis = input.axis("left", "right")
+    d.greeting = i18n.t("hello", { name = "Ana" })
+    if d.jumps >= 2 and i18n.language() ~= "fr" then
+        i18n.set_language("fr")
+        audio.set_volume("music", 0.25)
+        audio.music("audio/bounce.ogg")
+    end
+    entity.set(self, "Data", d)
+end
+"#;
+
+fn project(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("se_game_io_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("i18n")).unwrap();
+    std::fs::create_dir_all(dir.join("scripts")).unwrap();
+    std::fs::create_dir_all(dir.join("audio")).unwrap();
+    std::fs::write(
+        dir.join("input.toml"),
+        "version = 1\n[actions]\njump = [\"Key:Space\", \"Pad:South\"]\nleft = [\"Key:KeyA\"]\nright = [\"Key:KeyD\", \"PadAxis:LeftStickX+\"]\n",
+    )
+    .unwrap();
+    for (lang, name, text) in [
+        ("en", "English", "Hello {name}"),
+        ("fr", "Français", "Bonjour {name}"),
+    ] {
+        std::fs::write(
+            dir.join(format!("i18n/{lang}.json")),
+            format!(r#"{{"version": 1, "language": "{lang}", "name": "{name}", "strings": {{"hello": "{text}"}}}}"#),
+        )
+        .unwrap();
+    }
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    std::fs::copy(
+        assets.join("audio/bounce.ogg"),
+        dir.join("audio/bounce.ogg"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("scripts/player.luau"), SCRIPT).unwrap();
+    dir
+}
+
+fn data(engine: &mut Engine, id: EntityId) -> serde_json::Map<String, serde_json::Value> {
+    let e = entity_by_id(&mut engine.world, id).unwrap();
+    engine.world.get::<Data>(e).unwrap().0.clone()
+}
+
+#[test]
+fn scripts_read_actions_play_sounds_and_translate() {
+    let dir = project("ok");
+    let mut engine = Engine::new(20.0).unwrap();
+    register_script_component(&mut engine.registry).unwrap();
+    let host = ScriptHost::new(dir.join("scripts"), engine.registry.clone()).unwrap();
+    engine.world.insert_non_send(host);
+    engine.add_fixed_systems(run_scripts);
+    let mut start = serde_json::Map::new();
+    start.insert("jumps".into(), 0.into());
+    engine
+        .world
+        .spawn((Script::new("player.luau"), Data(start)));
+
+    let mut io = client::game_io::GameIo::load(&mut engine.world, &dir);
+    assert!(io.has_actions(), "{:?}", io.messages);
+    io.set_audio(AudioEngine::new_silent().unwrap());
+
+    let frame = |engine: &mut Engine, io: &mut client::game_io::GameIo| {
+        io.before_ticks(&mut engine.world);
+        engine.tick();
+        io.after_ticks(&mut engine.world);
+    };
+    frame(&mut engine, &mut io);
+    let id = *engine
+        .world
+        .query::<&EntityId>()
+        .iter(&engine.world)
+        .next()
+        .unwrap();
+    assert_eq!(data(&mut engine, id)["greeting"], "Hello Ana");
+
+    // Appui court entre deux ticks (clavier) : vu une seule fois.
+    io.input_mut()
+        .unwrap()
+        .press(PhysicalInput::Key("Space".into()));
+    frame(&mut engine, &mut io);
+    io.input_mut()
+        .unwrap()
+        .release(&PhysicalInput::Key("Space".into()));
+    frame(&mut engine, &mut io);
+    assert_eq!(data(&mut engine, id)["jumps"], 1);
+    assert_eq!(io.audio().unwrap().played_count(Bus::Effects), 1);
+
+    // Manette : bouton A puis stick à droite.
+    io.input_mut()
+        .unwrap()
+        .handle_pad_button(se_input::gilrs::Button::South, true);
+    io.input_mut()
+        .unwrap()
+        .set_axis(se_input::gilrs::Axis::LeftStickX, 1.0);
+    frame(&mut engine, &mut io);
+    frame(&mut engine, &mut io);
+    let d = data(&mut engine, id);
+    assert_eq!(d["jumps"], 2);
+    assert_eq!(d["right"], 1.0);
+    assert_eq!(d["axis"], 1.0);
+    // Au 2e saut : langue française, volume musique, musique lancée.
+    assert_eq!(d["greeting"], "Bonjour Ana");
+    let audio = io.audio().unwrap();
+    assert_eq!(audio.volume(Bus::Music), 0.25);
+    assert_eq!(audio.played_count(Bus::Music), 1);
+    assert_eq!(engine.world.resource::<ScriptI18n>().0.language(), "fr");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn script_errors_name_what_exists() {
+    let dir = project("err");
+    std::fs::write(
+        dir.join("scripts/bad.luau"),
+        "function on_tick(self: number, dt: number)\n    input.pressed(\"sauter\")\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("scripts/bad_bus.luau"),
+        "function on_tick(self: number, dt: number)\n    audio.play(\"voix\", \"audio/bounce.ogg\")\nend\n",
+    )
+    .unwrap();
+    let mut engine = Engine::new(20.0).unwrap();
+    register_script_component(&mut engine.registry).unwrap();
+    let host = ScriptHost::new(dir.join("scripts"), engine.registry.clone()).unwrap();
+    engine.world.insert_non_send(host);
+    engine.add_fixed_systems(run_scripts);
+    engine.world.spawn(Script::new("bad.luau"));
+    engine.world.spawn(Script::new("bad_bus.luau"));
+    let _io = client::game_io::GameIo::load(&mut engine.world, &dir);
+    engine.tick();
+    let host = engine.world.get_non_send::<ScriptHost>().unwrap();
+    let errors: Vec<String> = host
+        .logs
+        .entries()
+        .filter(|l| l.level == LogLevel::Error)
+        .map(ToString::to_string)
+        .collect();
+    let all = errors.join("\n");
+    assert!(
+        all.contains("« sauter » inconnue") && all.contains("jump, left, right"),
+        "{all}"
+    );
+    assert!(all.contains("bad.luau:2"), "fichier + ligne : {all}");
+    assert!(
+        all.contains("« voix »") && all.contains("music, effects, ui"),
+        "{all}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

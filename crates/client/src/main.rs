@@ -713,6 +713,8 @@ struct App {
     last_reload_check: Instant,
     modifiers: ModifiersState,
     platform: Option<Platform>,
+    /// Actions, audio et traductions des scripts (phase 7).
+    game_io: client::game_io::GameIo,
     error: Option<anyhow::Error>,
 }
 
@@ -734,7 +736,7 @@ fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
 impl App {
     fn new(
         options: Options,
-        engine: Engine,
+        mut engine: Engine,
         mcp: Option<McpRuntime>,
         streamer: Option<(AssetStreamer, SyncReport)>,
         asset_server: Option<AssetServer>,
@@ -746,6 +748,10 @@ impl App {
             .clone()
             .unwrap_or_else(|| find_asset_root(&options.scene));
         let now = Instant::now();
+        let mut game_io = client::game_io::GameIo::load(&mut engine.world, &asset_root);
+        for message in game_io.messages.drain(..) {
+            say!("{message}");
+        }
         let mut textures = SceneTextures::new(asset_root.clone());
         let mut mcp = mcp;
         let streamer = streamer.map(|(streamer, report)| {
@@ -759,6 +765,7 @@ impl App {
         });
         let console = start_console(&options);
         Self {
+            game_io,
             options,
             engine,
             textures,
@@ -992,7 +999,12 @@ impl App {
             platform.run_callbacks();
         }
         if !self.paused {
+            self.game_io.before_ticks(&mut self.engine.world);
             self.engine.advance(elapsed);
+            self.game_io.after_ticks(&mut self.engine.world);
+        }
+        for message in self.game_io.messages.drain(..) {
+            say!("{message}");
         }
         pump_console(self.console.as_ref(), &mut self.engine);
         print_script_logs(&mut self.engine, &mut self.log_seq);
@@ -1060,19 +1072,21 @@ impl ApplicationHandler for App {
                     renderer.resize(size.width, size.height);
                 }
             }
-            WindowEvent::KeyboardInput {
-                event: KeyEvent {
+            WindowEvent::KeyboardInput { event, .. } => {
+                self.game_io.handle_key_event(&event);
+                let KeyEvent {
                     logical_key, state, ..
-                },
-                ..
-            } => {
+                } = event;
                 let pressed = state == ElementState::Pressed;
                 client::keys::apply_key(&mut self.engine.world, &logical_key, pressed);
                 if pressed {
                     self.on_key(event_loop, &logical_key);
                 }
             }
-            WindowEvent::Focused(false) => client::keys::release_all(&mut self.engine.world),
+            WindowEvent::Focused(false) => {
+                client::keys::release_all(&mut self.engine.world);
+                self.game_io.release_all(&mut self.engine.world);
+            }
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {

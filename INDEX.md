@@ -109,6 +109,7 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 |---|---|---|---|
 | `host` | `crates/script/src/host.rs` | `ScriptHost` (`new`, `watch`, `reload`, `check`, `poll_changes`, `run_tick`, `loaded`, `reload_count`, `load_error`, `set_budget`, `set_load_filter`, `load_global`, `unload`, `unload_prefix`, `is_known`, `globals`, champ `logs`), `LoadFilter`, `run_scripts` (système exclusif), `DEFAULT_TICK_BUDGET` | Machine Luau sandboxée, un environnement gelé par script. Par tick : `on_start()` des scripts globaux (re)chargés, `on_tick(dt)` des globaux, puis `on_tick(self, dt)` des entités par ordre d'ID |
 | `api` | `crates/script/src/api.rs` | (interne) `entity.get/set/remove/create/delete/exists`, `world.query/tick`, `input.key_down(nom)`, `log.info/warn/error` | API exposée ; écritures = `Command::apply` |
+| `game` | `crates/script/src/game.rs` | `ScriptActions` (`new`, `record`, `release_all`, `end_tick`, `pressed`, `just_pressed`, `just_released`, `value`, `known`), `ScriptAudio` (`push`, `drain`, `volume`, `pending`), `AudioRequest`, `ScriptI18n`, `AUDIO_BUSES`, `MAX_PENDING_AUDIO` | Ressources ECS entre scripts et jeu : fronts gardés jusqu'au tick suivant, file audio jouée par la fenêtre |
 | `component` | `crates/script/src/component.rs` | `Script` (`path`), `Data` (objet JSON libre), `register_script_component` | Composants « Script » et « Data » (état de gameplay des scripts, dans l'ECS) |
 | `convert` | `crates/script/src/convert.rs` | (interne) `json_to_lua`, `lua_to_json` | JSON des composants ↔ tables Luau |
 | `log` | `crates/script/src/log.rs` | `ScriptLogs` (`push`, `push_lua_error`, `entries`, `since`), `ScriptLog`, `LogLevel` | Console : fichier + ligne |
@@ -218,6 +219,7 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 | `console` | `crates/client/src/console.rs` | `Console` (`spawn`, `pump`), `execute_line` | Console texte (`restart <ressource>`, `list`…) lue sur stdin, exécutée sur le fil du moteur |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
 | `game` | `crates/client/src/game.rs` | `GameSource` (`from_pak`, `from_project`, `pak_next_to_exe`, `platform_config`), `PlayerSettings`, `SETTINGS_FILE` | Jeu lancé (archive ou projet) et réglages du joueur |
+| `game_io` | `crates/client/src/game_io.rs` | `GameIo` (`load`, `reload`, `reload_if_changed`, `handle_key_event`, `release_all`, `before_ticks`, `after_ticks`, `stop`, `has_actions`), `INPUT_FILE`, `I18N_DIR` | `assets/input.toml` + manettes → `ScriptActions` ; `ScriptAudio` → `se_audio` (carte son ouverte au 1er son) ; `assets/i18n/` → `ScriptI18n` ; relecture auto des fichiers modifiés. Utilisé par le client et l'éditeur |
 | `pong` | `crates/client/src/pong.rs` | `Pong` (`new`, `frame`, `sprites`, `set_language`, `screen`, `button_labels`, `focused_label`, `wants_quit`, `camera`, `ui_size`), `Screen`, `Game`, `PongSettings`, `CLEAR_COLOR` | Démo phase 7 : menu traduit, manette, bus audio, UI en jeu (sans fenêtre, pilotable par les tests) |
 
 Tests, outils et données :
@@ -231,6 +233,7 @@ Tests, outils et données :
 | `crates/client/tests/net_resources.rs` | **Validation phase 11** : 10 clients UDP réels ; script serveur + script client modifiés, `restart demo` → nouvelle logique des deux côtés, PNJ et compteur local conservés, mêmes connexions, aucune déconnexion |
 | `crates/client/tests/resources_demo.rs` | Phase 11 : `restart demo` dans la console après modification de la ressource → nouvelle couleur et nouveau rayon, angle conservé (GPU). `SE_SHOT_DIR=d` écrit `phase11_avant_apres.png` |
 | `crates/client/tests/render_scene.rs` | Validation : la scène de 1000 sprites se charge et s'affiche (GPU réel) ; interpolation entre deux ticks |
+| `crates/client/tests/script_game_io.rs` | Luau : actions clavier/manette, sons, traductions, erreurs lisibles |
 | `crates/client/tests/pong_menu.rs` | Validation phase 7 : menu FR/EN, clavier, manette, volumes séparés, souris |
 | `crates/client/examples/pong_menu.rs` | `cargo run -p client --example pong_menu [-- --lang en]` ; `--screenshot f.png --screen main\|options\|game\|pause` (rendu hors écran) |
 | `assets/pong/input.toml`, `assets/pong/i18n/{fr,en}.json` | Actions et textes du Pong |

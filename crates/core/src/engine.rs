@@ -21,8 +21,8 @@ pub struct Tick(pub u64);
 /// Touches enfoncées (ressource ECS), remplie par la fenêtre (client, éditeur).
 ///
 /// Noms en minuscules : caractères (`"w"`, `"z"`, `"1"`) ou touches nommées
-/// (`"arrowup"`, `"arrowdown"`, `"space"`, `"enter"`, `"shift"`…). Minimal en attendant le
-/// système d'actions (`input.toml`, phase 7) ; lu par les scripts via `input.key_down`.
+/// (`"arrowup"`, `"arrowdown"`, `"space"`, `"enter"`, `"shift"`…). Lu par les scripts via
+/// `input.key_down` ; préférer les actions d'`input.toml` (`input.pressed`, clavier + manette).
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct PressedKeys(pub std::collections::BTreeSet<String>);
 
