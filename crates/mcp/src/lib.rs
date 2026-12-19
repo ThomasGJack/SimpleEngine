@@ -10,10 +10,12 @@
 //! - Les outils qui modifient le monde passent par `se_command` (annulables, journalisés
 //!   avec la source `Mcp { client, tool }`). Chaque appel est aussi noté dans [`McpLog`].
 
+mod assetpipe;
 mod audio;
 mod bridge;
 mod build;
 mod catalog;
+mod cine;
 mod config;
 mod dispatch;
 mod editing;

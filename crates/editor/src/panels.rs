@@ -14,7 +14,9 @@ use crate::state::{EditorState, PlayMode, Severity};
 use crate::theme::{self, color};
 use crate::viewport::Viewport;
 
+mod cine;
 mod pixel;
+pub use cine::CinePanel;
 pub use pixel::PixelPanel;
 
 /// Panneaux ancrables.
@@ -34,6 +36,8 @@ pub enum Tab {
     Assets,
     /// Éditeur pixel art (`.sesprite`).
     PixelArt,
+    /// Cinématiques, mode photo, replays (`.secine`, `.sereplay`).
+    Cinematic,
 }
 
 impl Tab {
@@ -46,6 +50,7 @@ impl Tab {
             Self::Journal => "Journal IA",
             Self::Assets => "Assets",
             Self::PixelArt => "Pixel art",
+            Self::Cinematic => "Cinématique",
         }
     }
 }
@@ -54,7 +59,7 @@ impl Tab {
 /// avec Console / Journal IA / Assets en dessous.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
-    let mut dock = DockState::new(vec![Tab::Viewport, Tab::PixelArt]);
+    let mut dock = DockState::new(vec![Tab::Viewport, Tab::PixelArt, Tab::Cinematic]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
     let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector]);
@@ -138,6 +143,8 @@ pub struct EditorUi {
     want_frame_all: bool,
     /// Panneau pixel art.
     pub pixel: PixelPanel,
+    /// Panneau cinématique.
+    pub cine: CinePanel,
 }
 
 impl Default for EditorUi {
@@ -161,6 +168,7 @@ impl Default for EditorUi {
             frame_times: std::collections::VecDeque::new(),
             want_frame_all: true,
             pixel: PixelPanel::default(),
+            cine: CinePanel::default(),
         }
     }
 }
@@ -650,6 +658,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Journal => self.journal_ui(ui),
             Tab::Assets => self.assets_ui(ui),
             Tab::PixelArt => self.pixel_ui(ui),
+            Tab::Cinematic => self.cine_ui(ui),
         }
     }
 

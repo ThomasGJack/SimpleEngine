@@ -61,6 +61,20 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("ressources", &["list_resources", "push_assets"]),
     ("build", &["build_game", "build_status"]),
     (
+        "assets",
+        &[
+            "find_unused_assets",
+            "asset_report",
+            "build_atlas",
+            "compress_textures",
+            "import_asset",
+        ],
+    ),
+    (
+        "prefabs",
+        &["prefab_create", "prefab_variant", "prefab_instantiate"],
+    ),
+    (
         "données de jeu",
         &[
             "list_input_actions",
@@ -80,6 +94,9 @@ const GROUPS: &[(&str, &[&str])] = &[
 
 /// Mots du nom → groupe, pour les outils absents de la table.
 const KEYWORDS: &[(&str, &str)] = &[
+    ("cine_", "cinématique"),
+    ("photo_", "cinématique"),
+    ("replay_", "cinématique"),
     ("sprite_", "pixel art"),
     ("anim_", "pixel art"),
     ("_resource", "ressources"),
