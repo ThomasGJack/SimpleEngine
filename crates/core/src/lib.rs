@@ -1,6 +1,24 @@
 //! `se_core` — cœur de SimpleEngine : boucle à pas fixe, temps, scènes.
 //!
-//! Phase 0 : crate vide. Le contenu arrive en phase 2 (voir `ROADMAP.md`).
+//! Phase 2 : [`Engine`] (monde `bevy_ecs` + logique à pas fixe), [`FixedClock`],
+//! lecture/écriture des scènes `.sescene`, interpolation du rendu et mode headless.
+
+mod engine;
+mod error;
+mod headless;
+mod interpolation;
+mod scene;
+mod time;
+
+pub use engine::{DEFAULT_TICK_RATE, Engine, FixedStep, Tick};
+pub use error::CoreError;
+pub use headless::{HeadlessOptions, HeadlessReport, run_headless};
+pub use interpolation::{PreviousTransform, interpolated_transform, snapshot_previous_transforms};
+pub use scene::{
+    SCENE_EXTENSION, SCENE_VERSION, SceneEntity, SceneFile, SceneOrder, load_scene, load_scene_str,
+    save_scene, scene_entities, scene_to_string, world_to_scene,
+};
+pub use time::FixedClock;
 
 /// Nom du moteur, utilisé dans les logs et les titres de fenêtre.
 pub const ENGINE_NAME: &str = "SimpleEngine";

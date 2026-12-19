@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 1 (terminée)
+Dernière mise à jour : phase 2 (terminée)
 
 ---
 
@@ -11,8 +11,8 @@ Dernière mise à jour : phase 1 (terminée)
 
 | Crate | Rôle | Phase | Statut |
 |---|---|---|---|
-| `core` (paquet `se_core`) | Boucle à pas fixe, temps, scènes | 0–2 | Créé (vide) |
-| `ecs` | Composants de base, sérialisation | 2 | À créer |
+| `core` (paquet `se_core`) | Boucle à pas fixe, temps, scènes | 0–2 | Phase 2 faite (moteur, pas fixe, interpolation, `.sescene`, headless) |
+| `ecs` (paquet `se_ecs`) | Composants de base, sérialisation | 2 | Phase 2 faite (`Transform`, `Sprite`, `Name`, registre) |
 | `command` | Commandes, undo/redo, journal | 3 | À créer |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture | 1 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) |
 | `script` | Luau, sandbox, hot reload | 4 | À créer |
@@ -24,7 +24,7 @@ Dernière mise à jour : phase 1 (terminée)
 | `i18n` | Localisation | 7 | À créer |
 | `net` | Protocole, réplication, AOI | 8–9 | À créer |
 | `server` | Binaire serveur headless | 8 | À créer |
-| `client` | Binaire client | 8 | À créer |
+| `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; réseau en phase 8 |
 | `persist` | PostgreSQL | 10 | À créer |
 | `resources` | Ressources, hot reload | 11, 13 | À créer |
 | `assets` | Cache, hash, streaming, .sepak | 12 | À créer |
@@ -52,7 +52,7 @@ Format : une section par crate, un tableau par module.
 
 | Fichier | Rôle |
 |---|---|
-| `Cargo.toml` | Workspace (membres, `[workspace.package]`, dépendances partagées, lints communs : `unwrap_used`/`expect_used` interdits, `unsafe_code` interdit) |
+| `Cargo.toml` | Workspace (membres, MSRV 1.95, `[workspace.package]`, dépendances partagées, lints communs : `unwrap_used`/`expect_used` interdits, `unsafe_code` interdit) |
 | `clippy.toml` | Autorise `unwrap`/`expect` dans les tests |
 | `rust-toolchain.toml` | Rust stable + `rustfmt` + `clippy` |
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
@@ -63,7 +63,40 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| racine | `crates/core/src/lib.rs` | `ENGINE_NAME`, `ENGINE_VERSION` | Identité du moteur |
+| racine | `crates/core/src/lib.rs` | `ENGINE_NAME`, `ENGINE_VERSION`, ré-exports ci-dessous | Identité du moteur |
+| `engine` | `crates/core/src/engine.rs` | `Engine` (`new`, `world`, `registry`, `add_fixed_systems`, `tick`, `run_ticks`, `advance`, `alpha`, `step`, `tick_count`, `load_scene`, `save_scene`), `Tick`, `FixedStep`, `DEFAULT_TICK_RATE` (20 Hz) | Monde ECS + logique à pas fixe, exécutée sur un seul fil (déterministe) |
+| `time` | `crates/core/src/time.rs` | `FixedClock` (`from_hz`, `accumulate`, `alpha`, `step`, `DEFAULT_MAX_TICKS_PER_UPDATE`) | Accumulateur de temps ; rattrapage plafonné à 5 ticks par image |
+| `interpolation` | `crates/core/src/interpolation.rs` | `PreviousTransform`, `snapshot_previous_transforms`, `interpolated_transform` | `Transform` du tick précédent, mélange pour le rendu |
+| `scene` | `crates/core/src/scene.rs` | `SceneFile`, `SceneEntity`, `SceneOrder`, `SCENE_VERSION`, `SCENE_EXTENSION`, `load_scene`, `load_scene_str`, `save_scene`, `scene_to_string`, `world_to_scene`, `scene_entities` | Lecture/écriture `.sescene` (tout ou rien, sortie déterministe) |
+| `headless` | `crates/core/src/headless.rs` | `run_headless`, `HeadlessOptions` (`max_ticks`, `fast`), `HeadlessReport` | Boucle sans fenêtre, temps réel ou accélérée |
+| `error` | `crates/core/src/error.rs` | `CoreError` | Erreurs lisibles (ex. « scène « x », entité n° 1 (« arbre ») : composant « Sprite » invalide… ») |
+
+### ecs (`se_ecs`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/ecs/src/lib.rs` | ré-export `bevy_ecs`, éléments ci-dessous | Point d'entrée, sans dépendance graphique |
+| `components` | `crates/ecs/src/components.rs` | `Transform` (`translation`, `rotation`, `scale`, `IDENTITY`, `from_xy`, `lerp`), `Sprite` (`image`, `size`, `color`, `filter`, `new`), `SpriteFilter`, `Name` | Composants de base sérialisables |
+| `registry` | `crates/ecs/src/registry.rs` | `ComponentRegistry` (`with_base_components`, `register`, `names`, `serialize_entity`, `insert`, `has_any`), `SerializedComponents` | Nom de composant (fichiers, futur MCP) ↔ type Rust |
+| `error` | `crates/ecs/src/error.rs` | `EcsError` | « composant « Vie » inconnu ; composants enregistrés : Name, Sprite, Transform » |
+
+### client (binaire `client`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `main` | `crates/client/src/main.rs` | `main()` | `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D` |
+| `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load`, `len`), `collect_sprites`, `find_asset_root`, `sprite_bounds` | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
+| `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
+
+Tests, outils et données :
+
+| Fichier | Rôle |
+|---|---|
+| `crates/client/tests/headless.rs` | Validation : `--headless` 600 ticks puis arrêt propre ; resauvegarde identique octet pour octet ; cadence temps réel ; erreur lisible |
+| `crates/client/tests/render_scene.rs` | Validation : la scène de 1000 sprites se charge et s'affiche (GPU réel) ; interpolation entre deux ticks |
+| `crates/client/examples/generate_scene.rs` | `cargo run -p client --example generate_scene -- sortie.sescene [N]` : grille de N sprites |
+| `assets/scenes/sprites_1000.sescene` | Scène de validation (1000 sprites) |
+| `assets/scenes/demo.sescene` | Petite scène (12 sprites) |
 
 ### render (`se_render`)
 
@@ -72,7 +105,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | racine | `crates/render/src/lib.rs` | ré-exports ci-dessous | Point d'entrée du crate |
 | `window` | `crates/render/src/window.rs` | `WindowRenderer` (`new`, `resize`, `render`, `set_vsync`, `load_png_file`, `sprites_mut`), `FrameStatus` | Surface wgpu d'une fenêtre `winit` ; minimisation (taille 0) et surface perdue gérées |
 | `offscreen` | `crates/render/src/offscreen.rs` | `OffscreenRenderer` (`new`, `load_texture`, `render` → `ImageData`) | Rendu sans fenêtre + relecture des pixels (tests, futur `screenshot`) |
-| `sprite` | `crates/render/src/sprite.rs`, `sprite.wgsl` | `Sprite` (`texture`, `position`, `size`, `color`, `filter`), `SpriteRenderer` (`load_texture`, `load_png_file`, `draw`, `set_default_filter`, `clear_color`) | Pipeline instancié, un appel de dessin par suite de sprites de même texture + filtrage |
+| `sprite` | `crates/render/src/sprite.rs`, `sprite.wgsl` | `Sprite` (`texture`, `position`, `size`, `rotation`, `color`, `filter`), `SpriteRenderer` (`load_texture`, `load_png_file`, `draw`, `set_default_filter`, `clear_color`) | Pipeline instancié, un appel de dessin par suite de sprites de même texture + filtrage |
 | `camera` | `crates/render/src/camera.rs` | `Camera2d` (`position`, `view_height`, `view_projection`, `visible_size`, `screen_to_world`) | Caméra orthographique, Y vers le haut, 1 unité = 1 m, hauteur visible fixe |
 | `filter` | `crates/render/src/filter.rs` | `TextureFilter` (`Nearest`, `Linear`, `toggled`, `FromStr` « nearest »/« linear ») | Filtrage par défaut du projet, surchargeable par sprite |
 | `texture` | `crates/render/src/texture.rs` | `ImageData` (`from_png_file`, `from_png_bytes`, `from_rgba`, `pixel`), `TextureId` | Décodage PNG (crate `image`) et envoi au GPU (sRGB) |
@@ -83,7 +116,7 @@ Tests et démo :
 
 | Fichier | Rôle |
 |---|---|
-| `crates/render/tests/offscreen.rs` | Rendu GPU réel hors écran : nearest ≠ linear, Y vers le haut, 1000 sprites, texture inconnue. Sans GPU : ignoré, sauf si `SE_REQUIRE_GPU=1` |
+| `crates/render/tests/offscreen.rs` | Rendu GPU réel hors écran : nearest ≠ linear, Y vers le haut, rotation anti-horaire, 1000 sprites, texture inconnue. Sans GPU : ignoré, sauf si `SE_REQUIRE_GPU=1` |
 | `crates/render/examples/sprite.rs` | Démo phase 1 : `cargo run -p se_render --example sprite`. `F`/`Espace` = nearest↔linear, flèches/ZQSD = caméra, molette = zoom, `V` = vsync, FPS dans le titre. Options `--filter`, `--no-vsync`, `--seconds N`, `--stress-resize` |
 | `assets/test/smiley_16.png` | Sprite pixel art 16×16 de test |
 
@@ -107,4 +140,4 @@ Tests et démo :
 
 | Extension | Lecture | Écriture | Fichier |
 |---|---|---|---|
-| _(aucun pour l'instant)_ | | | |
+| `.sescene` | `se_core::load_scene` | `se_core::save_scene` | `crates/core/src/scene.rs` |

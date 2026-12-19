@@ -120,3 +120,20 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Backends GPU | Windows : Vulkan + DX12 uniquement ; autres OS : tous. `WGPU_BACKEND` force un choix | Le pilote OpenGL d'AMD, chargé même inutilisé, plantait la démo à la fermeture (5 sur 30 lancements, 0 sur 50 sans OpenGL) |
 | Vsync | Activée par défaut (`AutoVsync`), coupable (`set_vsync`) | 60 FPS stables sur écran 60 Hz |
 | Tests GPU | Rendu hors écran réel (`OffscreenRenderer`), ignoré sans GPU sauf `SE_REQUIRE_GPU=1` | Vérifie le rendu sans fenêtre, réutilisable pour `screenshot` (phase 5) |
+
+## ECS, scènes et boucle (phase 2)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Versions | `bevy_ecs` 0.20 (sans fonctions par défaut, `std` seul), `serde` 1, `serde_json` 1 ; MSRV du workspace relevée de 1.85 à **1.95** | Exigence de `bevy_ecs` 0.20 ; la toolchain `stable` suffit |
+| Exécution des systèmes | Un seul fil (`SingleThreadedExecutor`, feature `multi_threaded` désactivée), ordre d'ajout | Logique déterministe (règle d'or n° 4) ; le parallélisme pourra revenir plus tard sur des systèmes isolés |
+| Crates | `se_ecs` = composants + registre (sans GPU) ; `se_core` = `Engine`, pas fixe, scènes, headless ; binaire `client` créé dès la phase 2 comme runtime du jeu | Le serveur headless n'embarque pas wgpu ; le client recevra le réseau en phase 8 |
+| Composants de base | `Transform` 2D (`translation` Vec2, `rotation` en radians anti-horaire, `scale`), `Sprite` (`image` relatif au dossier `assets/`, `size` en mètres, `color`, `filter` optionnel), `Name` | 2D d'abord ; la rotation est appliquée au rendu (ajout de `rotation` à `se_render::Sprite`) |
+| Registre | Nom texte ↔ type (`ComponentRegistry`) ; seuls les composants enregistrés sont sauvegardés | Mêmes noms pour les scènes et les futurs outils MCP ; l'état interne (`PreviousTransform`, `SceneOrder`) n'est jamais écrit |
+| Format `.sescene` | `{"version": 1, "entities": [{"components": {"Nom": …}}]}`, indenté 2 espaces, tableaux simples sur une ligne, composants triés, champs dans l'ordre du code | Lisible et diff-able ; la place `components` laisse de la marge pour un futur `id` / `prefab` |
+| Déterminisme du fichier | `serde_json` avec `arbitrary_precision` (f32 écrits au plus court : `0.6` et non `0.6000000238418579`) et `preserve_order` | Sauvegarde → rechargement → sauvegarde identique octet pour octet |
+| Ordre des entités | Composant interne `SceneOrder` posé au chargement ; sauvegarde dans l'ordre du fichier puis des créations | Ne dépend pas de la réutilisation des index d'entités de `bevy_ecs` |
+| Chargement | Tout ou rien : une entité invalide annule le chargement, la scène actuelle reste intacte ; l'erreur donne le numéro et le nom de l'entité | Erreurs lisibles par une IA (règle d'or n° 7) |
+| Pas fixe | `FixedClock` : 20 Hz par défaut (1 à 1000 Hz), rattrapage plafonné à 5 ticks par image (le retard au-delà est abandonné) | Pas de « spirale de la mort » si une image est lente |
+| Interpolation | Snapshot du `Transform` dans `PreviousTransform` avant chaque tick ; rendu = mélange avec `alpha` ; rotation par le plus court chemin | Rendu fluide à n'importe quel FPS avec une logique à 20 Hz |
+| Headless | `run_headless` : échéances absolues (`début + n × pas`) en temps réel, ou `--fast` sans attente ; pas de gestion de Ctrl+C pour l'instant | Pas de dérive ; arrêt propre par `--ticks N` (Ctrl+C viendra avec le serveur, phase 8) |
