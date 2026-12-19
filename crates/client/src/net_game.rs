@@ -18,6 +18,7 @@
 //!   --seconds N           quitte après N secondes
 //!   --headless            sans fenêtre
 //!   --screenshot F.png    capture PNG (hors écran) en quittant
+//!   --view-height M       hauteur visible de la caméra (défaut 14 m)
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
 //!                         (défaut : .simpleengine/resource_cache/<nom>)
@@ -57,7 +58,8 @@ use crate::view::{SceneTextures, collect_sprites};
 
 const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
                            --bot, --protocol-version, --token, --seconds, --headless, \
-                           --screenshot, --assets, --filter, --no-vsync, --resource-cache";
+                           --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
+                           --view-height";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -118,6 +120,8 @@ pub struct NetOptions {
     pub vsync: bool,
     /// Cache des scripts reçus (`None` : `.simpleengine/resource_cache/<nom>`).
     pub resource_cache: Option<PathBuf>,
+    /// Hauteur visible de la caméra (m).
+    pub view_height: f32,
 }
 
 fn value(flag: &str, v: Option<String>) -> Result<String> {
@@ -152,6 +156,7 @@ impl NetOptions {
             filter: TextureFilter::Nearest,
             vsync: true,
             resource_cache: None,
+            view_height: VIEW_HEIGHT,
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -204,6 +209,7 @@ impl NetOptions {
                 "--resource-cache" => {
                     options.resource_cache = Some(value("--resource-cache", args.next())?.into());
                 }
+                "--view-height" => options.view_height = number("--view-height", args.next())?,
                 other => bail!(
                     "option « {other} » inconnue en mode multijoueur ; options : {NET_OPTIONS}"
                 ),
@@ -420,7 +426,7 @@ impl NetSession {
             width: 960,
             height: 540,
             center: self.player_position().map(|p| p.to_array()),
-            view_height: Some(VIEW_HEIGHT),
+            view_height: Some(self.options.view_height),
             eye: None,
             look_at: None,
         };
@@ -537,7 +543,7 @@ impl NetApp {
         let keys = self.keys();
         self.session.frame(dt, keys);
         if let Some(position) = self.session.player_position() {
-            self.camera = Camera2d::new(position, VIEW_HEIGHT);
+            self.camera = Camera2d::new(position, self.session.options.view_height);
         }
         let Some(renderer) = &mut self.renderer else {
             return Ok(());

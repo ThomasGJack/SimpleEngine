@@ -8,6 +8,9 @@ use se_ecs::Transform;
 
 /// Nombre d'échantillons gardés par entité (≈ 1,6 s à 20 Hz).
 const MAX_SAMPLES: usize = 32;
+/// Écart (ticks) au-delà duquel l'entité est considérée immobile entre deux échantillons :
+/// le serveur n'envoie que les changements (delta), et au loin un tick sur deux.
+const MAX_GAP_TICKS: f64 = 3.0;
 
 /// Positions reçues d'une entité, indexées par tick serveur.
 #[derive(Debug, Clone, Default)]
@@ -18,8 +21,42 @@ pub struct InterpolationBuffer {
 impl InterpolationBuffer {
     /// Ajoute l'état au tick `tick` (ignoré s'il est plus ancien que le dernier reçu).
     pub fn push(&mut self, tick: f64, transform: Transform) {
-        if self.samples.back().is_some_and(|(last, _)| *last >= tick) {
+        self.push_after(tick, transform, None, None);
+    }
+
+    /// Comme [`InterpolationBuffer::push`], pour un serveur qui n'envoie que les
+    /// changements (delta) : une entité immobile ne reçoit plus d'échantillon, puis repart.
+    ///
+    /// - `shown` : tick affiché à l'écran juste avant. S'il a dépassé le dernier
+    ///   échantillon, l'entité y est affichée immobile : le mouvement repart de là, sans saut.
+    /// - `seen_without` : tick du dernier instantané reçu (sans cette entité). Après un long
+    ///   silence (> `MAX_GAP_TICKS`), elle était immobile jusque-là ; sans ce point,
+    ///   l'interpolation étalerait le nouveau mouvement sur toute la durée d'immobilité. Si
+    ///   des paquets ont été perdus entre-temps, ce tick est ancien et la vitesse est gardée.
+    pub fn push_after(
+        &mut self,
+        tick: f64,
+        transform: Transform,
+        seen_without: Option<f64>,
+        shown: Option<f64>,
+    ) {
+        let Some(&(last_tick, last)) = self.samples.back() else {
+            self.samples.push_back((tick, transform));
             return;
+        };
+        if last_tick >= tick {
+            return;
+        }
+        let mut hold = shown.filter(|&t| t > last_tick && t < tick);
+        if let Some(seen) = seen_without
+            && tick - last_tick > MAX_GAP_TICKS
+            && seen > last_tick.max(hold.unwrap_or(last_tick))
+            && seen < tick
+        {
+            hold = Some(seen);
+        }
+        if let Some(hold) = hold {
+            self.samples.push_back((hold, last));
         }
         self.samples.push_back((tick, transform));
         while self.samples.len() > MAX_SAMPLES {
@@ -119,6 +156,35 @@ mod tests {
         assert_eq!(buffer.sample(5.0).unwrap().translation.x, 0.0);
         assert_eq!(buffer.sample(50.0).unwrap().translation.x, 1.0);
         assert_eq!(buffer.len(), 2);
+    }
+
+    #[test]
+    fn long_gap_means_the_entity_was_still() {
+        let mut buffer = InterpolationBuffer::default();
+        buffer.push(10.0, Transform::from_xy(0.0, 0.0));
+        // Instantané du tick 29 reçu sans l'entité : immobile jusqu'au tick 29.
+        buffer.push_after(30.0, Transform::from_xy(1.0, 0.0), Some(29.0), Some(27.0));
+        assert_eq!(buffer.sample(20.0).unwrap().translation.x, 0.0);
+        assert!((buffer.sample(29.5).unwrap().translation.x - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn lost_packets_keep_the_speed() {
+        let mut buffer = InterpolationBuffer::default();
+        buffer.push(10.0, Transform::from_xy(0.0, 0.0));
+        // Ticks 11 à 14 perdus : le dernier instantané vu est celui du tick 10.
+        buffer.push_after(15.0, Transform::from_xy(5.0, 0.0), Some(10.0), Some(8.0));
+        assert!((buffer.sample(12.5).unwrap().translation.x - 2.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn restart_after_stop_has_no_jump() {
+        let mut buffer = InterpolationBuffer::default();
+        buffer.push(14.0, Transform::from_xy(0.0, 0.0));
+        // L'écran montre le tick 15.5 (immobile en 0) quand arrive le tick 17.
+        buffer.push_after(17.0, Transform::from_xy(1.5, 0.0), Some(16.0), Some(15.5));
+        assert_eq!(buffer.sample(15.5).unwrap().translation.x, 0.0);
+        assert!((buffer.sample(16.25).unwrap().translation.x - 0.75).abs() < 1e-5);
     }
 
     #[test]

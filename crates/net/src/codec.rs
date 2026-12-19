@@ -32,6 +32,11 @@ impl ByteWriter {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
 
+    /// Entier signé 16 bits.
+    pub fn i16(&mut self, v: i16) {
+        self.buf.extend_from_slice(&v.to_le_bytes());
+    }
+
     /// Entier 32 bits.
     pub fn u32(&mut self, v: u32) {
         self.buf.extend_from_slice(&v.to_le_bytes());
@@ -117,6 +122,14 @@ impl<'a> ByteReader<'a> {
     /// Message tronqué.
     pub fn u16(&mut self) -> Result<u16, NetError> {
         Ok(u16::from_le_bytes(self.take()?))
+    }
+
+    /// Entier signé 16 bits.
+    ///
+    /// # Errors
+    /// Message tronqué.
+    pub fn i16(&mut self) -> Result<i16, NetError> {
+        Ok(i16::from_le_bytes(self.take()?))
     }
 
     /// Entier 32 bits.

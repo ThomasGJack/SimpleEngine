@@ -1,0 +1,187 @@
+//! Serveur de jeu SimpleEngine (bibliothèque partagée par le binaire et ses tests).
+//!
+//! [`GameServer`] réunit le moteur (logique à pas fixe, physique), le réseau
+//! ([`se_net::NetServer`]), les mesures ([`ServerMetrics`]) et, en option, le serveur MCP
+//! avec les outils propres au serveur (`list_players`, `server_metrics`, `spawn_bots`,
+//! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
+
+pub mod mcp;
+pub mod metrics;
+pub mod resources;
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use se_core::Engine;
+use se_net::{
+    NetServer, Replicated, ReplicationRegistry, ServerConfig, ServerEvent, WORLD_SAVE_FILE,
+    load_world_snapshot,
+};
+use se_resources::ResourceManager;
+
+pub use mcp::{ServerMcp, server_tool_defs};
+pub use metrics::{ServerMetrics, TickMetrics};
+
+/// Moteur + réseau + mesures (+ MCP).
+pub struct GameServer {
+    /// Moteur (monde ECS, logique à pas fixe).
+    pub engine: Engine,
+    /// Réseau.
+    pub net: NetServer,
+    /// Mesures des ticks.
+    pub ticks: TickMetrics,
+    /// Serveur MCP, s'il est démarré.
+    pub mcp: Option<ServerMcp>,
+    /// Vrai si le serveur a été lancé avec un dossier de ressources (phase 11). Le
+    /// `ResourceManager` vit dans le monde (ressource non-`Send`) pour que les outils MCP
+    /// `list_resources` / `restart_resource` le trouvent comme dans l'éditeur.
+    pub resources: bool,
+    /// Vrai si le monde vient d'un instantané sauvegardé (et non de la scène).
+    pub restored: bool,
+    next_tick: Instant,
+    last_receive: Instant,
+}
+
+impl GameServer {
+    /// Crée le moteur (physique installée), charge la scène de la configuration (toutes
+    /// ses entités sont répliquées) et ouvre le port UDP.
+    ///
+    /// # Errors
+    /// Fréquence invalide, scène illisible, port pris.
+    pub fn new(config: &ServerConfig) -> Result<Self> {
+        Self::with_options(config, None, None)
+    }
+
+    /// Comme [`GameServer::new`], avec en plus :
+    /// - `resources` : dossier de ressources (phase 11) — scripts serveur exécutés ici,
+    ///   paquets client envoyés aux joueurs ;
+    /// - `restore` : dossier de sauvegarde (phase 13) — si un instantané du monde s'y
+    ///   trouve, il remplace la scène de la configuration ([`GameServer::restored`]).
+    ///
+    /// # Errors
+    /// Comme [`GameServer::new`], plus dossier de ressources ou sauvegarde illisible.
+    pub fn with_options(
+        config: &ServerConfig,
+        resources: Option<&Path>,
+        restore: Option<&Path>,
+    ) -> Result<Self> {
+        let mut engine = Engine::new(config.tick_rate)?;
+        // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
+        se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
+        if let Some(dir) = resources {
+            let manager = resources::start_resources(&mut engine, dir)?;
+            engine.world.insert_non_send(manager);
+        }
+        let resources = resources.is_some();
+        let mut restored = false;
+        if let Some(dir) = restore {
+            let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
+            if let Some(count) = count {
+                println!(
+                    "monde restauré depuis « {} » : {count} entités répliquées",
+                    dir.join(WORLD_SAVE_FILE).display()
+                );
+                restored = true;
+            }
+        }
+        if let Some(scene) = config.scene.as_ref().filter(|_| !restored) {
+            let count = load_replicated_scene(&mut engine, scene)?;
+            println!("scène « {} » : {count} entités répliquées", scene.display());
+        }
+        let mut net = NetServer::bind(config, ReplicationRegistry::base())?;
+        net.assign_net_ids(&mut engine.world);
+        let now = Instant::now();
+        Ok(Self {
+            engine,
+            net,
+            ticks: TickMetrics::new(config.tick_rate),
+            mcp: None,
+            resources,
+            restored,
+            next_tick: now,
+            last_receive: now,
+        })
+    }
+
+    /// Un tick logique complet : entrées, logique, réplication. Mesuré.
+    pub fn tick(&mut self) {
+        let begin = Instant::now();
+        let step = self.engine.step().as_secs_f32();
+        self.net.apply_inputs(&mut self.engine.world, step);
+        self.engine.tick();
+        self.net.send(&mut self.engine.world, &self.engine.registry);
+        self.ticks.record(begin.elapsed());
+    }
+
+    /// Relève le réseau et les appels MCP ; exécute le tick s'il est dû. À appeler en boucle
+    /// (≈ toutes les millisecondes). Renvoie les événements réseau.
+    pub fn poll(&mut self) -> Vec<ServerEvent> {
+        let now = Instant::now();
+        let dt = now - self.last_receive;
+        self.last_receive = now;
+        self.net.receive(dt, &mut self.engine.world);
+        if let Some(mut mcp) = self.mcp.take() {
+            mcp.pump(self);
+            self.mcp = Some(mcp);
+        }
+        if now >= self.next_tick {
+            self.tick();
+            let step = self.engine.step();
+            self.next_tick += step;
+            if now > self.next_tick + step * 5 {
+                // Serveur gelé (débogueur…) : pas de rattrapage massif.
+                self.next_tick = now + step;
+            }
+        }
+        let events = self.net.drain_events();
+        if let Some(mut manager) = self.engine.world.remove_non_send::<ResourceManager>() {
+            // Paquets préparés par un redémarrage (console ou outil MCP `restart_resource`).
+            resources::broadcast_bundles(&mut self.net, &mut manager);
+            for event in &events {
+                if let ServerEvent::PlayerJoined { client_id, .. } = event {
+                    resources::send_all_bundles(&mut self.net, &mut manager, *client_id);
+                }
+            }
+            self.engine.world.insert_non_send(manager);
+        }
+        events
+    }
+
+    /// Exécute une ligne de la console des ressources (`restart <ressource>`, `list`…).
+    pub fn console_line(&mut self, line: &str) -> String {
+        let Some(mut manager) = self.engine.world.remove_non_send::<ResourceManager>() else {
+            return "aucune ressource : lancer le serveur avec --resources DOSSIER".to_owned();
+        };
+        let out = resources::console_line(&mut self.engine, &mut manager, line);
+        self.engine.world.insert_non_send(manager);
+        out
+    }
+
+    /// Temps restant avant le prochain tick.
+    #[must_use]
+    pub fn until_next_tick(&self) -> Duration {
+        self.next_tick.saturating_duration_since(Instant::now())
+    }
+
+    /// Mesures actuelles (outil MCP `server_metrics`).
+    #[must_use]
+    pub fn metrics(&self) -> ServerMetrics {
+        ServerMetrics::collect(self)
+    }
+}
+
+/// Charge `scene` et marque toutes ses entités comme répliquées.
+///
+/// # Errors
+/// Scène illisible ou invalide.
+pub fn load_replicated_scene(engine: &mut Engine, scene: &Path) -> Result<usize> {
+    let count = engine
+        .load_scene(scene)
+        .with_context(|| format!("scène du serveur « {} »", scene.display()))?;
+    let entities = se_core::scene_entities(&mut engine.world, &engine.registry);
+    for entity in entities {
+        engine.world.entity_mut(entity).insert(Replicated);
+    }
+    Ok(count)
+}

@@ -256,6 +256,24 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Latence simulée | `LaggySocket` côté client : latence dans chaque sens, gigue, pertes | Test de validation « 100 ms » sans outil externe ; `client --latency-ms 100` |
 | Client | Mode `client --connect` séparé (`net_game`) avec monde miroir jamais « tické » | Le client ne décide rien ; le mode solo reste intact |
 | `.seserver` | TOML `version = 1` : `name`, `bind`, `port`, `slots`, `tick_rate`, `scene`, `player_sprite`, `player_speed`, `spawn`, `public_addresses` | `respawn_mode` arrive en phase 10 |
+
+## Montée en charge (phase 9)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| AOI | Grille de `aoi_cell_size` = 50 m (`.seserver`) ; une entité entre dans la vue à 3×3 cellules autour du joueur et en sort au-delà de 5×5 ; calcul incrémental (seules les entités qui changent de cellule ou qui bougent sont réexaminées) | Hystérésis : pas d'apparitions / disparitions en boucle en bord de cellule ; CLAUDE.md §9 |
+| Quantification | Position i16 au pas de 1/128 m autour de l'origine de la cellule du joueur (±256 m), angle sur u8, `net_id` en varint ; le joueur local reste en f32 | ~6 o par entité au lieu de 16 ; la prédiction du joueur local doit rester exacte |
+| Delta | État quantifié absolu, envoyé seulement s'il change, **deux fois** (redondance contre les pertes), et rafraîchi tous les 40 ticks | Pas de chaîne d'accusés de réception ; une perte ne laisse jamais d'état faux plus de 2 s |
+| Priorité et budget | Tri par distance avec `select_nth_unstable_by`, budget de 700 o par instantané ; ce qui ne rentre pas part au tick suivant | < 20 Ko/s par client même dans une foule |
+| Tick lointain | Entités hors de la cellule du joueur envoyées un tick sur deux (10 Hz) | CLAUDE.md §9 |
+| Composants | Comparaison JSON des composants répliqués (hors `Transform`) un tick sur 4 | C'était le coût principal à 1000 entités |
+| Interpolation | Avec le delta, une entité immobile ne reçoit plus d'échantillon : quand elle repart, l'interpolation repart de la position **affichée** (et, après un long silence, du dernier instantané reçu sans elle) | Sans ça, saut visible (vitesse ×2) au redémarrage d'un mouvement |
+| Bots | Bots côté serveur (`Bot`), marche aléatoire déterministe dans `bot_area`, chacun reçoit sa propre réplication (instantanés encodés, non envoyés) | Mesure honnête du coût serveur pour 1000 « joueurs » |
+| `dimension` | Champ dans l'en-tête des instantanés : 2 aujourd'hui, 3 réservé au réseau 3D (phase 18) | Extension sans nouvelle version de format |
+| MCP serveur | `server --mcp` : outils du moteur + `list_players`, `server_metrics` (lecture), `spawn_bots`, `kick_bots` (run, 2000 bots max par appel) ; port MCP par défaut = port de la config + 1 | L'IA pilote et mesure la charge elle-même ; les outils bots ne passent pas par `Command` (ce sont des actions d'exécution, pas des modifications de scène) mais sont journalisés |
+| Limite connue | Foule dense (1000 bots tous visibles par chacun) : ~40 ms par tick en release ; cas réel (≈ 65 entités visibles) : ~4 ms | Un plafond d'entités visibles par client est à envisager si un jeu concentre autant de monde |
+| Protocole | `PROTOCOL_VERSION` = 4 (1 = phase 8, 2 = phase 11, 3 = phase 13, 4 = phase 9) | Les instantanés changent de format |
+
 ## Build et Steam (phase 16)
 
 | Sujet | Décision | Raison |
