@@ -138,7 +138,10 @@ impl Terrain {
             return false;
         }
         let (i, j) = (g.x.round() as usize, g.y.round() as usize);
-        self.holes.get(j * self.heights.cols() + i).copied().unwrap_or(false)
+        self.holes
+            .get(j * self.heights.cols() + i)
+            .copied()
+            .unwrap_or(false)
     }
 
     /// Surface de l'eau en (x, z) si le sol y est sous l'eau (lac, mer) ou dans une rivière.
@@ -203,8 +206,14 @@ impl Terrain {
         strength: f32,
         falloff: Falloff,
     ) -> Result<usize, TerrainError> {
-        self.layers
-            .paint(&self.heights, layer, Vec2::new(x, z), radius, strength, falloff)
+        self.layers.paint(
+            &self.heights,
+            layer,
+            Vec2::new(x, z),
+            radius,
+            strength,
+            falloff,
+        )
     }
 
     /// Repeint tout le terrain selon les règles (pente, altitude), puis les routes et
@@ -308,7 +317,13 @@ impl Terrain {
 
     /// Morceaux touchés par un disque.
     #[must_use]
-    pub fn chunks_in_radius(&self, x: f32, z: f32, radius: f32, chunk_size: f32) -> Vec<ChunkCoord> {
+    pub fn chunks_in_radius(
+        &self,
+        x: f32,
+        z: f32,
+        radius: f32,
+        chunk_size: f32,
+    ) -> Vec<ChunkCoord> {
         let (nx, nz) = self.chunk_grid(chunk_size);
         let mut out = Vec::new();
         for cz in 0..nz {
@@ -374,7 +389,10 @@ mod tests {
         assert_eq!(chunks.len(), 4, "le centre touche les 4 morceaux");
         assert!((t.height_at(0.0, 0.0) - 8.0).abs() < 1e-3);
         assert_eq!(t.sample(0.0, 0.0).layer, "dirt");
-        assert_eq!(t.chunk_at(-200.0, 200.0, 256.0), Some(ChunkCoord { x: 0, z: 1 }));
+        assert_eq!(
+            t.chunk_at(-200.0, 200.0, 256.0),
+            Some(ChunkCoord { x: 0, z: 1 })
+        );
         assert_eq!(t.chunk_at(-300.0, 0.0, 256.0), None);
         assert!(t.apply_dig(0.0, 0.0, 4.0, -1.0, 256.0).is_err());
     }

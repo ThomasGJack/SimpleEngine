@@ -222,7 +222,10 @@ mod tests {
     fn noise_and_validation() {
         let mut m = map();
         let noise = Brush {
-            kind: BrushKind::Noise { seed: 1, scale: 5.0 },
+            kind: BrushKind::Noise {
+                seed: 1,
+                scale: 5.0,
+            },
             radius: 30.0,
             strength: 3.0,
             falloff: Falloff::Smooth,
@@ -235,7 +238,12 @@ mod tests {
             kind: BrushKind::Smooth,
             ..noise
         };
-        assert!(bad.apply(&mut m, 0.0, 0.0).unwrap_err().to_string().contains("de 0 à 1"));
+        assert!(
+            bad.apply(&mut m, 0.0, 0.0)
+                .unwrap_err()
+                .to_string()
+                .contains("de 0 à 1")
+        );
         let json: Brush = serde_json::from_str(
             r#"{"kind": "flatten", "target": 3, "radius": 5, "strength": 0.5}"#,
         )

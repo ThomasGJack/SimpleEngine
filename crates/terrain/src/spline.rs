@@ -65,7 +65,12 @@ pub fn sample_curve(points: &[Vec2], step: f32) -> Vec<Vec2> {
     let at = |k: isize| points[k.clamp(0, n as isize - 1) as usize];
     let mut out = vec![points[0]];
     for k in 0..n - 1 {
-        let (p0, p1, p2, p3) = (at(k as isize - 1), at(k as isize), at(k as isize + 1), at(k as isize + 2));
+        let (p0, p1, p2, p3) = (
+            at(k as isize - 1),
+            at(k as isize),
+            at(k as isize + 1),
+            at(k as isize + 2),
+        );
         let segs = ((p1.distance(p2) / step).ceil() as usize).max(1);
         for s in 1..=segs {
             out.push(catmull_rom(p0, p1, p2, p3, s as f32 / segs as f32));
@@ -113,7 +118,8 @@ fn stamp_distances(map: &Heightmap, line: &[Vec2], reach: f32) -> (Vec<f32>, Vec
         let a = line[k];
         let b = line.get(k + 1).copied().unwrap_or(a);
         let mid = (a + b) * 0.5;
-        let Some((i0, j0, i1, j1)) = map.sample_rect(mid.x, mid.y, reach + a.distance(b) * 0.5) else {
+        let Some((i0, j0, i1, j1)) = map.sample_rect(mid.x, mid.y, reach + a.distance(b) * 0.5)
+        else {
             continue;
         };
         let ab = b - a;
@@ -121,12 +127,20 @@ fn stamp_distances(map: &Heightmap, line: &[Vec2], reach: f32) -> (Vec<f32>, Vec
         for j in j0..=j1 {
             for i in i0..=i1 {
                 let p = map.sample_pos(i, j);
-                let t = if len2 > 0.0 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                let t = if len2 > 0.0 {
+                    ((p - a).dot(ab) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
                 let d = p.distance(a + ab * t);
                 let idx = j * map.cols() + i;
                 if d < dist[idx] {
                     dist[idx] = d;
-                    nearest[idx] = if t > 0.5 { (k + 1).min(line.len() - 1) } else { k } as u32;
+                    nearest[idx] = if t > 0.5 {
+                        (k + 1).min(line.len() - 1)
+                    } else {
+                        k
+                    } as u32;
                 }
             }
         }
@@ -157,7 +171,9 @@ impl TerrainSpline {
                 self.width
             )));
         }
-        if self.kind == SplineKind::River && !(self.depth.is_finite() && (0.2..=100.0).contains(&self.depth)) {
+        if self.kind == SplineKind::River
+            && !(self.depth.is_finite() && (0.2..=100.0).contains(&self.depth))
+        {
             return Err(TerrainError::Invalid(format!(
                 "profondeur de rivière {} m invalide (de 0,2 à 100 m)",
                 self.depth
@@ -196,7 +212,11 @@ impl TerrainSpline {
             .map(|w| {
                 let ab = w[1] - w[0];
                 let len2 = ab.length_squared();
-                let t = if len2 > 0.0 { ((p - w[0]).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                let t = if len2 > 0.0 {
+                    ((p - w[0]).dot(ab) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
                 p.distance(w[0] + ab * t)
             })
             .fold(f32::INFINITY, f32::min)
@@ -224,7 +244,11 @@ impl TerrainSpline {
             let (i, j) = (idx % cols, idx / cols);
             for (q, slot) in w.iter_mut().enumerate() {
                 let cur = f32::from(layers.weight(i, j, q)) / 255.0;
-                *slot = if q == layer { cur + (1.0 - cur) * a } else { cur * (1.0 - a) };
+                *slot = if q == layer {
+                    cur + (1.0 - cur) * a
+                } else {
+                    cur * (1.0 - a)
+                };
             }
             layers.set_sample(i, j, &w);
         }
@@ -255,10 +279,12 @@ impl TerrainSpline {
                 // Pente longitudinale limitée à 10 % (aller-retour).
                 let max_grade = 0.10 * step;
                 for k in 1..profile.len() {
-                    profile[k] = profile[k].clamp(profile[k - 1] - max_grade, profile[k - 1] + max_grade);
+                    profile[k] =
+                        profile[k].clamp(profile[k - 1] - max_grade, profile[k - 1] + max_grade);
                 }
                 for k in (0..profile.len().saturating_sub(1)).rev() {
-                    profile[k] = profile[k].clamp(profile[k + 1] - max_grade, profile[k + 1] + max_grade);
+                    profile[k] =
+                        profile[k].clamp(profile[k + 1] - max_grade, profile[k + 1] + max_grade);
                 }
                 let shoulder = self.width.max(6.0) * 1.5;
                 let (dist, nearest) = stamp_distances(map, &line, half + shoulder);
@@ -354,7 +380,11 @@ mod tests {
         for j in 0..m.rows() {
             for i in 0..m.cols() {
                 let p = m.sample_pos(i, j);
-                m.set(i, j, 20.0 + (p.x * 0.05).sin() * 6.0 + (p.y * 0.03).cos() * 4.0);
+                m.set(
+                    i,
+                    j,
+                    20.0 + (p.x * 0.05).sin() * 6.0 + (p.y * 0.03).cos() * 4.0,
+                );
             }
         }
         m
@@ -375,7 +405,10 @@ mod tests {
         // En travers : plat (moins de 0,3 m sur la largeur).
         for x in [60.0, 200.0, 330.0] {
             let c = road.curve(1.0);
-            let p = c.iter().min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs())).unwrap();
+            let p = c
+                .iter()
+                .min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs()))
+                .unwrap();
             let a = m.height_at(p.x, p.y - 3.0);
             let b = m.height_at(p.x, p.y + 3.0);
             assert!((a - b).abs() < 0.6, "x={x} {a} {b}");
@@ -395,11 +428,22 @@ mod tests {
         };
         river.apply(&mut m, None, 0.0).unwrap();
         assert!(river.water_levels.len() > 30);
-        assert!(river.water_levels.windows(2).all(|w| w[1] <= w[0] + 1e-4), "jamais en montée");
+        assert!(
+            river.water_levels.windows(2).all(|w| w[1] <= w[0] + 1e-4),
+            "jamais en montée"
+        );
         let lvl = river.water_level_at(200.0).unwrap();
         assert!(m.height_at(210.0, 200.0) < lvl - 1.0);
         assert!(river.distance_to(Vec2::new(210.0, 200.0)) < 1.0);
-        let bad = TerrainSpline { points: vec![[0.0, 0.0]], ..river };
-        assert!(bad.validate().unwrap_err().to_string().contains("au moins 2"));
+        let bad = TerrainSpline {
+            points: vec![[0.0, 0.0]],
+            ..river
+        };
+        assert!(
+            bad.validate()
+                .unwrap_err()
+                .to_string()
+                .contains("au moins 2")
+        );
     }
 }

@@ -105,7 +105,11 @@ impl Terrain {
         let q: Vec<u16> = h
             .data()
             .iter()
-            .map(|v| (((v - lo) / (hi - lo)) * 65535.0).round().clamp(0.0, 65535.0) as u16)
+            .map(|v| {
+                (((v - lo) / (hi - lo)) * 65535.0)
+                    .round()
+                    .clamp(0.0, 65535.0) as u16
+            })
             .collect();
         let img = ImageBuffer::<Luma<u16>, Vec<u16>>::from_raw(cols as u32, rows as u32, q)
             .ok_or_else(|| TerrainError::format(&heights_name, "taille incohérente"))?;
@@ -127,12 +131,22 @@ impl Terrain {
             }
             let img = ImageBuffer::<Rgba<u8>, Vec<u8>>::from_raw(cols as u32, rows as u32, px)
                 .ok_or_else(|| TerrainError::format(name, "taille incohérente"))?;
-            files.push((name.clone(), encode_png(&DynamicImage::ImageRgba8(img), name)?));
+            files.push((
+                name.clone(),
+                encode_png(&DynamicImage::ImageRgba8(img), name)?,
+            ));
         }
-        let holes: Vec<u8> = self.holes.iter().map(|b| if *b { 255 } else { 0 }).collect();
+        let holes: Vec<u8> = self
+            .holes
+            .iter()
+            .map(|b| if *b { 255 } else { 0 })
+            .collect();
         let img = ImageBuffer::<Luma<u8>, Vec<u8>>::from_raw(cols as u32, rows as u32, holes)
             .ok_or_else(|| TerrainError::format(&holes_name, "taille incohérente"))?;
-        files.push((holes_name.clone(), encode_png(&DynamicImage::ImageLuma8(img), &holes_name)?));
+        files.push((
+            holes_name.clone(),
+            encode_png(&DynamicImage::ImageLuma8(img), &holes_name)?,
+        ));
         let size = h.size();
         let file = TerrainFile {
             version: TERRAIN_VERSION,
@@ -153,8 +167,8 @@ impl Terrain {
             caves: self.caves.clone(),
             recipe: self.recipe.clone(),
         };
-        let json = serde_json::to_string_pretty(&file)
-            .map_err(|e| TerrainError::format(&json_name, e))?;
+        let json =
+            serde_json::to_string_pretty(&file).map_err(|e| TerrainError::format(&json_name, e))?;
         files.insert(0, (json_name, json.into_bytes()));
         Ok(files)
     }
@@ -174,7 +188,10 @@ impl Terrain {
         if file.version != TERRAIN_VERSION {
             return Err(TerrainError::format(
                 origin,
-                format!("version {} non prise en charge (attendue : {TERRAIN_VERSION})", file.version),
+                format!(
+                    "version {} non prise en charge (attendue : {TERRAIN_VERSION})",
+                    file.version
+                ),
             ));
         }
         let [cols, rows] = file.samples;
@@ -184,7 +201,11 @@ impl Terrain {
             } else {
                 Err(TerrainError::format(
                     name,
-                    format!("image {}×{}, {cols}×{rows} attendue", img.width(), img.height()),
+                    format!(
+                        "image {}×{}, {cols}×{rows} attendue",
+                        img.width(),
+                        img.height()
+                    ),
                 ))
             }
         };
@@ -197,12 +218,17 @@ impl Terrain {
             .into_iter()
             .map(|q| lo + f32::from(q) / 65535.0 * (hi - lo))
             .collect();
-        let heights = Heightmap::from_data(cols, rows, file.resolution, Vec2::from(file.origin), data)?;
+        let heights =
+            Heightmap::from_data(cols, rows, file.resolution, Vec2::from(file.origin), data)?;
         let n = file.layers.len();
         if file.weights.len() != n.div_ceil(4) {
             return Err(TerrainError::format(
                 origin,
-                format!("{} images de poids pour {n} couches ({} attendues)", file.weights.len(), n.div_ceil(4)),
+                format!(
+                    "{} images de poids pour {n} couches ({} attendues)",
+                    file.weights.len(),
+                    n.div_ceil(4)
+                ),
             ));
         }
         let mut raw = vec![0u8; cols * rows * n];
@@ -222,7 +248,12 @@ impl Terrain {
         let layers = Layers::from_weights(file.layers, cols, rows, raw)?;
         let img = decode_png(&read(&file.holes)?, &file.holes)?;
         check(&img, &file.holes)?;
-        let holes = img.into_luma8().into_raw().into_iter().map(|v| v >= 128).collect();
+        let holes = img
+            .into_luma8()
+            .into_raw()
+            .into_iter()
+            .map(|v| v >= 128)
+            .collect();
         Ok(Self {
             name: file.name,
             heights,
@@ -242,7 +273,8 @@ impl Terrain {
     /// # Errors
     /// Voir [`Self::from_files`].
     pub fn load(path: &Path) -> Result<Self, TerrainError> {
-        let json = std::fs::read_to_string(path).map_err(|e| TerrainError::io(path.display(), e))?;
+        let json =
+            std::fs::read_to_string(path).map_err(|e| TerrainError::io(path.display(), e))?;
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         Self::from_files(&json, &path.display().to_string(), |name| {
             let p = dir.join(name);
@@ -281,7 +313,9 @@ pub fn stem_of(path: &Path) -> Result<String, TerrainError> {
     }
     path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .ok_or_else(|| TerrainError::Invalid(format!("« {} » : nom de fichier vide", path.display())))
+        .ok_or_else(|| {
+            TerrainError::Invalid(format!("« {} » : nom de fichier vide", path.display()))
+        })
 }
 
 #[cfg(test)]
@@ -295,9 +329,21 @@ mod tests {
             size: [400.0, 300.0],
             resolution: 4.0,
             features: vec![
-                Feature::Hill { center: [0.0, 0.0], radius: 100.0, height: 60.0 },
-                Feature::Road { points: vec![[-190.0, 100.0], [190.0, 100.0]], width: 6.0 },
-                Feature::Cave { points: vec![[0.0, 30.0, 0.0], [20.0, 25.0, 0.0]], near: None, radius: 4.0, length: 20.0 },
+                Feature::Hill {
+                    center: [0.0, 0.0],
+                    radius: 100.0,
+                    height: 60.0,
+                },
+                Feature::Road {
+                    points: vec![[-190.0, 100.0], [190.0, 100.0]],
+                    width: 6.0,
+                },
+                Feature::Cave {
+                    points: vec![[0.0, 30.0, 0.0], [20.0, 25.0, 0.0]],
+                    near: None,
+                    radius: 4.0,
+                    length: 20.0,
+                },
             ],
             ..TerrainRecipe::default()
         };
@@ -308,7 +354,8 @@ mod tests {
         t.save(&path).unwrap();
         assert!(dir.join("cartes/ile.heights.png").exists());
         assert!(dir.join("cartes/ile.weights1.png").exists());
-        let back = Terrain::load(&path).unwrap_or_else(|e| panic!("{e}\n{}", std::fs::read_to_string(&path).unwrap()));
+        let back = Terrain::load(&path)
+            .unwrap_or_else(|e| panic!("{e}\n{}", std::fs::read_to_string(&path).unwrap()));
         let (lo, hi) = t.heights.min_max();
         let tol = (hi - lo) / 65535.0 + 1e-4;
         for (a, b) in t.heights.data().iter().zip(back.heights.data()) {
@@ -328,9 +375,15 @@ mod tests {
 
     #[test]
     fn errors_are_readable() {
-        let err = Terrain::from_files("{\"version\": 9}", "x.seterrain", |_| Ok(Vec::new())).unwrap_err();
+        let err =
+            Terrain::from_files("{\"version\": 9}", "x.seterrain", |_| Ok(Vec::new())).unwrap_err();
         assert!(err.to_string().contains("x.seterrain"), "{err}");
-        assert!(stem_of(Path::new("a/b.json")).unwrap_err().to_string().contains(".seterrain"));
+        assert!(
+            stem_of(Path::new("a/b.json"))
+                .unwrap_err()
+                .to_string()
+                .contains(".seterrain")
+        );
         let err = Terrain::load(Path::new("/nulle/part.seterrain")).unwrap_err();
         assert!(err.to_string().contains("/nulle/part.seterrain"));
     }

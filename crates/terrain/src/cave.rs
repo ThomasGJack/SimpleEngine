@@ -30,7 +30,11 @@ fn catmull_rom3(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
 fn closest_on_segment(p: Vec3, a: Vec3, b: Vec3) -> Vec3 {
     let ab = b - a;
     let len2 = ab.length_squared();
-    let t = if len2 > 0.0 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let t = if len2 > 0.0 {
+        ((p - a).dot(ab) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     a + ab * t
 }
 
@@ -69,7 +73,13 @@ impl Cave {
             let k = k as isize;
             let segs = ((at(k).distance(at(k + 1)) / step.max(0.1)).ceil() as usize).max(1);
             for s in 1..=segs {
-                out.push(catmull_rom3(at(k - 1), at(k), at(k + 1), at(k + 2), s as f32 / segs as f32));
+                out.push(catmull_rom3(
+                    at(k - 1),
+                    at(k),
+                    at(k + 1),
+                    at(k + 2),
+                    s as f32 / segs as f32,
+                ));
             }
         }
         out
@@ -100,7 +110,11 @@ impl Cave {
             let (a, b) = (Vec2::new(w[0].x, w[0].z), Vec2::new(w[1].x, w[1].z));
             let ab = b - a;
             let len2 = ab.length_squared();
-            let t = if len2 > 0.0 { ((q - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+            let t = if len2 > 0.0 {
+                ((q - a).dot(ab) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             let d = q.distance(a + ab * t);
             if d < self.radius && best.is_none_or(|(bd, _)| d < bd) {
                 best = Some((d, w[0].y + (w[1].y - w[0].y) * t));
@@ -121,7 +135,10 @@ impl Cave {
             lo = lo.min(Vec2::new(p.x, p.z));
             hi = hi.max(Vec2::new(p.x, p.z));
         }
-        (lo - Vec2::splat(self.radius * 1.5), hi + Vec2::splat(self.radius * 1.5))
+        (
+            lo - Vec2::splat(self.radius * 1.5),
+            hi + Vec2::splat(self.radius * 1.5),
+        )
     }
 
     /// Marque dans `holes` les échantillons où la surface traverse le tunnel (entrée).
@@ -129,7 +146,8 @@ impl Cave {
     pub fn punch_holes(&self, map: &Heightmap, holes: &mut [bool]) -> usize {
         let (lo, hi) = self.bounds_xz();
         let c = (lo + hi) * 0.5;
-        let Some((i0, j0, i1, j1)) = map.sample_rect(c.x, c.y, (hi - lo).max_element() * 0.5) else {
+        let Some((i0, j0, i1, j1)) = map.sample_rect(c.x, c.y, (hi - lo).max_element() * 0.5)
+        else {
             return 0;
         };
         let curve = self.curve(self.radius * 0.5);
@@ -192,11 +210,13 @@ impl Cave {
                 // Pente moyenne sur le diamètre de l'entrée (évite le bruit fin).
                 let n = map.normal_at(p.x, p.y);
                 let ahead = Vec2::new(-n.x, -n.z).normalize_or_zero();
-                let rise = map.height_at(p.x + ahead.x * radius * 2.0, p.y + ahead.y * radius * 2.0)
+                let rise = map
+                    .height_at(p.x + ahead.x * radius * 2.0, p.y + ahead.y * radius * 2.0)
                     - map.height_at(p.x - ahead.x * radius * 2.0, p.y - ahead.y * radius * 2.0);
                 let slope = (rise / (radius * 4.0)).atan().to_degrees();
                 // Le tunnel doit rester sous terre : le terrain continue de monter devant.
-                let deep = map.height_at(p.x + ahead.x * length * 0.6, p.y + ahead.y * length * 0.6)
+                let deep = map
+                    .height_at(p.x + ahead.x * length * 0.6, p.y + ahead.y * length * 0.6)
                     - map.height_at(p.x, p.y);
                 let score = slope.min(70.0) + deep.min(60.0) * 0.3;
                 if slope > 20.0 && deep > radius * 2.0 && best.is_none_or(|(s, _, _)| score > s) {
@@ -215,7 +235,11 @@ impl Cave {
         let dir = Vec2::new(-n.x, -n.z).normalize_or(Vec2::X);
         let side = Vec2::new(-dir.y, dir.x);
         let h = map.height_at(p.x, p.y);
-        let entry = Vec3::new(p.x - dir.x * radius * 0.8, h + radius * 0.35, p.y - dir.y * radius * 0.8);
+        let entry = Vec3::new(
+            p.x - dir.x * radius * 0.8,
+            h + radius * 0.35,
+            p.y - dir.y * radius * 0.8,
+        );
         let points = (0..5)
             .map(|k| {
                 let s = length * k as f32 / 4.0;
@@ -243,7 +267,11 @@ impl Cave {
         let total: f32 = axis.windows(2).map(|w| w[0].distance(w[1])).sum();
         let mut along = 0.0;
         for (k, c) in axis.iter().enumerate() {
-            let t = if k + 1 < axis.len() { axis[k + 1] - *c } else { *c - axis[k - 1] };
+            let t = if k + 1 < axis.len() {
+                axis[k + 1] - *c
+            } else {
+                *c - axis[k - 1]
+            };
             let t = t.normalize_or(Vec3::X);
             // Transport parallèle : le repère ne tourne pas sur lui-même.
             normal = (normal - t * normal.dot(t)).normalize_or(Vec3::Z);
@@ -255,12 +283,14 @@ impl Cave {
                 let a = s as f32 / segments as f32 * std::f32::consts::TAU;
                 let dir = normal * a.cos() + bi * a.sin();
                 // Paroi irrégulière : rayon modulé, sol un peu aplati.
-                let wobble = 1.0 + 0.08 * ((a * 3.0 + along * 0.21).sin() + (a * 5.0 - along * 0.13).cos());
+                let wobble =
+                    1.0 + 0.08 * ((a * 3.0 + along * 0.21).sin() + (a * 5.0 - along * 0.13).cos());
                 let mut p = *c + dir * self.radius * wobble;
                 p.y = p.y.max(c.y - self.radius * 0.7);
                 mesh.positions.push(p.to_array());
                 mesh.normals.push((-dir).to_array());
-                mesh.uvs.push([s as f32 / segments as f32, along / total.max(1.0) * 8.0]);
+                mesh.uvs
+                    .push([s as f32 / segments as f32, along / total.max(1.0) * 8.0]);
             }
         }
         let ring = (segments + 1) as u32;
@@ -268,7 +298,8 @@ impl Cave {
             for s in 0..segments as u32 {
                 let a = k * ring + s;
                 let b = a + ring;
-                mesh.indices.extend_from_slice(&[a, a + 1, b, b, a + 1, b + 1]);
+                mesh.indices
+                    .extend_from_slice(&[a, a + 1, b, b, a + 1, b + 1]);
             }
         }
         mesh
@@ -308,6 +339,15 @@ mod tests {
         assert!(floor < mid.y && ceiling > mid.y);
         let tube = cave.tube_mesh(12);
         assert!(tube.indices.len() > 300);
-        assert!(Cave::auto_place(&Heightmap::flat(Vec2::splat(400.0), 2.0, Vec2::ZERO, 0.0).unwrap(), Vec2::splat(200.0), 100.0, 50.0, 5.0).is_err());
+        assert!(
+            Cave::auto_place(
+                &Heightmap::flat(Vec2::splat(400.0), 2.0, Vec2::ZERO, 0.0).unwrap(),
+                Vec2::splat(200.0),
+                100.0,
+                50.0,
+                5.0
+            )
+            .is_err()
+        );
     }
 }

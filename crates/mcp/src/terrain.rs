@@ -31,6 +31,9 @@ use crate::{Permission, ToolContent, ToolContext};
 #[derive(Resource, Default)]
 pub struct TerrainCache(HashMap<PathBuf, (String, Terrain)>);
 
+/// Modification d'un terrain chargé : (résumé, détails JSON).
+type TerrainEdit = fn(&mut Terrain, &Map<String, Value>) -> Result<(String, Value), String>;
+
 const AXES: &str = "Repère : x = est, z = sud (le nord est en -z), y = haut, 1 unité = 1 m ; le terrain est centré sur l'origine.";
 
 fn path_prop() -> Value {
@@ -180,7 +183,10 @@ fn req_f32(args: &Map<String, Value>, name: &str) -> Result<f32, String> {
     f32_arg(args, name)?.ok_or_else(|| format!("argument « {name} » manquant (nombre attendu)"))
 }
 
-fn points_arg<const N: usize>(args: &Map<String, Value>, name: &str) -> Result<Vec<[f32; N]>, String>
+fn points_arg<const N: usize>(
+    args: &Map<String, Value>,
+    name: &str,
+) -> Result<Vec<[f32; N]>, String>
 where
     [f32; N]: serde::de::DeserializeOwned,
 {
@@ -188,7 +194,9 @@ where
         .get(name)
         .ok_or_else(|| format!("argument « {name} » manquant (liste de points attendue)"))?;
     let pts: Vec<[f32; N]> = serde_json::from_value(v.clone()).map_err(|_| {
-        format!("argument « {name} » : liste de points à {N} nombres attendue, ex. [[0, 0], [100, 50]]")
+        format!(
+            "argument « {name} » : liste de points à {N} nombres attendue, ex. [[0, 0], [100, 50]]"
+        )
     })?;
     if pts.is_empty() {
         return Err(format!("argument « {name} » : au moins un point attendu"));
@@ -202,7 +210,9 @@ fn falloff_arg(args: &Map<String, Value>) -> Result<Falloff, String> {
         Some("constant") => Ok(Falloff::Constant),
         Some("linear") => Ok(Falloff::Linear),
         Some("smooth") => Ok(Falloff::Smooth),
-        Some(o) => Err(format!("atténuation « {o} » inconnue ; possibles : constant, linear, smooth")),
+        Some(o) => Err(format!(
+            "atténuation « {o} » inconnue ; possibles : constant, linear, smooth"
+        )),
     }
 }
 
@@ -291,7 +301,9 @@ impl ToolContext<'_> {
                 let p = e.path();
                 if p.is_dir() && found.len() < 50 {
                     stack.push(p);
-                } else if p.extension().is_some_and(|x| x == se_terrain::TERRAIN_EXTENSION)
+                } else if p
+                    .extension()
+                    .is_some_and(|x| x == se_terrain::TERRAIN_EXTENSION)
                     && let Ok(r) = p.strip_prefix(self.assets_root)
                 {
                     found.push(r.to_string_lossy().replace('\\', "/"));
@@ -299,7 +311,11 @@ impl ToolContext<'_> {
             }
         }
         found.sort();
-        if found.is_empty() { "(aucun)".to_owned() } else { found.join(", ") }
+        if found.is_empty() {
+            "(aucun)".to_owned()
+        } else {
+            found.join(", ")
+        }
     }
 
     /// Écrit le terrain (lot de `WriteFile`, un seul undo) et met le cache à jour.
@@ -343,7 +359,10 @@ impl ToolContext<'_> {
                 (i.recipe, i.notes, i.ignored)
             }
             _ => {
-                return Err("argument « description » (texte libre) ou « recipe » (objet JSON) attendu".to_owned());
+                return Err(
+                    "argument « description » (texte libre) ou « recipe » (objet JSON) attendu"
+                        .to_owned(),
+                );
             }
         };
         let mut recipe = recipe;
@@ -369,11 +388,21 @@ impl ToolContext<'_> {
                 ));
             }
             terrain.revision = 0;
-            self.save_terrain(client, "terrain_create", &path, &mut terrain, format!("terrain_create {rel}"))?;
+            self.save_terrain(
+                client,
+                "terrain_create",
+                &path,
+                &mut terrain,
+                format!("terrain_create {rel}"),
+            )?;
         }
         let summary = format!(
             "terrain « {rel} » {} : {} × {} m, altitudes {:.0} à {:.0} m, {} relief(s)",
-            if dry { "simulé (rien écrit)" } else { "créé" },
+            if dry {
+                "simulé (rien écrit)"
+            } else {
+                "créé"
+            },
             recipe.size[0],
             recipe.size[1],
             terrain.heights.min_max().0,
@@ -392,7 +421,11 @@ impl ToolContext<'_> {
             "next": "terrain_bake pour l'afficher ; terrain_sculpt / terrain_paint / terrain_add_spline / terrain_add_cave pour retoucher",
         });
         Ok((
-            vec![json_text(&value), ToolContent::Png(preview), ToolContent::Text(summary.clone())],
+            vec![
+                json_text(&value),
+                ToolContent::Png(preview),
+                ToolContent::Text(summary.clone()),
+            ],
             summary,
         ))
     }
@@ -402,15 +435,21 @@ impl ToolContext<'_> {
         client: &str,
         tool: &str,
         args: &Map<String, Value>,
-        edit: fn(&mut Terrain, &Map<String, Value>) -> Result<(String, Value), String>,
+        edit: TerrainEdit,
     ) -> Out {
         let (rel, path) = self.terrain_path(args)?;
         let mut terrain = self.load_terrain(&rel, &path)?;
         let (what, details) = edit(&mut terrain, args)?;
         self.save_terrain(client, tool, &path, &mut terrain, format!("{tool} {rel}"))?;
-        let summary = format!("terrain « {rel} » : {what} (révision {}) ; recuire avec terrain_bake pour voir", terrain.revision);
+        let summary = format!(
+            "terrain « {rel} » : {what} (révision {}) ; recuire avec terrain_bake pour voir",
+            terrain.revision
+        );
         let value = json!({ "path": rel, "result": details, "revision": terrain.revision });
-        Ok((vec![json_text(&value), ToolContent::Text(summary.clone())], summary))
+        Ok((
+            vec![json_text(&value), ToolContent::Text(summary.clone())],
+            summary,
+        ))
     }
 
     fn terrain_info(&mut self, args: &Map<String, Value>) -> Out {
@@ -425,7 +464,10 @@ impl ToolContext<'_> {
         }
         let (lo, hi) = terrain.heights.min_max();
         let size = terrain.heights.size();
-        let summary = format!("terrain « {rel} » : {} × {} m, altitudes {lo:.0} à {hi:.0} m", size.x, size.y);
+        let summary = format!(
+            "terrain « {rel} » : {} × {} m, altitudes {lo:.0} à {hi:.0} m",
+            size.x, size.y
+        );
         Ok((content, summary))
     }
 
@@ -446,7 +488,10 @@ impl ToolContext<'_> {
             })
             .collect();
         let summary = format!("{} point(s) mesuré(s) sur « {rel} »", samples.len());
-        Ok((vec![json_text(&json!({ "path": rel, "samples": samples }))], summary))
+        Ok((
+            vec![json_text(&json!({ "path": rel, "samples": samples }))],
+            summary,
+        ))
     }
 
     #[allow(clippy::too_many_lines)]
@@ -454,8 +499,15 @@ impl ToolContext<'_> {
         let (rel, path) = self.terrain_path(args)?;
         let terrain = self.load_terrain(&rel, &path)?;
         let stem = stem_of(&path).map_err(|e| e.to_string())?;
-        let rel_dir = Path::new(&rel).parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-        let default_dir = if rel_dir.is_empty() { format!("{stem}_baked") } else { format!("{rel_dir}/{stem}_baked") };
+        let rel_dir = Path::new(&rel)
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        let default_dir = if rel_dir.is_empty() {
+            format!("{stem}_baked")
+        } else {
+            format!("{rel_dir}/{stem}_baked")
+        };
         let out_dir = args
             .get("out_dir")
             .and_then(Value::as_str)
@@ -474,7 +526,11 @@ impl ToolContext<'_> {
         }
         let lod = args.get("lod").and_then(Value::as_u64).unwrap_or(0) as usize;
         if lod >= options.lods as usize {
-            return Err(format!("niveau de détail {lod} affiché, mais {} niveau(x) cuit(s) (0 à {})", options.lods, options.lods - 1));
+            return Err(format!(
+                "niveau de détail {lod} affiché, mais {} niveau(x) cuit(s) (0 à {})",
+                options.lods,
+                options.lods - 1
+            ));
         }
         let out = bake(&terrain, &out_dir, &options).map_err(|e| e.to_string())?;
 
@@ -493,7 +549,10 @@ impl ToolContext<'_> {
             ids.sort_unstable();
             ids
         };
-        let already = out.files.iter().any(|(p, _)| self.assets_root.join(p).exists());
+        let already = out
+            .files
+            .iter()
+            .any(|(p, _)| self.assets_root.join(p).exists());
         if (!old.is_empty() || already) && !confirmed(args) {
             return Err(format!(
                 "confirmation requise : une cuisson de « {rel} » existe déjà ({} entité(s) {:?}, fichiers dans « {out_dir} »). Rappelez terrain_bake avec \"confirm\": true pour la remplacer",
@@ -505,7 +564,9 @@ impl ToolContext<'_> {
 
         let mut commands: Vec<Command> = old
             .iter()
-            .map(|id| Command::DeleteEntity { id: se_command::EntityId(*id) })
+            .map(|id| Command::DeleteEntity {
+                id: se_command::EntityId(*id),
+            })
             .collect();
         for (p, bytes) in &out.files {
             commands.push(Command::WriteFile {
@@ -518,7 +579,11 @@ impl ToolContext<'_> {
             c.insert("Name".to_owned(), json!(name));
             c.insert("Transform3d".to_owned(), json!({ "translation": at }));
             c.insert("Model3d".to_owned(), json!({ "model": model }));
-            Command::CreateEntity { id: None, components: c, scene_order: None }
+            Command::CreateEntity {
+                id: None,
+                components: c,
+                scene_order: None,
+            }
         };
         let mut root = SerializedComponents::new();
         root.insert("Name".to_owned(), json!(prefix));
@@ -526,10 +591,23 @@ impl ToolContext<'_> {
             TERRAIN_COMPONENT.to_owned(),
             json!({ "path": rel, "chunk_size": options.chunk_size, "lod": lod }),
         );
-        commands.push(Command::CreateEntity { id: None, components: root, scene_order: None });
+        commands.push(Command::CreateEntity {
+            id: None,
+            components: root,
+            scene_order: None,
+        });
         for c in &out.chunks {
-            let model = c.lods.get(lod).or(c.lods.last()).cloned().unwrap_or_default();
-            commands.push(entity(format!("{prefix} / morceau {},{}", c.coord.x, c.coord.z), &model, c.origin));
+            let model = c
+                .lods
+                .get(lod)
+                .or(c.lods.last())
+                .cloned()
+                .unwrap_or_default();
+            commands.push(entity(
+                format!("{prefix} / morceau {},{}", c.coord.x, c.coord.z),
+                &model,
+                c.origin,
+            ));
         }
         if let Some(w) = &out.water {
             commands.push(entity(format!("{prefix} / eau"), w, [0.0; 3]));
@@ -539,7 +617,14 @@ impl ToolContext<'_> {
         }
         let bytes: usize = out.files.iter().map(|(_, b)| b.len()).sum();
         let triangles: usize = out.chunks.iter().map(|c| c.triangles).sum();
-        self.execute(client, "terrain_bake", Command::Batch { label: format!("terrain_bake {rel}"), commands })?;
+        self.execute(
+            client,
+            "terrain_bake",
+            Command::Batch {
+                label: format!("terrain_bake {rel}"),
+                commands,
+            },
+        )?;
 
         let mut created = Vec::new();
         {
@@ -584,7 +669,10 @@ impl ToolContext<'_> {
             bytes as f64 / 1.0e6,
             created.len()
         );
-        Ok((vec![json_text(&value), ToolContent::Text(summary.clone())], summary))
+        Ok((
+            vec![json_text(&value), ToolContent::Text(summary.clone())],
+            summary,
+        ))
     }
 }
 
@@ -605,16 +693,28 @@ fn sculpt(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Value),
             seed: args.get("seed").and_then(Value::as_u64).unwrap_or(1) as u32,
             scale: f32_arg(args, "scale")?.unwrap_or(20.0),
         },
-        o => return Err(format!("pinceau « {o} » inconnu ; possibles : raise, lower, smooth, flatten, noise")),
+        o => {
+            return Err(format!(
+                "pinceau « {o} » inconnu ; possibles : raise, lower, smooth, flatten, noise"
+            ));
+        }
     };
-    let brush = Brush { kind, radius: req_f32(args, "radius")?, strength: req_f32(args, "strength")?, falloff: falloff_arg(args)? };
+    let brush = Brush {
+        kind,
+        radius: req_f32(args, "radius")?,
+        strength: req_f32(args, "strength")?,
+        falloff: falloff_arg(args)?,
+    };
     let mut changed = 0;
     for [x, z] in &points {
         changed += t.sculpt(&brush, *x, *z).map_err(|e| e.to_string())?;
     }
     let after: Vec<f32> = points.iter().map(|[x, z]| t.height_at(*x, *z)).collect();
     Ok((
-        format!("pinceau {kind_name} appliqué en {} point(s), {changed} échantillons modifiés", points.len()),
+        format!(
+            "pinceau {kind_name} appliqué en {} point(s), {changed} échantillons modifiés",
+            points.len()
+        ),
         json!({ "changed_samples": changed, "heights_after": after }),
     ))
 }
@@ -622,10 +722,21 @@ fn sculpt(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Value),
 fn paint(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Value), String> {
     if args.get("auto").and_then(Value::as_bool) == Some(true) {
         t.auto_paint();
-        return Ok(("repeint selon les règles (pente, altitude, eau)".to_owned(), json!({ "auto": true })));
+        return Ok((
+            "repeint selon les règles (pente, altitude, eau)".to_owned(),
+            json!({ "auto": true }),
+        ));
     }
     let layer = arg_str(args, "layer").map_err(|e| {
-        format!("{e} ; couches : {}", t.layers.defs().iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", "))
+        format!(
+            "{e} ; couches : {}",
+            t.layers
+                .defs()
+                .iter()
+                .map(|d| d.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
     })?;
     let points = points_arg::<2>(args, "points")?;
     let radius = req_f32(args, "radius")?;
@@ -633,12 +744,19 @@ fn paint(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Value), 
     let falloff = falloff_arg(args)?;
     let mut changed = 0;
     for [x, z] in &points {
-        changed += t.paint(layer, *x, *z, radius, strength, falloff).map_err(|e| e.to_string())?;
+        changed += t
+            .paint(layer, *x, *z, radius, strength, falloff)
+            .map_err(|e| e.to_string())?;
     }
-    let dominant: Vec<String> =
-        points.iter().map(|[x, z]| t.layers.dominant_at(&t.heights, *x, *z).to_owned()).collect();
+    let dominant: Vec<String> = points
+        .iter()
+        .map(|[x, z]| t.layers.dominant_at(&t.heights, *x, *z).to_owned())
+        .collect();
     Ok((
-        format!("couche « {layer} » peinte en {} point(s), {changed} échantillons", points.len()),
+        format!(
+            "couche « {layer} » peinte en {} point(s), {changed} échantillons",
+            points.len()
+        ),
         json!({ "changed_samples": changed, "dominant_after": dominant }),
     ))
 }
@@ -647,13 +765,28 @@ fn add_spline(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Val
     let kind = match arg_str(args, "kind")? {
         "road" => SplineKind::Road,
         "river" => SplineKind::River,
-        o => return Err(format!("type de spline « {o} » inconnu ; possibles : road, river")),
+        o => {
+            return Err(format!(
+                "type de spline « {o} » inconnu ; possibles : road, river"
+            ));
+        }
     };
     let points = points_arg::<2>(args, "points")?;
-    let depth = f32_arg(args, "depth")?.unwrap_or(if kind == SplineKind::River { 3.0 } else { 0.0 });
-    let spline = TerrainSpline { kind, points, width: req_f32(args, "width")?, depth, water_levels: Vec::new() };
+    let depth =
+        f32_arg(args, "depth")?.unwrap_or(if kind == SplineKind::River { 3.0 } else { 0.0 });
+    let spline = TerrainSpline {
+        kind,
+        points,
+        width: req_f32(args, "width")?,
+        depth,
+        water_levels: Vec::new(),
+    };
     let changed = t.add_spline(spline).map_err(|e| e.to_string())?;
-    let name = if kind == SplineKind::Road { "route" } else { "rivière" };
+    let name = if kind == SplineKind::Road {
+        "route"
+    } else {
+        "rivière"
+    };
     Ok((
         format!("{name} ajoutée, {changed} échantillons modifiés"),
         json!({ "changed_samples": changed, "splines": t.splines.len() }),
@@ -663,11 +796,15 @@ fn add_spline(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Val
 fn add_cave(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Value), String> {
     let radius = f32_arg(args, "radius")?.unwrap_or(6.0);
     let cave = if args.get("points").is_some_and(|v| !v.is_null()) {
-        Cave { points: points_arg::<3>(args, "points")?, radius }
+        Cave {
+            points: points_arg::<3>(args, "points")?,
+            radius,
+        }
     } else {
         let near = match args.get("near") {
             Some(v) if !v.is_null() => Vec2::from(
-                serde_json::from_value::<[f32; 2]>(v.clone()).map_err(|_| "argument « near » : [x, z] attendu".to_owned())?,
+                serde_json::from_value::<[f32; 2]>(v.clone())
+                    .map_err(|_| "argument « near » : [x, z] attendu".to_owned())?,
             ),
             _ => terrain_center(t),
         };
@@ -677,7 +814,10 @@ fn add_cave(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Value
     };
     let holes = t.add_cave(cave.clone()).map_err(|e| e.to_string())?;
     Ok((
-        format!("grotte ajoutée (entrée {:?}, {holes} échantillons percés)", cave.points.first()),
+        format!(
+            "grotte ajoutée (entrée {:?}, {holes} échantillons percés)",
+            cave.points.first()
+        ),
         json!({ "cave": cave, "holes": holes, "caves": t.caves.len() }),
     ))
 }

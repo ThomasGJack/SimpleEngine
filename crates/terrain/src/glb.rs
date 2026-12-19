@@ -40,7 +40,7 @@ struct Builder {
 
 impl Builder {
     fn align(&mut self) {
-        while self.bin.len() % 4 != 0 {
+        while !self.bin.len().is_multiple_of(4) {
             self.bin.push(0);
         }
     }
@@ -82,7 +82,10 @@ impl Builder {
 
     fn indices(&mut self, idx: &[u32], vertex_count: usize) -> usize {
         let (bytes, ctype): (Vec<u8>, u32) = if vertex_count <= usize::from(u16::MAX) {
-            (idx.iter().flat_map(|i| (*i as u16).to_le_bytes()).collect(), 5123)
+            (
+                idx.iter().flat_map(|i| (*i as u16).to_le_bytes()).collect(),
+                5123,
+            )
         } else {
             (idx.iter().flat_map(|i| i.to_le_bytes()).collect(), 5125)
         };
@@ -98,8 +101,15 @@ impl Builder {
 ///
 /// # Errors
 /// Partie vide, incohérente (normales/UV) ou matériau inexistant.
-pub fn write_glb(parts: &[GlbPart<'_>], materials: &[GlbMaterial]) -> Result<Vec<u8>, TerrainError> {
-    let mut b = Builder { bin: Vec::new(), views: Vec::new(), accessors: Vec::new() };
+pub fn write_glb(
+    parts: &[GlbPart<'_>],
+    materials: &[GlbMaterial],
+) -> Result<Vec<u8>, TerrainError> {
+    let mut b = Builder {
+        bin: Vec::new(),
+        views: Vec::new(),
+        accessors: Vec::new(),
+    };
     let mut images = Vec::new();
     let mut textures = Vec::new();
     let mut mats = Vec::new();
@@ -158,7 +168,9 @@ pub fn write_glb(parts: &[GlbPart<'_>], materials: &[GlbMaterial]) -> Result<Vec
         nodes.push(json!({ "name": part.name, "mesh": meshes.len() - 1 }));
     }
     if nodes.is_empty() {
-        return Err(TerrainError::Invalid("aucun maillage à écrire (tout est vide ou percé)".into()));
+        return Err(TerrainError::Invalid(
+            "aucun maillage à écrire (tout est vide ou percé)".into(),
+        ));
     }
     b.align();
     let mut doc = json!({
@@ -176,9 +188,11 @@ pub fn write_glb(parts: &[GlbPart<'_>], materials: &[GlbMaterial]) -> Result<Vec
         doc["images"] = json!(images);
         doc["textures"] = json!(textures);
         // Linéaire + mipmaps, répétition bornée au bord (pas de couture entre morceaux).
-        doc["samplers"] = json!([{ "magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071 }]);
+        doc["samplers"] =
+            json!([{ "magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071 }]);
     }
-    let mut json_bytes = serde_json::to_vec(&doc).map_err(|e| TerrainError::Invalid(e.to_string()))?;
+    let mut json_bytes =
+        serde_json::to_vec(&doc).map_err(|e| TerrainError::Invalid(e.to_string()))?;
     while json_bytes.len() % 4 != 0 {
         json_bytes.push(b' ');
     }

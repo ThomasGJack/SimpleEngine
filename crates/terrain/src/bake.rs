@@ -26,7 +26,11 @@ pub struct BakeOptions {
 
 impl Default for BakeOptions {
     fn default() -> Self {
-        Self { chunk_size: 256.0, texture_size: 256, lods: 3 }
+        Self {
+            chunk_size: 256.0,
+            texture_size: 256,
+            lods: 3,
+        }
     }
 }
 
@@ -84,15 +88,29 @@ fn detail_noise(terrain: &Terrain) -> Fbm {
 
 /// Couleur cuite d'un rectangle (x, z) en une image `w × h` (RGBA sRGB).
 #[must_use]
-pub fn bake_color(terrain: &Terrain, min: Vec2, max: Vec2, w: u32, h: u32) -> ImageBuffer<Rgba<u8>, Vec<u8>> {
+pub fn bake_color(
+    terrain: &Terrain,
+    min: Vec2,
+    max: Vec2,
+    w: u32,
+    h: u32,
+) -> ImageBuffer<Rgba<u8>, Vec<u8>> {
     let detail = detail_noise(terrain);
     let (w, h) = (w.max(1), h.max(1));
     let mut img = ImageBuffer::new(w, h);
     for py in 0..h {
         for px in 0..w {
             // Centre des texels du bord exactement sur le bord : pas de couture entre morceaux.
-            let u = if w > 1 { px as f32 / (w - 1) as f32 } else { 0.5 };
-            let v = if h > 1 { py as f32 / (h - 1) as f32 } else { 0.5 };
+            let u = if w > 1 {
+                px as f32 / (w - 1) as f32
+            } else {
+                0.5
+            };
+            let v = if h > 1 {
+                py as f32 / (h - 1) as f32
+            } else {
+                0.5
+            };
             let p = min + (max - min) * Vec2::new(u, v);
             let mut c = terrain.layers.color_at(&terrain.heights, p.x, p.y, &detail);
             let ground = terrain.height_at(p.x, p.y);
@@ -112,9 +130,15 @@ pub fn bake_color(terrain: &Terrain, min: Vec2, max: Vec2, w: u32, h: u32) -> Im
 ///
 /// # Errors
 /// Réglages invalides, encodage impossible.
-pub fn bake(terrain: &Terrain, dir: &str, options: &BakeOptions) -> Result<BakeOutput, TerrainError> {
+pub fn bake(
+    terrain: &Terrain,
+    dir: &str,
+    options: &BakeOptions,
+) -> Result<BakeOutput, TerrainError> {
     let size = terrain.heights.size();
-    if !(options.chunk_size >= terrain.heights.spacing() * 4.0 && options.chunk_size <= size.max_element().max(4.0)) {
+    if !(options.chunk_size >= terrain.heights.spacing() * 4.0
+        && options.chunk_size <= size.max_element().max(4.0))
+    {
         return Err(TerrainError::Invalid(format!(
             "taille de morceau {} m invalide (de {} à {} m)",
             options.chunk_size,
@@ -159,13 +183,27 @@ pub fn bake(terrain: &Terrain, dir: &str, options: &BakeOptions) -> Result<BakeO
                 let px = (options.texture_size >> lod).max(16);
                 let png = to_png(bake_color(terrain, min, max, px, px))?;
                 let name = format!("chunk_{cx}_{cz}");
-                let glb = write_glb(&[GlbPart { name, mesh: &mesh, material: 0 }], &[terrain_mat(png)])?;
+                let glb = write_glb(
+                    &[GlbPart {
+                        name,
+                        mesh: &mesh,
+                        material: 0,
+                    }],
+                    &[terrain_mat(png)],
+                )?;
                 let path = format!("{dir}/chunk_{cx}_{cz}_lod{lod}.glb");
                 out.files.push((path.clone(), glb));
                 lods.push(path);
             }
             if !lods.is_empty() {
-                out.chunks.push(BakedChunk { coord, origin: [0.0; 3], min: min.to_array(), max: max.to_array(), lods, triangles });
+                out.chunks.push(BakedChunk {
+                    coord,
+                    origin: [0.0; 3],
+                    min: min.to_array(),
+                    max: max.to_array(),
+                    lods,
+                    triangles,
+                });
             }
         }
     }
@@ -179,7 +217,17 @@ pub fn bake(terrain: &Terrain, dir: &str, options: &BakeOptions) -> Result<BakeO
             texture_png: None,
         };
         let path = format!("{dir}/water.glb");
-        out.files.push((path.clone(), write_glb(&[GlbPart { name: "eau".into(), mesh: &water, material: 0 }], &[mat])?));
+        out.files.push((
+            path.clone(),
+            write_glb(
+                &[GlbPart {
+                    name: "eau".into(),
+                    mesh: &water,
+                    material: 0,
+                }],
+                &[mat],
+            )?,
+        ));
         out.water = Some(path);
     }
     for (k, cave) in terrain.caves.iter().enumerate() {
@@ -192,13 +240,29 @@ pub fn bake(terrain: &Terrain, dir: &str, options: &BakeOptions) -> Result<BakeO
             texture_png: None,
         };
         let path = format!("{dir}/cave_{k}.glb");
-        out.files.push((path.clone(), write_glb(&[GlbPart { name: format!("grotte {k}"), mesh: &tube, material: 0 }], &[mat])?));
+        out.files.push((
+            path.clone(),
+            write_glb(
+                &[GlbPart {
+                    name: format!("grotte {k}"),
+                    mesh: &tube,
+                    material: 0,
+                }],
+                &[mat],
+            )?,
+        ));
         out.caves.push(path);
     }
     let o = terrain.heights.origin();
     let side = 1024u32;
     let aspect = size.y / size.x.max(1.0);
-    let overview = bake_color(terrain, o, o + size, side, ((side as f32 * aspect) as u32).max(1));
+    let overview = bake_color(
+        terrain,
+        o,
+        o + size,
+        side,
+        ((side as f32 * aspect) as u32).max(1),
+    );
     out.overview = format!("{dir}/overview.png");
     out.files.push((out.overview.clone(), to_png(overview)?));
     Ok(out)
@@ -215,21 +279,52 @@ mod tests {
             size: [512.0, 512.0],
             resolution: 4.0,
             features: vec![
-                Feature::Lake { center: [0.0, 0.0], radius: 80.0, depth: 6.0 },
-                Feature::Cave { points: vec![[100.0, 15.0, 100.0], [150.0, 10.0, 120.0]], near: None, radius: 5.0, length: 50.0 },
+                Feature::Lake {
+                    center: [0.0, 0.0],
+                    radius: 80.0,
+                    depth: 6.0,
+                },
+                Feature::Cave {
+                    points: vec![[100.0, 15.0, 100.0], [150.0, 10.0, 120.0]],
+                    near: None,
+                    radius: 5.0,
+                    length: 50.0,
+                },
             ],
             ..TerrainRecipe::default()
         };
         let t = recipe.generate().unwrap();
         let _ = Cave::validate(&t.caves[0]);
-        let out = bake(&t, "baked/", &BakeOptions { chunk_size: 256.0, texture_size: 64, lods: 2 }).unwrap();
+        let out = bake(
+            &t,
+            "baked/",
+            &BakeOptions {
+                chunk_size: 256.0,
+                texture_size: 64,
+                lods: 2,
+            },
+        )
+        .unwrap();
         assert_eq!(out.chunks.len(), 4);
-        assert_eq!(out.chunks[0].lods, ["baked/chunk_0_0_lod0.glb", "baked/chunk_0_0_lod1.glb"]);
+        assert_eq!(
+            out.chunks[0].lods,
+            ["baked/chunk_0_0_lod0.glb", "baked/chunk_0_0_lod1.glb"]
+        );
         assert_eq!(out.chunks[3].origin, [0.0, 0.0, 0.0]);
         assert_eq!(out.chunks[3].min, [0.0, 0.0]);
         assert!(out.water.is_some());
         assert_eq!(out.caves.len(), 1);
         assert_eq!(out.files.len(), 4 * 2 + 1 + 1 + 1);
-        assert!(bake(&t, "x", &BakeOptions { chunk_size: 1.0, ..BakeOptions::default() }).is_err());
+        assert!(
+            bake(
+                &t,
+                "x",
+                &BakeOptions {
+                    chunk_size: 1.0,
+                    ..BakeOptions::default()
+                }
+            )
+            .is_err()
+        );
     }
 }

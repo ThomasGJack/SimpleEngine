@@ -30,8 +30,7 @@ impl Heightmap {
                 "résolution {spacing} m invalide : de 0,25 à 64 m par échantillon"
             )));
         }
-        if !(size.x.is_finite() && size.y.is_finite() && size.x >= spacing && size.y >= spacing)
-        {
+        if !(size.x.is_finite() && size.y.is_finite() && size.x >= spacing && size.y >= spacing) {
             return Err(TerrainError::Invalid(format!(
                 "taille {}×{} m invalide : au moins une résolution ({spacing} m) par côté",
                 size.x, size.y

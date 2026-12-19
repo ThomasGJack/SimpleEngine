@@ -151,16 +151,19 @@ impl Layers {
     /// # Errors
     /// Couche inconnue (avec la liste des couches existantes).
     pub fn index(&self, name: &str) -> Result<usize, TerrainError> {
-        self.defs.iter().position(|d| d.name == name).ok_or_else(|| {
-            TerrainError::Invalid(format!(
-                "couche « {name} » inconnue ; couches existantes : {}",
-                self.defs
-                    .iter()
-                    .map(|d| d.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ))
-        })
+        self.defs
+            .iter()
+            .position(|d| d.name == name)
+            .ok_or_else(|| {
+                TerrainError::Invalid(format!(
+                    "couche « {name} » inconnue ; couches existantes : {}",
+                    self.defs
+                        .iter()
+                        .map(|d| d.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            })
     }
 
     fn n(&self) -> usize {
@@ -233,7 +236,10 @@ impl Layers {
         let best = w
             .iter()
             .enumerate()
-            .fold((0, -1.0), |acc, (k, &v)| if v > acc.1 { (k, v) } else { acc })
+            .fold(
+                (0, -1.0),
+                |acc, (k, &v)| if v > acc.1 { (k, v) } else { acc },
+            )
             .0;
         &self.defs[best].name
     }
@@ -272,7 +278,11 @@ impl Layers {
                 }
                 for (q, slot) in w.iter_mut().enumerate() {
                     let cur = f32::from(self.weight(i, j, q)) / 255.0;
-                    *slot = if q == k { cur + (1.0 - cur) * a } else { cur * (1.0 - a) };
+                    *slot = if q == k {
+                        cur + (1.0 - cur) * a
+                    } else {
+                        cur * (1.0 - a)
+                    };
                 }
                 self.set_sample(i, j, &w);
                 touched += 1;
@@ -284,8 +294,13 @@ impl Layers {
     /// Peinture automatique de tout le terrain selon la pente et l'altitude.
     pub fn auto_paint(&mut self, map: &Heightmap, rules: &PaintRules, water_level: f32, seed: u32) {
         let idx = |name: &str| self.defs.iter().position(|d| d.name == name);
-        let (grass, rock, sand, dirt, snow) =
-            (idx("grass"), idx("rock"), idx("sand"), idx("dirt"), idx("snow"));
+        let (grass, rock, sand, dirt, snow) = (
+            idx("grass"),
+            idx("rock"),
+            idx("sand"),
+            idx("dirt"),
+            idx("snow"),
+        );
         let n = self.n();
         let variation = Fbm {
             seed: seed ^ 0x7EA,
@@ -302,7 +317,11 @@ impl Layers {
                 let slope = map.slope_at_sample(i, j);
                 let p = map.sample_pos(i, j);
                 let v = variation.sample(p);
-                let rock_t = smoothstep(rules.rock_slope - 6.0, rules.rock_slope + 4.0, slope + v * 4.0);
+                let rock_t = smoothstep(
+                    rules.rock_slope - 6.0,
+                    rules.rock_slope + 4.0,
+                    slope + v * 4.0,
+                );
                 let snow_t = smoothstep(
                     rules.snow_line - rules.snow_blend * 0.5,
                     rules.snow_line + rules.snow_blend * 0.5,
@@ -360,12 +379,26 @@ mod tests {
         let map = Heightmap::flat(Vec2::splat(20.0), 1.0, Vec2::ZERO, 5.0).unwrap();
         let mut layers = Layers::new(default_layers(), map.cols(), map.rows()).unwrap();
         layers
-            .paint(&map, "road", Vec2::new(10.0, 10.0), 4.0, 1.0, Falloff::Constant)
+            .paint(
+                &map,
+                "road",
+                Vec2::new(10.0, 10.0),
+                4.0,
+                1.0,
+                Falloff::Constant,
+            )
             .unwrap();
         assert_eq!(layers.dominant_at(&map, 10.0, 10.0), "road");
         assert_eq!(layers.dominant_at(&map, 1.0, 1.0), "grass");
         layers
-            .paint(&map, "sand", Vec2::new(10.0, 10.0), 6.0, 0.5, Falloff::Smooth)
+            .paint(
+                &map,
+                "sand",
+                Vec2::new(10.0, 10.0),
+                6.0,
+                0.5,
+                Falloff::Smooth,
+            )
             .unwrap();
         for j in 0..map.rows() {
             for i in 0..map.cols() {
@@ -376,7 +409,11 @@ mod tests {
         let err = layers
             .paint(&map, "lave", Vec2::ZERO, 1.0, 1.0, Falloff::Smooth)
             .unwrap_err();
-        assert!(err.to_string().contains("grass, rock, sand, dirt, snow, road"), "{err}");
+        assert!(
+            err.to_string()
+                .contains("grass, rock, sand, dirt, snow, road"),
+            "{err}"
+        );
     }
 
     #[test]

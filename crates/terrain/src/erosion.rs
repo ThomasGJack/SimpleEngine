@@ -97,8 +97,14 @@ pub fn hydraulic(map: &mut Heightmap, droplets: u32, seed: u64) {
         let (i, j) = (g.x.floor() as usize, g.y.floor() as usize);
         let (fx, fz) = (g.x - i as f32, g.y - j as f32);
         let idx = j * cols + i;
-        let (a, b, c, d) = (data[idx], data[idx + 1], data[idx + cols], data[idx + cols + 1]);
-        let h = a * (1.0 - fx) * (1.0 - fz) + b * fx * (1.0 - fz) + c * (1.0 - fx) * fz + d * fx * fz;
+        let (a, b, c, d) = (
+            data[idx],
+            data[idx + 1],
+            data[idx + cols],
+            data[idx + cols + 1],
+        );
+        let h =
+            a * (1.0 - fx) * (1.0 - fz) + b * fx * (1.0 - fz) + c * (1.0 - fx) * fz + d * fx * fz;
         let gx = (b - a) * (1.0 - fz) + (d - c) * fz;
         let gz = (c - a) * (1.0 - fx) + (d - b) * fx;
         (h, Vec2::new(gx, gz))
@@ -120,7 +126,11 @@ pub fn hydraulic(map: &mut Heightmap, droplets: u32, seed: u64) {
             }
             dir = dir.normalize();
             let next = pos + dir;
-            if next.x < 0.0 || next.y < 0.0 || next.x >= (cols - 1) as f32 - 0.001 || next.y >= (rows - 1) as f32 - 0.001 {
+            if next.x < 0.0
+                || next.y < 0.0
+                || next.x >= (cols - 1) as f32 - 0.001
+                || next.y >= (rows - 1) as f32 - 0.001
+            {
                 break;
             }
             let (nh, _) = sample(map.data(), next);
@@ -138,19 +148,27 @@ pub fn hydraulic(map: &mut Heightmap, droplets: u32, seed: u64) {
             let data = map.data_mut();
             if sediment > capacity || dh > 0.0 {
                 // Dépôt (en montée : on comble le creux sans dépasser).
-                let amount = if dh > 0.0 { dh.min(sediment) } else { (sediment - capacity) * deposit_k };
+                let amount = if dh > 0.0 {
+                    dh.min(sediment)
+                } else {
+                    (sediment - capacity) * deposit_k
+                };
                 sediment -= amount;
                 for (k, w) in weights {
                     data[k] += amount * w;
                 }
             } else {
-                let amount = ((capacity - sediment) * erode_k).min(-dh).min(spacing * 0.5);
+                let amount = ((capacity - sediment) * erode_k)
+                    .min(-dh)
+                    .min(spacing * 0.5);
                 sediment += amount;
                 for (k, w) in weights {
                     data[k] -= amount * w;
                 }
             }
-            speed = (speed * speed + dh.abs() * gravity / spacing).sqrt().min(20.0);
+            speed = (speed * speed + dh.abs() * gravity / spacing)
+                .sqrt()
+                .min(20.0);
             water *= 1.0 - evaporate;
             pos = next;
         }

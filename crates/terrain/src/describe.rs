@@ -174,7 +174,10 @@ fn tokenize(clause: &str) -> Vec<String> {
     // « 800m » → « 800 », « m »
     let mut split = Vec::new();
     for t in out {
-        let digits: String = t.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        let digits: String = t
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
         if !digits.is_empty() && digits.len() < t.len() {
             split.push(digits.clone());
             split.push(t[digits.len()..].to_owned());
@@ -207,24 +210,71 @@ const ARTICLES: &[&str] = &[
     "un", "une", "des", "de", "d", "du", "le", "la", "les", "l", "a", "an", "the", "some",
 ];
 const BIG: &[&str] = &[
-    "grand", "grande", "grands", "grandes", "haut", "haute", "hauts", "hautes", "immense",
-    "immenses", "gigantesque", "gigantesques", "enorme", "enormes", "vaste", "vastes", "large",
-    "big", "huge", "tall", "high", "giant", "great", "massive", "wide",
+    "grand",
+    "grande",
+    "grands",
+    "grandes",
+    "haut",
+    "haute",
+    "hauts",
+    "hautes",
+    "immense",
+    "immenses",
+    "gigantesque",
+    "gigantesques",
+    "enorme",
+    "enormes",
+    "vaste",
+    "vastes",
+    "large",
+    "big",
+    "huge",
+    "tall",
+    "high",
+    "giant",
+    "great",
+    "massive",
+    "wide",
 ];
 const SMALL: &[&str] = &[
-    "petit", "petite", "petits", "petites", "bas", "basse", "basses", "small", "little",
-    "tiny", "low", "modeste", "modestes", "narrow", "etroit", "etroite",
+    "petit", "petite", "petits", "petites", "bas", "basse", "basses", "small", "little", "tiny",
+    "low", "modeste", "modestes", "narrow", "etroit", "etroite",
 ];
 const SNOW: &[&str] = &[
-    "enneige", "enneigee", "enneigees", "enneiges", "neige", "neiges", "neigeux", "neigeuse",
-    "snowy", "snow", "snowcapped", "capped", "glacier", "glaciers",
+    "enneige",
+    "enneigee",
+    "enneigees",
+    "enneiges",
+    "neige",
+    "neiges",
+    "neigeux",
+    "neigeuse",
+    "snowy",
+    "snow",
+    "snowcapped",
+    "capped",
+    "glacier",
+    "glaciers",
 ];
 const CLIFF: &[&str] = &[
-    "falaise", "falaises", "escarpe", "escarpee", "escarpement", "abrupt", "abrupte",
-    "cliff", "cliffs", "steep", "rocheux", "rocheuse", "rocky",
+    "falaise",
+    "falaises",
+    "escarpe",
+    "escarpee",
+    "escarpement",
+    "abrupt",
+    "abrupte",
+    "cliff",
+    "cliffs",
+    "steep",
+    "rocheux",
+    "rocheuse",
+    "rocky",
 ];
 const FROM: &[&str] = &["de", "du", "depuis", "from", "d"];
-const TO: &[&str] = &["a", "au", "aux", "vers", "jusqu", "to", "towards", "toward", "into"];
+const TO: &[&str] = &[
+    "a", "au", "aux", "vers", "jusqu", "to", "towards", "toward", "into",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Place {
@@ -282,7 +332,12 @@ fn analyse_segment(tokens: &[String], kw: usize, start: usize, end: usize) -> Se
         .iter()
         .find(|(w, _, _)| *w == tokens[kw])
         .map_or((None, false), |(_, k, p)| (Some(*k), *p));
-    let mut s = Segment { kind, plural, scale: 1.0, ..Segment::default() };
+    let mut s = Segment {
+        kind,
+        plural,
+        scale: 1.0,
+        ..Segment::default()
+    };
     let mut k = start;
     while k < end {
         let w = tokens[k].as_str();
@@ -297,18 +352,33 @@ fn analyse_segment(tokens: &[String], kw: usize, start: usize, end: usize) -> Se
         }
         if k < kw
             && let Some(n) = number(w)
-            && !(tokens.get(k + 1).is_some_and(|u| ["m", "km", "metres", "meters", "metre", "meter"].contains(&u.as_str())))
+            && !(tokens.get(k + 1).is_some_and(|u| {
+                ["m", "km", "metres", "meters", "metre", "meter"].contains(&u.as_str())
+            }))
             && !(w == "a" && k + 1 < end && place_at(tokens, k + 1).is_some())
         {
             s.count = Some(n.clamp(1.0, 12.0) as u32);
         }
-        if let Some(v) = w.parse::<f32>().ok().filter(|_| k > kw || tokens.get(k + 1).is_some_and(|u| u == "m" || u == "km")) {
+        if let Some(v) = w
+            .parse::<f32>()
+            .ok()
+            .filter(|_| k > kw || tokens.get(k + 1).is_some_and(|u| u == "m" || u == "km"))
+        {
             let unit = tokens.get(k + 1).map_or("m", String::as_str);
             let meters = if unit == "km" { v * 1000.0 } else { v };
-            let around: Vec<&str> = tokens[k.saturating_sub(3)..(k + 4).min(tokens.len())].iter().map(String::as_str).collect();
-            if around.iter().any(|t| ["profond", "profonde", "profondeur", "deep", "depth"].contains(t)) {
+            let around: Vec<&str> = tokens[k.saturating_sub(3)..(k + 4).min(tokens.len())]
+                .iter()
+                .map(String::as_str)
+                .collect();
+            if around
+                .iter()
+                .any(|t| ["profond", "profonde", "profondeur", "deep", "depth"].contains(t))
+            {
                 s.depth = Some(meters);
-            } else if around.iter().any(|t| ["large", "largeur", "wide", "width"].contains(t)) {
+            } else if around
+                .iter()
+                .any(|t| ["large", "largeur", "wide", "width"].contains(t))
+            {
                 s.widths.push(meters);
             } else {
                 s.heights.push(meters);
@@ -317,8 +387,10 @@ fn analyse_segment(tokens: &[String], kw: usize, start: usize, end: usize) -> Se
         if let Some((place, used)) = place_at(tokens, k) {
             let prev = k.checked_sub(1).map(|p| tokens[p].as_str());
             let prev2 = k.checked_sub(2).map(|p| tokens[p].as_str());
-            let is_from = prev.is_some_and(|p| FROM.contains(&p)) || (prev == Some("l") && prev2.is_some_and(|p| FROM.contains(&p)));
-            let is_to = prev.is_some_and(|p| TO.contains(&p)) || (prev == Some("l") && prev2.is_some_and(|p| TO.contains(&p)));
+            let is_from = prev.is_some_and(|p| FROM.contains(&p))
+                || (prev == Some("l") && prev2.is_some_and(|p| FROM.contains(&p)));
+            let is_to = prev.is_some_and(|p| TO.contains(&p))
+                || (prev == Some("l") && prev2.is_some_and(|p| TO.contains(&p)));
             let role = if is_to && !is_from {
                 Some(true)
             } else if is_from && !is_to && s.places.is_empty() {
@@ -354,9 +426,16 @@ fn find_size(tokens: &[String]) -> Option<f32> {
         }
     };
     for k in 0..tokens.len() {
-        let Ok(a) = tokens[k].parse::<f32>() else { continue };
+        let Ok(a) = tokens[k].parse::<f32>() else {
+            continue;
+        };
         // « 4 km2 » / « 4 km 2 » (surface)
-        if unit(k + 1) == Some(-1.0) || (unit(k + 1) == Some(1000.0) && tokens.get(k + 2).is_some_and(|t| t == "2" || t == "carres" || t == "square")) {
+        if unit(k + 1) == Some(-1.0)
+            || (unit(k + 1) == Some(1000.0)
+                && tokens
+                    .get(k + 2)
+                    .is_some_and(|t| t == "2" || t == "carres" || t == "square"))
+        {
             return Some(a.sqrt() * 1000.0);
         }
         if tokens.get(k + 1).is_some_and(|t| t == "square") && unit(k + 2).is_some() {
@@ -367,10 +446,14 @@ fn find_size(tokens: &[String]) -> Option<f32> {
             Some(m) if m > 0.0 => (Some(m), k + 2),
             _ => (None, k + 1),
         };
-        if tokens.get(xk).is_some_and(|t| t == "x" || t == "par" || t == "by")
+        if tokens
+            .get(xk)
+            .is_some_and(|t| t == "x" || t == "par" || t == "by")
             && let Some(b) = tokens.get(xk + 1).and_then(|t| t.parse::<f32>().ok())
         {
-            let m = mul.or_else(|| unit(xk + 2).filter(|m| *m > 0.0)).unwrap_or(1.0);
+            let m = mul
+                .or_else(|| unit(xk + 2).filter(|m| *m > 0.0))
+                .unwrap_or(1.0);
             return Some(a.max(b) * m);
         }
     }
@@ -379,7 +462,11 @@ fn find_size(tokens: &[String]) -> Option<f32> {
 
 fn side_of(dir: Vec2) -> Side {
     if dir.y.abs() >= dir.x.abs() {
-        if dir.y < 0.0 { Side::North } else { Side::South }
+        if dir.y < 0.0 {
+            Side::North
+        } else {
+            Side::South
+        }
     } else if dir.x > 0.0 {
         Side::East
     } else {
@@ -397,7 +484,9 @@ fn fmt_pos(p: Vec2) -> String {
 pub fn recipe_from_text(text: &str) -> Interpretation {
     let norm = normalize(text);
     let all_tokens = tokenize(&norm);
-    let size = find_size(&all_tokens).unwrap_or(2000.0).clamp(200.0, 8000.0);
+    let size = find_size(&all_tokens)
+        .unwrap_or(2000.0)
+        .clamp(200.0, 8000.0);
     let mut recipe = TerrainRecipe {
         name: "terrain".into(),
         size: [size, size],
@@ -413,7 +502,11 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
     let mut notes = Vec::new();
     let mut ignored = Vec::new();
     for (w, why) in UNSUPPORTED {
-        if all_tokens.iter().any(|t| t.trim_end_matches('s') == *w || t == w) && !ignored.contains(&(*why).to_owned()) {
+        if all_tokens
+            .iter()
+            .any(|t| t.trim_end_matches('s') == *w || t == w)
+            && !ignored.contains(&(*why).to_owned())
+        {
             ignored.push((*why).to_owned());
         }
     }
@@ -438,7 +531,11 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
             let mut start = kw;
             while start > prev_end {
                 let w = tokens[start - 1].as_str();
-                if ARTICLES.contains(&w) || BIG.contains(&w) || SMALL.contains(&w) || number(w).is_some() {
+                if ARTICLES.contains(&w)
+                    || BIG.contains(&w)
+                    || SMALL.contains(&w)
+                    || number(w).is_some()
+                {
                     start -= 1;
                 } else {
                     break;
@@ -452,7 +549,11 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
             if n + 1 < kws.len() {
                 while end > kw + 1 {
                     let w = tokens[end - 1].as_str();
-                    if ARTICLES.contains(&w) || BIG.contains(&w) || SMALL.contains(&w) || number(w).is_some() {
+                    if ARTICLES.contains(&w)
+                        || BIG.contains(&w)
+                        || SMALL.contains(&w)
+                        || number(w).is_some()
+                    {
                         end -= 1;
                     } else {
                         break;
@@ -485,13 +586,25 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
 
     for s in &segments {
         let Some(kind) = s.kind else { continue };
-        let default_count = if s.plural { match kind { Kind::Mountain => 3, Kind::Hill => 4, Kind::Lake => 2, _ => 2 } } else { 1 };
+        let default_count = if s.plural {
+            match kind {
+                Kind::Mountain => 3,
+                Kind::Hill => 4,
+                Kind::Lake => 2,
+                _ => 2,
+            }
+        } else {
+            1
+        };
         let count = s.count.unwrap_or(default_count).max(1);
         let place = first_place(s);
         match kind {
             Kind::Mountain | Kind::Hill | Kind::Plateau | Kind::Lake => {
                 let (center_dir, spread_axis) = match place {
-                    Some(Place::Dir(d)) => (d.normalize_or_zero(), Vec2::new(-d.y, d.x).normalize_or(Vec2::X)),
+                    Some(Place::Dir(d)) => (
+                        d.normalize_or_zero(),
+                        Vec2::new(-d.y, d.x).normalize_or(Vec2::X),
+                    ),
                     Some(Place::Center) => (Vec2::ZERO, Vec2::X),
                     None => match kind {
                         Kind::Mountain => (Vec2::new(0.0, -1.0), Vec2::X),
@@ -514,21 +627,40 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
                 let center = center_dir * region;
                 for k in 0..count {
                     let off = (k as f32 - (count as f32 - 1.0) * 0.5) * spacing;
-                    let c = (center + spread_axis * off
+                    let c = (center
+                        + spread_axis * off
                         + Vec2::new(jitter(fid + k, 1), jitter(fid + k, 2)) * radius * 0.4)
                         .clamp(Vec2::splat(-half * 0.9), Vec2::splat(half * 0.9));
                     let h = height * (0.85 + 0.3 * (jitter(fid + k, 3) + 0.5));
                     features.push(match kind {
                         Kind::Mountain => {
                             mountains.push((c, radius));
-                            Feature::Mountain { center: c.to_array(), radius, height: h, snow: s.snow, sharpness: if s.cliff { 0.9 } else { 0.55 } }
+                            Feature::Mountain {
+                                center: c.to_array(),
+                                radius,
+                                height: h,
+                                snow: s.snow,
+                                sharpness: if s.cliff { 0.9 } else { 0.55 },
+                            }
                         }
-                        Kind::Hill => Feature::Hill { center: c.to_array(), radius, height: h },
-                        Kind::Plateau => Feature::Plateau { center: c.to_array(), radius, height: h },
+                        Kind::Hill => Feature::Hill {
+                            center: c.to_array(),
+                            radius,
+                            height: h,
+                        },
+                        Kind::Plateau => Feature::Plateau {
+                            center: c.to_array(),
+                            radius,
+                            height: h,
+                        },
                         _ => {
                             let r = s.heights.first().copied().unwrap_or(radius);
                             lakes.push((c, r));
-                            Feature::Lake { center: c.to_array(), radius: r, depth: s.depth.unwrap_or(depth) }
+                            Feature::Lake {
+                                center: c.to_array(),
+                                radius: r,
+                                depth: s.depth.unwrap_or(depth),
+                            }
                         }
                     });
                 }
@@ -544,21 +676,35 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
                     if s.snow { " enneigée(s)" } else { "" },
                     fmt_pos(center),
                     radius,
-                    if kind == Kind::Lake { String::new() } else { format!(", hauteur ≈ {height:.0} m") }
+                    if kind == Kind::Lake {
+                        String::new()
+                    } else {
+                        format!(", hauteur ≈ {height:.0} m")
+                    }
                 ));
             }
             Kind::Island => {
-                features.push(Feature::Island { center: [0.0, 0.0], radius: half * 0.8 * s.scale.min(1.2) });
+                features.push(Feature::Island {
+                    center: [0.0, 0.0],
+                    radius: half * 0.8 * s.scale.min(1.2),
+                });
                 notes.push("île au centre, entourée d'eau".into());
             }
             Kind::Coast => {
                 let side = place.map_or(Side::South, |p| side_of(dir_of(&p)));
-                features.push(Feature::Coast { side, width: size * 0.18 * s.scale });
+                features.push(Feature::Coast {
+                    side,
+                    width: size * 0.18 * s.scale,
+                });
                 notes.push(format!("côte / mer du côté {side:?}"));
             }
             Kind::Plain => {
                 let c = place.map_or(Vec2::ZERO, |p| dir_of(&p) * region);
-                features.push(Feature::Plain { center: c.to_array(), radius: size * 0.3 * s.scale, flatness: 0.8 });
+                features.push(Feature::Plain {
+                    center: c.to_array(),
+                    radius: size * 0.3 * s.scale,
+                    flatness: 0.8,
+                });
                 notes.push(format!("plaine autour de {}", fmt_pos(c)));
             }
             Kind::Valley | Kind::River | Kind::Road | Kind::Cave => deferred.push(s),
@@ -587,9 +733,22 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
         pts.into_iter().map(|p| p.to_array()).collect()
     };
     let ends = |s: &Segment, default_from: Vec2, default_to: Vec2| -> (Vec2, Vec2, bool) {
-        let from = s.places.iter().find(|(_, r)| *r == Some(false)).map(|(p, _)| dir_of(p));
-        let to = s.places.iter().find(|(_, r)| *r == Some(true)).map(|(p, _)| dir_of(p));
-        let unlabeled: Vec<Vec2> = s.places.iter().filter(|(_, r)| r.is_none()).map(|(p, _)| dir_of(p)).collect();
+        let from = s
+            .places
+            .iter()
+            .find(|(_, r)| *r == Some(false))
+            .map(|(p, _)| dir_of(p));
+        let to = s
+            .places
+            .iter()
+            .find(|(_, r)| *r == Some(true))
+            .map(|(p, _)| dir_of(p));
+        let unlabeled: Vec<Vec2> = s
+            .places
+            .iter()
+            .filter(|(_, r)| r.is_none())
+            .map(|(p, _)| dir_of(p))
+            .collect();
         match (from, to) {
             (Some(f), Some(t)) => (f, t, true),
             (Some(f), None) => (f, unlabeled.first().copied().unwrap_or(-f), true),
@@ -612,19 +771,35 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
             } else {
                 edge(f)
             };
-            let shift = Vec2::new(-(t - f).y, (t - f).x).normalize_or(Vec2::X) * (k as f32 - (count as f32 - 1.0) * 0.5) * size * 0.25;
+            let shift = Vec2::new(-(t - f).y, (t - f).x).normalize_or(Vec2::X)
+                * (k as f32 - (count as f32 - 1.0) * 0.5)
+                * size
+                * 0.25;
             let via = if k == 0 { main_lake } else { None };
             let pts = path_between(from + shift, edge(t) + shift, via, 40 + k);
-            let width = s.widths.first().copied().unwrap_or(14.0 * s.scale).clamp(2.0, 120.0);
+            let width = s
+                .widths
+                .first()
+                .copied()
+                .unwrap_or(14.0 * s.scale)
+                .clamp(2.0, 120.0);
             let depth = s.depth.unwrap_or(2.5 * s.scale.sqrt());
             notes.push(format!(
                 "rivière de {} vers {}{} (largeur {width:.0} m)",
                 fmt_pos(Vec2::from(pts[0])),
                 fmt_pos(Vec2::from(*pts.last().unwrap_or(&pts[0]))),
-                if via.is_some() { " en passant par le lac" } else { "" }
+                if via.is_some() {
+                    " en passant par le lac"
+                } else {
+                    ""
+                }
             ));
             river_paths.push(pts.clone());
-            features.push(Feature::River { points: pts, width, depth });
+            features.push(Feature::River {
+                points: pts,
+                width,
+                depth,
+            });
         }
     }
     let has_valley = deferred.iter().any(|s| s.kind == Some(Kind::Valley));
@@ -644,10 +819,24 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
             _ => path_between(edge(f), edge(t), main_lake, 60),
         };
         let width = s.widths.first().copied().unwrap_or(size * 0.35 * s.scale);
-        let depth = s.heights.first().copied().or(s.depth).unwrap_or(25.0 * s.scale);
-        notes.push(format!("vallée de {width:.0} m de large, {depth:.0} m de profondeur"));
+        let depth = s
+            .heights
+            .first()
+            .copied()
+            .or(s.depth)
+            .unwrap_or(25.0 * s.scale);
+        notes.push(format!(
+            "vallée de {width:.0} m de large, {depth:.0} m de profondeur"
+        ));
         // Les vallées passent avant les rivières (creusement du relief d'abord).
-        features.insert(0, Feature::Valley { points, width, depth });
+        features.insert(
+            0,
+            Feature::Valley {
+                points,
+                width,
+                depth,
+            },
+        );
     }
     if has_valley {
         recipe.base_height = 35.0;
@@ -656,10 +845,19 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
         let (f, t, _) = ends(s, Vec2::new(-1.0, 0.0), Vec2::new(1.0, 0.0));
         let count = s.count.unwrap_or(1);
         for k in 0..count {
-            let shift = Vec2::new(-(t - f).y, (t - f).x).normalize_or(Vec2::Y) * (k as f32 - (count as f32 - 1.0) * 0.5) * size * 0.25;
+            let shift = Vec2::new(-(t - f).y, (t - f).x).normalize_or(Vec2::Y)
+                * (k as f32 - (count as f32 - 1.0) * 0.5)
+                * size
+                * 0.25;
             let raw = path_between(edge(f) + shift, edge(t) + shift, None, 80 + k);
-            let width = s.widths.first().copied().unwrap_or(8.0 * s.scale.sqrt()).clamp(2.0, 40.0);
-            let mut obstacles: Vec<(Vec2, f32)> = lakes.iter().map(|(c, r)| (*c, r * 1.45 + width)).collect();
+            let width = s
+                .widths
+                .first()
+                .copied()
+                .unwrap_or(8.0 * s.scale.sqrt())
+                .clamp(2.0, 40.0);
+            let mut obstacles: Vec<(Vec2, f32)> =
+                lakes.iter().map(|(c, r)| (*c, r * 1.45 + width)).collect();
             obstacles.extend(mountains.iter().map(|(c, r)| (*c, r * 0.75)));
             let prefer = -mountain_dir.unwrap_or(Vec2::new(0.0, -1.0));
             let pts = route_around(&raw, &obstacles, prefer);
@@ -678,7 +876,8 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
         };
         let count = s.count.unwrap_or(1);
         for k in 0..count {
-            let n = near + Vec2::new(jitter(200 + k, 1), jitter(200 + k, 2)) * size * 0.1 * k as f32;
+            let n =
+                near + Vec2::new(jitter(200 + k, 1), jitter(200 + k, 2)) * size * 0.1 * k as f32;
             features.push(Feature::Cave {
                 points: Vec::new(),
                 near: Some(n.to_array()),
@@ -695,8 +894,19 @@ pub fn recipe_from_text(text: &str) -> Interpretation {
         notes.push("aucun relief reconnu : terrain doux de base (mots compris : montagne, colline, plateau, vallée, lac, île, côte, plaine, rivière, route, grotte ; positions : nord, sud, est, ouest, centre)".into());
     }
     recipe.features = features;
-    notes.insert(0, format!("région de {size:.0} m × {size:.0} m ({:.1} km²), graine {}", size * size / 1.0e6, recipe.seed));
-    Interpretation { recipe, notes, ignored }
+    notes.insert(
+        0,
+        format!(
+            "région de {size:.0} m × {size:.0} m ({:.1} km²), graine {}",
+            size * size / 1.0e6,
+            recipe.seed
+        ),
+    );
+    Interpretation {
+        recipe,
+        notes,
+        ignored,
+    }
 }
 
 #[cfg(test)]
@@ -725,10 +935,16 @@ mod tests {
                 }
                 Feature::Lake { center, .. } => assert!(Vec2::from(*center).length() < 150.0),
                 Feature::Road { points, .. } => {
-                    assert!(points[0][0] < -900.0 && points.last().unwrap()[0] > 900.0, "{points:?}");
+                    assert!(
+                        points[0][0] < -900.0 && points.last().unwrap()[0] > 900.0,
+                        "{points:?}"
+                    );
                 }
                 Feature::River { points, .. } => {
-                    assert!(points[0][1] < points.last().unwrap()[1], "coule du nord vers le sud");
+                    assert!(
+                        points[0][1] < points.last().unwrap()[1],
+                        "coule du nord vers le sud"
+                    );
                 }
                 _ => {}
             }
@@ -740,16 +956,40 @@ mod tests {
 
     #[test]
     fn english_and_quantities() {
-        let i = recipe_from_text("An island with two small hills in the west, a big lake to the east and a road from north to south. 4 km2. Seed 42. Some forest.");
+        let i = recipe_from_text(
+            "An island with two small hills in the west, a big lake to the east and a road from north to south. 4 km2. Seed 42. Some forest.",
+        );
         let r = &i.recipe;
         assert_eq!(r.seed, 42);
         assert_eq!(r.size, [2000.0, 2000.0]);
-        let hills: Vec<_> = r.features.iter().filter_map(|f| match f { Feature::Hill { center, .. } => Some(*center), _ => None }).collect();
+        let hills: Vec<_> = r
+            .features
+            .iter()
+            .filter_map(|f| match f {
+                Feature::Hill { center, .. } => Some(*center),
+                _ => None,
+            })
+            .collect();
         assert_eq!(hills.len(), 2);
         assert!(hills.iter().all(|c| c[0] < -300.0), "{hills:?}");
-        assert!(r.features.iter().any(|f| matches!(f, Feature::Lake { center, .. } if center[0] > 300.0)));
-        assert!(r.features.iter().any(|f| matches!(f, Feature::Island { .. })));
-        let road = r.features.iter().find_map(|f| match f { Feature::Road { points, .. } => Some(points.clone()), _ => None }).unwrap();
+        assert!(
+            r.features
+                .iter()
+                .any(|f| matches!(f, Feature::Lake { center, .. } if center[0] > 300.0))
+        );
+        assert!(
+            r.features
+                .iter()
+                .any(|f| matches!(f, Feature::Island { .. }))
+        );
+        let road = r
+            .features
+            .iter()
+            .find_map(|f| match f {
+                Feature::Road { points, .. } => Some(points.clone()),
+                _ => None,
+            })
+            .unwrap();
         assert!(road[0][1] < -900.0 && road.last().unwrap()[1] > 900.0);
         assert_eq!(i.ignored.len(), 1);
     }
@@ -757,9 +997,25 @@ mod tests {
     #[test]
     fn est_as_verb_is_not_a_direction() {
         let i = recipe_from_text("La montagne est haute. Un lac à l'est.");
-        let m = i.recipe.features.iter().find_map(|f| match f { Feature::Mountain { center, .. } => Some(*center), _ => None }).unwrap();
-        assert!(m[0].abs() < 300.0, "montagne par défaut au nord, pas à l'est : {m:?}");
-        assert!(i.recipe.features.iter().any(|f| matches!(f, Feature::Lake { center, .. } if center[0] > 300.0)));
+        let m = i
+            .recipe
+            .features
+            .iter()
+            .find_map(|f| match f {
+                Feature::Mountain { center, .. } => Some(*center),
+                _ => None,
+            })
+            .unwrap();
+        assert!(
+            m[0].abs() < 300.0,
+            "montagne par défaut au nord, pas à l'est : {m:?}"
+        );
+        assert!(
+            i.recipe
+                .features
+                .iter()
+                .any(|f| matches!(f, Feature::Lake { center, .. } if center[0] > 300.0))
+        );
         let sized = recipe_from_text("une plaine de 3 x 3 km");
         assert_eq!(sized.recipe.size, [3000.0, 3000.0]);
     }

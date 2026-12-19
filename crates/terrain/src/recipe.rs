@@ -303,7 +303,9 @@ pub mod tagged_features {
                 Ok(Value::Object(obj))
             }
             Value::String(kind) => Ok(serde_json::json!({ "type": kind })),
-            other => Err(serde_json::Error::custom(format!("relief inattendu : {other}"))),
+            other => Err(serde_json::Error::custom(format!(
+                "relief inattendu : {other}"
+            ))),
         }
     }
 
@@ -350,7 +352,9 @@ pub mod tagged_features {
         values
             .into_iter()
             .enumerate()
-            .map(|(k, v)| from_tagged(v).map_err(|e| D::Error::custom(format!("relief n° {k} : {e}"))))
+            .map(|(k, v)| {
+                from_tagged(v).map_err(|e| D::Error::custom(format!("relief n° {k} : {e}")))
+            })
             .collect()
     }
 }
@@ -364,7 +368,9 @@ fn check_positive(what: &str, v: f32) -> Result<(), TerrainError> {
     if v.is_finite() && v > 0.0 {
         Ok(())
     } else {
-        Err(TerrainError::Invalid(format!("{what} = {v} invalide (nombre > 0 attendu)")))
+        Err(TerrainError::Invalid(format!(
+            "{what} = {v} invalide (nombre > 0 attendu)"
+        )))
     }
 }
 
@@ -376,7 +382,8 @@ fn polyline_distance(map: &Heightmap, points: &[[f32; 2]], reach: f32) -> Vec<f3
     for w in line.windows(2) {
         let (a, b) = (w[0], w[1]);
         let mid = (a + b) * 0.5;
-        let Some((i0, j0, i1, j1)) = map.sample_rect(mid.x, mid.y, reach + a.distance(b) * 0.5) else {
+        let Some((i0, j0, i1, j1)) = map.sample_rect(mid.x, mid.y, reach + a.distance(b) * 0.5)
+        else {
             continue;
         };
         let ab = b - a;
@@ -384,7 +391,11 @@ fn polyline_distance(map: &Heightmap, points: &[[f32; 2]], reach: f32) -> Vec<f3
         for j in j0..=j1 {
             for i in i0..=i1 {
                 let p = map.sample_pos(i, j);
-                let t = if len2 > 0.0 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                let t = if len2 > 0.0 {
+                    ((p - a).dot(ab) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
                 let d = p.distance(a + ab * t);
                 let idx = j * map.cols() + i;
                 dist[idx] = dist[idx].min(d);
@@ -423,14 +434,22 @@ impl TerrainRecipe {
                     check_positive(&what("radius"), *radius)?;
                 }
                 Feature::Coast { width, .. } => check_positive(&what("width"), *width)?,
-                Feature::Valley { points, width, depth } => {
+                Feature::Valley {
+                    points,
+                    width,
+                    depth,
+                } => {
                     check_positive(&what("width"), *width)?;
                     check_positive(&what("depth"), *depth)?;
                     if points.len() < 2 {
                         return Err(TerrainError::Invalid(what("au moins 2 points attendus")));
                     }
                 }
-                Feature::River { points, width, depth } => TerrainSpline {
+                Feature::River {
+                    points,
+                    width,
+                    depth,
+                } => TerrainSpline {
                     kind: SplineKind::River,
                     points: points.clone(),
                     width: *width,
@@ -448,12 +467,20 @@ impl TerrainRecipe {
                 }
                 .validate()
                 .map_err(|e| TerrainError::Invalid(what(&e.to_string())))?,
-                Feature::Cave { points, radius, length, .. } => {
+                Feature::Cave {
+                    points,
+                    radius,
+                    length,
+                    ..
+                } => {
                     check_positive(&what("length"), *length)?;
                     if !points.is_empty() {
-                        Cave { points: points.clone(), radius: *radius }
-                            .validate()
-                            .map_err(|e| TerrainError::Invalid(what(&e.to_string())))?;
+                        Cave {
+                            points: points.clone(),
+                            radius: *radius,
+                        }
+                        .validate()
+                        .map_err(|e| TerrainError::Invalid(what(&e.to_string())))?;
                     } else if !(1.0..=50.0).contains(radius) {
                         return Err(TerrainError::Invalid(what("rayon de 1 à 50 m attendu")));
                     }
@@ -472,14 +499,27 @@ impl TerrainRecipe {
         let size = Vec2::from(self.size);
         let mut map = Heightmap::flat(size, self.resolution, -size * 0.5, self.base_height)?;
         let seed = self.seed;
-        let detail = Fbm { seed, octaves: 6, frequency: 1.0 / 420.0, lacunarity: 2.0, gain: 0.5 };
-        let broad = Fbm { seed: seed ^ 0xB40A, octaves: 3, frequency: 1.0 / 1600.0, lacunarity: 2.0, gain: 0.5 };
+        let detail = Fbm {
+            seed,
+            octaves: 6,
+            frequency: 1.0 / 420.0,
+            lacunarity: 2.0,
+            gain: 0.5,
+        };
+        let broad = Fbm {
+            seed: seed ^ 0xB40A,
+            octaves: 3,
+            frequency: 1.0 / 1600.0,
+            lacunarity: 2.0,
+            gain: 0.5,
+        };
         let (cols, rows) = (map.cols(), map.rows());
         for j in 0..rows {
             for i in 0..cols {
                 let p = map.sample_pos(i, j);
                 let w = detail.warp(p, 120.0);
-                let h = self.base_height + self.roughness * (detail.sample(w) + broad.sample(p) * 1.5);
+                let h =
+                    self.base_height + self.roughness * (detail.sample(w) + broad.sample(p) * 1.5);
                 map.set(i, j, h);
             }
         }
@@ -493,7 +533,11 @@ impl TerrainRecipe {
         let mut splines = Vec::new();
         for f in &self.features {
             match f {
-                Feature::River { points, width, depth } => splines.push(TerrainSpline {
+                Feature::River {
+                    points,
+                    width,
+                    depth,
+                } => splines.push(TerrainSpline {
                     kind: SplineKind::River,
                     points: points.clone(),
                     width: *width,
@@ -518,12 +562,21 @@ impl TerrainRecipe {
 
         let mut caves = Vec::new();
         for f in &self.features {
-            if let Feature::Cave { points, near, radius, length } = f {
+            if let Feature::Cave {
+                points,
+                near,
+                radius,
+                length,
+            } = f
+            {
                 caves.push(if points.is_empty() {
                     let near = near.map_or(Vec2::ZERO, Vec2::from);
                     Cave::auto_place(&map, near, size.max_element() * 0.3, *length, *radius)?
                 } else {
-                    Cave { points: points.clone(), radius: *radius }
+                    Cave {
+                        points: points.clone(),
+                        radius: *radius,
+                    }
                 });
             }
         }
@@ -535,7 +588,10 @@ impl TerrainRecipe {
                 .fold(None, |m: Option<f32>, h| Some(m.map_or(h, |m| m.min(h))))
                 .map_or(10_000.0, |h| self.base_height + h * 0.45)
         });
-        let rules = PaintRules { snow_line, ..PaintRules::default() };
+        let rules = PaintRules {
+            snow_line,
+            ..PaintRules::default()
+        };
         let layers = Layers::new(default_layers(), cols, rows)?;
         let mut terrain = Terrain {
             name: self.name.clone(),
@@ -562,26 +618,51 @@ impl TerrainRecipe {
 
     fn apply_shape(&self, map: &mut Heightmap, f: &Feature, fseed: u32, snow: &mut Vec<f32>) {
         let (cols, rows) = (map.cols(), map.rows());
-        let warp = Fbm { seed: fseed, octaves: 3, frequency: 1.0 / 300.0, lacunarity: 2.0, gain: 0.5 };
-        let ridges = Fbm { seed: fseed ^ 0x51DE, octaves: 6, frequency: 1.0 / 380.0, lacunarity: 2.05, gain: 0.5 };
-        let bumps = Fbm { seed: fseed ^ 0xB0B, octaves: 4, frequency: 1.0 / 200.0, lacunarity: 2.0, gain: 0.5 };
-        let mut for_disc = |center: [f32; 2], radius: f32, op: &mut dyn FnMut(f32, f32, Vec2) -> f32| {
-            let c = Vec2::from(center);
-            let Some((i0, j0, i1, j1)) = map.sample_rect(c.x, c.y, radius * 1.7) else {
-                return;
-            };
-            for j in j0..=j1 {
-                for i in i0..=i1 {
-                    let p = map.sample_pos(i, j);
-                    let q = warp.warp(p, radius * 0.25);
-                    let t = q.distance(c) / radius;
-                    let h = map.get(i as isize, j as isize);
-                    map.set(i, j, op(h, t, p));
-                }
-            }
+        let warp = Fbm {
+            seed: fseed,
+            octaves: 3,
+            frequency: 1.0 / 300.0,
+            lacunarity: 2.0,
+            gain: 0.5,
         };
+        let ridges = Fbm {
+            seed: fseed ^ 0x51DE,
+            octaves: 6,
+            frequency: 1.0 / 380.0,
+            lacunarity: 2.05,
+            gain: 0.5,
+        };
+        let bumps = Fbm {
+            seed: fseed ^ 0xB0B,
+            octaves: 4,
+            frequency: 1.0 / 200.0,
+            lacunarity: 2.0,
+            gain: 0.5,
+        };
+        let mut for_disc =
+            |center: [f32; 2], radius: f32, op: &mut dyn FnMut(f32, f32, Vec2) -> f32| {
+                let c = Vec2::from(center);
+                let Some((i0, j0, i1, j1)) = map.sample_rect(c.x, c.y, radius * 1.7) else {
+                    return;
+                };
+                for j in j0..=j1 {
+                    for i in i0..=i1 {
+                        let p = map.sample_pos(i, j);
+                        let q = warp.warp(p, radius * 0.25);
+                        let t = q.distance(c) / radius;
+                        let h = map.get(i as isize, j as isize);
+                        map.set(i, j, op(h, t, p));
+                    }
+                }
+            };
         match *f {
-            Feature::Mountain { center, radius, height, snow: s, sharpness } => {
+            Feature::Mountain {
+                center,
+                radius,
+                height,
+                snow: s,
+                sharpness,
+            } => {
                 if s {
                     snow.push(height);
                 }
@@ -596,7 +677,11 @@ impl TerrainRecipe {
                     h + height * shape
                 });
             }
-            Feature::Hill { center, radius, height } => {
+            Feature::Hill {
+                center,
+                radius,
+                height,
+            } => {
                 for_disc(center, radius, &mut |h, t, p| {
                     if t >= 1.0 {
                         return h;
@@ -605,13 +690,21 @@ impl TerrainRecipe {
                     h + height * bell * (0.85 + 0.15 * bumps.sample(p))
                 });
             }
-            Feature::Plateau { center, radius, height } => {
+            Feature::Plateau {
+                center,
+                radius,
+                height,
+            } => {
                 for_disc(center, radius, &mut |h, t, p| {
                     let top = 1.0 - smoothstep(0.78, 1.0, t);
                     h + height * top * (0.95 + 0.05 * bumps.sample(p))
                 });
             }
-            Feature::Lake { center, radius, depth } => {
+            Feature::Lake {
+                center,
+                radius,
+                depth,
+            } => {
                 let wl = self.water_level;
                 for_disc(center, radius, &mut |h, t, _| {
                     let bowl = if t < 1.0 {
@@ -626,7 +719,11 @@ impl TerrainRecipe {
                     carved + (h - carved) * keep
                 });
             }
-            Feature::Plain { center, radius, flatness } => {
+            Feature::Plain {
+                center,
+                radius,
+                flatness,
+            } => {
                 let base = self.base_height;
                 for_disc(center, radius, &mut |h, t, _| {
                     let w = (1.0 - smoothstep(0.6, 1.0, t)) * flatness.clamp(0.0, 1.0);
@@ -662,7 +759,11 @@ impl TerrainRecipe {
                     }
                 }
             }
-            Feature::Valley { ref points, width, depth } => {
+            Feature::Valley {
+                ref points,
+                width,
+                depth,
+            } => {
                 let half = width * 0.5;
                 let dist = polyline_distance(map, points, half);
                 for (idx, d) in dist.iter().enumerate() {
@@ -729,9 +830,22 @@ mod tests {
             resolution: 4.0,
             seed: 3,
             features: vec![
-                Feature::Mountain { center: [0.0, -150.0], radius: 200.0, height: 200.0, snow: true, sharpness: 0.6 },
-                Feature::Lake { center: [0.0, 120.0], radius: 80.0, depth: 8.0 },
-                Feature::Road { points: vec![[-290.0, 0.0], [290.0, 0.0]], width: 8.0 },
+                Feature::Mountain {
+                    center: [0.0, -150.0],
+                    radius: 200.0,
+                    height: 200.0,
+                    snow: true,
+                    sharpness: 0.6,
+                },
+                Feature::Lake {
+                    center: [0.0, 120.0],
+                    radius: 80.0,
+                    depth: 8.0,
+                },
+                Feature::Road {
+                    points: vec![[-290.0, 0.0], [290.0, 0.0]],
+                    width: 8.0,
+                },
             ],
             ..TerrainRecipe::default()
         }
@@ -743,7 +857,11 @@ mod tests {
         let a = r.generate().unwrap();
         let b = r.generate().unwrap();
         assert_eq!(a.heights, b.heights);
-        assert!(a.height_at(0.0, -150.0) > 150.0, "sommet {}", a.height_at(0.0, -150.0));
+        assert!(
+            a.height_at(0.0, -150.0) > 150.0,
+            "sommet {}",
+            a.height_at(0.0, -150.0)
+        );
         assert!(a.height_at(0.0, 120.0) < r.water_level);
         assert_eq!(a.splines.len(), 1);
         let json = serde_json::to_string(&r).unwrap();
@@ -754,7 +872,11 @@ mod tests {
     #[test]
     fn validation_names_the_feature() {
         let mut r = small();
-        r.features.push(Feature::Hill { center: [0.0, 0.0], radius: -3.0, height: 5.0 });
+        r.features.push(Feature::Hill {
+            center: [0.0, 0.0],
+            radius: -3.0,
+            height: 5.0,
+        });
         let err = r.validate().unwrap_err().to_string();
         assert!(err.contains("relief n° 3 (hill) : radius"), "{err}");
         let err = serde_json::from_str::<TerrainRecipe>(r#"{"features": [{"type": "volcan"}]}"#)
@@ -765,7 +887,11 @@ mod tests {
 
     #[test]
     fn roads_avoid_lakes() {
-        let out = route_around(&[[-500.0, 0.0], [500.0, 0.0]], &[(Vec2::ZERO, 150.0)], Vec2::Y);
+        let out = route_around(
+            &[[-500.0, 0.0], [500.0, 0.0]],
+            &[(Vec2::ZERO, 150.0)],
+            Vec2::Y,
+        );
         for p in &out {
             assert!(Vec2::from(*p).length() >= 149.0, "{p:?}");
         }

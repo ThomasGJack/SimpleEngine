@@ -172,7 +172,10 @@ mod tests {
         }
         assert!(min > -1.2 && max < 1.2 && max - min > 0.5, "{min} {max}");
         let g = Fbm { seed: 8, ..f };
-        assert_ne!(f.sample(Vec2::new(12.5, 3.25)), g.sample(Vec2::new(12.5, 3.25)));
+        assert_ne!(
+            f.sample(Vec2::new(12.5, 3.25)),
+            g.sample(Vec2::new(12.5, 3.25))
+        );
     }
 
     #[test]
