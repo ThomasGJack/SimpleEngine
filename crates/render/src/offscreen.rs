@@ -1,0 +1,158 @@
+//! Rendu hors écran : sans fenêtre, avec relecture des pixels (tests, serveur, captures).
+
+use crate::{Camera2d, GpuContext, ImageData, RenderError, Sprite, SpriteRenderer};
+
+/// Format de la cible hors écran (sRGB, comme une fenêtre classique).
+const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// Rend des sprites dans une texture et relit le résultat en [`ImageData`].
+pub struct OffscreenRenderer {
+    gpu: GpuContext,
+    sprites: SpriteRenderer,
+    target: wgpu::Texture,
+    width: u32,
+    height: u32,
+}
+
+impl OffscreenRenderer {
+    /// Crée un contexte GPU sans fenêtre et une cible de `width` × `height` pixels.
+    ///
+    /// # Errors
+    /// [`RenderError::NoAdapter`] / [`RenderError::RequestDevice`] sans GPU utilisable,
+    /// [`RenderError::InvalidImageSize`] pour une taille nulle ou trop grande.
+    pub fn new(width: u32, height: u32) -> Result<Self, RenderError> {
+        let gpu = GpuContext::new_headless()?;
+        let max = gpu.max_texture_size();
+        if width == 0 || height == 0 || width > max || height > max {
+            return Err(RenderError::InvalidImageSize { width, height, max });
+        }
+        let sprites = SpriteRenderer::new(&gpu, OFFSCREEN_FORMAT);
+        let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.offscreen_target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: OFFSCREEN_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        Ok(Self {
+            gpu,
+            sprites,
+            target,
+            width,
+            height,
+        })
+    }
+
+    /// Contexte GPU (pour charger des textures).
+    #[must_use]
+    pub fn gpu(&self) -> &GpuContext {
+        &self.gpu
+    }
+
+    /// Moteur de sprites (textures, filtrage par défaut, couleur de fond).
+    pub fn sprites_mut(&mut self) -> &mut SpriteRenderer {
+        &mut self.sprites
+    }
+
+    /// Charge une image comme texture de sprite.
+    ///
+    /// # Errors
+    /// Voir [`SpriteRenderer::load_texture`].
+    pub fn load_texture(&mut self, image: &ImageData) -> Result<crate::TextureId, RenderError> {
+        self.sprites.load_texture(&self.gpu, image)
+    }
+
+    /// Rend `sprites` vu par `camera` et renvoie l'image obtenue.
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownTexture`] ou [`RenderError::Readback`].
+    pub fn render(
+        &mut self,
+        camera: &Camera2d,
+        sprites: &[Sprite],
+    ) -> Result<ImageData, RenderError> {
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_encoder"),
+            });
+        self.sprites.draw(
+            &self.gpu,
+            &mut encoder,
+            &view,
+            (self.width, self.height),
+            camera,
+            sprites,
+        )?;
+
+        // Les lignes copiées doivent être alignées sur 256 octets.
+        let unpadded = self.width * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = unpadded.div_ceil(align) * align;
+        let buffer = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.offscreen_readback"),
+            size: u64::from(padded) * u64::from(self.height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.gpu.queue.submit([encoder.finish()]);
+
+        let (sender, receiver) = std::sync::mpsc::channel();
+        buffer.map_async(wgpu::MapMode::Read, .., move |result| {
+            // Le récepteur peut avoir disparu si on a déjà abandonné : rien à faire.
+            let _ = sender.send(result);
+        });
+        self.gpu
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| RenderError::Readback(e.to_string()))?;
+        receiver
+            .recv()
+            .map_err(|e| RenderError::Readback(e.to_string()))?
+            .map_err(|e| RenderError::Readback(e.to_string()))?;
+
+        let mapped = buffer
+            .get_mapped_range(..)
+            .map_err(|e| RenderError::Readback(e.to_string()))?;
+        let mut rgba = Vec::with_capacity((unpadded * self.height) as usize);
+        for row in mapped.chunks(padded as usize).take(self.height as usize) {
+            rgba.extend_from_slice(row.get(..unpadded as usize).unwrap_or(row));
+        }
+        drop(mapped);
+        buffer.unmap();
+        ImageData::from_rgba(self.width, self.height, rgba)
+    }
+}

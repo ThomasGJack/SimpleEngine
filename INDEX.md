@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 0 (terminée)
+Dernière mise à jour : phase 1 (terminée)
 
 ---
 
@@ -14,7 +14,7 @@ Dernière mise à jour : phase 0 (terminée)
 | `core` (paquet `se_core`) | Boucle à pas fixe, temps, scènes | 0–2 | Créé (vide) |
 | `ecs` | Composants de base, sérialisation | 2 | À créer |
 | `command` | Commandes, undo/redo, journal | 3 | À créer |
-| `render` (paquet `se_render`) | wgpu, sprites, caméra, capture | 1 | Créé (vide) |
+| `render` (paquet `se_render`) | wgpu, sprites, caméra, capture | 1 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) |
 | `script` | Luau, sandbox, hot reload | 4 | À créer |
 | `mcp` | Serveur MCP et outils | 5 | À créer |
 | `editor` (paquet `editor`, binaire) | Éditeur egui | 0, 6 | Créé (squelette) |
@@ -69,7 +69,23 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| racine | `crates/render/src/lib.rs` | _(aucun)_ | Vide jusqu'à la phase 1 |
+| racine | `crates/render/src/lib.rs` | ré-exports ci-dessous | Point d'entrée du crate |
+| `window` | `crates/render/src/window.rs` | `WindowRenderer` (`new`, `resize`, `render`, `set_vsync`, `load_png_file`, `sprites_mut`), `FrameStatus` | Surface wgpu d'une fenêtre `winit` ; minimisation (taille 0) et surface perdue gérées |
+| `offscreen` | `crates/render/src/offscreen.rs` | `OffscreenRenderer` (`new`, `load_texture`, `render` → `ImageData`) | Rendu sans fenêtre + relecture des pixels (tests, futur `screenshot`) |
+| `sprite` | `crates/render/src/sprite.rs`, `sprite.wgsl` | `Sprite` (`texture`, `position`, `size`, `color`, `filter`), `SpriteRenderer` (`load_texture`, `load_png_file`, `draw`, `set_default_filter`, `clear_color`) | Pipeline instancié, un appel de dessin par suite de sprites de même texture + filtrage |
+| `camera` | `crates/render/src/camera.rs` | `Camera2d` (`position`, `view_height`, `view_projection`, `visible_size`, `screen_to_world`) | Caméra orthographique, Y vers le haut, 1 unité = 1 m, hauteur visible fixe |
+| `filter` | `crates/render/src/filter.rs` | `TextureFilter` (`Nearest`, `Linear`, `toggled`, `FromStr` « nearest »/« linear ») | Filtrage par défaut du projet, surchargeable par sprite |
+| `texture` | `crates/render/src/texture.rs` | `ImageData` (`from_png_file`, `from_png_bytes`, `from_rgba`, `pixel`), `TextureId` | Décodage PNG (crate `image`) et envoi au GPU (sRGB) |
+| `gpu` | `crates/render/src/gpu.rs` | `GpuContext` (`create_instance`, `default_backends`, `new_headless`, `from_instance`, `adapter_summary`) | Instance, adaptateur, périphérique, file wgpu |
+| `error` | `crates/render/src/error.rs` | `RenderError` | Erreurs lisibles (ex. « texture 5 introuvable ; textures chargées : 0, 1 ») |
+
+Tests et démo :
+
+| Fichier | Rôle |
+|---|---|
+| `crates/render/tests/offscreen.rs` | Rendu GPU réel hors écran : nearest ≠ linear, Y vers le haut, 1000 sprites, texture inconnue. Sans GPU : ignoré, sauf si `SE_REQUIRE_GPU=1` |
+| `crates/render/examples/sprite.rs` | Démo phase 1 : `cargo run -p se_render --example sprite`. `F`/`Espace` = nearest↔linear, flèches/ZQSD = caméra, molette = zoom, `V` = vsync, FPS dans le titre. Options `--filter`, `--no-vsync`, `--seconds N`, `--stress-resize` |
+| `assets/test/smiley_16.png` | Sprite pixel art 16×16 de test |
 
 ### editor (binaire)
 

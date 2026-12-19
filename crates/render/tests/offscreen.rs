@@ -1,0 +1,130 @@
+//! Tests de rendu réels sur GPU (matériel ou logiciel, ex. lavapipe / WARP).
+//!
+//! Sans GPU disponible, les tests s'arrêtent avec un message, sauf si la variable
+//! `SE_REQUIRE_GPU=1` est définie : ils échouent alors (utile en CI).
+
+// Fichier de tests : `unwrap` autorisé, y compris dans les fonctions utilitaires.
+#![allow(clippy::unwrap_used)]
+
+use glam::Vec2;
+use se_render::{Camera2d, ImageData, OffscreenRenderer, RenderError, Sprite, TextureFilter};
+
+const SIZE: u32 = 64;
+
+fn renderer() -> Option<OffscreenRenderer> {
+    match OffscreenRenderer::new(SIZE, SIZE) {
+        Ok(r) => Some(r),
+        Err(err) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
+            eprintln!("test GPU ignoré : {err}");
+            None
+        }
+        Err(err) => panic!("GPU requis (SE_REQUIRE_GPU=1) : {err}"),
+    }
+}
+
+/// Damier 4×4 noir / blanc opaque.
+fn checker() -> ImageData {
+    let mut rgba = Vec::new();
+    for y in 0..4u32 {
+        for x in 0..4u32 {
+            let v = if (x + y) % 2 == 0 { 255 } else { 0 };
+            rgba.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    ImageData::from_rgba(4, 4, rgba).unwrap()
+}
+
+/// Nombre de pixels qui ne sont ni noirs ni blancs (signe d'un lissage).
+fn blended_pixels(image: &ImageData) -> usize {
+    image
+        .rgba()
+        .chunks(4)
+        .filter(|p| p[0] > 8 && p[0] < 247)
+        .count()
+}
+
+#[test]
+fn nearest_and_linear_filters_differ() {
+    let Some(mut r) = renderer() else { return };
+    let texture = r.load_texture(&checker()).unwrap();
+    // Caméra de 4 m de haut, sprite de 4 m : le damier remplit tout l'écran (16 px par texel).
+    let camera = Camera2d::new(Vec2::ZERO, 4.0);
+    let sprite = Sprite::new(texture, Vec2::ZERO, Vec2::splat(4.0));
+
+    r.sprites_mut().set_default_filter(TextureFilter::Nearest);
+    let nearest = r.render(&camera, &[sprite]).unwrap();
+    r.sprites_mut().set_default_filter(TextureFilter::Linear);
+    let linear = r.render(&camera, &[sprite]).unwrap();
+
+    assert_eq!(blended_pixels(&nearest), 0, "nearest ne doit pas lisser");
+    assert!(
+        blended_pixels(&linear) > (SIZE * SIZE / 4) as usize,
+        "linear doit lisser : {} pixels intermédiaires",
+        blended_pixels(&linear)
+    );
+
+    // Le filtrage propre au sprite l'emporte sur celui par défaut.
+    let forced = Sprite {
+        filter: Some(TextureFilter::Nearest),
+        ..sprite
+    };
+    assert_eq!(blended_pixels(&r.render(&camera, &[forced]).unwrap()), 0);
+}
+
+#[test]
+fn y_up_and_texture_orientation() {
+    let Some(mut r) = renderer() else { return };
+    // Texture 1×2 : rouge en haut, vert en bas.
+    let image = ImageData::from_rgba(1, 2, vec![255, 0, 0, 255, 0, 255, 0, 255]).unwrap();
+    let texture = r.load_texture(&image).unwrap();
+    r.sprites_mut().clear_color = [0.0, 0.0, 1.0, 1.0];
+    let camera = Camera2d::new(Vec2::ZERO, 10.0);
+    // Sprite de 2 m placé dans la moitié haute du monde (y > 0).
+    let sprite = Sprite::new(texture, Vec2::new(0.0, 2.5), Vec2::splat(2.0));
+    let out = r.render(&camera, &[sprite]).unwrap();
+
+    let mid = SIZE / 2;
+    // y monde 3.0 → 12 px sous le haut ; y monde 2.0 → 19 px sous le haut.
+    assert_eq!(
+        out.pixel(mid, 13),
+        Some([255, 0, 0, 255]),
+        "haut du sprite rouge"
+    );
+    assert_eq!(
+        out.pixel(mid, 18),
+        Some([0, 255, 0, 255]),
+        "bas du sprite vert"
+    );
+    // Moitié basse de l'écran : fond bleu uniquement.
+    assert_eq!(out.pixel(mid, SIZE - 4), Some([0, 0, 255, 255]));
+}
+
+#[test]
+fn unknown_texture_is_reported() {
+    let Some(mut r) = renderer() else { return };
+    r.load_texture(&checker()).unwrap();
+    let bad = Sprite::new(se_render::TextureId(5), Vec2::ZERO, Vec2::ONE);
+    let err = r.render(&Camera2d::default(), &[bad]).unwrap_err();
+    assert!(matches!(
+        err,
+        RenderError::UnknownTexture { requested: 5, .. }
+    ));
+    assert!(err.to_string().contains("textures chargées : 0"), "{err}");
+}
+
+#[test]
+fn many_sprites_grow_instance_buffer() {
+    let Some(mut r) = renderer() else { return };
+    let texture = r.load_texture(&checker()).unwrap();
+    let sprites: Vec<Sprite> = (0..1000)
+        .map(|i| {
+            Sprite::new(
+                texture,
+                Vec2::new((i % 40) as f32 * 0.25 - 5.0, 0.0),
+                Vec2::ONE,
+            )
+        })
+        .collect();
+    let out = r.render(&Camera2d::default(), &sprites).unwrap();
+    assert_eq!(out.width(), SIZE);
+}

@@ -106,3 +106,17 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Noms de paquets | `se_<nom>` pour les bibliothèques, nom court pour les binaires | `core` entre en conflit avec le crate `core` de Rust |
 | Lints | `clippy::unwrap_used` et `expect_used` en `deny`, `unsafe_code` en `deny` | Applique la règle d'or n° 8 automatiquement (`#[allow]` local si un jour `unsafe` est indispensable, ex. FFI) |
 | CI | Locale (`scripts/ci.sh`, `scripts/ci.ps1`) | Phase 0 ; GitHub Actions possible plus tard |
+
+## Rendu (phase 1)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Versions | `wgpu` 31, `winit` 0.30 (0.31 encore en bêta), `glam` 0.34, `image` 0.25 (PNG seul) | Dernières versions stables |
+| Dépendances ajoutées hors liste | `bytemuck` (envoi des sommets au GPU sans `unsafe`), `pollster` (attendre l'init wgpu sans `tokio`, réservé au réseau) | Minuscules, standard de l'écosystème wgpu |
+| Caméra | `Camera2d` : hauteur visible fixe en mètres (`view_height`) ; la largeur suit le ratio de la fenêtre | Pas de déformation au redimensionnement ; la résolution virtuelle + upscale viendra avec la mise à l'échelle pixel parfaite |
+| Pivot des sprites | Centre du sprite | Convention la plus simple pour rotation/physique plus tard |
+| Couleurs | Textures et surface en sRGB | Les PNG s'affichent avec leurs vraies couleurs |
+| Filtrage | Défaut du projet (`nearest` par défaut) + surcharge par sprite (`Sprite::filter`) ; deux samplers créés une fois, choisis à chaque dessin | Bascule instantanée sans recharger les textures |
+| Backends GPU | Windows : Vulkan + DX12 uniquement ; autres OS : tous. `WGPU_BACKEND` force un choix | Le pilote OpenGL d'AMD, chargé même inutilisé, plantait la démo à la fermeture (5 sur 30 lancements, 0 sur 50 sans OpenGL) |
+| Vsync | Activée par défaut (`AutoVsync`), coupable (`set_vsync`) | 60 FPS stables sur écran 60 Hz |
+| Tests GPU | Rendu hors écran réel (`OffscreenRenderer`), ignoré sans GPU sauf `SE_REQUIRE_GPU=1` | Vérifie le rendu sans fenêtre, réutilisable pour `screenshot` (phase 5) |
