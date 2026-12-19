@@ -528,14 +528,16 @@ impl ToolContext<'_> {
             "get_logs" => self.get_logs(args),
             "write_script" => self.write_script(args),
             "reload_script" => self.reload_script(args),
-            other => Err(format!(
-                "outil « {other} » inconnu ; outils : {}",
-                crate::tool_defs()
-                    .iter()
-                    .map(|t| t.name)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )),
+            other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
+                Err(format!(
+                    "outil « {other} » inconnu ; outils : {}",
+                    crate::tool_defs()
+                        .iter()
+                        .map(|t| t.name)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            }),
         }
     }
 }

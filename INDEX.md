@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 17 (terminée, après la phase 15)
+Dernière mise à jour : phases 6, 7, 15 et 17 (terminées)
 
 ---
 
@@ -19,10 +19,10 @@ Dernière mise à jour : phase 17 (terminée, après la phase 15)
 | `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) |
 | `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
 | `editor` (paquet `editor`, binaire + bibliothèque) | Éditeur egui | 0, 6 | Phase 6 faite (egui_dock, 6 panneaux, Play/Pause/Step/Stop, Paramètres > IA, serveur MCP intégré) |
-| `input` | Système d'actions | 7 | À créer |
-| `audio` | kira | 7 | À créer |
-| `ui` | UI en jeu (taffy) | 7 | À créer |
-| `i18n` | Localisation | 7 | À créer |
+| `input` (paquet `se_input`) | Système d'actions | 7 | Phase 7 faite (`input.toml`, clavier `winit`, manettes `gilrs`) |
+| `audio` (paquet `se_audio`) | kira | 7 | Phase 7 faite (bus musique / effets / UI, moteur muet, réglages TOML) |
+| `ui` (paquet `se_ui`) | UI en jeu (taffy) | 7 | Phase 7 faite (panneau, texte, image, bouton, focus, rendu par sprites) |
+| `i18n` (paquet `se_i18n`) | Localisation | 7 | Phase 7 faite (clés, JSON par langue, secours, `{arguments}`) |
 | `net` | Protocole, réplication, AOI | 8–9 | À créer |
 | `server` | Binaire serveur headless | 8 | À créer |
 | `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; réseau en phase 8 |
@@ -120,10 +120,52 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `bridge` | `crates/mcp/src/bridge.rs` | `McpRequest`, `ToolContent` (`Text`, `Json`, `Png`), `ToolReply` | Messages fil MCP ↔ fil moteur |
 | `config` | `crates/mcp/src/config.rs` | `McpConfig` (`load_or_create`, `save`, `with_client`, `client_by_token`), `ClientEntry`, `Permission`, `generate_token`, `DEFAULT_PORT` (7878) | Configuration TOML versionnée |
 | `journal` | `crates/mcp/src/journal.rs` | `McpLog`, `McpLogEntry` | Journal IA (client, outil, paramètres, résultat) |
+| `game_data` | `crates/mcp/src/game_data.rs` | (interne) `defs`, `call` | Phase 7 : outils des fichiers de jeu (`input.toml`, traductions, sons), confirmation avant écrasement |
 
-Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`.
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound`.
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
+
+### input (`se_input`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/input/src/lib.rs` | ré-exports, `gilrs` | Le jeu lit des actions, jamais des touches |
+| `map` | `crates/input/src/map.rs` | `InputMap` (`new`, `with`, `load`, `from_toml_str`, `to_toml_string`, `bindings`, `actions`, `contains`), `INPUT_MAP_VERSION` | Lecture/écriture `input.toml` (`[actions] nom = ["Key:KeyW", "Pad:South", "PadAxis:LeftStickY+"]`) |
+| `binding` | `crates/input/src/binding.rs` | `Binding` (`Key`, `PadButton`, `PadAxis` ; `FromStr`/`Display`), `PhysicalInput`, `key_names`, `pad_button_names`, `pad_axis_names` | Liaisons texte ; touches physiques (`KeyW` = Z en AZERTY) |
+| `state` | `crates/input/src/state.rs` | `InputState` (`press`, `release`, `set_axis`, `release_all`, `handle_key_event`, `handle_pad_button`, `update`, `pressed`, `just_pressed`, `just_released`, `value`, `axis`, `last_device`, `set_map`, `set_deadzone`), `InputDevice`, `DEFAULT_DEADZONE` | Actions recalculées une fois par image, zone morte des sticks |
+| `gamepad` | `crates/input/src/gamepad.rs` | `Gamepads` (`new`, `available`, `connected`, `poll`) | Manettes `gilrs` ; inactif sans erreur bloquante si pas de pilote |
+| `error` | `crates/input/src/error.rs` | `InputError` | « action « jump » : liaison « Key:Espace » invalide : touche inconnue ; exemples : … » |
+
+### audio (`se_audio`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `info` | `crates/audio/src/info.rs` | `SoundInfo`, `sound_info` | Durée, crête, niveau moyen d'un son (outil MCP `check_sound`) |
+| `engine` | `crates/audio/src/engine.rs` | `AudioEngine` (`new`, `new_silent`, `new_or_silent`, `output`, `set_volume`, `volume`, `set_master_volume`, `master_volume`, `preload`, `play`, `play_music`, `stop_music`, `current_music`, `played_count`), `Bus` (`Music`, `Effects`, `Ui`, `ALL`, `name`, `FromStr`), `AudioOutput`, `volume_to_decibels` | kira : un sous-bus par catégorie, cache des sons, musique en boucle ; moteur muet (backend factice) pour serveur et tests |
+| `settings` | `crates/audio/src/settings.rs` | `AudioSettings` (`volume`, `set_volume`, `apply`, `load`, `load_or_default`, `save`), `AUDIO_SETTINGS_VERSION` | Volumes du joueur en TOML |
+| `error` | `crates/audio/src/error.rs` | `AudioError` | « son « x.ogg » illisible : … (formats acceptés : .ogg, .wav) » |
+
+Fonctionnalité `device` (cpal, carte son) : activée par le client, pas par le serveur ni `se_mcp`. Test : `crates/audio/tests/buses.rs`. Sons de démo (générés) : `assets/audio/*.ogg`.
+
+### ui (`se_ui`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `tree` | `crates/ui/src/tree.rs` | `Ui` (`new`, `clear`, `root`, `panel`, `text`, `image`, `button`, `set_text`, `text_of`, `layout`, `rect`, `focusables`, `focus`, `set_focus`, `navigate`, `hit`, `screen_to_ui`, `handle_input`, `draw_list`, `size`, `font`), `WidgetId`, `TextStyle`, `ButtonStyle` (thème Forge), `PanelStyle` (`column`, `row`, `with_background`), `UiInput`, `UiResponse` (`activated`, `focus_changed`, `back`, `adjust`), `Nav`, `DEFAULT_VIRTUAL_HEIGHT` (720) | Widgets + mise en page `taffy` en résolution virtuelle ; navigation spatiale clavier/manette avec retour au bout ; souris |
+| `font` | `crates/ui/src/font.rs` | `Font` (`from_file`, `from_bytes`, `measure`, `line_height`, `rasterize`) | `ab_glyph` ; police variable réglée en graisse 600 |
+| `render` | `crates/ui/src/render.rs` | `UiRenderer` (`new`, `sprites`, `cached_texts`), `TextureLoader` (fenêtre et hors écran) | Liste de dessin → sprites `se_render` par-dessus la scène, texte net à la taille réelle, cache |
+| `draw` | `crates/ui/src/draw.rs` | `DrawCmd` (`Rect`, `Text`, `Image`), `Rect`, `Color`, `srgb`, `hex` | Primitives ; couleurs données en sRGB |
+| `error` | `crates/ui/src/error.rs` | `UiError` | Erreurs lisibles |
+
+Test : `crates/ui/tests/focus.rs`. Police : `assets/fonts/Manrope.ttf` (licence OFL, `assets/fonts/OFL.txt`).
+
+### i18n (`se_i18n`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `translator` | `crates/i18n/src/translator.rs` | `Translator` (`new`, `load_dir`, `read_file`, `set_language`, `cycle_language`, `language`, `language_name`, `languages`, `get`, `t`, `t_args`, `missing_keys`), `LocaleFile`, `LOCALE_VERSION`, `LOCALE_EXTENSION` | Un `<langue>.json` par langue (`version`, `language`, `name`, `strings`) ; clé absente → langue de secours puis la clé elle-même |
+| `error` | `crates/i18n/src/error.rs` | `I18nError` | « langue « de » introuvable ; langues chargées : en, fr » |
 
 ### client (binaire `client`)
 
@@ -136,6 +178,7 @@ Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture,
 | `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`) | Branche le serveur MCP sur la boucle du client |
 | `keys` | `crates/client/src/keys.rs` | `key_name`, `apply_key`, `release_all` | Clavier winit → ressource `PressedKeys` (noms : `w`, `space`, `arrowup`…) |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
+| `pong` | `crates/client/src/pong.rs` | `Pong` (`new`, `frame`, `sprites`, `set_language`, `screen`, `button_labels`, `focused_label`, `wants_quit`, `camera`, `ui_size`), `Screen`, `Game`, `PongSettings`, `CLEAR_COLOR` | Démo phase 7 : menu traduit, manette, bus audio, UI en jeu (sans fenêtre, pilotable par les tests) |
 
 Tests, outils et données :
 
@@ -143,6 +186,9 @@ Tests, outils et données :
 |---|---|
 | `crates/client/tests/headless.rs` | Validation : `--headless` 600 ticks puis arrêt propre ; resauvegarde identique octet pour octet ; cadence temps réel ; erreur lisible |
 | `crates/client/tests/render_scene.rs` | Validation : la scène de 1000 sprites se charge et s'affiche (GPU réel) ; interpolation entre deux ticks |
+| `crates/client/tests/pong_menu.rs` | Validation phase 7 : menu FR/EN, clavier, manette, volumes séparés, souris |
+| `crates/client/examples/pong_menu.rs` | `cargo run -p client --example pong_menu [-- --lang en]` ; `--screenshot f.png --screen main\|options\|game\|pause` (rendu hors écran) |
+| `assets/pong/input.toml`, `assets/pong/i18n/{fr,en}.json` | Actions et textes du Pong |
 | `crates/client/examples/generate_scene.rs` | `cargo run -p client --example generate_scene -- sortie.sescene [N]` : grille de N sprites |
 | `assets/scenes/sprites_1000.sescene` | Scène de validation (1000 sprites) |
 | `assets/scenes/demo.sescene` | Petite scène (12 sprites) |
@@ -229,3 +275,6 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | Extension | Lecture | Écriture | Fichier |
 |---|---|---|---|
 | `.sescene` | `se_core::load_scene` | `se_core::save_scene` | `crates/core/src/scene.rs` |
+| `input.toml` | `se_input::InputMap::load` | `InputMap::to_toml_string` | `crates/input/src/map.rs` |
+| `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
+| réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
