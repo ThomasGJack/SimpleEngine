@@ -64,6 +64,7 @@ rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 12 : streaming d'assets
 sha2 = "0.10"
 ureq = { version = "3", default-features = false }
+rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
 
 # Phase 7 : input, audio, UI en jeu
 gilrs = "0.11"

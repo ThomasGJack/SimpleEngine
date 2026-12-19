@@ -570,6 +570,13 @@ impl ToolContext<'_> {
             "write_script" => self.write_script(args),
             "reload_script" => self.reload_script(args),
             "push_assets" => self.push_assets(),
+            "inspect_model" => {
+                let rel = arg_str(args, "path")?;
+                let path = safe_path(self.assets_root, rel, "glb")?;
+                let info = crate::model_info::inspect_glb(&path, rel)?;
+                let summary = format!("modèle « {rel} » inspecté");
+                Ok((vec![json_text(&info)], summary))
+            }
             other if let Some(out) = self.call_pixel(client, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
                 Err(format!(

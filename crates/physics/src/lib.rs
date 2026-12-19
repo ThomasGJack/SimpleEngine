@@ -4,16 +4,24 @@
 //! - [`RigidBody`] + [`Collider`] : corps simulés par `rapier2d`, côté serveur, à pas fixe,
 //!   de façon déterministe (voir [`world`]).
 //!
+//! - [`RigidBody3d`] + [`Collider3d`] (phase 18) : même principe en 3D avec `rapier3d`
+//!   ([`physics3d`]).
+//!
 //! Utilisation : `se_physics::install_physics(&mut engine, PhysicsConfig::default())?`.
 
 pub mod aabb;
 pub mod components;
 pub mod error;
+pub mod physics3d;
 pub mod world;
 
 pub use aabb::{Aabb, AabbHits, SlideResult};
 pub use components::{BodyKind, Collider, ColliderShape, RigidBody};
 pub use error::PhysicsError;
+pub use physics3d::{
+    Collider3d, ColliderShape3d, DEFAULT_GRAVITY_3D, Physics3d, Physics3dConfig, RigidBody3d,
+    install_physics3d, physics3d_step, register_physics3d_components,
+};
 pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,
     register_physics_components,
@@ -21,3 +29,5 @@ pub use world::{
 
 /// Ré-export de `rapier2d` pour les requêtes avancées.
 pub use rapier2d;
+/// Ré-export de `rapier3d` pour les requêtes avancées.
+pub use rapier3d;

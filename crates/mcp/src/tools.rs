@@ -35,7 +35,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     let mut defs = vec![
         ToolDef {
             name: "create_entity",
-            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Renvoie l'ID. Annulable.",
+            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Animer un modèle à squelette : {\"Animator\": {\"clip\": \"marche\", \"speed\": 1}} (clips listés par inspect_model). Renvoie l'ID. Annulable.",
             schema: object(
                 json!({ "components": { "type": "object", "description": "Composants par nom" } }),
                 &["components"],
@@ -178,6 +178,12 @@ pub fn tool_defs() -> Vec<ToolDef> {
             description: "Publie les assets modifiés (PNG, OGG…) vers les clients connectés : recalcule le manifeste (hash par fichier) du dossier assets, et les clients téléchargent en arrière-plan ce qui a changé puis l'affichent sans redémarrer. Renvoie la révision et les fichiers ajoutés / modifiés / supprimés.",
             schema: object(json!({}), &[]),
             permission: Scenes,
+        },
+        ToolDef {
+            name: "inspect_model",
+            description: "Décrit un modèle 3D .glb (chemin relatif au dossier assets) : taille en mètres, maillages, matériaux, os et animations (noms et durées, à utiliser dans le composant Animator).",
+            schema: object(json!({ "path": { "type": "string" } }), &["path"]),
+            permission: Read,
         },
     ];
     // Phase 7 : actions d'entrée, traductions, sons.
