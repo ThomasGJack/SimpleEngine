@@ -1,0 +1,15 @@
+# Build Cargo
+/target/
+**/*.rs.bk
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Secrets et réglages locaux
+.env
+*.local.toml
+.claude/settings.local.json
