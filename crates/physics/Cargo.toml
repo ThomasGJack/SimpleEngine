@@ -19,6 +19,7 @@ rapier2d.workspace = true
 [dev-dependencies]
 serde_json.workspace = true
 se_render.workspace = true
+se_mcp.workspace = true
 anyhow.workspace = true
 
 [lints]

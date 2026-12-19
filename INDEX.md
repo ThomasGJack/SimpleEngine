@@ -181,6 +181,7 @@ Tests et démo :
 |---|---|
 | `crates/physics/tests/determinism.rs` | Validation : 500 objets, 400 ticks à 20 Hz, deux exécutions identiques, budget 50 ms/tick vérifié en release |
 | `crates/physics/tests/sync.rs` | Chute, sol, téléportation, vitesse, cinématique qui pousse, suppression, avertissements, sauvegarde → rechargement |
+| `crates/physics/tests/mcp.rs` | Pilotage par l'IA : `create_entity` (sol + caisse), `step`, `get_component`, `set_component` (vitesse), erreur lisible |
 | `crates/physics/tests/common/mod.rs` | Scène de test : bac + N objets (générateur pseudo-aléatoire déterministe) |
 | `crates/physics/examples/physics_demo.rs` | `cargo run --release -p se_physics --example physics_demo -- [--scene F] [--shots DOSSIER] [--ticks N]` : temps par tick, empreinte de l'état, captures GPU |
 | `assets/scenes/physics_500.sescene` | Scène de démo : `cargo run -p client -- assets/scenes/physics_500.sescene` |

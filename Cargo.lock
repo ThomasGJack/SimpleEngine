@@ -2831,6 +2831,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_mcp",
  "se_render",
  "serde",
  "serde_json",
