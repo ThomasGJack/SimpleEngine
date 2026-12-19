@@ -1,0 +1,224 @@
+//! Validation phase 3 : 50 commandes aléatoires puis 50 undo → état initial identique.
+
+#![allow(clippy::unwrap_used)]
+
+use bevy_ecs::world::World;
+use se_command::{
+    Command, CommandHistory, CommandSource, EntityId, JournalAction, assign_ids, existing_ids,
+    world_snapshot,
+};
+use se_core::{load_scene_str, scene_to_string};
+use se_ecs::ComponentRegistry;
+use serde_json::json;
+
+/// Générateur pseudo-aléatoire déterministe (xorshift64), sans dépendance.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn coord(&mut self) -> f64 {
+        (self.below(2001) as f64 - 1000.0) / 10.0
+    }
+}
+
+const INITIAL: &str = r#"{
+  "version": 1,
+  "entities": [
+    { "components": { "Name": "sol", "Transform": { "translation": [0, 0] } } },
+    { "components": { "Name": "arbre", "Sprite": { "image": "arbre.png" }, "Transform": { "translation": [3, 1] } } },
+    { "components": { "Transform": { "translation": [-2, 5], "rotation": 1.5 } } }
+  ]
+}"#;
+
+fn random_command(rng: &mut Rng, world: &mut World) -> Command {
+    let ids = existing_ids(world);
+    let pick = |rng: &mut Rng| ids[rng.below(ids.len() as u64) as usize];
+    let choice = if ids.is_empty() { 0 } else { rng.below(6) };
+    match choice {
+        0 => Command::CreateEntity {
+            id: None,
+            components: [
+                ("Name".to_owned(), json!(format!("e{}", rng.below(1000)))),
+                (
+                    "Transform".to_owned(),
+                    json!({"translation": [rng.coord(), rng.coord()]}),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            scene_order: None,
+        },
+        1 => Command::DeleteEntity { id: pick(rng) },
+        2 | 3 => Command::SetComponent {
+            id: pick(rng),
+            name: "Transform".to_owned(),
+            value: json!({"translation": [rng.coord(), rng.coord()], "rotation": rng.coord() / 10.0}),
+        },
+        4 => Command::SetComponent {
+            id: pick(rng),
+            name: "Sprite".to_owned(),
+            value: json!({"image": format!("img{}.png", rng.below(5)), "size": [2, 2]}),
+        },
+        _ => Command::RemoveComponent {
+            id: pick(rng),
+            name: ["Name", "Sprite", "Transform"][rng.below(3) as usize].to_owned(),
+        },
+    }
+}
+
+fn setup() -> (World, ComponentRegistry) {
+    let registry = ComponentRegistry::with_base_components();
+    let mut world = World::new();
+    load_scene_str(&mut world, &registry, INITIAL, "initiale").unwrap();
+    assign_ids(&mut world, &registry);
+    (world, registry)
+}
+
+#[test]
+fn fifty_random_commands_then_fifty_undo_restore_initial_state() {
+    for seed in [0x5EED_u64, 42, 7_777_777] {
+        let (mut world, registry) = setup();
+        let initial = world_snapshot(&mut world, &registry).unwrap();
+        let initial_scene = scene_to_string(&mut world, &registry).unwrap();
+        let mut history = CommandHistory::default();
+        let mut rng = Rng(seed);
+
+        let mut executed = 0;
+        while executed < 50 {
+            let command = random_command(&mut rng, &mut world);
+            // Retirer un composant absent échoue : c'est voulu, on retire au hasard.
+            if history
+                .execute(&mut world, &registry, CommandSource::Engine, command)
+                .is_ok()
+            {
+                executed += 1;
+            }
+        }
+        let after = world_snapshot(&mut world, &registry).unwrap();
+        assert_ne!(after, initial, "les commandes ont modifié le monde");
+        assert_eq!(history.undo_len(), 50);
+
+        for _ in 0..50 {
+            history
+                .undo(&mut world, &registry, CommandSource::Editor)
+                .unwrap();
+        }
+        assert_eq!(world_snapshot(&mut world, &registry).unwrap(), initial);
+        // La scène sauvegardée est identique, ordre des entités compris.
+        assert_eq!(
+            scene_to_string(&mut world, &registry).unwrap(),
+            initial_scene
+        );
+
+        // Et tout rétablir redonne l'état final.
+        for _ in 0..50 {
+            history
+                .redo(&mut world, &registry, CommandSource::Editor)
+                .unwrap();
+        }
+        assert_eq!(world_snapshot(&mut world, &registry).unwrap(), after);
+        assert!(
+            history
+                .undo(&mut world, &registry, CommandSource::Editor)
+                .is_ok()
+        );
+    }
+}
+
+#[test]
+fn journal_records_source_command_and_result() {
+    let (mut world, registry) = setup();
+    let mut history = CommandHistory::default();
+    let mcp = CommandSource::Mcp {
+        client: "claude-code".into(),
+        tool: "delete_entity".into(),
+    };
+    history
+        .execute(
+            &mut world,
+            &registry,
+            mcp.clone(),
+            Command::DeleteEntity { id: EntityId(2) },
+        )
+        .unwrap();
+    let err = history
+        .execute(
+            &mut world,
+            &registry,
+            mcp.clone(),
+            Command::DeleteEntity { id: EntityId(42) },
+        )
+        .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "entité 42 introuvable ; IDs existants : 1, 3"
+    );
+    history
+        .undo(&mut world, &registry, CommandSource::Editor)
+        .unwrap();
+
+    let entries: Vec<_> = history.journal.entries().collect();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0].source, mcp);
+    assert_eq!(entries[0].result, Ok("entité 2 supprimée".into()));
+    assert!(entries[1].result.is_err());
+    assert_eq!(entries[2].action, JournalAction::Undo);
+    assert_eq!(entries[2].source, CommandSource::Editor);
+    // Le journal se sérialise en JSON lisible (MCP get_logs, éditeur).
+    let line = serde_json::to_string(entries[0]).unwrap();
+    assert!(line.contains(r#""type":"delete_entity""#), "{line}");
+    assert!(line.contains(r#""client":"claude-code""#), "{line}");
+}
+
+#[test]
+fn failed_batch_leaves_world_untouched() {
+    let (mut world, registry) = setup();
+    let before = world_snapshot(&mut world, &registry).unwrap();
+    let mut history = CommandHistory::default();
+    let err = history
+        .execute(
+            &mut world,
+            &registry,
+            CommandSource::Engine,
+            Command::Batch {
+                label: "test".into(),
+                commands: vec![
+                    Command::DeleteEntity { id: EntityId(1) },
+                    Command::SetComponent {
+                        id: EntityId(2),
+                        name: "Vie".into(),
+                        value: json!(3),
+                    },
+                ],
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("commande n° 2") && err.contains("Vie"),
+        "{err}"
+    );
+    assert_eq!(world_snapshot(&mut world, &registry).unwrap(), before);
+    assert_eq!(history.undo_len(), 0);
+}
+
+#[test]
+fn commands_are_json() {
+    let cmd: Command = serde_json::from_value(json!({
+        "type": "set_component", "id": 3, "name": "Name", "value": "x"
+    }))
+    .unwrap();
+    assert_eq!(cmd.kind(), "set_component");
+    let err = serde_json::from_value::<Command>(json!({"type": "explode"}))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("create_entity"), "{err}");
+}

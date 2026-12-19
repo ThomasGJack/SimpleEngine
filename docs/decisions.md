@@ -137,3 +137,13 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Pas fixe | `FixedClock` : 20 Hz par défaut (1 à 1000 Hz), rattrapage plafonné à 5 ticks par image (le retard au-delà est abandonné) | Pas de « spirale de la mort » si une image est lente |
 | Interpolation | Snapshot du `Transform` dans `PreviousTransform` avant chaque tick ; rendu = mélange avec `alpha` ; rotation par le plus court chemin | Rendu fluide à n'importe quel FPS avec une logique à 20 Hz |
 | Headless | `run_headless` : échéances absolues (`début + n × pas`) en temps réel, ou `--fast` sans attente ; pas de gestion de Ctrl+C pour l'instant | Pas de dérive ; arrêt propre par `--ticks N` (Ctrl+C viendra avec le serveur, phase 8) |
+
+## Commandes (phase 3)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Identifiants | `EntityId(u64)` stable, attribué par `IdAllocator` (jamais réutilisé) ; `assign_ids` en donne aux entités chargées d'une scène ; non sauvegardé dans `.sescene` pour l'instant | Les `Entity` de `bevy_ecs` changent quand une entité supprimée est restaurée par undo |
+| Annulation | Chaque `Command::apply` renvoie sa commande inverse (pas de copie du monde) ; la suppression mémorise composants + place dans la scène | Léger en mémoire, l'ordre de sauvegarde est conservé après undo |
+| Atomicité | Une commande échouée ne modifie rien ; `Batch` est tout ou rien | Erreurs sûres pour l'IA |
+| Historique | 1000 pas d'undo, journal de 10 000 entrées (y compris les échecs), sources `Editor` / `Mcp {client, tool}` / `Script {file}` / `Engine` | Journal IA de l'éditeur et `get_logs` |
+| Dépendances | `se_command` dépend de `se_core` (pour `SceneOrder`) et `se_ecs`, sans GPU | Utilisable par le serveur headless |
