@@ -18,6 +18,7 @@
 //! player_model = "models/personnage.glb"
 //! walk_clip = "marche"
 //! idle_clip = "repos"
+//! respawn_mode = "last_position"      # ou "spawn" : où réapparaît un joueur qui revient
 //! ```
 
 use std::net::IpAddr;
@@ -33,6 +34,17 @@ use crate::movement::DEFAULT_PLAYER_SPEED;
 pub const SERVER_CONFIG_VERSION: u32 = 1;
 /// Extension des fichiers de configuration serveur.
 pub const SERVER_CONFIG_EXTENSION: &str = "seserver";
+
+/// Où réapparaît un joueur qui revient (reconnexion, redémarrage du serveur).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RespawnMode {
+    /// À sa dernière position connue (session en mémoire ou base de données).
+    #[default]
+    LastPosition,
+    /// Au point d'apparition du serveur.
+    Spawn,
+}
 
 /// Contenu d'un fichier `.seserver`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -88,6 +100,9 @@ pub struct ServerConfig {
     /// Animation jouée quand un avatar 3D est immobile.
     #[serde(default = "ServerConfig::default_idle_clip")]
     pub idle_clip: String,
+    /// Où réapparaît un joueur qui revient : `"last_position"` (défaut) ou `"spawn"`.
+    #[serde(default)]
+    pub respawn_mode: RespawnMode,
 }
 
 impl Default for ServerConfig {
@@ -109,6 +124,7 @@ impl Default for ServerConfig {
             player_model: None,
             walk_clip: Self::default_walk_clip(),
             idle_clip: Self::default_idle_clip(),
+            respawn_mode: RespawnMode::default(),
         }
     }
 }
@@ -234,5 +250,21 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("prot"), "{err}");
+    }
+
+    #[test]
+    fn respawn_mode() {
+        let config = ServerConfig::from_toml("version = 1", "a.seserver").unwrap();
+        assert_eq!(config.respawn_mode, RespawnMode::LastPosition);
+        let config =
+            ServerConfig::from_toml("version = 1\nrespawn_mode = \"spawn\"", "a.seserver").unwrap();
+        assert_eq!(config.respawn_mode, RespawnMode::Spawn);
+        let err = ServerConfig::from_toml("version = 1\nrespawn_mode = \"ici\"", "a.seserver")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("last_position") && err.contains("spawn"),
+            "{err}"
+        );
     }
 }

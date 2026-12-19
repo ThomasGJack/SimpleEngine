@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,7 @@ se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }
 se_mcp = { path = "crates/mcp" }
+se_persist = { path = "crates/persist" }
 se_physics = { path = "crates/physics" }
 se_input = { path = "crates/input" }
 se_audio = { path = "crates/audio", default-features = false }
@@ -81,6 +82,9 @@ ab_glyph = "0.2"
 # Phase 8 : réseau client/serveur
 renet2 = "1.0"
 renet2_netcode = { version = "1.0", default-features = false, features = ["native_transport"] }
+
+# Phase 10 : persistance PostgreSQL
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }
 
 # Phase 14 : pixel art (import Aseprite)
 asefile = "0.3"

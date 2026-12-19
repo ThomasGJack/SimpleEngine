@@ -26,7 +26,7 @@ pub mod snapshot;
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
 pub use bots::BotBrain;
 pub use client::{ClientOptions, ClientState, NetClient, RemoteEntity, UpdateNotice};
-pub use config::{SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, ServerConfig};
+pub use config::{RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, ServerConfig};
 pub use error::NetError;
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
 pub use lag::{LagSettings, LaggySocket};
@@ -40,5 +40,7 @@ pub use protocol::{
     SnapshotEntity, connection_config,
 };
 pub use replication::{LOCAL_FIELDS, ReplicationRegistry, TRANSFORM3D};
-pub use server::{Bot, NetServer, ServerEvent, SessionToken, ViewerStats};
+pub use server::{
+    Bot, NetServer, PlayerSession, ServerEvent, SessionLoader, SessionToken, ViewerStats,
+};
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

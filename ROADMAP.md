@@ -53,9 +53,10 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Validé si :** **200 bots** stables à 20 Hz, puis **1000 bots** avec tick moyen < 25 ms et < 20 Ko/s par client, mesurés par `server_metrics`.
 - **Validé par :** `crates/server/tests/load.rs` en release (outils appelés via MCP HTTP) : 200 bots → tick moyen 0,66 ms, 20,0 Hz ; 1000 bots → tick moyen 3,97 ms (max 5,76), 19,99 Hz, 4,0 Ko/s par client en moyenne (max 7,3).
 
-### [ ] Phase 10 — Persistance et reconnexion
+### [x] Phase 10 — Persistance et reconnexion
 - **Livrables :** crate `persist` (PostgreSQL, `sqlx`), sauvegarde par lots + à la déconnexion, reconnexion automatique par jeton, `respawn_mode` dans `.seserver`.
 - **Validé si :** on tue le serveur en pleine partie, on le relance → les clients se reconnectent seuls et réapparaissent à leur dernière position (ou au spawn selon la config).
+- **Validé par :** `crates/server/tests/reconnect.rs` : vrai serveur + PostgreSQL tué par SIGKILL puis relancé, 3 clients UDP revenus seuls en ~4 s avec leur jeton, à leur position (écart < 5 cm) ; `respawn_mode = "spawn"` vérifié aussi.
 
 ---
 

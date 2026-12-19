@@ -260,7 +260,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Connexion | Relance automatique si `netcode` reste « en connexion » 2 s (5 tentatives) | Si la première confirmation du serveur est perdue, `renetcode2` reste bloqué (le serveur n'envoie plus de *keep-alive* tant qu'il envoie autre chose) |
 | Latence simulée | `LaggySocket` côté client : latence dans chaque sens, gigue, pertes | Test de validation « 100 ms » sans outil externe ; `client --latency-ms 100` |
 | Client | Mode `client --connect` séparé (`net_game`) avec monde miroir jamais « tické » | Le client ne décide rien ; le mode solo reste intact |
-| `.seserver` | TOML `version = 1` : `name`, `bind`, `port`, `slots`, `tick_rate`, `scene`, `player_sprite`, `player_speed`, `spawn`, `public_addresses` | `respawn_mode` arrive en phase 10 |
+| `.seserver` | TOML `version = 1` : `name`, `bind`, `port`, `slots`, `tick_rate`, `scene`, `player_sprite`, `player_speed`, `spawn`, `public_addresses` (+ `aoi_cell_size`, `bot_area` en phase 9, `respawn_mode` en phase 10) | Champs optionnels ajoutés sans changer de version |
 
 ## Montée en charge (phase 9)
 
@@ -293,3 +293,20 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Steam Cloud | `settings.toml` (filtre, vsync) écrit en local **et** dans Steam Cloud ; lu depuis Steam Cloud d'abord | Réglages suivis d'un PC à l'autre |
 | Envoi | `steam/app_build_<app>.vdf`, `depot_build_<dépôt>.vdf` (exclut `*.pdb`, `steam_appid.txt`) et `upload.ps1` (`steamcmd +run_app_build`) ; jamais de mise en ligne automatique | Mettre en ligne reste une action humaine |
 | IA | Outils MCP `build_game` (build en arrière-plan, `confirm` pour remplacer un build) et `build_status` ; bouton « Build » de l'éditeur : même chemin (`se_mcp::start_build`), fin annoncée dans la console | Le build release dure plusieurs minutes : pas de blocage du moteur ni du délai MCP de 30 s |
+
+## Persistance et reconnexion (phase 10)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Versions | `sqlx` 0.9 (sans fonctionnalités par défaut : `runtime-tokio`, `postgres`) | Pas de macros vérifiées à la compilation : `cargo build` n'exige pas de base ni de `DATABASE_URL` |
+| Fils | `PostgresStore` possède un runtime `tokio` mono-fil privé (`block_on`) ; `BatchSaver::connect_postgres` le crée **dans** le fil `se-persist` | `tokio` reste confiné hors de la boucle du moteur (comme le réseau et le MCP) |
+| Écriture | Positions des joueurs en jeu confiées chaque seconde (`queue`, non bloquant), regroupées par jeton, lot toutes les 5 s ; `save_now` au départ d'un joueur ; `flush` à l'arrêt et avant une mise à jour (phase 13) | Un tick ne bloque jamais sur la base ; un `kill -9` perd au plus 5 s de déplacement |
+| Requête de lot | Un seul `INSERT … SELECT FROM UNNEST(tableaux) ON CONFLICT (token) DO UPDATE` ; doublons du lot retirés avant | Une requête quelle que soit la taille du lot |
+| Échec | Le lot reste en attente et est retenté ; état visible dans `server_metrics.persistence` (MCP) | Une coupure de base ne perd pas les positions ; l'IA voit le problème |
+| Schéma | Table `se_schema_version` (v1) + `players(token PK, name, x REAL, y REAL, data JSONB, updated_at BIGINT ms)` ; `data` garde l'indice de couleur | Versionné comme les fichiers ; `data` accueille les composants persistés sans migration |
+| Lecture | À la reconnexion, un jeton inconnu en mémoire est cherché dans la base pendant le handshake (`SessionLoader`, bloquant ~1 ms) ; erreur de base = nouveau joueur au point d'apparition | Simple ; la position est connue avant le `welcome` (pas de saut de prédiction) |
+| `respawn_mode` | `.seserver` : `"last_position"` (défaut) ou `"spawn"` ; s'applique à toute session reprise | Demandé par CLAUDE.md §6 |
+| Reconnexion client | Avec le jeton, toutes les 1 s pendant 120 s ; déclenchée par la coupure `netcode`, par 3 s sans instantané (serveur tué) ou par le message `restarting` ; à la nouvelle session, entités, horloge et monde miroir sont remis à zéro | Le délai de `netcode` (15 s) est trop long ; un serveur relancé réattribue les `NetId` |
+| Sans base | Sessions en mémoire (reprise tant que le serveur tourne) ; `MemoryStore` pour les tests | Développement sans PostgreSQL |
+| Configuration | URL dans `--database` ou `SE_DATABASE_URL` ; mot de passe masqué dans tous les messages (`redact_url`) | Pas de secret dans les fichiers versionnés ni les journaux |
+| Tests | Tests PostgreSQL ignorés sans `SE_TEST_DATABASE_URL`, obligatoires avec `SE_REQUIRE_DB=1` ; `scripts/dev-postgres.sh` lance une base jetable | Même logique que les tests GPU (`SE_REQUIRE_GPU`) |

@@ -1,0 +1,25 @@
+//! Persistance du serveur (phase 10) : enregistrements des joueurs dans PostgreSQL.
+//!
+//! - [`PlayerRecord`] : ce qui survit à une déconnexion ou à un redémarrage du serveur
+//!   (jeton de session, nom, dernière position, composants persistés en JSON).
+//! - [`PlayerStore`] : stockage synchrone ; [`MemoryStore`] (tests, serveur sans base) et
+//!   [`PostgresStore`] (`sqlx`, schéma créé au démarrage).
+//! - [`BatchSaver`] : fil dédié qui écrit par lots, pour que la boucle du serveur ne bloque
+//!   jamais sur la base pendant un tick.
+
+mod error;
+mod memory;
+mod postgres;
+mod record;
+mod saver;
+mod store;
+
+pub use error::PersistError;
+pub use memory::MemoryStore;
+pub use postgres::{PostgresStore, SCHEMA_VERSION, redact_url};
+pub use record::{PlayerRecord, now_millis};
+pub use saver::{BatchSaver, DEFAULT_BATCH_INTERVAL, SaverStats};
+pub use store::PlayerStore;
+
+/// Variable d'environnement lue par le serveur pour l'URL PostgreSQL.
+pub const DATABASE_URL_ENV: &str = "SE_DATABASE_URL";

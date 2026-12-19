@@ -7,6 +7,7 @@
 
 pub mod mcp;
 pub mod metrics;
+pub mod persistence;
 pub mod resources;
 
 use std::path::Path;
@@ -26,6 +27,21 @@ use se_resources::ResourceManager;
 
 pub use mcp::{ServerMcp, server_tool_defs};
 pub use metrics::{ServerMetrics, TickMetrics};
+pub use persistence::{PersistMetrics, Persistence};
+
+/// Options de démarrage de [`GameServer::with_setup`].
+#[derive(Default)]
+pub struct ServerSetup<'a> {
+    /// Dossier de ressources (phase 11) : scripts serveur exécutés ici, paquets client
+    /// envoyés aux joueurs.
+    pub resources: Option<&'a Path>,
+    /// Dossier de sauvegarde (phase 13) : si un instantané du monde s'y trouve, il
+    /// remplace la scène de la configuration ([`GameServer::restored`]).
+    pub restore: Option<&'a Path>,
+    /// Sauvegarde des joueurs (phase 10) : positions écrites par lots et à la
+    /// déconnexion, relues quand un client revient avec son jeton.
+    pub persistence: Option<Persistence>,
+}
 
 /// Moteur + réseau + mesures (+ MCP).
 pub struct GameServer {
@@ -43,6 +59,8 @@ pub struct GameServer {
     pub resources: bool,
     /// Vrai si le monde vient d'un instantané sauvegardé (et non de la scène).
     pub restored: bool,
+    /// Sauvegarde des joueurs (phase 10), si elle est branchée.
+    pub persistence: Option<Persistence>,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -54,22 +72,19 @@ impl GameServer {
     /// # Errors
     /// Fréquence invalide, scène illisible, port pris.
     pub fn new(config: &ServerConfig) -> Result<Self> {
-        Self::with_options(config, None, None)
+        Self::with_setup(config, ServerSetup::default())
     }
 
-    /// Comme [`GameServer::new`], avec en plus :
-    /// - `resources` : dossier de ressources (phase 11) — scripts serveur exécutés ici,
-    ///   paquets client envoyés aux joueurs ;
-    /// - `restore` : dossier de sauvegarde (phase 13) — si un instantané du monde s'y
-    ///   trouve, il remplace la scène de la configuration ([`GameServer::restored`]).
+    /// Comme [`GameServer::new`], avec les options de [`ServerSetup`].
     ///
     /// # Errors
     /// Comme [`GameServer::new`], plus dossier de ressources ou sauvegarde illisible.
-    pub fn with_options(
-        config: &ServerConfig,
-        resources: Option<&Path>,
-        restore: Option<&Path>,
-    ) -> Result<Self> {
+    pub fn with_setup(config: &ServerConfig, setup: ServerSetup<'_>) -> Result<Self> {
+        let ServerSetup {
+            resources,
+            restore,
+            persistence,
+        } = setup;
         let mut engine = Engine::new(config.tick_rate)?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
@@ -97,6 +112,9 @@ impl GameServer {
         }
         let mut net = NetServer::bind(config, ReplicationRegistry::base())?;
         net.assign_net_ids(&mut engine.world);
+        if let Some(p) = &persistence {
+            net.set_session_loader(p.loader());
+        }
         let now = Instant::now();
         Ok(Self {
             engine,
@@ -105,6 +123,7 @@ impl GameServer {
             mcp: None,
             resources,
             restored,
+            persistence,
             next_tick: now,
             last_receive: now,
         })
@@ -142,6 +161,14 @@ impl GameServer {
             }
         }
         let events = self.net.drain_events();
+        if let Some(p) = self.persistence.as_mut() {
+            for session in self.net.drain_departed() {
+                p.save_now(&session);
+            }
+            if p.queue_due() {
+                p.queue(&self.net.connected_sessions(&self.engine.world));
+            }
+        }
         if let Some(mut manager) = self.engine.world.remove_non_send::<ResourceManager>() {
             // Paquets préparés par un redémarrage (console ou outil MCP `restart_resource`).
             resources::broadcast_bundles(&mut self.net, &mut manager);
@@ -153,6 +180,24 @@ impl GameServer {
             self.engine.world.insert_non_send(manager);
         }
         events
+    }
+
+    /// Sauvegarde tout de suite les joueurs en jeu et attend l'écriture (arrêt du serveur,
+    /// mise à jour). Renvoie le nombre de joueurs écrits (0 sans persistance).
+    ///
+    /// # Errors
+    /// Base injoignable.
+    pub fn save_players(&mut self) -> Result<usize> {
+        let Some(p) = self.persistence.as_ref() else {
+            return Ok(0);
+        };
+        let sessions = self.net.connected_sessions(&self.engine.world);
+        p.queue(&sessions);
+        for session in self.net.drain_departed() {
+            p.save_now(&session);
+        }
+        p.flush()?;
+        Ok(sessions.len())
     }
 
     /// Exécute une ligne de la console des ressources (`restart <ressource>`, `list`…).
