@@ -9,6 +9,10 @@
 //! Phase 17 : rendu 3D ([`Renderer3d`]) — modèles `.glb` ([`ModelData`]), caméra perspective
 //! ([`Camera3d`]), lumière directionnelle avec ombre ([`DirectionalLight`]), PBR simple.
 //! [`WindowRenderer::render_3d`] et [`OffscreenRenderer::render_3d`] le branchent.
+//!
+//! Phase 19 : la scène 3D est rendue en HDR puis post-traitée (bloom, exposition auto, SSAO,
+//! SSR, TAA / FXAA / SMAA / MSAA, profondeur de champ, flou de mouvement, LUT…) selon
+//! [`PostSettings`] ; préréglages [`Quality`] bas → ultra et détection automatique du GPU.
 
 mod camera;
 mod error;
@@ -28,7 +32,9 @@ pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
-    Camera3d, DirectionalLight, Frame3d, MaterialData, MeshData, ModelData, ModelId, ModelInstance,
-    Renderer3d, SHADOW_MAP_SIZE, Vertex3d,
+    AntiAliasing, Bloom, Camera3d, ColorGrading, DepthOfField, DirectionalLight, EFFECT_NAMES,
+    Exposure, Frame3d, MaterialData, MeshData, ModelData, ModelId, ModelInstance, MotionBlur,
+    PostSettings, Quality, Renderer3d, SHADOW_MAP_SIZE, SimpleEffect, Ssao, Ssr, Tonemap, Vertex3d,
+    Vignette,
 };
 pub use window::{FrameStatus, WindowRenderer};

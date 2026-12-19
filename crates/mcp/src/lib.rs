@@ -17,6 +17,7 @@ mod dispatch;
 mod game_data;
 mod journal;
 mod pixel;
+mod render;
 mod server;
 mod tools;
 

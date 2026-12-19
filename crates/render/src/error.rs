@@ -109,6 +109,17 @@ pub enum RenderError {
         existing: String,
     },
 
+    /// LUT d'étalonnage aux mauvaises dimensions.
+    #[error(
+        "LUT invalide : {width}×{height} px ; attendu une bande de N tuiles N×N (largeur = hauteur², ex. 256×16 ou 1024×32)"
+    )]
+    InvalidLut {
+        /// Largeur reçue.
+        width: u32,
+        /// Hauteur reçue.
+        height: u32,
+    },
+
     /// La surface de la fenêtre est perdue et n'a pas pu être recréée.
     #[error("surface de la fenêtre perdue : {0}")]
     SurfaceLost(String),

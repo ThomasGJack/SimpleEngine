@@ -1,14 +1,18 @@
-//! Moteur de rendu 3D : modèles sur le GPU, passe d'ombre, passe PBR.
+//! Moteur de rendu 3D : modèles sur le GPU, passe d'ombre, passe PBR en HDR, post-traitement.
 
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
+use super::post::{
+    AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
+    taa_jitter,
+};
 use super::{Camera3d, DirectionalLight, ModelData, Vertex3d};
 use crate::error::format_ids;
 use crate::{GpuContext, ImageData, RenderError};
 
 /// Format du tampon de profondeur (caméra et carte d'ombre).
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Côté de la carte d'ombre, en pixels.
 pub const SHADOW_MAP_SIZE: u32 = 2048;
 
@@ -40,7 +44,7 @@ impl ModelInstance {
 }
 
 /// Tout ce qu'il faut pour dessiner une image 3D.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Frame3d<'a> {
     /// Point de vue.
     pub camera: Camera3d,
@@ -50,6 +54,15 @@ pub struct Frame3d<'a> {
     pub instances: &'a [ModelInstance],
     /// Couleur du fond (ciel), RGBA linéaire.
     pub clear_color: [f64; 4],
+    /// Réglages HDR et post-traitement (phase 19).
+    pub post: PostSettings,
+    /// Temps écoulé depuis l'image précédente, en secondes (exposition auto, flou).
+    pub dt: f32,
+    /// Horloge en secondes (grain animé).
+    pub time: f32,
+    /// `true` si cette image suit la précédente (fenêtre) : TAA, flou de mouvement et
+    /// adaptation de l'exposition utilisent l'historique. `false` pour une capture isolée.
+    pub continuous: bool,
 }
 
 impl<'a> Frame3d<'a> {
@@ -61,6 +74,10 @@ impl<'a> Frame3d<'a> {
             light: DirectionalLight::default(),
             instances,
             clear_color: [0.32, 0.45, 0.62, 1.0],
+            post: PostSettings::default(),
+            dt: 1.0 / 60.0,
+            time: 0.0,
+            continuous: false,
         }
     }
 }
@@ -124,14 +141,14 @@ struct GpuModel {
     _textures: Vec<wgpu::Texture>,
 }
 
-struct DepthTarget {
-    size: (u32, u32),
-    view: wgpu::TextureView,
-}
-
-/// Rendu 3D : PBR simple, une lumière directionnelle avec ombre.
+/// Rendu 3D : PBR simple, une lumière directionnelle avec ombre, pipeline HDR.
 pub struct Renderer3d {
-    pipeline: wgpu::RenderPipeline,
+    shader: wgpu::ShaderModule,
+    pipeline_layout: wgpu::PipelineLayout,
+    /// Pipelines PBR par nombre d'échantillons MSAA.
+    pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    post: PostProcessor,
+    detected: Quality,
     shadow_pipeline: wgpu::RenderPipeline,
     material_layout: wgpu::BindGroupLayout,
     scene_buffer: wgpu::Buffer,
@@ -142,7 +159,6 @@ pub struct Renderer3d {
     sampler: wgpu::Sampler,
     white: wgpu::TextureView,
     _white_texture: wgpu::Texture,
-    depth: Option<DepthTarget>,
     instances: wgpu::Buffer,
     instance_capacity: usize,
     models: Vec<GpuModel>,
@@ -204,6 +220,16 @@ fn upload_rgba(
     label: &str,
     image: &ImageData,
 ) -> Result<wgpu::Texture, RenderError> {
+    upload_rgba_format(gpu, label, image, wgpu::TextureFormat::Rgba8UnormSrgb)
+}
+
+/// Envoie une image RGBA au GPU dans le format `format`.
+pub(crate) fn upload_rgba_format(
+    gpu: &GpuContext,
+    label: &str,
+    image: &ImageData,
+    format: wgpu::TextureFormat,
+) -> Result<wgpu::Texture, RenderError> {
     let max = gpu.max_texture_size();
     if image.width() > max || image.height() > max {
         return Err(RenderError::InvalidImageSize {
@@ -224,7 +250,7 @@ fn upload_rgba(
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         },
@@ -305,45 +331,6 @@ impl Renderer3d {
             bind_group_layouts: &[Some(&scene_layout), Some(&material_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("se_render.pbr_pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &layouts,
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                // Pas d'élimination : les plans à une face exportés de Blender restent visibles
-                // des deux côtés (le shader retourne la normale des faces arrière).
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: target_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_render.shadow_pipeline_layout"),
@@ -448,8 +435,14 @@ impl Renderer3d {
         let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let instance_capacity = 64;
         let instances = Self::create_instance_buffer(device, instance_capacity);
+        let pipeline = Self::create_pbr_pipeline(device, &shader, &pipeline_layout, 1);
+        let post = PostProcessor::new(gpu, target_format)?;
         Ok(Self {
-            pipeline,
+            shader,
+            pipeline_layout,
+            pipelines: vec![(1, pipeline)],
+            post,
+            detected: Quality::detect(&gpu.adapter.get_info()),
             shadow_pipeline,
             material_layout,
             scene_buffer,
@@ -460,11 +453,100 @@ impl Renderer3d {
             sampler,
             white,
             _white_texture: white_texture,
-            depth: None,
             instances,
             instance_capacity,
             models: Vec::new(),
         })
+    }
+
+    fn create_pbr_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        samples: u32,
+    ) -> wgpu::RenderPipeline {
+        let layouts = vertex_layouts();
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("se_render.pbr_pipeline"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &layouts,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                // Pas d'élimination : les plans à une face exportés de Blender restent visibles
+                // des deux côtés (le shader retourne la normale des faces arrière).
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: HDR_FORMAT,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: NORMAL_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    /// Niveau de qualité conseillé pour le GPU courant (détection automatique).
+    #[must_use]
+    pub fn detected_quality(&self) -> Quality {
+        self.detected
+    }
+
+    /// Réglages de post-traitement réellement appliqués à la dernière image (après bornage
+    /// et ajustement du MSAA aux capacités du GPU).
+    #[must_use]
+    pub fn last_post_settings(&self) -> &PostSettings {
+        &self.post.last_settings
+    }
+
+    /// Chemin de la LUT d'étalonnage chargée.
+    #[must_use]
+    pub fn lut_key(&self) -> Option<&str> {
+        self.post.lut_key()
+    }
+
+    /// Charge la LUT d'étalonnage `image` (bande de N tuiles N×N), identifiée par `key`
+    /// (son chemin) ; `None` la retire.
+    ///
+    /// # Errors
+    /// [`RenderError::InvalidLut`] si l'image n'a pas la forme attendue.
+    pub fn set_lut(
+        &mut self,
+        gpu: &GpuContext,
+        key: Option<&str>,
+        image: Option<&ImageData>,
+    ) -> Result<(), RenderError> {
+        self.post.set_lut(gpu, key, image)
     }
 
     fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
@@ -645,7 +727,8 @@ impl Renderer3d {
         Ok(())
     }
 
-    /// Enregistre dans `encoder` le dessin de `frame` vers `target` (taille `target_size`).
+    /// Enregistre dans `encoder` le dessin de `frame` vers `target` (taille `target_size`) :
+    /// ombre, scène HDR, puis toute la chaîne de post-traitement de `frame.post`.
     ///
     /// # Errors
     /// [`RenderError::UnknownModel`] si une instance référence un modèle non chargé.
@@ -658,13 +741,24 @@ impl Renderer3d {
         frame: &Frame3d<'_>,
     ) -> Result<(), RenderError> {
         self.check_models(frame.instances)?;
-        let size = (target_size.0.max(1), target_size.1.max(1));
-        if self.depth.as_ref().is_none_or(|d| d.size != size) {
-            let texture = depth_texture(&gpu.device, "se_render.depth", size);
-            self.depth = Some(DepthTarget {
-                size,
-                view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
-            });
+        let mut settings = frame.post.sanitized();
+        settings.msaa = self.post.msaa_for(settings.msaa);
+        let out_size = (target_size.0.max(1), target_size.1.max(1));
+        let scale = settings.render_scale;
+        let size = (
+            ((out_size.0 as f32 * scale).round() as u32).clamp(1, gpu.max_texture_size()),
+            ((out_size.1 as f32 * scale).round() as u32).clamp(1, gpu.max_texture_size()),
+        );
+        self.post
+            .ensure_targets(&gpu.device, size, settings.msaa, settings.bloom.levels);
+        if !self.pipelines.iter().any(|(n, _)| *n == settings.msaa) {
+            let pipeline = Self::create_pbr_pipeline(
+                &gpu.device,
+                &self.shader,
+                &self.pipeline_layout,
+                settings.msaa,
+            );
+            self.pipelines.push((settings.msaa, pipeline));
         }
 
         // Instances regroupées par modèle : un appel de dessin par (modèle, maillage).
@@ -691,7 +785,7 @@ impl Renderer3d {
                 .write_buffer(&self.instances, 0, bytemuck::cast_slice(&raw));
         }
 
-        let aspect = size.0 as f32 / size.1 as f32;
+        let aspect = out_size.0 as f32 / out_size.1 as f32;
         let light = &frame.light;
         let (center, radius) = self
             .scene_bounds(frame.instances)
@@ -700,8 +794,22 @@ impl Renderer3d {
             });
         let light_vp = light.shadow_view_projection(center, radius);
         let shadows = light.shadows && !raw.is_empty();
+        let view = frame.camera.view();
+        let proj = frame.camera.projection(aspect);
+        // TAA : décalage sous-pixel de la projection, différent à chaque image.
+        let taa = settings.anti_aliasing == AntiAliasing::Taa && frame.continuous;
+        let jitter_px = if taa {
+            taa_jitter(self.frame_counter())
+        } else {
+            [0.0, 0.0]
+        };
+        let jitter_ndc = Mat4::from_translation(Vec3::new(
+            jitter_px[0] * 2.0 / size.0 as f32,
+            -jitter_px[1] * 2.0 / size.1 as f32,
+            0.0,
+        ));
         let uniform = SceneUniform {
-            view_proj: frame.camera.view_projection(aspect).to_cols_array_2d(),
+            view_proj: (jitter_ndc * proj * view).to_cols_array_2d(),
             light_view_proj: light_vp.to_cols_array_2d(),
             camera_pos: frame.camera.position.extend(1.0).to_array(),
             light_dir: light
@@ -756,26 +864,89 @@ impl Renderer3d {
             }
         }
 
-        let Some(depth) = self.depth.as_ref() else {
-            return Ok(());
+        self.draw_scene(encoder, frame, &groups, raw.is_empty(), settings.msaa);
+
+        let post_frame = PostFrame {
+            view,
+            proj,
+            dt: frame.dt,
+            time: frame.time,
+            reset: !frame.continuous,
+            jitter_uv: [jitter_px[0] / size.0 as f32, jitter_px[1] / size.1 as f32],
+            light_dir: light.direction,
+            contact_shadows: None,
+            gi_strength: 0.0,
+        };
+        self.post
+            .run(gpu, encoder, target, out_size, &settings, &post_frame);
+        Ok(())
+    }
+
+    fn frame_counter(&self) -> u32 {
+        self.post.frame_index()
+    }
+
+    /// Passe principale : scène PBR vers le tampon HDR + normales.
+    fn draw_scene(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        groups: &[(ModelId, std::ops::Range<u32>)],
+        empty: bool,
+        msaa: u32,
+    ) {
+        let Some(targets) = self.post.targets.as_ref() else {
+            return;
+        };
+        let Some((_, pipeline)) = self.pipelines.iter().find(|(n, _)| *n == msaa) else {
+            return;
         };
         let [r, g, b, a] = frame.clear_color;
+        let (color_view, color_resolve) = match targets.hdr_ms.as_ref() {
+            Some(ms) => (ms, Some(&targets.hdr[0])),
+            None => (&targets.hdr[0], None),
+        };
+        let (normal_view, normal_resolve) = match targets.normal_ms.as_ref() {
+            Some(ms) => (ms, Some(&targets.normal)),
+            None => (&targets.normal, None),
+        };
+        let store_ms = if msaa > 1 {
+            wgpu::StoreOp::Discard
+        } else {
+            wgpu::StoreOp::Store
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.pbr_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: color_view,
+                    depth_slice: None,
+                    resolve_target: color_resolve,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                        store: store_ms,
+                    },
+                }),
+                Some(wgpu::RenderPassColorAttachment {
+                    view: normal_view,
+                    depth_slice: None,
+                    resolve_target: normal_resolve,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.0,
+                            g: 1.0,
+                            b: 0.0,
+                            a: 1.0,
+                        }),
+                        store: store_ms,
+                    },
+                }),
+            ],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &depth.view,
+                view: &targets.depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+                    store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -783,13 +954,13 @@ impl Renderer3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if raw.is_empty() {
-            return Ok(());
+        if empty {
+            return;
         }
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.scene_group, &[]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
-        for (model, range) in &groups {
+        for (model, range) in groups {
             if let Some(model) = self.models.get(model.0 as usize) {
                 for mesh in &model.meshes {
                     if let Some(material) = model.materials.get(mesh.material) {
@@ -801,7 +972,6 @@ impl Renderer3d {
                 }
             }
         }
-        Ok(())
     }
 }
 

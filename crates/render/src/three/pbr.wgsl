@@ -1,5 +1,6 @@
 // Rendu 3D de SimpleEngine : PBR metallic-roughness simplifié + ombre d'une lumière
-// directionnelle (carte d'ombre, filtrage PCF 3×3).
+// directionnelle (carte d'ombre, filtrage PCF 3×3). Sortie HDR linéaire (le tone mapping est
+// fait par le post-traitement) + normales monde et rugosité pour SSAO / SSR.
 
 struct Scene {
     view_proj: mat4x4<f32>,
@@ -109,18 +110,14 @@ fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
     return f0 + (vec3<f32>(1.0) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
 }
 
-// Approximation ACES (Narkowicz) : garde les couleurs saturées sans brûler les hautes lumières.
-fn tonemap(x: vec3<f32>) -> vec3<f32> {
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
-}
+struct FragmentOut {
+    @location(0) color: vec4<f32>,
+    // xyz : normale monde, w : rugosité.
+    @location(1) normal: vec4<f32>,
+};
 
 @fragment
-fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     var base = material.base_color * in.tint;
     if material.params.z > 0.5 {
         base = base * textureSample(base_texture, base_sampler, in.uv);
@@ -158,5 +155,8 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) ve
     let ambient_specular = env * fresnel_schlick(n_dot_v, f0) * (1.0 - 0.7 * roughness);
     let ambient = ambient_diffuse + ambient_specular;
     let color = direct + ambient + material.emissive.rgb;
-    return vec4<f32>(tonemap(color), base.a);
+    var out: FragmentOut;
+    out.color = vec4<f32>(color, base.a);
+    out.normal = vec4<f32>(n, roughness);
+    return out;
 }

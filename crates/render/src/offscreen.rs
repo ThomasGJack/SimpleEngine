@@ -128,6 +128,20 @@ impl OffscreenRenderer {
             .ok_or_else(|| RenderError::Readback("moteur 3D indisponible".to_owned()))
     }
 
+    /// Contexte GPU et moteur 3D (créé à la première demande), empruntés ensemble.
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::new`].
+    pub fn gpu_and_renderer_3d(&mut self) -> Result<(&GpuContext, &mut Renderer3d), RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => Ok((&self.gpu, three)),
+            None => Err(RenderError::SurfaceLost(
+                "moteur 3D indisponible".to_owned(),
+            )),
+        }
+    }
+
     /// Charge un modèle 3D sur le GPU.
     ///
     /// # Errors
@@ -165,6 +179,36 @@ impl OffscreenRenderer {
             )?;
         }
         self.read_back(encoder)
+    }
+
+    /// Rend une image 3D sans relire les pixels et attend la fin du GPU (mesure de
+    /// performance : le temps de cet appel ≈ temps GPU d'une image).
+    ///
+    /// # Errors
+    /// Voir [`Self::render_3d`].
+    pub fn render_3d_wait(&mut self, frame: &Frame3d<'_>) -> Result<(), RenderError> {
+        self.renderer_3d()?;
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_encoder_bench"),
+            });
+        if let Some(three) = self.three.as_mut() {
+            three.draw(
+                &self.gpu,
+                &mut encoder,
+                &view,
+                (self.width, self.height),
+                frame,
+            )?;
+        }
+        self.gpu.queue.submit([encoder.finish()]);
+        let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        Ok(())
     }
 
     /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels.

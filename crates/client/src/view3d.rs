@@ -1,4 +1,4 @@
-//! Passage du monde ECS à une image 3D (phase 17).
+//! Passage du monde ECS à une image 3D (phase 17), réglages HDR et post-traitement (phase 19).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -7,10 +7,10 @@ use anyhow::{Context, Result};
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_core::{interpolated_transform3d, scene_entities};
-use se_ecs::{ComponentRegistry, Model3d, Transform3d};
+use se_ecs::{ComponentRegistry, Model3d, RenderInfo, RenderQuality, RenderSettings, Transform3d};
 use se_render::{
-    Camera3d, DirectionalLight, FrameStatus, ModelData, ModelId, ModelInstance, OffscreenRenderer,
-    Renderer3d, WindowRenderer,
+    Camera3d, DirectionalLight, FrameStatus, GpuContext, ImageData, ModelData, ModelId,
+    ModelInstance, OffscreenRenderer, PostSettings, Quality, Renderer3d, WindowRenderer,
 };
 
 /// Modèles chargés, par chemin `.glb` de la scène.
@@ -76,6 +76,8 @@ pub struct Scene3d {
     pub light: DirectionalLight,
     /// Modèles à dessiner, dans l'ordre de la scène.
     pub instances: Vec<ModelInstance>,
+    /// Réglages de rendu de la scène (premier composant `RenderSettings` trouvé).
+    pub settings: Option<RenderSettings>,
 }
 
 impl Scene3d {
@@ -122,6 +124,7 @@ where
         camera: None,
         light: DirectionalLight::default(),
         instances: Vec::new(),
+        settings: None,
     };
     let mut light_found = false;
     for entity in scene_entities(world, registry) {
@@ -141,6 +144,11 @@ where
             && let Some(camera) = entity_ref.get::<se_ecs::Camera3d>()
         {
             scene.camera = Some(to_render_camera(&transform, camera));
+        }
+        if scene.settings.is_none()
+            && let Some(settings) = entity_ref.get::<RenderSettings>()
+        {
+            scene.settings = Some(settings.clone());
         }
         if !light_found && let Some(light) = entity_ref.get::<se_ecs::DirectionalLight>() {
             light_found = true;
@@ -170,6 +178,95 @@ fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Camer
     }
 }
 
+/// Réglages effectifs : préréglage (`auto` → `detected`) puis surcharges du composant.
+///
+/// # Errors
+/// Surcharge incompatible avec les réglages du moteur (ne devrait pas arriver : les noms des
+/// champs sont vérifiés par un test).
+pub fn resolve_post(
+    settings: Option<&RenderSettings>,
+    detected: Quality,
+) -> Result<PostSettings, String> {
+    let quality = match settings.and_then(|s| s.quality).unwrap_or_default() {
+        RenderQuality::Auto => detected,
+        RenderQuality::Low => Quality::Low,
+        RenderQuality::Medium => Quality::Medium,
+        RenderQuality::High => Quality::High,
+        RenderQuality::Ultra => Quality::Ultra,
+    };
+    let preset = PostSettings::preset(quality);
+    let Some(settings) = settings else {
+        return Ok(preset);
+    };
+    let mut base = serde_json::to_value(&preset).map_err(|e| e.to_string())?;
+    let mut over = serde_json::to_value(settings).map_err(|e| e.to_string())?;
+    if let Some(map) = over.as_object_mut() {
+        map.remove("quality");
+    }
+    merge_json(&mut base, over);
+    serde_json::from_value(base).map_err(|e| format!("réglages de rendu invalides : {e}"))
+}
+
+fn merge_json(base: &mut serde_json::Value, over: serde_json::Value) {
+    match (base, over) {
+        (serde_json::Value::Object(b), serde_json::Value::Object(o)) => {
+            for (k, v) in o {
+                match b.get_mut(&k) {
+                    Some(slot) => merge_json(slot, v),
+                    None => {
+                        b.insert(k, v);
+                    }
+                }
+            }
+        }
+        (slot, v) => *slot = v,
+    }
+}
+
+/// Prépare les réglages de l'image : résolution, LUT (chargée depuis les assets si elle
+/// change), et publie [`RenderInfo`] dans le monde pour l'outil MCP `get_render_settings`.
+fn prepare_post(
+    world: &mut World,
+    gpu: &GpuContext,
+    three: &mut Renderer3d,
+    asset_root: &Path,
+    settings: Option<&RenderSettings>,
+) -> PostSettings {
+    let detected = three.detected_quality();
+    let mut error = None;
+    let mut post = resolve_post(settings, detected).unwrap_or_else(|e| {
+        error = Some(e);
+        PostSettings::preset(detected)
+    });
+    let wanted = post.color_grading.lut.clone();
+    if wanted.as_deref() != three.lut_key() {
+        let result = match &wanted {
+            Some(rel) => ImageData::from_png_file(asset_root.join(rel))
+                .and_then(|img| three.set_lut(gpu, Some(rel), Some(&img)))
+                .map_err(|e| format!("LUT « {rel} » : {e}")),
+            None => three.set_lut(gpu, None, None).map_err(|e| e.to_string()),
+        };
+        if let Err(e) = result {
+            error = Some(e);
+            // Évite de retenter à chaque image : la LUT fautive est ignorée.
+            let _ = three.set_lut(gpu, None, None);
+            post.color_grading.lut = None;
+        }
+    } else if wanted.is_some() && three.lut_key().is_none() {
+        post.color_grading.lut = None;
+    }
+    let info = RenderInfo {
+        gpu: gpu.adapter_summary(),
+        detected_quality: detected.name().to_owned(),
+        effective: serde_json::to_value(post.sanitized()).unwrap_or_default(),
+        error,
+    };
+    if world.get_resource::<RenderInfo>() != Some(&info) {
+        world.insert_resource(info);
+    }
+    post
+}
+
 /// Charge un `.glb` dans le moteur 3D d'une fenêtre.
 fn window_loader(
     renderer: &mut WindowRenderer,
@@ -181,19 +278,34 @@ fn window_loader(
 ///
 /// # Errors
 /// Modèle introuvable, erreur GPU.
+///
+/// `dt` : secondes depuis l'image précédente ; `time` : horloge (grain animé).
 pub fn render_window(
     renderer: &mut WindowRenderer,
     world: &mut World,
     registry: &ComponentRegistry,
     alpha: f32,
     models: &mut SceneModels,
+    (dt, time): (f32, f32),
 ) -> Result<(FrameStatus, usize)> {
     let scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
-    let camera = scene.camera_or_framing(renderer.renderer_3d()?, aspect);
+    let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+    let camera = scene.camera_or_framing(three, aspect);
+    let post = prepare_post(
+        world,
+        gpu,
+        three,
+        &models.asset_root,
+        scene.settings.as_ref(),
+    );
     let frame = se_render::Frame3d {
         light: scene.light,
+        post,
+        dt,
+        time,
+        continuous: true,
         ..se_render::Frame3d::new(camera, &scene.instances)
     };
     Ok((renderer.render_3d(&frame)?, scene.instances.len()))
@@ -224,7 +336,14 @@ pub fn render_offscreen(
         &mut load,
     )?;
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
-    let three = renderer.renderer_3d()?;
+    let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+    let post = prepare_post(
+        &mut engine.world,
+        gpu,
+        three,
+        &models.asset_root,
+        scene.settings.as_ref(),
+    );
     let mut camera = scene.camera_or_framing(three, aspect);
     if let Some(eye) = eye {
         let target = look_at.unwrap_or_else(|| {
@@ -240,6 +359,7 @@ pub fn render_offscreen(
     }
     let frame = se_render::Frame3d {
         light: scene.light,
+        post,
         ..se_render::Frame3d::new(camera, &scene.instances)
     };
     Ok(renderer.render_3d(&frame)?)
@@ -279,5 +399,37 @@ mod tests {
         assert_eq!(scene.instances.len(), 2);
         assert!(scene.camera.is_none());
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn every_engine_setting_can_be_overridden_from_the_scene() {
+        // Toutes les clés de PostSettings existent dans le composant (noms identiques).
+        let mut full = serde_json::to_value(PostSettings::preset(Quality::Ultra)).unwrap();
+        full.as_object_mut().unwrap().remove("quality");
+        full["color_grading"]["lut"] = serde_json::json!("luts/chaud.png");
+        let component: RenderSettings = serde_json::from_value(full.clone()).unwrap();
+        let resolved = resolve_post(Some(&component), Quality::Low).unwrap();
+        let mut expected = full;
+        expected["quality"] = serde_json::json!("medium");
+        let mut got = serde_json::to_value(&resolved).unwrap();
+        got["quality"] = serde_json::json!("medium");
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn overrides_apply_on_top_of_preset() {
+        let component: RenderSettings = serde_json::from_str(
+            r#"{"quality": "low", "bloom": {"intensity": 0.5}, "anti_aliasing": "taa"}"#,
+        )
+        .unwrap();
+        let post = resolve_post(Some(&component), Quality::Ultra).unwrap();
+        let low = PostSettings::preset(Quality::Low);
+        assert_eq!(post.bloom.intensity, 0.5);
+        assert_eq!(post.bloom.levels, low.bloom.levels);
+        assert_eq!(post.anti_aliasing, se_render::AntiAliasing::Taa);
+        assert!(!post.ssao.enabled);
+        // `auto` suit la détection.
+        let auto = resolve_post(None, Quality::High).unwrap();
+        assert_eq!(auto, PostSettings::preset(Quality::High));
     }
 }
