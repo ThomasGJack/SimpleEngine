@@ -304,6 +304,9 @@ pub struct NetClient {
     /// Messages du serveur reçus (les 20 derniers).
     notices: VecDeque<ServerNotice>,
     chat: VecDeque<(String, String)>,
+    /// Environnement reçu du serveur, pas encore appliqué au monde (phase 22).
+    environment: Option<se_ecs::Environment>,
+    environment_pending: bool,
 }
 
 fn now_since_epoch() -> Duration {
@@ -420,6 +423,8 @@ impl NetClient {
             connecting_for: Duration::ZERO,
             attempts: 1,
             resources: Vec::new(),
+            environment: None,
+            environment_pending: false,
             update: None,
             reconnect_since: None,
             reconnect_wait: Duration::ZERO,
@@ -970,6 +975,10 @@ impl NetClient {
                 self.entities.remove(&net_id);
             }
             ServerMessage::Resource { bundle } => self.resources.push(bundle),
+            ServerMessage::Environment { environment } => {
+                self.environment = Some(environment);
+                self.environment_pending = true;
+            }
             ServerMessage::UpdateAnnounce {
                 seconds_left,
                 message,
@@ -1192,9 +1201,34 @@ impl NetClient {
         self.clock.now().map(|now| now - delay_ticks)
     }
 
+    /// Dernier environnement (heure, météo…) reçu du serveur.
+    #[must_use]
+    pub fn environment(&self) -> Option<se_ecs::Environment> {
+        self.environment
+    }
+
+    /// Recopie l'environnement reçu dans le monde (une entité `Environment`, créée au
+    /// besoin) ; ensuite le moteur l'avance seul à chaque tick.
+    fn apply_environment(&mut self, world: &mut World) {
+        if !std::mem::take(&mut self.environment_pending) {
+            return;
+        }
+        let Some(env) = self.environment else {
+            return;
+        };
+        let mut query = world.query::<&mut se_ecs::Environment>();
+        if let Some(mut current) = query.iter_mut(world).next() {
+            *current = env;
+        } else {
+            world.spawn((env, se_ecs::Name("environnement (serveur)".to_owned())));
+        }
+    }
+
     /// Recopie les entités répliquées dans `world` (monde miroir pour le rendu) : apparitions,
     /// disparitions, composants, et `Transform` affiché.
+    /// Phase 22 : applique aussi l'environnement reçu du serveur.
     pub fn sync_world(&mut self, world: &mut World, registry: &ComponentRegistry) {
+        self.apply_environment(world);
         if std::mem::take(&mut self.mirror_reset) {
             for (_, entity) in self.mirror.drain() {
                 world.despawn(entity);

@@ -13,7 +13,7 @@ mod scene;
 mod time;
 
 pub use animation::advance_animators;
-pub use engine::{DEFAULT_TICK_RATE, Engine, FixedStep, PressedKeys, Tick};
+pub use engine::{DEFAULT_TICK_RATE, Engine, FixedStep, PressedKeys, Tick, advance_environment};
 pub use error::CoreError;
 pub use headless::{HeadlessOptions, HeadlessReport, run_headless};
 pub use interpolation::{

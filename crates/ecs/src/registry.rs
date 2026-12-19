@@ -93,6 +93,9 @@ impl ComponentRegistry {
         let _ = registry.register::<Tilemap>("Tilemap");
         let _ = registry.register::<Billboard>("Billboard");
         let _ = registry.register::<crate::UiLabel>("UiLabel");
+        let _ = registry.register::<crate::Environment>("Environment");
+        let _ = registry.register::<crate::Water>("Water");
+        let _ = registry.register::<crate::GrassField>("GrassField");
         registry
     }
 
@@ -274,6 +277,7 @@ mod tests {
                     "Sprite",
                     "Tilemap",
                     "Transform3d",
+                    "Water",
                 ]
                 .iter()
                 .all(|c| err.contains(c)),
