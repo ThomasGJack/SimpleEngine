@@ -153,12 +153,15 @@ impl World2d {
     }
 }
 
+/// Image, style `PixelStyle` sérialisé, angle RotSprite en degrés.
+type StyleKey = (String, String, i32);
+
 /// Textures de la scène pour un [`Renderer2d`] : couleurs, normal maps, images transformées
 /// par `PixelStyle` (RotSprite, palette swap, contour).
 pub struct Scene2d {
     colors: SceneTextures,
     normals: SceneTextures,
-    styled: HashMap<(String, String, i32), (TextureId, (u32, u32))>,
+    styled: HashMap<StyleKey, (TextureId, (u32, u32))>,
 }
 
 /// Rotation RotSprite arrondie au degré (une texture par angle, mise en cache).

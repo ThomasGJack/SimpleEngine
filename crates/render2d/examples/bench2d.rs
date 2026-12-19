@@ -138,9 +138,9 @@ impl Bench {
             let hue = i as f32 / self.options.lights.max(1) as f32;
             self.lights.push(Light2d {
                 color: [
-                    0.6 + 0.4 * (hue * 6.28).cos(),
-                    0.6 + 0.4 * (hue * 6.28 + 2.1).cos(),
-                    0.6 + 0.4 * (hue * 6.28 + 4.2).cos(),
+                    0.6 + 0.4 * (hue * std::f32::consts::TAU).cos(),
+                    0.6 + 0.4 * (hue * std::f32::consts::TAU + 2.1).cos(),
+                    0.6 + 0.4 * (hue * std::f32::consts::TAU + 4.2).cos(),
                 ],
                 intensity: 1.5,
                 height: 2.0,

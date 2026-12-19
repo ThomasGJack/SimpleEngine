@@ -169,7 +169,7 @@ pub fn weather_sprites(
                 let mut x = cx as f32 * CELL + unit(s) * CELL + weather.wind * (fallen / speed);
                 let y = cy as f32 * CELL + CELL - fallen;
                 if weather.kind == WeatherKind::Snow {
-                    x += (t * 1.3 + unit(s ^ 11) * 6.28).sin() * 0.25;
+                    x += (t * 1.3 + unit(s ^ 11) * std::f32::consts::TAU).sin() * 0.25;
                 }
                 let p = Vec2::new(x, y);
                 if p.x < view_min.x - 1.0
