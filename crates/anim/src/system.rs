@@ -22,7 +22,7 @@ use crate::emote::Emote;
 use crate::eval::base_pose;
 use crate::foot_ik::{self, FlatGround, FootIk, GroundProvider, GroundQuery, WorldGround};
 use crate::graph::AnimGraph;
-use crate::interaction::{Interaction, step_interactions};
+use crate::interaction::{Interaction, step_interactions, sync_interaction_clock};
 use crate::ragdoll::{self, Ragdoll};
 
 /// Réglages de l'animation (ressource ECS).
@@ -104,18 +104,34 @@ pub fn anim_step(world: &mut World) {
     let Some(dt) = world.get_resource::<FixedStep>().map(|s| s.0) else {
         return;
     };
-    if !world.contains_resource::<AnimAssets>() {
-        return;
-    }
     let tick = world.get_resource::<Tick>().map_or(0, |t| t.0);
     let authority = world
         .get_resource::<AnimSettings>()
         .is_none_or(|s| s.authority);
+    if authority && dt > 0.0 && world.contains_resource::<AnimAssets>() {
+        step_interactions(world, tick, 1.0 / dt);
+    }
+    step_world(world, dt, authority);
+}
+
+/// Côté client réseau (monde miroir, sans pas fixe) : temps des interactions d'après le tick
+/// serveur affiché (`server_tick`, le même pour tous les personnages à l'écran), puis graphes,
+/// émotes, IK des pieds et ragdoll avancés de `dt` secondes. Rien n'est retiré (le serveur
+/// décide) ; les champs locaux ne sont jamais répliqués.
+pub fn advance_local(world: &mut World, dt: f32, server_tick: Option<f64>) {
+    if let Some(tick) = server_tick {
+        sync_interaction_clock(world, tick);
+    }
+    if dt > 0.0 {
+        step_world(world, dt, false);
+    }
+}
+
+fn step_world(world: &mut World, dt: f32, authority: bool) {
     if let Some(assets) = world.get_resource::<AnimAssets>() {
         assets.refresh();
-    }
-    if authority && dt > 0.0 {
-        step_interactions(world, tick, 1.0 / dt);
+    } else {
+        return;
     }
     let entities = animated_entities(world);
 
@@ -141,7 +157,8 @@ pub fn anim_step(world: &mut World) {
                 let mut next = emote.clone();
                 next.time += dt * next.speed;
                 let done = clips(&next.clip).is_none_or(|c| next.time >= c.duration);
-                emotes.push((e, (!done).then_some(next)));
+                // Client : l'émote reste jusqu'à ce que le serveur la retire (poids nul).
+                emotes.push((e, (!done || !authority).then_some(next)));
             }
         }
     }

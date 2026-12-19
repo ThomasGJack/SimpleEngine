@@ -31,10 +31,10 @@ fn default_duration() -> f32 {
     3.0
 }
 fn default_distance() -> f32 {
-    0.75
+    0.65
 }
 fn default_grip_height() -> f32 {
-    1.05
+    1.1
 }
 
 /// Composant « Interaction ».
@@ -179,7 +179,8 @@ pub fn step_interactions(world: &mut World, tick: u64, rate: f32) {
             ib.duration = ia.duration;
         }
         for (i, t) in [(&mut ia, &mut ta), (&mut ib, &mut tb)] {
-            i.time = i.time_at(tick as f64);
+            // État à la fin de ce tick = tick réseau `tick + 1` (celui des instantanés).
+            i.time = i.time_at((tick + 1) as f64);
             if let Some([x, y, z, yaw]) = i.place {
                 t.translation = Vec3::new(x, y, z);
                 t.rotation.y = yaw;
@@ -342,17 +343,17 @@ mod tests {
             world.get::<Transform3d>(a).unwrap(),
             world.get::<Transform3d>(b).unwrap(),
         );
-        assert!((ta.translation - Vec3::new(1.125, 0.0, 0.0)).length() < 1e-5);
-        assert!((tb.translation - Vec3::new(1.875, 0.0, 0.0)).length() < 1e-5);
+        assert!((ta.translation - Vec3::new(1.175, 0.0, 0.0)).length() < 1e-5);
+        assert!((tb.translation - Vec3::new(1.825, 0.0, 0.0)).length() < 1e-5);
         assert!((ta.forward() - Vec3::X).length() < 1e-5);
         assert!((tb.forward() + Vec3::X).length() < 1e-5);
-        assert_eq!(ia.grip, Some([1.5, 1.05, 0.0]));
-        // 3 s à 20 Hz → retirée au tick 11 + 60.
-        for tick in 11..71 {
+        assert_eq!(ia.grip, Some([1.5, 1.1, 0.0]));
+        // 3 s à 20 Hz → retirée au tick 11 + 60 − 1 (temps de fin de tick).
+        for tick in 11..70 {
             step_interactions(&mut world, tick, 20.0);
         }
         assert!(world.get::<Interaction>(a).is_some());
-        step_interactions(&mut world, 71, 20.0);
+        step_interactions(&mut world, 70, 20.0);
         assert!(world.get::<Interaction>(a).is_none() && world.get::<Interaction>(b).is_none());
     }
 }

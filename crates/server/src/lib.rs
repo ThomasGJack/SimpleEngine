@@ -95,6 +95,8 @@ impl GameServer {
             engine.world.insert_non_send(manager);
         }
         let resources = resources.is_some();
+        // Animation avancée (phase 31) : interactions à deux décidées ici, graphes, émotes.
+        se_anim::install_anim(&mut engine, asset_root_of(config), true)?;
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
@@ -110,7 +112,11 @@ impl GameServer {
             let count = load_replicated_scene(&mut engine, scene)?;
             println!("scène « {} » : {count} entités répliquées", scene.display());
         }
-        let mut net = NetServer::bind(config, ReplicationRegistry::base())?;
+        let mut replication = ReplicationRegistry::base();
+        for name in ["AnimGraph", "Emote", "Interaction", "Ragdoll"] {
+            replication.add(name, &engine.registry)?;
+        }
+        let mut net = NetServer::bind(config, replication)?;
         net.assign_net_ids(&mut engine.world);
         if let Some(p) = &persistence {
             net.set_session_loader(p.loader());
@@ -241,6 +247,19 @@ pub fn equip_3d_avatars(world: &mut World) {
             }),
         ));
     }
+}
+
+/// Dossier d'assets du serveur : celui qui contient le dossier `scenes/` de la scène de la
+/// configuration, sinon `assets` (chemins des modèles et des `.seanimgraph`).
+#[must_use]
+pub fn asset_root_of(config: &ServerConfig) -> std::path::PathBuf {
+    config
+        .scene
+        .as_ref()
+        .and_then(|scene| scene.parent())
+        .filter(|dir| dir.file_name().is_some_and(|n| n == "scenes"))
+        .and_then(Path::parent)
+        .map_or_else(|| std::path::PathBuf::from("assets"), Path::to_path_buf)
 }
 
 /// Charge `scene` et marque toutes ses entités comme répliquées.

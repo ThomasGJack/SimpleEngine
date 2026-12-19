@@ -46,6 +46,7 @@ pub use graph::{
 };
 pub use ik::two_bone_ik;
 pub use interaction::{HANDSHAKE, Interaction};
+pub use interaction::{step_interactions, sync_interaction_clock};
 pub use pose::{BoneMask, LocalPose, Trs, palette};
 pub use ragdoll::Ragdoll;
 pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip};
@@ -53,4 +54,4 @@ pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
     load_skeleton_glb,
 };
-pub use system::{AnimSettings, anim_step, install_anim, register_anim_components};
+pub use system::{AnimSettings, advance_local, anim_step, install_anim, register_anim_components};

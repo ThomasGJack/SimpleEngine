@@ -771,6 +771,14 @@ impl NetClient {
         }
     }
 
+    /// Tick serveur (fractionnaire) affiché pour les entités interpolées : horloge serveur
+    /// estimée moins le délai d'interpolation. Phase 31 : horloge commune des animations
+    /// synchronisées (interactions à deux).
+    #[must_use]
+    pub fn display_tick(&self) -> Option<f64> {
+        self.render_tick()
+    }
+
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
     /// moins le délai d'interpolation.
     fn render_tick(&self) -> Option<f64> {
