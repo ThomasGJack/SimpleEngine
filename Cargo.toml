@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe"]
 
 [workspace.package]
 version = "0.1.0"
@@ -29,6 +29,7 @@ se_pixel = { path = "crates/pixel" }
 se_build = { path = "crates/build" }
 se_platform = { path = "crates/platform" }
 se_cine = { path = "crates/cine" }
+se_assetpipe = { path = "crates/assetpipe" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -71,7 +72,7 @@ sha2 = "0.10"
 ureq = { version = "3", default-features = false }
 rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 16 : build et Steam
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "zstd"] }
 steamworks = { version = "0.13", default-features = false }
 
 # Phase 7 : input, audio, UI en jeu
@@ -89,6 +90,10 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 
 # Phase 14 : pixel art (import Aseprite)
 asefile = "0.3"
+
+# Phase 60 : pipeline d'assets (supercompression KTX2 + archives, import PSD)
+zstd = { version = "0.14", default-features = false }
+psd = "0.3"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
