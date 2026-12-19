@@ -250,6 +250,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::game_data::defs());
     defs.extend(crate::pixel::pixel_tool_defs());
     defs.extend(crate::render::render_tool_defs());
+    defs.extend(crate::audio::audio_tool_defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
     defs

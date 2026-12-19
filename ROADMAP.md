@@ -265,7 +265,8 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** arbres de comportement, utility AI, GOAP, routines, LOD d'IA, PNJ LLM avec mémoire, directeur IA d'événements.
 - **Validé si :** 10 000 PNJ simulés sur un serveur à 20 Hz.
 
-### [ ] Phase 55 — Audio avancé
+### [x] Phase 55 — Audio avancé
+- **Livré :** audio spatial (distance, panoramique, occlusion par murs/portes avec passe-bas, réverbération par pièce via `ReverbZone`), musique dynamique à états (`audio/music.toml`, `MusicTrigger`, `audio.music_state`), outils MCP `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music`. Test : `crates/audio/tests/house.rs`.
 - **Validé si :** occlusion et réverbération correctes dans une maison, musique qui change en combat.
 
 ### [ ] Phase 56 — UI en jeu complète
