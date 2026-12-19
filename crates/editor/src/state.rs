@@ -108,6 +108,7 @@ impl EditorState {
         register_script_component(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
         se_pixel::register_pixel_components(&mut engine.registry)?;
+        se_audio::register_audio_components(&mut engine.registry)?;
         engine
             .world
             .insert_resource(se_pixel::AnimLibrary::new(assets_root.clone()));

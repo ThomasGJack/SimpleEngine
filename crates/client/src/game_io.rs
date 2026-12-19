@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use bevy_ecs::world::World;
-use se_audio::{AudioEngine, Bus};
+use se_audio::{
+    AudioEmitter, AudioEngine, Bus, MUSIC_CONFIG_FILE, MusicDirector, MusicTrigger, SpatialAudio,
+    load_music_director,
+};
 use se_i18n::Translator;
 use se_input::{Gamepads, InputMap, InputState};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
@@ -27,6 +30,8 @@ pub struct GameIo {
     gamepads: Option<Gamepads>,
     audio: Option<AudioEngine>,
     audio_failed: bool,
+    spatial: SpatialAudio,
+    last_audio_sync: Option<Instant>,
     stamp: Option<SystemTime>,
     last_check: Instant,
     /// Messages pour la console (chargement, sons illisibles…).
@@ -42,6 +47,8 @@ impl GameIo {
             gamepads: None,
             audio: None,
             audio_failed: false,
+            spatial: SpatialAudio::new(),
+            last_audio_sync: None,
             stamp: None,
             last_check: Instant::now(),
             messages: Vec::new(),
@@ -92,11 +99,27 @@ impl GameIo {
         if !world.contains_resource::<ScriptAudio>() {
             world.insert_resource(ScriptAudio::default());
         }
+        match load_music_director(world, &self.assets) {
+            Ok(true) => {
+                if let Some(d) = world.get_resource::<MusicDirector>() {
+                    self.messages.push(format!(
+                        "musique dynamique : {} (défaut « {} »)",
+                        d.config().names(),
+                        d.config().default
+                    ));
+                }
+            }
+            Ok(false) => {}
+            Err(err) => self.messages.push(err.to_string()),
+        }
     }
 
     /// Date de modification la plus récente d'`input.toml` et des traductions.
     fn files_stamp(&self) -> Option<SystemTime> {
-        let mut files = vec![self.assets.join(INPUT_FILE)];
+        let mut files = vec![
+            self.assets.join(INPUT_FILE),
+            self.assets.join(MUSIC_CONFIG_FILE),
+        ];
         if let Ok(entries) = std::fs::read_dir(self.assets.join(I18N_DIR)) {
             files.extend(entries.filter_map(Result::ok).map(|e| e.path()));
         }
@@ -164,13 +187,15 @@ impl GameIo {
         }
     }
 
-    /// Après les ticks : joue les demandes audio des scripts.
+    /// Après les ticks : joue les demandes audio des scripts, puis l'audio spatial
+    /// (sources, murs, pièces) et la musique dynamique de la scène.
     pub fn after_ticks(&mut self, world: &mut World) {
-        let Some(mut queue) = world.get_resource_mut::<ScriptAudio>() else {
-            return;
-        };
-        let requests = queue.drain();
-        if requests.is_empty() || self.audio_failed {
+        let requests = world
+            .get_resource_mut::<ScriptAudio>()
+            .map(|mut q| q.drain())
+            .unwrap_or_default();
+        let spatial = has_spatial_audio(world);
+        if (requests.is_empty() && !spatial) || self.audio_failed {
             return;
         }
         if self.audio.is_none() {
@@ -199,9 +224,41 @@ impl GameIo {
                 AudioRequest::Volume { bus, volume } => bus.parse::<Bus>().map(|bus| {
                     audio.set_volume(bus, volume);
                 }),
+                AudioRequest::MusicState {
+                    state,
+                    hold_secs,
+                    release,
+                } => match world.get_resource_mut::<MusicDirector>() {
+                    Some(mut d) if release => {
+                        d.release(&state);
+                        Ok(())
+                    }
+                    Some(mut d) => d.request(&state, hold_secs),
+                    None => {
+                        self.messages.push(format!(
+                            "audio.music_state(« {state} ») : pas de « {MUSIC_CONFIG_FILE} » dans les assets"
+                        ));
+                        Ok(())
+                    }
+                },
             };
             if let Err(err) = result {
                 self.messages.push(err.to_string());
+            }
+        }
+        let now = Instant::now();
+        let dt = self
+            .last_audio_sync
+            .map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(0.25));
+        self.last_audio_sync = Some(now);
+        let report = self.spatial.sync(world, audio, &self.assets, dt);
+        if let Some(change) = report.music_change {
+            self.messages
+                .push(format!("musique : « {} »", change.state));
+        }
+        for warning in report.warnings {
+            if !self.messages.contains(&warning) {
+                self.messages.push(warning);
             }
         }
     }
@@ -210,7 +267,9 @@ impl GameIo {
     pub fn stop(&mut self, world: &mut World) {
         if let Some(audio) = &mut self.audio {
             audio.stop_music();
+            self.spatial.stop_all(audio);
         }
+        self.last_audio_sync = None;
         self.release_all(world);
         if let Some(mut queue) = world.get_resource_mut::<ScriptAudio>() {
             queue.drain();
@@ -232,6 +291,21 @@ impl GameIo {
     pub fn set_audio(&mut self, audio: AudioEngine) {
         self.audio = Some(audio);
     }
+}
+
+/// `true` si la scène a des sources sonores, des déclencheurs ou une musique dynamique active.
+fn has_spatial_audio(world: &mut World) -> bool {
+    world
+        .get_resource::<MusicDirector>()
+        .is_some_and(MusicDirector::is_active)
+        || world
+            .query_filtered::<(), bevy_ecs::query::Or<(
+                bevy_ecs::query::With<AudioEmitter>,
+                bevy_ecs::query::With<MusicTrigger>,
+            )>>()
+            .iter(world)
+            .next()
+            .is_some()
 }
 
 /// Langue de départ : celle déjà choisie dans le monde, sinon « en », sinon la première.

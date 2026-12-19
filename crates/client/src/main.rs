@@ -382,6 +382,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     register_physics_components(&mut engine.registry)?;
     // Pixel art : animations de spritesheets (.seanim relus à chaud).
     register_pixel_components(&mut engine.registry)?;
+    se_audio::register_audio_components(&mut engine.registry)?;
     engine
         .world
         .insert_resource(AnimLibrary::new(asset_root(options)));
