@@ -74,13 +74,15 @@ impl VehicleType {
                 expected: VEHICLE_TYPE_VERSION,
             });
         }
-        let ty: Self = value.try_into().map_err(|e: toml::de::Error| VehicleError::File {
-            path: origin.to_owned(),
-            reason: format!(
-                "{e} (sortes : {} ; ex. [params.car] max_speed = 60.0)",
-                VehicleKind::ALL.map(VehicleKind::name).join(", ")
-            ),
-        })?;
+        let ty: Self = value
+            .try_into()
+            .map_err(|e: toml::de::Error| VehicleError::File {
+                path: origin.to_owned(),
+                reason: format!(
+                    "{e} (sortes : {} ; ex. [params.car] max_speed = 60.0)",
+                    VehicleKind::ALL.map(VehicleKind::name).join(", ")
+                ),
+            })?;
         ty.params.validate()?;
         Ok(ty)
     }
@@ -128,7 +130,8 @@ mod tests {
 
     #[test]
     fn toml_round_trip_and_errors() {
-        let text = "version = 1\nname = \"sportive\"\nseats = 2\n\n[params.car]\nmax_speed = 70.0\n";
+        let text =
+            "version = 1\nname = \"sportive\"\nseats = 2\n\n[params.car]\nmax_speed = 70.0\n";
         let ty = VehicleType::from_toml(text, "sportive.sevehicle").unwrap();
         assert_eq!(ty.params.kind(), VehicleKind::Car);
         assert_eq!(ty.component().seat_count(), 2);
@@ -138,11 +141,17 @@ mod tests {
             let b = VehicleType::builtin(kind);
             assert_eq!(VehicleType::from_toml(&b.to_toml(), "b").unwrap(), b);
         }
-        let err = VehicleType::from_toml("version = 9\nname = \"x\"\n[params.car]\n", "x").unwrap_err();
+        let err =
+            VehicleType::from_toml("version = 9\nname = \"x\"\n[params.car]\n", "x").unwrap_err();
         assert!(err.to_string().contains("version 9"), "{err}");
-        let err = VehicleType::from_toml("version = 1\nname = \"x\"\n[params.tank]\n", "x").unwrap_err();
+        let err =
+            VehicleType::from_toml("version = 1\nname = \"x\"\n[params.tank]\n", "x").unwrap_err();
         assert!(err.to_string().contains("horse"), "{err}");
-        let err = VehicleType::from_toml("version = 1\nname = \"x\"\n[params.car]\ngrip = -2.0\n", "x").unwrap_err();
+        let err = VehicleType::from_toml(
+            "version = 1\nname = \"x\"\n[params.car]\ngrip = -2.0\n",
+            "x",
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("car.grip"), "{err}");
     }
 }

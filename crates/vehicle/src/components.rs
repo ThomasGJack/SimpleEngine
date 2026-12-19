@@ -167,13 +167,11 @@ pub struct InputEdge(pub u8);
 #[must_use]
 pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
     let row = (seat / 2) as f32;
-    let side = if seat % 2 == 0 { -1.0 } else { 1.0 };
+    let side = if seat.is_multiple_of(2) { -1.0 } else { 1.0 };
     match params {
         VehicleParams::Car(p) => Vec3::new(side * 0.4, -p.ride_height + 0.15, 0.1 + row * 0.9),
         VehicleParams::Moto(_) => Vec3::new(0.0, 0.15, 0.1 + seat as f32 * 0.5),
-        VehicleParams::Boat(p) => {
-            Vec3::new(side * 0.5, 0.1, p.length * 0.15 - row * 1.2)
-        }
+        VehicleParams::Boat(p) => Vec3::new(side * 0.5, 0.1, p.length * 0.15 - row * 1.2),
         VehicleParams::Plane(_) => Vec3::new(0.0, -0.2, -0.6 + seat as f32 * 1.0),
         VehicleParams::Horse(p) => Vec3::new(0.0, p.saddle_height - 0.9, 0.1 + seat as f32 * 0.5),
     }

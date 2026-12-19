@@ -59,12 +59,60 @@ impl Mesh {
         let c = p.center;
         let v = |x: f32, y: f32, z: f32| c + Vec3::new(x * h.x, y * h.y, z * h.z);
         // Six faces, sommets dans le sens trigonométrique vus de l'extérieur.
-        self.push_quad([v(1., -1., 1.), v(1., -1., -1.), v(1., 1., -1.), v(1., 1., 1.)], Vec3::X);
-        self.push_quad([v(-1., -1., -1.), v(-1., -1., 1.), v(-1., 1., 1.), v(-1., 1., -1.)], Vec3::NEG_X);
-        self.push_quad([v(-1., 1., 1.), v(1., 1., 1.), v(1., 1., -1.), v(-1., 1., -1.)], Vec3::Y);
-        self.push_quad([v(-1., -1., -1.), v(1., -1., -1.), v(1., -1., 1.), v(-1., -1., 1.)], Vec3::NEG_Y);
-        self.push_quad([v(-1., -1., 1.), v(1., -1., 1.), v(1., 1., 1.), v(-1., 1., 1.)], Vec3::Z);
-        self.push_quad([v(1., -1., -1.), v(-1., -1., -1.), v(-1., 1., -1.), v(1., 1., -1.)], Vec3::NEG_Z);
+        self.push_quad(
+            [
+                v(1., -1., 1.),
+                v(1., -1., -1.),
+                v(1., 1., -1.),
+                v(1., 1., 1.),
+            ],
+            Vec3::X,
+        );
+        self.push_quad(
+            [
+                v(-1., -1., -1.),
+                v(-1., -1., 1.),
+                v(-1., 1., 1.),
+                v(-1., 1., -1.),
+            ],
+            Vec3::NEG_X,
+        );
+        self.push_quad(
+            [
+                v(-1., 1., 1.),
+                v(1., 1., 1.),
+                v(1., 1., -1.),
+                v(-1., 1., -1.),
+            ],
+            Vec3::Y,
+        );
+        self.push_quad(
+            [
+                v(-1., -1., -1.),
+                v(1., -1., -1.),
+                v(1., -1., 1.),
+                v(-1., -1., 1.),
+            ],
+            Vec3::NEG_Y,
+        );
+        self.push_quad(
+            [
+                v(-1., -1., 1.),
+                v(1., -1., 1.),
+                v(1., 1., 1.),
+                v(-1., 1., 1.),
+            ],
+            Vec3::Z,
+        );
+        self.push_quad(
+            [
+                v(1., -1., -1.),
+                v(-1., -1., -1.),
+                v(-1., 1., -1.),
+                v(1., 1., -1.),
+            ],
+            Vec3::NEG_Z,
+        );
     }
 }
 
@@ -81,7 +129,7 @@ pub fn write_glb(name: &str, meshes: &[(Mesh, [f32; 4])]) -> Vec<u8> {
             continue;
         }
         let mut add_view = |bytes: &[u8], target: u32| {
-            while bin.len() % 4 != 0 {
+            while !bin.len().is_multiple_of(4) {
                 bin.push(0);
             }
             let offset = bin.len();
@@ -120,7 +168,7 @@ pub fn write_glb(name: &str, meshes: &[(Mesh, [f32; 4])]) -> Vec<u8> {
             "material": materials.len() - 1
         }));
     }
-    while bin.len() % 4 != 0 {
+    while !bin.len().is_multiple_of(4) {
         bin.push(0);
     }
     let doc: Value = json!({
@@ -135,7 +183,7 @@ pub fn write_glb(name: &str, meshes: &[(Mesh, [f32; 4])]) -> Vec<u8> {
         "buffers": [{ "byteLength": bin.len() }]
     });
     let mut text = serde_json::to_vec(&doc).unwrap_or_default();
-    while text.len() % 4 != 0 {
+    while !text.len().is_multiple_of(4) {
         text.push(b' ');
     }
     let total = 12 + 8 + text.len() + 8 + bin.len();
@@ -184,8 +232,16 @@ pub fn kind_parts(kind: VehicleKind) -> Vec<Part> {
                 part([0.0, -0.05, 0.0], [1.8, 0.55, 4.4], red),
                 part([0.0, 0.45, 0.3], [1.6, 0.5, 2.2], GLASS),
                 part([0.0, 0.71, 0.3], [1.5, 0.04, 2.0], red),
-                part([0.6, 0.02, -2.21], [0.35, 0.15, 0.04], [1.0, 0.95, 0.7, 1.0]),
-                part([-0.6, 0.02, -2.21], [0.35, 0.15, 0.04], [1.0, 0.95, 0.7, 1.0]),
+                part(
+                    [0.6, 0.02, -2.21],
+                    [0.35, 0.15, 0.04],
+                    [1.0, 0.95, 0.7, 1.0],
+                ),
+                part(
+                    [-0.6, 0.02, -2.21],
+                    [0.35, 0.15, 0.04],
+                    [1.0, 0.95, 0.7, 1.0],
+                ),
             ];
             for (x, z) in [(0.85, 1.35), (-0.85, 1.35), (0.85, -1.35), (-0.85, -1.35)] {
                 p.push(part([x, -0.18, z], [0.3, 0.64, 0.64], BLACK));
@@ -267,7 +323,10 @@ pub fn ground_glb(ground: &dyn Ground, min: [f32; 2], max: [f32; 2], cells: usiz
     let mut grass = Mesh::default();
     let mut sand = Mesh::default();
     let mut water = Mesh::default();
-    let step = [(max[0] - min[0]) / cells as f32, (max[1] - min[1]) / cells as f32];
+    let step = [
+        (max[0] - min[0]) / cells as f32,
+        (max[1] - min[1]) / cells as f32,
+    ];
     let point = |i: usize, j: usize| {
         let x = min[0] + i as f32 * step[0];
         let z = min[1] + j as f32 * step[1];
@@ -275,7 +334,12 @@ pub fn ground_glb(ground: &dyn Ground, min: [f32; 2], max: [f32; 2], cells: usiz
     };
     for i in 0..cells {
         for j in 0..cells {
-            let (a, b, c, d) = (point(i, j + 1), point(i + 1, j + 1), point(i + 1, j), point(i, j));
+            let (a, b, c, d) = (
+                point(i, j + 1),
+                point(i + 1, j + 1),
+                point(i + 1, j),
+                point(i, j),
+            );
             let cx = (a.x + b.x) * 0.5;
             let cz = (a.z + c.z) * 0.5;
             let normal = ground.normal(cx, cz);
@@ -310,7 +374,8 @@ mod tests {
             let total = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
             assert_eq!(total, bytes.len());
             assert_eq!(total % 4, 0);
-            let json_len = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+            let json_len =
+                u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
             let doc: Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
             assert_eq!(doc["asset"]["version"], "2.0");
         }

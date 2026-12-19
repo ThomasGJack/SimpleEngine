@@ -624,7 +624,10 @@ mod tests {
     fn binary_round_trips() {
         let frame = InputFrame {
             first_seq: 41,
-            inputs: vec![MoveInput::new(1, 0), MoveInput::new(-1, 1).with_buttons(0b101)],
+            inputs: vec![
+                MoveInput::new(1, 0),
+                MoveInput::new(-1, 1).with_buttons(0b101),
+            ],
         };
         assert_eq!(InputFrame::decode(&frame.encode()).unwrap(), frame);
         let own = SnapshotEntity {

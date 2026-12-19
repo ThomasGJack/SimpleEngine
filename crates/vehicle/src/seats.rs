@@ -53,7 +53,10 @@ pub fn vehicle_ids(world: &mut World) -> String {
     if ids.is_empty() {
         "aucun".into()
     } else {
-        ids.iter().map(u64::to_string).collect::<Vec<_>>().join(", ")
+        ids.iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -77,7 +80,10 @@ pub fn vehicle_of(
             existing: vehicle_ids(world),
         });
     };
-    let state = world.get::<VehicleState>(entity).copied().unwrap_or_default();
+    let state = world
+        .get::<VehicleState>(entity)
+        .copied()
+        .unwrap_or_default();
     let mut seats = world.get::<Seats>(entity).cloned().unwrap_or_default();
     seats.occupants.resize(vehicle.seat_count(), None);
     Ok((entity, vehicle, state, seats))
@@ -120,7 +126,11 @@ pub fn plan_enter(
             return Err(VehicleError::Seat {
                 id: vehicle.0,
                 seat: i,
-                reason: format!("le véhicule n'a que {} places (0 à {})", seats.occupants.len(), seats.occupants.len().saturating_sub(1)),
+                reason: format!(
+                    "le véhicule n'a que {} places (0 à {})",
+                    seats.occupants.len(),
+                    seats.occupants.len().saturating_sub(1)
+                ),
                 free: list(&free),
             });
         }
@@ -153,7 +163,10 @@ fn list(free: &[usize]) -> String {
     if free.is_empty() {
         "aucune".into()
     } else {
-        free.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
+        free.iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 

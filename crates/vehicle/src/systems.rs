@@ -32,7 +32,10 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     let Some(vehicle) = world.get::<Vehicle>(entity).cloned() else {
         return;
     };
-    let state = world.get::<VehicleState>(entity).copied().unwrap_or_default();
+    let state = world
+        .get::<VehicleState>(entity)
+        .copied()
+        .unwrap_or_default();
     let next = step(&vehicle.params, &state, input, ground.0.as_ref(), dt);
     let mut e = world.entity_mut(entity);
     let base = e.get::<Transform3d>().copied().unwrap_or_default();
@@ -93,7 +96,10 @@ pub fn vehicle_step_system(world: &mut World) {
         if is_network_driver(world, driver) {
             continue;
         }
-        let state = world.get::<VehicleState>(entity).copied().unwrap_or_default();
+        let state = world
+            .get::<VehicleState>(entity)
+            .copied()
+            .unwrap_or_default();
         let input = if let Some(mut ai) = world.get::<VehicleAi>(entity).copied() {
             let input = ai_input(&mut ai, &vehicle.params, &state, ground.0.as_ref());
             world.entity_mut(entity).insert(ai);

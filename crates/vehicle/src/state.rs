@@ -3,8 +3,8 @@
 
 use bevy_ecs::component::Component;
 use glam::{Quat, Vec3};
-use serde::{Deserialize, Serialize};
 use se_ecs::Transform3d;
+use serde::{Deserialize, Serialize};
 
 /// Le véhicule touche le sol (ou l'eau pour un bateau).
 pub const FLAG_GROUNDED: u8 = 1;

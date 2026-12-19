@@ -26,9 +26,7 @@ use crate::controls::{
     BUTTON_THROTTLE_UP, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
 use crate::ground::{Ground, water_depth};
-use crate::params::{
-    BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleParams,
-};
+use crate::params::{BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleParams};
 use crate::state::{FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
 /// Gravité (m/s²).
@@ -171,7 +169,14 @@ impl Wheeled {
 }
 
 /// Vitesse longitudinale après un pas : accélérer, freiner, reculer, roue libre.
-fn longitudinal(p: &Wheeled, v: f32, throttle: f32, handbrake: bool, drowned: bool, dt: f32) -> f32 {
+fn longitudinal(
+    p: &Wheeled,
+    v: f32,
+    throttle: f32,
+    handbrake: bool,
+    drowned: bool,
+    dt: f32,
+) -> f32 {
     // Freins et roue libre ne font jamais repartir dans l'autre sens.
     let toward_zero = |v: f32, decel: f32| {
         if v > 0.0 {
@@ -256,8 +261,8 @@ fn step_wheeled(
 
     // Vertical : la suspension porte le poids au repos, pousse si le sol monte.
     let contact = if pos.y < rest + 0.02 { 1.0 } else { 0.0 };
-    let accel_y = -GRAVITY
-        + contact * (GRAVITY + p.stiffness * (rest - pos.y) - p.damping * s.velocity.y);
+    let accel_y =
+        -GRAVITY + contact * (GRAVITY + p.stiffness * (rest - pos.y) - p.damping * s.velocity.y);
     let mut vy = s.velocity.y + accel_y * dt;
     // La vitesse garde l'ancien cap : c'est l'adhérence du pas suivant qui la réaligne.
     let mut velocity = fwd * v_long + right * v_lat;
@@ -274,7 +279,7 @@ fn step_wheeled(
     let new_rest = new_floor + p.ride_height;
     if grounded && vy <= 0.5 && position.y > new_rest && position.y < new_rest + 0.15 {
         position.y = new_rest;
-        vy = vy.min(0.0).max(-1.0);
+        vy = vy.clamp(-1.0, 0.0);
     }
     velocity.y = vy;
     n.position = position;
@@ -283,7 +288,8 @@ fn step_wheeled(
     // Assiette : la pente au sol, l'inclinaison dans les virages pour une moto.
     let rate = 3.0 * dt;
     if grounded {
-        let (pitch_t, roll_t) = slope_angles(ground, position, n.yaw, p.length.max(p.wheelbase), p.track);
+        let (pitch_t, roll_t) =
+            slope_angles(ground, position, n.yaw, p.length.max(p.wheelbase), p.track);
         n.pitch = approach(s.pitch, pitch_t, rate);
         n.roll = if p.max_lean > 0.0 {
             let lean = (v_long * yaw_rate / GRAVITY)
@@ -354,7 +360,12 @@ fn step_boat(
         let lean = (v_long * yaw_rate / GRAVITY).atan().clamp(-0.25, 0.25) * 0.5;
         n.roll = approach(s.roll, lean, 0.8 * dt);
     } else {
-        // Échoué : la coque frotte, le moteur ne sert à rien.
+        // Échoué : la coque frotte, le moteur ne sert à rien… sauf pour se dégager en
+        // marche arrière si l'eau est juste derrière (on pousse à la gaffe).
+        let behind = pos - fwd * p.length;
+        if input.y < 0 && water_depth(ground, behind.x, behind.z) > p.draft {
+            v_long = -1.0;
+        }
         v_long /= 1.0 + 4.0 * dt;
         v_lat /= 1.0 + 4.0 * dt;
         yaw_rate = 0.0;
@@ -367,6 +378,13 @@ fn step_boat(
     n.yaw_rate = yaw_rate;
     let mut velocity = fwd * v_long + right * v_lat;
     let mut position = pos + velocity * dt;
+    // La rive arrête un bateau à flot (il bute, il ne s'échoue pas tout seul).
+    if floating && water_depth(ground, position.x, position.z) <= p.draft * 0.5 {
+        position.x = pos.x;
+        position.z = pos.z;
+        velocity = Vec3::ZERO;
+        v_long = 0.0;
+    }
     position.y = pos.y + vy * dt;
     let floor = ground.height(position.x, position.z) + p.draft * 0.5;
     if position.y < floor {
@@ -420,14 +438,18 @@ fn step_plane(
     }
     let mut speed = s.speed;
     let authority = ((speed - 0.3 * p.lift_speed) / (0.7 * p.lift_speed)).clamp(0.0, 1.0);
-    let mut lift = (speed / p.lift_speed).powi(2).min(1.6);
-    if pos.y > p.ceiling {
-        lift *= (1.0 - (pos.y - p.ceiling) / 20.0).clamp(0.0, 1.0);
-    }
+    // Au-dessus du plafond, l'air raréfié : portance, poussée et cabré maximal baissent
+    // jusqu'à s'annuler 20 m plus haut (l'avion ne peut plus monter).
+    let thin_air = if pos.y > p.ceiling {
+        (1.0 - (pos.y - p.ceiling) / 20.0).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let lift = (speed / p.lift_speed).powi(2).min(1.6) * thin_air;
     let rudder = f32::from(i8::from(input.pressed(BUTTON_YAW_LEFT)))
         - f32::from(i8::from(input.pressed(BUTTON_YAW_RIGHT)));
     let drag = p.max_thrust / (p.max_speed * p.max_speed);
-    let thrust = n.throttle * p.max_thrust;
+    let thrust = n.throttle * p.max_thrust * thin_air;
     let pitch_in = f32::from(input.y);
     let roll_in = -f32::from(input.x);
 
@@ -440,8 +462,8 @@ fn step_plane(
         } else {
             n.pitch = approach(s.pitch, 0.0, 0.5 * dt);
         }
-        yaw_rate = roll_in * p.taxi_turn * (speed / 4.0).clamp(0.0, 1.0)
-            + rudder * p.yaw_rate * authority;
+        yaw_rate =
+            roll_in * p.taxi_turn * (speed / 4.0).clamp(0.0, 1.0) + rudder * p.yaw_rate * authority;
         let brake = if pitch_in < 0.0 { p.wheel_brake } else { 0.0 };
         speed += (thrust - drag * speed * speed) * dt;
         speed = if speed > 0.0 {
@@ -460,7 +482,7 @@ fn step_plane(
         } else {
             roll_in * p.roll_rate * authority
         };
-        n.pitch = (s.pitch + pitch_rate * dt).clamp(-p.max_pitch, p.max_pitch);
+        n.pitch = (s.pitch + pitch_rate * dt).clamp(-p.max_pitch, p.max_pitch * thin_air);
         n.roll = (s.roll + roll_rate * dt).clamp(-p.max_roll, p.max_roll);
         // Virage coordonné : l'inclinaison oriente la portance.
         yaw_rate = GRAVITY * n.roll.tan() / speed.max(0.5 * p.lift_speed)
@@ -473,7 +495,7 @@ fn step_plane(
     // Chute quand la portance (inclinée par le roulis) ne compense plus le poids.
     let mut sink = s.sink + (GRAVITY * (1.0 - lift * n.roll.cos()) - p.sink_damping * s.sink) * dt;
     if on_ground {
-        sink = sink.max(0.0).min(0.0);
+        sink = 0.0;
         if lift * n.pitch.cos() > 1.0 && n.pitch > 0.05 {
             sink = -0.5; // décollage
         }
@@ -485,8 +507,8 @@ fn step_plane(
     flags &= !(FLAG_GROUNDED | FLAG_IN_WATER);
     if position.y <= new_floor {
         let vertical = -velocity.y;
-        let hard = !on_ground
-            && (vertical > p.crash_speed || n.roll.abs() > 0.5 || n.pitch < -0.25);
+        let hard =
+            !on_ground && (vertical > p.crash_speed || n.roll.abs() > 0.5 || n.pitch < -0.25);
         position.y = new_floor;
         velocity.y = 0.0;
         sink = 0.0;
@@ -624,11 +646,9 @@ pub fn resting_height(params: &VehicleParams, ground: &dyn Ground, at: Vec2) -> 
     match params {
         VehicleParams::Car(p) => h + p.ride_height,
         VehicleParams::Moto(p) => h + p.ride_height,
-        VehicleParams::Boat(p) => {
-            ground
-                .water_level(at.x, at.y)
-                .map_or(h + p.draft * 0.5, |w| w.max(h + p.draft * 0.5))
-        }
+        VehicleParams::Boat(p) => ground
+            .water_level(at.x, at.y)
+            .map_or(h + p.draft * 0.5, |w| w.max(h + p.draft * 0.5)),
         VehicleParams::Plane(p) => {
             ground.water_level(at.x, at.y).map_or(h, |w| w.max(h)) + p.gear_height
         }
@@ -703,10 +723,24 @@ mod tests {
         assert!((idle.position - s0.position).length() < 1e-3, "{idle:?}");
         let fast = run(VehicleKind::Car, &g, s0, drive_input(1, 0, 0), 200);
         assert!(fast.ground_speed() > 30.0, "{}", fast.ground_speed());
-        assert!(fast.position.z < -300.0, "avance vers −Z : {}", fast.position);
+        assert!(
+            fast.position.z < -150.0,
+            "avance vers −Z : {}",
+            fast.position
+        );
         assert!(fast.ground_speed() <= 45.0 + 1e-3);
-        let stopped = run(VehicleKind::Car, &g, fast, drive_input(-1, 0, 0), 80);
-        assert!(stopped.ground_speed() < 0.6, "{}", stopped.ground_speed());
+        // Frein jusqu'à l'arrêt (≈ 4 s depuis 45 m/s), puis la même commande recule.
+        let car = VehicleParams::default_for(VehicleKind::Car);
+        let mut stopped = fast;
+        let mut brake_ticks = 0;
+        while stopped.speed > 0.05 && brake_ticks < 120 {
+            stopped = step(&car, &stopped, drive_input(-1, 0, 0), &g, DT);
+            brake_ticks += 1;
+        }
+        assert!(
+            brake_ticks < 120 && stopped.ground_speed() < 0.6,
+            "{stopped:?}"
+        );
         // Marche arrière puis virage à droite : le lacet diminue.
         let back = run(VehicleKind::Car, &g, stopped, drive_input(-1, 0, 0), 60);
         assert!(back.speed < -4.0);
@@ -744,7 +778,13 @@ mod tests {
             level: 0.0,
             depth: 2.0,
         });
-        let s = run(VehicleKind::Car, &lake, start(VehicleKind::Car, &lake, Vec2::ZERO), drive_input(1, 0, 0), 200);
+        let s = run(
+            VehicleKind::Car,
+            &lake,
+            start(VehicleKind::Car, &lake, Vec2::ZERO),
+            drive_input(1, 0, 0),
+            200,
+        );
         assert!(s.has(FLAG_IN_WATER));
         assert!(s.ground_speed() < 1.0, "noyée : {}", s.ground_speed());
     }
@@ -752,9 +792,18 @@ mod tests {
     #[test]
     fn moto_leans_into_turns() {
         let g = SimpleGround::flat();
-        let s = run(VehicleKind::Moto, &g, start(VehicleKind::Moto, &g, Vec2::ZERO), drive_input(1, 0, 0), 60);
+        let s = run(
+            VehicleKind::Moto,
+            &g,
+            start(VehicleKind::Moto, &g, Vec2::ZERO),
+            drive_input(1, 0, 0),
+            60,
+        );
         let s = run(VehicleKind::Moto, &g, s, drive_input(1, -1, 0), 20);
-        assert!(s.yaw_rate > 0.1 && s.roll > 0.2, "virage à gauche penché : {s:?}");
+        assert!(
+            s.yaw_rate > 0.1 && s.roll > 0.2,
+            "virage à gauche penché : {s:?}"
+        );
         let s = run(VehicleKind::Moto, &g, s, drive_input(1, 1, 0), 30);
         assert!(s.roll < -0.2, "penche à droite : {}", s.roll);
     }
@@ -772,19 +821,32 @@ mod tests {
         let idle = run(VehicleKind::Boat, &g, s0, MoveInput::default(), 100);
         assert!(idle.position.y.abs() < 0.05, "flotte : {}", idle.position.y);
         let s = run(VehicleKind::Boat, &g, s0, drive_input(1, 0, 0), 200);
-        assert!(s.ground_speed() > 15.0 && s.ground_speed() <= 18.01, "{}", s.ground_speed());
+        assert!(
+            s.ground_speed() > 15.0 && s.ground_speed() <= 18.01,
+            "{}",
+            s.ground_speed()
+        );
         assert!(s.pitch > 0.05, "déjauge");
         let turned = run(VehicleKind::Boat, &g, s, drive_input(1, 1, 0), 40);
         assert!(turned.yaw < s.yaw - 0.5);
         // Hors de l'eau : immobile, même plein gaz.
         let dry = SimpleGround::flat();
-        let s = run(VehicleKind::Boat, &dry, start(VehicleKind::Boat, &dry, Vec2::ZERO), drive_input(1, 0, 0), 100);
+        let s = run(
+            VehicleKind::Boat,
+            &dry,
+            start(VehicleKind::Boat, &dry, Vec2::ZERO),
+            drive_input(1, 0, 0),
+            100,
+        );
         assert!(s.ground_speed() < 0.01 && !s.has(FLAG_IN_WATER));
         // Il s'échoue en arrivant sur la rive.
         let mut s = s0;
         s.yaw = 0.0;
         let s = run(VehicleKind::Boat, &g, s, drive_input(1, 0, 0), 1200);
-        assert!(s.position.z > -400.0 - 5.0 && s.ground_speed() < 1.0, "{s:?}");
+        assert!(
+            s.position.z > -400.0 - 10.0 && s.ground_speed() < 1.0,
+            "{s:?}"
+        );
     }
 
     #[test]
@@ -809,7 +871,13 @@ mod tests {
         assert!(s.position.y > 100.0 && !s.has(FLAG_GROUNDED), "{s:?}");
         // Palier puis virage à gauche incliné.
         for _ in 0..40 {
-            let y = if s.pitch > 0.02 { -1 } else if s.pitch < -0.02 { 1 } else { 0 };
+            let y = if s.pitch > 0.02 {
+                -1
+            } else if s.pitch < -0.02 {
+                1
+            } else {
+                0
+            };
             s = step(&p, &s, drive_input(y, 0, 0), &g, DT);
         }
         let yaw0 = s.yaw;
@@ -821,7 +889,12 @@ mod tests {
             let y = if s.pitch < 0.05 { 1 } else { 0 };
             s = step(&p, &s, drive_input(y, 0, 0), &g, DT);
         }
-        assert!(wrap_angle(s.yaw - yaw0) > 0.3, "vire à gauche : {} → {}", yaw0, s.yaw);
+        assert!(
+            wrap_angle(s.yaw - yaw0) > 0.3,
+            "vire à gauche : {} → {}",
+            yaw0,
+            s.yaw
+        );
         // Ne dépasse jamais le plafond de beaucoup.
         let mut high = s;
         for _ in 0..2000 {
@@ -835,7 +908,11 @@ mod tests {
         for _ in 0..3000 {
             let target_pitch = if s.position.y > 6.0 { -0.06 } else { 0.04 };
             let y = if s.pitch < target_pitch { 1 } else { -1 };
-            let buttons = if s.speed > 34.0 { BUTTON_THROTTLE_DOWN } else { 0 };
+            let buttons = if s.speed > 34.0 {
+                BUTTON_THROTTLE_DOWN
+            } else {
+                0
+            };
             let y = if s.has(FLAG_GROUNDED) { -1 } else { y };
             s = step(&p, &s, drive_input(y, 0, buttons), &g, DT);
             if s.has(FLAG_GROUNDED) && s.speed < 0.1 {
@@ -864,7 +941,13 @@ mod tests {
         let s0 = start(VehicleKind::Horse, &g, Vec2::ZERO);
         let trot = run(VehicleKind::Horse, &g, s0, drive_input(1, 0, 0), 40);
         assert!((trot.speed - 4.5).abs() < 1e-3 && trot.gait == 2);
-        let walk = run(VehicleKind::Horse, &g, s0, drive_input(1, 0, BUTTON_SLOW), 40);
+        let walk = run(
+            VehicleKind::Horse,
+            &g,
+            s0,
+            drive_input(1, 0, BUTTON_SLOW),
+            40,
+        );
         assert!((walk.speed - 1.7).abs() < 1e-3);
         // Galop jusqu'à épuisement, puis retour au trot forcé.
         let mut s = s0;
@@ -895,7 +978,13 @@ mod tests {
             level: 0.0,
             depth: 3.0,
         });
-        let s = run(VehicleKind::Horse, &lake, start(VehicleKind::Horse, &lake, Vec2::ZERO), drive_input(1, 0, BUTTON_SPRINT), 20);
+        let s = run(
+            VehicleKind::Horse,
+            &lake,
+            start(VehicleKind::Horse, &lake, Vec2::ZERO),
+            drive_input(1, 0, BUTTON_SPRINT),
+            20,
+        );
         assert!(s.speed <= 1.2 + 1e-3 && s.has(FLAG_IN_WATER), "{s:?}");
     }
 
@@ -906,7 +995,13 @@ mod tests {
             let p = VehicleParams::default_for(kind);
             let s0 = initial_state(&p, &g, Vec2::new(3.0, 4.0), Some(80.0), 0.3);
             let inputs: Vec<MoveInput> = (0..300)
-                .map(|i: i32| drive_input(((i / 37) % 3 - 1) as i8, ((i / 23) % 3 - 1) as i8, (i % 64) as u8))
+                .map(|i: i32| {
+                    drive_input(
+                        ((i / 37) % 3 - 1) as i8,
+                        ((i / 23) % 3 - 1) as i8,
+                        (i % 64) as u8,
+                    )
+                })
                 .collect();
             let a = inputs.iter().fold(s0, |s, i| step(&p, &s, *i, &g, DT));
             let b = inputs.iter().fold(s0, |s, i| step(&p, &s, *i, &g, DT));

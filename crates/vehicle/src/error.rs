@@ -14,7 +14,9 @@ pub enum VehicleError {
         reason: String,
     },
     /// Version de fichier non gérée.
-    #[error("type de véhicule « {path} » : version {found} non gérée (version attendue : {expected})")]
+    #[error(
+        "type de véhicule « {path} » : version {found} non gérée (version attendue : {expected})"
+    )]
     Version {
         /// Chemin du fichier.
         path: String,
@@ -42,7 +44,9 @@ pub enum VehicleError {
         existing: String,
     },
     /// L'entité n'est pas un véhicule.
-    #[error("l'entité {id} n'est pas un véhicule (pas de composant « Vehicle ») ; véhicules existants : {existing}")]
+    #[error(
+        "l'entité {id} n'est pas un véhicule (pas de composant « Vehicle ») ; véhicules existants : {existing}"
+    )]
     NotAVehicle {
         /// ID demandé.
         id: u64,
@@ -70,7 +74,9 @@ pub enum VehicleError {
         free: String,
     },
     /// Déjà assis ailleurs.
-    #[error("l'entité {id} est déjà dans le véhicule {vehicle} (place {seat}) ; la faire descendre d'abord (vehicle_exit)")]
+    #[error(
+        "l'entité {id} est déjà dans le véhicule {vehicle} (place {seat}) ; la faire descendre d'abord (vehicle_exit)"
+    )]
     AlreadySeated {
         /// Passager.
         id: u64,
@@ -86,7 +92,9 @@ pub enum VehicleError {
         id: u64,
     },
     /// Descente impossible en mouvement.
-    #[error("impossible de descendre du véhicule {id} : il roule à {speed:.1} m/s (il faut moins de {max:.1} m/s)")]
+    #[error(
+        "impossible de descendre du véhicule {id} : il roule à {speed:.1} m/s (il faut moins de {max:.1} m/s)"
+    )]
     TooFast {
         /// Véhicule.
         id: u64,

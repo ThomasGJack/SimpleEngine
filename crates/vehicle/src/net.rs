@@ -23,9 +23,7 @@ use crate::controls::BUTTON_USE;
 use crate::ground::{Ground, GroundResource};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::physics::{GRAVITY, step, wrap_angle};
-use crate::seats::{
-    enter_vehicle, entity_of, exit_vehicle, nearest_free_vehicle, seat_transform,
-};
+use crate::seats::{enter_vehicle, entity_of, exit_vehicle, nearest_free_vehicle, seat_transform};
 use crate::state::VehicleState;
 use crate::systems::apply_step;
 
@@ -34,7 +32,13 @@ use crate::systems::apply_step;
 pub struct VehicleControlHook;
 
 impl ControlHook for VehicleControlHook {
-    fn apply_input(&mut self, world: &mut World, avatar: Entity, input: MoveInput, dt: f32) -> bool {
+    fn apply_input(
+        &mut self,
+        world: &mut World,
+        avatar: Entity,
+        input: MoveInput,
+        dt: f32,
+    ) -> bool {
         let previous = world.get::<InputEdge>(avatar).map_or(0, |e| e.0);
         world.entity_mut(avatar).insert(InputEdge(input.buttons));
         let use_pressed = input.pressed(BUTTON_USE) && previous & BUTTON_USE == 0;
@@ -302,7 +306,13 @@ impl VehicleClient {
 
     /// À appeler après `NetClient::sync_world` : pose le véhicule local prédit (et son
     /// conducteur à sa place), et donne aux véhicules distants un tangage / roulis visuel.
-    pub fn sync_world(&mut self, client: &NetClient, world: &mut World, ground: &dyn Ground, dt: f32) {
+    pub fn sync_world(
+        &mut self,
+        client: &NetClient,
+        world: &mut World,
+        ground: &dyn Ground,
+        dt: f32,
+    ) {
         if let (Some(net_id), Some(shown)) = (self.vehicle, self.display_transform(client))
             && let Some(entity) = client.mirror_entity(net_id)
         {
@@ -335,7 +345,13 @@ impl VehicleClient {
         self.remote_visuals(client, world, ground, dt);
     }
 
-    fn remote_visuals(&mut self, client: &NetClient, world: &mut World, ground: &dyn Ground, dt: f32) {
+    fn remote_visuals(
+        &mut self,
+        client: &NetClient,
+        world: &mut World,
+        ground: &dyn Ground,
+        dt: f32,
+    ) {
         let dt = dt.max(1e-4);
         let mut seen = Vec::new();
         for (net_id, remote) in client.entities() {
@@ -380,11 +396,15 @@ impl VehicleClient {
             let (pitch, roll) = match kind {
                 VehicleKind::Plane => (
                     entry.velocity.y.atan2(horizontal.max(1.0)),
-                    (horizontal * entry.yaw_rate / GRAVITY).atan().clamp(-1.0, 1.0),
+                    (horizontal * entry.yaw_rate / GRAVITY)
+                        .atan()
+                        .clamp(-1.0, 1.0),
                 ),
                 VehicleKind::Moto => (
                     0.0,
-                    (horizontal * entry.yaw_rate / GRAVITY).atan().clamp(-0.8, 0.8),
+                    (horizontal * entry.yaw_rate / GRAVITY)
+                        .atan()
+                        .clamp(-0.8, 0.8),
                 ),
                 VehicleKind::Boat => ((horizontal / 18.0).min(1.0) * 0.12, 0.0),
                 VehicleKind::Car | VehicleKind::Horse => {

@@ -96,10 +96,7 @@ pub fn ai_input(
 ) -> MoveInput {
     let here = Vec2::new(state.position.x, state.position.z);
     ai.ticks += 1;
-    if ai.target == Vec2::ZERO
-        || here.distance(ai.target) < REACHED
-        || ai.ticks > GIVE_UP_TICKS
-    {
+    if ai.target == Vec2::ZERO || here.distance(ai.target) < REACHED || ai.ticks > GIVE_UP_TICKS {
         ai.pick_target(params, ground);
     }
     let to = ai.target - here;
@@ -113,14 +110,25 @@ pub fn ai_input(
             let sharp = error.abs() > 0.9 && state.ground_speed() > 12.0;
             drive_input(if sharp { 0 } else { 1 }, steer, 0)
         }
-        VehicleParams::Boat(_) => drive_input(1, steer, 0),
+        VehicleParams::Boat(b) => {
+            // Regard 3 s devant : rive proche → on coupe les gaz (marche arrière) et on vire.
+            let ahead = state.ground_speed().max(4.0) * 3.0;
+            let fwd = Vec2::new(-state.yaw.sin(), -state.yaw.cos());
+            let probe = here + fwd * ahead;
+            if water_depth(ground, probe.x, probe.y) <= b.draft * 2.0 {
+                // Marche arrière (gouvernail inversé) jusqu'à retrouver de l'eau devant.
+                let turn = if steer == 0 { 1 } else { steer };
+                return drive_input(-1, -turn, 0);
+            }
+            drive_input(1, steer, 0)
+        }
         VehicleParams::Horse(h) => {
             let mut buttons = 0;
             if state.stamina > 0.6 {
                 buttons |= BUTTON_SPRINT;
             }
             // Petit saut de temps en temps (front montant : un tick sur 2).
-            if ai.ticks % 160 < 2 && ai.ticks % 2 == 0 && state.speed > h.walk_speed {
+            if ai.ticks % 160 < 2 && ai.ticks.is_multiple_of(2) && state.speed > h.walk_speed {
                 buttons |= BUTTON_JUMP;
             }
             drive_input(1, steer, buttons)
@@ -128,7 +136,11 @@ pub fn ai_input(
         VehicleParams::Plane(p) => {
             if state.flags & FLAG_GROUNDED != 0 && state.position.y < ai.cruise_altitude - 20.0 {
                 // Décollage dans l'axe : plein gaz, manche tiré à la vitesse de rotation.
-                let pull = if state.speed > p.lift_speed * 0.9 { 1 } else { 0 };
+                let pull = if state.speed > p.lift_speed * 0.9 {
+                    1
+                } else {
+                    0
+                };
                 return drive_input(pull, 0, BUTTON_THROTTLE_UP);
             }
             let altitude = state.position.y;
@@ -187,7 +199,11 @@ mod tests {
         });
         let land = SimpleGround::flat().with_hills(2.0, 90.0);
         for kind in VehicleKind::ALL {
-            let g = if kind == VehicleKind::Boat { &lake } else { &land };
+            let g = if kind == VehicleKind::Boat {
+                &lake
+            } else {
+                &land
+            };
             let params = VehicleParams::default_for(kind);
             let (min, max) = (Vec2::splat(-140.0), Vec2::splat(140.0));
             let mut ai = VehicleAi::new(7, min, max);
@@ -210,7 +226,10 @@ mod tests {
                 assert!(min_alt > 40.0, "l'avion bot vole : altitude min {min_alt}");
             }
             if kind == VehicleKind::Boat {
-                assert!(water_depth(g, s.position.x, s.position.z) > 0.0);
+                assert!(
+                    water_depth(g, s.position.x, s.position.z) > 0.0,
+                    "{s:?} {ai:?}"
+                );
             }
         }
     }

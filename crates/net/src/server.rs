@@ -47,10 +47,11 @@ use crate::movement::{
     player_color,
 };
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, ControlState, FLAG_AVATAR, FLAG_MOVING, InputFrame,
-    NETCODE_PROTOCOL_ID, POSITION_STEP, PROTOCOL_VERSION, RejectReason, SNAPSHOT_DIMENSION_2D,
-    SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES_3D, ServerMessage, Snapshot, SnapshotEntity,
-    connection_config, decode_json, encode_json, entry_size_for, quantize_angle,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, ControlState, FLAG_AVATAR, FLAG_MOVING,
+    InputFrame, NETCODE_PROTOCOL_ID, POSITION_STEP, PROTOCOL_VERSION, RejectReason,
+    SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES_3D, ServerMessage,
+    Snapshot, SnapshotEntity, connection_config, decode_json, encode_json, entry_size_for,
+    quantize_angle,
 };
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
@@ -1225,7 +1226,10 @@ impl NetServer {
         .encode();
         debug_assert!(
             snapshot.len()
-                <= SNAPSHOT_HEADER_BYTES_3D + SNAPSHOT_BUDGET + 5 + crate::protocol::CONTROL_STATE_MAX
+                <= SNAPSHOT_HEADER_BYTES_3D
+                    + SNAPSHOT_BUDGET
+                    + 5
+                    + crate::protocol::CONTROL_STATE_MAX
         );
         let mut bytes = snapshot.len() + PACKET_OVERHEAD;
         bytes += reliable.iter().map(Vec::len).sum::<usize>();

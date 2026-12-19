@@ -43,13 +43,13 @@ pub use params::{
 };
 pub use physics::{GRAVITY, initial_state, resting_height, step};
 pub use seats::{
-    ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, enter_vehicle, ensure_id, entity_of,
+    ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, ensure_id, enter_vehicle, entity_of,
     exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
 };
 pub use state::{
     FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, STATE_BYTES, VehicleState,
 };
 pub use systems::{
-    REPLICATED_COMPONENTS, add_replication, apply_step, install, install_server,
-    place_passengers, replicate_vehicles, vehicle_step_system,
+    REPLICATED_COMPONENTS, add_replication, apply_step, install, install_server, place_passengers,
+    replicate_vehicles, vehicle_step_system,
 };
