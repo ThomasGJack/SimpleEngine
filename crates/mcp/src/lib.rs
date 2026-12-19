@@ -16,6 +16,7 @@ mod bridge;
 mod build;
 mod catalog;
 mod cine;
+mod code;
 mod config;
 mod dispatch;
 mod editing;

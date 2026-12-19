@@ -21,6 +21,7 @@ se_build.workspace = true
 se_cine.workspace = true
 se_assetpipe.workspace = true
 image.workspace = true
+se_vcs.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true

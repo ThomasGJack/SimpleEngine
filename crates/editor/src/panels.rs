@@ -15,8 +15,10 @@ use crate::theme::{self, color};
 use crate::viewport::Viewport;
 
 mod cine;
+mod code;
 mod pixel;
 pub use cine::CinePanel;
+pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
 
 /// Panneaux ancrables.
@@ -38,6 +40,10 @@ pub enum Tab {
     PixelArt,
     /// Cinématiques, mode photo, replays (`.secine`, `.sereplay`).
     Cinematic,
+    /// Éditeur de code Luau (phase 58).
+    Code,
+    /// Git intégré (phase 58).
+    Git,
 }
 
 impl Tab {
@@ -51,6 +57,8 @@ impl Tab {
             Self::Assets => "Assets",
             Self::PixelArt => "Pixel art",
             Self::Cinematic => "Cinématique",
+            Self::Code => "Code",
+            Self::Git => "Git",
         }
     }
 }
@@ -59,11 +67,15 @@ impl Tab {
 /// avec Console / Journal IA / Assets en dessous.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
-    let mut dock = DockState::new(vec![Tab::Viewport, Tab::PixelArt, Tab::Cinematic]);
+    let mut dock = DockState::new(vec![Tab::Viewport, Tab::PixelArt, Tab::Cinematic, Tab::Code]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
     let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector]);
-    surface.split_below(center, 0.7, vec![Tab::Console, Tab::Journal, Tab::Assets]);
+    surface.split_below(
+        center,
+        0.7,
+        vec![Tab::Console, Tab::Journal, Tab::Assets, Tab::Git],
+    );
     dock
 }
 
@@ -145,6 +157,10 @@ pub struct EditorUi {
     pub pixel: PixelPanel,
     /// Panneau cinématique.
     pub cine: CinePanel,
+    /// Panneau Code (Luau).
+    pub code: CodePanel,
+    /// Panneau Git.
+    pub git: GitPanel,
 }
 
 impl Default for EditorUi {
@@ -169,6 +185,8 @@ impl Default for EditorUi {
             want_frame_all: true,
             pixel: PixelPanel::default(),
             cine: CinePanel::default(),
+            code: CodePanel::default(),
+            git: GitPanel::default(),
         }
     }
 }
@@ -659,6 +677,8 @@ impl TabViewer for Viewer<'_> {
             Tab::Assets => self.assets_ui(ui),
             Tab::PixelArt => self.pixel_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
+            Tab::Code => self.code_ui(ui),
+            Tab::Git => self.git_ui(ui),
         }
     }
 
@@ -668,7 +688,7 @@ impl TabViewer for Viewer<'_> {
 
     fn scroll_bars(&self, tab: &Tab) -> [bool; 2] {
         match tab {
-            Tab::Viewport | Tab::PixelArt => [false, false],
+            Tab::Viewport | Tab::PixelArt | Tab::Code | Tab::Git => [false, false],
             _ => [false, true],
         }
     }

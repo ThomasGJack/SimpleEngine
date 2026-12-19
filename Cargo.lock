@@ -1217,6 +1217,7 @@ dependencies = [
  "se_pixel",
  "se_render",
  "se_script",
+ "se_vcs",
  "serde",
  "serde_json",
  "wgpu",
@@ -4343,6 +4344,7 @@ dependencies = [
  "se_render",
  "se_resources",
  "se_script",
+ "se_vcs",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4476,6 +4478,14 @@ dependencies = [
  "glam 0.34.3",
  "se_render",
  "taffy",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_vcs"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "thiserror 2.0.21",
 ]
 

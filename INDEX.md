@@ -35,6 +35,7 @@ Dernière mise à jour : phases 59 et 60, après les phases 6 à 18
 | `cine` (paquet `se_cine`) | Cinématiques `.secine`, mode photo, replays `.sereplay`, vidéo AVI MJPEG | 59 | Phase 59 faite (pistes de clés et courbes, caméra de capture, événements, filtres photo, replays par deltas, export vidéo + .mp4 via ffmpeg si présent) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16, 60 | Phase 16 faite ; phase 60 : pipeline d'assets appliqué au build (section `[pipeline]`, archive zstd) |
 | `assetpipe` (paquet `se_assetpipe`) | Pipeline d'assets : inutilisés, atlas, KTX2/BC7, imports PSD/FBX/Aseprite | 60 | Phase 60 faite (jeu de démo −90 %) |
+| `vcs` (paquet `se_vcs`) | Git intégré (binaire `git` en ligne de commande) | 58 | Phase 58 : statut, diff, historique, commit, branche |
 
 ---
 
@@ -120,9 +121,11 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 | `convert` | `crates/script/src/convert.rs` | (interne) `json_to_lua`, `lua_to_json` | JSON des composants ↔ tables Luau |
 | `log` | `crates/script/src/log.rs` | `ScriptLogs` (`push`, `push_lua_error`, `entries`, `since`), `ScriptLog`, `LogLevel` | Console : fichier + ligne |
 | `watch` | `crates/script/src/watch.rs` | (interne) `ScriptWatcher` | `notify` sur le dossier des scripts |
+| `completion` | `crates/script/src/completion.rs` | `complete(source, line, column, composants)`, `Completion`, `CompletionKind`, `API_DOCS` (table unique de l'API : module, nom, signature, doc FR), `GLOBAL_FUNCTIONS`, `KEYWORDS`, `modules`, `declared_names` | Phase 58 : auto-complétion Luau (mots-clés, API, champs après « module. », composants dans `entity.get/set`, locales du fichier) |
+| `testing` | `crates/script/src/testing.rs` | `run_tests(root, registre, fichier?, filtre?)`, `TestReport` (`summary`), `TestCase`, `list_test_files`, `TEST_SUFFIX`, `check_source`, `SyntaxError` | Phase 58 : tests Luau `*.test.luau` dans la sandbox, monde neuf par test : `test`, `expect(v).to_be/to_equal/to_be_truthy/to_be_near`, `expect_error`, `use_script("x.luau")` ; vérification de syntaxe sans hôte |
 | `error` | `crates/script/src/error.rs` | `ScriptError` (dont `Denied` : refusé par le filtre) | Erreurs lisibles |
 
-Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p client -- assets/scenes/script_demo.sescene` puis modifier `assets/scripts/orbit.luau`.
+Test de validation : `crates/script/tests/hot_reload.rs`. Phase 58 : `crates/script/tests/luau_tests.rs` (tests de `examples/pong/assets/scripts/ball.test.luau`, échecs avec ligne). Démo : `cargo run -p client -- assets/scenes/script_demo.sescene` puis modifier `assets/scripts/orbit.luau`.
 
 ### mcp (`se_mcp`)
 
@@ -141,7 +144,7 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
 
-Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`). Phase 59 (`crates/mcp/src/cine.rs`) : `cine_create`, `cine_add_key`, `cine_list`, `cine_preview`, `cine_export_video`, `photo_capture`, `photo_save`, `replay_record`, `replay_stop`, `replay_play` ; délai moteur étendu à 900 s pour `cine_export_video` et `replay_record` (`server.rs`, `engine_timeout`).
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`). Phase 58 (`crates/mcp/src/code.rs`, test `crates/mcp/tests/code_tools.rs`) : `check_script`, `complete_script`, `run_script_tests`, `git_status`, `git_diff`, `git_log`, `git_commit` (groupes « scripts » et « versions (git) » du catalogue). Phase 59 (`crates/mcp/src/cine.rs`) : `cine_create`, `cine_add_key`, `cine_list`, `cine_preview`, `cine_export_video`, `photo_capture`, `photo_save`, `replay_record`, `replay_stop`, `replay_play` ; délai moteur étendu à 900 s pour `cine_export_video` et `replay_record` (`server.rs`, `engine_timeout`).
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
 Test phase 11 : `crates/mcp/tests/resource_tools.rs` (l'IA crée, écrit, redémarre et arrête une ressource uniquement par MCP).
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
@@ -401,6 +404,7 @@ Tests : `crates/pixel/tests/aseprite.rs` (fichier Aseprite écrit octet par octe
 | `panels` | `crates/editor/src/panels.rs` | `EditorUi`, `Tab`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
 | `panels::pixel` | `crates/editor/src/panels/pixel.rs` | `PixelPanel` | Panneau Pixel art : outils (raccourcis B E L R C G I), symétrie, pelure d'oignon, palette, calques, frames, durées, aperçu animé ; double-clic sur un `.sesprite` dans Assets ; chaque trait = commande annulable ; suit les modifications de l'IA |
 | `panels::cine` | `crates/editor/src/panels/cine.rs` | `CinePanel` | Panneau Cinématique (phase 59) : choix du `.secine`, timeline (pistes, clés, événements, tête de lecture cliquable), lecture, aperçu rendu à l'instant courant, export vidéo, photo, enregistrement et saut dans un replay ; passe par les outils MCP (`run_tool`) ; suit les modifications de l'IA |
+| `panels::code` | `crates/editor/src/panels/code.rs` | `CodePanel` (`open`, `buffer`, `marked_lines`), `GitPanel`, `highlight` | Phase 58 : onglet « Code » (scripts .luau, coloration Luau Forge Doux, gouttière + numéros de ligne, `gutter_click` = marque de ligne pour le débogueur, auto-complétion Ctrl+Espace / « . », syntaxe vérifiée en direct, Ctrl+S = `Command::WriteFile`, tests Luau) et onglet « Git » (statut, diff, commit, historique) |
 | `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
 | `gfx` | `crates/editor/src/gfx.rs` | `Gfx` | Fenêtre, surface wgpu, egui-winit + egui-wgpu |
 | `actions` | `crates/editor/src/actions.rs` | `EDITOR_ACTIONS`, `EditorAction`, `Mcp` (`Tools`, `UiOnly`), `action_for`, `normalize_label` | Phase 42 : chaque action de l'éditeur et son outil MCP ; **ajouter un bouton = ajouter sa ligne ici** |
@@ -483,6 +487,12 @@ Tests : unitaires du crate, `crates/mcp/tests/assetpipe_tools.rs` (l'IA pilote t
 |---|---|---|---|
 | racine | `crates/platform/src/lib.rs` | `Platform` (`init`, `is_steam`, `status`, `local_dir`, `run_callbacks`, `overlay_enabled`, `unlock_achievement`, `unlocked_achievements`, `read_settings`, `write_settings`), `PlatformConfig`, `Startup`, `PlatformError` | Même API avec ou sans Steam ; repli local si Steam absent |
 | `paths` | `crates/platform/src/paths.rs` | `user_data_dir`, `cache_dir` | `%LOCALAPPDATA%/SimpleEngine/<jeu>` (Windows), `~/.local/share/simpleengine/<jeu>` (Linux) |
+
+### vcs (`se_vcs`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/vcs/src/lib.rs` | `Repo` (`open`, `init`, `root`, `branch`, `status`, `diff`, `log`, `commit`), `RepoStatus`, `FileStatus`, `FileState` (`label`), `CommitInfo`, `VcsError` | Git par le binaire `git` (aucune dépendance) ; auteur par défaut « SimpleEngine » si aucun n'est configuré ; erreurs lisibles (« git introuvable dans le PATH », « pas un dépôt git : … ») |
 
 ### mcp — build (phase 16)
 

@@ -56,7 +56,17 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "scripts",
-        &["write_script", "reload_script", "check_script"],
+        &[
+            "write_script",
+            "reload_script",
+            "check_script",
+            "complete_script",
+            "run_script_tests",
+        ],
+    ),
+    (
+        "versions (git)",
+        &["git_status", "git_diff", "git_log", "git_commit"],
     ),
     ("ressources", &["list_resources", "push_assets"]),
     ("build", &["build_game", "build_status"]),
