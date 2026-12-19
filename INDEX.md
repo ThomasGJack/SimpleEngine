@@ -66,6 +66,7 @@ Format : une section par crate, un tableau par module.
 | `tools/blender/village.py` | Génère la scène de test 3D avec Blender (`blender --background --python …` ou module `bpy`) |
 | `tools/blender/personnage.py`, `tools/blender/sol.py` | Phase 18 : personnage rigué (9 os, clips « marche » et « repos ») et sol herbeux de 120 m → `assets/models/personnage.glb`, `sol.glb` |
 | `docs/nedo.md` | Étude NVIDIA NeDO (tissus appris) et plan d'intégration en calcul wgpu |
+| `docs/ui-design.md` + `docs/ui/maquettes/` | Design complet de l'UI (thème Forge Doux) : jetons, composants, 14 écrans de jeu, 7 écrans d'éditeur, outils MCP `ui_*` prévus (phases 56-57) |
 
 Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibliothèques (évite le conflit avec le crate `core` de Rust), nom court pour les binaires (`editor`, `server`, `client`) afin que `cargo run -p editor` fonctionne.
 
