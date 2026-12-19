@@ -1,0 +1,247 @@
+//! Fichier projet `.seproj` (TOML) : nom du jeu, version, scène de départ, dossier d'assets,
+//! filtrage 2D et réglages Steam.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::BuildError;
+
+/// Version actuelle du format `.seproj`.
+pub const PROJECT_VERSION: u32 = 1;
+/// Extension des fichiers projet.
+pub const PROJECT_EXTENSION: &str = "seproj";
+
+/// Contenu d'un fichier `.seproj`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectFile {
+    /// Version du format (toujours [`PROJECT_VERSION`] pour l'instant).
+    pub version: u32,
+    /// Nom affiché du jeu (titre de la fenêtre).
+    pub name: String,
+    /// Version du jeu (libre, ex. « 0.1.0 »).
+    #[serde(default = "default_game_version")]
+    pub game_version: String,
+    /// Nom de l'exécutable distribué, sans extension (défaut : dérivé de `name`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executable: Option<String>,
+    /// Dossier des assets, relatif au `.seproj`.
+    #[serde(default = "default_assets")]
+    pub assets: String,
+    /// Scène chargée au lancement, relative au dossier des assets.
+    pub start_scene: String,
+    /// Filtrage 2D par défaut : `nearest` ou `linear`.
+    #[serde(default = "default_filter")]
+    pub filter: String,
+    /// Réglages Steam (absents : jeu sans Steam).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam: Option<SteamSettings>,
+}
+
+/// Section `[steam]` d'un `.seproj`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SteamSettings {
+    /// App ID Steamworks (480 = Spacewar, l'application de test de Valve).
+    pub app_id: u32,
+    /// ID du dépôt Windows (par convention App ID + 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depot_id: Option<u32>,
+    /// Relance le jeu via Steam s'il est ouvert hors de Steam (recommandé pour la version
+    /// publiée, désactivé par défaut pour les tests).
+    #[serde(default)]
+    pub require_steam: bool,
+}
+
+impl SteamSettings {
+    /// ID du dépôt Windows : celui du fichier, sinon App ID + 1.
+    #[must_use]
+    pub fn depot(&self) -> u32 {
+        self.depot_id.unwrap_or(self.app_id.saturating_add(1))
+    }
+}
+
+fn default_game_version() -> String {
+    "0.1.0".to_owned()
+}
+
+fn default_assets() -> String {
+    "assets".to_owned()
+}
+
+fn default_filter() -> String {
+    "nearest".to_owned()
+}
+
+impl ProjectFile {
+    /// Lit et valide un `.seproj` depuis du texte. `origin` sert aux messages d'erreur.
+    ///
+    /// # Errors
+    /// TOML invalide, version inconnue ou champ invalide.
+    pub fn from_toml(text: &str, origin: &str) -> Result<Self, BuildError> {
+        let project: Self = toml::from_str(text).map_err(|e| BuildError::Project {
+            path: origin.to_owned(),
+            reason: e.to_string(),
+        })?;
+        project.validate(origin)?;
+        Ok(project)
+    }
+
+    /// Lit et valide le fichier `path`.
+    ///
+    /// # Errors
+    /// Fichier illisible ou invalide.
+    pub fn load(path: &Path) -> Result<Self, BuildError> {
+        let text = std::fs::read_to_string(path).map_err(|e| BuildError::io(path, &e))?;
+        Self::from_toml(&text, &path.display().to_string())
+    }
+
+    /// Texte TOML du projet.
+    ///
+    /// # Errors
+    /// Ne devrait pas arriver (structure toujours sérialisable).
+    pub fn to_toml(&self) -> Result<String, BuildError> {
+        toml::to_string_pretty(self).map_err(|e| BuildError::Project {
+            path: self.name.clone(),
+            reason: e.to_string(),
+        })
+    }
+
+    fn validate(&self, origin: &str) -> Result<(), BuildError> {
+        let fail = |reason: String| {
+            Err(BuildError::Project {
+                path: origin.to_owned(),
+                reason,
+            })
+        };
+        if self.version != PROJECT_VERSION {
+            return fail(format!(
+                "version {} inconnue ; versions prises en charge : {PROJECT_VERSION}",
+                self.version
+            ));
+        }
+        if self.name.trim().is_empty() {
+            return fail("« name » est vide".to_owned());
+        }
+        if !matches!(self.filter.as_str(), "nearest" | "linear") {
+            return fail(format!(
+                "filter = « {} » ; valeurs possibles : nearest, linear",
+                self.filter
+            ));
+        }
+        if !is_safe_relative(&self.start_scene) {
+            return fail(format!(
+                "start_scene = « {} » doit être un chemin relatif au dossier des assets, sans « .. »",
+                self.start_scene
+            ));
+        }
+        if let Some(exe) = &self.executable
+            && sanitize_file_name(exe) != *exe
+        {
+            return fail(format!(
+                "executable = « {exe} » contient des caractères interdits ; proposition : « {} »",
+                sanitize_file_name(exe)
+            ));
+        }
+        if self.steam.is_some_and(|s| s.app_id == 0) {
+            return fail(
+                "steam.app_id ne peut pas valoir 0 (480 = application de test)".to_owned(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Nom de l'exécutable distribué (sans extension).
+    #[must_use]
+    pub fn executable_name(&self) -> String {
+        self.executable
+            .clone()
+            .unwrap_or_else(|| sanitize_file_name(&self.name))
+    }
+
+    /// Dossier des assets, pour un `.seproj` situé dans `project_dir`.
+    #[must_use]
+    pub fn assets_dir(&self, project_dir: &Path) -> PathBuf {
+        project_dir.join(&self.assets)
+    }
+}
+
+/// `true` si `path` est relatif, non vide et ne remonte pas (`..`).
+#[must_use]
+pub fn is_safe_relative(path: &str) -> bool {
+    let p = Path::new(path);
+    !path.is_empty()
+        && p.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+/// Nom de fichier sûr sur Windows : lettres, chiffres, `-`, `_` ; le reste devient `_`.
+#[must_use]
+pub fn sanitize_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "game".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MINIMAL: &str = "version = 1\nname = \"Mon jeu\"\nstart_scene = \"scenes/a.sescene\"\n";
+
+    #[test]
+    fn defaults_are_filled() {
+        let p = ProjectFile::from_toml(MINIMAL, "test").unwrap();
+        assert_eq!(p.assets, "assets");
+        assert_eq!(p.filter, "nearest");
+        assert_eq!(p.executable_name(), "Mon_jeu");
+        assert!(p.steam.is_none());
+    }
+
+    #[test]
+    fn steam_depot_defaults_to_app_plus_one() {
+        let text = format!("{MINIMAL}[steam]\napp_id = 480\n");
+        let p = ProjectFile::from_toml(&text, "test").unwrap();
+        assert_eq!(p.steam.unwrap().depot(), 481);
+    }
+
+    #[test]
+    fn errors_say_what_is_allowed() {
+        let bad = MINIMAL.replace("version = 1", "version = 9");
+        let err = ProjectFile::from_toml(&bad, "x.seproj")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("versions prises en charge : 1"), "{err}");
+
+        let bad = format!("{MINIMAL}filter = \"cubic\"\n");
+        let err = ProjectFile::from_toml(&bad, "x.seproj")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("nearest, linear"), "{err}");
+
+        let bad = MINIMAL.replace("scenes/a.sescene", "../secret.sescene");
+        assert!(ProjectFile::from_toml(&bad, "x").is_err());
+    }
+
+    #[test]
+    fn round_trip() {
+        let text = format!("{MINIMAL}[steam]\napp_id = 480\n");
+        let p = ProjectFile::from_toml(&text, "t").unwrap();
+        let again = ProjectFile::from_toml(&p.to_toml().unwrap(), "t").unwrap();
+        assert_eq!(p, again);
+    }
+}

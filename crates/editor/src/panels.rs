@@ -420,6 +420,21 @@ impl EditorUi {
             {
                 state.stop();
             }
+            ui.separator();
+            let building = state.build_running();
+            if ui
+                .add_enabled(
+                    !building,
+                    egui::Button::new(if building { "Build…" } else { "Build" }),
+                )
+                .on_hover_text(
+                    "Build de distribution (runtime sans éditeur ni MCP + data.sepak) \
+                     dans dist/ ; le résultat s'affiche dans la console",
+                )
+                .clicked()
+            {
+                state.build();
+            }
         });
     }
 

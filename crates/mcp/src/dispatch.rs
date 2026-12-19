@@ -681,6 +681,8 @@ impl ToolContext<'_> {
                 let summary = format!("modèle « {rel} » inspecté");
                 Ok((vec![json_text(&info)], summary))
             }
+            "build_game" => crate::build::start(&mut self.engine.world, self.assets_root, args),
+            "build_status" => crate::build::status(&mut self.engine.world),
             other if let Some(out) = self.call_pixel(client, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
                 Err(format!(

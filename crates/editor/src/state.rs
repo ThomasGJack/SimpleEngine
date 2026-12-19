@@ -85,6 +85,8 @@ pub struct EditorState {
     /// Journal IA.
     pub mcp_log: McpLog,
     capturer: Capturer,
+    /// Dernier build (bouton « Build » ou outil `build_game`) déjà annoncé dans la console.
+    build_seen: u64,
 }
 
 const CONSOLE_LIMIT: usize = 2_000;
@@ -129,6 +131,7 @@ impl EditorState {
             console: VecDeque::new(),
             script_log_seq: 0,
             capturer: Capturer::new(assets_root.clone(), TextureFilter::Nearest),
+            build_seen: 0,
             assets_root,
             scene_path: None,
             mcp_config,
@@ -375,6 +378,34 @@ impl EditorState {
             self.engine.advance(elapsed);
         }
         self.collect_script_logs();
+        self.collect_build_result();
+    }
+
+    /// Bouton « Build » : build de distribution en arrière-plan (même chemin que l'outil MCP
+    /// `build_game`) ; la fin est annoncée dans la console.
+    pub fn build(&mut self) {
+        match se_mcp::start_build(&mut self.engine.world, &self.assets_root, false) {
+            Ok(summary) => self.say(Severity::Info, summary),
+            Err(e) => self.say(Severity::Error, e),
+        }
+    }
+
+    /// `true` pendant un build.
+    #[must_use]
+    pub fn build_running(&self) -> bool {
+        se_mcp::build_running(&self.engine.world)
+    }
+
+    fn collect_build_result(&mut self) {
+        if let Some((seq, result)) = se_mcp::last_build(&self.engine.world)
+            && seq != self.build_seen
+        {
+            self.build_seen = seq;
+            match result {
+                Ok(summary) => self.say(Severity::Info, summary),
+                Err(e) => self.say(Severity::Error, format!("build échoué : {e}")),
+            }
+        }
     }
 
     fn collect_script_logs(&mut self) {

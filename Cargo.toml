@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/resources"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources"]
 
 [workspace.package]
 version = "0.1.0"
@@ -25,6 +25,8 @@ se_net = { path = "crates/net" }
 se_resources = { path = "crates/resources" }
 se_assets = { path = "crates/assets" }
 se_pixel = { path = "crates/pixel" }
+se_build = { path = "crates/build" }
+se_platform = { path = "crates/platform" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -66,6 +68,9 @@ rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 sha2 = "0.10"
 ureq = { version = "3", default-features = false }
 rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
+# Phase 16 : build et Steam
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+steamworks = { version = "0.13", default-features = false }
 
 # Phase 7 : input, audio, UI en jeu
 gilrs = "0.11"

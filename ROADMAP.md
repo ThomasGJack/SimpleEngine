@@ -72,6 +72,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 ### [ ] Phase 13 — Mise à jour du cœur (niveau 3)
 - **Livrables :** annonce de mise à jour avec compte à rebours, sauvegarde monde + positions, écran de mise à jour côté client, redémarrage serveur, reconnexion automatique.
 - **Validé si :** scénario complet avec 10 clients : annonce → redémarrage → tous reconnectés et repositionnés en moins de 30 s.
+- **État :** partie 1 faite (annonce + compte à rebours, écran de mise à jour, instantané du monde, relance du serveur avec `--restore`). Reste la reconnexion automatique par jeton et la persistance des positions, livrées par la phase 10, puis le test à 10 clients.
 
 ---
 
@@ -86,7 +87,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Validé si :** 500 objets physiques sur le serveur à 20 Hz, état identique entre deux exécutions avec les mêmes entrées.
 - **Fait :** `crates/physics/tests/determinism.rs` (500 objets, 400 ticks à 20 Hz, deux exécutions identiques octet pour octet, 0,44 ms par tick en release, moteur headless = celui du serveur).
 
-### [ ] Phase 16 — Build et Steam
+### [x] Phase 16 — Build et Steam
 - **Livrables :** bouton « Build » (runtime release sans éditeur ni MCP + `.sepak`), crate `platform` avec `steamworks` (succès, Steam Cloud pour les réglages, overlay) derrière une feature.
 - **Validé si :** le build produit un dossier prêt à envoyer sur Steam, qui se lance sur un PC sans Rust installé.
 
