@@ -4304,6 +4304,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_render2d"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "glam 0.34.3",
+ "se_render",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
 name = "se_resources"
 version = "0.1.0"
 dependencies = [
@@ -4328,6 +4340,17 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_tilemap"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.3",
+ "se_ecs",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
