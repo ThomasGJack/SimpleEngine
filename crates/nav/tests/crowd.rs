@@ -59,22 +59,40 @@ fn world() -> (Engine, CommandHistory) {
 }
 
 fn inside_block(p: Vec3) -> bool {
-    BLOCKS.iter().any(|(c, h)| {
-        (p.x - c[0]).abs() < h[0] && (p.z - c[1]).abs() < h[1]
-    })
+    BLOCKS
+        .iter()
+        .any(|(c, h)| (p.x - c[0]).abs() < h[0] && (p.z - c[1]).abs() < h[1])
 }
 
 fn spawn_crowd(engine: &mut Engine, history: &mut CommandHistory, n: usize) {
-    let corners = [[4.0, 4.0], [96.0, 4.0], [4.0, 96.0], [96.0, 96.0], [50.0, 50.0]];
+    let corners = [
+        [4.0, 4.0],
+        [96.0, 4.0],
+        [4.0, 96.0],
+        [96.0, 96.0],
+        [50.0, 50.0],
+    ];
     let targets: Vec<Vec3> = corners.iter().map(|c| Vec3::new(c[0], 0.0, c[1])).collect();
     let mut rng = Rng::new(42);
     for i in 0..n {
         // Départ dans les rues (croix centrale ou bords).
         let along = rng.range(2.0, 98.0);
-        let p = if i % 2 == 0 { [50.0, along] } else { [along, 50.0] };
-        let mode = if i % 2 == 0 { NavMode::Path } else { NavMode::Flow };
+        let p = if i % 2 == 0 {
+            [50.0, along]
+        } else {
+            [along, 50.0]
+        };
+        let mode = if i % 2 == 0 {
+            NavMode::Path
+        } else {
+            NavMode::Flow
+        };
         let wander = NavWander {
-            targets: if mode == NavMode::Flow { targets.clone() } else { Vec::new() },
+            targets: if mode == NavMode::Flow {
+                targets.clone()
+            } else {
+                Vec::new()
+            },
             radius: 60.0,
             rng: Rng::new(i as u64),
             ..NavWander::default()
@@ -91,7 +109,10 @@ fn spawn_crowd(engine: &mut Engine, history: &mut CommandHistory, n: usize) {
 
 fn positions(engine: &mut Engine) -> Vec<(u64, Vec3)> {
     let mut q = engine.world.query::<(&EntityId, &Transform3d, &NavAgent)>();
-    let mut v: Vec<(u64, Vec3)> = q.iter(&engine.world).map(|(id, t, _)| (id.0, t.translation)).collect();
+    let mut v: Vec<(u64, Vec3)> = q
+        .iter(&engine.world)
+        .map(|(id, t, _)| (id.0, t.translation))
+        .collect();
     v.sort_by_key(|(id, _)| *id);
     v
 }
@@ -148,10 +169,24 @@ fn obstacle_added_by_command_cuts_street_and_paths_go_around() {
     let mut arrived = false;
     for _ in 0..1500 {
         engine.tick();
-        let p = positions(&mut engine).into_iter().find(|(i, _)| *i == id).unwrap().1;
-        assert!(!inside_block(p) && !((p.x - 50.0).abs() < 6.0 && (p.z - 30.0).abs() < 1.0), "{p}");
+        let p = positions(&mut engine)
+            .into_iter()
+            .find(|(i, _)| *i == id)
+            .unwrap()
+            .1;
+        assert!(
+            !inside_block(p) && !((p.x - 50.0).abs() < 6.0 && (p.z - 30.0).abs() < 1.0),
+            "{p}"
+        );
         max_x_offset = max_x_offset.max((p.x - 50.0).abs());
-        let agent = engine.world.query::<(&EntityId, &NavAgent)>().iter(&engine.world).find(|(i, _)| i.0 == id).unwrap().1.clone();
+        let agent = engine
+            .world
+            .query::<(&EntityId, &NavAgent)>()
+            .iter(&engine.world)
+            .find(|(i, _)| i.0 == id)
+            .unwrap()
+            .1
+            .clone();
         if agent.arrivals == 1 {
             arrived = true;
             break;
@@ -163,8 +198,15 @@ fn obstacle_added_by_command_cuts_street_and_paths_go_around() {
     // Contournement par la rue transversale (z ≈ 50) : il s'écarte de la rue centrale.
     assert!(max_x_offset > 4.0, "{max_x_offset}");
     // Undo : la barrière disparaît, le navmesh se répare au tick suivant.
-    let tiles_before = engine.world.resource::<NavWorld>().mesh.stats().tiles_rebuilt;
-    history.undo(&mut engine.world, &engine.registry, CommandSource::Engine).unwrap();
+    let tiles_before = engine
+        .world
+        .resource::<NavWorld>()
+        .mesh
+        .stats()
+        .tiles_rebuilt;
+    history
+        .undo(&mut engine.world, &engine.registry, CommandSource::Engine)
+        .unwrap();
     engine.tick();
     let nav = engine.world.resource::<NavWorld>();
     assert!(nav.mesh.stats().tiles_rebuilt > tiles_before);

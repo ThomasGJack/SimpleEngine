@@ -134,7 +134,10 @@ fn ai_builds_a_city_and_fills_it_with_500_npcs() {
     );
     assert!(added["added"].as_u64().unwrap() > 10, "{added}");
     let err = s
-        .call("vegetation_brush", json!({"mode": "remove", "center": [-330, -330], "radius": 8}))
+        .call(
+            "vegetation_brush",
+            json!({"mode": "remove", "center": [-330, -330], "radius": 8}),
+        )
         .unwrap_err();
     assert!(err.contains("confirm"), "{err}");
     s.ok(
@@ -154,7 +157,9 @@ fn ai_builds_a_city_and_fills_it_with_500_npcs() {
     let path = s.ok("nav_path", json!({"from": [-290, -290], "to": [290, 290]}));
     let len = path["length"].as_f64().unwrap();
     assert!(len > 800.0 && len < 1400.0, "{path}");
-    let err = s.call("nav_path", json!({"from": [0, 0], "to": [5000, 0]})).unwrap_err();
+    let err = s
+        .call("nav_path", json!({"from": [0, 0], "to": [5000, 0]}))
+        .unwrap_err();
     assert!(err.contains("hors"), "{err}");
 
     // 4. Foule : 500 PNJ (moitié A*, moitié flow fields vers les lieux remarquables).
@@ -168,9 +173,15 @@ fn ai_builds_a_city_and_fills_it_with_500_npcs() {
         "nav_add_obstacle",
         json!({"position": [start[0], start[2]], "half_extents": [3, 3], "name": "chantier"}),
     );
-    assert!(obstacle["tiles_rebuilt"].as_u64().unwrap() >= 1, "{obstacle}");
+    assert!(
+        obstacle["tiles_rebuilt"].as_u64().unwrap() >= 1,
+        "{obstacle}"
+    );
     // Le départ, maintenant dans l'obstacle, est recalé hors de lui (≥ 3 m + rayon).
-    let around = s.ok("nav_path", json!({"from": [start[0], start[2]], "to": [290, 290]}));
+    let around = s.ok(
+        "nav_path",
+        json!({"from": [start[0], start[2]], "to": [290, 290]}),
+    );
     let p0 = &around["points"][0];
     let dx = (p0[0].as_f64().unwrap() - start[0].as_f64().unwrap()).abs();
     let dz = (p0[2].as_f64().unwrap() - start[2].as_f64().unwrap()).abs();
@@ -179,12 +190,21 @@ fn ai_builds_a_city_and_fills_it_with_500_npcs() {
     let status = s.ok("crowd_status", json!({}));
     println!("foule : {status}");
     assert_eq!(status["agents"], 500);
-    assert!(status["crowd"]["arrivals"].as_u64().unwrap() >= 100, "{status}");
-    assert!(status["max_stuck_ticks"].as_u64().unwrap() < 200, "{status}");
+    assert!(
+        status["crowd"]["arrivals"].as_u64().unwrap() >= 100,
+        "{status}"
+    );
+    assert!(
+        status["max_stuck_ticks"].as_u64().unwrap() < 200,
+        "{status}"
+    );
     // Undo de l'obstacle : le chemin redevient possible.
     s.ok("undo", json!({}));
     s.ok("step", json!({"n": 1}));
-    s.ok("nav_path", json!({"from": [start[0], start[2]], "to": [290, 290]}));
+    s.ok(
+        "nav_path",
+        json!({"from": [start[0], start[2]], "to": [290, 290]}),
+    );
 
     // 6. Captures : vue d'ensemble et rue animée.
     s.screenshot("phase28_ville", [-120.0, 260.0, 380.0], [20.0, 0.0, 20.0]);
@@ -195,9 +215,17 @@ fn ai_builds_a_city_and_fills_it_with_500_npcs() {
         .and_then(|a| a.first().cloned());
     let target = landmark
         .and_then(|l| l["id"].as_u64())
-        .and_then(|id| s.ok("get_component", json!({"id": id, "name": "Transform3d"}))["translation"].as_array().cloned())
+        .and_then(|id| {
+            s.ok("get_component", json!({"id": id, "name": "Transform3d"}))["translation"]
+                .as_array()
+                .cloned()
+        })
         .map_or([0.0, 0.0, 0.0], |t| {
-            [t[0].as_f64().unwrap() as f32, 0.0, t[2].as_f64().unwrap() as f32]
+            [
+                t[0].as_f64().unwrap() as f32,
+                0.0,
+                t[2].as_f64().unwrap() as f32,
+            ]
         });
     s.screenshot(
         "phase28_rue",

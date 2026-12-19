@@ -72,12 +72,42 @@ impl MeshPart {
             )
         };
         let faces = [
-            [corner(true, false, false), corner(true, true, false), corner(true, true, true), corner(true, false, true)],
-            [corner(false, false, false), corner(false, false, true), corner(false, true, true), corner(false, true, false)],
-            [corner(false, true, false), corner(false, true, true), corner(true, true, true), corner(true, true, false)],
-            [corner(false, false, false), corner(true, false, false), corner(true, false, true), corner(false, false, true)],
-            [corner(false, false, true), corner(true, false, true), corner(true, true, true), corner(false, true, true)],
-            [corner(false, false, false), corner(false, true, false), corner(true, true, false), corner(true, false, false)],
+            [
+                corner(true, false, false),
+                corner(true, true, false),
+                corner(true, true, true),
+                corner(true, false, true),
+            ],
+            [
+                corner(false, false, false),
+                corner(false, false, true),
+                corner(false, true, true),
+                corner(false, true, false),
+            ],
+            [
+                corner(false, true, false),
+                corner(false, true, true),
+                corner(true, true, true),
+                corner(true, true, false),
+            ],
+            [
+                corner(false, false, false),
+                corner(true, false, false),
+                corner(true, false, true),
+                corner(false, false, true),
+            ],
+            [
+                corner(false, false, true),
+                corner(true, false, true),
+                corner(true, true, true),
+                corner(false, true, true),
+            ],
+            [
+                corner(false, false, false),
+                corner(false, true, false),
+                corner(true, true, false),
+                corner(true, false, false),
+            ],
         ];
         for face in faces {
             let center = face.iter().copied().sum::<Vec3>() / 4.0;
@@ -102,7 +132,8 @@ impl MeshPart {
         for i in 0..sides as usize {
             let j = (i + 1) % sides as usize;
             let mid = (bottom[i] + bottom[j] + top[i] + top[j]) * 0.25;
-            let outward = (mid - axis_mid) * Vec3::new(1.0, 0.0, 1.0) + Vec3::Y * (r_bottom - r_top).max(0.0) * 0.5;
+            let outward = (mid - axis_mid) * Vec3::new(1.0, 0.0, 1.0)
+                + Vec3::Y * (r_bottom - r_top).max(0.0) * 0.5;
             if r_top <= 1e-4 {
                 self.polygon(&[bottom[i], bottom[j], top[i]], outward);
             } else {
@@ -169,15 +200,27 @@ impl GlbBuilder {
                 views.push(json!({"buffer": 0, "byteOffset": offset, "byteLength": bytes.len(), "target": target}));
                 views.len() - 1
             };
-            let pos: Vec<u8> = part.positions.iter().flatten().flat_map(|f| f.to_le_bytes()).collect();
-            let nrm: Vec<u8> = part.normals.iter().flatten().flat_map(|f| f.to_le_bytes()).collect();
+            let pos: Vec<u8> = part
+                .positions
+                .iter()
+                .flatten()
+                .flat_map(|f| f.to_le_bytes())
+                .collect();
+            let nrm: Vec<u8> = part
+                .normals
+                .iter()
+                .flatten()
+                .flat_map(|f| f.to_le_bytes())
+                .collect();
             let idx: Vec<u8> = part.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
             let vp = push_view(&pos, 34962);
             let vn = push_view(&nrm, 34962);
             let vi = push_view(&idx, 34963);
             let count = part.positions.len();
             accessors.push(json!({"bufferView": vp, "componentType": 5126, "count": count, "type": "VEC3", "min": min, "max": max}));
-            accessors.push(json!({"bufferView": vn, "componentType": 5126, "count": count, "type": "VEC3"}));
+            accessors.push(
+                json!({"bufferView": vn, "componentType": 5126, "count": count, "type": "VEC3"}),
+            );
             accessors.push(json!({"bufferView": vi, "componentType": 5125, "count": part.indices.len(), "type": "SCALAR"}));
             let a = accessors.len();
             materials.push(json!({
@@ -244,7 +287,10 @@ mod tests {
         }
         let glb = b.to_glb("caisse");
         assert_eq!(&glb[0..4], b"glTF");
-        assert_eq!(u32::from_le_bytes(glb[8..12].try_into().unwrap()) as usize, glb.len());
+        assert_eq!(
+            u32::from_le_bytes(glb[8..12].try_into().unwrap()) as usize,
+            glb.len()
+        );
         assert_eq!(glb.len() % 4, 0);
     }
 }

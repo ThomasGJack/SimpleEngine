@@ -151,7 +151,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** découpage en tuiles, chargement asynchrone, intérieurs sans chargement, instances (donjons, appartements), plusieurs cartes par serveur.
 - **Validé si :** traverser 16 km² sans écran de chargement ni saccade.
 
-### [ ] Phase 28 — Remplir le monde et navigation
+### [x] Phase 28 — Remplir le monde et navigation
 - **Livrables :** pinceau de végétation, placement procédural, villes procédurales, kits modulaires ; NavMesh auto et dynamique, flow fields pour les foules.
 - **Validé si :** une ville générée avec 500 PNJ qui s'y déplacent.
 

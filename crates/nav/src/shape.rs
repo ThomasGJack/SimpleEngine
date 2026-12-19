@@ -67,10 +67,7 @@ impl Footprint {
             ObstacleShape::Box { half_extents } => {
                 let (s, c) = self.yaw.sin_cos();
                 let (hx, hz) = (half_extents[0], half_extents[1]);
-                Vec2::new(
-                    hx * c.abs() + hz * s.abs(),
-                    hx * s.abs() + hz * c.abs(),
-                )
+                Vec2::new(hx * c.abs() + hz * s.abs(), hx * s.abs() + hz * c.abs())
             }
         } + Vec2::splat(inflate);
         (self.center - half, self.center + half)

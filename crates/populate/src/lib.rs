@@ -27,8 +27,8 @@ pub use city::{
 pub use error::PopulateError;
 pub use glb::{GlbBuilder, MeshPart};
 pub use kit::{
-    BuildingPlan, DEFAULT_KIT_DIR, KIT_EXTENSION, KIT_VERSION, Kit, KitPiece, PieceKind,
-    Placement, Side, Style, assemble_building, default_kit, default_kit_models,
+    BuildingPlan, DEFAULT_KIT_DIR, KIT_EXTENSION, KIT_VERSION, Kit, KitPiece, PieceKind, Placement,
+    Side, Style, assemble_building, default_kit, default_kit_models,
 };
 pub use vegetation::{
     Brush, Exclusions, INSTANCES_EXTENSION, INSTANCES_VERSION, Instance, InstanceGroup,

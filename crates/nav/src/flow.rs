@@ -200,7 +200,10 @@ impl FlowField {
         let own = self.cell_dir(x, z)?;
         // Mélange avec les 3 cellules les plus proches pour lisser la marche en escalier.
         let f = (p - self.origin) / self.cell - Vec2::new(x as f32 + 0.5, z as f32 + 0.5);
-        let (sx, sz) = (if f.x >= 0.0 { 1 } else { -1 }, if f.y >= 0.0 { 1 } else { -1 });
+        let (sx, sz) = (
+            if f.x >= 0.0 { 1 } else { -1 },
+            if f.y >= 0.0 { 1 } else { -1 },
+        );
         let (tx, tz) = (f.x.abs(), f.y.abs());
         let mut sum = own * (1.0 - tx) * (1.0 - tz);
         for (dx, dz, w) in [
@@ -370,18 +373,34 @@ mod tests {
         let mut mesh = mesh();
         let mut cache = FlowCache::new(2);
         let mut budget = 1;
-        let a = cache.get(&mesh, Vec2::new(35.0, 5.0), &mut budget).unwrap().unwrap();
+        let a = cache
+            .get(&mesh, Vec2::new(35.0, 5.0), &mut budget)
+            .unwrap()
+            .unwrap();
         // Même cellule grossière : même champ, sans budget.
-        let b = cache.get(&mesh, Vec2::new(35.2, 5.1), &mut budget).unwrap().unwrap();
+        let b = cache
+            .get(&mesh, Vec2::new(35.2, 5.1), &mut budget)
+            .unwrap()
+            .unwrap();
         assert!(Arc::ptr_eq(&a, &b));
-        assert!(cache.get(&mesh, Vec2::new(5.0, 35.0), &mut budget).unwrap().is_none());
+        assert!(
+            cache
+                .get(&mesh, Vec2::new(5.0, 35.0), &mut budget)
+                .unwrap()
+                .is_none()
+        );
         let mut budget = 5;
         cache.get(&mesh, Vec2::new(5.0, 35.0), &mut budget).unwrap();
-        cache.get(&mesh, Vec2::new(30.0, 35.0), &mut budget).unwrap();
+        cache
+            .get(&mesh, Vec2::new(30.0, 35.0), &mut budget)
+            .unwrap();
         assert_eq!(cache.len(), 2, "capacité respectée");
         mesh.update_obstacles([(9, Some(Footprint::rect(Vec2::new(30.0, 30.0), Vec2::ONE)))]);
         cache.get(&mesh, Vec2::new(35.0, 5.0), &mut budget).unwrap();
         assert_eq!(cache.len(), 1, "vidé après modification du navmesh");
-        assert!(FlowField::build(&mesh, Vec2::new(90.0, 10.0)).is_err(), "but hors zone");
+        assert!(
+            FlowField::build(&mesh, Vec2::new(90.0, 10.0)).is_err(),
+            "but hors zone"
+        );
     }
 }

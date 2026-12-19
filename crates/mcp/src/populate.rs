@@ -15,8 +15,8 @@ use se_ecs::{SerializedComponents, Transform3d};
 use se_nav::{Footprint, Ground, NavGroundSource, Rng, collect_obstacles};
 use se_populate::{
     Brush, City, CityParams, CityPiece, DEFAULT_KIT_DIR, Instance, Kit, Landmark, ScatterRules,
-    Species, Vegetation, brush_add, brush_remove, default_kit, default_kit_models,
-    default_species, register_populate_components, scatter,
+    Species, Vegetation, brush_add, brush_remove, default_kit, default_kit_models, default_species,
+    register_populate_components, scatter,
 };
 use serde_json::{Map, Value, json};
 
@@ -189,7 +189,10 @@ fn ground_of(world: &World) -> std::sync::Arc<dyn Ground> {
 /// Zones sans végétation : obstacles de navigation et dalles de la ville (rues, trottoirs,
 /// places).
 fn exclusions(world: &mut World) -> Vec<Footprint> {
-    let mut out: Vec<Footprint> = collect_obstacles(world).into_iter().map(|(_, f)| f).collect();
+    let mut out: Vec<Footprint> = collect_obstacles(world)
+        .into_iter()
+        .map(|(_, f)| f)
+        .collect();
     let mut q = world.query::<(&CityPiece, &Transform3d)>();
     for (piece, t) in q.iter(world) {
         if matches!(piece.kind.as_str(), "road" | "trottoir" | "place") {
@@ -226,7 +229,10 @@ fn existing_plants(world: &mut World) -> Vec<(EntityId, Instance)> {
 fn plant_entity(instance: &Instance, species: &[Species], index: usize) -> SerializedComponents {
     let s = species.iter().find(|s| s.name == instance.species);
     let mut c = SerializedComponents::new();
-    c.insert("Name".into(), json!(format!("{} {index}", instance.species)));
+    c.insert(
+        "Name".into(),
+        json!(format!("{} {index}", instance.species)),
+    );
     c.insert(
         "Transform3d".into(),
         json!({
@@ -341,7 +347,10 @@ impl ToolContext<'_> {
             b.min.y,
             b.max.y
         );
-        Ok((vec![json_text(&summary_json), ToolContent::Text(s.clone())], s))
+        Ok((
+            vec![json_text(&summary_json), ToolContent::Text(s.clone())],
+            s,
+        ))
     }
 
     fn vegetation_scatter(&mut self, client: &str, args: &Map<String, Value>) -> Out {
@@ -420,7 +429,9 @@ impl ToolContext<'_> {
         let center = require_xz(args, "center")?;
         let radius = arg_f32(args, "radius", 0.0);
         if !(radius > 0.0 && radius <= 500.0) {
-            return Err(format!("argument « radius » : entre 0 et 500 m attendu, reçu {radius}"));
+            return Err(format!(
+                "argument « radius » : entre 0 et 500 m attendu, reçu {radius}"
+            ));
         }
         let only: Option<Vec<String>> = match args.get("species") {
             Some(Value::Array(a)) => Some(
@@ -474,7 +485,10 @@ impl ToolContext<'_> {
                 )?;
                 let s = format!("{count} plante(s) retirée(s)");
                 Ok((
-                    vec![json_text(&json!({"removed": count})), ToolContent::Text(s.clone())],
+                    vec![
+                        json_text(&json!({"removed": count})),
+                        ToolContent::Text(s.clone()),
+                    ],
                     s,
                 ))
             }
@@ -505,8 +519,15 @@ impl ToolContext<'_> {
                     radius,
                     per_100m2: arg_f32(args, "density", 4.0),
                 };
-                let plants = brush_add(&species, ground.as_ref(), &instances, &excl, brush, &mut rng)
-                    .map_err(|e| e.to_string())?;
+                let plants = brush_add(
+                    &species,
+                    ground.as_ref(),
+                    &instances,
+                    &excl,
+                    brush,
+                    &mut rng,
+                )
+                .map_err(|e| e.to_string())?;
                 let count = plants.len();
                 if count == 0 {
                     let s = "aucune place libre dans le disque (espacement, pente, routes ou obstacles)".to_owned();
@@ -527,9 +548,15 @@ impl ToolContext<'_> {
                         commands,
                     },
                 )?;
-                let s = format!("{count} plante(s) ajoutée(s) autour de ({:.1}, {:.1})", center.x, center.y);
+                let s = format!(
+                    "{count} plante(s) ajoutée(s) autour de ({:.1}, {:.1})",
+                    center.x, center.y
+                );
                 Ok((
-                    vec![json_text(&json!({"added": count})), ToolContent::Text(s.clone())],
+                    vec![
+                        json_text(&json!({"added": count})),
+                        ToolContent::Text(s.clone()),
+                    ],
                     s,
                 ))
             }

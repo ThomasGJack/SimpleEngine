@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::vegetation::{Instance, ScatterRules, Species, default_species, scatter};
-use crate::{BuildingPlan, Kit, PieceKind, Placement, PopulateError, Side, Style, assemble_building};
+use crate::{
+    BuildingPlan, Kit, PieceKind, Placement, PopulateError, Side, Style, assemble_building,
+};
 
 /// Composant des entités générées par la ville (requêtes, suppression groupée).
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -277,7 +279,10 @@ impl City {
         if p.block_size < p.avenue_width + 2.0 * p.sidewalk + 2.0 * kit.grid {
             return bad(format!(
                 "îlots de {} m trop petits pour des rues de {} m, des trottoirs de {} m et des bâtiments de {} m",
-                p.block_size, p.avenue_width, p.sidewalk, 2.0 * kit.grid
+                p.block_size,
+                p.avenue_width,
+                p.sidewalk,
+                2.0 * kit.grid
             ));
         }
         let mut rng = Rng::new(p.seed);
@@ -335,15 +340,12 @@ impl City {
                 blocks.push(Block { rect, kind });
             }
         }
-        if let Some(central) = blocks
-            .iter_mut()
-            .min_by(|a, b| {
-                a.rect
-                    .center()
-                    .distance(center)
-                    .total_cmp(&b.rect.center().distance(center))
-            })
-        {
+        if let Some(central) = blocks.iter_mut().min_by(|a, b| {
+            a.rect
+                .center()
+                .distance(center)
+                .total_cmp(&b.rect.center().distance(center))
+        }) {
             central.kind = BlockKind::Plaza;
         }
         let radius = half.length().max(1.0);
@@ -359,7 +361,8 @@ impl City {
         // Carrefours intérieurs : destinations des foules.
         for &x in &xs[1..xs.len() - 1] {
             for &z in &zs[1..zs.len() - 1] {
-                city.landmarks.push((Vec2::new(x, z), "crossroad".to_owned()));
+                city.landmarks
+                    .push((Vec2::new(x, z), "crossroad".to_owned()));
             }
         }
         let species = default_species(kit);
@@ -389,7 +392,12 @@ impl City {
     ) -> Result<(), PopulateError> {
         let p = self.params.clone();
         let mut parcels = Vec::new();
-        split(inner, p.max_parcel.max(2.0 * kit.grid + 2.0 * p.setback), rng, &mut parcels);
+        split(
+            inner,
+            p.max_parcel.max(2.0 * kit.grid + 2.0 * p.setback),
+            rng,
+            &mut parcels,
+        );
         let species = default_species(kit);
         for parcel in parcels {
             let eps = 0.01;
@@ -561,7 +569,9 @@ impl City {
                     Side::East => Vec2::new(r.size().x * 0.5 + 1.0, 0.0),
                     Side::West => Vec2::new(-r.size().x * 0.5 - 1.0, 0.0),
                 };
-            self.roads.iter().any(|road| road.avenue && road.rect.contains(probe))
+            self.roads
+                .iter()
+                .any(|road| road.avenue && road.rect.contains(probe))
         };
         let mut props = Vec::new();
         for side in Side::ALL {
@@ -663,9 +673,7 @@ impl City {
     pub fn entities(&self, kit: &Kit) -> Result<Vec<SerializedComponents>, PopulateError> {
         let mut out = Vec::new();
         let mut rng = Rng::new(self.params.seed ^ 0xC17E);
-        let tr = |pos: Vec3, yaw: f32, scale: Vec3| {
-            json!({"translation": pos.to_array(), "rotation": [0.0, yaw, 0.0], "scale": scale.to_array()})
-        };
+        let tr = |pos: Vec3, yaw: f32, scale: Vec3| json!({"translation": pos.to_array(), "rotation": [0.0, yaw, 0.0], "scale": scale.to_array()});
         let model = |m: &str, tint: [f32; 4]| json!({"model": m, "tint": tint});
         let mut push = |name: String, items: Vec<(&str, Value)>| {
             let mut c = SerializedComponents::new();
@@ -689,7 +697,14 @@ impl City {
         push(
             "sol".into(),
             vec![
-                ("Transform3d", tr(Vec3::new(b.center().x, -0.02, b.center().y), 0.0, Vec3::new(b.size().x + margin * 2.0, 1.0, b.size().y + margin * 2.0))),
+                (
+                    "Transform3d",
+                    tr(
+                        Vec3::new(b.center().x, -0.02, b.center().y),
+                        0.0,
+                        Vec3::new(b.size().x + margin * 2.0, 1.0, b.size().y + margin * 2.0),
+                    ),
+                ),
                 ("Model3d", model(&ground.model, [1.0; 4])),
                 ("CityPiece", json!({"kind": "ground"})),
             ],
@@ -700,7 +715,14 @@ impl City {
             push(
                 format!("{} {i}", if r.avenue { "avenue" } else { "rue" }),
                 vec![
-                    ("Transform3d", tr(Vec3::new(r.rect.center().x, 0.0, r.rect.center().y), 0.0, Vec3::new(s.x, 1.0, s.y))),
+                    (
+                        "Transform3d",
+                        tr(
+                            Vec3::new(r.rect.center().x, 0.0, r.rect.center().y),
+                            0.0,
+                            Vec3::new(s.x, 1.0, s.y),
+                        ),
+                    ),
                     ("Model3d", model(&road.model, [1.0; 4])),
                     ("CityPiece", json!({"kind": "road"})),
                 ],
@@ -718,7 +740,14 @@ impl City {
             push(
                 format!("{name} {i}"),
                 vec![
-                    ("Transform3d", tr(Vec3::new(block.rect.center().x, 0.0, block.rect.center().y), 0.0, Vec3::new(s.x, y_scale, s.y))),
+                    (
+                        "Transform3d",
+                        tr(
+                            Vec3::new(block.rect.center().x, 0.0, block.rect.center().y),
+                            0.0,
+                            Vec3::new(s.x, y_scale, s.y),
+                        ),
+                    ),
                     ("Model3d", model(&piece.model, [1.0; 4])),
                     ("CityPiece", json!({"kind": name})),
                 ],
@@ -730,8 +759,18 @@ impl City {
             push(
                 format!("bâtiment {i}"),
                 vec![
-                    ("Transform3d", tr(Vec3::new(plan.center.x, SIDEWALK_HEIGHT, plan.center.y), 0.0, Vec3::ONE)),
-                    ("NavObstacle", json!({"shape": {"box": {"half_extents": [h.x, h.y]}}})),
+                    (
+                        "Transform3d",
+                        tr(
+                            Vec3::new(plan.center.x, SIDEWALK_HEIGHT, plan.center.y),
+                            0.0,
+                            Vec3::ONE,
+                        ),
+                    ),
+                    (
+                        "NavObstacle",
+                        json!({"shape": {"box": {"half_extents": [h.x, h.y]}}}),
+                    ),
                     ("CityPiece", json!({"kind": "building", "building": id})),
                 ],
             );
@@ -744,17 +783,24 @@ impl City {
         }
         for prop in &self.props {
             let Some(piece) = kit.by_id(&prop.piece) else {
-                return Err(kit
-                    .first(PieceKind::Barrier)
-                    .err()
-                    .unwrap_or_else(|| PopulateError::MissingPiece {
+                return Err(kit.first(PieceKind::Barrier).err().unwrap_or_else(|| {
+                    PopulateError::MissingPiece {
                         kind: prop.piece.clone(),
                         kit: kit.name.clone(),
-                        available: kit.pieces.iter().map(|p| p.id.clone()).collect::<Vec<_>>().join(", "),
-                    }));
+                        available: kit
+                            .pieces
+                            .iter()
+                            .map(|p| p.id.clone())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    }
+                }));
             };
             let mut items = vec![
-                ("Transform3d", tr(prop.position, prop.yaw_degrees, Vec3::splat(prop.scale))),
+                (
+                    "Transform3d",
+                    tr(prop.position, prop.yaw_degrees, Vec3::splat(prop.scale)),
+                ),
                 ("Model3d", model(&piece.model, [1.0; 4])),
             ];
             if prop.kind == "vegetation" {
@@ -764,15 +810,29 @@ impl City {
             }
             if let Some(r) = prop.obstacle_radius {
                 // Rayon en unités locales (l'échelle de l'entité s'applique).
-                items.push(("NavObstacle", json!({"shape": {"circle": {"radius": r / prop.scale.max(0.01)}}})));
+                items.push((
+                    "NavObstacle",
+                    json!({"shape": {"circle": {"radius": r / prop.scale.max(0.01)}}}),
+                ));
             }
             push(prop.piece.clone(), items);
         }
         for (pos, kind) in &self.landmarks {
             push(
-                if kind == "plaza" { "place (lieu)".into() } else { "carrefour".into() },
+                if kind == "plaza" {
+                    "place (lieu)".into()
+                } else {
+                    "carrefour".into()
+                },
                 vec![
-                    ("Transform3d", tr(Vec3::new(pos.x, self.ground_height(*pos), pos.y), 0.0, Vec3::ONE)),
+                    (
+                        "Transform3d",
+                        tr(
+                            Vec3::new(pos.x, self.ground_height(*pos), pos.y),
+                            0.0,
+                            Vec3::ONE,
+                        ),
+                    ),
                     ("Landmark", json!({"kind": kind})),
                 ],
             );
@@ -809,7 +869,10 @@ pub fn placement_components(piece: &Placement, building: u32) -> Vec<(&'static s
             json!({"translation": piece.translation.to_array(), "rotation": [0.0, piece.yaw_degrees, 0.0], "scale": piece.scale.to_array()}),
         ),
         ("Model3d", json!({"model": piece.model, "tint": piece.tint})),
-        ("CityPiece", json!({"kind": piece.kind.name(), "building": building})),
+        (
+            "CityPiece",
+            json!({"kind": piece.kind.name(), "building": building}),
+        ),
     ]
 }
 
@@ -838,16 +901,30 @@ mod tests {
         let a = City::generate(&params(), &kit).unwrap();
         let b = City::generate(&params(), &kit).unwrap();
         assert_eq!(a, b);
-        let c = City::generate(&CityParams { seed: 4, ..params() }, &kit).unwrap();
+        let c = City::generate(
+            &CityParams {
+                seed: 4,
+                ..params()
+            },
+            &kit,
+        )
+        .unwrap();
         assert_ne!(a.buildings, c.buildings);
         assert!(a.buildings.len() > 40, "{}", a.summary());
         assert!(a.blocks.iter().any(|b| b.kind == BlockKind::Plaza));
         assert!(a.roads.iter().any(|r| r.avenue));
         for plan in &a.buildings {
             let h = plan.half_extents(&kit);
-            let block = a.blocks.iter().find(|b| b.rect.contains(plan.center)).unwrap();
+            let block = a
+                .blocks
+                .iter()
+                .find(|b| b.rect.contains(plan.center))
+                .unwrap();
             let inner = block.rect.shrink(a.params.sidewalk - 0.01);
-            assert!(inner.contains(plan.center - h) && inner.contains(plan.center + h), "{plan:?}");
+            assert!(
+                inner.contains(plan.center - h) && inner.contains(plan.center + h),
+                "{plan:?}"
+            );
             // Aucun bâtiment sur une rue.
             for road in &a.roads {
                 let r = road.rect;
@@ -873,13 +950,33 @@ mod tests {
         let kit = default_kit();
         let city = City::generate(&params(), &kit).unwrap();
         let entities = city.entities(&kit).unwrap();
-        let buildings = entities.iter().filter(|e| e.contains_key("NavObstacle") && e.get("CityPiece").is_some_and(|c| c["kind"] == "building")).count();
+        let buildings = entities
+            .iter()
+            .filter(|e| {
+                e.contains_key("NavObstacle")
+                    && e.get("CityPiece").is_some_and(|c| c["kind"] == "building")
+            })
+            .count();
         assert_eq!(buildings, city.buildings.len());
         assert!(entities.iter().any(|e| e.contains_key("Landmark")));
         assert!(entities.iter().any(|e| e.contains_key("DirectionalLight")));
-        let err = City::generate(&CityParams { size: [10.0, 10.0], ..params() }, &kit).unwrap_err();
+        let err = City::generate(
+            &CityParams {
+                size: [10.0, 10.0],
+                ..params()
+            },
+            &kit,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("entre 40 et 8000"), "{err}");
-        let err = City::generate(&CityParams { block_size: 25.0, ..params() }, &kit).unwrap_err();
+        let err = City::generate(
+            &CityParams {
+                block_size: 25.0,
+                ..params()
+            },
+            &kit,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("trop petits"), "{err}");
     }
 }

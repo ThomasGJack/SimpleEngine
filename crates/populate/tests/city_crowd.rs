@@ -38,7 +38,11 @@ fn city_of_600m_with_500_npcs_walking() {
     let city = City::generate(&params, &kit).unwrap();
     let entities = city.entities(&kit).unwrap();
     let gen_ms = started.elapsed().as_secs_f32() * 1000.0;
-    println!("ville : {} ; {} entités ; {gen_ms:.0} ms", city.summary(), entities.len());
+    println!(
+        "ville : {} ; {} entités ; {gen_ms:.0} ms",
+        city.summary(),
+        entities.len()
+    );
 
     let mut engine = Engine::new(20.0).unwrap();
     install_nav(&mut engine).unwrap();
@@ -63,7 +67,10 @@ fn city_of_600m_with_500_npcs_walking() {
             },
         )
         .unwrap();
-    println!("entités créées en {:.0} ms", started.elapsed().as_secs_f32() * 1000.0);
+    println!(
+        "entités créées en {:.0} ms",
+        started.elapsed().as_secs_f32() * 1000.0
+    );
 
     let b = city.bounds;
     let config = NavConfig {
@@ -106,10 +113,16 @@ fn city_of_600m_with_500_npcs_walking() {
         };
         let components = [
             ("Name".to_owned(), json!(format!("pnj {i}"))),
-            ("Transform3d".to_owned(), json!({"translation": [p.x, 0.0, p.y]})),
+            (
+                "Transform3d".to_owned(),
+                json!({"translation": [p.x, 0.0, p.y]}),
+            ),
             ("Model3d".to_owned(), json!({"model": "models/kit/pnj.glb"})),
             ("NavAgent".to_owned(), serde_json::to_value(&agent).unwrap()),
-            ("NavWander".to_owned(), serde_json::to_value(&wander).unwrap()),
+            (
+                "NavWander".to_owned(),
+                serde_json::to_value(&wander).unwrap(),
+            ),
         ]
         .into_iter()
         .collect();
@@ -143,7 +156,11 @@ fn city_of_600m_with_500_npcs_walking() {
             let mut q = engine.world.query::<(&EntityId, &Transform3d, &NavAgent)>();
             for (id, t, a) in q.iter(&engine.world) {
                 let p = Vec2::new(t.translation.x, t.translation.z);
-                assert!(!in_building(p), "tick {tick} : PNJ {} dans un bâtiment en {p}", id.0);
+                assert!(
+                    !in_building(p),
+                    "tick {tick} : PNJ {} dans un bâtiment en {p}",
+                    id.0
+                );
                 max_stuck = max_stuck.max(a.stuck_ticks);
             }
         }
@@ -168,7 +185,10 @@ fn city_of_600m_with_500_npcs_walking() {
     assert!(with_arrival >= AGENTS * 9 / 10, "{with_arrival}/{AGENTS}");
     assert!(stats.arrivals >= AGENTS as u64, "{stats:?}");
     let give_up = engine.world.resource::<NavWorld>().settings.give_up_ticks;
-    assert!(max_stuck < give_up, "bloqué {max_stuck} ticks (abandon à {give_up})");
+    assert!(
+        max_stuck < give_up,
+        "bloqué {max_stuck} ticks (abandon à {give_up})"
+    );
     assert!(stats.gave_up <= AGENTS as u64 / 10, "{stats:?}");
     if !cfg!(debug_assertions) {
         // 20 Hz = 50 ms par tick ; la foule doit en prendre une petite part.

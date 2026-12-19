@@ -174,9 +174,10 @@ impl<'a> Exclusions<'a> {
     #[must_use]
     pub fn hit(&self, p: Vec2) -> bool {
         let key = ((p.x / BIN).floor() as i32, (p.y / BIN).floor() as i32);
-        self.bins
-            .get(&key)
-            .is_some_and(|list| list.iter().any(|&i| self.items[i].contains(p, self.clearance)))
+        self.bins.get(&key).is_some_and(|list| {
+            list.iter()
+                .any(|&i| self.items[i].contains(p, self.clearance))
+        })
     }
 }
 
@@ -197,7 +198,10 @@ impl Spacing {
     }
 
     fn key(&self, p: Vec2) -> (i32, i32) {
-        ((p.x / self.cell).floor() as i32, (p.y / self.cell).floor() as i32)
+        (
+            (p.x / self.cell).floor() as i32,
+            (p.y / self.cell).floor() as i32,
+        )
     }
 
     fn free(&self, p: Vec2, spacing: f32) -> bool {
@@ -238,12 +242,7 @@ fn pick_species<'s>(species: &'s [Species], rng: &mut Rng) -> Option<&'s Species
     species.last()
 }
 
-fn accept(
-    s: &Species,
-    p: Vec2,
-    ground: &dyn Ground,
-    exclusions: &Exclusions<'_>,
-) -> Option<f32> {
+fn accept(s: &Species, p: Vec2, ground: &dyn Ground, exclusions: &Exclusions<'_>) -> Option<f32> {
     if ground.is_blocked(p.x, p.y) || exclusions.hit(p) {
         return None;
     }
@@ -260,7 +259,10 @@ fn validate(species: &[Species]) -> Result<f32, PopulateError> {
             "aucune espèce : donnez au moins une espèce (nom, modèle, poids, espacement)".into(),
         ));
     }
-    let min = species.iter().map(|s| s.spacing).fold(f32::INFINITY, f32::min);
+    let min = species
+        .iter()
+        .map(|s| s.spacing)
+        .fold(f32::INFINITY, f32::min);
     if min < 0.3 {
         return Err(PopulateError::InvalidParam(format!(
             "espacement {min} m trop petit (minimum 0,3 m)"
@@ -300,7 +302,10 @@ pub fn scatter(
     let mut rng = Rng::new(rules.seed);
     // Bridson : grille de cellules r/√2, 30 essais autour de chaque point actif.
     let cell = r / std::f32::consts::SQRT_2;
-    let (gw, gh) = ((size.x / cell).ceil() as usize + 1, (size.y / cell).ceil() as usize + 1);
+    let (gw, gh) = (
+        (size.x / cell).ceil() as usize + 1,
+        (size.y / cell).ceil() as usize + 1,
+    );
     let mut grid: Vec<Option<Vec2>> = vec![None; gw * gh];
     let gi = |p: Vec2| -> usize {
         let q = (p - min) / cell;
@@ -407,7 +412,10 @@ pub fn brush_add(
     let excl = Exclusions::new(exclusions, 0.5);
     let max_spacing = species.iter().map(|s| s.spacing).fold(0.5, f32::max);
     let mut spacing = Spacing::new(max_spacing);
-    let lookup: BTreeMap<&str, f32> = species.iter().map(|s| (s.name.as_str(), s.spacing)).collect();
+    let lookup: BTreeMap<&str, f32> = species
+        .iter()
+        .map(|s| (s.name.as_str(), s.spacing))
+        .collect();
     for i in existing {
         let p = Vec2::new(i.position.x, i.position.z);
         if p.distance(center) <= radius + max_spacing * 2.0 {
@@ -573,7 +581,12 @@ mod tests {
     }
 
     fn min_gap_ok(instances: &[Instance], species: &[Species]) -> bool {
-        let sp = |n: &str| species.iter().find(|s| s.name == n).map_or(0.0, |s| s.spacing);
+        let sp = |n: &str| {
+            species
+                .iter()
+                .find(|s| s.name == n)
+                .map_or(0.0, |s| s.spacing)
+        };
         instances.iter().enumerate().all(|(i, a)| {
             instances[i + 1..].iter().all(|b| {
                 a.position.distance(b.position) + 1e-3 >= sp(&a.species).max(sp(&b.species))
@@ -589,23 +602,41 @@ mod tests {
         assert_eq!(a, b);
         assert!(a.len() > 100, "{}", a.len());
         assert!(min_gap_ok(&a, &rules().species));
-        assert!(a.iter().all(|i| (i.position.z - 30.0).abs() > 5.0), "route exclue (+1 m)");
-        let kinds: std::collections::BTreeSet<&str> = a.iter().map(|i| i.species.as_str()).collect();
+        assert!(
+            a.iter().all(|i| (i.position.z - 30.0).abs() > 5.0),
+            "route exclue (+1 m)"
+        );
+        let kinds: std::collections::BTreeSet<&str> =
+            a.iter().map(|i| i.species.as_str()).collect();
         assert!(kinds.len() >= 4, "{kinds:?}");
-        let other = scatter(&ScatterRules { seed: 6, ..rules() }, &FlatGround::new(0.0), &[]).unwrap();
+        let other = scatter(
+            &ScatterRules { seed: 6, ..rules() },
+            &FlatGround::new(0.0),
+            &[],
+        )
+        .unwrap();
         assert_ne!(a, other);
     }
 
     #[test]
     fn slope_and_altitude_rules_filter_points() {
         // Colline : y = x (45°) à gauche, plat à droite.
-        let g = HeightGrid::from_fn(Vec2::ZERO, 1.0, 61, 61, |x, _| if x < 30.0 { x } else { 30.0 });
+        let g = HeightGrid::from_fn(
+            Vec2::ZERO,
+            1.0,
+            61,
+            61,
+            |x, _| if x < 30.0 { x } else { 30.0 },
+        );
         let mut r = rules();
         for s in &mut r.species {
             s.max_slope = 20.0;
         }
         let a = scatter(&r, &g, &[]).unwrap();
-        assert!(a.iter().all(|i| i.position.x > 29.0), "pas de plante sur la pente");
+        assert!(
+            a.iter().all(|i| i.position.x > 29.0),
+            "pas de plante sur la pente"
+        );
         let mut r = rules();
         for s in &mut r.species {
             s.altitude = [10.0, 20.0];
@@ -631,7 +662,9 @@ mod tests {
         all.extend(more);
         assert!(min_gap_ok(&all, &species));
         let gone = brush_remove(&all, Vec2::new(5.0, 0.0), 4.0, None);
-        assert!(gone.iter().all(|&k| Vec2::new(all[k].position.x, all[k].position.z).distance(Vec2::new(5.0, 0.0)) <= 4.0));
+        assert!(gone.iter().all(|&k| {
+            Vec2::new(all[k].position.x, all[k].position.z).distance(Vec2::new(5.0, 0.0)) <= 4.0
+        }));
         let file = InstancesFile::from_instances(&all, &species);
         let text = file.to_json();
         let back = InstancesFile::from_json(&text, "foret.seinstances").unwrap();

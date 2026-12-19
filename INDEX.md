@@ -32,6 +32,8 @@ Dernière mise à jour : phase 10, après les phases 6 à 9, 11, 12, 14 à 17
 | `pixel` (paquet `se_pixel`) | Pixel art : formats, outils, animation | 14 | Phase 14 faite (`.sesprite`/`.seanim`/`.sepalette`, outils, `SpriteAnimation`, import Aseprite, `PixelEditor`) |
 | `platform` (paquet `se_platform`) | Succès, réglages Steam Cloud, overlay ; Steam derrière la feature `steam` | 16 | Phase 16 faite (mode local sans Steam) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
+| `nav` (paquet `se_nav`) | Navigation des PNJ : sol (`Ground`), navmesh auto et dynamique, A* + entonnoir, flow fields, foule à 20 Hz | 28 | Phase 28 faite |
+| `populate` (paquet `se_populate`) | Remplir le monde : kits modulaires `.sekit` (+ `.glb` générés), végétation (Poisson disk, pinceau), villes procédurales | 28 | Phase 28 faite |
 
 ---
 
@@ -136,6 +138,8 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `model_info` | `crates/mcp/src/model_info.rs` | (interne) `def`, `call` | Phase 18 : outil `inspect_model` (bornes, triangles, matériaux, os, animations d'un `.glb`, sans GPU) |
 | `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
+| `populate` | `crates/mcp/src/populate.rs` | `install_populate` (composants + systèmes de navigation et de peuplement, appelé par l'éditeur et le client), `DEFAULT_KIT_PATH` ; (interne) `defs`, `call_populate` | Phase 28 : `city_generate`, `vegetation_scatter`, `vegetation_brush` (un `Command::Batch` par appel : `.sekit` + `.glb` manquants écrits par `WriteFile`, entités créées/supprimées) |
+| `nav` | `crates/mcp/src/nav.rs` | (interne) `defs`, `call_nav` | Phase 28 : `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` |
 
 Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`).
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
@@ -416,6 +420,8 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` | `crates/mcp/src/audio.rs` | 55 |
 | `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
+| `city_generate`, `vegetation_scatter`, `vegetation_brush` | `crates/mcp/src/populate.rs` | 28 |
+| `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` | `crates/mcp/src/nav.rs` | 28 |
 | `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
 
 ---
@@ -438,6 +444,8 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.seanim` | `se_pixel::AnimSheet::from_json` | `export_sheet` + `AnimSheet::to_json` | `crates/pixel/src/anim.rs` |
 | `.sepalette` | `se_pixel::Palette::from_json` | `Palette::to_json` | `crates/pixel/src/palette.rs` |
 | `.ase`, `.aseprite` (import) | `se_pixel::import_aseprite` | — | `crates/pixel/src/aseprite.rs` |
+| `.sekit` (kit modulaire, JSON, `version`) | `se_populate::Kit::from_json` | `Kit::to_json` (+ `default_kit_models` pour les `.glb`) | `crates/populate/src/kit.rs` |
+| `.seinstances` (instances de végétation, JSON, `version`) | `se_populate::InstancesFile::from_json` | `InstancesFile::to_json` | `crates/populate/src/vegetation.rs` |
 
 ### build (`se_build`, binaire `sebuild`)
 
@@ -464,3 +472,28 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `build` | `crates/mcp/src/build.rs` | `BuildJobs` (ressource du monde), `start_build`, `last_build`, `build_running` | Outils `build_game` (permission `run`, build en arrière-plan, `confirm` pour remplacer) et `build_status` (`read`) ; bouton « Build » de l'éditeur (`EditorState::build`, `build_running`, fin annoncée dans la console) |
+
+### nav (`se_nav`) — phase 28
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `ground` | `crates/nav/src/ground.rs` | trait `Ground` (hauteur, pente, zones interdites), `FlatGround`, `HeightGrid` (`from_fn`) | Le sol vu par la navigation ; `se_terrain` l'implémentera (ressource `NavGroundSource`) |
+| `shape` | `crates/nav/src/shape.rs` | `ObstacleShape` (`box` / `circle`), `Footprint` (`rect`, `contains`, `aabb`) | Empreintes au sol |
+| `mesh` | `crates/nav/src/mesh.rs` | `NavMesh` (`build`, `find_path`, `snap`, `nearest_walkable`, `random_point`, `update_obstacles`, `refresh_ground`, `is_walkable`, `height`, `stats`), `NavConfig`, `NavRoute`, `NavStats`, `PolyId`, `CellRect` | Grille marchable → régions convexes par tuile → portails ; A* + entonnoir ; reconstruction locale par tuile |
+| `flow` | `crates/nav/src/flow.rs` | `FlowField` (`build`, `direction`, `distance`, `goal`), `FlowCache` | Champs de directions (Dijkstra) en cache par destination, budget par tick |
+| `agent` | `crates/nav/src/agent.rs` | composants `NavAgent`, `NavWander`, `NavObstacle` ; `NavPath` (cache) ; ressources `NavWorld`, `NavGroundSource` ; `CrowdSettings`, `CrowdStats`, `NavMode`, `NavState` ; `install_nav`, `build_nav_world`, `register_nav_components`, `nav_sync_obstacles`, `nav_step_agents`, `collect_obstacles`, `EXTERNAL_OBSTACLE_BIT` | Systèmes à pas fixe déterministes (agents par `EntityId`), séparation, contournement, arrivées, abandon après blocage |
+| `rng`, `error` | `crates/nav/src/rng.rs`, `error.rs` | `Rng` (sérialisable), `NavError` | Hasard déterministe ; erreurs lisibles (zone, point non marchable, non relié) |
+
+Tests : `crates/nav/tests/crowd.rs` (foule dans des rues, déterminisme, obstacle ajouté par `Command` puis annulé : chemins invalidés et contournement).
+
+### populate (`se_populate`) — phase 28
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `kit` | `crates/populate/src/kit.rs` | `Kit`, `KitPiece`, `PieceKind`, `default_kit`, `default_kit_models`, `BuildingPlan`, `Placement`, `Side`, `Style`, `assemble_building`, `KIT_VERSION`, `KIT_EXTENSION`, `DEFAULT_KIT_DIR` | Kit modulaire `.sekit` ; bâtiments assemblés (murs, fenêtres, portes, toits) |
+| `glb` | `crates/populate/src/glb.rs` | `GlbBuilder`, `MeshPart` | Écriture de `.glb` low-poly (sans toucher à `se_render`) |
+| `vegetation` | `crates/populate/src/vegetation.rs` | `Vegetation` (composant), `Species`, `ScatterRules`, `scatter`, `Brush`, `brush_add`, `brush_remove`, `default_species`, `Instance`, `Exclusions`, `InstancesFile`, `InstanceGroup` | Poisson disk (Bridson) filtré par pente / altitude / distances ; pinceau |
+| `city` | `crates/populate/src/city.rs` | `City` (`generate`, `entities`, `obstacles`, `building_footprints`, `street_point`, `summary`), `CityParams`, `CityPiece`, `Landmark` (composants), `Block`, `BlockKind`, `Road`, `Prop`, `Rect`, `SIDEWALK_HEIGHT`, `city_ground`, `placement_components` | Rues / avenues, îlots, parcelles, bâtiments du kit, places, parcs, décor, lieux remarquables |
+| racine | `crates/populate/src/lib.rs` | `register_populate_components`, `PopulateError` | Composants `CityPiece`, `Landmark`, `Vegetation` (+ navigation) |
+
+Tests : `crates/populate/tests/city_crowd.rs` (**validation phase 28** : ville 600 m, navmesh, 500 PNJ, 2000 ticks ; seuils de temps en release) ; `crates/client/tests/city_crowd_mcp.rs` (tout par MCP : ville, végétation, navmesh, obstacle dynamique + undo, 500 PNJ, captures).

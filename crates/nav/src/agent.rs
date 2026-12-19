@@ -17,7 +17,10 @@ use se_core::{Engine, FixedStep};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use serde::{Deserialize, Serialize};
 
-use crate::{FlatGround, FlowCache, Footprint, Ground, NavConfig, NavError, NavMesh, NavStats, ObstacleShape, Rng};
+use crate::{
+    FlatGround, FlowCache, Footprint, Ground, NavConfig, NavError, NavMesh, NavStats,
+    ObstacleShape, Rng,
+};
 
 /// Les clés d'obstacles ajoutés hors ECS (API Rust) ont ce bit : la synchronisation avec
 /// les entités [`NavObstacle`] ne les touche pas.
@@ -267,9 +270,10 @@ pub fn build_nav_world(
     config: NavConfig,
     settings: CrowdSettings,
 ) -> Result<NavStats, NavError> {
-    let ground: Arc<dyn Ground> = world
-        .get_resource::<NavGroundSource>()
-        .map_or_else(|| Arc::new(FlatGround::new(0.0)) as Arc<dyn Ground>, |g| g.0.clone());
+    let ground: Arc<dyn Ground> = world.get_resource::<NavGroundSource>().map_or_else(
+        || Arc::new(FlatGround::new(0.0)) as Arc<dyn Ground>,
+        |g| g.0.clone(),
+    );
     let obstacles = collect_obstacles(world);
     let mesh = NavMesh::build(config, ground, obstacles)?;
     let stats = mesh.stats();
@@ -439,7 +443,10 @@ pub fn nav_step_agents(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     // Chaque agent a son cache de chemin.
     let missing: Vec<Entity> = world
-        .query_filtered::<Entity, (bevy_ecs::query::With<NavAgent>, bevy_ecs::query::Without<NavPath>)>()
+        .query_filtered::<Entity, (
+            bevy_ecs::query::With<NavAgent>,
+            bevy_ecs::query::Without<NavPath>,
+        )>()
         .iter(world)
         .collect();
     for e in missing {
@@ -509,8 +516,7 @@ pub fn nav_step_agents(world: &mut World) {
             match agent.mode {
                 NavMode::Path => {
                     let stale = path.goal != Some(dest)
-                        || (path.points.is_empty()
-                            && path.failed_version != Some(mesh.version()));
+                        || (path.points.is_empty() && path.failed_version != Some(mesh.version()));
                     if stale {
                         if repath_budget == 0 {
                             agent.state = NavState::Waiting;
@@ -578,7 +584,8 @@ pub fn nav_step_agents(world: &mut World) {
             };
             // Bloqué : contourner par le côté (alterne toutes les `stuck_repath_ticks`).
             if agent.stuck_ticks > settings.stuck_repath_ticks {
-                let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1) + snap.id as u32)
+                let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1)
+                    + snap.id as u32)
                     .is_multiple_of(2)
                 {
                     1.0
@@ -613,7 +620,11 @@ pub fn nav_step_agents(world: &mut World) {
             }
             let step = vel * dt;
             let new = if mesh.is_walkable(pos) {
-                let candidates = [pos + step, Vec2::new(pos.x + step.x, pos.y), Vec2::new(pos.x, pos.y + step.y)];
+                let candidates = [
+                    pos + step,
+                    Vec2::new(pos.x + step.x, pos.y),
+                    Vec2::new(pos.x, pos.y + step.y),
+                ];
                 candidates
                     .into_iter()
                     .find(|c| mesh.is_walkable(*c))
@@ -630,7 +641,8 @@ pub fn nav_step_agents(world: &mut World) {
             } else {
                 agent.stuck_ticks = 0;
             }
-            if agent.stuck_ticks > 0 && agent.stuck_ticks % settings.stuck_repath_ticks.max(1) == 0 {
+            if agent.stuck_ticks > 0 && agent.stuck_ticks % settings.stuck_repath_ticks.max(1) == 0
+            {
                 // Recalcul du chemin depuis la position actuelle.
                 path.points.clear();
                 path.goal = None;

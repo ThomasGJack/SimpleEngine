@@ -11,8 +11,8 @@ use glam::{Vec2, Vec3};
 use se_command::{Command, EntityId};
 use se_ecs::{SerializedComponents, Transform3d};
 use se_nav::{
-    CrowdSettings, NavAgent, NavConfig, NavMode, NavObstacle, NavState, NavWander, NavWorld,
-    Rng, build_nav_world, nav_sync_obstacles,
+    CrowdSettings, NavAgent, NavConfig, NavMode, NavObstacle, NavState, NavWander, NavWorld, Rng,
+    build_nav_world, nav_sync_obstacles,
 };
 use se_populate::{CityPiece, Landmark};
 use serde_json::{Map, Value, json};
@@ -117,7 +117,8 @@ impl ToolContext<'_> {
                 // Emprise de la ville et des obstacles.
                 let mut lo = Vec2::splat(f32::MAX);
                 let mut hi = Vec2::splat(f32::MIN);
-                let mut q = world.query::<(&Transform3d, Option<&CityPiece>, Option<&NavObstacle>)>();
+                let mut q =
+                    world.query::<(&Transform3d, Option<&CityPiece>, Option<&NavObstacle>)>();
                 for (t, c, o) in q.iter(world) {
                     if c.is_none() && o.is_none() {
                         continue;
@@ -232,9 +233,15 @@ impl ToolContext<'_> {
         } else {
             let h = arg_xz(args, "half_extents")?.unwrap_or(Vec2::ONE);
             if !(h.x > 0.0 && h.y > 0.0) {
-                return Err(format!("« half_extents » doivent être > 0, reçu [{}, {}]", h.x, h.y));
+                return Err(format!(
+                    "« half_extents » doivent être > 0, reçu [{}, {}]",
+                    h.x, h.y
+                ));
             }
-            (json!({"box": {"half_extents": [0.5, 0.5]}}), [h.x * 2.0, 1.0, h.y * 2.0])
+            (
+                json!({"box": {"half_extents": [0.5, 0.5]}}),
+                [h.x * 2.0, 1.0, h.y * 2.0],
+            )
         };
         let visible = args.get("visible").and_then(Value::as_bool) != Some(false);
         let name = args
@@ -307,11 +314,15 @@ impl ToolContext<'_> {
         crate::populate::install_populate(self.engine).map_err(|e| e.to_string())?;
         let count = args.get("count").and_then(Value::as_u64).unwrap_or(0);
         if !(1..=MAX_SPAWN).contains(&count) {
-            return Err(format!("argument « count » : entre 1 et {MAX_SPAWN} attendu, reçu {count}"));
+            return Err(format!(
+                "argument « count » : entre 1 et {MAX_SPAWN} attendu, reçu {count}"
+            ));
         }
         let mode = args.get("mode").and_then(Value::as_str).unwrap_or("mixed");
         if !matches!(mode, "path" | "flow" | "mixed") {
-            return Err(format!("argument « mode » : « path », « flow » ou « mixed » attendu, reçu « {mode} »"));
+            return Err(format!(
+                "argument « mode » : « path », « flow » ou « mixed » attendu, reçu « {mode} »"
+            ));
         }
         let seed = args.get("seed").and_then(Value::as_u64).unwrap_or(1);
         let speed = arg_xz(args, "speed")?.unwrap_or(Vec2::new(1.2, 1.8));
@@ -352,8 +363,10 @@ impl ToolContext<'_> {
         }
         let mut targets: Vec<Vec3> = {
             let mut q = world.query::<(&EntityId, &Landmark, &Transform3d)>();
-            let mut v: Vec<(EntityId, Vec3)> =
-                q.iter(world).map(|(id, _, t)| (*id, t.translation)).collect();
+            let mut v: Vec<(EntityId, Vec3)> = q
+                .iter(world)
+                .map(|(id, _, t)| (*id, t.translation))
+                .collect();
             v.sort_by_key(|(id, _)| *id);
             v.into_iter().map(|(_, p)| p).collect()
         };
@@ -387,7 +400,12 @@ impl ToolContext<'_> {
             return Err("aucun point marchable trouvé pour faire apparaître les PNJ : vérifiez la zone (min/max) et le navmesh (nav_build)".to_owned());
         }
         let heights: Vec<f32> = spawns.iter().map(|p| mesh.height(*p)).collect();
-        let first_id = self.engine.world.query::<&NavAgent>().iter(&self.engine.world).count();
+        let first_id = self
+            .engine
+            .world
+            .query::<&NavAgent>()
+            .iter(&self.engine.world)
+            .count();
         let mut commands = missing_default_models(self.assets_root);
         let created = spawns.len();
         for (i, (p, y)) in spawns.iter().zip(heights).enumerate() {
@@ -413,9 +431,18 @@ impl ToolContext<'_> {
                 "Transform3d".into(),
                 json!({"translation": [p.x, y, p.y], "rotation": [0.0, rng.range(0.0, 360.0), 0.0]}),
             );
-            c.insert("Model3d".into(), json!({ "model": model, "tint": tint(&mut rng) }));
-            c.insert("NavAgent".into(), serde_json::to_value(&agent).unwrap_or_default());
-            c.insert("NavWander".into(), serde_json::to_value(&wander).unwrap_or_default());
+            c.insert(
+                "Model3d".into(),
+                json!({ "model": model, "tint": tint(&mut rng) }),
+            );
+            c.insert(
+                "NavAgent".into(),
+                serde_json::to_value(&agent).unwrap_or_default(),
+            );
+            c.insert(
+                "NavWander".into(),
+                serde_json::to_value(&wander).unwrap_or_default(),
+            );
             commands.push(Command::CreateEntity {
                 id: None,
                 components: c,

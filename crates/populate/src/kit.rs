@@ -155,7 +155,9 @@ impl Kit {
     /// # Errors
     /// [`PopulateError::MissingPiece`].
     pub fn first(&self, kind: PieceKind) -> Result<&KitPiece, PopulateError> {
-        self.pieces_of(kind).next().ok_or_else(|| self.missing(kind))
+        self.pieces_of(kind)
+            .next()
+            .ok_or_else(|| self.missing(kind))
     }
 
     /// Pièce par identifiant.
@@ -289,7 +291,12 @@ pub fn default_kit_models() -> Vec<(String, Vec<u8>)> {
             "toit_pentu" => {
                 let mut b = GlbBuilder::new();
                 let r = b.part("tuiles", [0.62, 0.26, 0.16, 1.0]);
-                let (a, bb, c, d) = (v(-0.5, 0.0, -0.5), v(0.5, 0.0, -0.5), v(0.5, 0.0, 0.5), v(-0.5, 0.0, 0.5));
+                let (a, bb, c, d) = (
+                    v(-0.5, 0.0, -0.5),
+                    v(0.5, 0.0, -0.5),
+                    v(0.5, 0.0, 0.5),
+                    v(-0.5, 0.0, 0.5),
+                );
                 let (r0, r1) = (v(-0.5, 1.0, 0.0), v(0.5, 1.0, 0.0));
                 r.polygon(&[a, bb, r1, r0], v(0.0, 0.5, -1.0));
                 r.polygon(&[d, c, r1, r0], v(0.0, 0.5, 1.0));
@@ -313,7 +320,8 @@ pub fn default_kit_models() -> Vec<(String, Vec<u8>)> {
             }
             "sapin" => {
                 let mut b = GlbBuilder::new();
-                b.part("tronc", WOOD).frustum(Vec3::ZERO, 0.18, 0.12, 1.4, 6);
+                b.part("tronc", WOOD)
+                    .frustum(Vec3::ZERO, 0.18, 0.12, 1.4, 6);
                 let f = b.part("aiguilles", PINE);
                 f.frustum(v(0.0, 1.0, 0.0), 1.5, 0.0, 2.6, 8);
                 f.frustum(v(0.0, 2.4, 0.0), 1.1, 0.0, 2.1, 8);
@@ -364,8 +372,13 @@ pub fn default_kit_models() -> Vec<(String, Vec<u8>)> {
                 let mut b = GlbBuilder::new();
                 b.part("jambes", [0.25, 0.25, 0.3, 1.0])
                     .cuboid(v(-0.15, 0.0, -0.1), v(0.15, 0.85, 0.1));
-                b.part("corps", [0.95, 0.95, 0.95, 1.0])
-                    .frustum(v(0.0, 0.85, 0.0), 0.24, 0.2, 0.65, 8);
+                b.part("corps", [0.95, 0.95, 0.95, 1.0]).frustum(
+                    v(0.0, 0.85, 0.0),
+                    0.24,
+                    0.2,
+                    0.65,
+                    8,
+                );
                 b.part("tete", [0.9, 0.72, 0.58, 1.0])
                     .cuboid(v(-0.12, 1.5, -0.12), v(0.12, 1.75, 0.12));
                 b
@@ -531,7 +544,11 @@ pub fn assemble_building(
         if variants.is_empty() {
             return Err(kit.missing(kind));
         }
-        let brick: Vec<&KitPiece> = variants.iter().copied().filter(|p| p.id.contains("brique")).collect();
+        let brick: Vec<&KitPiece> = variants
+            .iter()
+            .copied()
+            .filter(|p| p.id.contains("brique"))
+            .collect();
         if plan.brick && !brick.is_empty() {
             variants = brick;
         } else if variants.len() > brick.len() {
@@ -550,7 +567,11 @@ pub fn assemble_building(
         let y = base_y + floor as f32 * kit.floor_height;
         for side in Side::ALL {
             let along_x = matches!(side, Side::North | Side::South);
-            let n = if along_x { plan.cells[0] } else { plan.cells[1] };
+            let n = if along_x {
+                plan.cells[0]
+            } else {
+                plan.cells[1]
+            };
             let door_at = n / 2;
             for k in 0..n {
                 let offset = (k as f32 + 0.5) * kit.grid - n as f32 * kit.grid * 0.5;
@@ -611,7 +632,8 @@ mod tests {
         assert!(text.contains("\"version\": 1"));
         let back = Kit::from_json(&text, "ville.sekit").unwrap();
         assert_eq!(back, kit);
-        let err = Kit::from_json(&text.replace("\"version\": 1", "\"version\": 9"), "v.sekit").unwrap_err();
+        let err = Kit::from_json(&text.replace("\"version\": 1", "\"version\": 9"), "v.sekit")
+            .unwrap_err();
         assert!(err.to_string().contains("version 9"), "{err}");
         let mut small = kit.clone();
         small.pieces.retain(|p| p.kind != PieceKind::WallDoor);
@@ -625,7 +647,10 @@ mod tests {
             tint: [1.0; 4],
         };
         let err = assemble_building(&small, &plan, 0.0, &mut Rng::new(1)).unwrap_err();
-        assert!(err.to_string().contains("wall_door") && err.to_string().contains("mur ("), "{err}");
+        assert!(
+            err.to_string().contains("wall_door") && err.to_string().contains("mur ("),
+            "{err}"
+        );
         assert_eq!(default_kit_models().len(), kit.pieces.len());
     }
 
@@ -644,11 +669,23 @@ mod tests {
         let pieces = assemble_building(&kit, &plan, 0.15, &mut Rng::new(3)).unwrap();
         // Pourtour 2 × (3 + 2) = 10 murs par étage, 3 étages, + 1 toit.
         assert_eq!(pieces.len(), 31);
-        let doors: Vec<&Placement> = pieces.iter().filter(|p| p.kind == PieceKind::WallDoor).collect();
+        let doors: Vec<&Placement> = pieces
+            .iter()
+            .filter(|p| p.kind == PieceKind::WallDoor)
+            .collect();
         assert_eq!(doors.len(), 1);
-        assert!(doors[0].translation.z < 20.0 - 3.5, "porte au sud : {:?}", doors[0].translation);
+        assert!(
+            doors[0].translation.z < 20.0 - 3.5,
+            "porte au sud : {:?}",
+            doors[0].translation
+        );
         assert_eq!(doors[0].yaw_degrees, 180.0);
-        assert!(pieces.iter().filter(|p| p.kind == PieceKind::Wall).all(|p| p.piece == "mur_brique"));
+        assert!(
+            pieces
+                .iter()
+                .filter(|p| p.kind == PieceKind::Wall)
+                .all(|p| p.piece == "mur_brique")
+        );
         let roof = pieces.last().unwrap();
         assert_eq!(roof.kind, PieceKind::RoofGable);
         assert!((roof.translation.y - 9.15).abs() < 1e-4);

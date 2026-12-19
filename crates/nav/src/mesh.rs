@@ -416,7 +416,8 @@ impl NavMesh {
             self.region[z * w + bx0..z * w + bx1].fill(NONE);
         }
         let mut rects = Vec::new();
-        let free = |m: &Self, x: usize, z: usize| m.walkable[z * w + x] && m.region[z * w + x] == NONE;
+        let free =
+            |m: &Self, x: usize, z: usize| m.walkable[z * w + x] && m.region[z * w + x] == NONE;
         for z in bz0..bz1 {
             for x in bx0..bx1 {
                 if !free(self, x, z) {
@@ -449,8 +450,7 @@ impl NavMesh {
         let size = self.config.tile_cells as f32 * self.config.cell_size;
         let lo = ((min - self.origin) / size).floor();
         let hi = ((max - self.origin) / size).floor();
-        if hi.x < 0.0 || hi.y < 0.0 || lo.x >= self.tiles_x as f32 || lo.y >= self.tiles_z as f32
-        {
+        if hi.x < 0.0 || hi.y < 0.0 || lo.x >= self.tiles_x as f32 || lo.y >= self.tiles_z as f32 {
             return;
         }
         let (x0, z0) = (lo.x.max(0.0) as usize, lo.y.max(0.0) as usize);
@@ -655,7 +655,8 @@ impl NavMesh {
     }
 
     fn out_of_bounds(&self, p: Vec2) -> NavError {
-        let max = self.origin + Vec2::new(self.width as f32, self.depth as f32) * self.config.cell_size;
+        let max =
+            self.origin + Vec2::new(self.width as f32, self.depth as f32) * self.config.cell_size;
         NavError::OutOfBounds {
             x: p.x,
             z: p.y,
@@ -674,12 +675,11 @@ impl NavMesh {
         if self.cell_of(p).is_none() {
             return Err(self.out_of_bounds(p));
         }
-        self.nearest_walkable(p, 4.0)
-            .ok_or(NavError::NotWalkable {
-                x: p.x,
-                z: p.y,
-                radius: 4.0,
-            })
+        self.nearest_walkable(p, 4.0).ok_or(NavError::NotWalkable {
+            x: p.x,
+            z: p.y,
+            radius: 4.0,
+        })
     }
 
     /// Chemin le plus court (approché) de `from` à `to` : A* sur les régions puis
@@ -933,7 +933,9 @@ mod tests {
         assert_eq!(s.cells, 80 * 80);
         assert_eq!(s.walkable_cells, s.cells);
         assert_eq!(s.regions, 25, "un rectangle par tuile : {s:?}");
-        let route = mesh.find_path(Vec2::new(1.0, 1.0), Vec2::new(39.0, 30.0)).unwrap();
+        let route = mesh
+            .find_path(Vec2::new(1.0, 1.0), Vec2::new(39.0, 30.0))
+            .unwrap();
         assert_eq!(route.points.len(), 2, "{:?}", route.points);
     }
 
@@ -944,9 +946,15 @@ mod tests {
         let mesh = NavMesh::build(config(40.0), flat(), [(1, wall)]).unwrap();
         assert!(!mesh.is_walkable(Vec2::new(11.0, 10.0)));
         assert!(!mesh.is_walkable(Vec2::new(12.5, 10.0)), "agrandi du rayon");
-        let route = mesh.find_path(Vec2::new(2.0, 5.0), Vec2::new(20.0, 5.0)).unwrap();
+        let route = mesh
+            .find_path(Vec2::new(2.0, 5.0), Vec2::new(20.0, 5.0))
+            .unwrap();
         assert!(route.points.len() >= 3, "{:?}", route.points);
-        assert!(route.points.iter().any(|p| p.y > 30.0), "{:?}", route.points);
+        assert!(
+            route.points.iter().any(|p| p.y > 30.0),
+            "{:?}",
+            route.points
+        );
         for w in route.points.windows(2) {
             assert!(segment_clear(&mesh, w[0], w[1]), "{:?}", route.points);
         }
@@ -964,18 +972,28 @@ mod tests {
             Footprint::rect(Vec2::new(15.0, 20.0), Vec2::new(0.5, 6.0)),
             Footprint::rect(Vec2::new(25.0, 20.0), Vec2::new(0.5, 6.0)),
         ];
-        let mesh =
-            NavMesh::build(config(40.0), flat(), walls.into_iter().enumerate().map(|(i, w)| (i as u64, w))).unwrap();
-        let err = mesh.find_path(Vec2::new(2.0, 2.0), Vec2::new(20.0, 20.0)).unwrap_err();
+        let mesh = NavMesh::build(
+            config(40.0),
+            flat(),
+            walls.into_iter().enumerate().map(|(i, w)| (i as u64, w)),
+        )
+        .unwrap();
+        let err = mesh
+            .find_path(Vec2::new(2.0, 2.0), Vec2::new(20.0, 20.0))
+            .unwrap_err();
         assert!(err.to_string().contains("aucun chemin"), "{err}");
-        let err = mesh.find_path(Vec2::new(2.0, 2.0), Vec2::new(90.0, 2.0)).unwrap_err();
+        let err = mesh
+            .find_path(Vec2::new(2.0, 2.0), Vec2::new(90.0, 2.0))
+            .unwrap_err();
         assert!(err.to_string().contains("zone couverte"), "{err}");
     }
 
     #[test]
     fn dynamic_obstacle_rebuilds_only_its_tiles_and_reroutes() {
         let mut mesh = NavMesh::build(config(40.0), flat(), []).unwrap();
-        let before = mesh.find_path(Vec2::new(2.0, 20.0), Vec2::new(38.0, 20.0)).unwrap();
+        let before = mesh
+            .find_path(Vec2::new(2.0, 20.0), Vec2::new(38.0, 20.0))
+            .unwrap();
         assert_eq!(before.points.len(), 2);
         let v = mesh.version();
         // Mur qui coupe presque toute la carte, avec un passage en z > 36.
@@ -983,15 +1001,23 @@ mod tests {
         let dirty = mesh.update_obstacles([(7, Some(wall))]);
         assert!(!dirty.is_empty() && dirty.len() < 25, "{dirty:?}");
         assert!(mesh.version() > v);
-        let after = mesh.find_path(Vec2::new(2.0, 20.0), Vec2::new(38.0, 20.0)).unwrap();
-        assert!(after.points.iter().any(|p| p.y > 36.0), "{:?}", after.points);
+        let after = mesh
+            .find_path(Vec2::new(2.0, 20.0), Vec2::new(38.0, 20.0))
+            .unwrap();
+        assert!(
+            after.points.iter().any(|p| p.y > 36.0),
+            "{:?}",
+            after.points
+        );
         for w in after.points.windows(2) {
             assert!(segment_clear(&mesh, w[0], w[1]));
         }
         // Même obstacle à l'identique : rien à refaire. Retrait : ligne droite.
         assert!(mesh.update_obstacles([(7, Some(wall))]).is_empty());
         mesh.update_obstacles([(7, None)]);
-        let back = mesh.find_path(Vec2::new(2.0, 20.0), Vec2::new(38.0, 20.0)).unwrap();
+        let back = mesh
+            .find_path(Vec2::new(2.0, 20.0), Vec2::new(38.0, 20.0))
+            .unwrap();
         assert_eq!(back.points.len(), 2);
         // Après reconstruction, la carte des régions est identique à une construction neuve.
         let fresh = NavMesh::build(config(40.0), flat(), []).unwrap();
