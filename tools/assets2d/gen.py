@@ -304,7 +304,7 @@ for i, (x, y) in enumerate([(12.5, 4.5), (13.5, 4.5), (12.5, 5.5), (17.0, 10.0)]
                          Occluder2d={"size": [0.9, 0.9]}))
 write_scene("donjon_2d.sescene", donjon)
 
-GW, GH = 40, 4
+GW, GH = 40, 9
 ground = [5 if y == GH - 1 else 8 for y in range(GH) for _ in range(GW)]
 exterieur = [
     entity(Name="éclairage", Lighting2d={"ambient": [0.55, 0.55, 0.7], "shadows": True}),
@@ -317,7 +317,7 @@ exterieur = [
     entity(Name="collines", Transform={"translation": [0, 4]},
            Sprite={"image": "2d/collines.png", "size": [16, 8]},
            ParallaxLayer={"factor": [0.5, 0.3], "repeat_x": True}),
-    entity(Name="sol", Transform={"translation": [-20, -2]},
+    entity(Name="sol", Transform={"translation": [-20, -7]},
            Tilemap={"width": GW, "height": GH, "tileset": "2d/donjon_tiles.png", "columns": 8,
                     "tiles": ground}),
     entity(Name="héros rouge", Transform={"translation": [-3, 2.5]},
@@ -346,7 +346,7 @@ tuiles = [
            Tilemap={"shape": "isometric", "width": IW, "height": IH, "cell_size": [2, 1],
                     "tileset": "2d/iso_tiles.png", "tile_px": [32, 16], "columns": 2,
                     "tiles": iso_tiles}),
-    entity(Name="hexagonale", Transform={"translation": [2, -3]},
+    entity(Name="hexagonale", Transform={"translation": [9, -3]},
            Tilemap={"shape": "hex_pointy", "width": HW, "height": HH, "cell_size": [1, 1],
                     "tileset": "2d/hex_tiles.png", "tile_px": [16, 16], "columns": 3,
                     "tiles": hex_tiles}),
@@ -356,16 +356,16 @@ write_scene("tuiles_iso_hex.sescene", tuiles)
 village = [
     entity(Name="soleil", DirectionalLight={"direction": [-0.5, -0.8, -0.35], "intensity": 3.2,
                                             "ambient": [0.22, 0.24, 0.3], "shadows": True}),
-    entity(Name="caméra", Transform3d={"translation": [0, 6, 14]},
-           Camera3d={"fov": 50, "target": [0, 1, 0]}),
-    entity(Name="sol", Transform3d={"translation": [0, 0, 0]}, Model3d={"model": "models/sol.glb"}),
+    entity(Name="caméra", Transform3d={"translation": [0, 5, 16]},
+           Camera3d={"fov": 50, "target": [0, 1, 2]}),
+    entity(Name="sol", Transform3d={"translation": [0, 0, 0]}, Model3d={"model": "models/village.glb"}),
 ]
-for i in range(14):
-    a = i * 2.399
-    r = 2.5 + (i % 5) * 1.3
-    village.append(entity(Name=f"arbre_{i}", Transform3d={"translation": [round(math.cos(a) * r, 2), 0, round(math.sin(a) * r - 1, 2)]},
+for i in range(9):
+    x = -7 + i * 1.75
+    z = 4.5 + (1.2 if i % 2 else 0)
+    village.append(entity(Name=f"arbre_{i}", Transform3d={"translation": [round(x, 2), 0, z]},
                           Billboard={"image": "2d/arbre.png", "size": [2.0, 3.0]}))
-village.append(entity(Name="héros", Transform3d={"translation": [0, 0, 2]},
-                      Billboard={"image": "2d/heros.png", "size": [1.2, 1.2]}))
+village.append(entity(Name="héros", Transform3d={"translation": [0.8, 0, 7.5]},
+                      Billboard={"image": "2d/heros.png", "size": [1.6, 1.6]}))
 write_scene("village_25d.sescene", village)
 print("assets et scènes de la phase 25 générés")

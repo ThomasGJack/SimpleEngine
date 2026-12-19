@@ -7,7 +7,8 @@ use anyhow::{Context, Result};
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_core::{interpolated_transform3d, scene_entities};
-use se_ecs::{ComponentRegistry, Model3d, Transform3d};
+use se_ecs::{Billboard, BillboardMode, ComponentRegistry, Model3d, Transform3d};
+use se_render2d::{Facing, billboard_matrix};
 use se_render::{
     Camera3d, DirectionalLight, FrameStatus, ModelData, ModelId, ModelInstance, OffscreenRenderer,
     Renderer3d, WindowRenderer,
@@ -76,6 +77,45 @@ pub struct Scene3d {
     pub light: DirectionalLight,
     /// Modèles à dessiner, dans l'ordre de la scène.
     pub instances: Vec<ModelInstance>,
+    /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
+    pub billboards: Vec<BillboardItem>,
+}
+
+/// Sprite 2.5D à placer face à la caméra.
+#[derive(Debug, Clone, Copy)]
+pub struct BillboardItem {
+    /// Modèle (silhouette du sprite).
+    pub model: ModelId,
+    /// Bas du sprite.
+    pub position: Vec3,
+    /// Taille en mètres.
+    pub size: [f32; 2],
+    /// Orientation.
+    pub facing: Facing,
+    /// Rotation du `Transform3d` (mode fixe).
+    pub rotation: glam::Quat,
+    /// Teinte.
+    pub tint: [f32; 4],
+}
+
+/// Charge un modèle : `.png` = sprite 2.5D (silhouette), sinon fichier `.glb`.
+///
+/// # Errors
+/// Fichier absent ou invalide, image entièrement transparente.
+pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError> {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+        let image = se_render::ImageData::from_png_file(path)?;
+        let name = path.display().to_string();
+        return se_render2d::billboard_model(&image, &name)?.ok_or_else(|| {
+            se_render::RenderError::Model {
+                origin: name.clone(),
+                message: "sprite 2.5D : image entièrement transparente, rien à afficher \
+                          (pixels opaques = alpha ≥ 128)"
+                    .to_owned(),
+            }
+        });
+    }
+    ModelData::from_glb_file(path)
 }
 
 impl Scene3d {
@@ -84,20 +124,36 @@ impl Scene3d {
     pub fn camera_or_framing(&self, renderer: &Renderer3d, aspect: f32) -> Camera3d {
         self.camera.unwrap_or_else(|| {
             let (min, max) = renderer
-                .scene_bounds(&self.instances)
+                .scene_bounds(&self.all_instances(Vec3::new(0.0, 0.0, 1e6)))
                 .unwrap_or((Vec3::splat(-5.0), Vec3::splat(5.0)));
             Camera3d::framing(min, max, Vec3::new(0.9, 0.75, 1.3), aspect)
         })
     }
 }
 
-/// `true` si la scène contient au moins un `Model3d` ou une `Camera3d` : elle s'affiche en 3D.
+impl Scene3d {
+    /// Modèles + sprites 2.5D tournés vers une caméra placée en `eye`.
+    #[must_use]
+    pub fn all_instances(&self, eye: Vec3) -> Vec<ModelInstance> {
+        let mut out = self.instances.clone();
+        out.extend(self.billboards.iter().map(|b| ModelInstance {
+            model: b.model,
+            transform: billboard_matrix(b.position, b.size, b.facing, b.rotation, eye),
+            tint: b.tint,
+        }));
+        out
+    }
+}
+
+/// `true` si la scène contient au moins un `Model3d`, une `Camera3d` ou un `Billboard` :
+/// elle s'affiche en 3D.
 #[must_use]
 pub fn has_3d(world: &mut World) -> bool {
     world
         .query_filtered::<(), bevy_ecs::query::Or<(
             bevy_ecs::query::With<Model3d>,
             bevy_ecs::query::With<se_ecs::Camera3d>,
+            bevy_ecs::query::With<Billboard>,
         )>>()
         .iter(world)
         .next()
@@ -122,6 +178,7 @@ where
         camera: None,
         light: DirectionalLight::default(),
         instances: Vec::new(),
+        billboards: Vec::new(),
     };
     let mut light_found = false;
     for entity in scene_entities(world, registry) {
@@ -135,6 +192,23 @@ where
                 model: id,
                 transform: transform.matrix(),
                 tint: model.tint,
+            });
+        }
+        if let Some(b) = entity_ref.get::<Billboard>()
+            && !b.image.is_empty()
+        {
+            let id = models.get_or_load(&b.image, load)?;
+            scene.billboards.push(BillboardItem {
+                model: id,
+                position: transform.translation,
+                size: [b.size[0] * transform.scale.x, b.size[1] * transform.scale.y],
+                facing: match b.mode {
+                    BillboardMode::Cylindrical => Facing::Cylindrical,
+                    BillboardMode::Spherical => Facing::Spherical,
+                    BillboardMode::Fixed => Facing::Fixed,
+                },
+                rotation: transform.quat(),
+                tint: b.color,
             });
         }
         if scene.camera.is_none()
@@ -174,7 +248,7 @@ fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Camer
 fn window_loader(
     renderer: &mut WindowRenderer,
 ) -> impl FnMut(&Path) -> Result<ModelId, se_render::RenderError> + '_ {
-    |path| ModelData::from_glb_file(path).and_then(|model| renderer.load_model(&model))
+    |path| load_model_data(path).and_then(|model| renderer.load_model(&model))
 }
 
 /// Dessine la scène 3D du monde dans la fenêtre.
@@ -192,11 +266,12 @@ pub fn render_window(
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let camera = scene.camera_or_framing(renderer.renderer_3d()?, aspect);
+    let instances = scene.all_instances(camera.position);
     let frame = se_render::Frame3d {
         light: scene.light,
-        ..se_render::Frame3d::new(camera, &scene.instances)
+        ..se_render::Frame3d::new(camera, &instances)
     };
-    Ok((renderer.render_3d(&frame)?, scene.instances.len()))
+    Ok((renderer.render_3d(&frame)?, instances.len()))
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).
@@ -215,7 +290,7 @@ pub fn render_offscreen(
 ) -> Result<se_render::ImageData> {
     let alpha = engine.alpha();
     let mut load =
-        |path: &Path| ModelData::from_glb_file(path).and_then(|model| renderer.load_model(&model));
+        |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
     let scene = collect_3d(
         &mut engine.world,
         &engine.registry,
@@ -229,7 +304,7 @@ pub fn render_offscreen(
     if let Some(eye) = eye {
         let target = look_at.unwrap_or_else(|| {
             three
-                .scene_bounds(&scene.instances)
+                .scene_bounds(&scene.all_instances(eye))
                 .map_or(Vec3::ZERO, |(min, max)| (min + max) * 0.5)
         });
         camera = Camera3d {
@@ -238,9 +313,10 @@ pub fn render_offscreen(
             ..Camera3d::look_at(eye, target)
         };
     }
+    let instances = scene.all_instances(camera.position);
     let frame = se_render::Frame3d {
         light: scene.light,
-        ..se_render::Frame3d::new(camera, &scene.instances)
+        ..se_render::Frame3d::new(camera, &instances)
     };
     Ok(renderer.render_3d(&frame)?)
 }
