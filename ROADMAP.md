@@ -80,9 +80,10 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** crate `pixel`, panneau éditeur (crayon, gomme, ligne, rectangle, cercle, remplissage, pipette, symétrie, calques, palette `.sepalette`, frames, onion skin), formats `.sesprite` / `.seanim`, export spritesheet rechargée à chaud, import Aseprite (`asefile`). Outils MCP `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate`.
 - **Validé si :** l'IA crée via MCP un objet 32×32 animé (4 frames) qui apparaît en jeu sans redémarrage ; un humain peut l'éditer ensuite dans le panneau.
 
-### [ ] Phase 15 — Physique
+### [x] Phase 15 — Physique
 - **Livrables :** collisions AABB maison (si pas déjà fait), puis `rapier2d` derrière un composant `RigidBody`, calculé côté serveur.
 - **Validé si :** 500 objets physiques sur le serveur à 20 Hz, état identique entre deux exécutions avec les mêmes entrées.
+- **Fait :** `crates/physics/tests/determinism.rs` (500 objets, 400 ticks à 20 Hz, deux exécutions identiques octet pour octet, 0,44 ms par tick en release, moteur headless = celui du serveur).
 
 ### [ ] Phase 16 — Build et Steam
 - **Livrables :** bouton « Build » (runtime release sans éditeur ni MCP + `.sepak`), crate `platform` avec `steamworks` (succès, Steam Cloud pour les réglages, overlay) derrière une feature.
