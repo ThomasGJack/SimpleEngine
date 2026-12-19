@@ -57,8 +57,13 @@ fn default_cave_length() -> f32 {
 }
 
 /// Un relief de la recette. Positions (x, z) et tailles en mètres.
+///
+/// En JSON, un relief s'écrit `{"type": "mountain", "center": [0, -600], …}` (champ
+/// `type`). Ce format est assuré par [`tagged_features`] : la dérivation serde « interne »
+/// (`tag = "type"`) ne relit pas les nombres décimaux quand `serde_json` a la fonction
+/// `arbitrary_precision` (activée dans tout le workspace).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Feature {
     /// Montagne : sommet de `height` m au centre, base de `radius` m.
     Mountain {
@@ -246,7 +251,7 @@ pub struct TerrainRecipe {
     #[serde(default)]
     pub erosion: ErosionSettings,
     /// Reliefs, appliqués dans l'ordre (rivières, routes et grottes après l'érosion).
-    #[serde(default)]
+    #[serde(default, with = "tagged_features")]
     pub features: Vec<Feature>,
 }
 
@@ -265,6 +270,88 @@ impl Default for TerrainRecipe {
             erosion: ErosionSettings::default(),
             features: Vec::new(),
         }
+    }
+}
+
+/// (Dé)sérialisation des reliefs au format `{"type": "<nom>", …champs}`, en passant par
+/// `serde_json::Value` (forme externe `{"<nom>": {…}}` de [`Feature`] en interne).
+pub mod tagged_features {
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde_json::{Map, Value};
+
+    use super::Feature;
+
+    /// Types de reliefs connus (pour les messages d'erreur).
+    pub const KINDS: &str =
+        "mountain, hill, plateau, valley, lake, island, coast, plain, river, road, cave";
+
+    /// Un relief → objet JSON avec champ `type`.
+    ///
+    /// # Errors
+    /// Jamais en pratique (sérialisation JSON).
+    pub fn to_tagged(f: &Feature) -> Result<Value, serde_json::Error> {
+        match serde_json::to_value(f)? {
+            Value::Object(outer) => {
+                let mut obj = Map::new();
+                for (kind, fields) in outer {
+                    obj.insert("type".to_owned(), Value::String(kind));
+                    if let Value::Object(fields) = fields {
+                        obj.extend(fields);
+                    }
+                }
+                Ok(Value::Object(obj))
+            }
+            Value::String(kind) => Ok(serde_json::json!({ "type": kind })),
+            other => Err(serde_json::Error::custom(format!("relief inattendu : {other}"))),
+        }
+    }
+
+    /// Objet JSON avec champ `type` → relief, erreurs lisibles.
+    ///
+    /// # Errors
+    /// Pas un objet, `type` absent ou inconnu, champ manquant ou en trop.
+    pub fn from_tagged(v: Value) -> Result<Feature, serde_json::Error> {
+        let Value::Object(mut obj) = v else {
+            return Err(serde_json::Error::custom(format!(
+                "relief : objet {{\"type\": …}} attendu, reçu {v}"
+            )));
+        };
+        let Some(Value::String(kind)) = obj.remove("type") else {
+            return Err(serde_json::Error::custom(format!(
+                "relief sans champ \"type\" (types possibles : {KINDS})"
+            )));
+        };
+        let mut outer = Map::new();
+        outer.insert(kind.clone(), Value::Object(obj));
+        serde_json::from_value(Value::Object(outer))
+            .map_err(|e| serde_json::Error::custom(format!("relief « {kind} » : {e}")))
+    }
+
+    /// Sérialise la liste.
+    ///
+    /// # Errors
+    /// Erreur du sérialiseur.
+    pub fn serialize<S: Serializer>(features: &[Feature], s: S) -> Result<S::Ok, S::Error> {
+        let values = features
+            .iter()
+            .map(to_tagged)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(<S::Error as serde::ser::Error>::custom)?;
+        values.serialize(s)
+    }
+
+    /// Désérialise la liste.
+    ///
+    /// # Errors
+    /// Relief invalide (le message nomme son numéro).
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Feature>, D::Error> {
+        let values = Vec::<Value>::deserialize(d)?;
+        values
+            .into_iter()
+            .enumerate()
+            .map(|(k, v)| from_tagged(v).map_err(|e| D::Error::custom(format!("relief n° {k} : {e}"))))
+            .collect()
     }
 }
 
@@ -506,7 +593,7 @@ impl TerrainRecipe {
                     let bell = (1.0 - t * t).powi(2);
                     let r = ridges.ridged(p);
                     let shape = bell * (1.0 - 0.45 * sharp) + bell.powf(0.6) * r * 0.45 * sharp;
-                    h + height * shape * (0.8 + 0.2 * r)
+                    h + height * shape
                 });
             }
             Feature::Hill { center, radius, height } => {
@@ -652,7 +739,7 @@ mod tests {
         let a = r.generate().unwrap();
         let b = r.generate().unwrap();
         assert_eq!(a.heights, b.heights);
-        assert!(a.height_at(0.0, -150.0) > 150.0);
+        assert!(a.height_at(0.0, -150.0) > 150.0, "sommet {}", a.height_at(0.0, -150.0));
         assert!(a.height_at(0.0, 120.0) < r.water_level);
         assert_eq!(a.splines.len(), 1);
         let json = serde_json::to_string(&r).unwrap();

@@ -308,7 +308,7 @@ mod tests {
         t.save(&path).unwrap();
         assert!(dir.join("cartes/ile.heights.png").exists());
         assert!(dir.join("cartes/ile.weights1.png").exists());
-        let back = Terrain::load(&path).unwrap();
+        let back = Terrain::load(&path).unwrap_or_else(|e| panic!("{e}\n{}", std::fs::read_to_string(&path).unwrap()));
         let (lo, hi) = t.heights.min_max();
         let tol = (hi - lo) / 65535.0 + 1e-4;
         for (a, b) in t.heights.data().iter().zip(back.heights.data()) {
