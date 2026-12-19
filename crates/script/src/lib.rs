@@ -5,7 +5,8 @@
 //! fonction `on_tick(self, dt)` des entités qui portent un composant [`Script`].
 //!
 //! Règle d'or : l'état vit dans l'ECS. Les scripts lisent et écrivent les composants par
-//! l'API (`entity.get`, `entity.set`, `world.query`…) ; leurs variables globales sont
+//! l'API (`entity.get`, `entity.set`, `world.query`, `input.key_down`…) et rangent leur
+//! état de jeu dans le composant [`Data`] ; leurs variables globales sont
 //! gelées après le chargement, si bien qu'un rechargement ne perd jamais rien.
 //!
 //! ```lua
@@ -27,7 +28,7 @@ mod host;
 mod log;
 mod watch;
 
-pub use component::{Script, register_script_component};
+pub use component::{Data, Script, register_script_component};
 pub use error::ScriptError;
 pub use host::{DEFAULT_TICK_BUDGET, ScriptHost, run_scripts};
 pub use log::{LogLevel, ScriptLog, ScriptLogs};

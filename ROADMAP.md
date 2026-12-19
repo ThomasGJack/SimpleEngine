@@ -32,7 +32,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** crate `mcp` (`rmcp`, HTTP `127.0.0.1` + stdio, token), outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`. Tous passent par `command`.
 - **Validé si :** Claude Code connecté crée 3 entités, prend une capture d'écran et la décrit correctement ; un `undo` dans le moteur annule l'action de l'IA.
 
-### [ ] Phase 6 — Éditeur de base
+### [x] Phase 6 — Éditeur de base
 - **Livrables :** `egui_dock` avec panneaux Viewport (Play/Pause/Step), Console, Journal IA, Hiérarchie, Inspecteur, Assets. Paramètres > IA (MCP on/off, port, token, permissions, bouton « Copier la config » pour Claude Code / Codex / LM Studio).
 - **Validé si :** **Test Pong** — une IA crée un Pong jouable de A à Z (`examples/pong`) uniquement via MCP, sans édition manuelle du code.
 

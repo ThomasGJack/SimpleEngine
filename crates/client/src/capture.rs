@@ -3,9 +3,9 @@
 use glam::Vec2;
 use se_core::Engine;
 use se_mcp::ScreenshotRequest;
-use se_render::{Camera2d, ImageData, OffscreenRenderer, TextureFilter};
+use se_render::{Camera2d, OffscreenRenderer, TextureFilter};
 
-use crate::view::{SceneTextures, collect_sprites, sprite_bounds};
+use crate::view::{SceneTextures, collect_sprites, load_image, sprite_bounds};
 
 /// Rend la scène dans une image, avec son propre contexte GPU (indépendant de la fenêtre).
 pub struct Capturer {
@@ -53,9 +53,8 @@ impl Capturer {
         let Some((_, _, renderer)) = self.renderer.as_mut() else {
             return Err("capture impossible : pas de rendu".to_owned());
         };
-        let mut load = |path: &std::path::Path| {
-            ImageData::from_png_file(path).and_then(|img| renderer.load_texture(&img))
-        };
+        let mut load =
+            |path: &std::path::Path| load_image(path).and_then(|img| renderer.load_texture(&img));
         let alpha = engine.alpha();
         let sprites = collect_sprites(
             &mut engine.world,

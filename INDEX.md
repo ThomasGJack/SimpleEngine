@@ -18,7 +18,7 @@ Dernière mise à jour : phase 15 (terminée)
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) |
 | `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) |
 | `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
-| `editor` (paquet `editor`, binaire) | Éditeur egui | 0, 6 | Créé (squelette) |
+| `editor` (paquet `editor`, binaire + bibliothèque) | Éditeur egui | 0, 6 | Phase 6 faite (egui_dock, 6 panneaux, Play/Pause/Step/Stop, Paramètres > IA, serveur MCP intégré) |
 | `input` | Système d'actions | 7 | À créer |
 | `audio` | kira | 7 | À créer |
 | `ui` | UI en jeu (taffy) | 7 | À créer |
@@ -65,7 +65,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/core/src/lib.rs` | `ENGINE_NAME`, `ENGINE_VERSION`, ré-exports ci-dessous | Identité du moteur |
-| `engine` | `crates/core/src/engine.rs` | `Engine` (`new`, `world`, `registry`, `add_fixed_systems`, `tick`, `run_ticks`, `advance`, `alpha`, `step`, `tick_count`, `load_scene`, `save_scene`), `Tick`, `FixedStep`, `DEFAULT_TICK_RATE` (20 Hz) | Monde ECS + logique à pas fixe, exécutée sur un seul fil (déterministe) |
+| `engine` | `crates/core/src/engine.rs` | `PressedKeys` (touches enfoncées, noms en minuscules), `Engine` (`new`, `world`, `registry`, `add_fixed_systems`, `tick`, `run_ticks`, `advance`, `alpha`, `step`, `tick_count`, `load_scene`, `save_scene`), `Tick`, `FixedStep`, `DEFAULT_TICK_RATE` (20 Hz) | Monde ECS + logique à pas fixe, exécutée sur un seul fil (déterministe) |
 | `time` | `crates/core/src/time.rs` | `FixedClock` (`from_hz`, `accumulate`, `alpha`, `step`, `DEFAULT_MAX_TICKS_PER_UPDATE`) | Accumulateur de temps ; rattrapage plafonné à 5 ticks par image |
 | `interpolation` | `crates/core/src/interpolation.rs` | `PreviousTransform`, `snapshot_previous_transforms`, `interpolated_transform` | `Transform` du tick précédent, mélange pour le rendu |
 | `scene` | `crates/core/src/scene.rs` | `SceneFile`, `SceneEntity`, `SceneOrder`, `SCENE_VERSION`, `SCENE_EXTENSION`, `load_scene`, `load_scene_str`, `save_scene`, `scene_to_string`, `world_to_scene`, `scene_entities` | Lecture/écriture `.sescene` (tout ou rien, sortie déterministe) |
@@ -98,8 +98,8 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `host` | `crates/script/src/host.rs` | `ScriptHost` (`new`, `watch`, `reload`, `check`, `poll_changes`, `run_tick`, `loaded`, `reload_count`, `load_error`, `set_budget`, champ `logs`), `run_scripts` (système exclusif), `DEFAULT_TICK_BUDGET` | Machine Luau sandboxée, un environnement gelé par script, `on_tick(self, dt)` par ordre d'ID |
-| `api` | `crates/script/src/api.rs` | (interne) `entity.get/set/remove/create/delete/exists`, `world.query/tick`, `log.info/warn/error` | API exposée ; écritures = `Command::apply` |
-| `component` | `crates/script/src/component.rs` | `Script` (`path`), `register_script_component` | Composant « Script » |
+| `api` | `crates/script/src/api.rs` | (interne) `entity.get/set/remove/create/delete/exists`, `world.query/tick`, `input.key_down(nom)`, `log.info/warn/error` | API exposée ; écritures = `Command::apply` |
+| `component` | `crates/script/src/component.rs` | `Script` (`path`), `Data` (objet JSON libre), `register_script_component` | Composants « Script » et « Data » (état de gameplay des scripts, dans l'ECS) |
 | `convert` | `crates/script/src/convert.rs` | (interne) `json_to_lua`, `lua_to_json` | JSON des composants ↔ tables Luau |
 | `log` | `crates/script/src/log.rs` | `ScriptLogs` (`push`, `push_lua_error`, `entries`, `since`), `ScriptLog`, `LogLevel` | Console : fichier + ligne |
 | `watch` | `crates/script/src/watch.rs` | (interne) `ScriptWatcher` | `notify` sur le dossier des scripts |
@@ -126,9 +126,10 @@ Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture,
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `main` | `crates/client/src/main.rs` | `main()` | Physique installée après les scripts. `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused` ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
-| `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load`, `len`), `collect_sprites`, `find_asset_root`, `sprite_bounds` | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
+| `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load`, `len`), `collect_sprites`, `find_asset_root`, `sprite_bounds`, `load_image`, `BUILTIN_WHITE` (`"@white"`, carré blanc intégré) | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
 | `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`) | Capture PNG hors écran (outil `screenshot`) |
 | `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`) | Branche le serveur MCP sur la boucle du client |
+| `keys` | `crates/client/src/keys.rs` | `key_name`, `apply_key`, `release_all` | Clavier winit → ressource `PressedKeys` (noms : `w`, `space`, `arrowup`…) |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
 
 Tests, outils et données :
@@ -148,7 +149,7 @@ Tests, outils et données :
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/render/src/lib.rs` | ré-exports ci-dessous | Point d'entrée du crate |
-| `window` | `crates/render/src/window.rs` | `WindowRenderer` (`new`, `resize`, `render`, `set_vsync`, `load_png_file`, `sprites_mut`), `FrameStatus` | Surface wgpu d'une fenêtre `winit` ; minimisation (taille 0) et surface perdue gérées |
+| `window` | `crates/render/src/window.rs` | `WindowRenderer` (`new`, `resize`, `render`, `set_vsync`, `load_png_file`, `load_texture`, `sprites_mut`), `FrameStatus` | Surface wgpu d'une fenêtre `winit` ; minimisation (taille 0) et surface perdue gérées |
 | `offscreen` | `crates/render/src/offscreen.rs` | `OffscreenRenderer` (`new`, `load_texture`, `render` → `ImageData`) | Rendu sans fenêtre + relecture des pixels (tests, futur `screenshot`) |
 | `sprite` | `crates/render/src/sprite.rs`, `sprite.wgsl` | `Sprite` (`texture`, `position`, `size`, `rotation`, `color`, `filter`), `SpriteRenderer` (`load_texture`, `load_png_file`, `draw`, `set_default_filter`, `clear_color`) | Pipeline instancié, un appel de dessin par suite de sprites de même texture + filtrage |
 | `camera` | `crates/render/src/camera.rs` | `Camera2d` (`position`, `view_height`, `view_projection`, `visible_size`, `screen_to_world`) | Caméra orthographique, Y vers le haut, 1 unité = 1 m, hauteur visible fixe |
@@ -191,7 +192,14 @@ Tests et démo :
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `main` | `crates/editor/src/main.rs` | `main()` | Affiche nom + version (squelette) |
+| `main` | `crates/editor/src/main.rs` | `main()` | `cargo run -p editor [-- --project D] [--scene F] [--seconds N]` ; config MCP dans `<projet>/.simpleengine/mcp.toml` ; clavier → jeu pendant la lecture quand la souris est sur le viewport |
+| `state` | `crates/editor/src/state.rs` | `EditorState` (`new`, `mode`, `execute`, `undo`, `redo`, `create_entity`, `delete_selected`, `open_scene`, `save_scene`, `play`, `pause`, `step`, `stop`, `update`, `start_mcp`, `stop_mcp`, `save_mcp_config`, `mcp_url`), `PlayMode` | État de l'éditeur sans UI : moteur, historique, MCP, console ; Stop restaure la scène (IDs compris) |
+| `panels` | `crates/editor/src/panels.rs` | `EditorUi`, `Tab`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
+| `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
+| `gfx` | `crates/editor/src/gfx.rs` | `Gfx` | Fenêtre, surface wgpu, egui-winit + egui-wgpu |
+| `theme` | `crates/editor/src/theme.rs` | `color::*`, `apply`, `panel_frame`, `section`, `pill`, `accent_button` | Thème « Forge Doux » (polices Manrope + JetBrains Mono, `crates/editor/assets/fonts`, licence OFL) |
+
+Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong` (créée uniquement via MCP : `write_script`, `create_entity`, `set_component`, `save_scene`) se joue et Stop la restaure. Jouer : `cargo run -p editor -- --project examples/pong --scene examples/pong/assets/scenes/pong.sescene`, Play, souris sur le viewport, W/S et flèches.
 
 ---
 
@@ -199,7 +207,7 @@ Tests et démo :
 
 | Outil | Fichier | Phase |
 |---|---|---|
-| _(aucun pour l'instant)_ | | |
+| `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` | `crates/mcp/src/dispatch.rs` | 5 (servis aussi par l'éditeur en phase 6) |
 
 ---
 

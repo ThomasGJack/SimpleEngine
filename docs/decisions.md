@@ -180,6 +180,20 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Chemins | Relatifs au dossier `assets` (scènes) ou des scripts, sans `..` ni racine, extension vérifiée | Pas d'accès hors du projet |
 | stdio | `client --mcp-stdio <client>` : permissions de ce client de la configuration ; les messages du moteur passent sur stderr | stdout est réservé au protocole |
 
+## Éditeur (phase 6)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Versions | `egui` / `egui-wgpu` (sans fonctionnalités par défaut) / `egui-winit` 0.38, `egui_dock` 0.23 ; **`wgpu` ramené de 31 à 30** | `egui-wgpu` 0.38 dépend de `wgpu` 30 ; deux versions de `wgpu` dans le même binaire sont incompatibles |
+| Thème | « Forge Doux » choisi par Thomas : fond #18191c, panneaux #232428, accent #f08a3c, rayons 10/6 px ; polices Manrope (UI) et JetBrains Mono (valeurs), licence OFL, embarquées | Maquettes validées |
+| Viewport | Scène rendue par `SpriteRenderer` dans une texture sRGB, lue par egui via une vue `Rgba8Unorm` | Pas de double conversion gamma (surface egui non sRGB) |
+| Lecture | Play prend un instantané de la scène (IDs compris) ; Stop le restaure ; Step = pause + N ticks ; un `run` MCP passe aussi l'éditeur en lecture | Les écritures des scripts ne sont pas annulables (phase 4) |
+| Inspecteur | Transform en champs numériques avec aperçu en direct, une seule commande annulable au relâchement ; autres composants en JSON (« Appliquer ») | Undo propre, pas une entrée par pixel glissé |
+| Clavier en jeu | Ressource `PressedKeys` (noms en minuscules) + `input.key_down(nom)` en Luau ; dans l'éditeur, le clavier va au jeu seulement en lecture avec la souris sur le viewport | Minimum pour le Test Pong ; le système d'actions (`input.toml`, manettes) reste en phase 7 |
+| Composant `Data` | Objet JSON libre, enregistré avec `Script` | L'état de gameplay d'un script (vitesse, score) vit dans l'ECS, pas dans des variables Luau |
+| Sprite `@white` | Image intégrée (carré blanc 4×4) | Une IA peut faire des formes colorées sans fichier PNG |
+| MCP | L'éditeur lance le même serveur que le client (`.simpleengine/mcp.toml` du projet) ; Paramètres > IA modifie ce fichier et redémarre le serveur | Une seule configuration, une seule surface d'outils |
+
 ## Physique (phase 15)
 
 | Sujet | Décision | Raison |

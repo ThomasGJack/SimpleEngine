@@ -49,12 +49,7 @@ impl WindowRenderer {
             .ok_or(RenderError::UnsupportedSurface)?;
         // Préférer un format sRGB : les couleurs des PNG s'affichent telles quelles.
         let caps = surface.get_capabilities(&gpu.adapter);
-        if let Some(srgb) = caps
-            .formats
-            .iter()
-            .copied()
-            .find(wgpu::TextureFormat::has_srgb_suffix)
-        {
+        if let Some(srgb) = caps.formats.iter().copied().find(|f| f.is_srgb()) {
             config.format = srgb;
         }
         config.present_mode = wgpu::PresentMode::AutoVsync;
@@ -97,6 +92,17 @@ impl WindowRenderer {
         path: impl AsRef<std::path::Path>,
     ) -> Result<crate::TextureId, RenderError> {
         self.sprites.load_png_file(&self.gpu, path)
+    }
+
+    /// Charge une image déjà décodée comme texture de sprite.
+    ///
+    /// # Errors
+    /// Voir [`SpriteRenderer::load_texture`].
+    pub fn load_texture(
+        &mut self,
+        image: &crate::ImageData,
+    ) -> Result<crate::TextureId, RenderError> {
+        self.sprites.load_texture(&self.gpu, image)
     }
 
     /// Taille actuelle de la surface en pixels.
