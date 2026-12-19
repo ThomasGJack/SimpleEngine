@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,7 @@ se_render = { path = "crates/render" }
 se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }
+se_mcp = { path = "crates/mcp" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -34,6 +35,14 @@ serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order
 # Phase 4 : scripts Luau, hot reload
 mlua = { version = "0.12", features = ["luau", "send"] }
 notify = "9"
+
+# Phase 5 : serveur MCP
+rmcp = { version = "3.16", default-features = false, features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-std"] }
+tokio-util = "0.7"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22"
+toml = "1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

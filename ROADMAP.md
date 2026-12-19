@@ -28,7 +28,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** crate `script` (`mlua` feature `luau`), sandbox, API ECS minimale exposée, hot reload via `notify`, erreurs avec fichier + ligne.
 - **Validé si :** un script qui déplace un sprite est modifié pendant l'exécution → le changement s'applique sans redémarrer et la position actuelle est conservée.
 
-### [ ] Phase 5 — Serveur MCP
+### [x] Phase 5 — Serveur MCP
 - **Livrables :** crate `mcp` (`rmcp`, HTTP `127.0.0.1` + stdio, token), outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`. Tous passent par `command`.
 - **Validé si :** Claude Code connecté crée 3 entités, prend une capture d'écran et la décrit correctement ; un `undo` dans le moteur annule l'action de l'IA.
 

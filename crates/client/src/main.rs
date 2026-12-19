@@ -13,30 +13,54 @@
 //!   --seconds N       ferme la fenêtre après N secondes
 //!   --filter nearest|linear, --no-vsync, --assets DOSSIER
 //!   --scripts DOSSIER scripts Luau (défaut : <assets>/scripts s'il existe), rechargés à chaud
+//!   --mcp             serveur MCP HTTP sur 127.0.0.1 (jeton dans la configuration)
+//!   --mcp-config F    configuration MCP (défaut : .simpleengine/mcp.toml, créée au besoin)
+//!   --mcp-port N      port MCP (remplace celui de la configuration)
+//!   --mcp-stdio NOM   serveur MCP sur stdin/stdout, au nom du client NOM de la configuration
+//!   --paused          démarre en pause (l'IA avance avec step)
 //! ```
 //!
-//! Touches : `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte.
+//! Touches : `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
+//! `Ctrl+Z` annuler, `Ctrl+Y` / `Ctrl+Maj+Z` rétablir, `Espace` pause.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use client::capture::Capturer;
 use client::demo::spin_scene;
+use client::mcp_runtime::McpRuntime;
 use client::view::{SceneTextures, collect_sprites, find_asset_root, sprite_bounds};
 use glam::Vec2;
+use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
+use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
 use se_script::{ScriptHost, register_script_component, run_scripts};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{Key, NamedKey};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
 const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --demo-spin, \
-                            --seconds, --filter, --no-vsync, --assets, --scripts";
+                            --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
+                            --mcp-config, --mcp-port, --mcp-stdio, --paused";
+
+/// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
+static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+macro_rules! say {
+    ($($arg:tt)*) => {
+        if STDOUT_RESERVED.load(std::sync::atomic::Ordering::Relaxed) {
+            eprintln!($($arg)*);
+        } else {
+            println!($($arg)*);
+        }
+    };
+}
 
 struct Options {
     scene: PathBuf,
@@ -51,6 +75,11 @@ struct Options {
     filter: TextureFilter,
     vsync: bool,
     scripts: Option<PathBuf>,
+    mcp: bool,
+    mcp_config: PathBuf,
+    mcp_port: Option<u16>,
+    mcp_stdio: Option<String>,
+    paused: bool,
 }
 
 fn parse_number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -76,6 +105,11 @@ impl Options {
             filter: TextureFilter::Nearest,
             vsync: true,
             scripts: None,
+            mcp: false,
+            mcp_config: PathBuf::from(".simpleengine/mcp.toml"),
+            mcp_port: None,
+            mcp_stdio: None,
+            paused: false,
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -104,6 +138,20 @@ impl Options {
                     options.scripts =
                         Some(args.next().context("--scripts attend un dossier")?.into());
                 }
+                "--mcp" => options.mcp = true,
+                "--mcp-config" => {
+                    options.mcp_config = args
+                        .next()
+                        .context("--mcp-config attend un fichier")?
+                        .into();
+                }
+                "--mcp-port" => options.mcp_port = Some(parse_number("--mcp-port", args.next())?),
+                "--mcp-stdio" => {
+                    options.mcp_stdio =
+                        Some(args.next().context("--mcp-stdio attend un nom de client")?);
+                    STDOUT_RESERVED.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                "--paused" => options.paused = true,
                 other if other.starts_with("--") => {
                     bail!("option « {other} » inconnue ; options : {OPTIONS_LIST}")
                 }
@@ -120,17 +168,14 @@ fn build_engine(options: &Options) -> Result<Engine> {
         engine.add_fixed_systems(spin_scene);
     }
     register_script_component(&mut engine.registry)?;
-    let scripts = options.scripts.clone().or_else(|| {
-        let asset_root = options
-            .assets
-            .clone()
-            .unwrap_or_else(|| find_asset_root(&options.scene));
-        Some(asset_root.join("scripts")).filter(|d| d.is_dir())
-    });
+    let scripts = options
+        .scripts
+        .clone()
+        .or_else(|| Some(asset_root(options).join("scripts")).filter(|d| d.is_dir()));
     if let Some(dir) = scripts {
         let mut host = ScriptHost::new(dir.clone(), engine.registry.clone())?;
         host.watch()?;
-        println!(
+        say!(
             "scripts : « {} » (rechargement à chaud actif)",
             dir.display()
         );
@@ -138,7 +183,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         engine.add_fixed_systems(run_scripts);
     }
     let count = engine.load_scene(&options.scene)?;
-    println!(
+    assign_ids(&mut engine.world, &engine.registry);
+    say!(
         "{ENGINE_NAME} {} — scène « {} » chargée : {count} entités, logique à {} Hz",
         se_core::ENGINE_VERSION,
         options.scene.display(),
@@ -147,18 +193,95 @@ fn build_engine(options: &Options) -> Result<Engine> {
     Ok(engine)
 }
 
+fn asset_root(options: &Options) -> PathBuf {
+    options
+        .assets
+        .clone()
+        .unwrap_or_else(|| find_asset_root(&options.scene))
+}
+
+/// Démarre le serveur MCP si demandé (`--mcp` ou `--mcp-stdio`).
+fn start_mcp(options: &Options, with_capture: bool) -> Result<Option<McpRuntime>> {
+    if !options.mcp && options.mcp_stdio.is_none() {
+        return Ok(None);
+    }
+    let mut config = McpConfig::load_or_create(&options.mcp_config)?;
+    if let Some(port) = options.mcp_port {
+        config.port = port;
+    }
+    let server = match &options.mcp_stdio {
+        Some(client) => McpServer::start_stdio(config.clone(), client),
+        None => McpServer::start_http(config.clone()),
+    }
+    .map_err(anyhow::Error::msg)?;
+    if let Some(url) = server.url() {
+        say!(
+            "MCP : {url} (configuration : « {} »)",
+            options.mcp_config.display()
+        );
+        if let Some(client) = config.clients.first() {
+            say!(
+                "MCP : pour Claude Code → {}",
+                client_config_snippet("claude-code", &url, &client.token).trim()
+            );
+        }
+    } else {
+        say!(
+            "MCP : stdio, client « {} »",
+            options.mcp_stdio.as_deref().unwrap_or_default()
+        );
+    }
+    let assets_root = asset_root(options);
+    Ok(Some(McpRuntime {
+        server,
+        history: CommandHistory::default(),
+        run: RunState {
+            paused: options.paused,
+        },
+        log: McpLog::default(),
+        capturer: with_capture.then(|| Capturer::new(assets_root.clone(), options.filter)),
+        assets_root,
+    }))
+}
+
 fn save_if_asked(engine: &mut Engine, save: Option<&Path>) -> Result<()> {
     if let Some(path) = save {
         engine.save_scene(path)?;
-        println!("scène sauvegardée dans « {} »", path.display());
+        say!("scène sauvegardée dans « {} »", path.display());
     }
+    Ok(())
+}
+
+/// Sans fenêtre, avec MCP : boucle temps réel qui traite les appels de l'IA.
+fn run_headless_mcp(options: &Options, mut engine: Engine, mut mcp: McpRuntime) -> Result<()> {
+    let mut last = Instant::now();
+    let mut log_seq = 0;
+    loop {
+        mcp.pump(&mut engine);
+        let now = Instant::now();
+        let elapsed = (now - last).min(Duration::from_millis(250));
+        last = now;
+        if !mcp.run.paused {
+            engine.advance(elapsed);
+        }
+        print_script_logs(&engine, &mut log_seq);
+        if options.ticks.is_some_and(|max| engine.tick_count() >= max) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    save_if_asked(&mut engine, options.save.as_deref())?;
+    say!("headless MCP : {} ticks, arrêt propre", engine.tick_count());
     Ok(())
 }
 
 fn run_without_window(options: &Options) -> Result<()> {
     let mut engine = build_engine(options)?;
+    if let Some(mcp) = start_mcp(options, true)? {
+        return run_headless_mcp(options, engine, mcp);
+    }
     if options.ticks.is_none() {
-        println!("headless sans limite de ticks : Ctrl+C pour arrêter");
+        say!("headless sans limite de ticks : Ctrl+C pour arrêter");
     }
     let report = run_headless(
         &mut engine,
@@ -170,7 +293,7 @@ fn run_without_window(options: &Options) -> Result<()> {
     print_script_logs(&engine, &mut 0);
     save_if_asked(&mut engine, options.save.as_deref())?;
     let seconds = report.elapsed.as_secs_f64();
-    println!(
+    say!(
         "headless : {} ticks en {seconds:.2} s ({:.1} ticks/s), arrêt propre",
         report.ticks,
         report.ticks as f64 / seconds.max(1e-9)
@@ -194,6 +317,11 @@ struct App {
     total_frames: u64,
     sprite_count: usize,
     log_seq: u64,
+    mcp: Option<McpRuntime>,
+    /// Historique des raccourcis clavier quand le MCP est éteint.
+    local_history: CommandHistory,
+    paused: bool,
+    modifiers: ModifiersState,
     error: Option<anyhow::Error>,
 }
 
@@ -201,14 +329,15 @@ struct App {
 fn print_script_logs(engine: &Engine, seq: &mut u64) {
     if let Some(host) = engine.world.get_non_send::<ScriptHost>() {
         for log in host.logs.since(*seq) {
-            println!("{log}");
+            say!("{log}");
             *seq = log.seq;
         }
     }
 }
 
 impl App {
-    fn new(options: Options, engine: Engine) -> Self {
+    fn new(options: Options, engine: Engine, mcp: Option<McpRuntime>) -> Self {
+        let paused = options.paused;
         let asset_root = options
             .assets
             .clone()
@@ -230,6 +359,10 @@ impl App {
             total_frames: 0,
             sprite_count: 0,
             log_seq: 0,
+            paused,
+            mcp,
+            local_history: CommandHistory::default(),
+            modifiers: ModifiersState::default(),
             error: None,
         }
     }
@@ -248,7 +381,7 @@ impl App {
         renderer
             .sprites_mut()
             .set_default_filter(self.options.filter);
-        println!("GPU : {}", renderer.gpu().adapter_summary());
+        say!("GPU : {}", renderer.gpu().adapter_summary());
         self.window = Some(window);
         self.renderer = Some(renderer);
         let now = Instant::now();
@@ -275,9 +408,48 @@ impl App {
         }
     }
 
+    fn undo_redo(&mut self, redo: bool) {
+        let history = match &mut self.mcp {
+            Some(mcp) => &mut mcp.history,
+            None => &mut self.local_history,
+        };
+        let engine = &mut self.engine;
+        let result = if redo {
+            history.redo(&mut engine.world, &engine.registry, CommandSource::Editor)
+        } else {
+            history.undo(&mut engine.world, &engine.registry, CommandSource::Editor)
+        };
+        match result {
+            Ok(out) => say!(
+                "{} : {}",
+                if redo { "rétabli" } else { "annulé" },
+                out.summary
+            ),
+            Err(e) => say!("{e}"),
+        }
+    }
+
     fn on_key(&mut self, event_loop: &ActiveEventLoop, key: &Key) {
         let step = self.camera.view_height * 0.05;
+        if self.modifiers.control_key()
+            && let Key::Character(c) = key
+        {
+            match c.to_lowercase().as_str() {
+                "z" if self.modifiers.shift_key() => self.undo_redo(true),
+                "z" => self.undo_redo(false),
+                "y" => self.undo_redo(true),
+                _ => {}
+            }
+            return;
+        }
         match key {
+            Key::Named(NamedKey::Space) => {
+                self.paused = !self.paused;
+                if let Some(mcp) = &mut self.mcp {
+                    mcp.run.paused = self.paused;
+                }
+                say!("{}", if self.paused { "pause" } else { "lecture" });
+            }
             Key::Named(NamedKey::Escape) => event_loop.exit(),
             Key::Named(NamedKey::ArrowLeft) => self.camera.position.x -= step,
             Key::Named(NamedKey::ArrowRight) => self.camera.position.x += step,
@@ -288,7 +460,7 @@ impl App {
                     if let Some(renderer) = &mut self.renderer {
                         let next = renderer.sprites().default_filter().toggled();
                         renderer.sprites_mut().set_default_filter(next);
-                        println!("filtrage : {next}");
+                        say!("filtrage : {next}");
                     }
                     self.update_title();
                 }
@@ -319,7 +491,13 @@ impl App {
         // Une image très longue (fenêtre déplacée…) ne doit pas déclencher un rattrapage énorme.
         let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
         self.last_frame = now;
-        self.engine.advance(elapsed);
+        if let Some(mcp) = &mut self.mcp {
+            mcp.pump(&mut self.engine);
+            self.paused = mcp.run.paused;
+        }
+        if !self.paused {
+            self.engine.advance(elapsed);
+        }
         print_script_logs(&self.engine, &mut self.log_seq);
 
         let Some(renderer) = &mut self.renderer else {
@@ -354,7 +532,7 @@ impl App {
                 self.fps = f64::from(self.fps_frames) / window.as_secs_f64();
                 self.fps_frames = 0;
                 self.fps_window = Instant::now();
-                println!("{:.1} FPS — tick {}", self.fps, self.engine.tick_count());
+                say!("{:.1} FPS — tick {}", self.fps, self.engine.tick_count());
                 self.update_title();
             }
         }
@@ -401,6 +579,7 @@ impl ApplicationHandler for App {
                     },
                 ..
             } => self.on_key(event_loop, &logical_key),
+            WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -427,9 +606,10 @@ impl ApplicationHandler for App {
 
 fn run_with_window(options: Options) -> Result<()> {
     let engine = build_engine(&options)?;
+    let mcp = start_mcp(&options, true)?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut app = App::new(options, engine);
+    let mut app = App::new(options, engine, mcp);
     event_loop.run_app(&mut app)?;
     if let Some(err) = app.error.take() {
         return Err(err);
@@ -437,7 +617,7 @@ fn run_with_window(options: Options) -> Result<()> {
     let save = app.options.save.clone();
     save_if_asked(&mut app.engine, save.as_deref())?;
     let seconds = app.started.elapsed().as_secs_f64();
-    println!(
+    say!(
         "bilan : {} images en {seconds:.1} s, moyenne {:.1} FPS, {} ticks, {} sprites, {} textures",
         app.total_frames,
         app.total_frames as f64 / seconds.max(1e-6),
