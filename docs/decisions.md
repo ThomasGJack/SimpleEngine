@@ -1,0 +1,99 @@
+# Décisions techniques — SimpleEngine
+
+Toutes les décisions ci-dessous sont **validées**. Ne pas les modifier sans l'accord de Thomas.
+Version détaillée (options écartées, avantages/inconvénients) : guide « Moteur de jeu IA – Choix techniques à faire ».
+
+## Identité
+
+| Sujet | Décision |
+|---|---|
+| Nom | SimpleEngine, par SimpleGames |
+| Extensions | Préfixe `.se` |
+| Licence | Privé pour le moment (réévaluer après le MVP) |
+| Vision | Moteur assisté par IA pour créer facilement des jeux multijoueur massifs, 2D et 3D, optimisés et jolis |
+| Cible | 1000 joueurs par serveur |
+| Genres | Rythme lent : MMO, survie, RP, Life, type Sims |
+| Plateforme | Windows (client), cible Steam ; serveur Windows + Linux |
+
+## Moteur
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Langage | Rust | Perf, fiabilité, binaire natif |
+| ECS | `bevy_ecs` seul | Systèmes et requêtes prêts, composants sérialisables pour le MCP |
+| Boucle | Pas fixe (20 Hz serveur), rendu libre interpolé | Déterminisme, tests IA (`step(n)`) |
+| Rendu | `wgpu` + `winit` | Standard Rust, multi-API |
+| Dimension | 2D d'abord, 3D ensuite | Périmètre maîtrisé |
+| Style 2D | HD et pixel art, filtrage par projet ou par asset | Mélange possible |
+| Résolution | Résolution virtuelle + upscale, mode hybride plus tard | Simple, gère 16:9 et 16:10 |
+| Repère | Y vers le haut, 1 unité = 1 m | |
+| Assets | PNG, OGG, .glb | Formats ouverts, export Blender natif |
+
+## Scripting
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Langage | Luau via `mlua` | Syntaxe Lua connue, typage optionnel, sandbox intégrée, très connu des IA |
+| Règle | L'état vit dans l'ECS, jamais dans Luau | Hot reload sans perte |
+
+## Éditeur et IA
+
+| Sujet | Décision |
+|---|---|
+| Éditeur | `egui` + `egui_dock` (Viewport, Console, Journal IA, Hiérarchie, Inspecteur, Assets) |
+| Pixel art | Éditeur intégré + outils MCP (dessin, palette, calques, animation, import Aseprite) |
+| MCP | `rmcp`, HTTP `127.0.0.1` (défaut) + stdio, token, permissions par client |
+| IA locale | Via client MCP externe (LM Studio, Simple Code) — pas de chat intégré |
+| Commandes | Éditeur, MCP et scripts passent par le même système `Command` (undo/redo, journal) |
+
+## Multijoueur
+
+| Sujet | Décision |
+|---|---|
+| Modèle | Serveur autoritaire headless + clients |
+| Transport | `renet2` (UDP) |
+| Réplication | Composants marqués, maison |
+| Tick | 20 Hz (10 Hz entités lointaines) |
+| AOI | Grille, cellules ~50 m |
+| Bande passante | Delta + quantification + priorité par distance, < 20 Ko/s par joueur |
+| Prédiction | Déplacement du joueur local uniquement ; interpolation pour les autres |
+| Persistance | PostgreSQL (`sqlx`), par lots + à la déconnexion |
+| Objectif MVP | 200 bots stables, puis 1000 |
+
+## Contenu et mises à jour
+
+| Sujet | Décision |
+|---|---|
+| Organisation | Ressources façon FiveM (`server/`, `client/`, `shared/`, `assets/`, manifeste `.seres`) |
+| Niveau 1 | Scripts rechargés à chaud, aucune déconnexion |
+| Niveau 2 | Streaming d'assets par hash et manifeste, purge du cache, chargement par zone |
+| Niveau 3 | Annonce, sauvegarde, écran de mise à jour, reconnexion auto, `respawn_mode` |
+| Exe client | Mis à jour par Steam ; version de protocole vérifiée au handshake |
+
+## Autres briques
+
+| Sujet | Décision |
+|---|---|
+| Input | Système d'actions (`input.toml`), `winit` + `gilrs` |
+| Audio | `kira`, bus musique / effets / UI |
+| Physique 2D | AABB maison, puis `rapier2d` côté serveur |
+| UI en jeu | Maison + `taffy` (egui réservé à l'éditeur) |
+| Localisation | Clés + JSON par langue, import/export CSV |
+| Sauvegardes | Serveur : PostgreSQL. Client : réglages locaux en JSON versionné |
+| Build | Runtime release + `.sepak` (zip), bouton « Build » dans l'éditeur |
+| Steam | `steamworks` dans `crates/platform`, derrière une feature |
+
+## Extensions de fichiers
+
+| Extension | Contenu | Format |
+|---|---|---|
+| `.seproj` | Projet de jeu | TOML |
+| `.sescene` | Scène / carte | JSON |
+| `.seprefab` | Modèle d'entité | JSON |
+| `.seres` | Manifeste de ressource | TOML |
+| `.sepak` | Archive d'assets | Zip |
+| `.semanifest` | Hash des assets (streaming) | JSON |
+| `.seserver` | Config serveur | TOML |
+| `.sesprite` | Sprite pixel art éditable | JSON |
+| `.seanim` | Animations de spritesheet | JSON |
+| `.sepalette` | Palette | JSON |
