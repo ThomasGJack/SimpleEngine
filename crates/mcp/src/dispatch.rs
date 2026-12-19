@@ -674,14 +674,22 @@ impl ToolContext<'_> {
             "stop_resource" => self.resource_action(args, "stop"),
             "restart_resource" => self.resource_action(args, "restart"),
             "push_assets" => self.push_assets(),
+            "inspect_model" => {
+                let rel = arg_str(args, "path")?;
+                let path = safe_path(self.assets_root, rel, "glb")?;
+                let info = crate::model_info::inspect_glb(&path, rel)?;
+                let summary = format!("modèle « {rel} » inspecté");
+                Ok((vec![json_text(&info)], summary))
+            }
             "build_game" => crate::build::start(&mut self.engine.world, self.assets_root, args),
             "build_status" => crate::build::status(&mut self.engine.world),
             other if let Some(out) = self.call_pixel(client, other, args) => out,
             other if let Some(out) = self.call_render(client, other, args) => out,
+            other if let Some(out) = self.call_editing(client, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
                 Err(format!(
                     "outil « {other} » inconnu ; outils : {}",
-                    crate::tool_defs()
+                    crate::all_tools(&self.engine.world)
                         .iter()
                         .map(|t| t.name)
                         .collect::<Vec<_>>()

@@ -684,6 +684,16 @@ impl Viewer<'_> {
                 Color32::WHITE,
             );
         }
+        // Phase 42 : cadrage demandé par l'IA (`focus_view`).
+        if let Some(target) = self.state.focus_request.take() {
+            match target.and_then(|id| self.viewport.last_sprites.iter().find(|(i, _)| *i == id)) {
+                Some((_, sprite)) => {
+                    let height = (sprite.size.abs().max_element() * 4.0).max(4.0);
+                    self.viewport.camera = se_render::Camera2d::new(sprite.position, height);
+                }
+                None => self.ui_state.want_frame_all = true,
+            }
+        }
         if self.ui_state.want_frame_all && !self.viewport.last_sprites.is_empty() {
             self.viewport
                 .frame_all(rect.width() / rect.height().max(1.0));

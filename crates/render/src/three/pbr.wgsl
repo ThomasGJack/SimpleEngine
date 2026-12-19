@@ -25,6 +25,8 @@ struct Material {
 @group(0) @binding(0) var<uniform> scene: Scene;
 @group(0) @binding(1) var shadow_map: texture_depth_2d;
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
+// Matrices des os de toutes les instances animées (une pose par instance, à la suite).
+@group(0) @binding(3) var<storage, read> joints: array<mat4x4<f32>>;
 
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
@@ -42,6 +44,13 @@ struct VertexIn {
     @location(8) normal_1: vec4<f32>,
     @location(9) normal_2: vec4<f32>,
     @location(10) tint: vec4<f32>,
+    // x : premier os de l'instance dans `joints`.
+    @location(11) joint_info: vec4<u32>,
+};
+
+struct SkinIn {
+    @location(12) joint_ids: vec4<u32>,
+    @location(13) weights: vec4<f32>,
 };
 
 struct VertexOut {
@@ -52,18 +61,35 @@ struct VertexOut {
     @location(3) tint: vec4<f32>,
 };
 
-@vertex
-fn vs_main(in: VertexIn) -> VertexOut {
+fn transform_vertex(in: VertexIn, position: vec3<f32>, normal: vec3<f32>) -> VertexOut {
     let model = mat4x4<f32>(in.model_0, in.model_1, in.model_2, in.model_3);
     let normal_matrix = mat3x3<f32>(in.normal_0.xyz, in.normal_1.xyz, in.normal_2.xyz);
-    let world = model * vec4<f32>(in.position, 1.0);
+    let world = model * vec4<f32>(position, 1.0);
     var out: VertexOut;
     out.clip = scene.view_proj * world;
     out.world_pos = world.xyz;
-    out.normal = normal_matrix * in.normal;
+    out.normal = normal_matrix * normal;
     out.uv = in.uv;
     out.tint = in.tint;
     return out;
+}
+
+@vertex
+fn vs_main(in: VertexIn) -> VertexOut {
+    return transform_vertex(in, in.position, in.normal);
+}
+
+// Sommet déformé par jusqu'à 4 os (skinning linéaire).
+@vertex
+fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
+    let base = in.joint_info.x;
+    let m = joints[base + skin.joint_ids.x] * skin.weights.x
+        + joints[base + skin.joint_ids.y] * skin.weights.y
+        + joints[base + skin.joint_ids.z] * skin.weights.z
+        + joints[base + skin.joint_ids.w] * skin.weights.w;
+    let position = (m * vec4<f32>(in.position, 1.0)).xyz;
+    let normal = (m * vec4<f32>(in.normal, 0.0)).xyz;
+    return transform_vertex(in, position, normal);
 }
 
 const PI: f32 = 3.14159265;

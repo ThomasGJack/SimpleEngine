@@ -32,9 +32,10 @@ pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
-    AntiAliasing, Bloom, Camera3d, ColorGrading, DepthOfField, DirectionalLight, EFFECT_NAMES,
-    Exposure, Frame3d, MaterialData, MeshData, ModelData, ModelId, ModelInstance, MotionBlur,
-    PostSettings, Quality, Renderer3d, SHADOW_MAP_SIZE, SimpleEffect, Ssao, Ssr, Tonemap, Vertex3d,
-    Vignette,
+    AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, Bloom, Camera3d,
+    ColorGrading, DepthOfField, DirectionalLight, EFFECT_NAMES, Exposure, Frame3d, Interpolation,
+    MaterialData, MeshData, ModelData, ModelId, ModelInstance, MotionBlur, NodeData, PostSettings,
+    Quality, Renderer3d, SHADOW_MAP_SIZE, SimpleEffect, Skeleton, SkinData, SkinVertex, Ssao, Ssr,
+    Tonemap, Vertex3d, Vignette,
 };
 pub use window::{FrameStatus, WindowRenderer};

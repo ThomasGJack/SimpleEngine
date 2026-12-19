@@ -1,4 +1,5 @@
-//! Composants 3D (phase 17) : placement, modèle `.glb`, caméra perspective, soleil.
+//! Composants 3D (phase 17) : placement, modèle `.glb`, caméra perspective, soleil ;
+//! phase 18 : [`Animator`] (animations squelettiques).
 //!
 //! Repère : Y vers le haut, 1 unité = 1 mètre, main droite (comme glTF et l'export Blender).
 //! Les rotations sont en **degrés** (angles d'Euler, ordre Y puis X puis Z : lacet, tangage,
@@ -218,6 +219,46 @@ impl DirectionalLight {
     }
 }
 
+/// Lecture d'une animation squelettique du [`Model3d`] de l'entité (phase 18).
+///
+/// L'état (clip, temps) vit dans l'ECS : avancé à chaque tick par le moteur, répliqué par le
+/// serveur, modifiable par l'IA, un script ou l'éditeur.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Animator {
+    /// Nom du clip (nom de l'action Blender, ex. « marche »).
+    pub clip: String,
+    /// Temps écoulé dans le clip, en secondes.
+    #[serde(default)]
+    pub time: f32,
+    /// Vitesse de lecture (1 = normale, 0 = figée).
+    #[serde(default = "Animator::default_speed")]
+    pub speed: f32,
+    /// Rejoue en boucle (sinon s'arrête sur la dernière image).
+    #[serde(default = "Animator::default_looping")]
+    pub looping: bool,
+}
+
+impl Animator {
+    fn default_speed() -> f32 {
+        1.0
+    }
+    fn default_looping() -> bool {
+        true
+    }
+
+    /// Joue `clip` en boucle depuis le début.
+    #[must_use]
+    pub fn new(clip: impl Into<String>) -> Self {
+        Self {
+            clip: clip.into(),
+            time: 0.0,
+            speed: 1.0,
+            looping: true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +304,8 @@ mod tests {
         let l: DirectionalLight = serde_json::from_str(r#"{"intensity":2}"#).unwrap();
         assert_eq!(l.intensity, 2.0);
         assert!(l.shadows);
+        let a: Animator = serde_json::from_str(r#"{"clip":"marche"}"#).unwrap();
+        assert_eq!(a, Animator::new("marche"));
         let m: Model3d = serde_json::from_str(r#"{"model":"models/a.glb"}"#).unwrap();
         assert_eq!(m, Model3d::new("models/a.glb"));
     }

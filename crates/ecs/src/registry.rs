@@ -13,8 +13,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::{
-    Camera3d, DirectionalLight, EcsError, Model3d, Name, RenderSettings, Sprite, Transform,
-    Transform3d,
+    Animator, Camera3d, DirectionalLight, EcsError, Model3d, Name, RenderSettings, Sprite,
+    Transform, Transform3d,
 };
 
 /// Composants d'une entité sous forme JSON, triés par nom (sortie déterministe).
@@ -79,6 +79,7 @@ impl ComponentRegistry {
         let _ = registry.register::<Model3d>("Model3d");
         let _ = registry.register::<Camera3d>("Camera3d");
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
+        let _ = registry.register::<Animator>("Animator");
         let _ = registry.register::<RenderSettings>("RenderSettings");
         registry
     }

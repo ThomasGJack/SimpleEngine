@@ -12,6 +12,19 @@ use crate::NetError;
 
 /// Nom du composant transmis par instantanés.
 pub const TRANSFORM: &str = "Transform";
+/// Nom du composant 3D transmis par instantanés (phase 18).
+pub const TRANSFORM3D: &str = "Transform3d";
+
+/// Champs calculés par chaque client et jamais envoyés (composant, champ) : le temps d'une
+/// animation avance à chaque tick ; l'envoyer ferait renvoyer le composant sans cesse.
+/// Le client garde sa propre valeur (voir [`ReplicationRegistry::strip_local`]).
+pub const LOCAL_FIELDS: &[(&str, &str)] = &[("Animator", "time")];
+
+/// `true` si `name` voyage dans les instantanés binaires plutôt qu'en JSON.
+#[must_use]
+pub fn is_snapshot_component(name: &str) -> bool {
+    name == TRANSFORM || name == TRANSFORM3D
+}
 
 /// Liste des composants répliqués, validée contre le [`ComponentRegistry`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,11 +33,34 @@ pub struct ReplicationRegistry {
 }
 
 impl ReplicationRegistry {
-    /// Composants de base : `Name`, `Sprite`, `Transform`.
+    /// Composants de base : `Name`, `Sprite`, `Transform` et, en 3D, `Transform3d`,
+    /// `Model3d`, `Animator`, `DirectionalLight` (le soleil de la carte). La caméra 3D reste
+    /// locale : chaque client suit son joueur.
     #[must_use]
     pub fn base() -> Self {
-        Self {
-            names: vec!["Name".into(), "Sprite".into(), TRANSFORM.into()],
+        let mut names: Vec<String> = [
+            "Animator",
+            "DirectionalLight",
+            "Model3d",
+            "Name",
+            "Sprite",
+            TRANSFORM,
+            TRANSFORM3D,
+        ]
+        .map(String::from)
+        .to_vec();
+        names.sort();
+        Self { names }
+    }
+
+    /// Retire de `value` (JSON du composant `name`) les champs locaux ([`LOCAL_FIELDS`]).
+    pub fn strip_local(name: &str, value: &mut serde_json::Value) {
+        for (component, field) in LOCAL_FIELDS {
+            if *component == name
+                && let Some(object) = value.as_object_mut()
+            {
+                object.remove(*field);
+            }
         }
     }
 
@@ -58,7 +94,8 @@ impl ReplicationRegistry {
         self.names.iter().any(|n| n == name)
     }
 
-    /// Composants répliqués de `entity` en JSON (`with_transform` : inclure `Transform`).
+    /// Composants répliqués de `entity` en JSON (`with_transform` : inclure `Transform` et
+    /// `Transform3d`), sans les champs locaux.
     ///
     /// Un composant non sérialisable est ignoré (il sera signalé par les scènes / le MCP).
     #[must_use]
@@ -71,10 +108,11 @@ impl ReplicationRegistry {
     ) -> SerializedComponents {
         let mut out = SerializedComponents::new();
         for name in &self.names {
-            if !with_transform && name == TRANSFORM {
+            if !with_transform && is_snapshot_component(name) {
                 continue;
             }
-            if let Ok(Some(value)) = registry.get(world, entity, name) {
+            if let Ok(Some(mut value)) = registry.get(world, entity, name) {
+                Self::strip_local(name, &mut value);
                 out.insert(name.clone(), value);
             }
         }
@@ -90,7 +128,7 @@ impl Default for ReplicationRegistry {
 
 #[cfg(test)]
 mod tests {
-    use se_ecs::{Name, Transform};
+    use se_ecs::{Animator, Name, Transform, Transform3d};
 
     use super::*;
 
@@ -108,5 +146,21 @@ mod tests {
         assert!(with.contains_key(TRANSFORM));
         let err = replication.add("Vie", &registry).unwrap_err().to_string();
         assert!(err.contains("Vie") && err.contains("Sprite"), "{err}");
+
+        // 3D : Transform3d voyage par instantanés, le temps d'animation reste local.
+        let mut animator = Animator::new("marche");
+        animator.time = 3.5;
+        let e3 = world
+            .spawn((Transform3d::from_xyz(1.0, 0.0, 2.0), animator))
+            .id();
+        let without = replication.serialize(&world, &registry, e3, false);
+        assert_eq!(without.keys().collect::<Vec<_>>(), vec!["Animator"]);
+        assert!(without["Animator"].get("time").is_none(), "{without:?}");
+        assert_eq!(without["Animator"]["clip"], "marche");
+        assert!(
+            replication
+                .serialize(&world, &registry, e3, true)
+                .contains_key(TRANSFORM3D)
+        );
     }
 }

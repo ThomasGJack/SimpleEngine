@@ -19,7 +19,7 @@ mod render_settings;
 
 pub use bevy_ecs;
 pub use components::{Name, Sprite, SpriteFilter, Transform};
-pub use components3d::{Camera3d, DirectionalLight, Model3d, Transform3d};
+pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
 pub use error::EcsError;
 pub use registry::{ComponentRegistry, SerializedComponents};
 pub use render_settings::{
