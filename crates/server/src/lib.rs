@@ -21,7 +21,7 @@ use se_core::Engine;
 use se_ecs::Transform3d;
 use se_net::{
     NetServer, Player, Replicated, ReplicationRegistry, ServerConfig, ServerEvent, WORLD_SAVE_FILE,
-    load_world_snapshot,
+    load_world_snapshot, save_world_snapshot,
 };
 use se_resources::ResourceManager;
 
@@ -200,6 +200,33 @@ impl GameServer {
         Ok(sessions.len())
     }
 
+    /// Fin du compte à rebours d'une mise à jour du cœur (phase 13) : sauvegarde des joueurs
+    /// (positions, phase 10), message « redémarrage » à tous, instantané du monde dans
+    /// `save_dir`, puis fermeture des connexions et du port UDP. Le serveur est consommé :
+    /// l'appelant relance ensuite le binaire avec `--restore` (ou un nouveau
+    /// [`GameServer`] avec [`ServerSetup::restore`]). Les clients se reconnectent seuls
+    /// avec leur jeton.
+    ///
+    /// # Errors
+    /// Instantané du monde impossible à écrire. Un échec de la sauvegarde des joueurs
+    /// n'arrête pas la mise à jour : il est rapporté dans [`UpdateShutdown::players`].
+    pub fn shutdown_for_update(mut self, message: &str, save_dir: &Path) -> Result<UpdateShutdown> {
+        let players = self.save_players().map_err(|e| format!("{e:#}"));
+        let notified = self.net.announce_restart(message);
+        let entities =
+            save_world_snapshot(&mut self.engine.world, &self.engine.registry, save_dir)?;
+        // Laisse partir le message avant de fermer les connexions.
+        std::thread::sleep(Duration::from_millis(100));
+        self.net.shutdown();
+        Ok(UpdateShutdown {
+            players,
+            notified,
+            entities,
+            snapshot: save_dir.join(WORLD_SAVE_FILE),
+        })
+        // `self` est libéré ici : le port UDP est rendu pour le serveur suivant.
+    }
+
     /// Exécute une ligne de la console des ressources (`restart <ressource>`, `list`…).
     pub fn console_line(&mut self, line: &str) -> String {
         let Some(mut manager) = self.engine.world.remove_non_send::<ResourceManager>() else {
@@ -241,6 +268,19 @@ pub fn equip_3d_avatars(world: &mut World) {
             }),
         ));
     }
+}
+
+/// Bilan de [`GameServer::shutdown_for_update`].
+#[derive(Debug)]
+pub struct UpdateShutdown {
+    /// Joueurs sauvegardés (0 sans persistance), ou l'erreur de la base.
+    pub players: std::result::Result<usize, String>,
+    /// Joueurs prévenus du redémarrage.
+    pub notified: usize,
+    /// Entités écrites dans l'instantané du monde (joueurs exclus).
+    pub entities: usize,
+    /// Chemin de l'instantané.
+    pub snapshot: std::path::PathBuf,
 }
 
 /// Charge `scene` et marque toutes ses entités comme répliquées.
