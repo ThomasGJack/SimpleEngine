@@ -15,6 +15,8 @@ struct VertexInput {
     @location(1) position: vec2<f32>,
     @location(2) size: vec2<f32>,
     @location(3) color: vec4<f32>,
+    // (cos, sin) de la rotation autour du centre.
+    @location(4) rotation: vec2<f32>,
 };
 
 struct VertexOutput {
@@ -25,8 +27,11 @@ struct VertexOutput {
 
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
-    // Pivot au centre du sprite.
-    let world = in.position + (in.corner - vec2<f32>(0.5, 0.5)) * in.size;
+    // Pivot au centre du sprite, rotation anti-horaire.
+    let local = (in.corner - vec2<f32>(0.5, 0.5)) * in.size;
+    let c = in.rotation.x;
+    let s = in.rotation.y;
+    let world = in.position + vec2<f32>(local.x * c - local.y * s, local.x * s + local.y * c);
     var out: VertexOutput;
     out.clip = camera.view_proj * vec4<f32>(world, 0.0, 1.0);
     // Les images sont stockées ligne du haut en premier : v = 0 en haut.

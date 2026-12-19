@@ -1,0 +1,224 @@
+//! Registre des composants sérialisables : nom ↔ type Rust.
+//!
+//! Le nom enregistré est celui écrit dans les fichiers `.sescene` (et plus tard utilisé par
+//! les outils MCP `set_component` / `get_component`).
+
+use std::collections::BTreeMap;
+
+use bevy_ecs::component::Component;
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::{EntityRef, EntityWorldMut, World};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::{EcsError, Name, Sprite, Transform};
+
+/// Composants d'une entité sous forme JSON, triés par nom (sortie déterministe).
+pub type SerializedComponents = BTreeMap<String, Value>;
+
+type SerializeFn = fn(&EntityRef<'_>) -> Option<Result<Value, serde_json::Error>>;
+type InsertFn = fn(&mut EntityWorldMut<'_>, Value) -> Result<(), serde_json::Error>;
+
+struct Registration {
+    name: &'static str,
+    serialize: SerializeFn,
+    insert: InsertFn,
+}
+
+fn serialize_component<T: Component + Serialize>(
+    entity: &EntityRef<'_>,
+) -> Option<Result<Value, serde_json::Error>> {
+    entity.get::<T>().map(serde_json::to_value)
+}
+
+fn insert_component<T: Component + DeserializeOwned>(
+    entity: &mut EntityWorldMut<'_>,
+    value: Value,
+) -> Result<(), serde_json::Error> {
+    let component: T = serde_json::from_value(value)?;
+    entity.insert(component);
+    Ok(())
+}
+
+/// Registre des composants que le moteur sait lire et écrire en JSON.
+///
+/// Seuls les composants enregistrés sont sauvegardés dans les scènes ; les autres
+/// (état interne du moteur, caches) sont ignorés.
+#[derive(Default)]
+pub struct ComponentRegistry {
+    entries: Vec<Registration>,
+}
+
+impl ComponentRegistry {
+    /// Registre vide.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registre contenant les composants de base : `Name`, `Sprite`, `Transform`.
+    #[must_use]
+    pub fn with_base_components() -> Self {
+        let mut registry = Self::new();
+        // Les noms sont distincts : l'enregistrement ne peut pas échouer.
+        let _ = registry.register::<Name>("Name");
+        let _ = registry.register::<Sprite>("Sprite");
+        let _ = registry.register::<Transform>("Transform");
+        registry
+    }
+
+    /// Enregistre le composant `T` sous `name`.
+    ///
+    /// # Errors
+    /// [`EcsError::DuplicateName`] si le nom est déjà pris.
+    pub fn register<T>(&mut self, name: &'static str) -> Result<(), EcsError>
+    where
+        T: Component + Serialize + DeserializeOwned,
+    {
+        if self.entries.iter().any(|e| e.name == name) {
+            return Err(EcsError::DuplicateName(name.to_owned()));
+        }
+        self.entries.push(Registration {
+            name,
+            serialize: serialize_component::<T>,
+            insert: insert_component::<T>,
+        });
+        Ok(())
+    }
+
+    /// Noms enregistrés, dans l'ordre alphabétique.
+    #[must_use]
+    pub fn names(&self) -> Vec<&'static str> {
+        let mut names: Vec<_> = self.entries.iter().map(|e| e.name).collect();
+        names.sort_unstable();
+        names
+    }
+
+    fn known(&self) -> String {
+        self.names().join(", ")
+    }
+
+    /// Composants enregistrés présents sur `entity`, en JSON.
+    ///
+    /// # Errors
+    /// [`EcsError::EntityNotFound`] ou [`EcsError::InvalidComponent`] (valeur non
+    /// sérialisable, ex. flottant NaN).
+    pub fn serialize_entity(
+        &self,
+        world: &World,
+        entity: Entity,
+    ) -> Result<SerializedComponents, EcsError> {
+        let entity_ref = world
+            .get_entity(entity)
+            .map_err(|_| EcsError::EntityNotFound(entity.to_string()))?;
+        let mut out = SerializedComponents::new();
+        for entry in &self.entries {
+            if let Some(result) = (entry.serialize)(&entity_ref) {
+                let value = result.map_err(|e| EcsError::InvalidComponent {
+                    name: entry.name.to_owned(),
+                    message: e.to_string(),
+                })?;
+                out.insert(entry.name.to_owned(), value);
+            }
+        }
+        Ok(out)
+    }
+
+    /// `true` si `entity` porte au moins un composant enregistré.
+    #[must_use]
+    pub fn has_any(&self, world: &World, entity: Entity) -> bool {
+        world.get_entity(entity).is_ok_and(|e| {
+            self.entries
+                .iter()
+                .any(|entry| (entry.serialize)(&e).is_some())
+        })
+    }
+
+    /// Ajoute (ou remplace) le composant `name` sur `entity` à partir de son JSON.
+    ///
+    /// # Errors
+    /// [`EcsError::UnknownComponent`] si `name` n'est pas enregistré,
+    /// [`EcsError::InvalidComponent`] si le JSON ne correspond pas au type.
+    pub fn insert(
+        &self,
+        entity: &mut EntityWorldMut<'_>,
+        name: &str,
+        value: Value,
+    ) -> Result<(), EcsError> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|e| e.name == name)
+            .ok_or_else(|| EcsError::UnknownComponent {
+                name: name.to_owned(),
+                known: self.known(),
+            })?;
+        (entry.insert)(entity, value).map_err(|e| EcsError::InvalidComponent {
+            name: name.to_owned(),
+            message: e.to_string(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn roundtrip_base_components() {
+        let registry = ComponentRegistry::with_base_components();
+        let mut world = World::new();
+        let entity = world
+            .spawn((Name::new("joueur"), Transform::from_xy(1.5, -2.0)))
+            .id();
+        let json = registry.serialize_entity(&world, entity).unwrap();
+        assert_eq!(json.keys().collect::<Vec<_>>(), ["Name", "Transform"]);
+
+        let mut copy = world.spawn_empty();
+        for (name, value) in json.clone() {
+            registry.insert(&mut copy, &name, value).unwrap();
+        }
+        let copy = copy.id();
+        assert_eq!(registry.serialize_entity(&world, copy).unwrap(), json);
+        assert!(registry.has_any(&world, copy));
+    }
+
+    #[test]
+    fn unknown_component_lists_known_names() {
+        let registry = ComponentRegistry::with_base_components();
+        let mut world = World::new();
+        let mut entity = world.spawn_empty();
+        let err = registry
+            .insert(&mut entity, "Health", json!(10))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            err,
+            "composant « Health » inconnu ; composants enregistrés : Name, Sprite, Transform"
+        );
+    }
+
+    #[test]
+    fn invalid_component_names_the_component() {
+        let registry = ComponentRegistry::with_base_components();
+        let mut world = World::new();
+        let mut entity = world.spawn_empty();
+        let err = registry
+            .insert(&mut entity, "Sprite", json!({"size": [1, 1]}))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.starts_with("composant « Sprite » invalide") && err.contains("image"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn duplicate_name_is_refused() {
+        let mut registry = ComponentRegistry::with_base_components();
+        assert!(registry.register::<Name>("Name").is_err());
+    }
+}

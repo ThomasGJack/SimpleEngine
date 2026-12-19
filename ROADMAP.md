@@ -16,7 +16,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** fenêtre `winit`, init `wgpu`, affichage d'un sprite PNG, caméra 2D orthographique (Y vers le haut, 1 unité = 1 m), filtrage `nearest`/`linear`.
 - **Validé si :** un sprite s'affiche à 60 FPS, redimensionnement de fenêtre sans crash, bascule nearest/linear visible.
 
-### [ ] Phase 2 — ECS, scènes, boucle fixe
+### [x] Phase 2 — ECS, scènes, boucle fixe
 - **Livrables :** `bevy_ecs` intégré, composants de base (`Transform`, `Sprite`, `Name`), chargement/sauvegarde `.sescene` (JSON avec `version`), boucle logique à pas fixe + interpolation du rendu, mode `--headless`.
 - **Validé si :** une scène de 1000 sprites se charge et s'affiche ; sauvegarde puis rechargement donne un fichier identique ; `--headless` tourne 600 ticks et se ferme proprement.
 

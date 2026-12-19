@@ -128,3 +128,24 @@ fn many_sprites_grow_instance_buffer() {
     let out = r.render(&Camera2d::default(), &sprites).unwrap();
     assert_eq!(out.width(), SIZE);
 }
+
+#[test]
+fn rotation_turns_sprite_counterclockwise() {
+    let Some(mut r) = renderer() else { return };
+    // Texture 1×1 blanche ; sprite 4 m × 1 m couché, vu par une caméra de 8 m.
+    let white = r
+        .load_texture(&ImageData::from_rgba(1, 1, vec![255; 4]).unwrap())
+        .unwrap();
+    let camera = Camera2d::new(Vec2::ZERO, 8.0);
+    let lying = Sprite::new(white, Vec2::ZERO, Vec2::new(4.0, 1.0));
+    let standing = Sprite {
+        rotation: std::f32::consts::FRAC_PI_2,
+        ..lying
+    };
+    let is_white = |image: &ImageData, x: u32, y: u32| image.pixel(x, y).unwrap()[0] > 200;
+    // 8 px par mètre : (44, 32) est à 1,5 m à droite du centre, (32, 20) à 1,5 m au-dessus.
+    let a = r.render(&camera, &[lying]).unwrap();
+    assert!(is_white(&a, 44, 32) && !is_white(&a, 32, 20));
+    let b = r.render(&camera, &[standing]).unwrap();
+    assert!(!is_white(&b, 44, 32) && is_white(&b, 32, 20));
+}

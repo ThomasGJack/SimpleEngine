@@ -17,8 +17,10 @@ pub struct Sprite {
     pub texture: TextureId,
     /// Centre du sprite dans le monde, en mètres.
     pub position: Vec2,
-    /// Taille affichée, en mètres.
+    /// Taille affichée, en mètres (une valeur négative retourne l'image).
     pub size: Vec2,
+    /// Rotation autour du centre, en radians, sens anti-horaire.
+    pub rotation: f32,
     /// Teinte multipliée à la texture (RGBA linéaire, 1.0 = inchangé).
     pub color: [f32; 4],
     /// Filtrage propre à ce sprite ; `None` = filtrage par défaut du projet.
@@ -33,6 +35,7 @@ impl Sprite {
             texture,
             position,
             size,
+            rotation: 0.0,
             color: [1.0; 4],
             filter: None,
         }
@@ -45,6 +48,8 @@ struct SpriteInstance {
     position: [f32; 2],
     size: [f32; 2],
     color: [f32; 4],
+    /// (cos, sin) de la rotation, calculés une fois par sprite côté CPU.
+    rotation: [f32; 2],
 }
 
 #[repr(C)]
@@ -165,7 +170,7 @@ impl SpriteRenderer {
             Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<SpriteInstance>() as wgpu::BufferAddress,
                 step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![1 => Float32x2, 2 => Float32x2, 3 => Float32x4],
+                attributes: &wgpu::vertex_attr_array![1 => Float32x2, 2 => Float32x2, 3 => Float32x4, 4 => Float32x2],
             }),
         ];
 
@@ -368,6 +373,7 @@ impl SpriteRenderer {
                 position: s.position.to_array(),
                 size: s.size.to_array(),
                 color: s.color,
+                rotation: [s.rotation.cos(), s.rotation.sin()],
             })
             .collect();
         if !instances.is_empty() {
@@ -455,8 +461,8 @@ mod tests {
 
     #[test]
     fn instance_layout_matches_shader() {
-        // 2 + 2 + 4 flottants, sans rembourrage.
-        assert_eq!(std::mem::size_of::<SpriteInstance>(), 32);
+        // 2 + 2 + 4 + 2 flottants, sans rembourrage.
+        assert_eq!(std::mem::size_of::<SpriteInstance>(), 40);
         assert_eq!(std::mem::size_of::<CameraUniform>(), 64);
     }
 }

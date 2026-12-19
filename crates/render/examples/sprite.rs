@@ -249,13 +249,14 @@ impl App {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
-        if self.options.stress_resize && self.last_resize.elapsed() > Duration::from_millis(300) {
-            if let Some(window) = &self.window {
-                let (w, h) = STRESS_SIZES[self.resize_step % STRESS_SIZES.len()];
-                let _ = window.request_inner_size(PhysicalSize::new(w, h));
-                self.resize_step += 1;
-                self.last_resize = Instant::now();
-            }
+        if self.options.stress_resize
+            && self.last_resize.elapsed() > Duration::from_millis(300)
+            && let Some(window) = &self.window
+        {
+            let (w, h) = STRESS_SIZES[self.resize_step % STRESS_SIZES.len()];
+            let _ = window.request_inner_size(PhysicalSize::new(w, h));
+            self.resize_step += 1;
+            self.last_resize = Instant::now();
         }
 
         let Some(renderer) = &mut self.renderer else {
@@ -276,10 +277,10 @@ impl App {
             }
         }
 
-        if let Some(limit) = self.options.seconds {
-            if self.started.elapsed().as_secs_f64() >= limit {
-                event_loop.exit();
-            }
+        if let Some(limit) = self.options.seconds
+            && self.started.elapsed().as_secs_f64() >= limit
+        {
+            event_loop.exit();
         }
     }
 }
