@@ -1,6 +1,9 @@
 //! Rendu hors écran : sans fenêtre, avec relecture des pixels (tests, serveur, captures).
 
-use crate::{Camera2d, GpuContext, ImageData, RenderError, Sprite, SpriteRenderer};
+use crate::{
+    Camera2d, Frame3d, GpuContext, ImageData, ModelData, ModelId, RenderError, Renderer3d, Sprite,
+    SpriteRenderer,
+};
 
 /// Format de la cible hors écran (sRGB, comme une fenêtre classique).
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -9,6 +12,7 @@ const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrg
 pub struct OffscreenRenderer {
     gpu: GpuContext,
     sprites: SpriteRenderer,
+    three: Option<Renderer3d>,
     target: wgpu::Texture,
     width: u32,
     height: u32,
@@ -40,11 +44,11 @@ impl OffscreenRenderer {
             format: OFFSCREEN_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
-            texture_binding_view_dimension: None,
         });
         Ok(Self {
             gpu,
             sprites,
+            three: None,
             target,
             width,
             height,
@@ -96,7 +100,63 @@ impl OffscreenRenderer {
             camera,
             sprites,
         )?;
+        self.read_back(encoder)
+    }
 
+    /// Moteur 3D, créé à la première demande.
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::new`].
+    pub fn renderer_3d(&mut self) -> Result<&mut Renderer3d, RenderError> {
+        if self.three.is_none() {
+            self.three = Some(Renderer3d::new(&self.gpu, OFFSCREEN_FORMAT)?);
+        }
+        self.three
+            .as_mut()
+            .ok_or_else(|| RenderError::Readback("moteur 3D indisponible".to_owned()))
+    }
+
+    /// Charge un modèle 3D sur le GPU.
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::load_model`].
+    pub fn load_model(&mut self, model: &ModelData) -> Result<ModelId, RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => three.load_model(&self.gpu, model),
+            None => Err(RenderError::Readback("moteur 3D indisponible".to_owned())),
+        }
+    }
+
+    /// Rend une image 3D et renvoie les pixels.
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownModel`] ou [`RenderError::Readback`].
+    pub fn render_3d(&mut self, frame: &Frame3d<'_>) -> Result<ImageData, RenderError> {
+        self.renderer_3d()?;
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_encoder_3d"),
+            });
+        if let Some(three) = self.three.as_mut() {
+            three.draw(
+                &self.gpu,
+                &mut encoder,
+                &view,
+                (self.width, self.height),
+                frame,
+            )?;
+        }
+        self.read_back(encoder)
+    }
+
+    /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels.
+    fn read_back(&self, mut encoder: wgpu::CommandEncoder) -> Result<ImageData, RenderError> {
         // Les lignes copiées doivent être alignées sur 256 octets.
         let unpadded = self.width * 4;
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;

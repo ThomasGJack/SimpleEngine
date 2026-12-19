@@ -78,6 +78,9 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Audio | `kira`, bus musique / effets / UI |
 | Physique 2D | AABB maison, puis `rapier2d` côté serveur |
 | UI en jeu | Maison + `taffy` (egui réservé à l'éditeur) |
+| Texte de l'UI en jeu | `ab_glyph` (rastérisation, police variable) + police Manrope (OFL, celle du thème Forge). Ajouté en phase 7 : `taffy` ne dessine pas le texte |
+| Résolution de l'UI | Virtuelle (720 de haut), mise à l'échelle de l'écran ; texte rastérisé à la taille réelle |
+| Sortie audio absente | Moteur muet (backend factice kira) : le jeu tourne, sans son |
 | Localisation | Clés + JSON par langue, import/export CSV |
 | Sauvegardes | Serveur : PostgreSQL. Client : réglages locaux en JSON versionné |
 | Build | Runtime release + `.sepak` (zip), bouton « Build » dans l'éditeur |
@@ -180,6 +183,20 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Chemins | Relatifs au dossier `assets` (scènes) ou des scripts, sans `..` ni racine, extension vérifiée | Pas d'accès hors du projet |
 | stdio | `client --mcp-stdio <client>` : permissions de ce client de la configuration ; les messages du moteur passent sur stderr | stdout est réservé au protocole |
 
+## Éditeur (phase 6)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Versions | `egui` / `egui-wgpu` (sans fonctionnalités par défaut) / `egui-winit` 0.38, `egui_dock` 0.23 ; **`wgpu` ramené de 31 à 30** | `egui-wgpu` 0.38 dépend de `wgpu` 30 ; deux versions de `wgpu` dans le même binaire sont incompatibles |
+| Thème | « Forge Doux » choisi par Thomas : fond #18191c, panneaux #232428, accent #f08a3c, rayons 10/6 px ; polices Manrope (UI) et JetBrains Mono (valeurs), licence OFL, embarquées | Maquettes validées |
+| Viewport | Scène rendue par `SpriteRenderer` dans une texture sRGB, lue par egui via une vue `Rgba8Unorm` | Pas de double conversion gamma (surface egui non sRGB) |
+| Lecture | Play prend un instantané de la scène (IDs compris) ; Stop le restaure ; Step = pause + N ticks ; un `run` MCP passe aussi l'éditeur en lecture | Les écritures des scripts ne sont pas annulables (phase 4) |
+| Inspecteur | Transform en champs numériques avec aperçu en direct, une seule commande annulable au relâchement ; autres composants en JSON (« Appliquer ») | Undo propre, pas une entrée par pixel glissé |
+| Clavier en jeu | Ressource `PressedKeys` (noms en minuscules) + `input.key_down(nom)` en Luau ; dans l'éditeur, le clavier va au jeu seulement en lecture avec la souris sur le viewport | Minimum pour le Test Pong ; le système d'actions (`input.toml`, manettes) reste en phase 7 |
+| Composant `Data` | Objet JSON libre, enregistré avec `Script` | L'état de gameplay d'un script (vitesse, score) vit dans l'ECS, pas dans des variables Luau |
+| Sprite `@white` | Image intégrée (carré blanc 4×4) | Une IA peut faire des formes colorées sans fichier PNG |
+| MCP | L'éditeur lance le même serveur que le client (`.simpleengine/mcp.toml` du projet) ; Paramètres > IA modifie ce fichier et redémarre le serveur | Une seule configuration, une seule surface d'outils |
+
 ## Physique (phase 15)
 
 | Sujet | Décision | Raison |
@@ -194,6 +211,23 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Erreurs | Collider invalide ou `RigidBody` sans `Collider` : entité ignorée, raison lisible dans `Physics::warnings()` | Pas de panique de rapier sur des données venant de l'IA |
 | Serveur | `install_physics(&mut engine, PhysicsConfig)` ; le client l'installe aussi (jeu solo = serveur local). Le binaire `server` (phase 8) appellera la même fonction | Calcul côté serveur, le client réseau se contentera d'afficher les `Transform` répliqués |
 | Gravité | `PhysicsConfig.gravity`, défaut `(0, -9,81)` ; `Vec2::ZERO` pour une vue de dessus | Genres visés variés (plateforme, vue de dessus) |
+
+## Rendu 3D (phase 17)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Version wgpu | `wgpu` 30 (au lieu de 31) | `egui-wgpu` 0.38 (éditeur, phase 6) dépend de wgpu 30 ; un seul wgpu dans le workspace |
+| Dépendance ajoutée | `gltf` 1.4, sans fonctionnalités par défaut (`utils`, `names`) | Déjà prévu par CLAUDE.md ; les textures PNG passent par notre crate `image` |
+| Format | `.glb` uniquement, textures PNG embarquées ; les erreurs disent quoi régler dans l'export Blender | Un seul fichier par modèle, streaming simple (phase 12) |
+| Repère | Main droite, Y vers le haut, 1 unité = 1 m, comme glTF : aucune conversion | L'export Blender (« +Y Up ») tombe juste |
+| Composants | `Transform3d` (rotation en **degrés**, Euler Y puis X puis Z), `Model3d`, `Camera3d`, `DirectionalLight` ; distincts des composants 2D | Plus simple à écrire pour une IA qu'un quaternion ; la 2D reste intacte |
+| Bascule 2D / 3D | Une scène qui contient un `Model3d` ou une `Camera3d` s'affiche en 3D | Aucun réglage à faire |
+| Éclairage | PBR metallic-roughness (GGX, Smith, Schlick), ambiante hémisphérique + reflet approximatif, tone mapping ACES, sortie sRGB | Correspond au Principled BSDF de Blender, sans carte d'environnement |
+| Ombres | Une carte 2048² pour le soleil, ajustée à la sphère englobante de la scène, PCF 3×3 | « Ombres basiques » de la roadmap ; cascades plus tard si besoin |
+| Faces | Pas d'élimination des faces arrière, normale retournée côté arrière | Les plans à une face exportés de Blender restent visibles |
+| Regroupement | Instances triées par modèle, un appel de dessin par (modèle, maillage) | Prépare les 200 bots de la phase 18 |
+| MCP | `screenshot` accepte `eye` / `look_at` en 3D (point de vue libre sans modifier la scène) | L'IA vérifie son travail sous plusieurs angles |
+| Scène de test | `tools/blender/village.py` (Blender 4.2+ ou module `bpy`) génère `assets/models/village.glb` et `tonneau.glb` | Vraie chaîne Blender → moteur, reproductible |
 
 ## Réseau client / serveur (phase 8)
 

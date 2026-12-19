@@ -5,6 +5,10 @@
 //!
 //! Point d'entrée habituel : [`WindowRenderer`] pour une fenêtre, [`OffscreenRenderer`]
 //! pour les tests et le mode sans fenêtre.
+//!
+//! Phase 17 : rendu 3D ([`Renderer3d`]) — modèles `.glb` ([`ModelData`]), caméra perspective
+//! ([`Camera3d`]), lumière directionnelle avec ombre ([`DirectionalLight`]), PBR simple.
+//! [`WindowRenderer::render_3d`] et [`OffscreenRenderer::render_3d`] le branchent.
 
 mod camera;
 mod error;
@@ -13,6 +17,7 @@ mod gpu;
 mod offscreen;
 mod sprite;
 mod texture;
+mod three;
 mod window;
 
 pub use camera::Camera2d;
@@ -22,4 +27,8 @@ pub use gpu::GpuContext;
 pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
+pub use three::{
+    Camera3d, DirectionalLight, Frame3d, MaterialData, MeshData, ModelData, ModelId, ModelInstance,
+    Renderer3d, SHADOW_MAP_SIZE, Vertex3d,
+};
 pub use window::{FrameStatus, WindowRenderer};

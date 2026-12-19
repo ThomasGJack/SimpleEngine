@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 8 (terminée)
+Dernière mise à jour : phases 6, 7, 8, 15 et 17 (terminées)
 
 ---
 
@@ -12,17 +12,17 @@ Dernière mise à jour : phase 8 (terminée)
 | Crate | Rôle | Phase | Statut |
 |---|---|---|---|
 | `core` (paquet `se_core`) | Boucle à pas fixe, temps, scènes | 0–2 | Phase 2 faite (moteur, pas fixe, interpolation, `.sescene`, headless) |
-| `ecs` (paquet `se_ecs`) | Composants de base, sérialisation | 2 | Phase 2 faite (`Transform`, `Sprite`, `Name`, registre) |
+| `ecs` (paquet `se_ecs`) | Composants de base, sérialisation | 2, 17 | Phase 2 faite (`Transform`, `Sprite`, `Name`, registre) ; phase 17 : `Transform3d`, `Model3d`, `Camera3d`, `DirectionalLight` |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
-| `render` (paquet `se_render`) | wgpu, sprites, caméra, capture | 1 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) |
+| `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) |
 | `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) |
 | `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
-| `editor` (paquet `editor`, binaire) | Éditeur egui | 0, 6 | Créé (squelette) |
-| `input` | Système d'actions | 7 | À créer |
-| `audio` | kira | 7 | À créer |
-| `ui` | UI en jeu (taffy) | 7 | À créer |
-| `i18n` | Localisation | 7 | À créer |
+| `editor` (paquet `editor`, binaire + bibliothèque) | Éditeur egui | 0, 6 | Phase 6 faite (egui_dock, 6 panneaux, Play/Pause/Step/Stop, Paramètres > IA, serveur MCP intégré) |
+| `input` (paquet `se_input`) | Système d'actions | 7 | Phase 7 faite (`input.toml`, clavier `winit`, manettes `gilrs`) |
+| `audio` (paquet `se_audio`) | kira | 7 | Phase 7 faite (bus musique / effets / UI, moteur muet, réglages TOML) |
+| `ui` (paquet `se_ui`) | UI en jeu (taffy) | 7 | Phase 7 faite (panneau, texte, image, bouton, focus, rendu par sprites) |
+| `i18n` (paquet `se_i18n`) | Localisation | 7 | Phase 7 faite (clés, JSON par langue, secours, `{arguments}`) |
 | `net` (paquet `se_net`) | Protocole, réplication, prédiction, AOI | 8–9 | Phase 8 faite (renet2, handshake versionné, jetons de session, réplication des composants marqués, prédiction, interpolation, latence simulée) |
 | `server` (paquet `server`, binaire) | Serveur headless autoritaire | 8 | Phase 8 faite (`.seserver`, scène répliquée, physique, 20 Hz) |
 | `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; phase 8 : mode multijoueur `--connect` |
@@ -57,6 +57,8 @@ Format : une section par crate, un tableau par module.
 | `clippy.toml` | Autorise `unwrap`/`expect` dans les tests |
 | `rust-toolchain.toml` | Rust stable + `rustfmt` + `clippy` |
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
+| `tools/blender/village.py` | Génère la scène de test 3D avec Blender (`blender --background --python …` ou module `bpy`) |
+| `docs/nedo.md` | Étude NVIDIA NeDO (tissus appris) et plan d'intégration en calcul wgpu |
 
 Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibliothèques (évite le conflit avec le crate `core` de Rust), nom court pour les binaires (`editor`, `server`, `client`) afin que `cargo run -p editor` fonctionne.
 
@@ -65,9 +67,9 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/core/src/lib.rs` | `ENGINE_NAME`, `ENGINE_VERSION`, ré-exports ci-dessous | Identité du moteur |
-| `engine` | `crates/core/src/engine.rs` | `Engine` (`new`, `world`, `registry`, `add_fixed_systems`, `tick`, `run_ticks`, `advance`, `alpha`, `step`, `tick_count`, `load_scene`, `save_scene`), `Tick`, `FixedStep`, `DEFAULT_TICK_RATE` (20 Hz) | Monde ECS + logique à pas fixe, exécutée sur un seul fil (déterministe) |
+| `engine` | `crates/core/src/engine.rs` | `PressedKeys` (touches enfoncées, noms en minuscules), `Engine` (`new`, `world`, `registry`, `add_fixed_systems`, `tick`, `run_ticks`, `advance`, `alpha`, `step`, `tick_count`, `load_scene`, `save_scene`), `Tick`, `FixedStep`, `DEFAULT_TICK_RATE` (20 Hz) | Monde ECS + logique à pas fixe, exécutée sur un seul fil (déterministe) |
 | `time` | `crates/core/src/time.rs` | `FixedClock` (`from_hz`, `accumulate`, `alpha`, `step`, `DEFAULT_MAX_TICKS_PER_UPDATE`) | Accumulateur de temps ; rattrapage plafonné à 5 ticks par image |
-| `interpolation` | `crates/core/src/interpolation.rs` | `PreviousTransform`, `snapshot_previous_transforms`, `interpolated_transform` | `Transform` du tick précédent, mélange pour le rendu |
+| `interpolation` | `crates/core/src/interpolation.rs` | `PreviousTransform`, `PreviousTransform3d`, `snapshot_previous_transforms`, `interpolated_transform`, `interpolated_transform3d` | `Transform` / `Transform3d` du tick précédent, mélange pour le rendu |
 | `scene` | `crates/core/src/scene.rs` | `SceneFile`, `SceneEntity`, `SceneOrder`, `SCENE_VERSION`, `SCENE_EXTENSION`, `load_scene`, `load_scene_str`, `save_scene`, `scene_to_string`, `world_to_scene`, `scene_entities` | Lecture/écriture `.sescene` (tout ou rien, sortie déterministe) |
 | `headless` | `crates/core/src/headless.rs` | `run_headless`, `HeadlessOptions` (`max_ticks`, `fast`), `HeadlessReport` | Boucle sans fenêtre, temps réel ou accélérée |
 | `error` | `crates/core/src/error.rs` | `CoreError` | Erreurs lisibles (ex. « scène « x », entité n° 1 (« arbre ») : composant « Sprite » invalide… ») |
@@ -78,6 +80,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 |---|---|---|---|
 | racine | `crates/ecs/src/lib.rs` | ré-export `bevy_ecs`, éléments ci-dessous | Point d'entrée, sans dépendance graphique |
 | `components` | `crates/ecs/src/components.rs` | `Transform` (`translation`, `rotation`, `scale`, `IDENTITY`, `from_xy`, `lerp`), `Sprite` (`image`, `size`, `color`, `filter`, `new`), `SpriteFilter`, `Name` | Composants de base sérialisables |
+| `components3d` | `crates/ecs/src/components3d.rs` | `Transform3d` (`translation`, `rotation` en degrés, `scale`, `IDENTITY`, `from_xyz`, `quat`, `matrix`, `forward`, `lerp`), `Model3d` (`model`, `tint`, `new`), `Camera3d` (`fov`, `near`, `far`, `target`), `DirectionalLight` (`direction`, `color`, `intensity`, `ambient`, `shadows`) | Composants 3D (phase 17), enregistrés dans le registre de base |
 | `registry` | `crates/ecs/src/registry.rs` | `ComponentRegistry` (`with_base_components`, `register`, `names`, `contains`, `get`, `serialize_entity`, `insert`, `remove`, `has_any`), `SerializedComponents` | Nom de composant (fichiers, futur MCP) ↔ type Rust |
 | `error` | `crates/ecs/src/error.rs` | `EcsError` | « composant « Vie » inconnu ; composants enregistrés : Name, Sprite, Transform » |
 
@@ -98,8 +101,8 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `host` | `crates/script/src/host.rs` | `ScriptHost` (`new`, `watch`, `reload`, `check`, `poll_changes`, `run_tick`, `loaded`, `reload_count`, `load_error`, `set_budget`, champ `logs`), `run_scripts` (système exclusif), `DEFAULT_TICK_BUDGET` | Machine Luau sandboxée, un environnement gelé par script, `on_tick(self, dt)` par ordre d'ID |
-| `api` | `crates/script/src/api.rs` | (interne) `entity.get/set/remove/create/delete/exists`, `world.query/tick`, `log.info/warn/error` | API exposée ; écritures = `Command::apply` |
-| `component` | `crates/script/src/component.rs` | `Script` (`path`), `register_script_component` | Composant « Script » |
+| `api` | `crates/script/src/api.rs` | (interne) `entity.get/set/remove/create/delete/exists`, `world.query/tick`, `input.key_down(nom)`, `log.info/warn/error` | API exposée ; écritures = `Command::apply` |
+| `component` | `crates/script/src/component.rs` | `Script` (`path`), `Data` (objet JSON libre), `register_script_component` | Composants « Script » et « Data » (état de gameplay des scripts, dans l'ECS) |
 | `convert` | `crates/script/src/convert.rs` | (interne) `json_to_lua`, `lua_to_json` | JSON des composants ↔ tables Luau |
 | `log` | `crates/script/src/log.rs` | `ScriptLogs` (`push`, `push_lua_error`, `entries`, `since`), `ScriptLog`, `LogLevel` | Console : fichier + ligne |
 | `watch` | `crates/script/src/watch.rs` | (interne) `ScriptWatcher` | `notify` sur le dossier des scripts |
@@ -117,20 +120,66 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `bridge` | `crates/mcp/src/bridge.rs` | `McpRequest`, `ToolContent` (`Text`, `Json`, `Png`), `ToolReply` | Messages fil MCP ↔ fil moteur |
 | `config` | `crates/mcp/src/config.rs` | `McpConfig` (`load_or_create`, `save`, `with_client`, `client_by_token`), `ClientEntry`, `Permission`, `generate_token`, `DEFAULT_PORT` (7878) | Configuration TOML versionnée |
 | `journal` | `crates/mcp/src/journal.rs` | `McpLog`, `McpLogEntry` | Journal IA (client, outil, paramètres, résultat) |
+| `game_data` | `crates/mcp/src/game_data.rs` | (interne) `defs`, `call` | Phase 7 : outils des fichiers de jeu (`input.toml`, traductions, sons), confirmation avant écrasement |
 
-Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`.
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound`.
+Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
+
+### input (`se_input`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/input/src/lib.rs` | ré-exports, `gilrs` | Le jeu lit des actions, jamais des touches |
+| `map` | `crates/input/src/map.rs` | `InputMap` (`new`, `with`, `load`, `from_toml_str`, `to_toml_string`, `bindings`, `actions`, `contains`), `INPUT_MAP_VERSION` | Lecture/écriture `input.toml` (`[actions] nom = ["Key:KeyW", "Pad:South", "PadAxis:LeftStickY+"]`) |
+| `binding` | `crates/input/src/binding.rs` | `Binding` (`Key`, `PadButton`, `PadAxis` ; `FromStr`/`Display`), `PhysicalInput`, `key_names`, `pad_button_names`, `pad_axis_names` | Liaisons texte ; touches physiques (`KeyW` = Z en AZERTY) |
+| `state` | `crates/input/src/state.rs` | `InputState` (`press`, `release`, `set_axis`, `release_all`, `handle_key_event`, `handle_pad_button`, `update`, `pressed`, `just_pressed`, `just_released`, `value`, `axis`, `last_device`, `set_map`, `set_deadzone`), `InputDevice`, `DEFAULT_DEADZONE` | Actions recalculées une fois par image, zone morte des sticks |
+| `gamepad` | `crates/input/src/gamepad.rs` | `Gamepads` (`new`, `available`, `connected`, `poll`) | Manettes `gilrs` ; inactif sans erreur bloquante si pas de pilote |
+| `error` | `crates/input/src/error.rs` | `InputError` | « action « jump » : liaison « Key:Espace » invalide : touche inconnue ; exemples : … » |
+
+### audio (`se_audio`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `info` | `crates/audio/src/info.rs` | `SoundInfo`, `sound_info` | Durée, crête, niveau moyen d'un son (outil MCP `check_sound`) |
+| `engine` | `crates/audio/src/engine.rs` | `AudioEngine` (`new`, `new_silent`, `new_or_silent`, `output`, `set_volume`, `volume`, `set_master_volume`, `master_volume`, `preload`, `play`, `play_music`, `stop_music`, `current_music`, `played_count`), `Bus` (`Music`, `Effects`, `Ui`, `ALL`, `name`, `FromStr`), `AudioOutput`, `volume_to_decibels` | kira : un sous-bus par catégorie, cache des sons, musique en boucle ; moteur muet (backend factice) pour serveur et tests |
+| `settings` | `crates/audio/src/settings.rs` | `AudioSettings` (`volume`, `set_volume`, `apply`, `load`, `load_or_default`, `save`), `AUDIO_SETTINGS_VERSION` | Volumes du joueur en TOML |
+| `error` | `crates/audio/src/error.rs` | `AudioError` | « son « x.ogg » illisible : … (formats acceptés : .ogg, .wav) » |
+
+Fonctionnalité `device` (cpal, carte son) : activée par le client, pas par le serveur ni `se_mcp`. Test : `crates/audio/tests/buses.rs`. Sons de démo (générés) : `assets/audio/*.ogg`.
+
+### ui (`se_ui`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `tree` | `crates/ui/src/tree.rs` | `Ui` (`new`, `clear`, `root`, `panel`, `text`, `image`, `button`, `set_text`, `text_of`, `layout`, `rect`, `focusables`, `focus`, `set_focus`, `navigate`, `hit`, `screen_to_ui`, `handle_input`, `draw_list`, `size`, `font`), `WidgetId`, `TextStyle`, `ButtonStyle` (thème Forge), `PanelStyle` (`column`, `row`, `with_background`), `UiInput`, `UiResponse` (`activated`, `focus_changed`, `back`, `adjust`), `Nav`, `DEFAULT_VIRTUAL_HEIGHT` (720) | Widgets + mise en page `taffy` en résolution virtuelle ; navigation spatiale clavier/manette avec retour au bout ; souris |
+| `font` | `crates/ui/src/font.rs` | `Font` (`from_file`, `from_bytes`, `measure`, `line_height`, `rasterize`) | `ab_glyph` ; police variable réglée en graisse 600 |
+| `render` | `crates/ui/src/render.rs` | `UiRenderer` (`new`, `sprites`, `cached_texts`), `TextureLoader` (fenêtre et hors écran) | Liste de dessin → sprites `se_render` par-dessus la scène, texte net à la taille réelle, cache |
+| `draw` | `crates/ui/src/draw.rs` | `DrawCmd` (`Rect`, `Text`, `Image`), `Rect`, `Color`, `srgb`, `hex` | Primitives ; couleurs données en sRGB |
+| `error` | `crates/ui/src/error.rs` | `UiError` | Erreurs lisibles |
+
+Test : `crates/ui/tests/focus.rs`. Police : `assets/fonts/Manrope.ttf` (licence OFL, `assets/fonts/OFL.txt`).
+
+### i18n (`se_i18n`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `translator` | `crates/i18n/src/translator.rs` | `Translator` (`new`, `load_dir`, `read_file`, `set_language`, `cycle_language`, `language`, `language_name`, `languages`, `get`, `t`, `t_args`, `missing_keys`), `LocaleFile`, `LOCALE_VERSION`, `LOCALE_EXTENSION` | Un `<langue>.json` par langue (`version`, `language`, `name`, `strings`) ; clé absente → langue de secours puis la clé elle-même |
+| `error` | `crates/i18n/src/error.rs` | `I18nError` | « langue « de » introuvable ; langues chargées : en, fr » |
 
 ### client (binaire `client`)
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `main` | `crates/client/src/main.rs` | `main()` | Physique installée après les scripts. `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused` ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
-| `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load`, `len`), `collect_sprites`, `find_asset_root`, `sprite_bounds` | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
-| `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`) | Capture PNG hors écran (outil `screenshot`) |
+| `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load`, `len`), `collect_sprites`, `find_asset_root`, `sprite_bounds`, `load_image`, `BUILTIN_WHITE` (`"@white"`, carré blanc intégré) | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
+| `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`) | Capture PNG hors écran (outil `screenshot`), 2D ou 3D |
+| `view3d` | `crates/client/src/view3d.rs` | `SceneModels` (`new`, `get_or_load`, `len`), `Scene3d` (`camera_or_framing`), `has_3d`, `collect_3d`, `render_window`, `render_offscreen` | Monde ECS → image 3D (caméra de la scène ou cadrage auto, soleil, modèles interpolés) |
 | `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`) | Branche le serveur MCP sur la boucle du client |
+| `keys` | `crates/client/src/keys.rs` | `key_name`, `apply_key`, `release_all` | Clavier winit → ressource `PressedKeys` (noms : `w`, `space`, `arrowup`…) |
 | `net_game` | `crates/client/src/net_game.rs` | `run`, `NetOptions` (`parse`), `NetSession` (`new`, `frame`, `status`, `screenshot`, `player_position`, `finished`), `BotPattern` | Mode multijoueur : `client --connect IP:PORT [--name, --latency-ms, --jitter-ms, --loss, --interp-ms, --bot carre, --protocol-version, --token, --seconds, --headless, --screenshot]` ; ZQSD/flèches |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
+| `pong` | `crates/client/src/pong.rs` | `Pong` (`new`, `frame`, `sprites`, `set_language`, `screen`, `button_labels`, `focused_label`, `wants_quit`, `camera`, `ui_size`), `Screen`, `Game`, `PongSettings`, `CLEAR_COLOR` | Démo phase 7 : menu traduit, manette, bus audio, UI en jeu (sans fenêtre, pilotable par les tests) |
 
 Tests, outils et données :
 
@@ -138,31 +187,42 @@ Tests, outils et données :
 |---|---|
 | `crates/client/tests/headless.rs` | Validation : `--headless` 600 ticks puis arrêt propre ; resauvegarde identique octet pour octet ; cadence temps réel ; erreur lisible |
 | `crates/client/tests/render_scene.rs` | Validation : la scène de 1000 sprites se charge et s'affiche (GPU réel) ; interpolation entre deux ticks |
+| `crates/client/tests/pong_menu.rs` | Validation phase 7 : menu FR/EN, clavier, manette, volumes séparés, souris |
+| `crates/client/examples/pong_menu.rs` | `cargo run -p client --example pong_menu [-- --lang en]` ; `--screenshot f.png --screen main\|options\|game\|pause` (rendu hors écran) |
+| `assets/pong/input.toml`, `assets/pong/i18n/{fr,en}.json` | Actions et textes du Pong |
 | `crates/client/examples/generate_scene.rs` | `cargo run -p client --example generate_scene -- sortie.sescene [N]` : grille de N sprites |
 | `assets/scenes/sprites_1000.sescene` | Scène de validation (1000 sprites) |
 | `assets/scenes/demo.sescene` | Petite scène (12 sprites) |
 | `assets/scenes/empty.sescene` | Scène vide (point de départ pour l'IA) |
 | `assets/scenes/script_demo.sescene` + `assets/scripts/orbit.luau` | Démo phase 4 : sprite piloté par un script rechargé à chaud |
+| `assets/scenes/village3d.sescene` | Démo phase 17 : `cargo run -p client -- assets/scenes/village3d.sescene` (caméra, soleil, village Blender) |
+| `assets/models/village.glb`, `assets/models/tonneau.glb` | Modèles exportés de Blender par `tools/blender/village.py` |
+| `crates/client/tests/scene3d.rs` | Validation phase 17 : modèles Blender lus ; l'IA charge la scène, ajoute/déplace un tonneau, change de vue, capture et annule via les outils MCP (GPU réel) |
 
 ### render (`se_render`)
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/render/src/lib.rs` | ré-exports ci-dessous | Point d'entrée du crate |
-| `window` | `crates/render/src/window.rs` | `WindowRenderer` (`new`, `resize`, `render`, `set_vsync`, `load_png_file`, `sprites_mut`), `FrameStatus` | Surface wgpu d'une fenêtre `winit` ; minimisation (taille 0) et surface perdue gérées |
-| `offscreen` | `crates/render/src/offscreen.rs` | `OffscreenRenderer` (`new`, `load_texture`, `render` → `ImageData`) | Rendu sans fenêtre + relecture des pixels (tests, futur `screenshot`) |
+| `window` | `crates/render/src/window.rs` | `WindowRenderer` (`new`, `resize`, `render`, `render_3d`, `renderer_3d`, `load_model`, `set_vsync`, `load_png_file`, `load_texture`, `sprites_mut`), `FrameStatus` | Surface wgpu d'une fenêtre `winit` ; minimisation (taille 0) et surface perdue gérées |
+| `offscreen` | `crates/render/src/offscreen.rs` | `OffscreenRenderer` (`new`, `load_texture`, `render` → `ImageData`, `render_3d`, `renderer_3d`, `load_model`) | Rendu sans fenêtre + relecture des pixels (tests, futur `screenshot`) |
 | `sprite` | `crates/render/src/sprite.rs`, `sprite.wgsl` | `Sprite` (`texture`, `position`, `size`, `rotation`, `color`, `filter`), `SpriteRenderer` (`load_texture`, `load_png_file`, `draw`, `set_default_filter`, `clear_color`) | Pipeline instancié, un appel de dessin par suite de sprites de même texture + filtrage |
 | `camera` | `crates/render/src/camera.rs` | `Camera2d` (`position`, `view_height`, `view_projection`, `visible_size`, `screen_to_world`) | Caméra orthographique, Y vers le haut, 1 unité = 1 m, hauteur visible fixe |
 | `filter` | `crates/render/src/filter.rs` | `TextureFilter` (`Nearest`, `Linear`, `toggled`, `FromStr` « nearest »/« linear ») | Filtrage par défaut du projet, surchargeable par sprite |
 | `texture` | `crates/render/src/texture.rs` | `ImageData` (dont `to_png`) (`from_png_file`, `from_png_bytes`, `from_rgba`, `pixel`), `TextureId` | Décodage PNG (crate `image`) et envoi au GPU (sRGB) |
 | `gpu` | `crates/render/src/gpu.rs` | `GpuContext` (`create_instance`, `default_backends`, `new_headless`, `from_instance`, `adapter_summary`) | Instance, adaptateur, périphérique, file wgpu |
-| `error` | `crates/render/src/error.rs` | `RenderError` | Erreurs lisibles (ex. « texture 5 introuvable ; textures chargées : 0, 1 ») |
+| `three::model` | `crates/render/src/three/model.rs` | `ModelData` (`from_glb_file`, `from_glb_bytes`, `cube`, `plane`, `bounds`, `triangle_count`), `MeshData` (`transform`, `compute_flat_normals`), `MaterialData`, `Vertex3d` | Lecture `.glb` (crate `gltf`) : maillages à plat dans le repère du modèle, matériaux PBR, textures PNG |
+| `three::camera` | `crates/render/src/three/camera.rs` | `Camera3d` (`look_at`, `view`, `projection`, `view_projection`, `framing`) | Caméra perspective, profondeur 0..1 |
+| `three::light` | `crates/render/src/three/light.rs` | `DirectionalLight` (`shadow_view_projection`) | Soleil + ambiante, volume de la carte d'ombre |
+| `three::renderer` | `crates/render/src/three/renderer.rs`, `pbr.wgsl`, `shadow.wgsl` | `Renderer3d` (`new`, `load_model`, `draw`, `scene_bounds`, `model_bounds`, `model_count`), `ModelId`, `ModelInstance`, `Frame3d`, `SHADOW_MAP_SIZE` | Passe d'ombre + passe PBR, instances regroupées par modèle |
+| `error` | `crates/render/src/error.rs` | `RenderError` | Erreurs lisibles (ex. « texture 5 introuvable ; textures chargées : 0, 1 », « modèle 3D 4 introuvable ; modèles chargés : 0, 1 ») |
 
 Tests et démo :
 
 | Fichier | Rôle |
 |---|---|
 | `crates/render/tests/offscreen.rs` | Rendu GPU réel hors écran : nearest ≠ linear, Y vers le haut, rotation anti-horaire, 1000 sprites, texture inconnue. Sans GPU : ignoré, sauf si `SE_REQUIRE_GPU=1` |
+| `crates/render/examples/model3d.rs` | Démo phase 17 : `cargo run -p se_render --example model3d -- assets/models/village.glb sortie.png` (rendu hors écran d'un `.glb`) |
 | `crates/render/examples/sprite.rs` | Démo phase 1 : `cargo run -p se_render --example sprite`. `F`/`Espace` = nearest↔linear, flèches/ZQSD = caméra, molette = zoom, `V` = vsync, FPS dans le titre. Options `--filter`, `--no-vsync`, `--seconds N`, `--stress-resize` |
 | `assets/test/smiley_16.png` | Sprite pixel art 16×16 de test |
 
@@ -217,7 +277,14 @@ Données : `assets/server.seserver`, `assets/scenes/net_arena.sescene`, `assets/
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `main` | `crates/editor/src/main.rs` | `main()` | Affiche nom + version (squelette) |
+| `main` | `crates/editor/src/main.rs` | `main()` | `cargo run -p editor [-- --project D] [--scene F] [--seconds N]` ; config MCP dans `<projet>/.simpleengine/mcp.toml` ; clavier → jeu pendant la lecture quand la souris est sur le viewport |
+| `state` | `crates/editor/src/state.rs` | `EditorState` (`new`, `mode`, `execute`, `undo`, `redo`, `create_entity`, `delete_selected`, `open_scene`, `save_scene`, `play`, `pause`, `step`, `stop`, `update`, `start_mcp`, `stop_mcp`, `save_mcp_config`, `mcp_url`), `PlayMode` | État de l'éditeur sans UI : moteur, historique, MCP, console ; Stop restaure la scène (IDs compris) |
+| `panels` | `crates/editor/src/panels.rs` | `EditorUi`, `Tab`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
+| `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
+| `gfx` | `crates/editor/src/gfx.rs` | `Gfx` | Fenêtre, surface wgpu, egui-winit + egui-wgpu |
+| `theme` | `crates/editor/src/theme.rs` | `color::*`, `apply`, `panel_frame`, `section`, `pill`, `accent_button` | Thème « Forge Doux » (polices Manrope + JetBrains Mono, `crates/editor/assets/fonts`, licence OFL) |
+
+Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong` (créée uniquement via MCP : `write_script`, `create_entity`, `set_component`, `save_scene`) se joue et Stop la restaure. Jouer : `cargo run -p editor -- --project examples/pong --scene examples/pong/assets/scenes/pong.sescene`, Play, souris sur le viewport, W/S et flèches.
 
 ---
 
@@ -225,7 +292,7 @@ Données : `assets/server.seserver`, `assets/scenes/net_arena.sescene`, `assets/
 
 | Outil | Fichier | Phase |
 |---|---|---|
-| _(aucun pour l'instant)_ | | |
+| `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` | `crates/mcp/src/dispatch.rs` | 5 (servis aussi par l'éditeur en phase 6) |
 
 ---
 
@@ -234,4 +301,7 @@ Données : `assets/server.seserver`, `assets/scenes/net_arena.sescene`, `assets/
 | Extension | Lecture | Écriture | Fichier |
 |---|---|---|---|
 | `.sescene` | `se_core::load_scene` | `se_core::save_scene` | `crates/core/src/scene.rs` |
+| `input.toml` | `se_input::InputMap::load` | `InputMap::to_toml_string` | `crates/input/src/map.rs` |
+| `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
+| réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
 | `.seserver` | `se_net::ServerConfig::load` | (à la main) | `crates/net/src/config.rs` |

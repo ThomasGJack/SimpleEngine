@@ -1,16 +1,18 @@
 //! Captures d'écran hors écran de la scène (outil MCP `screenshot`).
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use se_core::Engine;
 use se_mcp::ScreenshotRequest;
-use se_render::{Camera2d, ImageData, OffscreenRenderer, TextureFilter};
+use se_render::{Camera2d, OffscreenRenderer, TextureFilter};
 
-use crate::view::{SceneTextures, collect_sprites, sprite_bounds};
+use crate::view::{SceneTextures, collect_sprites, load_image, sprite_bounds};
+use crate::view3d::{self, SceneModels};
 
 /// Rend la scène dans une image, avec son propre contexte GPU (indépendant de la fenêtre).
 pub struct Capturer {
     renderer: Option<(u32, u32, OffscreenRenderer)>,
     textures: SceneTextures,
+    models: SceneModels,
     asset_root: std::path::PathBuf,
     filter: TextureFilter,
 }
@@ -23,6 +25,7 @@ impl Capturer {
         Self {
             renderer: None,
             textures: SceneTextures::new(asset_root.clone()),
+            models: SceneModels::new(asset_root.clone()),
             asset_root,
             filter,
         }
@@ -49,13 +52,26 @@ impl Capturer {
             self.renderer = Some((size.0, size.1, renderer));
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
+            self.models = SceneModels::new(self.asset_root.clone());
         }
         let Some((_, _, renderer)) = self.renderer.as_mut() else {
             return Err("capture impossible : pas de rendu".to_owned());
         };
-        let mut load = |path: &std::path::Path| {
-            ImageData::from_png_file(path).and_then(|img| renderer.load_texture(&img))
-        };
+        if view3d::has_3d(&mut engine.world) {
+            // Scène 3D : vue de sa caméra, ou de `eye` / `look_at` (`center` / `view_height`
+            // ne servent qu'en 2D).
+            let image = view3d::render_offscreen(
+                renderer,
+                size,
+                engine,
+                &mut self.models,
+                (request.eye.map(Vec3::from), request.look_at.map(Vec3::from)),
+            )
+            .map_err(|e| format!("capture impossible : {e:#}"))?;
+            return image.to_png().map_err(|e| e.to_string());
+        }
+        let mut load =
+            |path: &std::path::Path| load_image(path).and_then(|img| renderer.load_texture(&img));
         let alpha = engine.alpha();
         let sprites = collect_sprites(
             &mut engine.world,

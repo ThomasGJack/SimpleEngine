@@ -18,6 +18,14 @@ pub const DEFAULT_TICK_RATE: f64 = 20.0;
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Tick(pub u64);
 
+/// Touches enfoncées (ressource ECS), remplie par la fenêtre (client, éditeur).
+///
+/// Noms en minuscules : caractères (`"w"`, `"z"`, `"1"`) ou touches nommées
+/// (`"arrowup"`, `"arrowdown"`, `"space"`, `"enter"`, `"shift"`…). Minimal en attendant le
+/// système d'actions (`input.toml`, phase 7) ; lu par les scripts via `input.key_down`.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct PressedKeys(pub std::collections::BTreeSet<String>);
+
 /// Durée d'un tick logique en secondes (ressource ECS), pour les systèmes de déplacement.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct FixedStep(pub f32);
@@ -44,6 +52,7 @@ impl Engine {
         let clock = FixedClock::from_hz(tick_rate)?;
         let mut world = World::new();
         world.insert_resource(Tick(0));
+        world.insert_resource(PressedKeys::default());
         world.insert_resource(FixedStep(clock.step().as_secs_f32()));
         let mut fixed = Schedule::default();
         fixed.set_executor(SingleThreadedExecutor::new());

@@ -1,0 +1,323 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+#[cfg(feature = "device")]
+use kira::DefaultBackend;
+use kira::backend::mock::{MockBackend, MockBackendSettings};
+use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
+use kira::track::{TrackBuilder, TrackHandle};
+use kira::{AudioManager, AudioManagerSettings, Decibels, Tween};
+
+use crate::AudioError;
+
+/// Bus de mixage. Chaque bus a son propre volume.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Bus {
+    /// Musique (une seule piste à la fois, en boucle).
+    Music,
+    /// Effets du jeu (rebonds, impacts…).
+    Effects,
+    /// Sons d'interface (navigation, validation).
+    Ui,
+}
+
+impl Bus {
+    /// Tous les bus, dans l'ordre.
+    pub const ALL: [Bus; 3] = [Bus::Music, Bus::Effects, Bus::Ui];
+
+    /// Nom texte du bus (`music`, `effects`, `ui`).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Bus::Music => "music",
+            Bus::Effects => "effects",
+            Bus::Ui => "ui",
+        }
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Bus::Music => 0,
+            Bus::Effects => 1,
+            Bus::Ui => 2,
+        }
+    }
+}
+
+impl FromStr for Bus {
+    type Err = AudioError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "music" => Ok(Bus::Music),
+            "effects" => Ok(Bus::Effects),
+            "ui" => Ok(Bus::Ui),
+            other => Err(AudioError::UnknownBus {
+                name: other.to_owned(),
+            }),
+        }
+    }
+}
+
+/// Où part le son.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioOutput {
+    /// Vraie carte son (cpal).
+    Device,
+    /// Moteur muet (serveur, tests, PC sans sortie audio) : tout fonctionne, rien n'est entendu.
+    Silent,
+}
+
+/// Le gestionnaire kira dépend du backend ; on garde l'un ou l'autre.
+enum Manager {
+    #[cfg(feature = "device")]
+    Device(Box<AudioManager<DefaultBackend>>),
+    Silent(Box<AudioManager<MockBackend>>),
+}
+
+impl Manager {
+    fn main_track(&mut self) -> &mut kira::track::MainTrackHandle {
+        match self {
+            #[cfg(feature = "device")]
+            Manager::Device(m) => m.main_track(),
+            Manager::Silent(m) => m.main_track(),
+        }
+    }
+
+    fn add_sub_track(&mut self, builder: TrackBuilder) -> Result<TrackHandle, AudioError> {
+        match self {
+            #[cfg(feature = "device")]
+            Manager::Device(m) => m.add_sub_track(builder),
+            Manager::Silent(m) => m.add_sub_track(builder),
+        }
+        .map_err(|e| AudioError::Limit(e.to_string()))
+    }
+}
+
+/// Convertit un volume linéaire (0.0 à 1.0) en décibels kira (silence sous 0,1 %).
+#[must_use]
+pub fn volume_to_decibels(volume: f32) -> Decibels {
+    let volume = volume.clamp(0.0, 1.0);
+    if volume <= 0.001 {
+        Decibels::SILENCE
+    } else {
+        Decibels(20.0 * volume.log10())
+    }
+}
+
+/// Moteur audio : un gestionnaire kira, trois bus, un cache de sons.
+pub struct AudioEngine {
+    manager: Manager,
+    tracks: Vec<TrackHandle>,
+    volumes: [f32; 3],
+    master: f32,
+    cache: HashMap<PathBuf, StaticSoundData>,
+    music: Option<(PathBuf, StaticSoundHandle)>,
+    played: [u64; 3],
+    output: AudioOutput,
+}
+
+impl AudioEngine {
+    /// Ouvre la carte son par défaut.
+    ///
+    /// # Errors
+    /// [`AudioError::Device`] si aucun périphérique n'est disponible.
+    pub fn new() -> Result<Self, AudioError> {
+        #[cfg(feature = "device")]
+        {
+            let manager = AudioManager::<DefaultBackend>::new(AudioManagerSettings::default())
+                .map_err(|e| AudioError::Device(e.to_string()))?;
+            Self::with_manager(Manager::Device(Box::new(manager)), AudioOutput::Device)
+        }
+        #[cfg(not(feature = "device"))]
+        Err(AudioError::Device(
+            "se_audio compilé sans la fonctionnalité « device »".to_owned(),
+        ))
+    }
+
+    /// Moteur muet : mêmes fonctions, aucun son émis (serveur headless, tests).
+    ///
+    /// # Errors
+    /// [`AudioError::Limit`] si kira refuse de créer les bus (ne devrait pas arriver).
+    pub fn new_silent() -> Result<Self, AudioError> {
+        let settings = AudioManagerSettings {
+            backend_settings: MockBackendSettings {
+                sample_rate: 48_000,
+            },
+            ..AudioManagerSettings::default()
+        };
+        let manager = AudioManager::<MockBackend>::new(settings)
+            .map_err(|e| AudioError::Device(format!("{e:?}")))?;
+        Self::with_manager(Manager::Silent(Box::new(manager)), AudioOutput::Silent)
+    }
+
+    /// Ouvre la carte son, ou se rabat sur un moteur muet (avec un message sur `stderr`).
+    ///
+    /// # Errors
+    /// Seulement si le moteur muet lui-même ne peut pas être créé (ne devrait pas arriver).
+    pub fn new_or_silent() -> Result<Self, AudioError> {
+        Self::new().or_else(|err| {
+            eprintln!("[se_audio] {err} ; audio coupé");
+            Self::new_silent()
+        })
+    }
+
+    fn with_manager(mut manager: Manager, output: AudioOutput) -> Result<Self, AudioError> {
+        let mut tracks = Vec::with_capacity(3);
+        for _ in Bus::ALL {
+            tracks.push(manager.add_sub_track(TrackBuilder::new())?);
+        }
+        let mut engine = Self {
+            manager,
+            tracks,
+            volumes: [1.0; 3],
+            master: 1.0,
+            cache: HashMap::new(),
+            music: None,
+            played: [0; 3],
+            output,
+        };
+        engine.set_master_volume(1.0);
+        Ok(engine)
+    }
+
+    /// Sortie utilisée (carte son ou muet).
+    #[must_use]
+    pub fn output(&self) -> AudioOutput {
+        self.output
+    }
+
+    /// Règle le volume d'un bus (0.0 à 1.0, linéaire). Effet immédiat, y compris sur les sons en cours.
+    pub fn set_volume(&mut self, bus: Bus, volume: f32) {
+        let volume = volume.clamp(0.0, 1.0);
+        self.volumes[bus.index()] = volume;
+        if let Some(track) = self.tracks.get_mut(bus.index()) {
+            track.set_volume(volume_to_decibels(volume), Tween::default());
+        }
+    }
+
+    /// Volume actuel d'un bus.
+    #[must_use]
+    pub fn volume(&self, bus: Bus) -> f32 {
+        self.volumes[bus.index()]
+    }
+
+    /// Volume général (appliqué après les bus).
+    pub fn set_master_volume(&mut self, volume: f32) {
+        self.master = volume.clamp(0.0, 1.0);
+        self.manager
+            .main_track()
+            .set_volume(volume_to_decibels(self.master), Tween::default());
+    }
+
+    /// Volume général actuel.
+    #[must_use]
+    pub fn master_volume(&self) -> f32 {
+        self.master
+    }
+
+    /// Charge (une fois) un son en mémoire.
+    ///
+    /// # Errors
+    /// [`AudioError::Load`] si le fichier est absent ou n'est pas un .ogg/.wav valide.
+    pub fn preload(&mut self, path: impl AsRef<Path>) -> Result<(), AudioError> {
+        self.sound(path.as_ref()).map(|_| ())
+    }
+
+    fn sound(&mut self, path: &Path) -> Result<StaticSoundData, AudioError> {
+        if let Some(data) = self.cache.get(path) {
+            return Ok(data.clone());
+        }
+        let data = StaticSoundData::from_file(path).map_err(|e| AudioError::Load {
+            path: path.to_path_buf(),
+            reason: e.to_string(),
+        })?;
+        self.cache.insert(path.to_path_buf(), data.clone());
+        Ok(data)
+    }
+
+    /// Joue un son une fois sur un bus.
+    ///
+    /// # Errors
+    /// [`AudioError::Load`] si le son est illisible, [`AudioError::Limit`] si trop de sons jouent.
+    pub fn play(&mut self, bus: Bus, path: impl AsRef<Path>) -> Result<(), AudioError> {
+        let data = self.sound(path.as_ref())?;
+        self.play_data(bus, data).map(|_| ())
+    }
+
+    fn play_data(
+        &mut self,
+        bus: Bus,
+        data: StaticSoundData,
+    ) -> Result<StaticSoundHandle, AudioError> {
+        let track = self
+            .tracks
+            .get_mut(bus.index())
+            .ok_or_else(|| AudioError::UnknownBus {
+                name: bus.name().to_owned(),
+            })?;
+        let handle = track
+            .play(data)
+            .map_err(|e| AudioError::Limit(e.to_string()))?;
+        self.played[bus.index()] += 1;
+        Ok(handle)
+    }
+
+    /// Lance une musique en boucle sur le bus musique (remplace la précédente, sauf si c'est la même).
+    ///
+    /// # Errors
+    /// Voir [`AudioEngine::play`].
+    pub fn play_music(&mut self, path: impl AsRef<Path>) -> Result<(), AudioError> {
+        let path = path.as_ref();
+        if self.music.as_ref().is_some_and(|(p, _)| p == path) {
+            return Ok(());
+        }
+        let data = self.sound(path)?.loop_region(..);
+        self.stop_music();
+        let handle = self.play_data(Bus::Music, data)?;
+        self.music = Some((path.to_path_buf(), handle));
+        Ok(())
+    }
+
+    /// Arrête la musique (fondu court).
+    pub fn stop_music(&mut self) {
+        if let Some((_, mut handle)) = self.music.take() {
+            handle.stop(Tween::default());
+        }
+    }
+
+    /// Chemin de la musique en cours.
+    #[must_use]
+    pub fn current_music(&self) -> Option<&Path> {
+        self.music.as_ref().map(|(p, _)| p.as_path())
+    }
+
+    /// Nombre de sons lancés sur un bus depuis le démarrage (tests, métriques).
+    #[must_use]
+    pub fn played_count(&self, bus: Bus) -> u64 {
+        self.played[bus.index()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decibels_mapping() {
+        assert_eq!(volume_to_decibels(1.0), Decibels(0.0));
+        assert_eq!(volume_to_decibels(0.0), Decibels::SILENCE);
+        assert!((volume_to_decibels(0.5).0 + 6.02).abs() < 0.01);
+        assert_eq!(volume_to_decibels(3.0), Decibels(0.0));
+    }
+
+    #[test]
+    fn bus_names_roundtrip() {
+        for bus in Bus::ALL {
+            assert_eq!(bus.name().parse::<Bus>().unwrap(), bus);
+        }
+        let err = "voix".parse::<Bus>().unwrap_err().to_string();
+        assert!(err.contains("music, effects, ui"), "{err}");
+    }
+}

@@ -13,6 +13,7 @@
 mod bridge;
 mod config;
 mod dispatch;
+mod game_data;
 mod journal;
 mod server;
 mod tools;

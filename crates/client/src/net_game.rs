@@ -320,6 +320,8 @@ impl NetSession {
             height: 540,
             center: self.player_position().map(|p| p.to_array()),
             view_height: Some(VIEW_HEIGHT),
+            eye: None,
+            look_at: None,
         };
         let png = capturer
             .capture(&mut self.engine, &request)
