@@ -1,0 +1,462 @@
+//! Rendu de sprites 2D : pipeline wgpu, textures chargées, regroupement des appels de dessin.
+
+use std::path::Path;
+
+use bytemuck::{Pod, Zeroable};
+use glam::Vec2;
+use wgpu::util::DeviceExt;
+
+use crate::error::format_ids;
+use crate::texture::GpuTexture;
+use crate::{Camera2d, GpuContext, ImageData, RenderError, TextureFilter, TextureId};
+
+/// Un sprite à dessiner pour cette image.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sprite {
+    /// Texture à afficher.
+    pub texture: TextureId,
+    /// Centre du sprite dans le monde, en mètres.
+    pub position: Vec2,
+    /// Taille affichée, en mètres.
+    pub size: Vec2,
+    /// Teinte multipliée à la texture (RGBA linéaire, 1.0 = inchangé).
+    pub color: [f32; 4],
+    /// Filtrage propre à ce sprite ; `None` = filtrage par défaut du projet.
+    pub filter: Option<TextureFilter>,
+}
+
+impl Sprite {
+    /// Sprite sans teinte, avec le filtrage par défaut.
+    #[must_use]
+    pub fn new(texture: TextureId, position: Vec2, size: Vec2) -> Self {
+        Self {
+            texture,
+            position,
+            size,
+            color: [1.0; 4],
+            filter: None,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct SpriteInstance {
+    position: [f32; 2],
+    size: [f32; 2],
+    color: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct CameraUniform {
+    view_proj: [[f32; 4]; 4],
+}
+
+/// Suite de sprites consécutifs partageant texture et filtrage : un seul appel de dessin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Batch {
+    texture: TextureId,
+    filter: TextureFilter,
+    start: u32,
+    end: u32,
+}
+
+/// Regroupe les sprites consécutifs de même texture et même filtrage (l'ordre est conservé).
+fn build_batches(sprites: &[Sprite], default_filter: TextureFilter) -> Vec<Batch> {
+    let mut batches: Vec<Batch> = Vec::new();
+    for (i, sprite) in (0u32..).zip(sprites) {
+        let filter = sprite.filter.unwrap_or(default_filter);
+        match batches.last_mut() {
+            Some(last) if last.texture == sprite.texture && last.filter == filter => {
+                last.end = i + 1;
+            }
+            _ => batches.push(Batch {
+                texture: sprite.texture,
+                filter,
+                start: i,
+                end: i + 1,
+            }),
+        }
+    }
+    batches
+}
+
+const QUAD_CORNERS: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
+
+/// Dessine des sprites dans une cible de rendu d'un format donné.
+///
+/// Garde les textures chargées ; un [`TextureId`] n'est valable que pour le
+/// `SpriteRenderer` qui l'a créé.
+pub struct SpriteRenderer {
+    pipeline: wgpu::RenderPipeline,
+    texture_layout: wgpu::BindGroupLayout,
+    samplers: [wgpu::Sampler; 2],
+    camera_buffer: wgpu::Buffer,
+    camera_group: wgpu::BindGroup,
+    quad_vertices: wgpu::Buffer,
+    quad_indices: wgpu::Buffer,
+    instances: wgpu::Buffer,
+    instance_capacity: usize,
+    textures: Vec<GpuTexture>,
+    default_filter: TextureFilter,
+    /// Couleur de fond (RGBA linéaire).
+    pub clear_color: [f64; 4],
+}
+
+impl SpriteRenderer {
+    /// Crée le pipeline pour une cible au format `target_format`.
+    #[must_use]
+    pub fn new(gpu: &GpuContext, target_format: wgpu::TextureFormat) -> Self {
+        let device = &gpu.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.sprite_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("sprite.wgsl").into()),
+        });
+
+        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.camera_layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.texture_layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.sprite_pipeline_layout"),
+            bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
+            immediate_size: 0,
+        });
+
+        let vertex_layouts = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<[f32; 2]>() as wgpu::BufferAddress,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<SpriteInstance>() as wgpu::BufferAddress,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![1 => Float32x2, 2 => Float32x2, 3 => Float32x4],
+            }),
+        ];
+
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("se_render.sprite_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &vertex_layouts,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let make_sampler = |filter: TextureFilter| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some(match filter {
+                    TextureFilter::Nearest => "se_render.sampler_nearest",
+                    TextureFilter::Linear => "se_render.sampler_linear",
+                }),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                mag_filter: filter.to_wgpu(),
+                min_filter: filter.to_wgpu(),
+                ..Default::default()
+            })
+        };
+        let samplers = [
+            make_sampler(TextureFilter::Nearest),
+            make_sampler(TextureFilter::Linear),
+        ];
+
+        let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.camera_buffer"),
+            contents: bytemuck::bytes_of(&CameraUniform {
+                view_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
+            }),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let camera_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.camera_group"),
+            layout: &camera_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: camera_buffer.as_entire_binding(),
+            }],
+        });
+        let quad_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.quad_vertices"),
+            contents: bytemuck::cast_slice(&QUAD_CORNERS),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let quad_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.quad_indices"),
+            contents: bytemuck::cast_slice(&QUAD_INDICES),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let instance_capacity = 64;
+        let instances = Self::create_instance_buffer(device, instance_capacity);
+
+        Self {
+            pipeline,
+            texture_layout,
+            samplers,
+            camera_buffer,
+            camera_group,
+            quad_vertices,
+            quad_indices,
+            instances,
+            instance_capacity,
+            textures: Vec::new(),
+            default_filter: TextureFilter::default(),
+            clear_color: [0.05, 0.05, 0.08, 1.0],
+        }
+    }
+
+    fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.sprite_instances"),
+            size: (capacity * std::mem::size_of::<SpriteInstance>()) as wgpu::BufferAddress,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    /// Envoie une image au GPU et renvoie son identifiant.
+    ///
+    /// # Errors
+    /// [`RenderError::InvalidImageSize`] si l'image dépasse la taille maximale du GPU.
+    pub fn load_texture(
+        &mut self,
+        gpu: &GpuContext,
+        image: &ImageData,
+    ) -> Result<TextureId, RenderError> {
+        let texture = GpuTexture::upload(
+            &gpu.device,
+            &gpu.queue,
+            &self.texture_layout,
+            &self.samplers,
+            image,
+        )?;
+        let id = TextureId(u32::try_from(self.textures.len()).unwrap_or(u32::MAX));
+        self.textures.push(texture);
+        Ok(id)
+    }
+
+    /// Lit un fichier PNG et l'envoie au GPU.
+    ///
+    /// # Errors
+    /// Erreurs de lecture, de décodage ou de taille (voir [`ImageData::from_png_file`]).
+    pub fn load_png_file(
+        &mut self,
+        gpu: &GpuContext,
+        path: impl AsRef<Path>,
+    ) -> Result<TextureId, RenderError> {
+        let image = ImageData::from_png_file(path)?;
+        self.load_texture(gpu, &image)
+    }
+
+    /// Taille en pixels d'une texture chargée.
+    #[must_use]
+    pub fn texture_size(&self, id: TextureId) -> Option<(u32, u32)> {
+        self.textures
+            .get(id.0 as usize)
+            .map(|t| (t.width, t.height))
+    }
+
+    /// Filtrage appliqué aux sprites qui n'en précisent pas.
+    #[must_use]
+    pub fn default_filter(&self) -> TextureFilter {
+        self.default_filter
+    }
+
+    /// Change le filtrage par défaut (effet immédiat à la prochaine image).
+    pub fn set_default_filter(&mut self, filter: TextureFilter) {
+        self.default_filter = filter;
+    }
+
+    fn check_textures(&self, sprites: &[Sprite]) -> Result<(), RenderError> {
+        let count = self.textures.len();
+        match sprites.iter().find(|s| s.texture.0 as usize >= count) {
+            None => Ok(()),
+            Some(bad) => Err(RenderError::UnknownTexture {
+                requested: bad.texture.0,
+                existing: format_ids(0..u32::try_from(count).unwrap_or(u32::MAX)),
+            }),
+        }
+    }
+
+    /// Enregistre dans `encoder` le dessin de `sprites` (dans l'ordre) vers `target`.
+    ///
+    /// `target_size` est la taille de la cible en pixels (sert au rapport largeur/hauteur).
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownTexture`] si un sprite référence une texture non chargée.
+    pub fn draw(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+        camera: &Camera2d,
+        sprites: &[Sprite],
+    ) -> Result<(), RenderError> {
+        self.check_textures(sprites)?;
+
+        let aspect = target_size.0.max(1) as f32 / target_size.1.max(1) as f32;
+        let uniform = CameraUniform {
+            view_proj: camera.view_projection(aspect).to_cols_array_2d(),
+        };
+        gpu.queue
+            .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
+
+        if sprites.len() > self.instance_capacity {
+            self.instance_capacity = sprites.len().next_power_of_two();
+            self.instances = Self::create_instance_buffer(&gpu.device, self.instance_capacity);
+        }
+        let instances: Vec<SpriteInstance> = sprites
+            .iter()
+            .map(|s| SpriteInstance {
+                position: s.position.to_array(),
+                size: s.size.to_array(),
+                color: s.color,
+            })
+            .collect();
+        if !instances.is_empty() {
+            gpu.queue
+                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&instances));
+        }
+
+        let [r, g, b, a] = self.clear_color;
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.sprite_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if instances.is_empty() {
+            return Ok(());
+        }
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.camera_group, &[]);
+        pass.set_vertex_buffer(0, self.quad_vertices.slice(..));
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        pass.set_index_buffer(self.quad_indices.slice(..), wgpu::IndexFormat::Uint16);
+        for batch in build_batches(sprites, self.default_filter) {
+            // Textures vérifiées par `check_textures` ci-dessus.
+            if let Some(texture) = self.textures.get(batch.texture.0 as usize) {
+                pass.set_bind_group(1, &texture.bind_groups[batch.filter.index()], &[]);
+                pass.draw_indexed(0..QUAD_INDICES.len() as u32, 0, batch.start..batch.end);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sprite(texture: u32, filter: Option<TextureFilter>) -> Sprite {
+        Sprite {
+            filter,
+            ..Sprite::new(TextureId(texture), Vec2::ZERO, Vec2::ONE)
+        }
+    }
+
+    #[test]
+    fn consecutive_sprites_are_batched() {
+        let sprites = [
+            sprite(0, None),
+            sprite(0, None),
+            sprite(1, None),
+            sprite(0, Some(TextureFilter::Linear)),
+            sprite(0, Some(TextureFilter::Linear)),
+        ];
+        let batches = build_batches(&sprites, TextureFilter::Nearest);
+        let ranges: Vec<_> = batches
+            .iter()
+            .map(|b| (b.texture.0, b.filter, b.start, b.end))
+            .collect();
+        assert_eq!(
+            ranges,
+            vec![
+                (0, TextureFilter::Nearest, 0, 2),
+                (1, TextureFilter::Nearest, 2, 3),
+                (0, TextureFilter::Linear, 3, 5),
+            ]
+        );
+    }
+
+    #[test]
+    fn explicit_filter_equal_to_default_shares_batch() {
+        let sprites = [sprite(0, None), sprite(0, Some(TextureFilter::Linear))];
+        assert_eq!(build_batches(&sprites, TextureFilter::Linear).len(), 1);
+        assert!(build_batches(&[], TextureFilter::Linear).is_empty());
+    }
+
+    #[test]
+    fn instance_layout_matches_shader() {
+        // 2 + 2 + 4 flottants, sans rembourrage.
+        assert_eq!(std::mem::size_of::<SpriteInstance>(), 32);
+        assert_eq!(std::mem::size_of::<CameraUniform>(), 64);
+    }
+}

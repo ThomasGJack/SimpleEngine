@@ -12,7 +12,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** workspace Cargo, crates vides `core`, `render`, `editor`, `INDEX.md` initial, `.gitignore`, CI locale (`fmt`, `clippy`, `test`).
 - **Validé si :** `cargo build` et `cargo clippy -- -D warnings` passent sans erreur.
 
-### [ ] Phase 1 — Fenêtre et sprite
+### [x] Phase 1 — Fenêtre et sprite
 - **Livrables :** fenêtre `winit`, init `wgpu`, affichage d'un sprite PNG, caméra 2D orthographique (Y vers le haut, 1 unité = 1 m), filtrage `nearest`/`linear`.
 - **Validé si :** un sprite s'affiche à 60 FPS, redimensionnement de fenêtre sans crash, bascule nearest/linear visible.
 
