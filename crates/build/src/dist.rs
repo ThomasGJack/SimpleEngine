@@ -260,28 +260,66 @@ fn prepare_out_dir(out: &Path) -> Result<(), BuildError> {
 }
 
 /// Copie la bibliothèque Steam fournie par `steamworks-sys` à côté de l'exécutable.
+/// Elle est cherchée dans les dossiers `build/steamworks-sys-*/out` autour du runtime
+/// (la disposition change avec `--target` et selon la version de Cargo) ; la plus récente
+/// gagne.
 fn copy_steam_runtime_lib(runtime: &Path, game_dir: &Path) -> Result<(), BuildError> {
     let names = ["steam_api64.dll", "libsteam_api.so", "libsteam_api.dylib"];
-    let Some(build_dir) = runtime.parent().map(|p| p.join("build")) else {
-        return Err(steam_lib_missing(runtime));
-    };
-    let entries = std::fs::read_dir(&build_dir).map_err(|_| steam_lib_missing(runtime))?;
-    for entry in entries.flatten() {
-        if !entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with("steamworks-sys-")
-        {
-            continue;
-        }
-        for name in names {
-            let candidate = entry.path().join("out").join(name);
-            if candidate.is_file() {
-                return copy(&candidate, &game_dir.join(name));
+    let mut best: Option<(std::time::SystemTime, PathBuf, &str)> = None;
+    for root in runtime.ancestors().skip(1).take(3) {
+        find_files(root, &names, 6, &mut |path, name| {
+            let in_steamworks = path.components().any(|c| {
+                c.as_os_str()
+                    .to_string_lossy()
+                    .starts_with("steamworks-sys")
+            });
+            if !in_steamworks {
+                return;
             }
+            let modified = std::fs::metadata(path)
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            if best.as_ref().is_none_or(|(t, _, _)| modified > *t) {
+                best = Some((modified, path.to_path_buf(), name));
+            }
+        });
+    }
+    match best {
+        Some((_, path, name)) => copy(&path, &game_dir.join(name)),
+        None => Err(steam_lib_missing(runtime)),
+    }
+}
+
+/// Parcourt `dir` (profondeur limitée) et appelle `found` pour chaque fichier nommé `names`.
+fn find_files(
+    dir: &Path,
+    names: &[&'static str],
+    depth: u32,
+    found: &mut dyn FnMut(&Path, &'static str),
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            let skip = matches!(
+                entry.file_name().to_str(),
+                Some("deps" | "incremental" | ".fingerprint" | "examples")
+            );
+            if depth > 0 && !skip {
+                find_files(&path, names, depth - 1, found);
+            }
+        } else if let Some(name) = names
+            .iter()
+            .find(|n| entry.file_name().to_str() == Some(**n))
+        {
+            found(&path, name);
         }
     }
-    Err(steam_lib_missing(runtime))
 }
 
 fn steam_lib_missing(runtime: &Path) -> BuildError {
