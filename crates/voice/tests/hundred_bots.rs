@@ -50,7 +50,11 @@ fn crowd_and_listeners(distances: &[f32]) -> (Vec<u32>, Vec<(u32, Vec2)>) {
 }
 
 /// Niveau RMS mixé par auditeur après `ticks` ticks.
-fn measure(config: VoiceConfig, distances: &[f32], ticks: u64) -> (Vec<f32>, Vec<usize>, VoiceRouter) {
+fn measure(
+    config: VoiceConfig,
+    distances: &[f32],
+    ticks: u64,
+) -> (Vec<f32>, Vec<usize>, VoiceRouter) {
     let (bots, mut positions) = crowd_and_listeners(distances);
     // Un auditeur radio à 5 km, même fréquence que le bot 1 qui parle à la radio.
     positions.push((5000, Vec2::new(5000.0, 0.0)));

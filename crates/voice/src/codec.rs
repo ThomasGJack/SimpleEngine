@@ -21,11 +21,10 @@ const INDEX_TABLE: [i32; 16] = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4
 
 const STEP_TABLE: [i32; 89] = [
     7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66,
-    73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408,
-    449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
-    2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630,
-    9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794,
-    32767,
+    73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449,
+    494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272,
+    2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493,
+    10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
 ];
 
 /// Codec de voix interchangeable (ADPCM aujourd'hui, Opus plus tard).
@@ -83,10 +82,7 @@ impl AdpcmCodec {
             .map(|s| (to_i16(*s) - first).abs())
             .max()
             .unwrap_or(0);
-        let mut index = STEP_TABLE
-            .iter()
-            .position(|s| *s >= peak / 4)
-            .unwrap_or(0) as i32;
+        let mut index = STEP_TABLE.iter().position(|s| *s >= peak / 4).unwrap_or(0) as i32;
         let mut out = Vec::with_capacity(ENCODED_FRAME_BYTES);
         out.extend_from_slice(&(predictor as i16).to_le_bytes());
         out.push(index as u8);
@@ -192,7 +188,9 @@ mod tests {
     fn silence_stays_silent_and_truncated_is_explained() {
         let back = AdpcmCodec::decode_frame(&AdpcmCodec::encode_frame(&[0.0; 160])).unwrap();
         assert!(rms(&back) < 0.001);
-        let err = AdpcmCodec::decode_frame(&[1, 2, 3]).unwrap_err().to_string();
+        let err = AdpcmCodec::decode_frame(&[1, 2, 3])
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("83") && err.contains('3'), "{err}");
     }
 }

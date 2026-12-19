@@ -195,7 +195,12 @@ mod tests {
         assert_eq!(down.encoded_len(), 91);
         let mut bad = down.encode();
         bad[6] = 9;
-        assert!(DownFrame::decode(&bad).unwrap_err().to_string().contains("radio"));
+        assert!(
+            DownFrame::decode(&bad)
+                .unwrap_err()
+                .to_string()
+                .contains("radio")
+        );
         assert!(UpFrame::decode(&[1, 2]).is_err());
     }
 }

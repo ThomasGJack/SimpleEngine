@@ -80,12 +80,12 @@ pub fn parse_line(line: &str) -> Result<ChatLine, ChatError> {
         "guild" | "gu" => ChatLine::Guild(rest(arg, "/guild", "/guild rendez-vous au port")?),
         "w" | "msg" | "mp" | "tell" => {
             let arg = rest(arg, "/w", "/w Alice salut !")?;
-            let (to, text) = arg.split_once(char::is_whitespace).ok_or(
-                ChatError::MissingArgument {
-                    command: "/w",
-                    usage: "/w Alice salut !",
-                },
-            )?;
+            let (to, text) =
+                arg.split_once(char::is_whitespace)
+                    .ok_or(ChatError::MissingArgument {
+                        command: "/w",
+                        usage: "/w Alice salut !",
+                    })?;
             ChatLine::Whisper {
                 to: to.to_owned(),
                 text: rest(text, "/w", "/w Alice salut !")?,

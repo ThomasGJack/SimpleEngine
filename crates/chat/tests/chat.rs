@@ -28,8 +28,14 @@ fn sync(hub: &mut ChatHub, tick: u64) {
 #[test]
 fn parse_commands() {
     assert_eq!(parse_line("salut").unwrap(), ChatLine::Say("salut".into()));
-    assert_eq!(parse_line("/me danse").unwrap(), ChatLine::Me("danse".into()));
-    assert_eq!(parse_line("/DO il pleut").unwrap(), ChatLine::Do("il pleut".into()));
+    assert_eq!(
+        parse_line("/me danse").unwrap(),
+        ChatLine::Me("danse".into())
+    );
+    assert_eq!(
+        parse_line("/DO il pleut").unwrap(),
+        ChatLine::Do("il pleut".into())
+    );
     assert_eq!(
         parse_line("/w Bob  ça va ?").unwrap(),
         ChatLine::Whisper {
@@ -38,7 +44,10 @@ fn parse_commands() {
         }
     );
     assert_eq!(parse_line("/radio off").unwrap(), ChatLine::Radio(None));
-    assert!(matches!(parse_line("/me"), Err(ChatError::MissingArgument { .. })));
+    assert!(matches!(
+        parse_line("/me"),
+        Err(ChatError::MissingArgument { .. })
+    ));
     let err = parse_line("/dance").unwrap_err().to_string();
     assert!(err.contains("/dance") && err.contains("/me"), "{err}");
     assert_eq!(parse_line("   "), Err(ChatError::Empty));
@@ -69,7 +78,10 @@ fn channels_reach_the_right_people() {
     );
     assert_eq!(out[0].message.bubble_seconds, Some(6.0));
     assert_eq!(out[1].message.bubble_seconds, None);
-    assert_eq!(out[2].message.display(), "[Guilde Marchands] Alice : au port");
+    assert_eq!(
+        out[2].message.display(),
+        "[Guilde Marchands] Alice : au port"
+    );
     // Bob n'a pas de guilde : refus + message système pour lui.
     let err = hub.submit(2, "/guild coucou").unwrap_err();
     assert_eq!(err, ChatError::NoGuild);
@@ -87,7 +99,10 @@ fn channels_reach_the_right_people() {
 fn me_and_do_are_proximity_emotes_with_bubbles() {
     let mut hub = hub();
     let me = hub.submit(2, "/me sort son téléphone").unwrap().unwrap();
-    let doo = hub.submit(2, "/do la porte est verrouillée").unwrap().unwrap();
+    let doo = hub
+        .submit(2, "/do la porte est verrouillée")
+        .unwrap()
+        .unwrap();
     assert_eq!(me.kind, ChatKind::Me);
     assert_eq!(me.display(), "* Bob sort son téléphone");
     assert_eq!(doo.display(), "* la porte est verrouillée (( Bob ))");
@@ -112,7 +127,10 @@ fn filter_masks_words_and_loads_from_versioned_json() {
     let mut hub = hub();
     let filter = ChatFilter::from_json(r#"{ "version": 1, "words": ["Zut", "crotte"] }"#).unwrap();
     hub.set_filter(filter.clone());
-    let m = hub.submit(1, "zut alors, Crotte ! zutique").unwrap().unwrap();
+    let m = hub
+        .submit(1, "zut alors, Crotte ! zutique")
+        .unwrap()
+        .unwrap();
     assert_eq!(m.text, "*** alors, ****** ! zutique");
     assert!(m.filtered);
     assert_eq!(hub.stats().filtered, 1);
@@ -138,7 +156,10 @@ fn rate_limit_then_refill() {
     hub.submit(1, "b").unwrap();
     assert!(hub.submit(1, "c").is_err());
     let long = "x".repeat(300);
-    assert!(matches!(hub.submit(2, &long), Err(ChatError::TooLong { len: 300, max: 256 })));
+    assert!(matches!(
+        hub.submit(2, &long),
+        Err(ChatError::TooLong { len: 300, max: 256 })
+    ));
 }
 
 #[test]
@@ -163,7 +184,10 @@ fn translation_queue_for_the_ai() {
     let out = hub.drain_outbox();
     assert_eq!(out[0].recipients, vec![2]);
     assert_eq!(out[0].message.display(), "[en] Alice : hello everyone");
-    let err = hub.submit_translation(job_en, "again").unwrap_err().to_string();
+    let err = hub
+        .submit_translation(job_en, "again")
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("introuvable") && err.contains('1'), "{err}");
     // Traducteur automatique pour la tâche restante.
     let mut glossary = GlossaryTranslator::default();

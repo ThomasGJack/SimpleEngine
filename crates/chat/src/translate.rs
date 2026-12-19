@@ -33,7 +33,12 @@ impl Translator for GlossaryTranslator {
         let table = self.words.get(&(from.to_owned(), to.to_owned()))?;
         let out: Vec<String> = text
             .split_whitespace()
-            .map(|w| table.get(&w.to_lowercase()).cloned().unwrap_or_else(|| w.to_owned()))
+            .map(|w| {
+                table
+                    .get(&w.to_lowercase())
+                    .cloned()
+                    .unwrap_or_else(|| w.to_owned())
+            })
             .collect();
         Some(out.join(" "))
     }

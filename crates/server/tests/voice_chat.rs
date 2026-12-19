@@ -5,7 +5,7 @@
 //!
 //! `cargo test --release -p server --test voice_chat -- --nocapture`
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::type_complexity)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::thread;
@@ -107,7 +107,10 @@ fn hundred_bots_talk_over_udp_and_chat_works() {
     let mut bob = Player::new(addr, "Bob");
 
     let mut last = Instant::now();
-    let mut run = |game: &mut GameServer, alice: &mut Player, bob: &mut Player, secs: f32,
+    let mut run = |game: &mut GameServer,
+                   alice: &mut Player,
+                   bob: &mut Player,
+                   secs: f32,
                    mut each: Box<dyn FnMut(&mut Player, u64) + '_>| {
         let end = Instant::now() + Duration::from_secs_f32(secs);
         let mut seq = 0u64;
@@ -144,17 +147,44 @@ fn hundred_bots_talk_over_udp_and_chat_works() {
     for job in &jobs {
         assert_eq!(job["to_language"], "en");
         let text = format!("(en) {}", job["text"].as_str().unwrap());
-        tool(&mut game, "chat_submit_translation", json!({ "job": job["job"], "text": text }));
+        tool(
+            &mut game,
+            "chat_submit_translation",
+            json!({ "job": job["job"], "text": text }),
+        );
     }
-    tool(&mut game, "chat_send", json!({ "text": "le serveur vous salue" }));
+    tool(
+        &mut game,
+        "chat_send",
+        json!({ "text": "le serveur vous salue" }),
+    );
     run(&mut game, &mut alice, &mut bob, 0.6, Box::new(|_, _| {}));
     let lines: Vec<String> = bob.chat.iter().map(ChatMessage::display).collect();
     println!("chat reçu par Bob : {lines:#?}");
-    assert!(lines.iter().any(|l| l == "[Proximité] Alice : bonjour Bob, *** !"), "{lines:?}");
-    assert!(lines.iter().any(|l| l == "* Alice salue de la main"), "{lines:?}");
-    assert!(lines.iter().any(|l| l == "[Global] Alice : annonce globale"), "{lines:?}");
-    assert!(lines.iter().any(|l| l.starts_with("[en] Alice : (en)")), "{lines:?}");
-    assert!(lines.iter().any(|l| l == "[Global] le serveur vous salue"), "{lines:?}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l == "[Proximité] Alice : bonjour Bob, *** !"),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l == "* Alice salue de la main"),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l == "[Global] Alice : annonce globale"),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.starts_with("[en] Alice : (en)")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l == "[Global] le serveur vous salue"),
+        "{lines:?}"
+    );
     assert!(alice.chat.iter().all(|m| m.kind != ChatKind::Translation));
     let me = bob.chat.iter().find(|m| m.kind == ChatKind::Me).unwrap();
     assert_eq!(me.bubble_text().as_deref(), Some("* salue de la main *"));
@@ -199,7 +229,11 @@ fn hundred_bots_talk_over_udp_and_chat_works() {
             if d.is_nan() {
                 continue;
             }
-            assert!(*d < config.proximity_radius + 3.0, "{name} entend {} à {d} m", frame.speaker);
+            assert!(
+                *d < config.proximity_radius + 3.0,
+                "{name} entend {} à {d} m",
+                frame.speaker
+            );
             let expected = config.gain_at(*d);
             worst = worst.max((frame.gain_f32() - expected).abs());
             let b = buckets.entry((*d / 5.0) as u32).or_default();
@@ -215,13 +249,24 @@ fn hundred_bots_talk_over_udp_and_chat_works() {
             p.mixed_rms.iter().sum::<f32>() / p.mixed_rms.len().max(1) as f32,
         );
         for (b, (sum, n)) in &buckets {
-            println!("  {:>2}–{:>2} m : gain moyen {:.3} ({n} trames)", b * 5, b * 5 + 5, sum / *n as f32);
+            println!(
+                "  {:>2}–{:>2} m : gain moyen {:.3} ({n} trames)",
+                b * 5,
+                b * 5 + 5,
+                sum / *n as f32
+            );
         }
         assert!(p.frames.len() > 100, "{name} n'entend rien");
-        assert!(worst < 0.25, "{name} : gain incohérent avec la distance ({worst})");
+        assert!(
+            worst < 0.25,
+            "{name} : gain incohérent avec la distance ({worst})"
+        );
         let means: Vec<f32> = buckets.values().map(|(s, n)| s / *n as f32).collect();
         for w in means.windows(2) {
-            assert!(w[1] <= w[0] + 0.05, "{name} : le gain ne baisse pas avec la distance : {means:?}");
+            assert!(
+                w[1] <= w[0] + 0.05,
+                "{name} : le gain ne baisse pas avec la distance : {means:?}"
+            );
         }
     }
     // Bob, à côté d'Alice, l'entend presque à pleine voix.
@@ -235,5 +280,17 @@ fn hundred_bots_talk_over_udp_and_chat_works() {
     assert!(from_alice.iter().all(|g| *g > 0.5), "{from_alice:?}");
     let router = &stats["router"];
     assert!(router["speakers"].as_u64().unwrap() >= 100, "{stats}");
-    assert!(stats["social_tick_us_max"].as_f64().unwrap() < 20_000.0, "{stats}");
+    assert!(
+        stats["social_tick_us_max"].as_f64().unwrap() < 20_000.0,
+        "{stats}"
+    );
+}
+
+#[test]
+fn shipped_chat_and_voice_files_load() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut social = server::social::Social::new(20.0);
+    social.load_files(&assets).unwrap();
+    assert_eq!(social.voice.config(), &VoiceConfig::default());
+    assert_eq!(social.chat.config(), &se_chat::ChatConfig::default());
 }

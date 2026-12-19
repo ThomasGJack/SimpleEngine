@@ -205,7 +205,11 @@ impl VoiceRouter {
         // Candidats par auditeur : (orateur → (gain, mode)), on garde le meilleur mode.
         let mut heard: BTreeMap<u32, BTreeMap<u32, (f32, VoiceMode)>> = BTreeMap::new();
         let mut offer = |listener: u32, speaker: u32, gain: f32, mode: VoiceMode| {
-            let slot = heard.entry(listener).or_default().entry(speaker).or_insert((0.0, mode));
+            let slot = heard
+                .entry(listener)
+                .or_default()
+                .entry(speaker)
+                .or_insert((0.0, mode));
             if gain > slot.0 {
                 *slot = (gain, mode);
             }

@@ -7,11 +7,11 @@ use glam::Vec2;
 use se_net::AoiGrid;
 use serde::Serialize;
 
+use crate::ChatError;
 use crate::command::{COMMANDS, ChatLine, parse_line};
 use crate::config::{ChatConfig, ChatFilter};
 use crate::message::{ChatChannel, ChatKind, ChatMessage};
 use crate::translate::{TranslationJob, Translator};
-use crate::ChatError;
 
 /// Participant du chat.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -503,11 +503,19 @@ impl ChatHub {
         }
         let (name, position, guild, language) = match from {
             Some(id) => {
-                let m = self.members.get(&id).ok_or_else(|| ChatError::UnknownSender {
-                    id,
-                    known: self.known(),
-                })?;
-                (m.name.clone(), m.position, m.guild.clone(), Some(m.language.clone()))
+                let m = self
+                    .members
+                    .get(&id)
+                    .ok_or_else(|| ChatError::UnknownSender {
+                        id,
+                        known: self.known(),
+                    })?;
+                (
+                    m.name.clone(),
+                    m.position,
+                    m.guild.clone(),
+                    Some(m.language.clone()),
+                )
             }
             None => ("Serveur".to_owned(), Vec2::ZERO, None, None),
         };
@@ -637,7 +645,8 @@ impl ChatHub {
         let jobs: Vec<TranslationJob> = self.jobs.values().take(max).cloned().collect();
         let mut done = 0;
         for job in jobs {
-            if let Some(text) = translator.translate(&job.text, &job.from_language, &job.to_language)
+            if let Some(text) =
+                translator.translate(&job.text, &job.from_language, &job.to_language)
                 && self.submit_translation(job.job, &text).is_ok()
             {
                 done += 1;

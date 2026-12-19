@@ -136,7 +136,11 @@ impl VoiceMixer {
     /// Échantillons en attente (le plus long des flux).
     #[must_use]
     pub fn buffered(&self) -> usize {
-        self.streams.values().map(|s| s.queue.len()).max().unwrap_or(0)
+        self.streams
+            .values()
+            .map(|s| s.queue.len())
+            .max()
+            .unwrap_or(0)
     }
 
     /// Produit `count` échantillons mixés (8 kHz mono, −1.0 à 1.0) ; les voix épuisées sont
@@ -144,7 +148,9 @@ impl VoiceMixer {
     pub fn mix(&mut self, count: usize) -> Vec<f32> {
         let mut out = vec![0.0f32; count];
         for stream in self.streams.values_mut() {
-            for (o, s) in out.iter_mut().zip(stream.queue.drain(..count.min(stream.queue.len())))
+            for (o, s) in out
+                .iter_mut()
+                .zip(stream.queue.drain(..count.min(stream.queue.len())))
             {
                 *o += s;
             }

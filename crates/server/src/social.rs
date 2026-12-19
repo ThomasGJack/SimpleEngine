@@ -199,9 +199,12 @@ impl Social {
                         .map_or_else(|| format!("#{id}"), |m| m.name.clone())
                 };
                 let (a, b) = (name(who, &self.chat), name(target, &self.chat));
-                self.chat.system(Some(who), &format!("appel en cours avec {b}"));
                 self.chat
-                    .system(Some(target), &format!("{a} t'appelle (/hangup pour raccrocher)"));
+                    .system(Some(who), &format!("appel en cours avec {b}"));
+                self.chat.system(
+                    Some(target),
+                    &format!("{a} t'appelle (/hangup pour raccrocher)"),
+                );
             }
             VoiceAction::HangUp { who } => match self.voice.hang_up(who) {
                 Some(other) => {
@@ -222,7 +225,12 @@ impl Social {
     }
 
     /// Fait parler (`Some(n)` : les `n` premiers bots, `None` : tous) ou taire les bots.
-    pub fn set_bots_talking(&mut self, net: &NetServer, world: &World, count: Option<usize>) -> usize {
+    pub fn set_bots_talking(
+        &mut self,
+        net: &NetServer,
+        world: &World,
+        count: Option<usize>,
+    ) -> usize {
         let bots: Vec<u32> = net
             .viewer_stats(world)
             .into_iter()
@@ -281,7 +289,10 @@ pub fn social_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "chat_pending_translations",
             description: "Messages à traduire pour des joueurs d'une autre langue (traduction IA) : job, message_id, from_language, to_language, auteur, texte, destinataires. Traduire chaque texte puis appeler chat_submit_translation. `n` ≤ 100 (défaut 20).",
-            schema: object(json!({ "n": { "type": "integer", "minimum": 1, "maximum": 100 } }), &[]),
+            schema: object(
+                json!({ "n": { "type": "integer", "minimum": 1, "maximum": 100 } }),
+                &[],
+            ),
             permission: Permission::Read,
         },
         ToolDef {
@@ -362,27 +373,37 @@ fn limit(args: &Map<String, Value>, default: usize, max: usize) -> usize {
 pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Option<Out> {
     let social = &mut game.social;
     Some(match tool {
-        "chat_send" => (|| {
-            let text = args
-                .get("text")
-                .and_then(Value::as_str)
-                .ok_or("argument « text » manquant (texte du message)")?;
-            let name = args.get("channel").and_then(Value::as_str).unwrap_or("global");
-            let channel = ChatChannel::parse(name).ok_or_else(|| {
+        "chat_send" => {
+            (|| {
+                let text = args
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .ok_or("argument « text » manquant (texte du message)")?;
+                let name = args
+                    .get("channel")
+                    .and_then(Value::as_str)
+                    .unwrap_or("global");
+                let channel = ChatChannel::parse(name).ok_or_else(|| {
                 format!("canal « {name} » inconnu ; canaux : global, proximity, guild, private, system")
             })?;
-            let from = opt_u32(args, "from")?;
-            let to = opt_u32(args, "to")?;
-            if channel == ChatChannel::Private && to.is_none() {
-                return Err("canal private : argument « to » (ID du destinataire) manquant".to_owned());
-            }
-            let message = social
-                .chat
-                .announce(channel, from, to, text)
-                .map_err(|e| e.to_string())?;
-            let summary = format!("message {} envoyé : {}", message.id, message.display());
-            json_out(json!({ "id": message.id, "display": message.display(), "filtered": message.filtered }), summary)
-        })(),
+                let from = opt_u32(args, "from")?;
+                let to = opt_u32(args, "to")?;
+                if channel == ChatChannel::Private && to.is_none() {
+                    return Err(
+                        "canal private : argument « to » (ID du destinataire) manquant".to_owned(),
+                    );
+                }
+                let message = social
+                    .chat
+                    .announce(channel, from, to, text)
+                    .map_err(|e| e.to_string())?;
+                let summary = format!("message {} envoyé : {}", message.id, message.display());
+                json_out(
+                    json!({ "id": message.id, "display": message.display(), "filtered": message.filtered }),
+                    summary,
+                )
+            })()
+        }
         "chat_history" => {
             let channel = match args.get("channel").and_then(Value::as_str) {
                 None => None,
@@ -437,7 +458,10 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Opt
             }
             let count = filter.words.len();
             social.chat.set_filter(filter);
-            json_out(json!({ "words": count, "saved": saved }), format!("filtre : {count} mots"))
+            json_out(
+                json!({ "words": count, "saved": saved }),
+                format!("filtre : {count} mots"),
+            )
         })(),
         "chat_pending_translations" => {
             let jobs: Vec<Value> = social
@@ -458,17 +482,29 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Opt
                 .get("text")
                 .and_then(Value::as_str)
                 .ok_or("argument « text » manquant (texte traduit)")?;
-            let m = social.chat.submit_translation(job, text).map_err(|e| e.to_string())?;
-            json_out(json!({ "id": m.id, "display": m.display() }), format!("traduction livrée : {}", m.display()))
+            let m = social
+                .chat
+                .submit_translation(job, text)
+                .map_err(|e| e.to_string())?;
+            json_out(
+                json!({ "id": m.id, "display": m.display() }),
+                format!("traduction livrée : {}", m.display()),
+            )
         })(),
         "chat_set_member" => (|| {
             let id = opt_u32(args, "id")?.ok_or("argument « id » manquant (ID d'entité)")?;
             if let Some(guild) = args.get("guild").and_then(Value::as_str) {
                 let guild = (!guild.trim().is_empty()).then(|| guild.trim().to_owned());
-                social.chat.set_guild(id, guild).map_err(|e| e.to_string())?;
+                social
+                    .chat
+                    .set_guild(id, guild)
+                    .map_err(|e| e.to_string())?;
             }
             if let Some(lang) = args.get("language").and_then(Value::as_str) {
-                social.chat.set_language(id, lang).map_err(|e| e.to_string())?;
+                social
+                    .chat
+                    .set_language(id, lang)
+                    .map_err(|e| e.to_string())?;
             }
             let member = social.chat.members().get(&id).cloned();
             let value = serde_json::to_value(member).unwrap_or(Value::Null);

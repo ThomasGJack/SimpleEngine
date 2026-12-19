@@ -149,7 +149,11 @@ mod tests {
 
     #[test]
     fn curves_decrease_to_zero() {
-        for attenuation in [Attenuation::Linear, Attenuation::Inverse, Attenuation::Smooth] {
+        for attenuation in [
+            Attenuation::Linear,
+            Attenuation::Inverse,
+            Attenuation::Smooth,
+        ] {
             let config = VoiceConfig {
                 attenuation,
                 ..VoiceConfig::default()
@@ -173,6 +177,11 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("full_volume_distance"), "{err}");
-        assert!(Attenuation::parse("cubic").unwrap_err().to_string().contains("smooth"));
+        assert!(
+            Attenuation::parse("cubic")
+                .unwrap_err()
+                .to_string()
+                .contains("smooth")
+        );
     }
 }

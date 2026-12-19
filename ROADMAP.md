@@ -187,7 +187,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** zstd, bit-packing, quantification des rotations, priorités par importance, budget par client ; combat avec compensation de lag et validation serveur.
 - **Validé si :** < 10 Ko/s par joueur dans une foule de 1000, combat juste à 150 ms.
 
-### [ ] Phase 36 — Voix et chat
+### [x] Phase 36 — Voix et chat
 - **Livrables :** voix de proximité, radio / téléphone, canaux ; chat proximité / global / guilde / privé, /me /do, bulles, filtre, traduction IA.
 - **Validé si :** 100 bots parlent en même temps, le son baisse avec la distance.
 

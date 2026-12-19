@@ -15,7 +15,9 @@ pub enum ChatError {
         max: usize,
     },
     /// Débit dépassé.
-    #[error("trop de messages : attends {wait_secs:.1} s ({burst} messages d'affilée, puis {per_second} par seconde)")]
+    #[error(
+        "trop de messages : attends {wait_secs:.1} s ({burst} messages d'affilée, puis {per_second} par seconde)"
+    )]
     RateLimited {
         /// Attente avant le prochain message.
         wait_secs: f32,
