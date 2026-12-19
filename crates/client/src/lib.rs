@@ -12,7 +12,9 @@
 
 pub mod capture;
 pub mod character_view;
+pub mod cloth_view;
 pub mod console;
+pub mod creator;
 pub mod demo;
 pub mod game;
 pub mod game_io;

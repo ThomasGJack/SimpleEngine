@@ -443,6 +443,12 @@ impl Character {
     #[must_use]
     pub fn draw_parts(&self, catalog: &Catalog) -> Vec<PartDraw> {
         let mut out = Vec::new();
+        let fit = self
+            .parts
+            .get("corps")
+            .and_then(|id| catalog.part(id))
+            .map(|body| body.fit.clone())
+            .unwrap_or_default();
         for slot in SLOTS {
             let Some(part) = self.parts.get(slot).and_then(|id| catalog.part(id)) else {
                 continue;
@@ -455,7 +461,17 @@ impl Character {
             let morphs = part
                 .morphs
                 .iter()
-                .map(|m| (m.clone(), self.morphs.get(m).copied().unwrap_or(0.0)))
+                .map(|m| {
+                    let extra = if slot == "corps" {
+                        0.0
+                    } else {
+                        fit.get(m).copied().unwrap_or(0.0)
+                    };
+                    (
+                        m.clone(),
+                        self.morphs.get(m).copied().unwrap_or(0.0) + extra,
+                    )
+                })
                 .collect();
             out.push(PartDraw {
                 slot: slot.to_owned(),

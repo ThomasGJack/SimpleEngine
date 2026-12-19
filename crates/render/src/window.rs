@@ -195,6 +195,21 @@ impl WindowRenderer {
         self.render_content(Content::Sprites(camera, sprites))
     }
 
+    /// Contexte GPU et moteur 3D à la fois (calculs GPU qui écrivent dans les maillages,
+    /// ex. tissu simulé de la phase 32).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::new`].
+    pub fn gpu_and_3d(&mut self) -> Result<(&GpuContext, &mut Renderer3d), RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => Ok((&self.gpu, three)),
+            None => Err(RenderError::SurfaceLost(
+                "moteur 3D indisponible".to_owned(),
+            )),
+        }
+    }
+
     /// Moteur 3D, créé à la première demande.
     ///
     /// # Errors

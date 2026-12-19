@@ -22,6 +22,10 @@ pub struct CharacterSlot {
     pub mouth: Option<[f32; 5]>,
     /// Échelle de l'os « tete ».
     pub head_scale: f32,
+    /// Entité du personnage (vêtements simulés).
+    pub entity: Option<bevy_ecs::entity::Entity>,
+    /// Vêtement simulé (composant `Cloth`).
+    pub cloth: Option<se_character::Cloth>,
 }
 
 /// Prépare les instances d'un personnage (une par pièce, sans palette pour l'instant).
@@ -54,6 +58,8 @@ pub fn push_character(
         clip: None,
         mouth: lip.map(|l| l.weights_at(l.time)),
         head_scale: p.tete,
+        entity: None,
+        cloth: None,
     })
 }
 

@@ -45,6 +45,10 @@ pub struct PartInfo {
     /// Blend shapes du modèle.
     #[serde(default)]
     pub morphs: Vec<String>,
+    /// Corps seulement : poids ajoutés aux blend shapes des autres pièces pour que les
+    /// vêtements (taillés pour le corps moyen) suivent la carrure.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fit: std::collections::BTreeMap<String, f32>,
 }
 
 impl PartInfo {

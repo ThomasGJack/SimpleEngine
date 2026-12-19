@@ -141,6 +141,33 @@ impl Scene3d {
         }
     }
 
+    /// Vêtements simulés (phase 32) : si le monde a une ressource non-`Send`
+    /// [`crate::cloth_view::ClothSystem`], avance le tissu des personnages qui ont un `Cloth`
+    /// (temps réel écoulé depuis l'appel précédent, borné à 1/30 s).
+    pub fn simulate_cloth(
+        &mut self,
+        world: &mut World,
+        gpu: &se_render::GpuContext,
+        renderer: &mut Renderer3d,
+    ) {
+        if self.characters.iter().all(|c| c.cloth.is_none()) {
+            return;
+        }
+        let Some(mut system) = world.remove_non_send::<crate::cloth_view::ClothSystem>() else {
+            return;
+        };
+        let dt = system.tick();
+        system.simulate(
+            gpu,
+            renderer,
+            &self.characters,
+            &mut self.instances,
+            &self.joint_palette,
+            dt,
+        );
+        world.insert_non_send(system);
+    }
+
     /// Caméra de la scène, ou caméra qui cadre toutes les instances.
     #[must_use]
     pub fn camera_or_framing(&self, renderer: &Renderer3d, aspect: f32) -> Camera3d {
@@ -236,6 +263,8 @@ where
                 let time = a.time + alpha.clamp(0.0, 1.0) * step * a.speed;
                 (a.clip.clone(), time, a.looping)
             });
+            slot.entity = Some(entity);
+            slot.cloth = entity_ref.get::<se_character::Cloth>().cloned();
             scene.characters.push(slot);
         }
         if scene.camera.is_none()
@@ -292,6 +321,8 @@ pub fn render_window(
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
+    let (gpu, three) = renderer.gpu_and_3d()?;
+    scene.simulate_cloth(world, gpu, three);
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let camera = scene.camera_or_framing(renderer.renderer_3d()?, aspect);
@@ -329,6 +360,8 @@ pub fn render_offscreen(
         &mut load,
     )?;
     scene.apply_animations(renderer.renderer_3d()?)?;
+    let (gpu, three) = renderer.gpu_and_3d()?;
+    scene.simulate_cloth(&mut engine.world, gpu, three);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let three = renderer.renderer_3d()?;
     let mut camera = scene.camera_or_framing(three, aspect);

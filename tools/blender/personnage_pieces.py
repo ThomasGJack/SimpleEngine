@@ -588,6 +588,9 @@ def export(rig, obj, path):
     )
 
 
+# Ajustement des vêtements à la carrure (échelle 0,86 / 1,16 ; corpulence = +28 % radial).
+FIT = {"corps_mince": -0.45, "corps_costaud": 0.62}
+
 catalog = {"version": 1, "skeleton_bones": list(BONES), "parts": []}
 for slot, part_id, tags, factory in PARTS:
     reset()
@@ -599,8 +602,11 @@ for slot, part_id, tags, factory in PARTS:
     export(rig, obj, os.path.join(OUT, rel))
     keys = obj.data.shape_keys
     morphs = [k.name for k in keys.key_blocks[1:]] if keys else []
-    catalog["parts"].append({"id": part_id, "slot": slot, "model": rel, "tags": tags,
-                             "morphs": morphs})
+    entry = {"id": part_id, "slot": slot, "model": rel, "tags": tags, "morphs": morphs}
+    if part_id in FIT:
+        # Vêtements taillés pour « corps_moyen » : morph ajouté aux autres pièces.
+        entry["fit"] = {"corpulence": FIT[part_id]}
+    catalog["parts"].append(entry)
     print(f"exporté : {rel} ({len(obj.data.vertices)} sommets, morphs : {morphs})")
 
 with open(os.path.join(OUT, "catalog.json"), "w", encoding="utf-8") as f:

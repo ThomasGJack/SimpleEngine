@@ -744,6 +744,7 @@ dependencies = [
  "se_ui",
  "serde",
  "serde_json",
+ "taffy",
  "toml",
  "winit",
 ]

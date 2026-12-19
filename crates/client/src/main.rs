@@ -388,6 +388,9 @@ fn build_engine(options: &Options) -> Result<Engine> {
     client::character_view::install_preview(&mut engine.world, asset_root(options));
     engine
         .world
+        .insert_non_send(client::cloth_view::ClothSystem::new(asset_root(options)));
+    engine
+        .world
         .insert_resource(AnimLibrary::new(asset_root(options)));
     engine.add_fixed_systems(animate_sprites);
     if let Some(dir) = &options.resources {

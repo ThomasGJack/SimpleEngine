@@ -21,7 +21,10 @@
       ],
       "morphs": [
         "corpulence"
-      ]
+      ],
+      "fit": {
+        "corpulence": -0.45
+      }
     },
     {
       "id": "corps_moyen",
@@ -44,7 +47,10 @@
       ],
       "morphs": [
         "corpulence"
-      ]
+      ],
+      "fit": {
+        "corpulence": 0.62
+      }
     },
     {
       "id": "tete_ronde",
