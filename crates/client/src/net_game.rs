@@ -52,6 +52,7 @@ use se_resources::{ClientResources, ResourceBundle};
 use se_script::{ScriptHost, register_script_component};
 
 use crate::capture::Capturer;
+use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
 
 const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
@@ -287,6 +288,7 @@ pub struct NetSession {
     options: NetOptions,
     started: Instant,
     last_state: ClientState,
+    last_notice: Option<(bool, u32)>,
 }
 
 impl NetSession {
@@ -330,6 +332,7 @@ impl NetSession {
             options,
             started: Instant::now(),
             last_state: ClientState::Connecting,
+            last_notice: None,
         })
     }
 
@@ -344,6 +347,16 @@ impl NetSession {
             .sync_world(&mut self.engine.world, &self.engine.registry);
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
+        let notice = self
+            .net
+            .update_notice()
+            .map(|n| (n.restarting, n.seconds_left().ceil() as u32));
+        if notice != self.last_notice {
+            if let Some(n) = self.net.update_notice() {
+                println!("{}", n.text());
+            }
+            self.last_notice = notice;
+        }
         if self.net.state() != &self.last_state {
             self.last_state = self.net.state().clone();
             match &self.last_state {
@@ -377,6 +390,9 @@ impl NetSession {
     /// Texte d'état (titre de fenêtre, console).
     #[must_use]
     pub fn status(&self) -> String {
+        if let Some(notice) = self.net.update_notice() {
+            return notice.text();
+        }
         match self.net.state() {
             ClientState::Connecting => format!("connexion à {}…", self.options.server),
             ClientState::Connected => {
@@ -476,6 +492,7 @@ struct NetApp {
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
     textures: SceneTextures,
+    update_screen: UpdateScreen,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
     last_frame: Instant,
@@ -530,13 +547,20 @@ impl NetApp {
             let size = (img.width(), img.height());
             renderer.load_texture(&img).map(|id| (id, size))
         };
-        let sprites = collect_sprites(
+        let mut sprites = collect_sprites(
             &mut self.session.engine.world,
             &self.session.engine.registry,
             1.0,
             &mut self.textures,
             &mut load,
         )?;
+        let size = renderer.size();
+        sprites.extend(self.update_screen.sprites(
+            self.session.net.update_notice(),
+            renderer,
+            &self.camera,
+            size,
+        )?);
         renderer.render(&self.camera, &sprites)?;
         if self.last_title.elapsed() >= Duration::from_millis(250) {
             if let Some(window) = &self.window {
@@ -615,6 +639,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         session,
         window: None,
         renderer: None,
+        update_screen: UpdateScreen::new(assets.clone()),
         textures: SceneTextures::new(assets),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
         pressed: HashSet::new(),

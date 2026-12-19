@@ -14,7 +14,16 @@
 //!   --resources D         ressources (D/<nom>/<nom>.seres) : scripts server/ + shared/
 //!                         exécutés ici, client/ + shared/ envoyés aux joueurs ; console sur
 //!                         l'entrée standard (`restart <ressource>`, `list`, `stop`, `help`)
+//!   --save-dir D          dossier de l'instantané du monde (défaut : .simpleengine/save)
+//!   --restore             relit l'instantané au démarrage (ajouté seul après une mise à jour)
+//!   --update-exit         après `update`, quitte avec le code 75 au lieu de se relancer
+//!                         (serveur surveillé par systemd, Docker…)
 //! ```
+//!
+//! Console (entrée standard) : `update <secondes> [message]` annonce une mise à jour du
+//! cœur (phase 13) : compte à rebours chez les joueurs, puis sauvegarde du monde, message
+//! « redémarrage », arrêt et relance du binaire (éventuellement remplacé entre-temps) avec
+//! `--restore`. Les joueurs se reconnectent seuls avec leur jeton.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -23,18 +32,25 @@ use anyhow::{Context, Result, bail};
 use se_core::{ENGINE_NAME, ENGINE_VERSION, Engine};
 use se_net::{
     NetServer, PROTOCOL_VERSION, Replicated, ReplicationRegistry, ServerConfig, ServerEvent,
+    WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot,
 };
 use se_resources::{ConsoleCommand, ResourceManager, Side};
 use se_script::{ScriptHost, register_script_component, run_scripts};
 
-const OPTIONS_LIST: &str =
-    "--config, --port, --bind, --scene, --tick-rate, --ticks, --seconds, --headless, --resources";
+const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --ticks, --seconds, \
+                            --headless, --resources, --save-dir, --restore, --update-exit";
+
+/// Code de sortie après une mise à jour quand `--update-exit` est donné.
+const EXIT_UPDATE: i32 = 75;
 
 struct Options {
     config: ServerConfig,
     ticks: Option<u64>,
     seconds: Option<f64>,
     resources: Option<PathBuf>,
+    save_dir: PathBuf,
+    restore: bool,
+    update_exit: bool,
 }
 
 fn parse_value<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -71,6 +87,9 @@ impl Options {
             ticks: None,
             seconds: None,
             resources: None,
+            save_dir: PathBuf::from(".simpleengine/save"),
+            restore: false,
+            update_exit: false,
         };
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
@@ -87,6 +106,11 @@ impl Options {
                 "--ticks" => options.ticks = Some(parse_value("--ticks", it.next())?),
                 "--seconds" => options.seconds = Some(parse_value("--seconds", it.next())?),
                 "--headless" => {}
+                "--save-dir" => {
+                    options.save_dir = it.next().context("--save-dir attend un dossier")?.into();
+                }
+                "--restore" => options.restore = true,
+                "--update-exit" => options.update_exit = true,
                 "--resources" => {
                     options.resources =
                         Some(it.next().context("--resources attend un dossier")?.into());
@@ -126,6 +150,113 @@ fn start_resources(engine: &mut Engine, dir: &std::path::Path) -> Result<Resourc
         manager.started().len()
     );
     Ok(manager)
+}
+
+/// Commande `update <secondes> [message]`.
+struct UpdatePlan {
+    seconds: f32,
+    message: String,
+}
+
+impl UpdatePlan {
+    /// `None` si la ligne n'est pas une commande `update`.
+    fn parse(line: &str) -> Option<Result<Self, String>> {
+        let mut words = line.split_whitespace();
+        if words.next() != Some("update") {
+            return None;
+        }
+        let usage = "usage : update <secondes> [message] (ex. « update 30 Nouvelle version »)";
+        let Some(seconds) = words.next() else {
+            return Some(Err(usage.to_owned()));
+        };
+        let Ok(seconds) = seconds.parse::<f32>() else {
+            return Some(Err(format!("« {seconds} » n'est pas un nombre ; {usage}")));
+        };
+        if !(0.0..=3600.0).contains(&seconds) {
+            return Some(Err(format!(
+                "délai {seconds} s hors limites (0 à 3600) ; {usage}"
+            )));
+        }
+        let message = words.collect::<Vec<_>>().join(" ");
+        let message = if message.is_empty() {
+            "nouvelle version du serveur".to_owned()
+        } else {
+            message
+        };
+        Some(Ok(Self { seconds, message }))
+    }
+
+    fn start(self) -> RunningUpdate {
+        RunningUpdate {
+            deadline: Instant::now() + Duration::from_secs_f32(self.seconds),
+            message: self.message,
+            last_announce: None,
+        }
+    }
+}
+
+/// Compte à rebours en cours.
+struct RunningUpdate {
+    deadline: Instant,
+    message: String,
+    last_announce: Option<Instant>,
+}
+
+impl RunningUpdate {
+    fn seconds_left(&self) -> f32 {
+        self.deadline
+            .saturating_duration_since(Instant::now())
+            .as_secs_f32()
+    }
+
+    fn due(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+
+    /// Réannonce chaque seconde (les joueurs arrivés pendant le compte à rebours le voient).
+    fn announce_due(&mut self) -> bool {
+        let due = self
+            .last_announce
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(1));
+        if due {
+            self.last_announce = Some(Instant::now());
+        }
+        due
+    }
+}
+
+/// Fin du compte à rebours : message « redémarrage », sauvegarde du monde, arrêt, relance.
+fn restart_for_update(
+    options: &Options,
+    engine: &mut Engine,
+    mut net: NetServer,
+    message: &str,
+) -> Result<()> {
+    let notified = net.announce_restart(message);
+    let saved = save_world_snapshot(&mut engine.world, &engine.registry, &options.save_dir)?;
+    println!(
+        "mise à jour : {notified} joueur(s) prévenu(s), monde sauvegardé ({saved} entités) dans « {} »",
+        options.save_dir.join(WORLD_SAVE_FILE).display()
+    );
+    // Laisse partir le message avant de fermer les connexions.
+    std::thread::sleep(Duration::from_millis(100));
+    net.shutdown();
+    drop(net); // libère le port UDP pour le nouveau processus
+    if options.update_exit {
+        println!("arrêt pour mise à jour (code {EXIT_UPDATE}) : le superviseur relance le serveur");
+        std::process::exit(EXIT_UPDATE);
+    }
+    let exe = std::env::current_exe().context("chemin du binaire serveur introuvable")?;
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.iter().any(|a| a == "--restore") {
+        args.push("--restore".to_owned());
+    }
+    println!("relance de « {} » {}", exe.display(), args.join(" "));
+    std::process::Command::new(&exe)
+        .args(&args)
+        .spawn()
+        .with_context(|| format!("relance de « {} » impossible", exe.display()))?;
+    Ok(())
 }
 
 /// Lit l'entrée standard sur un fil.
@@ -196,8 +327,20 @@ fn main() -> Result<()> {
         Some(dir) => Some(start_resources(&mut engine, dir)?),
         None => None,
     };
-    let console = resources.is_some().then(spawn_console);
-    if let Some(scene) = &config.scene {
+    let console = spawn_console();
+    let restored = if options.restore {
+        let count = load_world_snapshot(&mut engine.world, &engine.registry, &options.save_dir)?;
+        if let Some(count) = count {
+            println!(
+                "monde restauré depuis « {} » : {count} entités répliquées",
+                options.save_dir.join(WORLD_SAVE_FILE).display()
+            );
+        }
+        count.is_some()
+    } else {
+        false
+    };
+    if let Some(scene) = config.scene.as_ref().filter(|_| !restored) {
         let count = engine.load_scene(scene)?;
         // Toutes les entités de la scène sont répliquées vers les clients.
         let entities = se_core::scene_entities(&mut engine.world, &engine.registry);
@@ -215,6 +358,7 @@ fn main() -> Result<()> {
         config.name, config.tick_rate, config.slots
     );
     let step = engine.step();
+    let mut update: Option<RunningUpdate> = None;
     let started = Instant::now();
     let mut last = Instant::now();
     let mut next_tick = Instant::now();
@@ -238,9 +382,33 @@ fn main() -> Result<()> {
                 next_tick = now + step; // serveur gelé (débogueur…) : pas de rattrapage massif
             }
         }
-        if let (Some(manager), Some(console)) = (resources.as_mut(), console.as_ref()) {
-            while let Ok(line) = console.try_recv() {
-                println!("{}", console_line(&mut engine, manager, &line));
+        while let Ok(line) = console.try_recv() {
+            match UpdatePlan::parse(&line) {
+                Some(Ok(plan)) => {
+                    println!(
+                        "mise à jour annoncée : redémarrage dans {:.0} s ({})",
+                        plan.seconds, plan.message
+                    );
+                    update = Some(plan.start());
+                }
+                Some(Err(e)) => println!("{e}"),
+                None => match resources.as_mut() {
+                    Some(manager) => println!("{}", console_line(&mut engine, manager, &line)),
+                    None if line.trim().is_empty() => {}
+                    None => println!(
+                        "commande inconnue ; commandes : update <secondes> [message] \
+                         (et ressources avec --resources)"
+                    ),
+                },
+            }
+        }
+        if let Some(running) = update.as_mut() {
+            if running.due() {
+                restart_for_update(&options, &mut engine, net, &running.message)?;
+                return Ok(());
+            }
+            if running.announce_due() {
+                net.announce_update(running.seconds_left(), &running.message);
             }
         }
         if let Some(manager) = resources.as_mut() {
