@@ -1,0 +1,360 @@
+//! Hôte des scripts : chargement, rechargement à chaud, appel de `on_tick`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use bevy_ecs::world::World;
+use mlua::{Function, Lua, LuaOptions, StdLib, Table, VmState};
+use se_command::{EntityId, assign_ids};
+use se_core::FixedStep;
+use se_ecs::ComponentRegistry;
+
+use crate::api::{ApiContext, with_api};
+use crate::log::clean_lua_error;
+use crate::watch::ScriptWatcher;
+use crate::{LogLevel, Script, ScriptError, ScriptLogs};
+
+/// Temps maximal accordé à un appel de script avant de l'interrompre (boucle infinie).
+pub const DEFAULT_TICK_BUDGET: Duration = Duration::from_millis(250);
+
+struct Loaded {
+    source: String,
+    on_tick: Option<Function>,
+    /// Dernière erreur d'exécution notée (évite d'en écrire une par tick).
+    last_error: Option<String>,
+}
+
+/// Charge et exécute les scripts Luau d'un dossier.
+pub struct ScriptHost {
+    lua: Lua,
+    api: Table,
+    root: PathBuf,
+    registry: ComponentRegistry,
+    scripts: BTreeMap<String, Loaded>,
+    /// Scripts dont le chargement a échoué, avec l'erreur (réessayés au prochain changement).
+    failed: BTreeMap<String, String>,
+    watcher: Option<ScriptWatcher>,
+    epoch: Instant,
+    deadline: Arc<AtomicU64>,
+    budget: Duration,
+    reloads: u64,
+    /// Messages et erreurs des scripts (console, `get_logs`).
+    pub logs: ScriptLogs,
+}
+
+fn readonly_hint(message: String) -> String {
+    if message.contains("readonly") {
+        format!(
+            "{message} — les variables globales sont gelées après le chargement : l'état \
+             doit vivre dans l'ECS (entity.set), ou dans une variable locale de la fonction"
+        )
+    } else {
+        message
+    }
+}
+
+impl ScriptHost {
+    /// Hôte pour les scripts du dossier `root`, avec le registre de composants du moteur
+    /// (il doit contenir `Script`, voir [`crate::register_script_component`]).
+    ///
+    /// # Errors
+    /// [`ScriptError::Lua`] si la machine Luau ne peut pas être créée.
+    pub fn new(root: impl Into<PathBuf>, registry: ComponentRegistry) -> Result<Self, ScriptError> {
+        // Bibliothèques sûres uniquement : pas de fichiers, réseau ni OS (Luau n'a pas `io`).
+        let libs = StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::UTF8 | StdLib::BIT;
+        let lua = Lua::new_with(libs, LuaOptions::default())?;
+        lua.sandbox(true)?;
+        let epoch = Instant::now();
+        let deadline = Arc::new(AtomicU64::new(0));
+        let watch_deadline = Arc::clone(&deadline);
+        lua.set_interrupt(move |_| {
+            let limit = watch_deadline.load(Ordering::Relaxed);
+            #[allow(clippy::cast_possible_truncation)]
+            let now = epoch.elapsed().as_nanos() as u64;
+            if limit != 0 && now > limit {
+                return Err(mlua::Error::runtime(
+                    "script interrompu : temps maximal dépassé (boucle infinie ?)",
+                ));
+            }
+            Ok(VmState::Continue)
+        });
+        // `api` : tables entity/world/log, puis repli sur les globales (math, string…).
+        let api = lua.create_table()?;
+        let api_meta = lua.create_table()?;
+        api_meta.set("__index", lua.globals())?;
+        api.set_metatable(Some(api_meta))?;
+        Ok(Self {
+            lua,
+            api,
+            root: root.into(),
+            registry,
+            scripts: BTreeMap::new(),
+            failed: BTreeMap::new(),
+            watcher: None,
+            epoch,
+            deadline,
+            budget: DEFAULT_TICK_BUDGET,
+            reloads: 0,
+            logs: ScriptLogs::default(),
+        })
+    }
+
+    /// Dossier des scripts.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Change le temps maximal d'un appel de script.
+    pub fn set_budget(&mut self, budget: Duration) {
+        self.budget = budget;
+    }
+
+    /// Active le rechargement à chaud : surveille le dossier des scripts.
+    ///
+    /// # Errors
+    /// [`ScriptError::Watch`] si le dossier ne peut pas être surveillé.
+    pub fn watch(&mut self) -> Result<(), ScriptError> {
+        self.watcher = Some(ScriptWatcher::new(&self.root)?);
+        Ok(())
+    }
+
+    /// Scripts chargés, triés.
+    #[must_use]
+    pub fn loaded(&self) -> Vec<&str> {
+        self.scripts.keys().map(String::as_str).collect()
+    }
+
+    /// Nombre de rechargements réussis depuis la création.
+    #[must_use]
+    pub fn reload_count(&self) -> u64 {
+        self.reloads
+    }
+
+    fn arm(&self) {
+        #[allow(clippy::cast_possible_truncation)]
+        let limit = (self.epoch.elapsed() + self.budget).as_nanos() as u64;
+        self.deadline.store(limit, Ordering::Relaxed);
+    }
+
+    fn disarm(&self) {
+        self.deadline.store(0, Ordering::Relaxed);
+    }
+
+    /// Compile `source` sans l'exécuter (outil MCP `check_script`).
+    ///
+    /// # Errors
+    /// [`ScriptError::Lua`] avec fichier et ligne en cas d'erreur de syntaxe.
+    pub fn check(&self, name: &str, source: &str) -> Result<(), ScriptError> {
+        self.lua
+            .load(source)
+            .set_name(format!("={name}"))
+            .into_function()?;
+        Ok(())
+    }
+
+    /// Exécute `source` comme script `name` dans un environnement neuf, puis le gèle.
+    fn compile(&mut self, name: &str, source: String) -> Result<(), ScriptError> {
+        let env = self.lua.create_table()?;
+        let meta = self.lua.create_table()?;
+        meta.set("__index", self.api.clone())?;
+        env.set_metatable(Some(meta))?;
+        self.arm();
+        let result = self
+            .lua
+            .load(&source)
+            .set_name(format!("={name}"))
+            .set_environment(env.clone())
+            .exec();
+        self.disarm();
+        result?;
+        let on_tick: Option<Function> = env.raw_get("on_tick")?;
+        env.set_readonly(true);
+        self.scripts.insert(
+            name.to_owned(),
+            Loaded {
+                source,
+                on_tick,
+                last_error: None,
+            },
+        );
+        self.failed.remove(name);
+        Ok(())
+    }
+
+    /// (Re)charge le script `name` depuis le disque. En cas d'erreur, l'ancienne version
+    /// reste active et l'erreur est notée dans [`Self::logs`].
+    ///
+    /// # Errors
+    /// [`ScriptError::Io`] ou [`ScriptError::Lua`] (fichier + ligne).
+    pub fn reload(&mut self, name: &str) -> Result<(), ScriptError> {
+        let path = self.root.join(name);
+        let result = std::fs::read_to_string(&path)
+            .map_err(|e| ScriptError::Io {
+                path: path.display().to_string(),
+                message: e.to_string(),
+            })
+            .and_then(|source| {
+                let had = self.scripts.contains_key(name);
+                self.compile(name, source)?;
+                if had {
+                    self.reloads += 1;
+                    self.logs
+                        .push(LogLevel::Info, name, None, "script rechargé".to_owned());
+                }
+                Ok(())
+            });
+        if let Err(e) = &result {
+            let message = e.to_string();
+            if self.failed.get(name) != Some(&message) {
+                self.logs.push_lua_error(name, &message);
+            }
+            self.failed.insert(name.to_owned(), message);
+        }
+        result
+    }
+
+    /// Recharge les scripts modifiés sur le disque (si [`Self::watch`] est actif).
+    /// Renvoie les scripts rechargés avec succès.
+    pub fn poll_changes(&mut self) -> Vec<String> {
+        let Some(watcher) = &self.watcher else {
+            return Vec::new();
+        };
+        let changed = watcher.changed();
+        let root = self
+            .root
+            .canonicalize()
+            .unwrap_or_else(|_| self.root.clone());
+        let mut reloaded = Vec::new();
+        for path in changed {
+            let path = path.canonicalize().unwrap_or(path);
+            let Ok(rel) = path.strip_prefix(&root) else {
+                continue;
+            };
+            let name = rel.to_string_lossy().replace('\\', "/");
+            if !self.scripts.contains_key(&name) && !self.failed.contains_key(&name) {
+                continue; // script pas (encore) utilisé
+            }
+            // Un éditeur peut signaler plusieurs événements : on ne recharge que si le texte
+            // a vraiment changé.
+            let unchanged = std::fs::read_to_string(&path)
+                .ok()
+                .is_some_and(|s| self.scripts.get(&name).is_some_and(|l| l.source == s));
+            if !unchanged && self.reload(&name).is_ok() {
+                reloaded.push(name);
+            }
+        }
+        reloaded
+    }
+
+    /// Un tick de scripts : rechargements en attente, puis `on_tick(self, dt)` de chaque
+    /// entité portant un [`Script`], par ordre d'ID (déterministe). Renvoie le nombre
+    /// d'appels réussis. Les erreurs vont dans [`Self::logs`] sans arrêter les autres scripts.
+    pub fn run_tick(&mut self, world: &mut World, dt: f32) -> usize {
+        self.poll_changes();
+        assign_ids(world, &self.registry);
+        let mut query = world.query::<(&EntityId, &Script)>();
+        let mut targets: Vec<(EntityId, String)> = query
+            .iter(world)
+            .map(|(id, s)| (*id, s.path.clone()))
+            .collect();
+        targets.sort_unstable();
+        for (_, path) in &targets {
+            if !self.scripts.contains_key(path) && !self.failed.contains_key(path) {
+                let _ = self.reload(path);
+            }
+        }
+        let calls: Vec<(EntityId, String, Function)> = targets
+            .into_iter()
+            .filter_map(|(id, path)| {
+                let f = self.scripts.get(&path)?.on_tick.clone()?;
+                Some((id, path, f))
+            })
+            .collect();
+        if calls.is_empty() {
+            return 0;
+        }
+
+        let mut logs = std::mem::take(&mut self.logs);
+        let mut errors: Vec<(String, String)> = Vec::new();
+        let mut ok = 0;
+        {
+            let ctx = ApiContext {
+                world: std::cell::RefCell::new(world),
+                registry: &self.registry,
+                logs: std::cell::RefCell::new(&mut logs),
+                current: std::cell::RefCell::new(String::new()),
+            };
+            let epoch = self.epoch;
+            let budget = self.budget;
+            let deadline = &self.deadline;
+            let result = with_api(&self.lua, &self.api, &ctx, || {
+                for (id, path, f) in &calls {
+                    ctx.current.replace(path.clone());
+                    #[allow(clippy::cast_possible_truncation)]
+                    deadline.store(
+                        (epoch.elapsed() + budget).as_nanos() as u64,
+                        Ordering::Relaxed,
+                    );
+                    match f.call::<()>((id.0, dt)) {
+                        Ok(()) => ok += 1,
+                        Err(e) => errors.push((path.clone(), clean_lua_error(&e))),
+                    }
+                }
+                deadline.store(0, Ordering::Relaxed);
+            });
+            if let Err(e) = result {
+                errors.push(("<moteur>".to_owned(), clean_lua_error(&e)));
+            }
+        }
+        for (path, message) in errors {
+            let message = readonly_hint(message);
+            let entry = self.scripts.get_mut(&path);
+            let repeated = entry
+                .as_ref()
+                .is_some_and(|l| l.last_error.as_deref() == Some(message.as_str()));
+            if !repeated {
+                logs.push_lua_error(&path, &message);
+            }
+            if let Some(l) = entry {
+                l.last_error = Some(message);
+            }
+        }
+        self.logs = logs;
+        ok
+    }
+
+    /// Erreur de chargement actuelle de `name`, s'il y en a une.
+    #[must_use]
+    pub fn load_error(&self, name: &str) -> Option<&str> {
+        self.failed.get(name).map(String::as_str)
+    }
+
+    /// Message d'erreur listant les scripts chargés.
+    #[must_use]
+    pub fn not_loaded(&self, name: &str) -> ScriptError {
+        let loaded = if self.scripts.is_empty() {
+            "aucun".to_owned()
+        } else {
+            self.loaded().join(", ")
+        };
+        ScriptError::NotLoaded {
+            name: name.to_owned(),
+            loaded,
+        }
+    }
+}
+
+/// Système exclusif à ajouter à la logique à pas fixe (`Engine::add_fixed_systems`) :
+/// exécute les scripts si un [`ScriptHost`] est présent dans le monde (ressource non-Send).
+pub fn run_scripts(world: &mut World) {
+    let Some(mut host) = world.remove_non_send::<ScriptHost>() else {
+        return;
+    };
+    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    host.run_tick(world, dt);
+    world.insert_non_send(host);
+}

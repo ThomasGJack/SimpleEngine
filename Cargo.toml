@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,7 @@ se_core = { path = "crates/core" }
 se_render = { path = "crates/render" }
 se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
+se_script = { path = "crates/script" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -29,6 +30,10 @@ thiserror = "2"
 bevy_ecs = { version = "0.20", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+
+# Phase 4 : scripts Luau, hot reload
+mlua = { version = "0.12", features = ["luau", "send"] }
+notify = "9"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

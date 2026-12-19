@@ -24,7 +24,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** crate `command` (`CreateEntity`, `DeleteEntity`, `SetComponent`…), historique undo/redo, journal (source, commande, résultat).
 - **Validé si :** test automatisé : 50 commandes aléatoires, puis 50 undo → état initial identique.
 
-### [ ] Phase 4 — Luau et hot reload
+### [x] Phase 4 — Luau et hot reload
 - **Livrables :** crate `script` (`mlua` feature `luau`), sandbox, API ECS minimale exposée, hot reload via `notify`, erreurs avec fichier + ligne.
 - **Validé si :** un script qui déplace un sprite est modifié pendant l'exécution → le changement s'applique sans redémarrer et la position actuelle est conservée.
 

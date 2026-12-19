@@ -12,6 +12,7 @@
 //!   --demo-spin       fait tourner la scène (montre l'interpolation)
 //!   --seconds N       ferme la fenêtre après N secondes
 //!   --filter nearest|linear, --no-vsync, --assets DOSSIER
+//!   --scripts DOSSIER scripts Luau (défaut : <assets>/scripts s'il existe), rechargés à chaud
 //! ```
 //!
 //! Touches : `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte.
@@ -26,6 +27,7 @@ use client::view::{SceneTextures, collect_sprites, find_asset_root, sprite_bound
 use glam::Vec2;
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
+use se_script::{ScriptHost, register_script_component, run_scripts};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
@@ -34,7 +36,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --demo-spin, \
-                            --seconds, --filter, --no-vsync, --assets";
+                            --seconds, --filter, --no-vsync, --assets, --scripts";
 
 struct Options {
     scene: PathBuf,
@@ -48,6 +50,7 @@ struct Options {
     seconds: Option<f64>,
     filter: TextureFilter,
     vsync: bool,
+    scripts: Option<PathBuf>,
 }
 
 fn parse_number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -72,6 +75,7 @@ impl Options {
             seconds: None,
             filter: TextureFilter::Nearest,
             vsync: true,
+            scripts: None,
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -96,6 +100,10 @@ impl Options {
                     options.assets =
                         Some(args.next().context("--assets attend un dossier")?.into());
                 }
+                "--scripts" => {
+                    options.scripts =
+                        Some(args.next().context("--scripts attend un dossier")?.into());
+                }
                 other if other.starts_with("--") => {
                     bail!("option « {other} » inconnue ; options : {OPTIONS_LIST}")
                 }
@@ -110,6 +118,24 @@ fn build_engine(options: &Options) -> Result<Engine> {
     let mut engine = Engine::new(options.tick_rate)?;
     if options.demo_spin {
         engine.add_fixed_systems(spin_scene);
+    }
+    register_script_component(&mut engine.registry)?;
+    let scripts = options.scripts.clone().or_else(|| {
+        let asset_root = options
+            .assets
+            .clone()
+            .unwrap_or_else(|| find_asset_root(&options.scene));
+        Some(asset_root.join("scripts")).filter(|d| d.is_dir())
+    });
+    if let Some(dir) = scripts {
+        let mut host = ScriptHost::new(dir.clone(), engine.registry.clone())?;
+        host.watch()?;
+        println!(
+            "scripts : « {} » (rechargement à chaud actif)",
+            dir.display()
+        );
+        engine.world.insert_non_send(host);
+        engine.add_fixed_systems(run_scripts);
     }
     let count = engine.load_scene(&options.scene)?;
     println!(
@@ -141,6 +167,7 @@ fn run_without_window(options: &Options) -> Result<()> {
             fast: options.fast,
         },
     );
+    print_script_logs(&engine, &mut 0);
     save_if_asked(&mut engine, options.save.as_deref())?;
     let seconds = report.elapsed.as_secs_f64();
     println!(
@@ -166,7 +193,18 @@ struct App {
     fps: f64,
     total_frames: u64,
     sprite_count: usize,
+    log_seq: u64,
     error: Option<anyhow::Error>,
+}
+
+/// Affiche les nouveaux messages des scripts (erreurs avec fichier et ligne).
+fn print_script_logs(engine: &Engine, seq: &mut u64) {
+    if let Some(host) = engine.world.get_non_send::<ScriptHost>() {
+        for log in host.logs.since(*seq) {
+            println!("{log}");
+            *seq = log.seq;
+        }
+    }
 }
 
 impl App {
@@ -191,6 +229,7 @@ impl App {
             fps: 0.0,
             total_frames: 0,
             sprite_count: 0,
+            log_seq: 0,
             error: None,
         }
     }
@@ -281,6 +320,7 @@ impl App {
         let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
         self.last_frame = now;
         self.engine.advance(elapsed);
+        print_script_logs(&self.engine, &mut self.log_seq);
 
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
