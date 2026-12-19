@@ -1,7 +1,10 @@
-//! Démo et mesure de la phase 19 (pipeline HDR et post-traitement).
+//! Démo et mesure des phases 19 (pipeline HDR et post-traitement) et 20 (ombres, GI, jour/nuit).
 //!
 //! Captures avant / après de chaque effet et de chaque préréglage :
 //! `cargo run -p se_render --release --example post3d -- shots [dossier] [modèle.glb]`
+//!
+//! Cycle jour / nuit et ombres / GI une par une (phase 20) :
+//! `cargo run -p se_render --release --example post3d -- daynight [dossier] [modèle.glb]`
 //!
 //! Mesure du temps d'image par préréglage (sans relecture des pixels) :
 //! `cargo run -p se_render --release --example post3d -- bench [largeur hauteur images]`
@@ -12,8 +15,8 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
 use se_render::{
-    AntiAliasing, Camera3d, Frame3d, ModelData, ModelInstance, OffscreenRenderer, PostSettings,
-    Quality, Tonemap,
+    AntiAliasing, Camera3d, Frame3d, ModelData, ModelInstance, OffscreenRenderer, PointLight,
+    PostSettings, Quality, ShadowFilter, Sky, Tonemap,
 };
 
 fn scene(renderer: &mut OffscreenRenderer, path: &str) -> Result<(Vec<ModelInstance>, Camera3d)> {
@@ -158,6 +161,80 @@ fn shots(dir: &Path, model: &str) -> Result<()> {
     Ok(())
 }
 
+/// Ciel physique (phase 22) à l'heure `hours` : même course du soleil que
+/// `se_ecs::Environment` (lever à l'est à 6 h, coucher à l'ouest à 18 h, été).
+fn sky_at(hours: f32) -> Sky {
+    let angle = (hours - 6.0) / 12.0 * std::f32::consts::PI;
+    let elevation = angle.sin() * 65f32.to_radians();
+    let to_sun = Vec3::new(angle.cos(), elevation.sin().max(-0.4), -0.35);
+    Sky {
+        sun_direction: -to_sun.normalize(),
+        ..Sky::default()
+    }
+}
+
+fn daynight(dir: &Path, model: &str) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut renderer = OffscreenRenderer::new(960, 540)?;
+    println!("GPU : {}", renderer.gpu().adapter_summary());
+    let (instances, camera) = scene(&mut renderer, model)?;
+    let center = (camera.target + camera.position) * 0.5;
+    let torch = [PointLight {
+        position: Vec3::new(center.x, camera.target.y + 1.5, center.z),
+        ..PointLight::default()
+    }];
+    let medium = PostSettings::preset(Quality::Medium);
+    let mut save = |name: &str, frame: &Frame3d<'_>| -> Result<()> {
+        let image = renderer.render_3d(frame)?;
+        let path = dir.join(format!("{name}.png"));
+        std::fs::write(&path, image.to_png()?)?;
+        println!("{}", path.display());
+        Ok(())
+    };
+    for hours in [6.0, 8.0, 12.0, 17.0, 19.0, 23.0] {
+        let sky = sky_at(hours);
+        let frame = Frame3d {
+            light: sky.light(),
+            sky: Some(sky),
+            point_lights: if (7.0..18.0).contains(&hours) {
+                &[]
+            } else {
+                &torch
+            },
+            post: medium.clone(),
+            ..Frame3d::new(camera, &instances)
+        };
+        save(&format!("heure_{hours:02.0}h"), &frame)?;
+    }
+    let sky = sky_at(16.0);
+    let with = |f: &dyn Fn(&mut PostSettings)| {
+        let mut s = medium.clone();
+        f(&mut s);
+        s
+    };
+    let variants = [
+        ("30_moyen", medium.clone()),
+        ("31_sans_ombres", with(&|s| s.shadows.enabled = false)),
+        ("32_pcss", with(&|s| s.shadows.filter = ShadowFilter::Pcss)),
+        ("33_sans_gi", with(&|s| s.gi.enabled = false)),
+        ("34_sans_reflets", with(&|s| s.reflections.enabled = false)),
+        (
+            "35_sans_ombres_contact",
+            with(&|s| s.contact_shadows.enabled = false),
+        ),
+    ];
+    for (name, post) in variants {
+        let frame = Frame3d {
+            light: sky.light(),
+            sky: Some(sky),
+            post,
+            ..Frame3d::new(camera, &instances)
+        };
+        save(name, &frame)?;
+    }
+    Ok(())
+}
+
 fn bench(width: u32, height: u32, frames: u32, model: &str) -> Result<()> {
     let mut renderer = OffscreenRenderer::new(width, height)?;
     println!(
@@ -167,6 +244,10 @@ fn bench(width: u32, height: u32, frames: u32, model: &str) -> Result<()> {
     let detected = renderer.renderer_3d()?.detected_quality();
     println!("préréglage détecté : {}", detected.name());
     let (instances, camera) = scene(&mut renderer, model)?;
+    let torch = [PointLight {
+        position: camera.target + Vec3::Y * 1.5,
+        ..PointLight::default()
+    }];
     for q in Quality::ALL {
         let post = PostSettings::preset(q);
         let mut times = Vec::with_capacity(frames as usize);
@@ -176,9 +257,15 @@ fn bench(width: u32, height: u32, frames: u32, model: &str) -> Result<()> {
                 position: orbit.transform_point3(camera.position - camera.target) + camera.target,
                 ..camera
             };
+            // Cycle jour / nuit complet pendant la mesure (sans précalcul).
+            let sky = sky_at(i as f32 * 24.0 / frames.max(1) as f32);
+            let night = sky.night() > 0.5;
             let frame = Frame3d {
                 post: post.clone(),
                 continuous: i > 0,
+                light: sky.light(),
+                sky: Some(sky),
+                point_lights: if night { &torch } else { &[] },
                 ..Frame3d::new(cam, &instances)
             };
             let start = Instant::now();
@@ -210,6 +297,15 @@ fn main() -> Result<()> {
                 n(3, 120),
                 "assets/models/village.glb",
             )
+        }
+        Some("daynight") => {
+            let dir = args
+                .get(1)
+                .map_or_else(|| PathBuf::from("daynight"), PathBuf::from);
+            let model = args
+                .get(2)
+                .map_or("assets/models/village.glb", String::as_str);
+            daynight(&dir, model)
         }
         _ => {
             let dir = args
