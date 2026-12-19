@@ -32,6 +32,7 @@ Dernière mise à jour : phase 10, après les phases 6 à 9, 11, 12, 14 à 17
 | `pixel` (paquet `se_pixel`) | Pixel art : formats, outils, animation | 14 | Phase 14 faite (`.sesprite`/`.seanim`/`.sepalette`, outils, `SpriteAnimation`, import Aseprite, `PixelEditor`) |
 | `platform` (paquet `se_platform`) | Succès, réglages Steam Cloud, overlay ; Steam derrière la feature `steam` | 16 | Phase 16 faite (mode local sans Steam) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
+| `gameplay` (paquet `se_gameplay`) | Gameplay prêt à l'emploi des ressources officielles : transactions atomiques, actions = fonctions Luau = outils MCP | 48–54 | Phase 48 faite (inventaire, fabrication, boutiques, échanges, grand livre + audit) |
 
 ---
 
@@ -464,3 +465,28 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `build` | `crates/mcp/src/build.rs` | `BuildJobs` (ressource du monde), `start_build`, `last_build`, `build_running` | Outils `build_game` (permission `run`, build en arrière-plan, `confirm` pour remplacer) et `build_status` (`read`) ; bouton « Build » de l'éditeur (`EditorState::build`, `build_running`, fin annoncée dans la console) |
+
+### gameplay (`se_gameplay`) — bloc M (phases 48+)
+
+Installé par le client, le serveur et l'éditeur (`se_gameplay::install(&mut engine, GameplayConfig::new(<ressources>))`, avant l'hôte de scripts). Chaque action est un `ServiceDef` : fonction Luau `espace.fonction({…})` **et** outil MCP `espace_fonction` (même schéma ; permission `read`, `scenes` pour l'état, `scripts` pour les données). Côté MCP, l'action devient une `Command::Batch` (annulable, journal IA).
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `lib` | `crates/gameplay/src/lib.rs` | `install`, `GameplayConfig`, `GameplayRegistry`, `register_gameplay_components` | Composants, définitions, systèmes, services Luau |
+| `tx` | `crates/gameplay/src/tx.rs` | `Tx` (`get`, `require`, `set`, `remove`, `create`, `delete`, `ids_with`, `singleton`, `emit`, `write_file`, `finish`), `Pending` (`apply`, `into_command`), `GameComponent`, `Staged`, `staged`, `find_entity`, `EntityIndex`, `publish` | Transaction tout ou rien : lectures qui voient les écritures en attente ; application typée directe ou commande annulable |
+| `service` | `crates/gameplay/src/service.rs` | `ServiceDef`, `ServiceKind`, `Param`, `req`, `opt`, `Args`, macro `service!`, `services`, `find_service`, `call_direct`, `run_direct`, `run_for_command`, `install_script_services` | Une action = une fonction Luau = un outil MCP |
+| `data` | `crates/gameplay/src/data.rs` | `GameData` (`item`, `recipe`, `max_stack`, `merge`, `load_file`, `load_all`), `DataFile`, `ItemDef`, `RecipeDef`, `ShopDef`, `DATA_VERSION`, `is_valid_id`, `safe_data_path` | Définitions JSON `<ressource>/data/*.json` (sections `items`, `recipes`, `shops`) |
+| `inventory` | `crates/gameplay/src/inventory.rs` | `Inventory` (`count`, `room_for`, `add`, `remove`, `add_all`, `remove_all`, `totals`, `weight`), `ItemStack`, `give`, `take`, `transfer` | Services `inventory.open/get/count/has/give/take/transfer/move` |
+| `economy` | `crates/gameplay/src/economy.rs` | `Wallet`, `Shop`, `ShopEntry` (`unit_price`), `EconomyLedger`, `exchange`, `add_coins`, `note_created`, `note_destroyed`, `audit`, `AuditReport`, `holders`, `Holder` | Services `wallet.get/grant/burn/pay`, `trade.exchange`, `shop.open/get/buy/sell`, `economy.audit` ; prix dynamiques (×0,5 à ×2 selon le stock) ; audit « présent = créé − détruit » |
+| `craft` | `crates/gameplay/src/craft.rs` | `Crafting`, `CraftJob`, `CraftingStation`, `craft_system`, `craftable`, `STATION_RANGE` | Services `craft.recipes/start/queue/cancel` ; recettes longues en file, postes à 3 m |
+| `data_services` | `crates/gameplay/src/data_services.rs` | — | Services `data.load/sources/items/shops/define_item/define_recipe`, `events.since` |
+| `events` | `crates/gameplay/src/events.rs` | `GameEvents` (`push`, `since`, `last_seq`), `GameEvent`, `EVENT_CAPACITY` | Évènements de gameplay (fabrication, échange, achat…) |
+| `rng` | `crates/gameplay/src/rng.rs` | `Rng` (`new`, `next_u64`, `below`, `unit`, `chance`) | Hasard déterministe sérialisable |
+
+Extension Luau générique (dans `se_script`) : `crates/script/src/extension.rs` — `ScriptExtensions` (`add`, `entries`, `names`), `ScriptExtension`, `ScriptFn`, `RESERVED_NAMESPACES` ; chaque extension devient `espace.fonction(table)` dans les scripts.
+
+Outils MCP : `crates/mcp/src/gameplay.rs` (`defs`, `ToolContext::call_gameplay`).
+
+Ressource officielle : `assets/resources/inventaire/` (`inventaire.seres`, `data/objets.json` : 17 objets, 9 recettes, boutiques `bazar` et `forgeron` ; `server/main.luau` ouvre les boutiques des entités `{"Data": {"shop_template": "…"}}`).
+
+Tests : `crates/gameplay/tests/economy_bots.rs` (**validation phase 48** : 1000 bots, 72 000 ticks, échanges, fabrication, boutiques, tentatives de triche, audit toutes les 5 min ; `SE_BOTS_TICKS`, `SE_BOTS_REPORT`), `crates/gameplay/tests/luau_api.rs` (script Luau qui récolte, fabrique et vend), `crates/mcp/tests/gameplay_tools.rs` (l'IA définit objets et recettes, échange, achète, annule).

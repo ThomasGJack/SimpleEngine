@@ -18,6 +18,7 @@ mod config;
 mod dispatch;
 mod editing;
 mod game_data;
+mod gameplay;
 mod journal;
 mod model_info;
 mod pixel;

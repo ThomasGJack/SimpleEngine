@@ -252,5 +252,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::audio::audio_tool_defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
+    // Phases 48+ : gameplay prêt à l'emploi (inventaire, économie, fabrication…).
+    defs.extend(crate::gameplay::defs());
     defs
 }

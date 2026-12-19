@@ -242,8 +242,9 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc M — Gameplay prêt à l'emploi (ressources officielles)
 
-### [ ] Phase 48 — Inventaire, craft et économie
+### [x] Phase 48 — Inventaire, craft et économie
 - **Validé si :** 1000 bots échangent pendant une heure sans aucune duplication d'objet.
+- **Validé par :** `crates/gameplay/tests/economy_bots.rs` (1000 bots, 72 000 ticks : ~146 000 échanges, ~466 000 actions réussies, triches refusées, audit propre toutes les 5 min). Crate `se_gameplay`, ressource officielle `assets/resources/inventaire`.
 
 ### [ ] Phase 49 — Quêtes, dialogues, compétences et métiers
 - **Validé si :** une chaîne de quêtes à embranchements écrite par l'IA se joue de bout en bout.
