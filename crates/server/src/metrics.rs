@@ -124,6 +124,8 @@ pub struct ServerMetrics {
     pub kb_total: f64,
     /// Objectifs CLAUDE.md : tick moyen < 25 ms et < 20 Ko/s par client.
     pub within_targets: bool,
+    /// Sauvegarde des joueurs (phase 10), `null` si elle n'est pas branchée.
+    pub persistence: Option<crate::PersistMetrics>,
 }
 
 impl ServerMetrics {
@@ -149,6 +151,7 @@ impl ServerMetrics {
             kb_per_client_max: round2(kb_per_client_max),
             kb_total: round2(kb_per_client_avg * viewers as f64),
             within_targets: tick_ms_avg < 25.0 && kb_per_client_max < 20.0,
+            persistence: server.persistence.as_ref().map(crate::Persistence::metrics),
         }
     }
 }

@@ -12,6 +12,7 @@ se_core.workspace = true
 se_ecs.workspace = true
 se_net.workspace = true
 se_physics.workspace = true
+se_persist.workspace = true
 se_resources.workspace = true
 se_script.workspace = true
 serde_json.workspace = true
@@ -20,6 +21,9 @@ se_mcp.workspace = true
 se_command.workspace = true
 serde.workspace = true
 anyhow.workspace = true
+
+[dev-dependencies]
+glam.workspace = true
 
 [lints]
 workspace = true

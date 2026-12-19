@@ -17,6 +17,10 @@
 //!   --mcp-port N          port MCP (défaut : celui de la configuration + 1, pour ne pas
 //!                         gêner l'éditeur ou le client sur la même machine)
 //!   --mcp-stdio NOM       serveur MCP sur stdin/stdout au nom du client NOM
+//!   --database URL        PostgreSQL pour la persistance des joueurs (défaut : variable
+//!                         SE_DATABASE_URL) ; positions écrites par lots et à la
+//!                         déconnexion, relues à la reconnexion (`respawn_mode`)
+//!   --no-database         ignore SE_DATABASE_URL (sessions en mémoire seulement)
 //!   --headless            accepté pour la cohérence ; le serveur n'a jamais de fenêtre
 //!   --resources D         ressources (D/<nom>/<nom>.seres) : scripts server/ + shared/
 //!                         exécutés ici, client/ + shared/ envoyés aux joueurs ; console sur
@@ -40,11 +44,12 @@ use se_command::CommandHistory;
 use se_core::{ENGINE_NAME, ENGINE_VERSION};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
 use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent, WORLD_SAVE_FILE, save_world_snapshot};
-use server::{GameServer, ServerMcp, server_tool_defs};
+use server::{GameServer, Persistence, ServerMcp, ServerSetup, server_tool_defs};
 
 const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
                             --seconds, --mcp, --mcp-config, --mcp-port, --mcp-stdio, --headless, \
-                            --resources, --save-dir, --restore, --update-exit";
+                            --resources, --save-dir, --restore, --update-exit, --database, \
+                            --no-database";
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
@@ -62,6 +67,7 @@ struct Options {
     save_dir: PathBuf,
     restore: bool,
     update_exit: bool,
+    database: Option<String>,
 }
 
 fn parse_value<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -107,6 +113,9 @@ impl Options {
             save_dir: PathBuf::from(".simpleengine/save"),
             restore: false,
             update_exit: false,
+            database: std::env::var(se_persist::DATABASE_URL_ENV)
+                .ok()
+                .filter(|v| !v.trim().is_empty()),
         };
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
@@ -138,6 +147,10 @@ impl Options {
                     options.save_dir = it.next().context("--save-dir attend un dossier")?.into();
                 }
                 "--restore" => options.restore = true,
+                "--database" => {
+                    options.database = Some(it.next().context("--database attend une URL")?);
+                }
+                "--no-database" => options.database = None,
                 "--update-exit" => options.update_exit = true,
                 "--resources" => {
                     options.resources =
@@ -227,7 +240,14 @@ impl RunningUpdate {
 }
 
 /// Fin du compte à rebours : message « redémarrage », sauvegarde du monde, arrêt, relance.
-fn restart_for_update(options: &Options, game: GameServer, message: &str) -> Result<()> {
+fn restart_for_update(options: &Options, mut game: GameServer, message: &str) -> Result<()> {
+    match game.save_players() {
+        Ok(n) if game.persistence.is_some() => {
+            println!("mise à jour : {n} joueur(s) sauvegardé(s)")
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("mise à jour : sauvegarde des joueurs impossible : {e}"),
+    }
     let GameServer {
         mut engine,
         mut net,
@@ -258,6 +278,25 @@ fn restart_for_update(options: &Options, game: GameServer, message: &str) -> Res
         .spawn()
         .with_context(|| format!("relance de « {} » impossible", exe.display()))?;
     Ok(())
+}
+
+/// Connexion à PostgreSQL si une URL est donnée (option ou `SE_DATABASE_URL`).
+fn start_persistence(options: &Options) -> Result<Option<Persistence>> {
+    let Some(url) = &options.database else {
+        println!(
+            "persistance : aucune base (--database URL ou {}) ; sessions gardées en mémoire",
+            se_persist::DATABASE_URL_ENV
+        );
+        return Ok(None);
+    };
+    let saver = se_persist::BatchSaver::connect_postgres(url, se_persist::DEFAULT_BATCH_INTERVAL)?;
+    println!(
+        "persistance : PostgreSQL {} (lots toutes les {} s, respawn_mode = {:?})",
+        se_persist::redact_url(url),
+        se_persist::DEFAULT_BATCH_INTERVAL.as_secs(),
+        options.config.respawn_mode
+    );
+    Ok(Some(Persistence::new(saver, "postgres")))
 }
 
 /// Lit l'entrée standard sur un fil.
@@ -313,7 +352,15 @@ fn main() -> Result<()> {
     let options = Options::parse()?;
     let config = &options.config;
     let restore = options.restore.then_some(options.save_dir.as_path());
-    let mut game = GameServer::with_options(config, options.resources.as_deref(), restore)?;
+    let persistence = start_persistence(&options)?;
+    let mut game = GameServer::with_setup(
+        config,
+        ServerSetup {
+            resources: options.resources.as_deref(),
+            restore,
+            persistence,
+        },
+    )?;
     game.mcp = start_mcp(&options)?;
     let console = spawn_console();
     if options.bots > 0 {
@@ -410,6 +457,11 @@ fn main() -> Result<()> {
         }
         // Le réseau est relevé ~1000 fois par seconde ; la logique reste à pas fixe.
         std::thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
+    }
+    match game.save_players() {
+        Ok(n) if game.persistence.is_some() => println!("{n} joueur(s) sauvegardé(s)"),
+        Ok(_) => {}
+        Err(e) => eprintln!("sauvegarde des joueurs impossible : {e}"),
     }
     game.net.shutdown();
     println!("arrêt du serveur après {} ticks", game.ticks.total());
