@@ -1,0 +1,109 @@
+//! Écran de mise à jour du cœur (phase 13) : bandeau de compte à rebours, puis écran plein
+//! pendant le redémarrage du serveur et la reconnexion automatique.
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use se_net::UpdateNotice;
+use se_render::{Camera2d, Sprite};
+use se_ui::{Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
+
+/// Construit et dessine l'écran de mise à jour avec l'UI en jeu (`se_ui`).
+pub struct UpdateScreen {
+    asset_root: PathBuf,
+    ui: Option<Ui>,
+    renderer: UiRenderer,
+    shown: Option<(bool, String)>,
+}
+
+impl UpdateScreen {
+    /// Écran pour les assets de `asset_root` (police `fonts/Manrope.ttf`).
+    #[must_use]
+    pub fn new(asset_root: impl Into<PathBuf>) -> Self {
+        let asset_root = asset_root.into();
+        Self {
+            renderer: UiRenderer::new(&asset_root),
+            asset_root,
+            ui: None,
+            shown: None,
+        }
+    }
+
+    fn rebuild(&mut self, notice: &UpdateNotice) -> Result<()> {
+        if self.ui.is_none() {
+            let path = self.asset_root.join("fonts/Manrope.ttf");
+            let font = Font::from_file(&path)
+                .with_context(|| format!("police « {} » introuvable", path.display()))?;
+            self.ui = Some(Ui::new(font));
+        }
+        let Some(ui) = self.ui.as_mut() else {
+            return Ok(());
+        };
+        ui.clear();
+        let root = ui.root();
+        if notice.restarting {
+            // Écran plein : le monde est figé pendant le redémarrage.
+            let mut style = PanelStyle::column(24.0).with_background(hex(0x14_14_18, 0.92), 48.0);
+            style.layout.size = se_ui::taffy::Size {
+                width: se_ui::taffy::style_helpers::percent(1.0),
+                height: se_ui::taffy::style_helpers::percent(1.0),
+            };
+            let screen = ui.panel(root, style);
+            ui.text(screen, "Mise à jour en cours", TextStyle::new(56.0));
+            ui.text(
+                screen,
+                notice.message.clone(),
+                TextStyle::new(28.0).color(hex(0xf0_8a_3c, 1.0)),
+            );
+            ui.text(
+                screen,
+                "Sauvegarde du monde, redémarrage du serveur, reconnexion automatique…",
+                TextStyle::new(24.0).color(hex(0xc8_c8_d0, 1.0)),
+            );
+        } else {
+            let banner = ui.panel(
+                root,
+                PanelStyle::column(8.0).with_background(hex(0x14_14_18, 0.85), 20.0),
+            );
+            ui.text(
+                banner,
+                format!(
+                    "Mise à jour du serveur dans {} s",
+                    notice.seconds_left().ceil()
+                ),
+                TextStyle::new(36.0).color(hex(0xf0_8a_3c, 1.0)),
+            );
+            ui.text(banner, notice.message.clone(), TextStyle::new(24.0));
+        }
+        Ok(())
+    }
+
+    /// Sprites de l'écran à dessiner par-dessus la scène (vide sans mise à jour).
+    ///
+    /// # Errors
+    /// Police introuvable, texte impossible à rastériser.
+    pub fn sprites(
+        &mut self,
+        notice: Option<&UpdateNotice>,
+        loader: &mut dyn TextureLoader,
+        camera: &Camera2d,
+        screen: (u32, u32),
+    ) -> Result<Vec<Sprite>> {
+        let Some(notice) = notice else {
+            self.shown = None;
+            return Ok(Vec::new());
+        };
+        let key = (notice.restarting, notice.text());
+        if self.shown.as_ref() != Some(&key) {
+            self.rebuild(notice)?;
+            self.shown = Some(key);
+        }
+        let Some(ui) = self.ui.as_mut() else {
+            return Ok(Vec::new());
+        };
+        let aspect = screen.0.max(1) as f32 / screen.1.max(1) as f32;
+        let height = se_ui::DEFAULT_VIRTUAL_HEIGHT;
+        ui.layout(height * aspect, height)?;
+        Ok(self.renderer.sprites(loader, ui, camera, screen)?)
+    }
+}

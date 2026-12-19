@@ -1,0 +1,19 @@
+//! `se_build` — build de distribution SimpleEngine (phase 16).
+//!
+//! - [`project`] : fichier projet `.seproj` (nom, version, scène de départ, Steam).
+//! - [`pak`] : archive `.sepak` (écriture déterministe, montage dans un cache au lancement).
+//! - [`dist`] : dossier prêt à envoyer sur Steam (runtime release sans éditeur ni MCP,
+//!   `.sepak`, scripts `steamcmd`).
+//!
+//! Le binaire `sebuild` expose [`dist::build`] en ligne de commande ; le bouton « Build » de
+//! l'éditeur appellera la même fonction.
+
+pub mod dist;
+mod error;
+pub mod pak;
+pub mod project;
+
+pub use dist::{BuildOptions, BuildReport, DIST_PAK_NAME, build, default_workspace};
+pub use error::BuildError;
+pub use pak::{MountedPak, PakReport, mount_pak, write_pak};
+pub use project::{PROJECT_EXTENSION, PROJECT_VERSION, ProjectFile, SteamSettings};

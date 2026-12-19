@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
@@ -90,6 +90,47 @@ pub enum ClientState {
     Disconnected(String),
 }
 
+/// Mise à jour du cœur annoncée par le serveur (phase 13), pour l'écran de mise à jour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpdateNotice {
+    /// Message du serveur.
+    pub message: String,
+    /// Instant prévu du redémarrage.
+    pub deadline: Instant,
+    /// `true` : le serveur redémarre maintenant (sauvegarde, puis reconnexion).
+    pub restarting: bool,
+}
+
+impl UpdateNotice {
+    /// Secondes restantes avant le redémarrage (0 pendant le redémarrage).
+    #[must_use]
+    pub fn seconds_left(&self) -> f32 {
+        if self.restarting {
+            return 0.0;
+        }
+        self.deadline
+            .saturating_duration_since(Instant::now())
+            .as_secs_f32()
+    }
+
+    /// Texte à afficher (« Mise à jour du serveur dans 12 s : … »).
+    #[must_use]
+    pub fn text(&self) -> String {
+        if self.restarting {
+            format!(
+                "Mise à jour en cours : {}. Reconnexion automatique…",
+                self.message
+            )
+        } else {
+            format!(
+                "Mise à jour du serveur dans {} s : {}",
+                self.seconds_left().ceil(),
+                self.message
+            )
+        }
+    }
+}
+
 /// Entité répliquée vue par le client.
 #[derive(Debug, Clone)]
 pub struct RemoteEntity {
@@ -143,6 +184,8 @@ pub struct NetClient {
     attempts: u32,
     /// Paquets de ressources reçus, pas encore lus par l'application.
     resources: Vec<serde_json::Value>,
+    /// Mise à jour annoncée (effacée à la prochaine connexion réussie).
+    update: Option<UpdateNotice>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -152,6 +195,12 @@ fn now_since_epoch() -> Duration {
 }
 
 impl NetClient {
+    /// Mise à jour du cœur annoncée par le serveur, s'il y en a une en cours.
+    #[must_use]
+    pub fn update_notice(&self) -> Option<&UpdateNotice> {
+        self.update.as_ref()
+    }
+
     /// Paquets de ressources reçus depuis le dernier appel (JSON d'un
     /// `se_resources::ResourceBundle`), dans l'ordre d'envoi.
     pub fn drain_resources(&mut self) -> Vec<serde_json::Value> {
@@ -185,6 +234,7 @@ impl NetClient {
             connecting_for: Duration::ZERO,
             attempts: 1,
             resources: Vec::new(),
+            update: None,
         })
     }
 
@@ -427,6 +477,7 @@ impl NetClient {
                     player_speed,
                 });
                 self.state = ClientState::Connected;
+                self.update = None;
             }
             ServerMessage::Reject { message, .. } => {
                 self.state = ClientState::Rejected(message);
@@ -449,6 +500,24 @@ impl NetClient {
                 self.entities.remove(&net_id);
             }
             ServerMessage::Resource { bundle } => self.resources.push(bundle),
+            ServerMessage::UpdateAnnounce {
+                seconds_left,
+                message,
+            } => {
+                self.update = Some(UpdateNotice {
+                    message,
+                    deadline: Instant::now()
+                        + Duration::from_secs_f32(seconds_left.clamp(0.0, 86_400.0)),
+                    restarting: false,
+                });
+            }
+            ServerMessage::Restarting { message } => {
+                self.update = Some(UpdateNotice {
+                    message,
+                    deadline: Instant::now(),
+                    restarting: true,
+                });
+            }
         }
     }
 

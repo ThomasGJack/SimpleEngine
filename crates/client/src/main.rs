@@ -1,3 +1,8 @@
+// Version distribuée sur Windows (sans MCP, en release) : pas de fenêtre de console.
+#![cfg_attr(
+    all(windows, not(feature = "mcp"), not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 //! Client SimpleEngine (phase 2) : charge une scène et l'affiche, ou la fait tourner sans
 //! fenêtre.
 //!
@@ -28,6 +33,16 @@
 //!   --resources D     ressources façon FiveM (D/<nom>/<nom>.seres, server/, client/, shared/),
 //!                     toutes démarrées, rechargées à chaud ; console sur l'entrée standard
 //!                     (`restart <ressource>`, `list`, `stop`, `start`, `ensure`, `help`)
+//!   --pak FICHIER     lance le jeu d'une archive .sepak (défaut : data.sepak à côté de l'exe)
+//!   --project F       lance le jeu d'un fichier .seproj (développement)
+//!   --achievement ID  débloque un succès au lancement (test de l'intégration Steam)
+//! ```
+//!
+//! Sans scène ni option, un `data.sepak` placé à côté de l'exécutable est lancé : c'est la
+//! version distribuée produite par `sebuild`. Les options MCP n'existent que dans le build de
+//! développement (feature `mcp`).
+//!
+//! ```text
 //! ```
 //!
 //! Touches : `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
@@ -42,6 +57,7 @@ use anyhow::{Context, Result, bail};
 use client::capture::Capturer;
 use client::console::Console;
 use client::demo::spin_scene;
+use client::game::{GameSource, PlayerSettings, SETTINGS_FILE};
 use client::mcp_runtime::McpRuntime;
 use client::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use client::view3d::{self, SceneModels};
@@ -52,6 +68,7 @@ use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headl
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
 use se_physics::{PhysicsConfig, add_physics_systems, register_physics_components};
 use se_pixel::{AnimLibrary, animate_sprites, register_pixel_components};
+use se_platform::{Platform, Startup};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
 use se_resources::{ResourceManager, Side};
 use se_script::{ScriptHost, register_script_component, run_scripts};
@@ -68,7 +85,8 @@ const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
 const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --demo-spin, \
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
-                            --asset-server, --asset-cache, --zones, --resources";
+                            --asset-server, --asset-cache, --zones, --resources, --pak, \
+                            --project, --achievement";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -106,6 +124,13 @@ struct Options {
     asset_server: Option<String>,
     asset_cache: PathBuf,
     zones: ZoneSet,
+    filter_explicit: bool,
+    scene_explicit: bool,
+    pak: Option<PathBuf>,
+    project: Option<PathBuf>,
+    achievement: Option<String>,
+    /// Jeu résolu (archive ou projet) : titre, Steam, réglages du joueur.
+    game: Option<GameSource>,
 }
 
 fn parse_number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -141,6 +166,12 @@ impl Options {
             asset_server: None,
             asset_cache: PathBuf::from(".simpleengine/asset_cache"),
             zones: ZoneSet::default(),
+            filter_explicit: false,
+            scene_explicit: false,
+            pak: None,
+            project: None,
+            achievement: None,
+            game: None,
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -159,6 +190,7 @@ impl Options {
                         .next()
                         .context("--filter attend nearest ou linear")?
                         .parse()?;
+                    options.filter_explicit = true;
                 }
                 "--no-vsync" => options.vsync = false,
                 "--assets" => {
@@ -219,13 +251,125 @@ impl Options {
                         ZoneSet::only(value.split(',').map(str::trim).filter(|z| !z.is_empty()))
                     };
                 }
+                "--pak" => {
+                    options.pak = Some(args.next().context("--pak attend un fichier")?.into());
+                }
+                "--project" => {
+                    options.project =
+                        Some(args.next().context("--project attend un fichier")?.into());
+                }
+                "--achievement" => {
+                    options.achievement =
+                        Some(args.next().context("--achievement attend un identifiant")?);
+                }
                 other if other.starts_with("--") => {
                     bail!("option « {other} » inconnue ; options : {OPTIONS_LIST}")
                 }
-                path => options.scene = PathBuf::from(path),
+                path => {
+                    options.scene = PathBuf::from(path);
+                    options.scene_explicit = true;
+                }
             }
         }
+        options.resolve_game()?;
         Ok(options)
+    }
+
+    /// Archive ou projet : fixe la scène, les assets et le filtrage du jeu.
+    fn resolve_game(&mut self) -> Result<()> {
+        let game = if let Some(pak) = &self.pak {
+            Some(GameSource::from_pak(pak)?)
+        } else if let Some(project) = &self.project {
+            Some(GameSource::from_project(project)?)
+        } else if !self.scene_explicit {
+            GameSource::pak_next_to_exe()
+                .map(|pak| GameSource::from_pak(&pak))
+                .transpose()?
+        } else {
+            None
+        };
+        if let Some(game) = game {
+            if !self.scene_explicit {
+                self.scene.clone_from(&game.scene);
+            }
+            if self.assets.is_none() {
+                self.assets = Some(game.assets.clone());
+            }
+            if !self.filter_explicit {
+                self.filter = game.project.filter.parse()?;
+            }
+            say!(
+                "jeu « {} » {} : {}",
+                game.project.name,
+                game.project.game_version,
+                game.origin
+            );
+            self.game = Some(game);
+        }
+        Ok(())
+    }
+}
+
+/// Services de plateforme (Steam ou local) du jeu lancé ; `None` sans projet.
+/// Renvoie `Err(())` si Steam relance le jeu (quitter tout de suite).
+fn start_platform(options: &mut Options) -> Result<Option<Platform>, ()> {
+    let Some(game) = &options.game else {
+        return Ok(None);
+    };
+    let (mut platform, startup) = Platform::init(&game.platform_config());
+    say!("plateforme : {}", platform.status());
+    if startup == Startup::RestartingThroughSteam {
+        return Err(());
+    }
+    match platform.read_settings(SETTINGS_FILE) {
+        Ok(Some(data)) => match PlayerSettings::from_bytes(&data) {
+            Ok(settings) => {
+                if !options.filter_explicit
+                    && let Ok(filter) = settings.filter.parse()
+                {
+                    options.filter = filter;
+                }
+                options.vsync = settings.vsync;
+                say!("réglages du joueur chargés ({SETTINGS_FILE})");
+            }
+            Err(e) => say!("réglages ignorés : {e:#}"),
+        },
+        Ok(None) => {}
+        Err(e) => say!("réglages illisibles : {e}"),
+    }
+    if let Some(id) = &options.achievement {
+        match platform.unlock_achievement(id) {
+            Ok(true) => say!("succès « {id} » débloqué"),
+            Ok(false) => say!("succès « {id} » déjà débloqué"),
+            Err(e) => say!("succès « {id} » : {e}"),
+        }
+    }
+    Ok(Some(platform))
+}
+
+/// Sauvegarde les réglages du joueur (Steam Cloud si actif).
+fn save_player_settings(platform: Option<&Platform>, filter: TextureFilter, vsync: bool) {
+    let Some(platform) = platform else {
+        return;
+    };
+    let settings = PlayerSettings {
+        version: 1,
+        filter: filter.to_string(),
+        vsync,
+    };
+    let result = settings
+        .to_bytes()
+        .and_then(|data| Ok(platform.write_settings(SETTINGS_FILE, &data)?));
+    match result {
+        Ok(()) => say!(
+            "réglages du joueur sauvegardés ({})",
+            if platform.is_steam() {
+                "Steam Cloud + local"
+            } else {
+                "local"
+            }
+        ),
+        Err(e) => say!("réglages non sauvegardés : {e:#}"),
     }
 }
 
@@ -359,6 +503,11 @@ fn start_mcp(
 ) -> Result<Option<McpRuntime>> {
     if !options.mcp && options.mcp_stdio.is_none() {
         return Ok(None);
+    }
+    if cfg!(not(feature = "mcp")) {
+        bail!(
+            "ce runtime est compilé sans MCP (build de distribution) ; utiliser `cargo run -p client`"
+        );
     }
     let mut config = McpConfig::load_or_create(&options.mcp_config)?;
     if let Some(port) = options.mcp_port {
@@ -495,7 +644,11 @@ fn run_headless_mcp(
     Ok(())
 }
 
-fn run_without_window(options: &Options) -> Result<()> {
+fn run_without_window(options: &mut Options) -> Result<()> {
+    let Ok(_platform) = start_platform(options) else {
+        return Ok(());
+    };
+    let options = &*options;
     let mut engine = build_engine(options)?;
     let mut asset_server = start_asset_server(options)?;
     let streamer = start_streamer(options)?;
@@ -557,6 +710,7 @@ struct App {
     paused: bool,
     last_reload_check: Instant,
     modifiers: ModifiersState,
+    platform: Option<Platform>,
     /// Actions, audio et traductions des scripts (phase 7).
     game_io: client::game_io::GameIo,
     error: Option<anyhow::Error>,
@@ -584,6 +738,7 @@ impl App {
         mcp: Option<McpRuntime>,
         streamer: Option<(AssetStreamer, SyncReport)>,
         asset_server: Option<AssetServer>,
+        platform: Option<Platform>,
     ) -> Self {
         let paused = options.paused;
         let asset_root = options
@@ -633,13 +788,18 @@ impl App {
             _asset_server: asset_server,
             local_history: CommandHistory::default(),
             modifiers: ModifiersState::default(),
+            platform,
             error: None,
         }
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        let title = self.options.game.as_ref().map_or_else(
+            || format!("{ENGINE_NAME} — client"),
+            |g| g.project.name.clone(),
+        );
         let attributes = Window::default_attributes()
-            .with_title(format!("{ENGINE_NAME} — client"))
+            .with_title(title)
             .with_inner_size(PhysicalSize::new(1280, 720));
         let window = Arc::new(
             event_loop
@@ -662,6 +822,9 @@ impl App {
     }
 
     fn update_title(&self) {
+        if self.options.game.is_some() {
+            return; // jeu distribué : titre fixe (nom du jeu)
+        }
         if let (Some(window), Some(renderer)) = (&self.window, &self.renderer) {
             window.set_title(&format!(
                 "{ENGINE_NAME} — {} | {} sprites | {:.0} FPS | tick {} | filtrage : {}",
@@ -830,6 +993,9 @@ impl App {
             mcp.pump(&mut self.engine);
             self.paused = mcp.run.paused;
         }
+        if let Some(platform) = &self.platform {
+            platform.run_callbacks();
+        }
         if !self.paused {
             self.game_io.before_ticks(&mut self.engine.world);
             self.engine.advance(elapsed);
@@ -944,20 +1110,28 @@ impl ApplicationHandler for App {
     }
 }
 
-fn run_with_window(options: Options) -> Result<()> {
+fn run_with_window(mut options: Options) -> Result<()> {
+    let Ok(platform) = start_platform(&mut options) else {
+        return Ok(());
+    };
     let engine = build_engine(&options)?;
     let mut asset_server = start_asset_server(&options)?;
     let streamer = start_streamer(&options)?;
     let mcp = start_mcp(&options, true, &mut asset_server)?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut app = App::new(options, engine, mcp, streamer, asset_server);
+    let mut app = App::new(options, engine, mcp, streamer, asset_server, platform);
     event_loop.run_app(&mut app)?;
     if let Some(err) = app.error.take() {
         return Err(err);
     }
     let save = app.options.save.clone();
     save_if_asked(&mut app.engine, save.as_deref())?;
+    let filter = app
+        .renderer
+        .as_ref()
+        .map_or(app.options.filter, |r| r.sprites().default_filter());
+    save_player_settings(app.platform.as_ref(), filter, app.options.vsync);
     let seconds = app.started.elapsed().as_secs_f64();
     say!(
         "bilan : {} images en {seconds:.1} s, moyenne {:.1} FPS, {} ticks, {} {}, {} textures, {} modèles 3D",
@@ -982,9 +1156,25 @@ fn main() -> Result<()> {
     if args.iter().any(|a| a == "--connect") {
         return client::net_game::run(args);
     }
-    let options = Options::parse()?;
+    let result = run_local();
+    if let Err(err) = &result {
+        // Sans console (version distribuée), l'erreur reste lisible dans un fichier.
+        let exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "game".to_owned());
+        let dir = se_platform::paths::user_data_dir(&exe);
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::write(dir.join("last_error.txt"), format!("{err:#}\n"));
+        }
+    }
+    result
+}
+
+fn run_local() -> Result<()> {
+    let mut options = Options::parse()?;
     if options.headless {
-        run_without_window(&options)
+        run_without_window(&mut options)
     } else {
         run_with_window(options)
     }

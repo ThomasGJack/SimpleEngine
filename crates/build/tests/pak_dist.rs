@@ -1,0 +1,153 @@
+//! Archive .sepak et dossier de distribution, sans compiler le runtime (`--runtime`).
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+
+use se_build::{BuildError, BuildOptions, build, mount_pak};
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("se_build_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Petit projet : scène, image, script, fichier caché (exclu).
+fn make_project(root: &Path, steam: bool) -> PathBuf {
+    let assets = root.join("assets");
+    std::fs::create_dir_all(assets.join("scenes")).unwrap();
+    std::fs::create_dir_all(assets.join("scripts")).unwrap();
+    std::fs::create_dir_all(assets.join(".simpleengine")).unwrap();
+    std::fs::write(assets.join("scenes/main.sescene"), "{\"version\":1}").unwrap();
+    std::fs::write(assets.join("scripts/a.luau"), "-- script").unwrap();
+    std::fs::write(assets.join("hero.png"), [0x89, b'P', b'N', b'G']).unwrap();
+    std::fs::write(assets.join(".simpleengine/mcp.toml"), "token = \"secret\"").unwrap();
+    let mut text =
+        "version = 1\nname = \"Test jeu\"\nstart_scene = \"scenes/main.sescene\"\n".to_owned();
+    if steam {
+        text.push_str("[steam]\napp_id = 480\n");
+    }
+    let path = root.join("test.seproj");
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+fn options(project: PathBuf, out: PathBuf, runtime: PathBuf) -> BuildOptions {
+    BuildOptions {
+        project,
+        out,
+        steam: false,
+        target: None,
+        runtime: Some(runtime),
+        workspace: PathBuf::from("."),
+    }
+}
+
+#[test]
+fn build_then_mount_round_trip() {
+    let root = temp("roundtrip");
+    let project = make_project(&root, true);
+    let runtime = root.join("client.exe");
+    std::fs::write(&runtime, b"fake exe").unwrap();
+    let out = root.join("dist");
+
+    let report = build(&options(project, out.clone(), runtime)).unwrap();
+    assert_eq!(
+        report.pak.files,
+        ["hero.png", "scenes/main.sescene", "scripts/a.luau"],
+        "fichiers cachés exclus, ordre trié"
+    );
+    assert!(out.join("game/Test_jeu.exe").is_file());
+    assert!(out.join("steam/app_build_480.vdf").is_file());
+    let depot = std::fs::read_to_string(out.join("steam/depot_build_481.vdf")).unwrap();
+    assert!(depot.contains("\"DepotID\" \"481\""));
+    assert!(out.join("build_report.txt").is_file());
+
+    let cache = root.join("cache");
+    let mounted = mount_pak(&out.join("game/data.sepak"), &cache).unwrap();
+    assert!(!mounted.reused);
+    assert_eq!(mounted.project.name, "Test jeu");
+    assert_eq!(mounted.project.assets, "assets");
+    assert_eq!(
+        std::fs::read_to_string(mounted.start_scene()).unwrap(),
+        "{\"version\":1}"
+    );
+    assert!(!mounted.assets_dir().join(".simpleengine").exists());
+    assert!(
+        mount_pak(&out.join("game/data.sepak"), &cache)
+            .unwrap()
+            .reused
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn pak_is_deterministic() {
+    let root = temp("determinism");
+    let project = make_project(&root, false);
+    let runtime = root.join("client");
+    std::fs::write(&runtime, b"x").unwrap();
+    let a = build(&options(project.clone(), root.join("a"), runtime.clone())).unwrap();
+    let b = build(&options(project, root.join("b"), runtime)).unwrap();
+    assert_eq!(a.pak.hash, b.pak.hash);
+    assert!(a.steam_files.is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn new_pak_version_replaces_old_cache() {
+    let root = temp("purge");
+    let project = make_project(&root, false);
+    let runtime = root.join("client");
+    std::fs::write(&runtime, b"x").unwrap();
+    let out = root.join("dist");
+    let cache = root.join("cache");
+    build(&options(project.clone(), out.clone(), runtime.clone())).unwrap();
+    let first = mount_pak(&out.join("game/data.sepak"), &cache).unwrap();
+    std::fs::write(root.join("assets/scripts/b.luau"), "-- nouveau").unwrap();
+    build(&options(project, out.clone(), runtime)).unwrap();
+    let second = mount_pak(&out.join("game/data.sepak"), &cache).unwrap();
+    assert_ne!(first.hash, second.hash);
+    assert!(!first.root.exists(), "ancienne extraction purgée");
+    assert!(second.assets_dir().join("scripts/b.luau").is_file());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn errors_explain_what_exists() {
+    let root = temp("errors");
+    let project = make_project(&root, false);
+    let text = std::fs::read_to_string(&project)
+        .unwrap()
+        .replace("scenes/main.sescene", "scenes/absente.sescene");
+    std::fs::write(&project, text).unwrap();
+    let runtime = root.join("client");
+    std::fs::write(&runtime, b"x").unwrap();
+    let err = build(&options(
+        project.clone(),
+        root.join("dist"),
+        runtime.clone(),
+    ))
+    .unwrap_err()
+    .to_string();
+    assert!(
+        err.contains("scènes disponibles : scenes/main.sescene"),
+        "{err}"
+    );
+
+    // Un dossier de sortie inconnu et non vide n'est jamais vidé.
+    let foreign = root.join("perso");
+    std::fs::create_dir_all(&foreign).unwrap();
+    std::fs::write(foreign.join("important.txt"), "ne pas supprimer").unwrap();
+    let err = build(&options(project.clone(), foreign.clone(), runtime.clone())).unwrap_err();
+    assert!(matches!(err, BuildError::OutDirNotEmpty { .. }));
+    assert!(foreign.join("important.txt").is_file());
+
+    // Build Steam demandé sans section [steam].
+    let mut opts = options(project, root.join("dist2"), runtime);
+    opts.steam = true;
+    let err = build(&opts).unwrap_err().to_string();
+    assert!(err.contains("app_id = 480"), "{err}");
+    let _ = std::fs::remove_dir_all(&root);
+}

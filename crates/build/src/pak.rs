@@ -1,0 +1,306 @@
+//! Archive `.sepak` (zip) : le projet et tous ses assets dans un seul fichier.
+//!
+//! Contenu : `project.seproj` (avec `assets = "assets"`) puis `assets/…`. L'écriture est
+//! déterministe (ordre trié, dates fixes) : deux builds identiques donnent le même fichier.
+//! Au lancement, le runtime « monte » l'archive : il l'extrait une fois dans un cache
+//! utilisateur nommé d'après son empreinte, puis réutilise ce cache tant que l'archive ne
+//! change pas.
+
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
+
+use crate::BuildError;
+use crate::project::ProjectFile;
+
+/// Extension des archives.
+pub const PAK_EXTENSION: &str = "sepak";
+/// Nom du fichier projet à la racine de l'archive.
+pub const PAK_PROJECT_FILE: &str = "project.seproj";
+/// Dossier des assets dans l'archive.
+pub const PAK_ASSETS_DIR: &str = "assets";
+/// Fichier témoin d'une extraction complète.
+const MOUNT_MARKER: &str = ".sepak-ok";
+
+/// Bilan de l'écriture d'une archive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PakReport {
+    /// Fichiers d'assets inclus (chemins relatifs au dossier des assets, triés).
+    pub files: Vec<String>,
+    /// Taille totale des assets non compressés, en octets.
+    pub raw_bytes: u64,
+    /// Taille de l'archive, en octets.
+    pub pak_bytes: u64,
+    /// Empreinte FNV-1a 64 bits de l'archive (hexadécimal).
+    pub hash: String,
+}
+
+/// Archive montée (extraite dans le cache).
+#[derive(Debug, Clone)]
+pub struct MountedPak {
+    /// Dossier d'extraction.
+    pub root: PathBuf,
+    /// Projet lu dans l'archive.
+    pub project: ProjectFile,
+    /// Empreinte de l'archive.
+    pub hash: String,
+    /// `true` si le cache existait déjà (aucune extraction).
+    pub reused: bool,
+}
+
+impl MountedPak {
+    /// Dossier des assets extraits.
+    #[must_use]
+    pub fn assets_dir(&self) -> PathBuf {
+        self.root.join(PAK_ASSETS_DIR)
+    }
+
+    /// Chemin de la scène de départ.
+    #[must_use]
+    pub fn start_scene(&self) -> PathBuf {
+        self.assets_dir().join(&self.project.start_scene)
+    }
+}
+
+/// Liste triée des fichiers de `dir` (chemins relatifs avec `/`), sans fichiers ni dossiers
+/// cachés (`.git`, `.simpleengine`…).
+///
+/// # Errors
+/// Dossier illisible.
+pub fn list_files(dir: &Path) -> Result<Vec<String>, BuildError> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), BuildError> {
+        let entries = std::fs::read_dir(dir).map_err(|e| BuildError::io(dir, &e))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| BuildError::io(dir, &e))?;
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let kind = entry.file_type().map_err(|e| BuildError::io(&path, &e))?;
+            if kind.is_dir() {
+                walk(base, &path, out)?;
+            } else if kind.is_file()
+                && let Ok(rel) = path.strip_prefix(base)
+            {
+                let parts: Vec<String> = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                out.push(parts.join("/"));
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out)?;
+    out.sort();
+    Ok(out)
+}
+
+/// Fichiers déjà compressés : stockés tels quels (plus rapide à extraire, aussi petit).
+fn is_precompressed(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".png", ".ogg", ".glb", ".jpg", ".jpeg", ".zip"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+/// Écrit l'archive `out` pour le projet `project` dont les assets sont dans `assets_dir`.
+///
+/// # Errors
+/// Scène de départ absente, fichier illisible, écriture impossible.
+pub fn write_pak(
+    project: &ProjectFile,
+    assets_dir: &Path,
+    out: &Path,
+) -> Result<PakReport, BuildError> {
+    if !assets_dir.is_dir() {
+        return Err(BuildError::Missing {
+            what: "dossier des assets".to_owned(),
+            path: assets_dir.display().to_string(),
+            hint: "vérifier « assets » dans le .seproj (chemin relatif au .seproj)".to_owned(),
+        });
+    }
+    let files = list_files(assets_dir)?;
+    if !files.contains(&project.start_scene) {
+        let scenes: Vec<&str> = files
+            .iter()
+            .filter(|f| f.ends_with(".sescene"))
+            .map(String::as_str)
+            .collect();
+        return Err(BuildError::Missing {
+            what: "scène de départ".to_owned(),
+            path: project.start_scene.clone(),
+            hint: format!("scènes disponibles : {}", list_or_none(&scenes)),
+        });
+    }
+    let mut packed = project.clone();
+    PAK_ASSETS_DIR.clone_into(&mut packed.assets);
+
+    let file = File::create(out).map_err(|e| BuildError::io(out, &e))?;
+    let mut zip = ZipWriter::new(BufWriter::new(file));
+    let base = SimpleFileOptions::default()
+        .last_modified_time(DateTime::default())
+        .unix_permissions(0o644);
+    let deflated = base.compression_method(CompressionMethod::Deflated);
+    let stored = base.compression_method(CompressionMethod::Stored);
+    let zip_err = |e: zip::result::ZipError| BuildError::Pak {
+        path: out.display().to_string(),
+        reason: e.to_string(),
+    };
+
+    zip.start_file(PAK_PROJECT_FILE, deflated)
+        .map_err(zip_err)?;
+    zip.write_all(packed.to_toml()?.as_bytes())
+        .map_err(|e| BuildError::io(out, &e))?;
+    let mut raw_bytes = 0;
+    for name in &files {
+        let path = assets_dir.join(name);
+        let data = std::fs::read(&path).map_err(|e| BuildError::io(&path, &e))?;
+        raw_bytes += data.len() as u64;
+        let options = if is_precompressed(name) {
+            stored
+        } else {
+            deflated
+        };
+        zip.start_file(format!("{PAK_ASSETS_DIR}/{name}"), options)
+            .map_err(zip_err)?;
+        zip.write_all(&data)
+            .map_err(|e| BuildError::io(&path, &e))?;
+    }
+    let mut writer = zip.finish().map_err(zip_err)?;
+    writer.flush().map_err(|e| BuildError::io(out, &e))?;
+    drop(writer);
+
+    let hash = hash_file(out)?;
+    let pak_bytes = std::fs::metadata(out)
+        .map_err(|e| BuildError::io(out, &e))?
+        .len();
+    Ok(PakReport {
+        files,
+        raw_bytes,
+        pak_bytes,
+        hash,
+    })
+}
+
+fn list_or_none(items: &[&str]) -> String {
+    if items.is_empty() {
+        "aucune".to_owned()
+    } else {
+        items.join(", ")
+    }
+}
+
+/// Empreinte FNV-1a 64 bits d'un fichier, en hexadécimal (stable d'une version à l'autre).
+///
+/// # Errors
+/// Fichier illisible.
+pub fn hash_file(path: &Path) -> Result<String, BuildError> {
+    let mut reader = BufReader::new(File::open(path).map_err(|e| BuildError::io(path, &e))?);
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut buf = [0_u8; 64 * 1024];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| BuildError::io(path, &e))?;
+        if n == 0 {
+            break;
+        }
+        for byte in &buf[..n] {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    Ok(format!("{hash:016x}"))
+}
+
+/// Monte l'archive `pak` : l'extrait dans `cache_root/<empreinte>/` si besoin, puis lit son
+/// projet. Les anciennes extractions du même dossier de cache sont supprimées.
+///
+/// # Errors
+/// Archive illisible ou corrompue, projet invalide, cache non inscriptible.
+pub fn mount_pak(pak: &Path, cache_root: &Path) -> Result<MountedPak, BuildError> {
+    if !pak.is_file() {
+        return Err(BuildError::Missing {
+            what: "archive .sepak".to_owned(),
+            path: pak.display().to_string(),
+            hint: "relancer le build (sebuild) ou réinstaller le jeu".to_owned(),
+        });
+    }
+    let hash = hash_file(pak)?;
+    let root = cache_root.join(&hash);
+    let reused = root.join(MOUNT_MARKER).is_file();
+    if !reused {
+        extract(pak, cache_root, &root)?;
+    }
+    purge_old_mounts(cache_root, &hash);
+    let project_path = root.join(PAK_PROJECT_FILE);
+    let project = ProjectFile::load(&project_path)?;
+    Ok(MountedPak {
+        root,
+        project,
+        hash,
+        reused,
+    })
+}
+
+fn extract(pak: &Path, cache_root: &Path, root: &Path) -> Result<(), BuildError> {
+    let pak_err = |reason: String| BuildError::Pak {
+        path: pak.display().to_string(),
+        reason,
+    };
+    let tmp = cache_root.join(format!(".extract-{}", std::process::id()));
+    if tmp.exists() {
+        std::fs::remove_dir_all(&tmp).map_err(|e| BuildError::io(&tmp, &e))?;
+    }
+    std::fs::create_dir_all(&tmp).map_err(|e| BuildError::io(&tmp, &e))?;
+    let file = File::open(pak).map_err(|e| BuildError::io(pak, &e))?;
+    let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| pak_err(e.to_string()))?;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| pak_err(e.to_string()))?;
+        // `enclosed_name` refuse les chemins absolus et les « .. » (zip slip).
+        let Some(rel) = entry.enclosed_name() else {
+            return Err(pak_err(format!(
+                "chemin interdit dans l'archive : « {} »",
+                entry.name().unwrap_or_default()
+            )));
+        };
+        let dest = tmp.join(rel);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&dest).map_err(|e| BuildError::io(&dest, &e))?;
+            continue;
+        }
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| BuildError::io(parent, &e))?;
+        }
+        let mut out = BufWriter::new(File::create(&dest).map_err(|e| BuildError::io(&dest, &e))?);
+        std::io::copy(&mut entry, &mut out).map_err(|e| BuildError::io(&dest, &e))?;
+        out.flush().map_err(|e| BuildError::io(&dest, &e))?;
+    }
+    std::fs::write(tmp.join(MOUNT_MARKER), b"ok").map_err(|e| BuildError::io(&tmp, &e))?;
+    if root.exists() {
+        // Extraction incomplète d'un lancement précédent.
+        std::fs::remove_dir_all(root).map_err(|e| BuildError::io(root, &e))?;
+    }
+    std::fs::rename(&tmp, root).map_err(|e| BuildError::io(root, &e))?;
+    Ok(())
+}
+
+/// Supprime (au mieux) les extractions d'autres versions de l'archive.
+fn purge_old_mounts(cache_root: &Path, keep: &str) {
+    let Ok(entries) = std::fs::read_dir(cache_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let is_mount = name.len() == 16 && name.chars().all(|c| c.is_ascii_hexdigit());
+        if is_mount && name != keep {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
