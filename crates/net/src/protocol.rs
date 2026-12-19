@@ -23,8 +23,9 @@ use crate::codec::{ByteReader, ByteWriter};
 use crate::movement::MoveInput;
 
 /// Version du protocole de jeu. À incrémenter à chaque changement incompatible des messages.
-/// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`).
-pub const PROTOCOL_VERSION: u32 = 2;
+/// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`) ; 3 = phase 13
+/// (`update_announce`, `restarting`).
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -174,6 +175,20 @@ pub enum ServerMessage {
     Resource {
         /// Paquet de la ressource.
         bundle: serde_json::Value,
+    },
+    /// Mise à jour du cœur annoncée (phase 13) : le serveur redémarrera dans
+    /// `seconds_left` secondes. Renvoyé régulièrement pendant le compte à rebours.
+    UpdateAnnounce {
+        /// Secondes avant le redémarrage.
+        seconds_left: f32,
+        /// Message affiché aux joueurs.
+        message: String,
+    },
+    /// Le serveur sauvegarde le monde et redémarre maintenant : le client garde son jeton,
+    /// affiche l'écran de mise à jour et se reconnecte seul.
+    Restarting {
+        /// Message affiché aux joueurs.
+        message: String,
     },
 }
 
