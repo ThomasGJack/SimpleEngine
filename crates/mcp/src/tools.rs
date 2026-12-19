@@ -187,12 +187,13 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "build_game",
-            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; remplacer un build existant demande `confirm: true`.",
+            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; remplacer un build existant demande `confirm: true`.",
             schema: object(
                 json!({
                     "project": { "type": "string" },
                     "out": { "type": "string" },
                     "steam": { "type": "boolean" },
+                    "optimize": { "type": "boolean" },
                     "confirm": { "type": "boolean" }
                 }),
                 &[],
@@ -254,5 +255,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::editing::defs());
     // Phase 59 : cinématiques, mode photo, replays.
     defs.extend(crate::cine::cine_tool_defs());
+    // Phase 60 : pipeline d'assets et prefabs.
+    defs.extend(crate::assetpipe::assetpipe_tool_defs());
     defs
 }
