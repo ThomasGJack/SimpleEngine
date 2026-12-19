@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 3 (terminée)
+Dernière mise à jour : phase 4 (terminée)
 
 ---
 
@@ -15,7 +15,7 @@ Dernière mise à jour : phase 3 (terminée)
 | `ecs` (paquet `se_ecs`) | Composants de base, sérialisation | 2 | Phase 2 faite (`Transform`, `Sprite`, `Name`, registre) |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture | 1 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) |
-| `script` | Luau, sandbox, hot reload | 4 | À créer |
+| `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) |
 | `mcp` | Serveur MCP et outils | 5 | À créer |
 | `editor` (paquet `editor`, binaire) | Éditeur egui | 0, 6 | Créé (squelette) |
 | `input` | Système d'actions | 7 | À créer |
@@ -92,11 +92,25 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 
 Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoires puis 50 undo → état identique, puis 50 redo).
 
+### script (`se_script`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `host` | `crates/script/src/host.rs` | `ScriptHost` (`new`, `watch`, `reload`, `check`, `poll_changes`, `run_tick`, `loaded`, `reload_count`, `load_error`, `set_budget`, champ `logs`), `run_scripts` (système exclusif), `DEFAULT_TICK_BUDGET` | Machine Luau sandboxée, un environnement gelé par script, `on_tick(self, dt)` par ordre d'ID |
+| `api` | `crates/script/src/api.rs` | (interne) `entity.get/set/remove/create/delete/exists`, `world.query/tick`, `log.info/warn/error` | API exposée ; écritures = `Command::apply` |
+| `component` | `crates/script/src/component.rs` | `Script` (`path`), `register_script_component` | Composant « Script » |
+| `convert` | `crates/script/src/convert.rs` | (interne) `json_to_lua`, `lua_to_json` | JSON des composants ↔ tables Luau |
+| `log` | `crates/script/src/log.rs` | `ScriptLogs` (`push`, `push_lua_error`, `entries`, `since`), `ScriptLog`, `LogLevel` | Console : fichier + ligne |
+| `watch` | `crates/script/src/watch.rs` | (interne) `ScriptWatcher` | `notify` sur le dossier des scripts |
+| `error` | `crates/script/src/error.rs` | `ScriptError` | Erreurs lisibles |
+
+Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p client -- assets/scenes/script_demo.sescene` puis modifier `assets/scripts/orbit.luau`.
+
 ### client (binaire `client`)
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `main` | `crates/client/src/main.rs` | `main()` | `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D` |
+| `main` | `crates/client/src/main.rs` | `main()` | `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`) |
 | `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load`, `len`), `collect_sprites`, `find_asset_root`, `sprite_bounds` | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
 
@@ -109,6 +123,7 @@ Tests, outils et données :
 | `crates/client/examples/generate_scene.rs` | `cargo run -p client --example generate_scene -- sortie.sescene [N]` : grille de N sprites |
 | `assets/scenes/sprites_1000.sescene` | Scène de validation (1000 sprites) |
 | `assets/scenes/demo.sescene` | Petite scène (12 sprites) |
+| `assets/scenes/script_demo.sescene` + `assets/scripts/orbit.luau` | Démo phase 4 : sprite piloté par un script rechargé à chaud |
 
 ### render (`se_render`)
 

@@ -10,6 +10,7 @@ publish.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true
 se_render.workspace = true
+se_script.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 winit.workspace = true

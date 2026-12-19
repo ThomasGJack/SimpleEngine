@@ -147,3 +147,20 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Atomicité | Une commande échouée ne modifie rien ; `Batch` est tout ou rien | Erreurs sûres pour l'IA |
 | Historique | 1000 pas d'undo, journal de 10 000 entrées (y compris les échecs), sources `Editor` / `Mcp {client, tool}` / `Script {file}` / `Engine` | Journal IA de l'éditeur et `get_logs` |
 | Dépendances | `se_command` dépend de `se_core` (pour `SceneOrder`) et `se_ecs`, sans GPU | Utilisable par le serveur headless |
+
+## Scripts Luau (phase 4)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Versions | `mlua` 0.12 (features `luau`, `send`), `notify` 9 | Luau compilé depuis les sources (C++), pas de dépendance système |
+| Sandbox | `Lua::sandbox(true)` + bibliothèques `math`, `string`, `table`, `utf8`, `bit32` seulement ; pas de `require`, `loadstring`, `io`, `os` | Aucun accès fichiers, réseau ou OS |
+| Environnement | Un environnement par script (`__index` → API → globales), **gelé après le chargement** : écrire une globale pendant `on_tick` est une erreur avec un rappel « l'état doit vivre dans l'ECS » | Applique la règle d'or n° 1 ; recharger un script ne perd rien |
+| Attache | Composant `Script { path }` ; `on_tick(self, dt)` appelé chaque tick, entités triées par `EntityId` | Déterministe |
+| API | `entity.get/set/remove/create/delete/exists`, `world.query(...)`, `world.tick()`, `log.info/warn/error` ; composants en tables (tableaux JSON = séquences Luau, indice 1) | Mêmes noms et formats que les scènes et le MCP |
+| Commandes | Les écritures des scripts passent par `Command::apply` mais **pas par l'historique undo** | Le jeu en cours n'est pas annulable (l'éditeur restaurera la scène à l'arrêt, phase 6) ; évite 20 entrées par seconde |
+| Fonctions de l'API | Créées pour chaque tick via `Lua::scope` (emprunt du monde sans `unsafe`) | Respecte `unsafe_code = deny` |
+| Hôte | `ScriptHost` stocké comme ressource non-Send, exécuté par le système exclusif `run_scripts` dans la logique à pas fixe | Fonctionne en headless comme en fenêtre |
+| Rechargement | `notify` sur le dossier ; rechargé seulement si le texte change ; en cas d'erreur l'ancienne version reste active | Pas de coupure en cours d'édition |
+| Erreurs | Fichier + ligne extraits du message Luau, une même erreur d'exécution n'est notée qu'une fois | Console lisible, `get_logs` (phase 5) |
+| Boucle infinie | Interruption Luau après 250 ms par appel (`set_budget`) | Un script ne gèle pas le serveur |
+| JSON ↔ Luau | Conversion manuelle | `serde_json` utilise `arbitrary_precision`, incompatible avec le serde de `mlua` |

@@ -21,6 +21,7 @@ type SerializeFn = fn(&EntityRef<'_>) -> Option<Result<Value, serde_json::Error>
 type InsertFn = fn(&mut EntityWorldMut<'_>, Value) -> Result<(), serde_json::Error>;
 type RemoveFn = fn(&mut EntityWorldMut<'_>) -> bool;
 
+#[derive(Clone, Copy)]
 struct Registration {
     name: &'static str,
     serialize: SerializeFn,
@@ -51,7 +52,7 @@ fn insert_component<T: Component + DeserializeOwned>(
 ///
 /// Seuls les composants enregistrés sont sauvegardés dans les scènes ; les autres
 /// (état interne du moteur, caches) sont ignorés.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct ComponentRegistry {
     entries: Vec<Registration>,
 }
