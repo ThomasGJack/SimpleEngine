@@ -461,7 +461,7 @@ impl NetClient {
         let tick = f64::from(snapshot.tick);
         self.clock.observe(tick);
         let player = self.player();
-        for e in &snapshot.entities {
+        for e in snapshot.own.iter().chain(&snapshot.entities) {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
                 continue; // apparition pas encore reçue (canal fiable)
             };

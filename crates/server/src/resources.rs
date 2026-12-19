@@ -1,0 +1,84 @@
+//! Ressources de la phase 11 côté serveur : scripts `server/` + `shared/` exécutés ici,
+//! paquets `client/` + `shared/` envoyés aux joueurs (à leur arrivée et à chaque
+//! redémarrage à chaud), console `restart <ressource>`.
+
+use std::path::Path;
+
+use anyhow::Result;
+use se_core::Engine;
+use se_net::NetServer;
+use se_resources::{ConsoleCommand, ResourceManager, Side};
+use se_script::{ScriptHost, register_script_component, run_scripts};
+
+/// Démarre les ressources de `dir` côté serveur et installe leurs scripts.
+///
+/// # Errors
+/// Dossier illisible, hôte de scripts impossible à créer.
+pub fn start_resources(engine: &mut Engine, dir: &Path) -> Result<ResourceManager> {
+    register_script_component(&mut engine.registry)?;
+    let mut manager = ResourceManager::scan(dir, Side::Server)?;
+    let mut host = ScriptHost::new(dir, engine.registry.clone())?;
+    host.watch()?;
+    manager.install_filter(&mut host);
+    for report in manager.start_all(&mut host) {
+        println!("{}", report.summary("démarrée"));
+    }
+    for info in manager.list() {
+        if let Some(e) = info.error {
+            println!("ressource « {} » : {e}", info.name);
+        }
+    }
+    // Les joueurs reçoivent les paquets à leur arrivée : rien à diffuser maintenant.
+    manager.drain_outbox();
+    engine.world.insert_non_send(host);
+    engine.add_fixed_systems(run_scripts);
+    println!(
+        "ressources : « {} » ({} démarrée(s)) — console : « help »",
+        dir.display(),
+        manager.started().len()
+    );
+    Ok(manager)
+}
+
+/// Exécute une ligne de console sur les ressources.
+pub fn console_line(engine: &mut Engine, manager: &mut ResourceManager, line: &str) -> String {
+    if line.trim().is_empty() {
+        return String::new();
+    }
+    let command = match ConsoleCommand::parse(line) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
+    let Some(mut host) = engine.world.get_non_send_mut::<ScriptHost>() else {
+        return "scripts désactivés".to_owned();
+    };
+    command
+        .execute(manager, &mut host)
+        .unwrap_or_else(|e| format!("erreur : {e}"))
+}
+
+/// Diffuse aux joueurs les paquets préparés par un (re)démarrage.
+pub fn broadcast_bundles(net: &mut NetServer, manager: &mut ResourceManager) {
+    for bundle in manager.drain_outbox() {
+        let value = serde_json::to_value(&bundle).unwrap_or_default();
+        let n = net.broadcast_resource(&value);
+        println!(
+            "ressource « {} » envoyée à {n} joueur(s) ({} o)",
+            bundle.resource,
+            bundle.byte_len()
+        );
+    }
+}
+
+/// Envoie à un nouveau joueur les scripts de toutes les ressources démarrées.
+pub fn send_all_bundles(net: &mut NetServer, manager: &mut ResourceManager, client_id: u64) {
+    for name in manager.started() {
+        match manager.client_bundle(&name) {
+            Ok(bundle) => {
+                let value = serde_json::to_value(&bundle).unwrap_or_default();
+                net.send_resource(client_id, &value);
+            }
+            Err(e) => eprintln!("ressource « {name} » : {e}"),
+        }
+    }
+}

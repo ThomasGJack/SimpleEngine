@@ -8,6 +8,9 @@ use se_ecs::Transform;
 
 /// Nombre d'échantillons gardés par entité (≈ 1,6 s à 20 Hz).
 const MAX_SAMPLES: usize = 32;
+/// Écart (ticks) au-delà duquel l'entité est considérée immobile entre deux échantillons :
+/// le serveur n'envoie que les changements (delta), et au loin un tick sur deux.
+const MAX_GAP_TICKS: f64 = 3.0;
 
 /// Positions reçues d'une entité, indexées par tick serveur.
 #[derive(Debug, Clone, Default)]
@@ -18,8 +21,17 @@ pub struct InterpolationBuffer {
 impl InterpolationBuffer {
     /// Ajoute l'état au tick `tick` (ignoré s'il est plus ancien que le dernier reçu).
     pub fn push(&mut self, tick: f64, transform: Transform) {
-        if self.samples.back().is_some_and(|(last, _)| *last >= tick) {
+        let Some(&(last_tick, last)) = self.samples.back() else {
+            self.samples.push_back((tick, transform));
             return;
+        };
+        if last_tick >= tick {
+            return;
+        }
+        if tick - last_tick > MAX_GAP_TICKS {
+            // Immobile jusqu'au tick précédent : sans ce point, l'interpolation étalerait
+            // le nouveau mouvement sur toute la durée d'immobilité.
+            self.samples.push_back((tick - 2.0, last));
         }
         self.samples.push_back((tick, transform));
         while self.samples.len() > MAX_SAMPLES {
@@ -119,6 +131,15 @@ mod tests {
         assert_eq!(buffer.sample(5.0).unwrap().translation.x, 0.0);
         assert_eq!(buffer.sample(50.0).unwrap().translation.x, 1.0);
         assert_eq!(buffer.len(), 2);
+    }
+
+    #[test]
+    fn long_gap_means_the_entity_was_still() {
+        let mut buffer = InterpolationBuffer::default();
+        buffer.push(10.0, Transform::from_xy(0.0, 0.0));
+        buffer.push(30.0, Transform::from_xy(1.0, 0.0));
+        assert_eq!(buffer.sample(20.0).unwrap().translation.x, 0.0);
+        assert!((buffer.sample(29.0).unwrap().translation.x - 0.5).abs() < 1e-5);
     }
 
     #[test]

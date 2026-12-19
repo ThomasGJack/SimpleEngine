@@ -4203,12 +4203,15 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bevy_ecs",
+ "se_command",
  "se_core",
  "se_ecs",
+ "se_mcp",
  "se_net",
  "se_physics",
  "se_resources",
  "se_script",
+ "serde",
  "serde_json",
 ]
 
