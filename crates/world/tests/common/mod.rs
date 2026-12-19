@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::world::World;
 use se_command::IdAllocator;
 use se_ecs::ComponentRegistry;
-use se_world::{TileCoord, TileEntry, TileExtent, WORLD_VERSION, WorldFile, register_world_components};
+use se_world::{
+    TileCoord, TileEntry, TileExtent, WORLD_VERSION, WorldFile, register_world_components,
+};
 
 /// Dossier temporaire vide propre au test.
 pub fn temp_dir(name: &str) -> PathBuf {
@@ -34,7 +36,14 @@ pub fn world() -> World {
 
 /// Écrit directement une grande carte (plus rapide que de passer par une scène géante en
 /// mémoire) : `nx` × `nz` tuiles de `tile_size` m, `per_tile` entités 3D par tuile.
-pub fn write_big_world(dir: &Path, name: &str, nx: i32, nz: i32, tile_size: f32, per_tile: u32) -> PathBuf {
+pub fn write_big_world(
+    dir: &Path,
+    name: &str,
+    nx: i32,
+    nz: i32,
+    tile_size: f32,
+    per_tile: u32,
+) -> PathBuf {
     let first_id = 1_000_000u64;
     let mut next = first_id;
     let mut tiles = Vec::new();

@@ -4292,6 +4292,7 @@ dependencies = [
  "se_pixel",
  "se_resources",
  "se_script",
+ "se_world",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

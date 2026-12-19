@@ -27,7 +27,7 @@ use serde_json::Value;
 use crate::WorldError;
 use crate::components::{
     Dormant, InstanceId, InteriorId, MapId, SPACE_COMPONENTS, StreamingSource, TileMember, WorldId,
-    ground_position,
+    WorldInstance, ground_position,
 };
 use crate::error::list;
 use crate::format::{TileCoord, WorldFile};
@@ -277,6 +277,8 @@ pub struct WorldStreamer {
     background_count: u64,
     errors: VecDeque<String>,
     trails: BTreeMap<String, Vec<Vec2>>,
+    /// Entités `WorldInstance` → instance créée (0 = échec, pas de nouvel essai).
+    instance_handles: HashMap<Entity, u32>,
 }
 
 const FRAME_WINDOW: usize = 1200;
@@ -318,6 +320,7 @@ impl WorldStreamer {
             background_count: 0,
             errors: VecDeque::new(),
             trails: BTreeMap::new(),
+            instance_handles: HashMap::new(),
         }
     }
 
@@ -815,6 +818,45 @@ impl WorldStreamer {
         s.previous = None;
         self.refresh_interior_activity(world);
         Ok(())
+    }
+
+    /// Synchronise les instances demandées par des entités [`WorldInstance`] : crée celles
+    /// qui manquent (et pose leur `InstanceId` sur l'entité), détruit celles dont l'entité a
+    /// disparu (ex. annulation de sa création). Appelé par [`Self::update`] ; appelable
+    /// directement pour connaître tout de suite l'ID d'une instance.
+    pub fn sync_instances(&mut self, world: &mut World) {
+        let mut query = world.query::<(Entity, &WorldInstance)>();
+        let found: Vec<(Entity, WorldInstance)> =
+            query.iter(world).map(|(e, w)| (e, w.clone())).collect();
+        let alive: std::collections::HashSet<Entity> = found.iter().map(|(e, _)| *e).collect();
+        let gone: Vec<(Entity, u32)> = self
+            .instance_handles
+            .iter()
+            .filter(|(e, _)| !alive.contains(e))
+            .map(|(e, i)| (*e, *i))
+            .collect();
+        for (entity, instance) in gone {
+            self.instance_handles.remove(&entity);
+            if instance != 0 {
+                let _ = self.destroy_instance(world, instance);
+            }
+        }
+        for (entity, handle) in found {
+            if self.instance_handles.contains_key(&entity) {
+                continue;
+            }
+            let map = self.resolve_map(handle.map);
+            match self.create_instance(world, map, &handle.template) {
+                Ok(instance) => {
+                    self.instance_handles.insert(entity, instance);
+                    world.entity_mut(entity).insert(InstanceId(instance));
+                }
+                Err(e) => {
+                    self.instance_handles.insert(entity, 0);
+                    self.error(format!("instance « {} » : {e}", handle.template));
+                }
+            }
+        }
     }
 
     /// Lit les entités `StreamingSource` (joueurs, caméra) et met à jour leurs sources.
@@ -1518,6 +1560,7 @@ impl WorldStreamer {
         let start = Instant::now();
         let deadline = start + Duration::from_micros(self.config.frame_budget_us);
         let mut stats = FrameStats::default();
+        self.sync_instances(world);
         self.sync_entity_sources(world);
         self.estimate_velocities(dt);
         self.adopt(world);
@@ -1541,6 +1584,9 @@ impl WorldStreamer {
     /// Renvoie `true` si tout est prêt.
     pub fn flush(&mut self, world: &mut World, timeout: Duration) -> bool {
         let saved = self.config.frame_budget_us;
+        // Un chargement assumé (écran de chargement) ne compte ni comme « trou » ni dans les
+        // temps d'image du jeu.
+        let (holes, max_frame, times) = (self.holes, self.max_frame, self.frame_times.clone());
         self.config.frame_budget_us = 1_000_000;
         let start = Instant::now();
         let mut ready = false;
@@ -1553,6 +1599,9 @@ impl WorldStreamer {
             std::thread::sleep(Duration::from_millis(1));
         }
         self.config.frame_budget_us = saved;
+        self.holes = holes;
+        self.max_frame = max_frame;
+        self.frame_times = times;
         ready
     }
 

@@ -87,6 +87,19 @@ pub struct StreamingSource {
     pub radius_scale: f32,
 }
 
+/// Poignée d'instance : une entité portant ce composant **demande** une instance du modèle
+/// `template` de la carte `map` (0 = carte par défaut). Le streamer la crée et pose
+/// l'`InstanceId` obtenu sur l'entité ; supprimer l'entité détruit l'instance. Ainsi
+/// créer / supprimer une instance passe par `Command` (annulable) et l'état reste dans l'ECS.
+#[derive(Component, Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldInstance {
+    /// Carte qui déclare le modèle (0 = carte par défaut).
+    pub map: u32,
+    /// Nom du modèle (`instance_templates` du `.seworld`).
+    pub template: String,
+}
+
 /// Entité chargée mais inactive : intérieur préchargé où personne n'est encore entré.
 /// Le rendu, la physique et le réseau doivent filtrer `Without<Dormant>`.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -176,7 +189,8 @@ pub fn ground_position_of(components: &se_ecs::SerializedComponents) -> Option<V
     Some(Vec2::new(coord(t, 0)? as f32, coord(t, 1)? as f32))
 }
 
-/// Enregistre `MapId`, `InstanceId`, `InteriorId`, `WorldId` et `StreamingSource` (déjà
+/// Enregistre `MapId`, `InstanceId`, `InteriorId`, `WorldId`, `StreamingSource` et
+/// `WorldInstance` (déjà
 /// enregistrés : ignorés).
 ///
 /// # Errors
@@ -197,6 +211,9 @@ pub fn register_world_components(registry: &mut ComponentRegistry) -> Result<(),
     }
     if !registry.contains("StreamingSource") {
         registry.register::<StreamingSource>("StreamingSource")?;
+    }
+    if !registry.contains("WorldInstance") {
+        registry.register::<WorldInstance>("WorldInstance")?;
     }
     Ok(())
 }

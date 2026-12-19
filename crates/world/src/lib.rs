@@ -24,7 +24,8 @@ mod streamer;
 
 pub use components::{
     Dormant, InstanceId, InteriorId, MapId, Space, StreamingSource, TileMember, WorldId,
-    entities_in_space, ground_position, ground_position_of, register_world_components,
+    WorldInstance, entities_in_space, ground_position, ground_position_of,
+    register_world_components,
 };
 pub use error::WorldError;
 pub use format::{

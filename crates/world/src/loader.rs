@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -251,6 +251,9 @@ fn run_job(
     }
     let mut ready = Vec::with_capacity(raw.len());
     for (index, piece) in raw.into_iter().enumerate() {
+        if index % YIELD_EVERY == YIELD_EVERY - 1 {
+            std::thread::yield_now();
+        }
         match piece {
             TilePiece::Custom(custom) => ready.push(ReadyPiece::Custom(custom)),
             TilePiece::Entity(components) => {
@@ -275,6 +278,13 @@ fn run_job(
     Ok(ready)
 }
 
+/// Intervalle de sondage des fils de chargement quand la file est vide.
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// Un fil de chargement cède son cœur toutes les `YIELD_EVERY` entités validées : s'il
+/// partage le cœur du fil moteur, celui-ci reprend la main en quelques dizaines de µs.
+const YIELD_EVERY: usize = 16;
+
 /// Fils de chargement.
 pub(crate) struct WorkerPool {
     jobs: Option<Sender<LoadJob>>,
@@ -297,11 +307,23 @@ impl WorkerPool {
                     .spawn(move || {
                         let mut scratch = World::new();
                         loop {
+                            // Attente par sondage (et non `recv` bloquant) : le fil du
+                            // moteur ne réveille jamais un fil de chargement en lui confiant
+                            // une tâche. Un réveil direct place souvent le fil réveillé sur
+                            // le cœur du moteur, qui perd alors la main le temps de lire une
+                            // tuile (saccade de plusieurs ms mesurée).
                             let job = {
                                 let rx = job_rx.lock().unwrap_or_else(PoisonError::into_inner);
-                                rx.recv()
+                                rx.try_recv()
                             };
-                            let Ok(job) = job else { break };
+                            let job = match job {
+                                Ok(job) => job,
+                                Err(TryRecvError::Empty) => {
+                                    std::thread::sleep(POLL_INTERVAL);
+                                    continue;
+                                }
+                                Err(TryRecvError::Disconnected) => break,
+                            };
                             let start = Instant::now();
                             let pieces = run_job(&job, &registry, &mut scratch);
                             let result = LoadResult {
