@@ -76,7 +76,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 ## Bloc D — Outils créatifs et finition
 
-### [ ] Phase 14 — Éditeur pixel art
+### [x] Phase 14 — Éditeur pixel art
 - **Livrables :** crate `pixel`, panneau éditeur (crayon, gomme, ligne, rectangle, cercle, remplissage, pipette, symétrie, calques, palette `.sepalette`, frames, onion skin), formats `.sesprite` / `.seanim`, export spritesheet rechargée à chaud, import Aseprite (`asefile`). Outils MCP `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate`.
 - **Validé si :** l'IA crée via MCP un objet 32×32 animé (4 frames) qui apparaît en jeu sans redémarrage ; un humain peut l'éditer ensuite dans le panneau.
 

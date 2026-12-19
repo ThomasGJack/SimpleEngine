@@ -432,7 +432,12 @@ impl ToolContext<'_> {
         let (png, anim) = derived_paths(&rel);
         let aspect = doc.width() as f32 / doc.height().max(1) as f32;
         let components = json!({
-            "Sprite": { "image": png, "size": [aspect, 1.0], "filter": "nearest" },
+            "Sprite": {
+                "image": png,
+                "size": [aspect, 1.0],
+                "filter": "nearest",
+                "region": [0, 0, doc.width(), doc.height()]
+            },
             "SpriteAnimation": { "anim": anim },
         });
         let summary = format!(
