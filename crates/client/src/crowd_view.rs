@@ -128,7 +128,10 @@ impl CrowdView {
 
     /// Relit `crowd.toml` s'il a changé (au plus une fois par seconde).
     pub fn poll_settings(&mut self) {
-        if self.last_check.is_some_and(|t| t.elapsed().as_secs_f32() < 1.0) {
+        if self
+            .last_check
+            .is_some_and(|t| t.elapsed().as_secs_f32() < 1.0)
+        {
             return;
         }
         self.last_check = Some(Instant::now());
@@ -263,8 +266,13 @@ impl CrowdView {
         }
         scene.crowd_bounds = agents.iter().fold(None, |acc, a| {
             let p = a.transform.w_axis.truncate();
-            let (lo, hi) = (p - glam::Vec3::new(0.5, 0.0, 0.5), p + glam::Vec3::new(0.5, 1.9, 0.5));
-            Some(acc.map_or((lo, hi), |(a, b): (glam::Vec3, glam::Vec3)| (a.min(lo), b.max(hi))))
+            let (lo, hi) = (
+                p - glam::Vec3::new(0.5, 0.0, 0.5),
+                p + glam::Vec3::new(0.5, 1.9, 0.5),
+            );
+            Some(acc.map_or((lo, hi), |(a, b): (glam::Vec3, glam::Vec3)| {
+                (a.min(lo), b.max(hi))
+            }))
         });
         scene.instances = kept_instances;
         scene.entities = kept_entities;
@@ -357,7 +365,11 @@ mod tests {
         view.settings_stamp = None;
         view.reload_settings();
         assert!(view.settings_error().unwrap().contains("detailed_budget"));
-        assert_eq!(view.settings().detailed_budget, 7, "réglages précédents gardés");
+        assert_eq!(
+            view.settings().detailed_budget,
+            7,
+            "réglages précédents gardés"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

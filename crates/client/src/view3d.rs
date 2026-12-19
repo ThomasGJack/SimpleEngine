@@ -305,9 +305,7 @@ pub fn render_offscreen(
     )?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
-        models
-            .crowd
-            .extract(&mut scene, &engine.world, gpu, three)
+        models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     scene.apply_animations(renderer.renderer_3d()?)?;
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;

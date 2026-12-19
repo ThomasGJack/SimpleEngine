@@ -45,6 +45,10 @@ steam = ["se_platform/steam"]
 name = "scene3d"
 required-features = ["mcp"]
 
+[[test]]
+name = "crowd"
+required-features = ["mcp"]
+
 [lints]
 workspace = true
 
