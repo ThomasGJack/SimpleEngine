@@ -67,6 +67,8 @@ pub struct EditorState {
     snapshot: Option<PlaySnapshot>,
     /// Entité sélectionnée.
     pub selected: Option<EntityId>,
+    /// Cadrage demandé par l'IA (`focus_view`) : `Some(None)` = toute la scène.
+    pub focus_request: Option<Option<EntityId>>,
     /// Console (moteur + scripts).
     pub console: VecDeque<ConsoleLine>,
     script_log_seq: u64,
@@ -107,6 +109,7 @@ impl EditorState {
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
+        se_physics::register_physics3d_components(&mut engine.registry)?;
         se_pixel::register_pixel_components(&mut engine.registry)?;
         se_audio::register_audio_components(&mut engine.registry)?;
         engine
@@ -121,9 +124,14 @@ impl EditorState {
         engine.add_fixed_systems(run_scripts);
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
+        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
+        // Phase 42 : les outils de l'éditeur sont visibles par `find_tools`.
+        engine
+            .world
+            .insert_resource(se_mcp::AppTools(crate::mcp_tools::editor_tool_defs()));
         let mut state = Self {
             game_io,
             engine,
@@ -131,6 +139,7 @@ impl EditorState {
             run: RunState { paused: true },
             snapshot: None,
             selected: None,
+            focus_request: None,
             console: VecDeque::new(),
             script_log_seq: 0,
             capturer: Capturer::new(assets_root.clone(), TextureFilter::Nearest),
@@ -323,11 +332,16 @@ impl EditorState {
         self.snapshot = Some(PlaySnapshot { entities });
     }
 
-    /// Lance (ou reprend) la simulation. Au premier lancement, la scène est mémorisée.
-    pub fn play(&mut self) {
+    /// Mémorise la scène (une seule fois par lecture) pour que Stop la restaure.
+    pub(crate) fn remember_scene(&mut self) {
         if self.snapshot.is_none() {
             self.take_snapshot();
         }
+    }
+
+    /// Lance (ou reprend) la simulation. Au premier lancement, la scène est mémorisée.
+    pub fn play(&mut self) {
+        self.remember_scene();
         self.run.paused = false;
     }
 
@@ -453,7 +467,10 @@ impl EditorState {
     /// Démarre le serveur MCP avec la configuration actuelle.
     pub fn start_mcp(&mut self) {
         self.stop_mcp();
-        match McpServer::start_http(self.mcp_config.clone()) {
+        match McpServer::start_http_with_tools(
+            self.mcp_config.clone(),
+            crate::mcp_tools::editor_tool_defs(),
+        ) {
             Ok(server) => {
                 if let Some(url) = server.url() {
                     self.say(Severity::Info, format!("serveur MCP actif : {url}"));
@@ -508,6 +525,9 @@ impl EditorState {
         let Some(server) = &self.mcp else { return };
         let requests: Vec<_> = server.requests.try_iter().collect();
         for request in requests {
+            let Some(request) = self.handle_editor_tool(request) else {
+                continue;
+            };
             let capturer = &mut self.capturer;
             let mut capture =
                 |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);

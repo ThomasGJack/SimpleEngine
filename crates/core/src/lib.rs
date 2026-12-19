@@ -3,6 +3,7 @@
 //! Phase 2 : [`Engine`] (monde `bevy_ecs` + logique à pas fixe), [`FixedClock`],
 //! lecture/écriture des scènes `.sescene`, interpolation du rendu et mode headless.
 
+mod animation;
 mod engine;
 mod error;
 mod headless;
@@ -10,6 +11,7 @@ mod interpolation;
 mod scene;
 mod time;
 
+pub use animation::advance_animators;
 pub use engine::{DEFAULT_TICK_RATE, Engine, FixedStep, PressedKeys, Tick};
 pub use error::CoreError;
 pub use headless::{HeadlessOptions, HeadlessReport, run_headless};
