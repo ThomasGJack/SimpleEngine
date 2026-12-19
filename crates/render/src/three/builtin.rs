@@ -1,0 +1,216 @@
+//! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`.
+//! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
+
+use std::f32::consts::TAU;
+
+use glam::Vec3;
+
+use super::{MaterialData, MeshData, ModelData, Vertex3d};
+
+/// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
+pub const BUILTIN_MODELS: [&str; 4] = ["@sapin", "@arbre", "@cube", "@plan"];
+
+impl ModelData {
+    /// Modèle intégré nommé `name` (voir [`BUILTIN_MODELS`]) ; `None` si le nom est inconnu.
+    #[must_use]
+    pub fn builtin(name: &str) -> Option<Self> {
+        match name {
+            "@sapin" => Some(Self::pine_tree()),
+            "@arbre" => Some(Self::broadleaf_tree()),
+            "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
+            "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
+            _ => None,
+        }
+    }
+
+    /// Sapin low-poly d'environ 8 m : tronc + trois cônes de feuillage.
+    #[must_use]
+    pub fn pine_tree() -> Self {
+        let mut trunk = MeshData::empty("tronc", 0);
+        trunk.add_cone(Vec3::ZERO, 0.28, 0.18, 2.2, 10);
+        let mut leaves = MeshData::empty("feuillage", 1);
+        for (y, r, h) in [(1.4, 2.2, 3.0), (3.2, 1.7, 2.8), (4.9, 1.15, 3.0)] {
+            leaves.add_cone(Vec3::new(0.0, y, 0.0), r, 0.0, h, 14);
+        }
+        Self::two_materials("@sapin", trunk, leaves, [0.10, 0.32, 0.12, 1.0])
+    }
+
+    /// Feuillu low-poly d'environ 7 m : tronc + couronne en icosphère aplatie.
+    #[must_use]
+    pub fn broadleaf_tree() -> Self {
+        let mut trunk = MeshData::empty("tronc", 0);
+        trunk.add_cone(Vec3::ZERO, 0.32, 0.22, 3.2, 10);
+        let mut crown = MeshData::empty("couronne", 1);
+        crown.add_blob(Vec3::new(0.0, 4.6, 0.0), Vec3::new(2.6, 2.2, 2.6), 3);
+        Self::two_materials("@arbre", trunk, crown, [0.16, 0.40, 0.10, 1.0])
+    }
+
+    fn two_materials(origin: &str, trunk: MeshData, leaves: MeshData, green: [f32; 4]) -> Self {
+        Self {
+            origin: origin.to_owned(),
+            meshes: vec![trunk, leaves],
+            materials: vec![
+                MaterialData {
+                    name: "écorce".to_owned(),
+                    base_color: [0.30, 0.18, 0.09, 1.0],
+                    roughness: 0.9,
+                    ..MaterialData::default()
+                },
+                MaterialData {
+                    name: "feuilles".to_owned(),
+                    base_color: green,
+                    roughness: 0.8,
+                    ..MaterialData::default()
+                },
+            ],
+            images: Vec::new(),
+        }
+    }
+}
+
+impl MeshData {
+    fn empty(name: &str, material: usize) -> Self {
+        Self {
+            name: name.to_owned(),
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            material,
+        }
+    }
+
+    /// Tronc de cône vertical (rayon `r0` en bas, `r1` en haut), facettes à normales lisses.
+    fn add_cone(&mut self, base: Vec3, r0: f32, r1: f32, height: f32, sides: u32) {
+        let slope = (r0 - r1) / height;
+        let start = self.vertices.len() as u32;
+        for i in 0..=sides {
+            let a = i as f32 / sides as f32 * TAU;
+            let (s, c) = a.sin_cos();
+            let normal = Vec3::new(c, slope, s).normalize();
+            for (r, y) in [(r0, 0.0), (r1, height)] {
+                self.vertices.push(Vertex3d {
+                    position: (base + Vec3::new(c * r, y, s * r)).to_array(),
+                    normal: normal.to_array(),
+                    uv: [i as f32 / sides as f32, if y == 0.0 { 1.0 } else { 0.0 }],
+                });
+            }
+        }
+        for i in 0..sides {
+            let a = start + i * 2;
+            // Sens anti-horaire vu de l'extérieur.
+            self.indices.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+        }
+        // Disque du bas (fermeture du feuillage vu d'en dessous).
+        let center = self.vertices.len() as u32;
+        self.vertices.push(Vertex3d {
+            position: base.to_array(),
+            normal: [0.0, -1.0, 0.0],
+            uv: [0.5, 0.5],
+        });
+        for i in 0..sides {
+            let a = start + i * 2;
+            self.indices.extend([center, a + 2, a]);
+        }
+    }
+
+    /// Icosphère subdivisée `level` fois et étirée par `radii` (normales lisses).
+    fn add_blob(&mut self, center: Vec3, radii: Vec3, level: u32) {
+        let t = (1.0 + 5f32.sqrt()) / 2.0;
+        let mut pts: Vec<Vec3> = [
+            (-1.0, t, 0.0),
+            (1.0, t, 0.0),
+            (-1.0, -t, 0.0),
+            (1.0, -t, 0.0),
+            (0.0, -1.0, t),
+            (0.0, 1.0, t),
+            (0.0, -1.0, -t),
+            (0.0, 1.0, -t),
+            (t, 0.0, -1.0),
+            (t, 0.0, 1.0),
+            (-t, 0.0, -1.0),
+            (-t, 0.0, 1.0),
+        ]
+        .iter()
+        .map(|&(x, y, z)| Vec3::new(x, y, z).normalize())
+        .collect();
+        let mut faces: Vec<[u32; 3]> = vec![
+            [0, 11, 5],
+            [0, 5, 1],
+            [0, 1, 7],
+            [0, 7, 10],
+            [0, 10, 11],
+            [1, 5, 9],
+            [5, 11, 4],
+            [11, 10, 2],
+            [10, 7, 6],
+            [7, 1, 8],
+            [3, 9, 4],
+            [3, 4, 2],
+            [3, 2, 6],
+            [3, 6, 8],
+            [3, 8, 9],
+            [4, 9, 5],
+            [2, 4, 11],
+            [6, 2, 10],
+            [8, 6, 7],
+            [9, 8, 1],
+        ];
+        for _ in 0..level {
+            let mut cache = std::collections::HashMap::new();
+            let mut mid = |a: u32, b: u32, pts: &mut Vec<Vec3>| {
+                *cache.entry((a.min(b), a.max(b))).or_insert_with(|| {
+                    pts.push(((pts[a as usize] + pts[b as usize]) * 0.5).normalize());
+                    (pts.len() - 1) as u32
+                })
+            };
+            let mut next = Vec::with_capacity(faces.len() * 4);
+            for [a, b, c] in faces {
+                let ab = mid(a, b, &mut pts);
+                let bc = mid(b, c, &mut pts);
+                let ca = mid(c, a, &mut pts);
+                next.extend([[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]);
+            }
+            faces = next;
+        }
+        let start = self.vertices.len() as u32;
+        for (i, p) in pts.iter().enumerate() {
+            // Petit relief pseudo-aléatoire pour casser la sphère parfaite.
+            let bump = 1.0 + 0.08 * ((i as f32 * 12.9898).sin() * 43_758.547).fract();
+            self.vertices.push(Vertex3d {
+                position: (center + *p * radii * bump).to_array(),
+                normal: (*p / radii).normalize().to_array(),
+                uv: [0.5 + p.x * 0.5, 0.5 - p.y * 0.5],
+            });
+        }
+        for [a, b, c] in faces {
+            self.indices.extend([start + a, start + b, start + c]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtins_exist_and_unknown_is_none() {
+        for name in BUILTIN_MODELS {
+            let model = ModelData::builtin(name).unwrap();
+            assert!(model.triangle_count() > 0, "{name}");
+        }
+        assert!(ModelData::builtin("@licorne").is_none());
+        let (lo, hi) = ModelData::pine_tree().bounds().unwrap();
+        assert!(lo.y >= -0.01 && hi.y > 7.0, "{lo} {hi}");
+    }
+
+    #[test]
+    fn cone_faces_point_outward() {
+        let tree = ModelData::pine_tree();
+        let mesh = &tree.meshes[0];
+        let tri = &mesh.indices[0..3];
+        let [a, b, c] =
+            [tri[0], tri[1], tri[2]].map(|i| Vec3::from(mesh.vertices[i as usize].position));
+        let n = (b - a).cross(c - a);
+        let center = (a + b + c) / 3.0;
+        assert!(n.dot(Vec3::new(center.x, 0.0, center.z)) > 0.0);
+    }
+}

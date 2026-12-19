@@ -76,6 +76,7 @@ impl ComponentRegistry {
         let _ = registry.register::<Model3d>("Model3d");
         let _ = registry.register::<Camera3d>("Camera3d");
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
+        let _ = registry.register::<crate::ScatterField>("ScatterField");
         registry
     }
 
@@ -249,7 +250,7 @@ mod tests {
             .to_string();
         assert!(
             err.starts_with("composant « Health » inconnu ; composants enregistrés : ")
-                && err.contains("Model3d, Name, Sprite, Transform, Transform3d"),
+                && err.contains("Model3d, Name, ScatterField, Sprite, Transform, Transform3d"),
             "{err}"
         );
     }

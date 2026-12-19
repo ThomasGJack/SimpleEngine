@@ -9,6 +9,9 @@
 //! Phase 17 : rendu 3D ([`Renderer3d`]) — modèles `.glb` ([`ModelData`]), caméra perspective
 //! ([`Camera3d`]), lumière directionnelle avec ombre ([`DirectionalLight`]), PBR simple.
 //! [`WindowRenderer::render_3d`] et [`OffscreenRenderer::render_3d`] le branchent.
+//!
+//! Phase 21 : géométrie massive ([`MassiveRenderer`]) — culling GPU, instancing, LOD auto,
+//! imposteurs, streaming par cellules. Accessible par [`Renderer3d::massive_mut`].
 
 mod camera;
 mod error;
@@ -28,7 +31,8 @@ pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
-    Camera3d, DirectionalLight, Frame3d, MaterialData, MeshData, ModelData, ModelId, ModelInstance,
-    Renderer3d, SHADOW_MAP_SIZE, Vertex3d,
+    BUILTIN_MODELS, Camera3d, DirectionalLight, FieldId, FieldSettings, Frame3d, LodChain, LodMesh,
+    LodVertex, MassiveRenderer, MassiveStats, MaterialData, MeshData, ModelData, ModelId,
+    ModelInstance, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, Vertex3d,
 };
 pub use window::{FrameStatus, WindowRenderer};
