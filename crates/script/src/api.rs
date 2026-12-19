@@ -328,6 +328,36 @@ pub(crate) fn with_api<R>(
             })?,
         )?;
         audio.set(
+            "music_state",
+            scope.create_function(|_, (state, hold): (String, Option<f64>)| {
+                #[allow(clippy::cast_possible_truncation)]
+                let hold_secs = hold.map(|h| h.max(0.0) as f32);
+                push_audio(
+                    ctx,
+                    AudioRequest::MusicState {
+                        state,
+                        hold_secs,
+                        release: false,
+                    },
+                );
+                Ok(())
+            })?,
+        )?;
+        audio.set(
+            "release_music_state",
+            scope.create_function(|_, state: String| {
+                push_audio(
+                    ctx,
+                    AudioRequest::MusicState {
+                        state,
+                        hold_secs: None,
+                        release: true,
+                    },
+                );
+                Ok(())
+            })?,
+        )?;
+        audio.set(
             "stop_music",
             scope.create_function(|_, ()| {
                 push_audio(ctx, AudioRequest::StopMusic);

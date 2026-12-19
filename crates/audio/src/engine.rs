@@ -5,11 +5,17 @@ use std::str::FromStr;
 #[cfg(feature = "device")]
 use kira::DefaultBackend;
 use kira::backend::mock::{MockBackend, MockBackendSettings};
+use std::time::Duration;
+
+use kira::effect::filter::{FilterBuilder, FilterHandle, FilterMode};
+use kira::effect::reverb::{ReverbBuilder, ReverbHandle};
+use kira::sound::PlaybackState;
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
-use kira::track::{TrackBuilder, TrackHandle};
-use kira::{AudioManager, AudioManagerSettings, Decibels, Tween};
+use kira::track::{SendTrackBuilder, SendTrackHandle, TrackBuilder, TrackHandle};
+use kira::{AudioManager, AudioManagerSettings, Decibels, Mix, Panning, Tween};
 
 use crate::AudioError;
+use crate::acoustics::{Hearing, ReverbParams, reverb_preset};
 
 /// Bus de mixage. Chaque bus a son propre volume.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -93,6 +99,42 @@ impl Manager {
         }
         .map_err(|e| AudioError::Limit(e.to_string()))
     }
+
+    fn add_send_track(&mut self, builder: SendTrackBuilder) -> Result<SendTrackHandle, AudioError> {
+        match self {
+            #[cfg(feature = "device")]
+            Manager::Device(m) => m.add_send_track(builder),
+            Manager::Silent(m) => m.add_send_track(builder),
+        }
+        .map_err(|e| AudioError::Limit(e.to_string()))
+    }
+}
+
+/// Identifiant d'une voix spatiale (un son placé dans le monde).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct VoiceId(pub u64);
+
+/// Une voix spatiale : son propre sous-bus (filtre passe-bas + envoi vers la réverbération).
+struct Voice {
+    track: TrackHandle,
+    filter: FilterHandle,
+    sound: StaticSoundHandle,
+    hearing: Hearing,
+}
+
+/// Tween court pour les changements continus (déplacements, portes) : évite les clics.
+fn smooth() -> Tween {
+    Tween {
+        duration: Duration::from_millis(60),
+        ..Tween::default()
+    }
+}
+
+fn fade(secs: f32) -> Tween {
+    Tween {
+        duration: Duration::from_secs_f32(secs.clamp(0.0, 60.0)),
+        ..Tween::default()
+    }
 }
 
 /// Convertit un volume linéaire (0.0 à 1.0) en décibels kira (silence sous 0,1 %).
@@ -116,6 +158,11 @@ pub struct AudioEngine {
     music: Option<(PathBuf, StaticSoundHandle)>,
     played: [u64; 3],
     output: AudioOutput,
+    reverb_send: SendTrackHandle,
+    reverb: ReverbHandle,
+    ambience: ReverbParams,
+    voices: HashMap<VoiceId, Voice>,
+    next_voice: u64,
 }
 
 impl AudioEngine {
@@ -168,6 +215,16 @@ impl AudioEngine {
         for _ in Bus::ALL {
             tracks.push(manager.add_sub_track(TrackBuilder::new())?);
         }
+        // Réverbération partagée : chaque voix spatiale y envoie une part de son signal.
+        let ambience = reverb_preset(crate::acoustics::OUTDOOR_PRESET)?;
+        let mut send = SendTrackBuilder::new();
+        let reverb = send.add_effect(
+            ReverbBuilder::new()
+                .feedback(f64::from(ambience.feedback))
+                .damping(f64::from(ambience.damping))
+                .mix(Mix::WET),
+        );
+        let reverb_send = manager.add_send_track(send)?;
         let mut engine = Self {
             manager,
             tracks,
@@ -177,6 +234,11 @@ impl AudioEngine {
             music: None,
             played: [0; 3],
             output,
+            reverb_send,
+            reverb,
+            ambience,
+            voices: HashMap::new(),
+            next_voice: 1,
         };
         engine.set_master_volume(1.0);
         Ok(engine)
@@ -291,6 +353,158 @@ impl AudioEngine {
     #[must_use]
     pub fn current_music(&self) -> Option<&Path> {
         self.music.as_ref().map(|(p, _)| p.as_path())
+    }
+
+    /// Fondu enchaîné vers une autre musique en boucle (`None` = fondu vers le silence).
+    /// Rien ne change si c'est déjà la musique en cours.
+    ///
+    /// # Errors
+    /// Voir [`AudioEngine::play`] ; en cas d'erreur la musique actuelle continue.
+    pub fn crossfade_music(
+        &mut self,
+        path: Option<&Path>,
+        fade_secs: f32,
+    ) -> Result<(), AudioError> {
+        if self.current_music() == path {
+            return Ok(());
+        }
+        let next = match path {
+            Some(p) => Some((
+                p.to_path_buf(),
+                self.sound(p)?
+                    .loop_region(..)
+                    .fade_in_tween(fade(fade_secs)),
+            )),
+            None => None,
+        };
+        if let Some((_, mut old)) = self.music.take() {
+            old.stop(fade(fade_secs));
+        }
+        if let Some((p, data)) = next {
+            let handle = self.play_data(Bus::Music, data)?;
+            self.music = Some((p, handle));
+        }
+        Ok(())
+    }
+
+    /// Change le caractère de la réverbération (pièce où se trouve l'auditeur), en fondu.
+    pub fn set_ambience(&mut self, reverb: ReverbParams) {
+        if reverb == self.ambience {
+            return;
+        }
+        let tween = fade(0.4);
+        self.reverb
+            .set_feedback(f64::from(reverb.feedback.clamp(0.0, 0.98)), tween);
+        self.reverb
+            .set_damping(f64::from(reverb.damping.clamp(0.0, 1.0)), tween);
+        self.ambience = reverb;
+    }
+
+    /// Réverbération actuellement appliquée.
+    #[must_use]
+    pub fn ambience(&self) -> ReverbParams {
+        self.ambience
+    }
+
+    /// Lance un son placé dans le monde avec ce que l'auditeur en entend.
+    ///
+    /// # Errors
+    /// [`AudioError::Load`] si le son est illisible, [`AudioError::Limit`] si trop de voix.
+    pub fn play_spatial(
+        &mut self,
+        bus: Bus,
+        path: impl AsRef<Path>,
+        looping: bool,
+        hearing: &Hearing,
+    ) -> Result<VoiceId, AudioError> {
+        let mut data = self.sound(path.as_ref())?;
+        if looping {
+            data = data.loop_region(..);
+        }
+        let data = data
+            .volume(volume_to_decibels(hearing.gain))
+            .panning(Panning(hearing.pan));
+        let send_id = self.reverb_send.id();
+        let parent = self
+            .tracks
+            .get_mut(bus.index())
+            .ok_or_else(|| AudioError::UnknownBus {
+                name: bus.name().to_owned(),
+            })?;
+        let mut builder = TrackBuilder::new()
+            .sound_capacity(4)
+            .with_send(send_id, volume_to_decibels(hearing.reverb_send));
+        let filter = builder.add_effect(
+            FilterBuilder::new()
+                .mode(FilterMode::LowPass)
+                .cutoff(f64::from(hearing.cutoff_hz)),
+        );
+        let mut track = parent
+            .add_sub_track(builder)
+            .map_err(|e| AudioError::Limit(e.to_string()))?;
+        let sound = track
+            .play(data)
+            .map_err(|e| AudioError::Limit(e.to_string()))?;
+        self.played[bus.index()] += 1;
+        let id = VoiceId(self.next_voice);
+        self.next_voice += 1;
+        self.voices.insert(
+            id,
+            Voice {
+                track,
+                filter,
+                sound,
+                hearing: hearing.clone(),
+            },
+        );
+        Ok(id)
+    }
+
+    /// Met à jour une voix (l'auditeur ou la source a bougé, une porte s'est fermée…).
+    /// Renvoie `false` si la voix n'existe plus.
+    pub fn update_voice(&mut self, id: VoiceId, hearing: &Hearing) -> bool {
+        let send_id = self.reverb_send.id();
+        let Some(voice) = self.voices.get_mut(&id) else {
+            return false;
+        };
+        if voice.hearing != *hearing {
+            let t = smooth();
+            voice.sound.set_volume(volume_to_decibels(hearing.gain), t);
+            voice.sound.set_panning(Panning(hearing.pan), t);
+            voice.filter.set_cutoff(f64::from(hearing.cutoff_hz), t);
+            let _ = voice
+                .track
+                .set_send(send_id, volume_to_decibels(hearing.reverb_send), t);
+            voice.hearing = hearing.clone();
+        }
+        true
+    }
+
+    /// Arrête une voix (fondu court) et libère son sous-bus.
+    pub fn stop_voice(&mut self, id: VoiceId) {
+        if let Some(mut voice) = self.voices.remove(&id) {
+            voice.sound.stop(smooth());
+        }
+    }
+
+    /// `true` si la voix a fini de jouer (son non bouclé terminé) ou n'existe pas.
+    #[must_use]
+    pub fn voice_finished(&self, id: VoiceId) -> bool {
+        self.voices
+            .get(&id)
+            .is_none_or(|v| v.sound.state() == PlaybackState::Stopped)
+    }
+
+    /// Dernier réglage appliqué à une voix.
+    #[must_use]
+    pub fn voice_hearing(&self, id: VoiceId) -> Option<&Hearing> {
+        self.voices.get(&id).map(|v| &v.hearing)
+    }
+
+    /// Nombre de voix spatiales en cours.
+    #[must_use]
+    pub fn voice_count(&self) -> usize {
+        self.voices.len()
     }
 
     /// Nombre de sons lancés sur un bus depuis le démarrage (tests, métriques).
