@@ -467,6 +467,7 @@ impl EditorState {
                 log: &mut self.mcp_log,
                 assets_root: &self.assets_root,
                 screenshot: Some(&mut capture),
+                asset_server: None,
             };
             handle_request(&mut ctx, request);
         }

@@ -7,6 +7,7 @@ use std::time::SystemTime;
 use anyhow::{Context, Result};
 use bevy_ecs::world::World;
 use glam::Vec2;
+use se_assets::{AssetManifest, SyncReport, resolve_in};
 use se_core::{interpolated_transform, scene_entities};
 use se_ecs::{ComponentRegistry, Sprite, SpriteFilter};
 use se_render::{TextureFilter, TextureId};
@@ -51,9 +52,14 @@ fn modified_time(path: &Path) -> Option<SystemTime> {
 }
 
 /// Textures chargées, par chemin d'image de la scène.
+///
+/// Avec le streaming d'assets ([`Self::apply_sync`]), les images sont lues dans le cache
+/// téléchargé depuis le serveur ; sinon dans le dossier d'assets local.
 pub struct SceneTextures {
     asset_root: PathBuf,
     by_image: HashMap<String, Loaded>,
+    /// Cache de streaming : dossier + index (chemin d'asset → objet).
+    streamed: Option<(PathBuf, AssetManifest)>,
 }
 
 impl SceneTextures {
@@ -63,6 +69,69 @@ impl SceneTextures {
         Self {
             asset_root: asset_root.into(),
             by_image: HashMap::new(),
+            streamed: None,
+        }
+    }
+
+    /// Fichier à lire pour `image` : objet du cache de streaming s'il le contient, sinon
+    /// le dossier d'assets local.
+    #[must_use]
+    pub fn path_of(&self, image: &str) -> PathBuf {
+        self.streamed
+            .as_ref()
+            .and_then(|(root, index)| resolve_in(root, index, image))
+            .unwrap_or_else(|| self.asset_root.join(image))
+    }
+
+    /// Prend en compte une synchronisation du streaming : les textures déjà chargées dont
+    /// l'asset a été téléchargé à nouveau (ou retiré du cache) sont rechargées en place avec
+    /// `reload(id, fichier)` — même [`TextureId`], sans redémarrer. Renvoie le nombre de
+    /// textures rechargées.
+    ///
+    /// # Errors
+    /// Première erreur de `reload` ; les textures en échec sont oubliées et seront
+    /// rechargées (avec un message lisible) à la prochaine demande.
+    pub fn apply_sync<E>(
+        &mut self,
+        report: &SyncReport,
+        reload: &mut impl FnMut(TextureId, &Path) -> Result<(), E>,
+    ) -> Result<usize>
+    where
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        self.streamed = Some((report.cache_root.clone(), report.index.clone()));
+        let mut reloaded = 0;
+        let mut first_error = None;
+        for image in report.downloaded.iter().chain(&report.removed) {
+            let Some(id) = self.by_image.get(image).map(|l| l.id) else {
+                continue;
+            };
+            let path = self.path_of(image);
+            match reload(id, &path) {
+                Ok(()) => {
+                    reloaded += 1;
+                    let size = load_image(&path).map(|img| (img.width(), img.height()));
+                    if let Some(loaded) = self.by_image.get_mut(image) {
+                        loaded.modified = modified_time(&path);
+                        if let Ok(size) = size {
+                            loaded.size = size;
+                        }
+                    }
+                }
+                Err(e) => {
+                    self.by_image.remove(image);
+                    if first_error.is_none() {
+                        first_error = Some(anyhow::Error::new(e).context(format!(
+                            "rechargement de « {image} » impossible (fichier « {} »)",
+                            path.display()
+                        )));
+                    }
+                }
+            }
+        }
+        match first_error {
+            Some(e) => Err(e),
+            None => Ok(reloaded),
         }
     }
 
@@ -102,7 +171,7 @@ impl SceneTextures {
         let path = if image == BUILTIN_WHITE {
             PathBuf::from(BUILTIN_WHITE)
         } else {
-            self.asset_root.join(image)
+            self.path_of(image)
         };
         let modified = modified_time(&path);
         let (id, size) = load(&path).with_context(|| {
@@ -129,7 +198,7 @@ impl SceneTextures {
         names.sort();
         let names: Vec<String> = names.into_iter().cloned().collect();
         for image in names {
-            let path = self.asset_root.join(&image);
+            let path = self.path_of(&image);
             let modified = modified_time(&path);
             let Some(loaded) = self.by_image.get_mut(&image) else {
                 continue;

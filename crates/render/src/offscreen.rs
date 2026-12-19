@@ -74,7 +74,7 @@ impl OffscreenRenderer {
         self.sprites.load_texture(&self.gpu, image)
     }
 
-    /// Remplace l'image d'une texture (rechargement à chaud).
+    /// Remplace le contenu de la texture `id` (même identifiant).
     ///
     /// # Errors
     /// Voir [`SpriteRenderer::replace_texture`].

@@ -54,6 +54,8 @@ pub struct ToolContext<'a> {
     pub assets_root: &'a Path,
     /// Capture d'écran, si un GPU est disponible.
     pub screenshot: Option<ScreenshotFn<'a>>,
+    /// Serveur d'assets (streaming vers les clients), s'il est lancé.
+    pub asset_server: Option<&'a se_assets::AssetServer>,
 }
 
 pub(crate) type Out = Result<(Vec<ToolContent>, String), String>;
@@ -504,6 +506,40 @@ impl ToolContext<'_> {
         })
     }
 
+    fn push_assets(&mut self) -> Out {
+        let server = self
+            .asset_server
+            .ok_or("serveur d'assets arrêté : lancez le moteur avec --serve-assets ADRESSE:PORT")?;
+        let report = server.republish().map_err(|e| e.to_string())?;
+        let c = &report.changes;
+        let summary = if c.is_empty() {
+            format!(
+                "aucun changement : révision {} inchangée ({} fichiers)",
+                report.revision, report.files
+            )
+        } else {
+            format!(
+                "révision {} publiée : {} ajouté(s), {} modifié(s), {} supprimé(s) ; clients notifiés",
+                report.revision,
+                c.added.len(),
+                c.changed.len(),
+                c.removed.len()
+            )
+        };
+        let value = json!({
+            "revision": report.revision,
+            "files": report.files,
+            "added": c.added,
+            "changed": c.changed,
+            "removed": c.removed,
+            "url": server.url(),
+        });
+        Ok((
+            vec![json_text(&value), ToolContent::Text(summary.clone())],
+            summary,
+        ))
+    }
+
     /// Exécute l'outil `tool` pour `client`.
     fn call(&mut self, client: &str, tool: &str, args: &Map<String, Value>) -> Out {
         match tool {
@@ -533,6 +569,7 @@ impl ToolContext<'_> {
             "get_logs" => self.get_logs(args),
             "write_script" => self.write_script(args),
             "reload_script" => self.reload_script(args),
+            "push_assets" => self.push_assets(),
             other if let Some(out) = self.call_pixel(client, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
                 Err(format!(

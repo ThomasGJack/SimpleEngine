@@ -48,6 +48,7 @@ impl Harness {
             log: &mut self.log,
             assets_root: &self.assets,
             screenshot: None,
+            asset_server: None,
         };
         handle_request(&mut ctx, request);
         rx.try_recv().unwrap()

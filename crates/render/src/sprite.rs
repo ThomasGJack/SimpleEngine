@@ -314,11 +314,12 @@ impl SpriteRenderer {
         Ok(id)
     }
 
-    /// Remplace l'image d'une texture déjà chargée (rechargement à chaud) : les sprites qui
-    /// l'utilisent affichent la nouvelle image dès l'image suivante, même si sa taille change.
+    /// Remplace le contenu de la texture `id` par `image` (rechargement à chaud d'un asset) :
+    /// l'identifiant reste valable, l'ancienne texture GPU est libérée.
     ///
     /// # Errors
-    /// [`RenderError::UnknownTexture`] si `id` n'existe pas, ou taille invalide.
+    /// [`RenderError::UnknownTexture`] si `id` n'existe pas,
+    /// [`RenderError::InvalidImageSize`] si l'image dépasse la taille maximale du GPU.
     pub fn replace_texture(
         &mut self,
         gpu: &GpuContext,
@@ -339,7 +340,9 @@ impl SpriteRenderer {
             &self.samplers,
             image,
         )?;
-        self.textures[id.0 as usize] = texture;
+        if let Some(slot) = self.textures.get_mut(id.0 as usize) {
+            *slot = texture;
+        }
         Ok(())
     }
 

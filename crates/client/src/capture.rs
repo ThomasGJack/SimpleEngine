@@ -1,6 +1,7 @@
 //! Captures d'écran hors écran de la scène (outil MCP `screenshot`).
 
 use glam::{Vec2, Vec3};
+use se_assets::SyncReport;
 use se_core::Engine;
 use se_mcp::ScreenshotRequest;
 use se_render::{Camera2d, OffscreenRenderer, TextureFilter};
@@ -15,6 +16,8 @@ pub struct Capturer {
     models: SceneModels,
     asset_root: std::path::PathBuf,
     filter: TextureFilter,
+    /// Dernière synchronisation du streaming (réappliquée si le contexte GPU change).
+    last_sync: Option<SyncReport>,
 }
 
 impl Capturer {
@@ -28,7 +31,25 @@ impl Capturer {
             models: SceneModels::new(asset_root.clone()),
             asset_root,
             filter,
+            last_sync: None,
         }
+    }
+
+    /// Prend en compte une synchronisation du streaming d'assets (textures rechargées).
+    ///
+    /// # Errors
+    /// Texte lisible si une texture ne peut pas être rechargée.
+    pub fn apply_sync(&mut self, report: &SyncReport) -> Result<usize, String> {
+        self.last_sync = Some(report.clone());
+        let Some((_, _, renderer)) = self.renderer.as_mut() else {
+            return Ok(0);
+        };
+        let mut reload = |id, path: &std::path::Path| {
+            load_image(path).and_then(|img| renderer.replace_texture(id, &img))
+        };
+        self.textures
+            .apply_sync(report, &mut reload)
+            .map_err(|e| format!("{e:#}"))
     }
 
     /// Capture PNG de la scène.
@@ -53,6 +74,11 @@ impl Capturer {
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
             self.models = SceneModels::new(self.asset_root.clone());
+            if let Some(report) = &self.last_sync {
+                // Aucune texture chargée : seule la résolution vers le cache change.
+                let mut none = |_, _: &std::path::Path| Ok::<(), std::io::Error>(());
+                let _ = self.textures.apply_sync(report, &mut none);
+            }
         }
         let Some((_, _, renderer)) = self.renderer.as_mut() else {
             return Err("capture impossible : pas de rendu".to_owned());
