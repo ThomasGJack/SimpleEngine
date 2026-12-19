@@ -322,6 +322,7 @@ pub fn node_position(skeleton: &Skeleton, pose: &LocalPose, node: usize) -> Vec3
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
     use crate::skeleton::NodeData;

@@ -19,13 +19,14 @@ use crate::retarget::{BoneMap, retarget_clip};
 use crate::skeleton::{AnimationClip, Skeleton, load_skeleton_glb};
 
 type GraphEntry = (Option<SystemTime>, Result<Arc<AnimGraphAsset>, AnimError>);
+type ClipCache = HashMap<(String, String), Result<Arc<AnimationClip>, AnimError>>;
 
 /// Cache des données d'animation (chemins relatifs au dossier d'assets).
 #[derive(Resource, Default)]
 pub struct AnimAssets {
     root: PathBuf,
     skeletons: RwLock<HashMap<String, Result<Arc<Skeleton>, AnimError>>>,
-    clips: RwLock<HashMap<(String, String), Result<Arc<AnimationClip>, AnimError>>>,
+    clips: RwLock<ClipCache>,
     graphs: RwLock<HashMap<String, GraphEntry>>,
 }
 

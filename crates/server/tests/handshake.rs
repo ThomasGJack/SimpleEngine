@@ -140,8 +140,7 @@ fn two_players_shake_hands_over_the_network() {
             replies.push(v);
         }
         // Mesures à poids d'IK plein (entre 0,5 s et 2,5 s du clip de 3 s).
-        let pairs: Vec<Vec<(Entity, Interaction)>> =
-            mirrors.iter_mut().map(|m| shaking(m)).collect();
+        let pairs: Vec<Vec<(Entity, Interaction)>> = mirrors.iter_mut().map(shaking).collect();
         if pairs.iter().all(|p| p.len() == 2) {
             let times: Vec<f32> = pairs.iter().map(|p| p[0].1.time).collect();
             for (k, p) in pairs.iter().enumerate() {
