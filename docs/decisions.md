@@ -229,6 +229,14 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | MCP | `screenshot` accepte `eye` / `look_at` en 3D (point de vue libre sans modifier la scène) | L'IA vérifie son travail sous plusieurs angles |
 | Scène de test | `tools/blender/village.py` (Blender 4.2+ ou module `bpy`) génère `assets/models/village.glb` et `tonneau.glb` | Vraie chaîne Blender → moteur, reproductible |
 
+## 3D multijoueur (phase 18)
+
+- Animations squelettiques glTF lues avec le modèle (`Skeleton`), skinning sur GPU : matrices d'os de toutes les instances dans un seul tampon de stockage, décalage par instance ; pipelines statique et skinné séparés.
+- Composant `Animator` (clip, temps, vitesse, boucle) : l'état d'animation vit dans l'ECS, avancé à pas fixe par `advance_animators`, interpolé au rendu.
+- Physique 3D : `rapier3d` 0.36 (`enhanced-determinism`), mêmes principes que la 2D (ordre stable par `EntityId`, avertissements lisibles). Composants `RigidBody3d` / `Collider3d` (boîte, sphère, capsule).
+- Outil MCP `inspect_model` : l'IA connaît les clips, os et dimensions d'un `.glb` sans GPU avant de l'utiliser.
+- Réseau 3D (snapshots `Transform3d`, AOI grille X/Z) : branché sur le travail des phases 9-10.
+
 ## Réseau client / serveur (phase 8)
 
 | Sujet | Décision | Raison |

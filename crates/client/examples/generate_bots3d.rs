@@ -14,14 +14,17 @@ fn main() -> Result<()> {
     let count: usize = args.get(1).map_or(Ok(200), |s| s.parse()).context("N")?;
     let mut entities: Vec<Value> = vec![
         json!({"components": {"Name": "camera",
-            "Transform3d": {"translation": [0.0, 38.0, 62.0]},
+            "Transform3d": {"translation": [0.0, 22.0, 46.0]},
             "Camera3d": {"fov": 50.0, "far": 400.0, "target": [0.0, 0.0, 2.0]}}}),
         json!({"components": {"Name": "soleil",
             "DirectionalLight": {"direction": [-0.35, -1.0, -0.45], "intensity": 3.0}}}),
         json!({"components": {"Name": "sol",
-            "Transform3d": {"translation": [0.0, 0.0, 0.0], "scale": [5.0, 1.0, 5.0]},
-            "Model3d": {"model": "models/village.glb"},
-            "Collider3d": {"shape": {"box": {"half_extents": [12.0, 0.01, 12.0]}}}}}),
+            "Transform3d": {"translation": [0.0, 0.0, 0.0]},
+            "Model3d": {"model": "models/sol.glb"},
+            "Collider3d": {"shape": {"box": {"half_extents": [60.0, 0.01, 60.0]}}}}}),
+        json!({"components": {"Name": "village",
+            "Transform3d": {"translation": [0.0, 0.02, -36.0]},
+            "Model3d": {"model": "models/village.glb"}}}),
     ];
     for i in 0..count {
         let (x, z) = (((i % 20) as f32 - 9.5) * 5.0, ((i / 20) as f32 - 5.0) * 5.0);

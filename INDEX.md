@@ -58,6 +58,7 @@ Format : une section par crate, un tableau par module.
 | `rust-toolchain.toml` | Rust stable + `rustfmt` + `clippy` |
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
 | `tools/blender/village.py` | Génère la scène de test 3D avec Blender (`blender --background --python …` ou module `bpy`) |
+| `tools/blender/personnage.py`, `tools/blender/sol.py` | Phase 18 : personnage rigué (9 os, clips « marche » et « repos ») et sol herbeux de 120 m → `assets/models/personnage.glb`, `sol.glb` |
 | `docs/nedo.md` | Étude NVIDIA NeDO (tissus appris) et plan d'intégration en calcul wgpu |
 
 Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibliothèques (évite le conflit avec le crate `core` de Rust), nom court pour les binaires (`editor`, `server`, `client`) afin que `cargo run -p editor` fonctionne.
@@ -70,6 +71,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `engine` | `crates/core/src/engine.rs` | `PressedKeys` (touches enfoncées, noms en minuscules), `Engine` (`new`, `world`, `registry`, `add_fixed_systems`, `tick`, `run_ticks`, `advance`, `alpha`, `step`, `tick_count`, `load_scene`, `save_scene`), `Tick`, `FixedStep`, `DEFAULT_TICK_RATE` (20 Hz) | Monde ECS + logique à pas fixe, exécutée sur un seul fil (déterministe) |
 | `time` | `crates/core/src/time.rs` | `FixedClock` (`from_hz`, `accumulate`, `alpha`, `step`, `DEFAULT_MAX_TICKS_PER_UPDATE`) | Accumulateur de temps ; rattrapage plafonné à 5 ticks par image |
 | `interpolation` | `crates/core/src/interpolation.rs` | `PreviousTransform`, `PreviousTransform3d`, `snapshot_previous_transforms`, `interpolated_transform`, `interpolated_transform3d` | `Transform` / `Transform3d` du tick précédent, mélange pour le rendu |
+| `animation` | `crates/core/src/animation.rs` | `advance_animators` | Avance le temps des `Animator` à chaque tick (ajouté par défaut dans `Engine::new`) |
 | `scene` | `crates/core/src/scene.rs` | `SceneFile`, `SceneEntity`, `SceneOrder`, `SCENE_VERSION`, `SCENE_EXTENSION`, `load_scene`, `load_scene_str`, `save_scene`, `scene_to_string`, `world_to_scene`, `scene_entities` | Lecture/écriture `.sescene` (tout ou rien, sortie déterministe) |
 | `headless` | `crates/core/src/headless.rs` | `run_headless`, `HeadlessOptions` (`max_ticks`, `fast`), `HeadlessReport` | Boucle sans fenêtre, temps réel ou accélérée |
 | `error` | `crates/core/src/error.rs` | `CoreError` | Erreurs lisibles (ex. « scène « x », entité n° 1 (« arbre ») : composant « Sprite » invalide… ») |
@@ -80,7 +82,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 |---|---|---|---|
 | racine | `crates/ecs/src/lib.rs` | ré-export `bevy_ecs`, éléments ci-dessous | Point d'entrée, sans dépendance graphique |
 | `components` | `crates/ecs/src/components.rs` | `Transform` (`translation`, `rotation`, `scale`, `IDENTITY`, `from_xy`, `lerp`), `Sprite` (`image`, `size`, `color`, `filter`, `region` [x, y, l, h] = frame de spritesheet, `new`), `SpriteFilter`, `Name` | Composants de base sérialisables |
-| `components3d` | `crates/ecs/src/components3d.rs` | `Transform3d` (`translation`, `rotation` en degrés, `scale`, `IDENTITY`, `from_xyz`, `quat`, `matrix`, `forward`, `lerp`), `Model3d` (`model`, `tint`, `new`), `Camera3d` (`fov`, `near`, `far`, `target`), `DirectionalLight` (`direction`, `color`, `intensity`, `ambient`, `shadows`) | Composants 3D (phase 17), enregistrés dans le registre de base |
+| `components3d` | `crates/ecs/src/components3d.rs` | `Transform3d` (`translation`, `rotation` en degrés, `scale`, `IDENTITY`, `from_xyz`, `quat`, `matrix`, `forward`, `lerp`), `Model3d` (`model`, `tint`, `new`), `Camera3d` (`fov`, `near`, `far`, `target`), `DirectionalLight` (`direction`, `color`, `intensity`, `ambient`, `shadows`), `Animator` (`clip`, `time`, `speed`, `looping`, `new`) | Composants 3D (phases 17-18), enregistrés dans le registre de base |
 | `registry` | `crates/ecs/src/registry.rs` | `ComponentRegistry` (`with_base_components`, `register`, `names`, `contains`, `get`, `serialize_entity`, `insert`, `remove`, `has_any`), `SerializedComponents` | Nom de composant (fichiers, futur MCP) ↔ type Rust |
 | `error` | `crates/ecs/src/error.rs` | `EcsError` | « composant « Vie » inconnu ; composants enregistrés : Name, Sprite, Transform » |
 
@@ -121,8 +123,9 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `config` | `crates/mcp/src/config.rs` | `McpConfig` (`load_or_create`, `save`, `with_client`, `client_by_token`), `ClientEntry`, `Permission`, `generate_token`, `DEFAULT_PORT` (7878) | Configuration TOML versionnée |
 | `journal` | `crates/mcp/src/journal.rs` | `McpLog`, `McpLogEntry` | Journal IA (client, outil, paramètres, résultat) |
 | `game_data` | `crates/mcp/src/game_data.rs` | (interne) `defs`, `call` | Phase 7 : outils des fichiers de jeu (`input.toml`, traductions, sons), confirmation avant écrasement |
+| `model_info` | `crates/mcp/src/model_info.rs` | (interne) `def`, `call` | Phase 18 : outil `inspect_model` (bornes, triangles, matériaux, os, animations d'un `.glb`, sans GPU) |
 
-Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate`.
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 18 : `inspect_model`.
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
 
@@ -189,7 +192,7 @@ Tests : unitaires dans chaque module (serveur + streaming réels sur `127.0.0.1`
 | `main` | `crates/client/src/main.rs` | `main()` | Physique installée après les scripts. `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused`, `--serve-assets ADRESSE:PORT`, `--asset-server URL`, `--asset-cache D`, `--zones Z1,Z2\|all` ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
 | `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load` → (id, taille), `reload_changed` (rechargement à chaud par date de fichier), `len`, `path_of`, `apply_sync` : textures rechargées en place après un streaming), `collect_sprites`, `find_asset_root`, `sprite_bounds`, `load_image`, `BUILTIN_WHITE` (`"@white"`, carré blanc intégré) | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
 | `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`, `apply_sync`) | Capture PNG hors écran (outil `screenshot`), 2D ou 3D |
-| `view3d` | `crates/client/src/view3d.rs` | `SceneModels` (`new`, `get_or_load`, `len`), `Scene3d` (`camera_or_framing`), `has_3d`, `collect_3d`, `render_window`, `render_offscreen` | Monde ECS → image 3D (caméra de la scène ou cadrage auto, soleil, modèles interpolés) |
+| `view3d` | `crates/client/src/view3d.rs` | `SceneModels` (`new`, `get_or_load`, `len`), `Scene3d` (`camera_or_framing`, `apply_animations`), `has_3d`, `collect_3d`, `render_window`, `render_offscreen` | Monde ECS → image 3D (caméra de la scène ou cadrage auto, soleil, modèles interpolés) |
 | `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`, `asset_server`) | Branche le serveur MCP sur la boucle du client |
 | `keys` | `crates/client/src/keys.rs` | `key_name`, `apply_key`, `release_all` | Clavier winit → ressource `PressedKeys` (noms : `w`, `space`, `arrowup`…) |
 | `net_game` | `crates/client/src/net_game.rs` | `run`, `NetOptions` (`parse`), `NetSession` (`new`, `frame`, `status`, `screenshot`, `player_position`, `finished`), `BotPattern` | Mode multijoueur : `client --connect IP:PORT [--name, --latency-ms, --jitter-ms, --loss, --interp-ms, --bot carre, --protocol-version, --token, --seconds, --headless, --screenshot]` ; ZQSD/flèches |
@@ -214,6 +217,9 @@ Tests, outils et données :
 | `assets/scenes/village3d.sescene` | Démo phase 17 : `cargo run -p client -- assets/scenes/village3d.sescene` (caméra, soleil, village Blender) |
 | `assets/models/village.glb`, `assets/models/tonneau.glb` | Modèles exportés de Blender par `tools/blender/village.py` |
 | `crates/client/tests/scene3d.rs` | Validation phase 17 : modèles Blender lus ; l'IA charge la scène, ajoute/déplace un tonneau, change de vue, capture et annule via les outils MCP (GPU réel) |
+| `assets/scenes/bots3d.sescene` + `assets/scripts/bot_marche.luau` | Phase 18 : 200 personnages animés qui marchent en cercle (script Luau, corps cinématiques rapier3d), village et sol |
+| `crates/client/examples/generate_bots3d.rs` | `cargo run -p client --example generate_bots3d -- [sortie] [N]` : régénère la scène des bots 3D |
+| `crates/client/tests/bots3d.rs` | Phase 18 : 200 bots 3D, 600 ticks, budget par tick (200 ms debug / 50 ms release), tous bougent, animations avancées, physique sans avertissement ; `SE_SHOT_DIR` pour une capture |
 
 ### render (`se_render`)
 
@@ -227,10 +233,11 @@ Tests, outils et données :
 | `filter` | `crates/render/src/filter.rs` | `TextureFilter` (`Nearest`, `Linear`, `toggled`, `FromStr` « nearest »/« linear ») | Filtrage par défaut du projet, surchargeable par sprite |
 | `texture` | `crates/render/src/texture.rs` | `ImageData` (dont `to_png`) (`from_png_file`, `from_png_bytes`, `from_rgba`, `pixel`), `TextureId` | Décodage PNG (crate `image`) et envoi au GPU (sRGB) |
 | `gpu` | `crates/render/src/gpu.rs` | `GpuContext` (`create_instance`, `default_backends`, `new_headless`, `from_instance`, `adapter_summary`) | Instance, adaptateur, périphérique, file wgpu |
-| `three::model` | `crates/render/src/three/model.rs` | `ModelData` (`from_glb_file`, `from_glb_bytes`, `cube`, `plane`, `bounds`, `triangle_count`), `MeshData` (`transform`, `compute_flat_normals`), `MaterialData`, `Vertex3d` | Lecture `.glb` (crate `gltf`) : maillages à plat dans le repère du modèle, matériaux PBR, textures PNG |
+| `three::model` | `crates/render/src/three/model.rs` | `ModelData` (`from_glb_file`, `from_glb_bytes`, `cube`, `plane`, `bounds`, `triangle_count`, `is_skinned`, `skeleton`), `SkinVertex`, `MeshData` (`transform`, `compute_flat_normals`), `MaterialData`, `Vertex3d` | Lecture `.glb` (crate `gltf`) : maillages à plat dans le repère du modèle, matériaux PBR, textures PNG |
 | `three::camera` | `crates/render/src/three/camera.rs` | `Camera3d` (`look_at`, `view`, `projection`, `view_projection`, `framing`) | Caméra perspective, profondeur 0..1 |
 | `three::light` | `crates/render/src/three/light.rs` | `DirectionalLight` (`shadow_view_projection`) | Soleil + ambiante, volume de la carte d'ombre |
 | `three::renderer` | `crates/render/src/three/renderer.rs`, `pbr.wgsl`, `shadow.wgsl` | `Renderer3d` (`new`, `load_model`, `draw`, `scene_bounds`, `model_bounds`, `model_count`), `ModelId`, `ModelInstance`, `Frame3d`, `SHADOW_MAP_SIZE` | Passe d'ombre + passe PBR, instances regroupées par modèle |
+| `three::animation` | `crates/render/src/three/animation.rs` | `Skeleton` (`joint_count`, `clip_index`, `clip_names`, `sample_pose`), `AnimationClip`, `AnimChannel`, `AnimProperty`, `Interpolation`, `NodeData`, `SkinData` | Squelettes et animations glTF, échantillonnage des poses (skinning GPU, `AnimationPose` dans `ModelInstance`, `Renderer3d::clip_index`) |
 | `error` | `crates/render/src/error.rs` | `RenderError` | Erreurs lisibles (ex. « texture 5 introuvable ; textures chargées : 0, 1 », « modèle 3D 4 introuvable ; modèles chargés : 0, 1 ») |
 
 Tests et démo :
@@ -250,6 +257,7 @@ Tests et démo :
 | `aabb` | `crates/physics/src/aabb.rs` | `Aabb` (`new`, `from_center`, `center`, `half_extents`, `translated`, `intersects`, `contains_point`, `penetration`, `move_and_slide`), `AabbHits`, `SlideResult` | Collisions AABB maison (déplacement qui glisse, sans traverser) |
 | `components` | `crates/physics/src/components.rs` | `RigidBody` (`new`, `dynamic`, `fixed`, `kinematic` ; champs `kind`, `velocity`, `angular_velocity`, `gravity_scale`, `linear_damping`, `angular_damping`, `lock_rotation`, `ccd`), `BodyKind`, `Collider` (`cuboid`, `circle`, `validate` ; `shape`, `friction`, `restitution`, `density`, `sensor`), `ColliderShape` (`Box`, `Circle`) | Composants « RigidBody » et « Collider » (JSON) |
 | `world` | `crates/physics/src/world.rs` | `Physics` (`step`, `body_count`, `collider_count`, `warnings`, `entities_at_point`, `rapier`), `PhysicsConfig` (`gravity`), `DEFAULT_GRAVITY`, `physics_step` (système exclusif), `register_physics_components`, `add_physics_systems`, `install_physics` | Monde `rapier2d` synchronisé avec l'ECS à chaque tick, ordre stable par `EntityId` |
+| `physics3d` | `crates/physics/src/physics3d.rs` | `RigidBody3d`, `Collider3d`, `ColliderShape3d` (`Box`, `Sphere`, `Capsule`), `Physics3d` (`body_count`, `warnings`, `rapier`), `Physics3dConfig`, `physics3d_step`, `register_physics3d_components`, `add_physics3d_systems`, `install_physics3d`, `DEFAULT_GRAVITY_3D` | Phase 18 : monde `rapier3d` déterministe synchronisé avec `Transform3d` (cinématiques et fixes non réécrits) |
 | `error` | `crates/physics/src/error.rs` | `PhysicsError` (`InvalidCollider`, `EntitySkipped`) | « entité 12 ignorée par la physique : RigidBody sans Collider… » |
 
 Tests et démo :
