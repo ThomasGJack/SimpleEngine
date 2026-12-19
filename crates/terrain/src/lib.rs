@@ -37,7 +37,7 @@ pub use error::TerrainError;
 pub use file::{TERRAIN_EXTENSION, TERRAIN_VERSION, TerrainFile, stem_of};
 pub use heightmap::Heightmap;
 pub use layers::{LayerDef, Layers, PaintRules, default_layers};
-pub use mesh::{TerrainMesh, chunk_mesh, water_mesh};
+pub use mesh::{TerrainMesh, chunk_mesh, chunk_mesh_skirted, water_mesh};
 pub use recipe::{Feature, RECIPE_VERSION, Side, TerrainRecipe};
 pub use spline::{SplineKind, TerrainSpline};
 pub use terrain::{ChunkCoord, SurfaceSample, Terrain};

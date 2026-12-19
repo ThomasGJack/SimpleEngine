@@ -619,7 +619,11 @@ impl TerrainRecipe {
                     } else {
                         wl + (t - 1.0) * radius * 0.12
                     };
-                    h.min(bowl)
+                    // Fondu vers le relief d'origine avant le bord de la zone traitée
+                    // (sinon une marche apparaît au bord du carré).
+                    let keep = smoothstep(1.1, 1.4, t);
+                    let carved = h.min(bowl);
+                    carved + (h - carved) * keep
                 });
             }
             Feature::Plain { center, radius, flatness } => {

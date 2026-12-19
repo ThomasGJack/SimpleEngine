@@ -46,8 +46,9 @@ fn sample_steps(start: usize, end: usize, stride: usize) -> Vec<usize> {
 
 /// Maillage d'un morceau, en coordonnées locales (origine = coin minimal du morceau, y
 /// absolu). `lod` 0 = pleine résolution, chaque niveau divise par deux. Les triangles
-/// touchant un trou (entrée de grotte) sont omis ; des jupes cachent les fissures entre
-/// niveaux de détail voisins.
+/// touchant un trou (entrée de grotte) sont omis. Deux morceaux voisins de même niveau
+/// partagent exactement leurs sommets de bord (aucune fissure une fois en coordonnées
+/// monde) ; pour mélanger des niveaux différents, voir [`chunk_mesh_skirted`].
 #[must_use]
 pub fn chunk_mesh(terrain: &Terrain, coord: ChunkCoord, chunk_size: f32, lod: u32) -> TerrainMesh {
     let h = &terrain.heights;
@@ -95,13 +96,33 @@ pub fn chunk_mesh(terrain: &Terrain, coord: ChunkCoord, chunk_size: f32, lod: u3
             mesh.indices.extend_from_slice(&[v00, v01, v10, v10, v01, v11]);
         }
     }
-    // Jupes : une bande verticale sous chaque bord.
+    mesh
+}
+
+/// Comme [`chunk_mesh`], plus des jupes (bandes verticales sous chaque bord, deux faces)
+/// qui cachent les fissures entre morceaux voisins de niveaux de détail différents
+/// (streaming, phase 27). Vu de loin, une jupe peut se battre en profondeur avec le sol
+/// sur la couture : ne l'utiliser que si des niveaux différents se touchent.
+#[must_use]
+pub fn chunk_mesh_skirted(terrain: &Terrain, coord: ChunkCoord, chunk_size: f32, lod: u32) -> TerrainMesh {
+    let mut mesh = chunk_mesh(terrain, coord, chunk_size, lod);
+    if mesh.indices.is_empty() {
+        return mesh;
+    }
+    let h = &terrain.heights;
+    let (min, max) = terrain.chunk_rect(coord, chunk_size);
+    let g0 = h.grid_coords(min.x, min.y);
+    let g1 = h.grid_coords(max.x, max.y);
+    let stride = 1usize << lod.min(6);
+    let w = sample_steps(g0.x.round().max(0.0) as usize, (g1.x.round() as usize).min(h.cols() - 1), stride).len();
+    let rows = sample_steps(g0.y.round().max(0.0) as usize, (g1.y.round() as usize).min(h.rows() - 1), stride).len();
+    let js_len = rows;
     let skirt = h.spacing() * stride as f32 * 2.0 + 1.0;
     let edges: [Vec<u32>; 4] = [
         (0..w).map(|a| a as u32).collect(),
-        (0..w).map(|a| ((js.len() - 1) * w + a) as u32).collect(),
-        (0..js.len()).map(|b| (b * w) as u32).collect(),
-        (0..js.len()).map(|b| (b * w + w - 1) as u32).collect(),
+        (0..w).map(|a| ((js_len - 1) * w + a) as u32).collect(),
+        (0..js_len).map(|b| (b * w) as u32).collect(),
+        (0..js_len).map(|b| (b * w + w - 1) as u32).collect(),
     ];
     for edge in edges {
         let mut prev: Option<(u32, u32)> = None;
@@ -111,7 +132,9 @@ pub fn chunk_mesh(terrain: &Terrain, coord: ChunkCoord, chunk_size: f32, lod: u3
             let uv = mesh.uvs[v as usize];
             let s = mesh.push(p - Vec3::Y * skirt, n, uv);
             if let Some((pv, ps)) = prev {
-                mesh.indices.extend_from_slice(&[pv, ps, v, v, ps, s]);
+                // Deux faces : la jupe bouche les fissures d'un pixel entre morceaux
+                // voisins, quel que soit le côté d'où on la voit.
+                mesh.indices.extend_from_slice(&[pv, ps, v, v, ps, s, pv, v, ps, v, s, ps]);
             }
             prev = Some((v, s));
         }
@@ -163,7 +186,8 @@ pub fn water_mesh(terrain: &Terrain) -> TerrainMesh {
             let a = mesh.push(Vec3::new(p.x - side.x, y, p.y - side.y), Vec3::Y, [0.0, lengths[k] / 16.0]);
             mesh.push(Vec3::new(p.x + side.x, y, p.y + side.y), Vec3::Y, [1.0, lengths[k] / 16.0]);
             if let Some(pa) = prev {
-                mesh.indices.extend_from_slice(&[pa, a, pa + 1, pa + 1, a, a + 1]);
+                // Face vers le haut (+y) : sinon le ruban est vu de dos (blanc) ou éliminé.
+                mesh.indices.extend_from_slice(&[pa, pa + 1, a, pa + 1, a + 1, a]);
             }
             prev = Some(a);
         }
@@ -181,9 +205,11 @@ mod tests {
         let c = ChunkCoord { x: 1, z: 0 };
         let full = chunk_mesh(&t, c, 256.0, 0);
         let half = chunk_mesh(&t, c, 256.0, 1);
-        // 128 × 128 quads (2 triangles) + jupes.
-        assert_eq!(full.triangle_count(), 128 * 128 * 2 + 4 * 128 * 2);
-        assert_eq!(half.triangle_count(), 64 * 64 * 2 + 4 * 64 * 2);
+        // 128 × 128 quads (2 triangles).
+        assert_eq!(full.triangle_count(), 128 * 128 * 2);
+        assert_eq!(half.triangle_count(), 64 * 64 * 2);
+        // Jupes (deux faces) sur les 4 bords.
+        assert_eq!(chunk_mesh_skirted(&t, c, 256.0, 1).triangle_count(), 64 * 64 * 2 + 4 * 64 * 4);
         let (lo, hi) = full.positions.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
         assert!(lo.abs() < 1e-4 && (hi - 256.0).abs() < 1e-3, "coordonnées locales");
         let cols = t.heights.cols();

@@ -35,8 +35,14 @@ impl Default for BakeOptions {
 pub struct BakedChunk {
     /// Coordonnées du morceau.
     pub coord: ChunkCoord,
-    /// Position monde du coin minimal (à mettre dans `Transform3d.translation`).
+    /// Translation à mettre dans `Transform3d` : toujours zéro, les sommets sont en
+    /// coordonnées monde pour que les coutures entre morceaux soient étanches (mêmes
+    /// flottants des deux côtés, pas de pixels de ciel entre deux morceaux).
     pub origin: [f32; 3],
+    /// Rectangle (x, z) couvert : coin minimal (nord-ouest).
+    pub min: [f32; 2],
+    /// Rectangle (x, z) couvert : coin maximal (sud-est).
+    pub max: [f32; 2],
     /// Chemins des `.glb`, du plus détaillé au moins détaillé.
     pub lods: Vec<String>,
     /// Triangles du niveau 0.
@@ -139,7 +145,11 @@ pub fn bake(terrain: &Terrain, dir: &str, options: &BakeOptions) -> Result<BakeO
             let mut lods = Vec::new();
             let mut triangles = 0;
             for lod in 0..options.lods {
-                let mesh = chunk_mesh(terrain, coord, options.chunk_size, lod);
+                let mut mesh = chunk_mesh(terrain, coord, options.chunk_size, lod);
+                for p in &mut mesh.positions {
+                    p[0] += min.x;
+                    p[2] += min.y;
+                }
                 if lod == 0 {
                     triangles = mesh.triangle_count();
                 }
@@ -155,7 +165,7 @@ pub fn bake(terrain: &Terrain, dir: &str, options: &BakeOptions) -> Result<BakeO
                 lods.push(path);
             }
             if !lods.is_empty() {
-                out.chunks.push(BakedChunk { coord, origin: [min.x, 0.0, min.y], lods, triangles });
+                out.chunks.push(BakedChunk { coord, origin: [0.0; 3], min: min.to_array(), max: max.to_array(), lods, triangles });
             }
         }
     }
@@ -216,6 +226,7 @@ mod tests {
         assert_eq!(out.chunks.len(), 4);
         assert_eq!(out.chunks[0].lods, ["baked/chunk_0_0_lod0.glb", "baked/chunk_0_0_lod1.glb"]);
         assert_eq!(out.chunks[3].origin, [0.0, 0.0, 0.0]);
+        assert_eq!(out.chunks[3].min, [0.0, 0.0]);
         assert!(out.water.is_some());
         assert_eq!(out.caves.len(), 1);
         assert_eq!(out.files.len(), 4 * 2 + 1 + 1 + 1);

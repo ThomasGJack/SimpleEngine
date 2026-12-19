@@ -49,3 +49,4 @@ required-features = ["mcp"]
 workspace = true
 
 [dev-dependencies]
+base64.workspace = true

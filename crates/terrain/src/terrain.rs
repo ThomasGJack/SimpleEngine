@@ -353,7 +353,7 @@ impl Terrain {
             "roads": self.splines.iter().filter(|s| s.kind == SplineKind::Road).count(),
             "rivers": self.splines.iter().filter(|s| s.kind == SplineKind::River).count(),
             "caves": self.caves.iter().map(|c| serde_json::json!({
-                "entrance": c.points.first(), "end": c.points.last(), "radius": c.radius
+                "entrance": c.points.first(), "end": c.points.last(), "points": c.points, "radius": c.radius
             })).collect::<Vec<_>>(),
             "holes": self.holes.iter().filter(|h| **h).count(),
             "revision": self.revision,
