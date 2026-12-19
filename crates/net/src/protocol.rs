@@ -24,8 +24,8 @@ use crate::movement::MoveInput;
 
 /// Version du protocole de jeu. À incrémenter à chaque changement incompatible des messages.
 /// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`) ; 3 = phase 13
-/// (`update_announce`, `restarting`).
-pub const PROTOCOL_VERSION: u32 = 3;
+/// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés).
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -39,7 +39,7 @@ pub const CHANNEL_RELIABLE: u8 = 1;
 pub const INPUT_REDUNDANCY: usize = 8;
 
 const KIND_INPUT: u8 = 1;
-const KIND_SNAPSHOT: u8 = 2;
+const KIND_SNAPSHOT: u8 = 3;
 
 /// Configuration des canaux `renet2`, identique côté serveur et client.
 #[must_use]
@@ -264,7 +264,48 @@ impl InputFrame {
     }
 }
 
-/// Position d'une entité dans un instantané.
+/// Pas de quantification des positions : 1/128 m (≈ 8 mm), sur ± 256 m autour de l'origine.
+pub const POSITION_STEP: f32 = 1.0 / 128.0;
+
+/// Quantifie une coordonnée relative à l'origine de l'instantané (16 bits, bornée).
+#[must_use]
+pub fn quantize_coord(value: f32, origin: f32) -> i16 {
+    ((value - origin) / POSITION_STEP)
+        .round()
+        .clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
+}
+
+/// Coordonnée réelle d'une valeur quantifiée.
+#[must_use]
+pub fn dequantize_coord(q: i16, origin: f32) -> f32 {
+    origin + f32::from(q) * POSITION_STEP
+}
+
+/// Quantifie un angle (radians) sur 8 bits (≈ 1,4°).
+#[must_use]
+pub fn quantize_angle(radians: f32) -> u8 {
+    let turns = radians.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
+    ((turns * 256.0).round() as u32 % 256) as u8
+}
+
+/// Angle (radians, dans [0, 2π)) d'une valeur quantifiée.
+#[must_use]
+pub fn dequantize_angle(q: u8) -> f32 {
+    f32::from(q) / 256.0 * std::f32::consts::TAU
+}
+
+/// État quantifié d'une entité, tel qu'il voyage (comparé pour le delta).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct QuantizedState {
+    /// X relatif à l'origine, pas [`POSITION_STEP`].
+    pub x: i16,
+    /// Y relatif à l'origine.
+    pub y: i16,
+    /// Rotation sur 8 bits.
+    pub rotation: u8,
+}
+
+/// Position d'une entité dans un instantané (déjà dé-quantifiée à la lecture).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SnapshotEntity {
     /// Identifiant réseau.
@@ -275,37 +316,103 @@ pub struct SnapshotEntity {
     pub rotation: f32,
 }
 
-/// Instantané envoyé à un client à chaque tick.
+/// Instantané envoyé à un client à chaque tick : seulement les entités de sa zone
+/// d'intérêt **qui ont changé** (delta), positions quantifiées sur 16 bits autour de
+/// `origin` ; le joueur local voyage en pleine précision (prédiction exacte).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
     /// Tick du serveur.
     pub tick: u32,
     /// Dernière entrée de ce client appliquée par le serveur (0 = aucune).
     pub ack_input: u32,
-    /// Entités visibles.
+    /// Origine de la quantification (centre de la cellule du joueur).
+    pub origin: Vec2,
+    /// État exact du joueur local (`None` pour un client sans entité).
+    pub own: Option<SnapshotEntity>,
+    /// Autres entités (quantifiées).
     pub entities: Vec<SnapshotEntity>,
 }
 
+fn write_varint(w: &mut ByteWriter, mut v: u32) {
+    loop {
+        let byte = (v & 0x7F) as u8;
+        v >>= 7;
+        if v == 0 {
+            w.u8(byte);
+            return;
+        }
+        w.u8(byte | 0x80);
+    }
+}
+
+fn read_varint(r: &mut ByteReader<'_>) -> Result<u32, NetError> {
+    let mut value = 0u32;
+    for shift in [0, 7, 14, 21, 28] {
+        let byte = r.u8()?;
+        value |= u32::from(byte & 0x7F) << shift;
+        if byte & 0x80 == 0 {
+            return Ok(value);
+        }
+    }
+    Err(NetError::Decode {
+        what: "instantané",
+        reason: "entier variable trop long".into(),
+    })
+}
+
+/// Taille encodée d'une entrée d'entité (pour le budget d'octets).
+#[must_use]
+pub fn entry_size(net_id: u32) -> usize {
+    let id_bytes = match net_id {
+        0..=0x7F => 1,
+        0x80..=0x3FFF => 2,
+        0x4000..=0x1F_FFFF => 3,
+        _ => 4,
+    };
+    id_bytes + 5
+}
+
+/// Octets fixes d'un instantané sans entité (en-tête + joueur local).
+pub const SNAPSHOT_HEADER_BYTES: usize = 1 + 1 + 4 + 4 + 8 + 1 + 4 + 12 + 2;
+
+/// Format des entrées d'instantané : 2 = plan X/Y (2D). Réservé : 3 = 3D (phase 18), qui
+/// étendra les entrées (Z, lacet) sans changer l'en-tête.
+pub const SNAPSHOT_DIMENSION_2D: u8 = 2;
+
 impl Snapshot {
-    /// Encode en binaire : `2, tick u32, ack u32, n u16, n × (id u32, x f32, y f32, rot f32)`.
+    /// Encode : `3, dimension u8 (2), tick u32, ack u32, origine 2×f32, a_joueur u8, [id u32, x f32, y f32,
+    /// rot f32], n u16, n × (id varint, x i16, y i16, rot u8)`.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let count = self.entities.len().min(usize::from(u16::MAX));
-        let mut w = ByteWriter::with_capacity(11 + 16 * count);
+        let mut w = ByteWriter::with_capacity(SNAPSHOT_HEADER_BYTES + 7 * count);
         w.u8(KIND_SNAPSHOT);
+        w.u8(SNAPSHOT_DIMENSION_2D);
         w.u32(self.tick);
         w.u32(self.ack_input);
+        w.f32(self.origin.x);
+        w.f32(self.origin.y);
+        match &self.own {
+            Some(own) => {
+                w.u8(1);
+                w.u32(own.net_id);
+                w.f32(own.position.x);
+                w.f32(own.position.y);
+                w.f32(own.rotation);
+            }
+            None => w.u8(0),
+        }
         w.u16(count as u16);
         for e in &self.entities[..count] {
-            w.u32(e.net_id);
-            w.f32(e.position.x);
-            w.f32(e.position.y);
-            w.f32(e.rotation);
+            write_varint(&mut w, e.net_id);
+            w.i16(quantize_coord(e.position.x, self.origin.x));
+            w.i16(quantize_coord(e.position.y, self.origin.y));
+            w.u8(quantize_angle(e.rotation));
         }
         w.finish()
     }
 
-    /// Décode un instantané.
+    /// Décode un instantané (positions dé-quantifiées).
     ///
     /// # Errors
     /// [`NetError::Decode`] si le paquet est tronqué ou d'un autre type.
@@ -318,15 +425,34 @@ impl Snapshot {
                 reason: format!("type {kind} reçu, {KIND_SNAPSHOT} attendu"),
             });
         }
+        let dimension = r.u8()?;
+        if dimension != SNAPSHOT_DIMENSION_2D {
+            return Err(NetError::Decode {
+                what: "instantané",
+                reason: format!(
+                    "dimension {dimension} non gérée par ce client (attendu {SNAPSHOT_DIMENSION_2D})"
+                ),
+            });
+        }
         let tick = r.u32()?;
         let ack_input = r.u32()?;
+        let origin = Vec2::new(r.f32()?, r.f32()?);
+        let own = if r.u8()? == 1 {
+            Some(SnapshotEntity {
+                net_id: r.u32()?,
+                position: Vec2::new(r.f32()?, r.f32()?),
+                rotation: r.f32()?,
+            })
+        } else {
+            None
+        };
         let count = r.u16()?;
         let mut entities = Vec::with_capacity(usize::from(count));
         for _ in 0..count {
-            let net_id = r.u32()?;
-            let x = r.f32()?;
-            let y = r.f32()?;
-            let rotation = r.f32()?;
+            let net_id = read_varint(&mut r)?;
+            let x = dequantize_coord(r.i16()?, origin.x);
+            let y = dequantize_coord(r.i16()?, origin.y);
+            let rotation = dequantize_angle(r.u8()?);
             entities.push(SnapshotEntity {
                 net_id,
                 position: Vec2::new(x, y),
@@ -336,6 +462,8 @@ impl Snapshot {
         Ok(Self {
             tick,
             ack_input,
+            origin,
+            own,
             entities,
         })
     }
@@ -368,22 +496,55 @@ mod tests {
     }
 
     #[test]
+    fn quantization_is_bounded() {
+        assert_eq!(quantize_coord(1e9, 0.0), i16::MAX);
+        assert!((dequantize_coord(quantize_coord(75.3, 10.0), 10.0) - 75.3).abs() <= POSITION_STEP);
+        assert_eq!(quantize_angle(std::f32::consts::TAU), 0);
+        assert_eq!(quantize_angle(-std::f32::consts::FRAC_PI_2), 192);
+    }
+
+    #[test]
     fn binary_round_trips() {
         let frame = InputFrame {
             first_seq: 41,
             inputs: vec![MoveInput::new(1, 0), MoveInput::new(-1, 1)],
         };
         assert_eq!(InputFrame::decode(&frame.encode()).unwrap(), frame);
+        let own = SnapshotEntity {
+            net_id: 1,
+            position: Vec2::new(1000.123, -2.5),
+            rotation: 0.1,
+        };
         let snap = Snapshot {
             tick: 9,
             ack_input: 42,
-            entities: vec![SnapshotEntity {
-                net_id: 3,
-                position: Vec2::new(1.5, -2.0),
-                rotation: 0.25,
-            }],
+            origin: Vec2::new(1000.0, 0.0),
+            own: Some(own),
+            entities: vec![
+                SnapshotEntity {
+                    net_id: 3,
+                    position: Vec2::new(1001.5, -2.0),
+                    rotation: 0.25,
+                },
+                SnapshotEntity {
+                    net_id: 300,
+                    position: Vec2::new(950.0, 60.0),
+                    rotation: 0.0,
+                },
+            ],
         };
-        assert_eq!(Snapshot::decode(&snap.encode()).unwrap(), snap);
+        let bytes = snap.encode();
+        assert_eq!(
+            bytes.len(),
+            SNAPSHOT_HEADER_BYTES + entry_size(3) + entry_size(300)
+        );
+        let back = Snapshot::decode(&bytes).unwrap();
+        assert_eq!(back.own, Some(own), "joueur local en pleine précision");
+        for (a, b) in back.entities.iter().zip(&snap.entities) {
+            assert_eq!(a.net_id, b.net_id);
+            assert!((a.position - b.position).length() < POSITION_STEP);
+            assert!((a.rotation - b.rotation).abs() < 0.03);
+        }
         assert!(Snapshot::decode(&frame.encode()).is_err());
     }
 }

@@ -9,8 +9,17 @@
 //! engine.tick();                        // logique du jeu
 //! net.send(&mut world, &registry);      // apparitions, mises à jour, instantanés
 //! ```
+//!
+//! Réplication (phase 9), pour chaque « spectateur » (vrai client ou bot) :
+//! - **AOI** : seules les entités des cellules voisines (grille ~50 m) sont connues ;
+//! - **delta** : une entité n'est envoyée que si son état quantifié a changé (plus deux
+//!   renvois pour couvrir une perte, et un rafraîchissement toutes les 2 s) ;
+//! - **quantification** : positions sur 16 bits autour du centre de la cellule ;
+//! - **priorité par distance** : budget d'octets par instantané, les plus proches d'abord ;
+//! - **tick lointain réduit** : au-delà d'une cellule, 10 Hz au lieu de 20.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -24,11 +33,13 @@ use renet2_netcode::{
 };
 use se_ecs::{ComponentRegistry, Name, SerializedComponents, Sprite, Transform};
 
+use crate::aoi::{AoiGrid, Cell, ENTER_RADIUS, LEAVE_RADIUS};
+use crate::bots::BotBrain;
 use crate::movement::{MoveInput, NetId, Player, Replicated, apply_input, player_color};
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, InputFrame, NETCODE_PROTOCOL_ID,
-    PROTOCOL_VERSION, RejectReason, ServerMessage, Snapshot, SnapshotEntity, connection_config,
-    decode_json, encode_json,
+    POSITION_STEP, PROTOCOL_VERSION, RejectReason, SNAPSHOT_HEADER_BYTES, ServerMessage, Snapshot,
+    SnapshotEntity, connection_config, decode_json, encode_json, entry_size, quantize_angle,
 };
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
@@ -42,6 +53,18 @@ const REJECT_GRACE: Duration = Duration::from_millis(500);
 const INPUT_BACKLOG: usize = 8;
 /// Entrées gardées au maximum par client.
 const MAX_QUEUED_INPUTS: usize = 64;
+/// Budget d'octets des entités d'un instantané (≈ 15 Ko/s à 20 Hz, en-têtes compris).
+pub const SNAPSHOT_BUDGET: usize = 700;
+/// Renvois d'une entité après son dernier changement (couvre la perte d'un instantané).
+const REDUNDANT_SENDS: u8 = 2;
+/// Période de rafraîchissement complet (ticks), étalée selon l'identifiant.
+const REFRESH_TICKS: u32 = 40;
+/// Les composants répliqués (hors `Transform`) d'une entité sont comparés un tick sur
+/// `COMPONENT_CHECK_TICKS` (étalé selon l'identifiant) : une couleur changée arrive en
+/// 200 ms au plus, sans sérialiser 1000 entités à chaque tick.
+const COMPONENT_CHECK_TICKS: u32 = 4;
+/// Surcoût estimé par paquet (UDP + IP + `netcode` + `renet2`), pour les mesures de débit.
+pub const PACKET_OVERHEAD: usize = 28 + 40;
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
 pub type SessionToken = String;
@@ -78,22 +101,46 @@ pub enum ServerEvent {
     },
 }
 
+/// Marque l'entité d'un bot (côté serveur).
+#[derive(bevy_ecs::component::Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Bot;
+
+/// Statistiques d'un spectateur (outil MCP `list_players`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewerStats {
+    /// Nom.
+    pub name: String,
+    /// Entité contrôlée.
+    pub net_id: u32,
+    /// `true` pour un bot.
+    pub bot: bool,
+    /// Connexion (`None` pour un bot).
+    pub client_id: Option<u64>,
+    /// Position (m).
+    pub position: Vec2,
+    /// Octets envoyés sur la dernière seconde (charge utile + surcoût estimé des paquets).
+    pub bytes_per_sec: u32,
+    /// Débit mesuré par `renet2` (vrais clients seulement).
+    pub measured_bytes_per_sec: Option<f64>,
+    /// Aller-retour (ms, vrais clients seulement).
+    pub rtt_ms: Option<f64>,
+    /// Entités connues (dans la zone d'intérêt).
+    pub visible: usize,
+}
+
 #[derive(Debug)]
 enum SlotState {
     /// Connecté au niveau `netcode`, `hello` pas encore reçu.
     AwaitingHello { since: Instant },
     /// Refusé : coupure à `at`.
     Rejected { at: Instant },
-    /// En jeu.
-    Playing { entity: Entity, token: SessionToken },
+    /// En jeu : contrôle l'entité `net_id`.
+    Playing { net_id: u32, token: SessionToken },
 }
 
 #[derive(Debug)]
 struct ClientSlot {
     state: SlotState,
-    inputs: BTreeMap<u32, MoveInput>,
-    last_applied: u32,
-    known: HashSet<u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -109,6 +156,60 @@ struct Tracked {
     entity: Entity,
     /// Composants répliqués hors `Transform`, tels qu'envoyés la dernière fois.
     components: SerializedComponents,
+    position: Vec2,
+    rotation: f32,
+    /// État quantifié absolu (comparaison pour le delta).
+    key: (i32, i32, u8),
+    /// Cellule de la grille AOI.
+    cell: Cell,
+}
+
+/// Ce qu'un spectateur sait d'une entité.
+#[derive(Debug, Clone, Copy)]
+struct Known {
+    sent: Option<(i32, i32, u8)>,
+    redundant: u8,
+}
+
+#[derive(Debug)]
+enum ViewerKind {
+    Remote { client_id: u64 },
+    Bot { brain: BotBrain },
+}
+
+#[derive(Debug)]
+struct Viewer {
+    entity: Entity,
+    name: String,
+    kind: ViewerKind,
+    inputs: BTreeMap<u32, MoveInput>,
+    last_applied: u32,
+    known: HashMap<u32, Known>,
+    /// Cellule au tick précédent (`None` : zone d'intérêt à recalculer entièrement).
+    cell: Option<Cell>,
+    /// Octets par tick sur la dernière seconde (tampon circulaire).
+    bytes: Vec<u32>,
+    ticks_seen: u32,
+}
+
+impl Viewer {
+    fn new(entity: Entity, name: String, kind: ViewerKind, ring: usize) -> Self {
+        Self {
+            entity,
+            name,
+            kind,
+            inputs: BTreeMap::new(),
+            last_applied: 0,
+            known: HashMap::new(),
+            cell: None,
+            bytes: vec![0; ring.max(1)],
+            ticks_seen: 0,
+        }
+    }
+
+    fn bytes_per_sec(&self) -> u32 {
+        self.bytes.iter().sum()
+    }
 }
 
 /// Serveur de jeu.
@@ -119,9 +220,12 @@ pub struct NetServer {
     replication: ReplicationRegistry,
     clients: HashMap<u64, ClientSlot>,
     sessions: HashMap<SessionToken, Session>,
-    tracked: BTreeMap<u32, Tracked>,
+    tracked: HashMap<u32, Tracked>,
+    viewers: BTreeMap<u32, Viewer>,
+    grid: AoiGrid,
     next_net_id: u32,
     next_color: u64,
+    next_bot: u64,
     tick: u32,
     events: Vec<ServerEvent>,
     bytes_sent_last_tick: usize,
@@ -136,8 +240,18 @@ fn now_since_epoch() -> Duration {
 fn new_token() -> SessionToken {
     generate_random_bytes::<16>()
         .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+        .fold(String::with_capacity(32), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
+}
+
+fn key_of(position: Vec2, rotation: f32) -> (i32, i32, u8) {
+    (
+        (position.x / POSITION_STEP).round() as i32,
+        (position.y / POSITION_STEP).round() as i32,
+        quantize_angle(rotation),
+    )
 }
 
 impl NetServer {
@@ -183,13 +297,22 @@ impl NetServer {
             replication,
             clients: HashMap::new(),
             sessions: HashMap::new(),
-            tracked: BTreeMap::new(),
+            tracked: HashMap::new(),
+            viewers: BTreeMap::new(),
+            grid: AoiGrid::new(config.aoi_cell_size),
             next_net_id: 1,
             next_color: 0,
+            next_bot: 0,
             tick: 0,
             events: Vec::new(),
             bytes_sent_last_tick: 0,
         })
+    }
+
+    /// Configuration utilisée.
+    #[must_use]
+    pub fn config(&self) -> &ServerConfig {
+        &self.config
     }
 
     /// Adresse UDP locale réellement ouverte.
@@ -203,13 +326,25 @@ impl NetServer {
         std::mem::take(&mut self.events)
     }
 
-    /// Joueurs en jeu.
+    /// Joueurs humains en jeu.
     #[must_use]
     pub fn player_count(&self) -> usize {
-        self.clients
+        self.viewers
             .values()
-            .filter(|c| matches!(c.state, SlotState::Playing { .. }))
+            .filter(|v| matches!(v.kind, ViewerKind::Remote { .. }))
             .count()
+    }
+
+    /// Bots en jeu.
+    #[must_use]
+    pub fn bot_count(&self) -> usize {
+        self.viewers.len() - self.player_count()
+    }
+
+    /// Entités répliquées suivies.
+    #[must_use]
+    pub fn entity_count(&self) -> usize {
+        self.tracked.len()
     }
 
     /// Connexions ouvertes (y compris en cours de handshake).
@@ -224,10 +359,61 @@ impl NetServer {
         self.tick
     }
 
-    /// Octets d'instantanés envoyés au dernier tick (tous clients).
+    /// Octets (charge utile) envoyés au dernier tick, tous spectateurs confondus.
     #[must_use]
     pub fn bytes_sent_last_tick(&self) -> usize {
         self.bytes_sent_last_tick
+    }
+
+    /// Statistiques de chaque joueur et bot, par identifiant d'entité.
+    #[must_use]
+    pub fn viewer_stats(&self, world: &World) -> Vec<ViewerStats> {
+        self.viewers
+            .iter()
+            .map(|(net_id, v)| {
+                let client_id = match v.kind {
+                    ViewerKind::Remote { client_id } => Some(client_id),
+                    ViewerKind::Bot { .. } => None,
+                };
+                ViewerStats {
+                    name: v.name.clone(),
+                    net_id: *net_id,
+                    bot: client_id.is_none(),
+                    client_id,
+                    position: world
+                        .get::<Transform>(v.entity)
+                        .map_or(Vec2::ZERO, |t| t.translation),
+                    bytes_per_sec: v.bytes_per_sec(),
+                    measured_bytes_per_sec: client_id.map(|id| self.server.bytes_sent_per_sec(id)),
+                    rtt_ms: client_id.map(|id| self.server.rtt(id) * 1000.0),
+                    visible: v.known.len(),
+                }
+            })
+            .collect()
+    }
+
+    /// Débit (octets/s) moyen et maximal par spectateur ayant au moins une seconde d'historique.
+    #[must_use]
+    pub fn bandwidth_per_viewer(&self) -> (f64, u32) {
+        let ring = self.ring_len() as u32;
+        let rates: Vec<u32> = self
+            .viewers
+            .values()
+            .filter(|v| v.ticks_seen >= ring)
+            .map(Viewer::bytes_per_sec)
+            .collect();
+        if rates.is_empty() {
+            return (0.0, 0);
+        }
+        let sum: u64 = rates.iter().map(|r| u64::from(*r)).sum();
+        (
+            sum as f64 / rates.len() as f64,
+            rates.iter().copied().max().unwrap_or(0),
+        )
+    }
+
+    fn ring_len(&self) -> usize {
+        self.config.tick_rate.round().max(1.0) as usize
     }
 
     /// Reçoit les paquets, gère connexions, handshakes et entrées.
@@ -247,9 +433,6 @@ impl NetServer {
                             state: SlotState::AwaitingHello {
                                 since: Instant::now(),
                             },
-                            inputs: BTreeMap::new(),
-                            last_applied: 0,
-                            known: HashSet::new(),
                         },
                     );
                 }
@@ -294,15 +477,17 @@ impl NetServer {
             return;
         };
         let mut name = None;
-        if let SlotState::Playing { entity, token } = slot.state {
+        if let SlotState::Playing { net_id, token } = slot.state
+            && let Some(viewer) = self.viewers.remove(&net_id)
+        {
             if let Some(session) = self.sessions.get_mut(&token) {
-                if let Some(t) = world.get::<Transform>(entity) {
+                if let Some(t) = world.get::<Transform>(viewer.entity) {
                     session.position = t.translation;
                 }
                 session.connected = false;
                 name = Some(session.name.clone());
             }
-            world.despawn(entity);
+            world.despawn(viewer.entity);
         }
         self.events.push(ServerEvent::Disconnected {
             client_id,
@@ -424,6 +609,39 @@ impl NetServer {
         self.accept(client_id, name, session_token, world);
     }
 
+    fn alloc_net_id(&mut self) -> u32 {
+        let id = self.next_net_id;
+        self.next_net_id += 1;
+        id
+    }
+
+    fn spawn_avatar(
+        &mut self,
+        world: &mut World,
+        name: &str,
+        position: Vec2,
+        color: [f32; 4],
+        client_id: u64,
+    ) -> (u32, Entity) {
+        let mut sprite = Sprite::new(self.config.player_sprite.clone());
+        sprite.color = color;
+        let net_id = self.alloc_net_id();
+        let entity = world
+            .spawn((
+                Transform::from_xy(position.x, position.y),
+                sprite,
+                Name::new(name),
+                Player {
+                    client_id,
+                    name: name.to_owned(),
+                },
+                Replicated,
+                NetId(net_id),
+            ))
+            .id();
+        (net_id, entity)
+    }
+
     fn accept(
         &mut self,
         client_id: u64,
@@ -440,41 +658,32 @@ impl NetServer {
         let resumable = token.filter(|t| self.sessions.get(t).is_some_and(|s| !s.connected));
         let resumed = resumable.is_some();
         let token = resumable.unwrap_or_else(new_token);
+        let spawn = self.config.spawn;
+        let next_color = &mut self.next_color;
         let session = self.sessions.entry(token.clone()).or_insert_with(|| {
-            let index = self.next_color;
-            self.next_color += 1;
+            let index = *next_color;
+            *next_color += 1;
             // Petit décalage pour que les joueurs n'apparaissent pas les uns sur les autres.
             let offset = Vec2::new((index % 5) as f32 * 1.5, (index / 5 % 5) as f32 * -1.5);
             Session {
                 name: name.clone(),
-                position: self.config.spawn + offset,
+                position: spawn + offset,
                 color_index: index,
                 connected: false,
             }
         });
         session.connected = true;
         session.name = name.clone();
-        let mut sprite = Sprite::new(self.config.player_sprite.clone());
-        sprite.color = player_color(session.color_index);
-        let position = session.position;
-        let net_id = self.next_net_id;
-        self.next_net_id += 1;
-        let entity = world
-            .spawn((
-                Transform::from_xy(position.x, position.y),
-                sprite,
-                Name::new(name.clone()),
-                Player {
-                    client_id,
-                    name: name.clone(),
-                },
-                Replicated,
-                NetId(net_id),
-            ))
-            .id();
+        let (position, color) = (session.position, player_color(session.color_index));
+        let (net_id, entity) = self.spawn_avatar(world, &name, position, color, client_id);
+        let ring = self.ring_len();
+        self.viewers.insert(
+            net_id,
+            Viewer::new(entity, name.clone(), ViewerKind::Remote { client_id }, ring),
+        );
         if let Some(slot) = self.clients.get_mut(&client_id) {
             slot.state = SlotState::Playing {
-                entity,
+                net_id,
                 token: token.clone(),
             };
         }
@@ -497,138 +706,372 @@ impl NetServer {
     }
 
     fn on_inputs(&mut self, client_id: u64, frame: &InputFrame) {
-        let Some(slot) = self.clients.get_mut(&client_id) else {
+        let Some(SlotState::Playing { net_id, .. }) =
+            self.clients.get(&client_id).map(|s| &s.state)
+        else {
             return;
         };
-        if !matches!(slot.state, SlotState::Playing { .. }) {
+        let Some(viewer) = self.viewers.get_mut(net_id) else {
             return;
-        }
+        };
         for (i, input) in frame.inputs.iter().enumerate() {
             let seq = frame.first_seq.wrapping_add(i as u32);
-            if seq > slot.last_applied {
-                slot.inputs.entry(seq).or_insert(*input);
+            if seq > viewer.last_applied {
+                viewer.inputs.entry(seq).or_insert(*input);
             }
         }
-        while slot.inputs.len() > MAX_QUEUED_INPUTS {
-            slot.inputs.pop_first();
+        while viewer.inputs.len() > MAX_QUEUED_INPUTS {
+            viewer.inputs.pop_first();
         }
     }
 
-    /// Applique les entrées en attente : une par joueur et par tick (deux en cas de retard).
+    /// Donne tout de suite un `NetId` aux entités `Replicated` qui n'en ont pas (ex. la scène
+    /// chargée au démarrage), pour qu'elles gardent un ordre d'affichage antérieur aux joueurs.
+    pub fn assign_net_ids(&mut self, world: &mut World) {
+        let mut query = world.query_filtered::<Entity, (
+            bevy_ecs::query::With<Replicated>,
+            bevy_ecs::query::Without<NetId>,
+        )>();
+        let mut entities: Vec<Entity> = query.iter(world).collect();
+        entities.sort_unstable_by_key(|e| e.index_u32());
+        for entity in entities {
+            let id = self.alloc_net_id();
+            world.entity_mut(entity).insert(NetId(id));
+        }
+    }
+
+    /// Ajoute `count` bots répartis au hasard dans la zone `bot_area` autour du point
+    /// d'apparition. Renvoie leurs identifiants d'entité.
+    pub fn spawn_bots(&mut self, world: &mut World, count: usize) -> Vec<u32> {
+        let center = self.config.spawn;
+        let half = self.config.bot_area.abs();
+        let ring = self.ring_len();
+        let mut ids = Vec::with_capacity(count);
+        for _ in 0..count {
+            self.next_bot += 1;
+            let index = self.next_bot;
+            let mut brain = BotBrain::new(index, center - half, center + half);
+            let position = brain.random_position();
+            let name = format!("bot_{index:04}");
+            let color = [0.75, 0.75, 0.8, 1.0];
+            let (net_id, entity) = self.spawn_avatar(world, &name, position, color, 0);
+            world.entity_mut(entity).insert(Bot);
+            self.viewers.insert(
+                net_id,
+                Viewer::new(entity, name, ViewerKind::Bot { brain }, ring),
+            );
+            ids.push(net_id);
+        }
+        ids
+    }
+
+    /// Retire `count` bots (les plus récents), ou tous si `None`. Renvoie le nombre retiré.
+    pub fn kick_bots(&mut self, world: &mut World, count: Option<usize>) -> usize {
+        let mut bots: Vec<u32> = self
+            .viewers
+            .iter()
+            .filter(|(_, v)| matches!(v.kind, ViewerKind::Bot { .. }))
+            .map(|(id, _)| *id)
+            .collect();
+        bots.reverse();
+        let take = count.unwrap_or(bots.len()).min(bots.len());
+        for net_id in &bots[..take] {
+            if let Some(viewer) = self.viewers.remove(net_id) {
+                world.despawn(viewer.entity);
+            }
+        }
+        take
+    }
+
+    /// Applique les entrées en attente : une par joueur et par tick (deux en cas de retard),
+    /// et fait marcher les bots.
     ///
     /// Les entrées sont appliquées dans l'ordre de leur numéro ; une entrée perdue (trou
     /// dans la suite) est sautée dès qu'une plus récente est disponible.
     pub fn apply_inputs(&mut self, world: &mut World, dt: f32) {
         let speed = self.config.player_speed;
-        for slot in self.clients.values_mut() {
-            let SlotState::Playing { entity, .. } = slot.state else {
+        for viewer in self.viewers.values_mut() {
+            let Some(mut transform) = world.get_mut::<Transform>(viewer.entity) else {
                 continue;
             };
-            let count = if slot.inputs.len() > INPUT_BACKLOG {
-                2
-            } else {
-                1
-            };
-            for _ in 0..count {
-                let Some((seq, input)) = slot.inputs.pop_first() else {
-                    break;
-                };
-                slot.last_applied = seq;
-                if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+            match &mut viewer.kind {
+                ViewerKind::Remote { .. } => {
+                    let count = if viewer.inputs.len() > INPUT_BACKLOG {
+                        2
+                    } else {
+                        1
+                    };
+                    for _ in 0..count {
+                        let Some((seq, input)) = viewer.inputs.pop_first() else {
+                            break;
+                        };
+                        viewer.last_applied = seq;
+                        *transform = apply_input(*transform, input, dt, speed);
+                    }
+                }
+                ViewerKind::Bot { brain } => {
+                    let input = brain.next_input(transform.translation);
                     *transform = apply_input(*transform, input, dt, speed);
                 }
             }
         }
     }
 
-    /// Réplique l'état vers les clients puis envoie les paquets.
+    /// Réplique l'état vers les clients (et les bots) puis envoie les paquets.
     pub fn send(&mut self, world: &mut World, registry: &ComponentRegistry) {
         self.tick = self.tick.wrapping_add(1);
         let changes = self.track_entities(world, registry);
-        let mut entities: Vec<SnapshotEntity> = Vec::with_capacity(self.tracked.len());
-        for (net_id, tracked) in &self.tracked {
-            if let Some(t) = world.get::<Transform>(tracked.entity) {
-                entities.push(SnapshotEntity {
-                    net_id: *net_id,
-                    position: t.translation,
-                    rotation: t.rotation,
-                });
-            }
+        self.grid.clear();
+        for (net_id, t) in &self.tracked {
+            self.grid.insert(*net_id, t.position);
         }
-        let mut bytes = 0;
-        let ids: Vec<u64> = self.clients.keys().copied().collect();
-        for client_id in ids {
-            let Some(slot) = self.clients.get_mut(&client_id) else {
+        let mut spawn_cache: HashMap<u32, Vec<u8>> = HashMap::new();
+        let mut total = 0;
+        let ring = self.ring_len();
+        let tick = self.tick;
+        let viewer_ids: Vec<u32> = self.viewers.keys().copied().collect();
+        for viewer_id in viewer_ids {
+            let Some(mut viewer) = self.viewers.remove(&viewer_id) else {
                 continue;
             };
-            if !matches!(slot.state, SlotState::Playing { .. }) {
+            let bytes = self.replicate_to(
+                viewer_id,
+                &mut viewer,
+                &changes,
+                world,
+                registry,
+                &mut spawn_cache,
+            );
+            viewer.bytes[tick as usize % ring] = bytes as u32;
+            viewer.ticks_seen = viewer.ticks_seen.saturating_add(1);
+            total += bytes;
+            self.viewers.insert(viewer_id, viewer);
+        }
+        self.bytes_sent_last_tick = total;
+        self.transport.send_packets(&mut self.server);
+    }
+
+    /// Prépare (et envoie aux vrais clients) la réplication d'un spectateur. Renvoie les
+    /// octets du tick, surcoût des paquets compris.
+    fn replicate_to(
+        &mut self,
+        viewer_id: u32,
+        viewer: &mut Viewer,
+        changes: &Changes,
+        world: &World,
+        registry: &ComponentRegistry,
+        spawn_cache: &mut HashMap<u32, Vec<u8>>,
+    ) -> usize {
+        let Some(me) = self.tracked.get(&viewer_id) else {
+            return 0;
+        };
+        let (my_position, my_rotation) = (me.position, me.rotation);
+        let cell = self.grid.cell_of(my_position);
+        let origin = self.grid.cell_center(cell);
+        let mut reliable: Vec<Vec<u8>> = Vec::new();
+        let despawn = |net_id: u32| encode_json(&ServerMessage::Despawn { net_id });
+
+        // Zone d'intérêt, incrémentale : rescan complet seulement si le spectateur change de
+        // cellule ; sinon on ne regarde que les entités qui ont changé de cellule ce tick.
+        for net_id in &changes.removed {
+            if viewer.known.remove(net_id).is_some() {
+                reliable.push(despawn(*net_id));
+            }
+        }
+        let mut entering: Vec<u32> = Vec::new();
+        if viewer.cell == Some(cell) {
+            for (net_id, entity_cell) in &changes.moved {
+                let distance = AoiGrid::cell_distance(*entity_cell, cell);
+                if viewer.known.contains_key(net_id) {
+                    if distance > LEAVE_RADIUS && *net_id != viewer_id {
+                        viewer.known.remove(net_id);
+                        reliable.push(despawn(*net_id));
+                    }
+                } else if distance <= ENTER_RADIUS || *net_id == viewer_id {
+                    entering.push(*net_id);
+                }
+            }
+        } else {
+            let tracked = &self.tracked;
+            viewer.known.retain(|net_id, _| {
+                let keep = tracked.get(net_id).is_some_and(|t| {
+                    *net_id == viewer_id || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                });
+                if !keep {
+                    reliable.push(despawn(*net_id));
+                }
+                keep
+            });
+            entering.extend(
+                self.grid
+                    .around(cell, ENTER_RADIUS)
+                    .map(|(id, _)| id)
+                    .filter(|id| !viewer.known.contains_key(id)),
+            );
+            if !viewer.known.contains_key(&viewer_id) {
+                entering.push(viewer_id);
+            }
+            viewer.cell = Some(cell);
+        }
+        entering.sort_unstable();
+        entering.dedup();
+        for net_id in entering {
+            let Some(t) = self.tracked.get(&net_id) else {
+                continue;
+            };
+            let message = spawn_cache.entry(net_id).or_insert_with(|| {
+                encode_json(&ServerMessage::Spawn {
+                    net_id,
+                    components: self.replication.serialize(world, registry, t.entity, true),
+                })
+            });
+            reliable.push(message.clone());
+            viewer.known.insert(
+                net_id,
+                Known {
+                    sent: None,
+                    redundant: 0,
+                },
+            );
+        }
+        for (net_id, components) in &changes.updated {
+            if viewer.known.contains_key(net_id) {
+                reliable.push(encode_json(&ServerMessage::Update {
+                    net_id: *net_id,
+                    components: components.clone(),
+                }));
+            }
+        }
+
+        // Instantané : delta, 10 Hz au loin, priorité par distance, budget d'octets.
+        let near = self.grid.cell_size();
+        let tick = self.tick;
+        let mut candidates: Vec<(f32, u32)> = Vec::new();
+        for (net_id, known) in &viewer.known {
+            if *net_id == viewer_id {
                 continue;
             }
-            let mut messages = Vec::new();
-            for net_id in &changes.removed {
-                if slot.known.remove(net_id) {
-                    messages.push(ServerMessage::Despawn { net_id: *net_id });
-                }
+            let Some(t) = self.tracked.get(net_id) else {
+                continue;
+            };
+            let distance = t.position.distance(my_position);
+            let changed = known.sent != Some(t.key);
+            let refresh = (tick.wrapping_add(*net_id)) % REFRESH_TICKS == 0;
+            if !(changed || known.redundant > 0 || refresh) {
+                continue;
             }
-            for (net_id, tracked) in &self.tracked {
-                if slot.known.insert(*net_id) {
-                    messages.push(ServerMessage::Spawn {
-                        net_id: *net_id,
-                        components: self.replication.serialize(
-                            world,
-                            registry,
-                            tracked.entity,
-                            true,
-                        ),
-                    });
-                } else if let Some(components) = changes.updated.get(net_id) {
-                    messages.push(ServerMessage::Update {
-                        net_id: *net_id,
-                        components: components.clone(),
-                    });
-                }
+            let far_skip = distance > near && (tick.wrapping_add(*net_id)) % 2 != 0;
+            if far_skip && known.sent.is_some() {
+                continue;
             }
-            let snapshot = Snapshot {
-                tick: self.tick,
-                ack_input: slot.last_applied,
-                entities: entities.clone(),
+            candidates.push((distance, *net_id));
+        }
+        // Seuls les plus proches tiennent dans le budget : sélection partielle (O(n)) puis tri
+        // de ceux-là seulement, au lieu de trier toute la foule.
+        let fits = SNAPSHOT_BUDGET / entry_size(1) + 1;
+        let by_distance = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+        if candidates.len() > fits {
+            candidates.select_nth_unstable_by(fits, by_distance);
+            candidates.truncate(fits);
+        }
+        candidates.sort_by(by_distance);
+        let mut budget = SNAPSHOT_BUDGET;
+        let mut entities = Vec::with_capacity(candidates.len());
+        for (_, net_id) in candidates {
+            let size = entry_size(net_id);
+            if size > budget {
+                break; // les plus lointains attendent le tick suivant
             }
-            .encode();
-            bytes += snapshot.len();
-            for message in &messages {
+            budget -= size;
+            let (Some(t), Some(known)) = (self.tracked.get(&net_id), viewer.known.get_mut(&net_id))
+            else {
+                continue;
+            };
+            if known.sent == Some(t.key) {
+                known.redundant = known.redundant.saturating_sub(1);
+            } else {
+                known.redundant = REDUNDANT_SENDS;
+                known.sent = Some(t.key);
+            }
+            entities.push(SnapshotEntity {
+                net_id,
+                position: t.position,
+                rotation: t.rotation,
+            });
+        }
+        let snapshot = Snapshot {
+            tick,
+            ack_input: viewer.last_applied,
+            origin,
+            own: Some(SnapshotEntity {
+                net_id: viewer_id,
+                position: my_position,
+                rotation: my_rotation,
+            }),
+            entities,
+        }
+        .encode();
+        debug_assert!(snapshot.len() <= SNAPSHOT_HEADER_BYTES + SNAPSHOT_BUDGET);
+        let mut bytes = snapshot.len() + PACKET_OVERHEAD;
+        bytes += reliable.iter().map(Vec::len).sum::<usize>();
+        if let ViewerKind::Remote { client_id } = viewer.kind {
+            for message in reliable {
                 self.server
-                    .send_message(client_id, CHANNEL_RELIABLE, encode_json(message));
+                    .send_message(client_id, CHANNEL_RELIABLE, message);
             }
             self.server
                 .send_message(client_id, CHANNEL_UNRELIABLE, snapshot);
         }
-        self.bytes_sent_last_tick = bytes;
-        self.transport.send_packets(&mut self.server);
+        bytes
     }
 
-    /// Attribue les `NetId`, détecte disparitions et composants modifiés.
+    /// Attribue les `NetId`, relève positions, cellules, disparitions et composants modifiés.
     fn track_entities(&mut self, world: &mut World, registry: &ComponentRegistry) -> Changes {
-        let mut query = world.query::<(Entity, &Replicated, Option<&NetId>)>();
-        let found: Vec<(Entity, Option<NetId>)> = query
+        let mut query = world.query::<(Entity, &Replicated, Option<&NetId>, Option<&Transform>)>();
+        let found: Vec<(Entity, Option<NetId>, Transform)> = query
             .iter(world)
-            .map(|(e, _, id)| (e, id.copied()))
+            .map(|(e, _, id, t)| (e, id.copied(), t.copied().unwrap_or_default()))
             .collect();
         let mut alive = HashSet::with_capacity(found.len());
-        for (entity, id) in found {
+        let mut moved = Vec::new();
+        for (entity, id, transform) in found {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
-                    let id = self.next_net_id;
-                    self.next_net_id += 1;
+                    let id = self.alloc_net_id();
                     world.entity_mut(entity).insert(NetId(id));
                     id
                 }
             };
             alive.insert(net_id);
-            self.tracked.entry(net_id).or_insert_with(|| Tracked {
-                entity,
-                components: SerializedComponents::new(),
-            });
+            let cell = self.grid.cell_of(transform.translation);
+            let key = key_of(transform.translation, transform.rotation);
+            match self.tracked.get_mut(&net_id) {
+                Some(entry) => {
+                    if entry.cell != cell {
+                        moved.push((net_id, cell));
+                    }
+                    entry.entity = entity;
+                    entry.position = transform.translation;
+                    entry.rotation = transform.rotation;
+                    entry.key = key;
+                    entry.cell = cell;
+                }
+                None => {
+                    moved.push((net_id, cell));
+                    self.tracked.insert(
+                        net_id,
+                        Tracked {
+                            entity,
+                            components: SerializedComponents::new(),
+                            position: transform.translation,
+                            rotation: transform.rotation,
+                            key,
+                            cell,
+                        },
+                    );
+                }
+            }
         }
         let removed: Vec<u32> = self
             .tracked
@@ -640,7 +1083,12 @@ impl NetServer {
             self.tracked.remove(id);
         }
         let mut updated = HashMap::new();
+        let tick = self.tick;
         for (net_id, tracked) in &mut self.tracked {
+            let first = tracked.components.is_empty();
+            if !first && (tick.wrapping_add(*net_id)) % COMPONENT_CHECK_TICKS != 0 {
+                continue;
+            }
             let current = self
                 .replication
                 .serialize(world, registry, tracked.entity, false);
@@ -650,14 +1098,18 @@ impl NetServer {
                     .filter(|(k, v)| tracked.components.get(*k) != Some(*v))
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
-                let first = tracked.components.is_empty();
                 tracked.components = current;
                 if !first && !changed.is_empty() {
                     updated.insert(*net_id, changed);
                 }
             }
         }
-        Changes { removed, updated }
+        moved.sort_unstable();
+        Changes {
+            updated,
+            moved,
+            removed,
+        }
     }
 
     /// Coupe toutes les connexions (arrêt propre du serveur).
@@ -667,8 +1119,10 @@ impl NetServer {
 }
 
 struct Changes {
-    removed: Vec<u32>,
     updated: HashMap<u32, SerializedComponents>,
+    /// Entités nouvelles ou ayant changé de cellule, avec leur cellule.
+    moved: Vec<(u32, Cell)>,
+    removed: Vec<u32>,
 }
 
 fn version_reason(client: u32) -> RejectReason {

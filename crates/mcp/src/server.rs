@@ -21,7 +21,7 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::{McpConfig, McpRequest, Permission, ToolContent, tool_defs};
+use crate::{McpConfig, McpRequest, Permission, ToolContent, ToolDef, tool_defs};
 
 /// Le moteur doit répondre en moins de ce délai (il traite les requêtes entre deux images).
 const ENGINE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -37,6 +37,8 @@ struct EngineServer {
     requests: Sender<McpRequest>,
     /// Client imposé (stdio) ; sinon déduit du jeton HTTP.
     fixed_client: Option<String>,
+    /// Outils propres à l'application (ex. outils du serveur de jeu), après ceux du moteur.
+    extra_tools: Arc<Vec<ToolDef>>,
 }
 
 fn bearer(value: &str) -> Option<&str> {
@@ -44,6 +46,12 @@ fn bearer(value: &str) -> Option<&str> {
 }
 
 impl EngineServer {
+    fn all_tools(&self) -> Vec<ToolDef> {
+        let mut tools = tool_defs();
+        tools.extend(self.extra_tools.iter().cloned());
+        tools
+    }
+
     fn client(
         &self,
         context: &RequestContext<RoleServer>,
@@ -98,7 +106,8 @@ impl ServerHandler for EngineServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        let tools = tool_defs()
+        let tools = self
+            .all_tools()
             .into_iter()
             .map(|def| {
                 let schema = match def.schema {
@@ -124,14 +133,11 @@ impl ServerHandler for EngineServer {
             Err(e) => return error(e),
         };
         let tool = request.name.to_string();
-        let Some(def) = tool_defs().into_iter().find(|d| d.name == tool) else {
+        let all = self.all_tools();
+        let Some(def) = all.iter().find(|d| d.name == tool).cloned() else {
             return error(format!(
                 "outil « {tool} » inconnu ; outils : {}",
-                tool_defs()
-                    .iter()
-                    .map(|t| t.name)
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                all.iter().map(|t| t.name).collect::<Vec<_>>().join(", ")
             ));
         };
         if !permissions.contains(&def.permission) {
@@ -199,6 +205,18 @@ impl McpServer {
     /// # Errors
     /// Texte lisible si le port est pris ou si la configuration n'a aucun client.
     pub fn start_http(config: McpConfig) -> Result<Self, String> {
+        Self::start_http_with_tools(config, Vec::new())
+    }
+
+    /// Comme [`Self::start_http`], avec des outils propres à l'application en plus de ceux du
+    /// moteur ; leurs appels arrivent aussi sur [`Self::requests`].
+    ///
+    /// # Errors
+    /// Voir [`Self::start_http`].
+    pub fn start_http_with_tools(
+        config: McpConfig,
+        extra_tools: Vec<ToolDef>,
+    ) -> Result<Self, String> {
         if config.clients.iter().all(|c| c.token.is_empty()) {
             return Err("configuration MCP sans client ni jeton : ajoutez un client".to_owned());
         }
@@ -225,6 +243,7 @@ impl McpServer {
             config: Arc::clone(&config),
             requests: tx,
             fixed_client: None,
+            extra_tools: Arc::new(extra_tools),
         };
         let service = StreamableHttpService::new(
             move || Ok(server.clone()),
@@ -259,6 +278,18 @@ impl McpServer {
     /// # Errors
     /// Texte lisible si le client est inconnu.
     pub fn start_stdio(config: McpConfig, client: &str) -> Result<Self, String> {
+        Self::start_stdio_with_tools(config, client, Vec::new())
+    }
+
+    /// Comme [`Self::start_stdio`], avec des outils propres à l'application.
+    ///
+    /// # Errors
+    /// Voir [`Self::start_stdio`].
+    pub fn start_stdio_with_tools(
+        config: McpConfig,
+        client: &str,
+        extra_tools: Vec<ToolDef>,
+    ) -> Result<Self, String> {
         if !config.clients.iter().any(|c| c.name == client) {
             return Err(format!(
                 "client MCP « {client} » absent de la configuration ; clients : {}",
@@ -276,6 +307,7 @@ impl McpServer {
             config: Arc::new(config),
             requests: tx,
             fixed_client: Some(client.to_owned()),
+            extra_tools: Arc::new(extra_tools),
         };
         let stop = shutdown.clone();
         let thread = std::thread::Builder::new()

@@ -11,6 +11,8 @@
 //! player_sprite = "test/smiley_16.png"
 //! player_speed = 4.0
 //! spawn = [0.0, 0.0]
+//! aoi_cell_size = 50.0                # zone d'intérêt : cellules de 50 m
+//! bot_area = [500.0, 500.0]           # demi-taille de la zone des bots
 //! ```
 
 use std::net::IpAddr;
@@ -65,6 +67,12 @@ pub struct ServerConfig {
     /// adresse non déclarée ; la boucle locale et l'IP du réseau local sont ajoutées seules.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub public_addresses: Vec<std::net::SocketAddr>,
+    /// Taille des cellules de la zone d'intérêt (m).
+    #[serde(default = "ServerConfig::default_cell_size")]
+    pub aoi_cell_size: f32,
+    /// Demi-taille de la zone où apparaissent et marchent les bots, autour de `spawn` (m).
+    #[serde(default = "ServerConfig::default_bot_area")]
+    pub bot_area: Vec2,
 }
 
 impl Default for ServerConfig {
@@ -81,6 +89,8 @@ impl Default for ServerConfig {
             player_speed: Self::default_player_speed(),
             spawn: Vec2::ZERO,
             public_addresses: Vec::new(),
+            aoi_cell_size: Self::default_cell_size(),
+            bot_area: Self::default_bot_area(),
         }
     }
 }
@@ -107,6 +117,12 @@ impl ServerConfig {
     fn default_player_speed() -> f32 {
         DEFAULT_PLAYER_SPEED
     }
+    fn default_cell_size() -> f32 {
+        crate::aoi::DEFAULT_CELL_SIZE
+    }
+    fn default_bot_area() -> Vec2 {
+        Vec2::splat(500.0)
+    }
 
     /// Lit et valide un texte `.seserver`.
     ///
@@ -129,6 +145,12 @@ impl ServerConfig {
             return Err(err(format!(
                 "tick_rate = {} hors limites (1 à 1000 Hz)",
                 config.tick_rate
+            )));
+        }
+        if !(1.0..=10_000.0).contains(&config.aoi_cell_size) {
+            return Err(err(format!(
+                "aoi_cell_size = {} hors limites (1 à 10 000 m)",
+                config.aoi_cell_size
             )));
         }
         if config.slots == 0 || config.slots > 4096 {
