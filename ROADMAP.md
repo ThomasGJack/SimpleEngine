@@ -60,9 +60,10 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 ## Bloc C — Contenu et mises à jour à chaud
 
-### [ ] Phase 11 — Ressources (niveau 1)
+### [x] Phase 11 — Ressources (niveau 1)
 - **Livrables :** crate `resources`, manifeste `.seres`, dossiers `server/`, `client/`, `shared/`, commandes `restart <ressource>`, outils MCP `list_resources`, `restart_resource`.
 - **Validé si :** 10 clients connectés, modification d'un script serveur et client d'une ressource → rechargement sans aucune déconnexion ni perte d'état.
+- **Validé par :** `crates/client/tests/net_resources.rs` (10 clients UDP réels, `restart demo` dans la console du serveur).
 
 ### [x] Phase 12 — Streaming d'assets (niveau 2)
 - **Livrables :** crate `assets`, hash par fichier, `.semanifest`, diff client/serveur, téléchargement HTTP en arrière-plan, purge du cache, chargement par zone, outil MCP `push_assets`.

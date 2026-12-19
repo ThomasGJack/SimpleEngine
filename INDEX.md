@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phases 12 et 14 (après les phases 6, 7, 8, 15 et 17)
+Dernière mise à jour : phase 11 (ressources, niveau 1), après les phases 6, 7, 8, 12, 14, 15 et 17
 
 ---
 
@@ -27,7 +27,7 @@ Dernière mise à jour : phases 12 et 14 (après les phases 6, 7, 8, 15 et 17)
 | `server` (paquet `server`, binaire) | Serveur headless autoritaire | 8 | Phase 8 faite (`.seserver`, scène répliquée, physique, 20 Hz) |
 | `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; phase 8 : mode multijoueur `--connect` |
 | `persist` | PostgreSQL | 10 | À créer |
-| `resources` | Ressources, hot reload | 11, 13 | À créer |
+| `resources` (paquet `se_resources`) | Ressources façon FiveM, hot reload niveau 1 | 11, 13 | Phase 11 faite (`.seres`, start/stop/restart, paquets client diffusés par `renet2`, console, outils MCP) |
 | `assets` (paquet `se_assets`) | Cache, hash, streaming, .sepak | 12 | Phase 12 faite (`.semanifest`, hash SHA-256, serveur HTTP, streaming par zone, purge du cache) ; `.sepak` en phase 16 |
 | `pixel` (paquet `se_pixel`) | Pixel art : formats, outils, animation | 14 | Phase 14 faite (`.sesprite`/`.seanim`/`.sepalette`, outils, `SpriteAnimation`, import Aseprite, `PixelEditor`) |
 | `platform` | Steam | 16 | À créer |
@@ -102,13 +102,13 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `host` | `crates/script/src/host.rs` | `ScriptHost` (`new`, `watch`, `reload`, `check`, `poll_changes`, `run_tick`, `loaded`, `reload_count`, `load_error`, `set_budget`, champ `logs`), `run_scripts` (système exclusif), `DEFAULT_TICK_BUDGET` | Machine Luau sandboxée, un environnement gelé par script, `on_tick(self, dt)` par ordre d'ID |
+| `host` | `crates/script/src/host.rs` | `ScriptHost` (`new`, `watch`, `reload`, `check`, `poll_changes`, `run_tick`, `loaded`, `reload_count`, `load_error`, `set_budget`, `set_load_filter`, `load_global`, `unload`, `unload_prefix`, `is_known`, `globals`, champ `logs`), `LoadFilter`, `run_scripts` (système exclusif), `DEFAULT_TICK_BUDGET` | Machine Luau sandboxée, un environnement gelé par script. Par tick : `on_start()` des scripts globaux (re)chargés, `on_tick(dt)` des globaux, puis `on_tick(self, dt)` des entités par ordre d'ID |
 | `api` | `crates/script/src/api.rs` | (interne) `entity.get/set/remove/create/delete/exists`, `world.query/tick`, `input.key_down(nom)`, `log.info/warn/error` | API exposée ; écritures = `Command::apply` |
 | `component` | `crates/script/src/component.rs` | `Script` (`path`), `Data` (objet JSON libre), `register_script_component` | Composants « Script » et « Data » (état de gameplay des scripts, dans l'ECS) |
 | `convert` | `crates/script/src/convert.rs` | (interne) `json_to_lua`, `lua_to_json` | JSON des composants ↔ tables Luau |
 | `log` | `crates/script/src/log.rs` | `ScriptLogs` (`push`, `push_lua_error`, `entries`, `since`), `ScriptLog`, `LogLevel` | Console : fichier + ligne |
 | `watch` | `crates/script/src/watch.rs` | (interne) `ScriptWatcher` | `notify` sur le dossier des scripts |
-| `error` | `crates/script/src/error.rs` | `ScriptError` | Erreurs lisibles |
+| `error` | `crates/script/src/error.rs` | `ScriptError` (dont `Denied` : refusé par le filtre) | Erreurs lisibles |
 
 Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p client -- assets/scenes/script_demo.sescene` puis modifier `assets/scripts/orbit.luau`.
 
@@ -125,8 +125,9 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `game_data` | `crates/mcp/src/game_data.rs` | (interne) `defs`, `call` | Phase 7 : outils des fichiers de jeu (`input.toml`, traductions, sons), confirmation avant écrasement |
 | `model_info` | `crates/mcp/src/model_info.rs` | (interne) `def`, `call` | Phase 18 : outil `inspect_model` (bornes, triangles, matériaux, os, animations d'un `.glb`, sans GPU) |
 
-Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 18 : `inspect_model`.
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée) ; phase 18 : `inspect_model`.
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
+Test phase 11 : `crates/mcp/tests/resource_tools.rs` (l'IA crée, écrit, redémarre et arrête une ressource uniquement par MCP).
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
 
 ### input (`se_input`)
@@ -185,17 +186,30 @@ Test : `crates/ui/tests/focus.rs`. Police : `assets/fonts/Manrope.ttf` (licence 
 
 Tests : unitaires dans chaque module (serveur + streaming réels sur `127.0.0.1`).
 
+### resources (`se_resources`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `manifest` | `crates/resources/src/manifest.rs` | `ResourceManifest` (`new`, `from_toml`, `load`, `to_toml`), `RESOURCE_MANIFEST_VERSION`, `RESOURCE_EXTENSION`, `is_valid_resource_name` | Manifeste `.seres` (TOML) : scripts globaux `server_scripts` / `client_scripts` / `shared_scripts`, `dependencies` |
+| `manager` | `crates/resources/src/manager.rs` | `ResourceManager` (`scan`, `refresh`, `install_filter`, `list`, `state`, `start`, `stop`, `restart`, `start_all`, `create`, `client_bundle`, `drain_outbox`, `started`, `root`, `side`), `Side` (`Server`, `Client`, `Local`), `ResourceState`, `ResourceInfo`, `RestartReport` (`summary`) | Découverte, ordre des dépendances (cycles détectés), redémarrage à chaud sans toucher l'ECS ; filtre de l'hôte (pas de `server/` côté client, ressource arrêtée refusée) ; côté serveur, paquets à diffuser |
+| `bundle` | `crates/resources/src/bundle.rs` | `ResourceBundle` (`stopped`, `byte_len`), `BundleFile`, `ClientResources` (`new`, `apply`, `install_filter`, `manager`, `applied`) | Scripts `client/` + `shared/` envoyés aux clients (JSON) et appliqués dans leur cache sans déconnexion |
+| `console` | `crates/resources/src/console.rs` | `ConsoleCommand` (`parse`, `execute`), `CONSOLE_HELP` | `list`, `start`, `stop`, `restart`, `ensure`, `refresh`, `help` |
+| `error` | `crates/resources/src/error.rs` | `ResourceError` | « ressource « x » introuvable ; ressources existantes : a, b » |
+
+Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (transport en mémoire qui sérialise les paquets en JSON). Validation sur le vrai réseau : `crates/client/tests/net_resources.rs` ; script serveur et script client modifiés, `restart demo` → nouvelle logique des deux côtés, mêmes entités, positions conservées, aucune reconnexion, code serveur jamais envoyé aux clients.
+
 ### client (binaire `client`)
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `main` | `crates/client/src/main.rs` | `main()` | Physique installée après les scripts. `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused`, `--serve-assets ADRESSE:PORT`, `--asset-server URL`, `--asset-cache D`, `--zones Z1,Z2\|all` ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
+| `main` | `crates/client/src/main.rs` | `main()` | Physique installée après les scripts. `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused`, `--serve-assets ADRESSE:PORT`, `--asset-server URL`, `--asset-cache D`, `--zones Z1,Z2\|all`, `--resources D` (ressources démarrées, console sur l'entrée standard) ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
 | `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load` → (id, taille), `reload_changed` (rechargement à chaud par date de fichier), `len`, `path_of`, `apply_sync` : textures rechargées en place après un streaming), `collect_sprites`, `find_asset_root`, `sprite_bounds`, `load_image`, `BUILTIN_WHITE` (`"@white"`, carré blanc intégré) | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
 | `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`, `apply_sync`) | Capture PNG hors écran (outil `screenshot`), 2D ou 3D |
 | `view3d` | `crates/client/src/view3d.rs` | `SceneModels` (`new`, `get_or_load`, `len`), `Scene3d` (`camera_or_framing`, `apply_animations`), `has_3d`, `collect_3d`, `render_window`, `render_offscreen` | Monde ECS → image 3D (caméra de la scène ou cadrage auto, soleil, modèles interpolés) |
 | `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`, `asset_server`) | Branche le serveur MCP sur la boucle du client |
 | `keys` | `crates/client/src/keys.rs` | `key_name`, `apply_key`, `release_all` | Clavier winit → ressource `PressedKeys` (noms : `w`, `space`, `arrowup`…) |
-| `net_game` | `crates/client/src/net_game.rs` | `run`, `NetOptions` (`parse`), `NetSession` (`new`, `frame`, `status`, `screenshot`, `player_position`, `finished`), `BotPattern` | Mode multijoueur : `client --connect IP:PORT [--name, --latency-ms, --jitter-ms, --loss, --interp-ms, --bot carre, --protocol-version, --token, --seconds, --headless, --screenshot]` ; ZQSD/flèches |
+| `net_game` | `crates/client/src/net_game.rs` | `run`, `NetOptions` (`parse`, option `--resource-cache D`), `NetScripts` (champs `resources`, `host` : scripts client reçus, exécutés à 20 Hz sur le monde miroir), `NetSession` (champ `scripts`, `new`, `frame`, `status`, `screenshot`, `player_position`, `finished`), `BotPattern` | Mode multijoueur : `client --connect IP:PORT [--name, --latency-ms, --jitter-ms, --loss, --interp-ms, --bot carre, --protocol-version, --token, --seconds, --headless, --screenshot]` ; ZQSD/flèches |
+| `console` | `crates/client/src/console.rs` | `Console` (`spawn`, `pump`), `execute_line` | Console texte (`restart <ressource>`, `list`…) lue sur stdin, exécutée sur le fil du moteur |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
 | `pong` | `crates/client/src/pong.rs` | `Pong` (`new`, `frame`, `sprites`, `set_language`, `screen`, `button_labels`, `focused_label`, `wants_quit`, `camera`, `ui_size`), `Screen`, `Game`, `PongSettings`, `CLEAR_COLOR` | Démo phase 7 : menu traduit, manette, bus audio, UI en jeu (sans fenêtre, pilotable par les tests) |
 
@@ -205,6 +219,8 @@ Tests, outils et données :
 |---|---|
 | `crates/client/tests/headless.rs` | Validation : `--headless` 600 ticks puis arrêt propre ; resauvegarde identique octet pour octet ; cadence temps réel ; erreur lisible |
 | `crates/client/tests/asset_streaming.rs` | Validation phase 12 : texture remplacée côté serveur + `push_assets` → téléchargée en arrière-plan, affichée sans redémarrer (GPU), ancienne purgée du cache. `SE_SHOT_DIR=d` écrit la capture avant/après |
+| `crates/client/tests/net_resources.rs` | **Validation phase 11** : 10 clients UDP réels ; script serveur + script client modifiés, `restart demo` → nouvelle logique des deux côtés, PNJ et compteur local conservés, mêmes connexions, aucune déconnexion |
+| `crates/client/tests/resources_demo.rs` | Phase 11 : `restart demo` dans la console après modification de la ressource → nouvelle couleur et nouveau rayon, angle conservé (GPU). `SE_SHOT_DIR=d` écrit `phase11_avant_apres.png` |
 | `crates/client/tests/render_scene.rs` | Validation : la scène de 1000 sprites se charge et s'affiche (GPU réel) ; interpolation entre deux ticks |
 | `crates/client/tests/pong_menu.rs` | Validation phase 7 : menu FR/EN, clavier, manette, volumes séparés, souris |
 | `crates/client/examples/pong_menu.rs` | `cargo run -p client --example pong_menu [-- --lang en]` ; `--screenshot f.png --screen main\|options\|game\|pause` (rendu hors écran) |
@@ -220,6 +236,7 @@ Tests, outils et données :
 | `assets/scenes/bots3d.sescene` + `assets/scripts/bot_marche.luau` | Phase 18 : 200 personnages animés qui marchent en cercle (script Luau, corps cinématiques rapier3d), village et sol |
 | `crates/client/examples/generate_bots3d.rs` | `cargo run -p client --example generate_bots3d -- [sortie] [N]` : régénère la scène des bots 3D |
 | `crates/client/tests/bots3d.rs` | Phase 18 : 200 bots 3D, 600 ticks, budget par tick (200 ms debug / 50 ms release), tous bougent, animations avancées, physique sans avertissement ; `SE_SHOT_DIR` pour une capture |
+| `assets/scenes/resources_demo.sescene` + `assets/resources/demo/` | Démo phase 11 : `cargo run -p client -- assets/scenes/resources_demo.sescene --resources assets/resources`, modifier `server/couleurs.luau` puis taper `restart demo` |
 
 ### render (`se_render`)
 
@@ -276,9 +293,9 @@ Tests et démo :
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `protocol` | `crates/net/src/protocol.rs` | `PROTOCOL_VERSION`, `NETCODE_PROTOCOL_ID` (fixe), `CHANNEL_RELIABLE`, `CHANNEL_UNRELIABLE`, `INPUT_REDUNDANCY`, `connection_config`, `ClientMessage` (`Hello`), `ServerMessage` (`Welcome`, `Reject`, `Spawn`, `Update`, `Despawn`), `RejectReason` (`message`), `InputFrame`, `Snapshot`, `SnapshotEntity`, `encode_json`, `decode_json` | Messages fiables en JSON, instantanés et entrées en binaire |
-| `server` | `crates/net/src/server.rs` | `NetServer` (`bind`, `local_addr`, `receive`, `apply_inputs`, `send`, `drain_events`, `player_count`, `connection_count`, `tick`, `bytes_sent_last_tick`, `shutdown`), `ServerEvent`, `SessionToken` | Serveur autoritaire : handshake, refus de version, jetons, entrées (une par tick), réplication |
-| `client` | `crates/net/src/client.rs` | `NetClient` (`connect`, `update`, `state`, `player`, `client_id`, `session_token`, `entities`, `stats`, `rtt`, `display_transform`, `sync_world`, `connect_attempts`, `disconnect`), `ClientOptions`, `ClientState`, `RemoteEntity`, `PredictionStats`, `DEFAULT_INTERPOLATION_DELAY`, `CONNECT_RETRY`, `CONNECT_ATTEMPTS` | Prédiction + réconciliation du joueur local, interpolation des autres, monde miroir |
+| `protocol` | `crates/net/src/protocol.rs` | `PROTOCOL_VERSION` (2 depuis la phase 11), `NETCODE_PROTOCOL_ID` (fixe), `CHANNEL_RELIABLE`, `CHANNEL_UNRELIABLE`, `INPUT_REDUNDANCY`, `connection_config`, `ClientMessage` (`Hello`), `ServerMessage` (`Welcome`, `Reject`, `Spawn`, `Update`, `Despawn`, `Resource` (phase 11 : paquet de ressource en JSON opaque)), `RejectReason` (`message`), `InputFrame`, `Snapshot`, `SnapshotEntity`, `encode_json`, `decode_json` | Messages fiables en JSON, instantanés et entrées en binaire |
+| `server` | `crates/net/src/server.rs` | `NetServer` (`bind`, `local_addr`, `receive`, `apply_inputs`, `send`, `drain_events`, `player_count`, `connection_count`, `tick`, `bytes_sent_last_tick`, `send_resource`, `broadcast_resource`, `shutdown`), `ServerEvent`, `SessionToken` | Serveur autoritaire : handshake, refus de version, jetons, entrées (une par tick), réplication |
+| `client` | `crates/net/src/client.rs` | `NetClient` (`connect`, `update`, `state`, `player`, `client_id`, `session_token`, `entities`, `stats`, `rtt`, `display_transform`, `sync_world`, `connect_attempts`, `drain_resources`, `disconnect`), `ClientOptions`, `ClientState`, `RemoteEntity`, `PredictionStats`, `DEFAULT_INTERPOLATION_DELAY`, `CONNECT_RETRY`, `CONNECT_ATTEMPTS` | Prédiction + réconciliation du joueur local, interpolation des autres, monde miroir |
 | `interpolation` | `crates/net/src/interpolation.rs` | `InterpolationBuffer` (`push`, `sample`, `latest_tick`), `ServerClock` (`advance`, `observe`, `now`) | Affichage ≈ 100 ms dans le passé, horloge serveur lissée |
 | `movement` | `crates/net/src/movement.rs` | `MoveInput`, `apply_input`, `DEFAULT_PLAYER_SPEED`, `NetId`, `Replicated`, `Player`, `player_color` | Règle de déplacement unique (serveur + prédiction), marqueurs ECS |
 | `replication` | `crates/net/src/replication.rs` | `ReplicationRegistry` (`base`, `add`, `names`, `contains`, `serialize`), `TRANSFORM` | Composants répliqués (registre explicite) |
@@ -293,7 +310,7 @@ Test de validation : `crates/net/tests/two_clients.rs` (2 clients, 100 ms de lat
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `main` | `crates/server/src/main.rs` | `main()` | `cargo run -p server -- --headless` ; options `--config F.seserver` (défaut `assets/server.seserver`), `--port`, `--bind`, `--scene`, `--tick-rate`, `--ticks`, `--seconds`. Physique installée, entités de la scène marquées `Replicated`, bilan toutes les 10 s |
+| `main` | `crates/server/src/main.rs` | `main()` | `cargo run -p server -- --headless` ; options `--config F.seserver` (défaut `assets/server.seserver`), `--port`, `--bind`, `--scene`, `--tick-rate`, `--ticks`, `--seconds`, `--resources D` (phase 11 : scripts `server/`+`shared/` ici, paquets `client/`+`shared/` envoyés à chaque joueur à son arrivée et diffusés après `restart`, console stdin). Physique installée, entités de la scène marquées `Replicated`, bilan toutes les 10 s |
 
 Données : `assets/server.seserver`, `assets/scenes/net_arena.sescene`, `assets/net/{player,tile,rock}_16.png`.
 
@@ -348,6 +365,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
 | réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
 | `.seserver` | `se_net::ServerConfig::load` | (à la main) | `crates/net/src/config.rs` |
+| `.seres` | `se_resources::ResourceManifest::load` | `ResourceManifest::to_toml` | `crates/resources/src/manifest.rs` |
 | `.semanifest` | `se_assets::AssetManifest::load` | `se_assets::AssetManifest::save` | `crates/assets/src/manifest.rs` |
 | `.sesprite` | `se_pixel::SpriteDoc::from_json` | `SpriteDoc::to_json` (pixels en texte, une ligne par rangée) | `crates/pixel/src/sprite.rs` |
 | `.seanim` | `se_pixel::AnimSheet::from_json` | `export_sheet` + `AnimSheet::to_json` | `crates/pixel/src/anim.rs` |

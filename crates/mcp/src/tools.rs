@@ -185,6 +185,46 @@ pub fn tool_defs() -> Vec<ToolDef> {
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Read,
         },
+        ToolDef {
+            name: "list_resources",
+            description: "Liste les ressources du jeu (façon FiveM : dossier resources/<nom>/ avec <nom>.seres, server/, client/, shared/) : état (started, stopped, broken), version, dépendances, scripts globaux et scripts d'entité, nombre de redémarrages, dernière erreur.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "create_resource",
+            description: "Crée une ressource vide (dossiers server/, client/, shared/ + manifeste .seres), arrêtée. Les scripts globaux listés (ex. server_scripts: [\"server/main.luau\"]) définissent `function on_start()` et `function on_tick(dt: number)` ; les autres .luau sont des scripts d'entité (composant {\"Script\": {\"path\": \"<nom>/server/x.luau\"}}). Écrire ensuite les scripts avec write_script (chemin « <nom>/server/main.luau ») puis appeler restart_resource.",
+            schema: object(
+                json!({
+                    "name": { "type": "string", "description": "minuscules, chiffres, _ ou -" },
+                    "description": { "type": "string" },
+                    "dependencies": { "type": "array", "items": { "type": "string" } },
+                    "server_scripts": { "type": "array", "items": { "type": "string" } },
+                    "client_scripts": { "type": "array", "items": { "type": "string" } },
+                    "shared_scripts": { "type": "array", "items": { "type": "string" } }
+                }),
+                &["name"],
+            ),
+            permission: Scripts,
+        },
+        ToolDef {
+            name: "start_resource",
+            description: "Démarre une ressource et ses dépendances arrêtées. Renvoie les scripts chargés et les erreurs (fichier + ligne).",
+            schema: object(json!({ "name": { "type": "string" } }), &["name"]),
+            permission: Scripts,
+        },
+        ToolDef {
+            name: "stop_resource",
+            description: "Arrête une ressource (et celles qui en dépendent) : ses scripts sont déchargés. Le monde ECS n'est pas modifié.",
+            schema: object(json!({ "name": { "type": "string" } }), &["name"]),
+            permission: Scripts,
+        },
+        ToolDef {
+            name: "restart_resource",
+            description: "Recharge une ressource à chaud (niveau 1) : relit son manifeste, recompile ses scripts serveur/partagés, rappelle on_start() des scripts globaux et envoie ses scripts client/partagés aux clients connectés, sans déconnexion ni perte d'état (l'état vit dans l'ECS). Démarre la ressource si elle est arrêtée.",
+            schema: object(json!({ "name": { "type": "string" } }), &["name"]),
+            permission: Scripts,
+        },
     ];
     // Phase 7 : actions d'entrée, traductions, sons.
     defs.extend(crate::game_data::defs());

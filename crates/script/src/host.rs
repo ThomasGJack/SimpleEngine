@@ -1,6 +1,6 @@
 //! Hôte des scripts : chargement, rechargement à chaud, appel de `on_tick`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,8 +23,23 @@ pub const DEFAULT_TICK_BUDGET: Duration = Duration::from_millis(250);
 struct Loaded {
     source: String,
     on_tick: Option<Function>,
+    /// `on_start()` des scripts globaux.
+    on_start: Option<Function>,
     /// Dernière erreur d'exécution notée (évite d'en écrire une par tick).
     last_error: Option<String>,
+}
+
+/// Filtre de chargement : `Err(raison)` refuse le script (voir [`ScriptHost::set_load_filter`]).
+pub type LoadFilter = Box<dyn Fn(&str) -> Result<(), String> + Send>;
+
+/// Appel à faire pendant un tick.
+enum CallKind {
+    /// `on_start()` d'un script global (après chargement ou rechargement).
+    Start,
+    /// `on_tick(dt)` d'un script global.
+    Global,
+    /// `on_tick(self, dt)` d'un script d'entité.
+    Entity(EntityId),
 }
 
 /// Charge et exécute les scripts Luau d'un dossier.
@@ -36,6 +51,11 @@ pub struct ScriptHost {
     scripts: BTreeMap<String, Loaded>,
     /// Scripts dont le chargement a échoué, avec l'erreur (réessayés au prochain changement).
     failed: BTreeMap<String, String>,
+    /// Scripts globaux (sans entité, ex. scripts de ressource) : `on_start()` puis `on_tick(dt)`.
+    globals: BTreeSet<String>,
+    /// Scripts globaux dont `on_start()` doit être appelé au prochain tick.
+    pending_start: BTreeSet<String>,
+    filter: Option<LoadFilter>,
     watcher: Option<ScriptWatcher>,
     epoch: Instant,
     deadline: Arc<AtomicU64>,
@@ -93,6 +113,9 @@ impl ScriptHost {
             registry,
             scripts: BTreeMap::new(),
             failed: BTreeMap::new(),
+            globals: BTreeSet::new(),
+            pending_start: BTreeSet::new(),
+            filter: None,
             watcher: None,
             epoch,
             deadline,
@@ -120,6 +143,62 @@ impl ScriptHost {
     pub fn watch(&mut self) -> Result<(), ScriptError> {
         self.watcher = Some(ScriptWatcher::new(&self.root)?);
         Ok(())
+    }
+
+    /// Installe un filtre consulté avant chaque chargement : un script refusé n'est ni lu ni
+    /// exécuté ([`ScriptError::Denied`]). Sert aux ressources (côté serveur / client,
+    /// ressources arrêtées).
+    pub fn set_load_filter(&mut self, filter: LoadFilter) {
+        self.filter = Some(filter);
+    }
+
+    /// Charge `name` comme script global : `on_start()` est appelé au prochain tick (et après
+    /// chaque rechargement), puis `on_tick(dt)` à chaque tick, avant les scripts d'entité.
+    ///
+    /// # Errors
+    /// Comme [`Self::reload`].
+    pub fn load_global(&mut self, name: &str) -> Result<(), ScriptError> {
+        self.reload(name)?;
+        self.globals.insert(name.to_owned());
+        self.pending_start.insert(name.to_owned());
+        Ok(())
+    }
+
+    /// Décharge `name` (script global ou d'entité). Renvoie `true` s'il était chargé.
+    /// Un script d'entité déchargé sera rechargé au prochain tick sauf si le filtre le refuse.
+    pub fn unload(&mut self, name: &str) -> bool {
+        self.globals.remove(name);
+        self.pending_start.remove(name);
+        self.failed.remove(name);
+        self.scripts.remove(name).is_some()
+    }
+
+    /// Décharge tous les scripts (chargés ou en erreur) dont le nom commence par `prefix`
+    /// (ex. `inventaire/`). Renvoie les scripts déchargés, triés.
+    pub fn unload_prefix(&mut self, prefix: &str) -> Vec<String> {
+        let names: BTreeSet<String> = self
+            .scripts
+            .keys()
+            .chain(self.failed.keys())
+            .filter(|n| n.starts_with(prefix))
+            .cloned()
+            .collect();
+        for name in &names {
+            self.unload(name);
+        }
+        names.into_iter().collect()
+    }
+
+    /// `true` si `name` est chargé ou a échoué (il est « utilisé »).
+    #[must_use]
+    pub fn is_known(&self, name: &str) -> bool {
+        self.scripts.contains_key(name) || self.failed.contains_key(name)
+    }
+
+    /// Scripts globaux, triés.
+    #[must_use]
+    pub fn globals(&self) -> Vec<&str> {
+        self.globals.iter().map(String::as_str).collect()
     }
 
     /// Scripts chargés, triés.
@@ -172,12 +251,14 @@ impl ScriptHost {
         self.disarm();
         result?;
         let on_tick: Option<Function> = env.raw_get("on_tick")?;
+        let on_start: Option<Function> = env.raw_get("on_start")?;
         env.set_readonly(true);
         self.scripts.insert(
             name.to_owned(),
             Loaded {
                 source,
                 on_tick,
+                on_start,
                 last_error: None,
             },
         );
@@ -191,6 +272,20 @@ impl ScriptHost {
     /// # Errors
     /// [`ScriptError::Io`] ou [`ScriptError::Lua`] (fichier + ligne).
     pub fn reload(&mut self, name: &str) -> Result<(), ScriptError> {
+        if let Some(filter) = &self.filter
+            && let Err(reason) = filter(name)
+        {
+            let message = ScriptError::Denied {
+                name: name.to_owned(),
+                reason,
+            };
+            if self.failed.get(name) != Some(&message.to_string()) {
+                self.logs
+                    .push(LogLevel::Warn, name, None, message.to_string());
+            }
+            self.failed.insert(name.to_owned(), message.to_string());
+            return Err(message);
+        }
         let path = self.root.join(name);
         let result = std::fs::read_to_string(&path)
             .map_err(|e| ScriptError::Io {
@@ -200,6 +295,9 @@ impl ScriptHost {
             .and_then(|source| {
                 let had = self.scripts.contains_key(name);
                 self.compile(name, source)?;
+                if self.globals.contains(name) {
+                    self.pending_start.insert(name.to_owned());
+                }
                 if had {
                     self.reloads += 1;
                     self.logs
@@ -267,13 +365,23 @@ impl ScriptHost {
                 let _ = self.reload(path);
             }
         }
-        let calls: Vec<(EntityId, String, Function)> = targets
-            .into_iter()
-            .filter_map(|(id, path)| {
-                let f = self.scripts.get(&path)?.on_tick.clone()?;
-                Some((id, path, f))
-            })
-            .collect();
+        let mut calls: Vec<(CallKind, String, Function)> = Vec::new();
+        let starts = std::mem::take(&mut self.pending_start);
+        for name in &starts {
+            let start = self.scripts.get(name).and_then(|l| l.on_start.clone());
+            if let Some(f) = start {
+                calls.push((CallKind::Start, name.clone(), f));
+            }
+        }
+        for name in &self.globals {
+            if let Some(f) = self.scripts.get(name).and_then(|l| l.on_tick.clone()) {
+                calls.push((CallKind::Global, name.clone(), f));
+            }
+        }
+        calls.extend(targets.into_iter().filter_map(|(id, path)| {
+            let f = self.scripts.get(&path)?.on_tick.clone()?;
+            Some((CallKind::Entity(id), path, f))
+        }));
         if calls.is_empty() {
             return 0;
         }
@@ -292,14 +400,19 @@ impl ScriptHost {
             let budget = self.budget;
             let deadline = &self.deadline;
             let result = with_api(&self.lua, &self.api, &ctx, || {
-                for (id, path, f) in &calls {
+                for (kind, path, f) in &calls {
                     ctx.current.replace(path.clone());
                     #[allow(clippy::cast_possible_truncation)]
                     deadline.store(
                         (epoch.elapsed() + budget).as_nanos() as u64,
                         Ordering::Relaxed,
                     );
-                    match f.call::<()>((id.0, dt)) {
+                    let result = match kind {
+                        CallKind::Start => f.call::<()>(()),
+                        CallKind::Global => f.call::<()>(dt),
+                        CallKind::Entity(id) => f.call::<()>((id.0, dt)),
+                    };
+                    match result {
                         Ok(()) => ok += 1,
                         Err(e) => errors.push((path.clone(), clean_lua_error(&e))),
                     }

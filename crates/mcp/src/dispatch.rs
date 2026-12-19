@@ -7,7 +7,8 @@ use se_command::{
 };
 use se_core::{Engine, SCENE_VERSION, SceneFile};
 use se_ecs::{Name, SerializedComponents};
-use se_script::ScriptHost;
+use se_resources::{ResourceManager, ResourceManifest};
+use se_script::{ScriptError, ScriptHost};
 use serde_json::{Map, Value, json};
 
 use crate::{McpLog, McpRequest, ToolContent, ToolReply};
@@ -490,8 +491,14 @@ impl ToolContext<'_> {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
             std::fs::write(&path, &source).map_err(|e| format!("écriture impossible : {e}"))?;
-            host.reload(&rel).map_err(|e| e.to_string())?;
-            let summary = format!("script « {rel} » écrit et chargé");
+            let summary = match host.reload(&rel) {
+                Ok(()) => format!("script « {rel} » écrit et chargé"),
+                // Script d'une ressource arrêtée (ou d'un autre côté) : écrit, chargé plus tard.
+                Err(ScriptError::Denied { reason, .. }) => {
+                    format!("script « {rel} » écrit, pas encore chargé : {reason}")
+                }
+                Err(e) => return Err(e.to_string()),
+            };
             Ok((vec![ToolContent::Text(summary.clone())], summary))
         })
     }
@@ -540,6 +547,98 @@ impl ToolContext<'_> {
         ))
     }
 
+    /// Prête le gestionnaire de ressources et l'hôte de scripts le temps d'un appel.
+    fn with_resources<R>(
+        &mut self,
+        f: impl FnOnce(&mut ResourceManager, &mut ScriptHost) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let world = &mut self.engine.world;
+        let mut manager = world
+            .remove_non_send::<ResourceManager>()
+            .ok_or("ressources désactivées : lancez le moteur avec --resources DOSSIER")?;
+        let Some(mut host) = world.remove_non_send::<ScriptHost>() else {
+            world.insert_non_send(manager);
+            return Err(
+                "scripts désactivés : le moteur a été lancé sans dossier de scripts".into(),
+            );
+        };
+        let result = f(&mut manager, &mut host);
+        world.insert_non_send(host);
+        world.insert_non_send(manager);
+        result
+    }
+
+    fn list_resources(&mut self) -> Out {
+        self.with_resources(|manager, _| {
+            manager.refresh().map_err(|e| e.to_string())?;
+            let list = manager.list();
+            let value = json!({
+                "root": manager.root().display().to_string(),
+                "side": manager.side(),
+                "resources": list,
+            });
+            let summary = format!("{} ressource(s)", list.len());
+            Ok((vec![json_text(&value)], summary))
+        })
+    }
+
+    fn resource_action(&mut self, args: &Map<String, Value>, action: &str) -> Out {
+        let name = arg_str(args, "name")?.to_owned();
+        self.with_resources(|manager, host| {
+            let report = match action {
+                "start" => manager.start(&name, host).map(|r| (r, "démarrée")),
+                "stop" => {
+                    let stopped = manager.stop(&name, host).map_err(|e| e.to_string())?;
+                    let summary = if stopped.is_empty() {
+                        format!("ressource « {name} » déjà arrêtée")
+                    } else {
+                        format!("ressource(s) arrêtée(s) : {}", stopped.join(", "))
+                    };
+                    let value = json!({ "stopped": stopped });
+                    return Ok((
+                        vec![json_text(&value), ToolContent::Text(summary.clone())],
+                        summary,
+                    ));
+                }
+                _ => manager.restart(&name, host).map(|r| (r, "redémarrée")),
+            };
+            let (report, verb) = report.map_err(|e| e.to_string())?;
+            let summary = report.summary(verb);
+            let value = serde_json::to_value(&report).unwrap_or_default();
+            Ok((
+                vec![json_text(&value), ToolContent::Text(summary.clone())],
+                summary,
+            ))
+        })
+    }
+
+    fn create_resource(&mut self, args: &Map<String, Value>) -> Out {
+        let mut manifest = ResourceManifest::new(arg_str(args, "name")?);
+        let list = |key: &str| -> Result<Vec<String>, String> {
+            match args.get(key) {
+                None | Some(Value::Null) => Ok(Vec::new()),
+                Some(v) => serde_json::from_value(v.clone())
+                    .map_err(|_| format!("argument « {key} » : liste de textes attendue")),
+            }
+        };
+        if let Some(d) = args.get("description").and_then(Value::as_str) {
+            d.clone_into(&mut manifest.description);
+        }
+        manifest.dependencies = list("dependencies")?;
+        manifest.server_scripts = list("server_scripts")?;
+        manifest.client_scripts = list("client_scripts")?;
+        manifest.shared_scripts = list("shared_scripts")?;
+        self.with_resources(|manager, _| {
+            let dir = manager.create(&manifest).map_err(|e| e.to_string())?;
+            let name = &manifest.name;
+            let summary = format!(
+                "ressource « {name} » créée dans « {} » (arrêtée). Écrivez ses scripts avec write_script (ex. « {name}/server/main.luau »), puis restart_resource",
+                dir.display()
+            );
+            Ok((vec![ToolContent::Text(summary.clone())], summary))
+        })
+    }
+
     /// Exécute l'outil `tool` pour `client`.
     fn call(&mut self, client: &str, tool: &str, args: &Map<String, Value>) -> Out {
         match tool {
@@ -569,6 +668,11 @@ impl ToolContext<'_> {
             "get_logs" => self.get_logs(args),
             "write_script" => self.write_script(args),
             "reload_script" => self.reload_script(args),
+            "list_resources" => self.list_resources(),
+            "create_resource" => self.create_resource(args),
+            "start_resource" => self.resource_action(args, "start"),
+            "stop_resource" => self.resource_action(args, "stop"),
+            "restart_resource" => self.resource_action(args, "restart"),
             "push_assets" => self.push_assets(),
             "inspect_model" => {
                 let rel = arg_str(args, "path")?;

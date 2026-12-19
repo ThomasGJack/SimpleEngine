@@ -23,7 +23,8 @@ use crate::codec::{ByteReader, ByteWriter};
 use crate::movement::MoveInput;
 
 /// Version du protocole de jeu. À incrémenter à chaque changement incompatible des messages.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`).
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -166,6 +167,13 @@ pub enum ServerMessage {
     Despawn {
         /// Identifiant réseau.
         net_id: u32,
+    },
+    /// Scripts client + partagés d'une ressource (phase 11), à appliquer à chaud sans
+    /// déconnexion. Contenu : un `se_resources::ResourceBundle` en JSON (gardé opaque ici
+    /// pour que le réseau ne dépende pas des scripts).
+    Resource {
+        /// Paquet de la ressource.
+        bundle: serde_json::Value,
     },
 }
 
