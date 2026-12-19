@@ -119,7 +119,10 @@ impl<K: PartialEq + Clone> JoinQueue<K> {
     /// Position (1 = prochain) d'un membre.
     #[must_use]
     pub fn position(&self, key: &K) -> Option<usize> {
-        self.entries.iter().position(|e| &e.key == key).map(|i| i + 1)
+        self.entries
+            .iter()
+            .position(|e| &e.key == key)
+            .map(|i| i + 1)
     }
 
     /// Membres dans l'ordre d'entrée.

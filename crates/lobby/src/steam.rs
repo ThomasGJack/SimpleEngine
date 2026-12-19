@@ -13,9 +13,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use crate::LobbyError;
 use crate::account::{Account, AccountId, AccountProof, IdentityProvider};
 use crate::http::{HttpClient, url_encode};
-use crate::LobbyError;
 
 /// App ID de test (Spacewar) utilisé par le moteur et ses tests.
 pub const STEAM_TEST_APP_ID: u32 = 480;
@@ -34,10 +34,11 @@ fn reject(reason: impl Into<String>) -> LobbyError {
 /// # Errors
 /// [`LobbyError::AuthRejected`] sinon.
 pub fn parse_steam_id(text: &str) -> Result<u64, LobbyError> {
-    let id: u64 = text
-        .trim()
-        .parse()
-        .map_err(|_| reject(format!("SteamID64 « {text} » illisible (17 chiffres attendus)")))?;
+    let id: u64 = text.trim().parse().map_err(|_| {
+        reject(format!(
+            "SteamID64 « {text} » illisible (17 chiffres attendus)"
+        ))
+    })?;
     if !(76_561_197_960_265_728..76_561_202_255_233_023).contains(&id) {
         return Err(reject(format!(
             "SteamID64 {id} hors de l'univers public (7656119…)"
@@ -58,8 +59,10 @@ pub fn ticket_to_hex(ticket: &[u8]) -> String {
 /// [`LobbyError::AuthRejected`] si le texte n'est pas de l'hexadécimal pair.
 pub fn ticket_from_hex(hex: &str) -> Result<Vec<u8>, LobbyError> {
     let hex = hex.trim();
-    if hex.is_empty() || hex.len() % 2 != 0 || hex.len() > 4096 {
-        return Err(reject("ticket de session vide ou mal formé (hexadécimal pair attendu)"));
+    if hex.is_empty() || !hex.len().is_multiple_of(2) || hex.len() > 4096 {
+        return Err(reject(
+            "ticket de session vide ou mal formé (hexadécimal pair attendu)",
+        ));
     }
     (0..hex.len())
         .step_by(2)
@@ -182,8 +185,8 @@ mod sdk {
     use steamworks::{CallbackHandle, Server, SteamId, ValidateAuthTicketResponse};
 
     use super::{parse_steam_id, reject, ticket_from_hex, ticket_to_hex};
-    use crate::account::{Account, AccountId, AccountProof, IdentityProvider};
     use crate::LobbyError;
+    use crate::account::{Account, AccountId, AccountProof, IdentityProvider};
 
     /// Validation par le SDK Steamworks (serveur de jeu Steam initialisé).
     pub struct SteamworksProvider {
@@ -275,10 +278,16 @@ mod tests {
 
     #[test]
     fn hex_and_ids() {
-        assert_eq!(ticket_from_hex(&ticket_to_hex(&[0, 255, 16])).unwrap(), vec![0, 255, 16]);
+        assert_eq!(
+            ticket_from_hex(&ticket_to_hex(&[0, 255, 16])).unwrap(),
+            vec![0, 255, 16]
+        );
         assert!(ticket_from_hex("abc").is_err());
         assert!(ticket_from_hex("zz").is_err());
-        assert_eq!(parse_steam_id("76561198000000000").unwrap(), 76_561_198_000_000_000);
+        assert_eq!(
+            parse_steam_id("76561198000000000").unwrap(),
+            76_561_198_000_000_000
+        );
         assert!(parse_steam_id("42").is_err());
     }
 }

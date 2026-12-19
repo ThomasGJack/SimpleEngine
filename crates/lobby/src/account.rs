@@ -60,7 +60,9 @@ impl AccountId {
             ));
         }
         if id.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(invalid("l'id contient un espace ou un caractère de contrôle"));
+            return Err(invalid(
+                "l'id contient un espace ou un caractère de contrôle",
+            ));
         }
         Ok(Self(text.to_owned()))
     }

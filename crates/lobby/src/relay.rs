@@ -76,7 +76,11 @@ pub fn steam_id_of(addr: SocketAddr) -> Option<u64> {
     if seg[..4] != RELAY_PREFIX || v6.port() != RELAY_PORT {
         return None;
     }
-    Some(seg[4..].iter().fold(0u64, |acc, s| (acc << 16) | u64::from(*s)))
+    Some(
+        seg[4..]
+            .iter()
+            .fold(0u64, |acc, s| (acc << 16) | u64::from(*s)),
+    )
 }
 
 /// Vérifie que SDR est disponible dans cette compilation.
@@ -288,7 +292,9 @@ mod tests {
         assert_eq!(steam_id_of("127.0.0.1:5000".parse().unwrap()), None);
         assert!(TransportKind::Both.uses_relay() && TransportKind::Both.uses_udp());
         if !cfg!(feature = "steam") {
-            let err = require_steam("Steam Datagram Relay").unwrap_err().to_string();
+            let err = require_steam("Steam Datagram Relay")
+                .unwrap_err()
+                .to_string();
             assert!(err.contains("--features steam"), "{err}");
         }
     }

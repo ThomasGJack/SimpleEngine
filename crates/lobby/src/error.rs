@@ -14,7 +14,9 @@ pub enum LobbyError {
         reason: String,
     },
     /// Fournisseur d'identité non activé sur ce serveur.
-    #[error("fournisseur de compte « {provider} » inconnu ou désactivé ; fournisseurs actifs : {known}")]
+    #[error(
+        "fournisseur de compte « {provider} » inconnu ou désactivé ; fournisseurs actifs : {known}"
+    )]
     UnknownProvider {
         /// Fournisseur demandé.
         provider: String,

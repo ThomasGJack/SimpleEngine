@@ -259,7 +259,8 @@ impl NetServer {
                             Some(SlotState::Queued { name, .. }) => name.clone(),
                             _ => format!("client {id}"),
                         };
-                        let account = slot.and_then(|s| s.account.as_ref().map(ToString::to_string));
+                        let account =
+                            slot.and_then(|s| s.account.as_ref().map(ToString::to_string));
                         (name, Some(id), account)
                     }
                     QueueMember::Bot(_) => (queue_name(e.key, ""), None, None),
@@ -543,9 +544,7 @@ impl NetServer {
             .iter()
             .enumerate()
             .filter_map(|(i, e)| match e.key {
-                QueueMember::Remote(id) => {
-                    Some((id, u32::try_from(i + 1).unwrap_or(u32::MAX)))
-                }
+                QueueMember::Remote(id) => Some((id, u32::try_from(i + 1).unwrap_or(u32::MAX))),
                 QueueMember::Bot(_) => None,
             })
             .collect();
@@ -595,7 +594,15 @@ impl NetServer {
                         _ => None,
                     };
                     if let Some((name, token)) = state {
-                        self.admit_remote(client_id, name, token, entry.ticket, waited, true, world);
+                        self.admit_remote(
+                            client_id,
+                            name,
+                            token,
+                            entry.ticket,
+                            waited,
+                            true,
+                            world,
+                        );
                     }
                 }
             }

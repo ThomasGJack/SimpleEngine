@@ -367,8 +367,8 @@ impl NetServer {
             socket_addresses: addresses,
             authentication: ServerAuthentication::Unsecure,
         };
-        let transport =
-            NetcodeServerTransport::new_with_sockets(setup, sockets).map_err(NetError::transport)?;
+        let transport = NetcodeServerTransport::new_with_sockets(setup, sockets)
+            .map_err(NetError::transport)?;
         let lobby = lobby::LobbyState::new(config).map_err(|e| NetError::Config {
             path: "[lobby]".into(),
             reason: e.to_string(),
@@ -815,9 +815,14 @@ impl NetServer {
                 },
             );
         }
-        let resumable = token.filter(|t| self.sessions.get(t).is_some_and(|s| !s.connected));
+        let resumable = token
+            .clone()
+            .filter(|t| self.sessions.get(t).is_some_and(|s| !s.connected));
         let resumed = resumable.is_some();
-        let token = resumable.unwrap_or_else(new_token);
+        // Phase 37 : un compte vérifié garde sa clé de session même à la première connexion.
+        let token = resumable
+            .or_else(|| account.as_ref().and(token))
+            .unwrap_or_else(new_token);
         let spawn = self.config.spawn;
         let next_color = &mut self.next_color;
         let session = self.sessions.entry(token.clone()).or_insert_with(|| {

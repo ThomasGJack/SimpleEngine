@@ -76,11 +76,18 @@ fn twelve_hundred_arrivals_two_hundred_wait_in_order() {
     }
     let admissions = game.net.admissions();
     assert_eq!(admissions.len(), 1000);
-    assert!(admissions.iter().enumerate().all(|(i, a)| a.ticket == i as u64 + 1 && !a.queued));
+    assert!(
+        admissions
+            .iter()
+            .enumerate()
+            .all(|(i, a)| a.ticket == i as u64 + 1 && !a.queued)
+    );
 
     // Des places se libèrent par vagues irrégulières ; la file doit entrer strictement dans
     // l'ordre d'arrivée, sans jamais dépasser les 1000 places.
-    let waves = [1usize, 7, 0, 13, 2, 25, 0, 40, 3, 18, 31, 9, 0, 22, 30, 17, 11, 5, 50];
+    let waves = [
+        1usize, 7, 0, 13, 2, 25, 0, 40, 3, 18, 31, 9, 0, 22, 30, 17, 11, 5, 50,
+    ];
     let mut frames: Vec<Frame> = vec![frame_of(&game)];
     let mut queue_len = vec![game.net.queue_len()];
     let mut tick_ms = Vec::new();
@@ -106,7 +113,11 @@ fn twelve_hundred_arrivals_two_hundred_wait_in_order() {
             .map(|a| a.ticket)
             .collect();
         let want = freed.min((1201 - next_expected) as usize);
-        assert_eq!(entered.len(), want, "vague {round} : {freed} places libérées");
+        assert_eq!(
+            entered.len(),
+            want,
+            "vague {round} : {freed} places libérées"
+        );
         for (k, ticket) in entered.iter().enumerate() {
             assert_eq!(*ticket, next_expected + k as u64, "ordre d'entrée");
         }
@@ -226,7 +237,10 @@ fn fifteen_udp_clients_five_slots_enter_in_order() {
                 order.push(now[0]);
                 break;
             }
-            assert!(Instant::now() < deadline, "personne n'entre après un départ");
+            assert!(
+                Instant::now() < deadline,
+                "personne n'entre après un départ"
+            );
         }
     }
     assert_eq!(order, (5..15).collect::<Vec<_>>(), "ordre d'entrée");
@@ -280,8 +294,16 @@ fn accounts_password_whitelist_and_priority() {
     let listed = tool(&mut game, "whitelist_list", json!({}));
     assert_eq!(listed["accounts"].as_array().unwrap().len(), 3);
     let saved = std::fs::read_to_string(dir.join("whitelist.toml")).unwrap();
-    assert!(saved.contains("version = 1") && saved.contains("dev:bob"), "{saved}");
-    let err = call(&mut game, "whitelist_add", &args(json!({ "account": "alice" }))).unwrap_err();
+    assert!(
+        saved.contains("version = 1") && saved.contains("dev:bob"),
+        "{saved}"
+    );
+    let err = call(
+        &mut game,
+        "whitelist_add",
+        &args(json!({ "account": "alice" })),
+    )
+    .unwrap_err();
     assert!(err.contains("fournisseur:id"), "{err}");
 
     let addr = game.net.local_addr().unwrap();
@@ -293,26 +315,50 @@ fn accounts_password_whitelist_and_priority() {
         o
     };
     let mut clients = Vec::new();
-    let i = connect_until(&mut game, &mut clients, opts("sans mdp", Some("alice"), None));
+    let i = connect_until(
+        &mut game,
+        &mut clients,
+        opts("sans mdp", Some("alice"), None),
+    );
     assert!(matches!(clients[i].state(), ClientState::Rejected(m) if m.contains("Mot de passe")));
-    let i = connect_until(&mut game, &mut clients, opts("anonyme", None, Some("sesame")));
+    let i = connect_until(
+        &mut game,
+        &mut clients,
+        opts("anonyme", None, Some("sesame")),
+    );
     assert!(
         matches!(clients[i].state(), ClientState::Rejected(m) if m.contains("liste blanche")),
         "{:?}",
         clients[i].state()
     );
-    let i = connect_until(&mut game, &mut clients, opts("eve", Some("eve"), Some("sesame")));
+    let i = connect_until(
+        &mut game,
+        &mut clients,
+        opts("eve", Some("eve"), Some("sesame")),
+    );
     assert!(
         matches!(clients[i].state(), ClientState::Rejected(m) if m.contains("dev:eve")),
         "{:?}",
         clients[i].state()
     );
-    let alice = connect_until(&mut game, &mut clients, opts("", Some("alice"), Some("sesame")));
+    let alice = connect_until(
+        &mut game,
+        &mut clients,
+        opts("", Some("alice"), Some("sesame")),
+    );
     assert_eq!(clients[alice].state(), &ClientState::Connected);
-    let bob = connect_until(&mut game, &mut clients, opts("bob", Some("bob"), Some("sesame")));
+    let bob = connect_until(
+        &mut game,
+        &mut clients,
+        opts("bob", Some("bob"), Some("sesame")),
+    );
     assert_eq!(clients[bob].queue_status().unwrap().position, 1);
     // L'admin arrive après Bob mais passe devant lui.
-    let admin = connect_until(&mut game, &mut clients, opts("admin", Some("admin"), Some("sesame")));
+    let admin = connect_until(
+        &mut game,
+        &mut clients,
+        opts("admin", Some("admin"), Some("sesame")),
+    );
     assert_eq!(clients[admin].queue_status().unwrap().position, 1);
     for _ in 0..40 {
         pump(&mut game, &mut clients, Duration::from_millis(5));
@@ -322,7 +368,11 @@ fn accounts_password_whitelist_and_priority() {
     assert_eq!(queue["queue"][0]["account"], "dev:admin");
     assert_eq!(queue["queue"][0]["priority"], true);
     // Même compte deux fois : refusé.
-    let dup = connect_until(&mut game, &mut clients, opts("alice2", Some("alice"), Some("sesame")));
+    let dup = connect_until(
+        &mut game,
+        &mut clients,
+        opts("alice2", Some("alice"), Some("sesame")),
+    );
     assert!(
         matches!(clients[dup].state(), ClientState::Rejected(m) if m.contains("déjà connecté")),
         "{:?}",
@@ -341,8 +391,15 @@ fn accounts_password_whitelist_and_priority() {
     }
     // Le compte vérifié devient la clé de session (persistance par compte).
     let stats = game.net.connected_sessions(&game.engine.world);
-    assert!(stats.iter().any(|s| s.token == "account:dev:admin"), "{stats:?}");
-    tool(&mut game, "whitelist_remove", json!({ "account": "dev:bob" }));
+    assert!(
+        stats.iter().any(|s| s.token == "account:dev:admin"),
+        "{stats:?}"
+    );
+    tool(
+        &mut game,
+        "whitelist_remove",
+        json!({ "account": "dev:bob" }),
+    );
     let status = tool(&mut game, "server_register_status", json!({}));
     assert_eq!(status["registered"], false);
     let _ = std::fs::remove_dir_all(&dir);
@@ -373,8 +430,8 @@ fn draw_chart(frames: &[Frame], queue_len: &[usize], path: &std::path::Path) {
                     let (px, py) = (b.min.x as i32 + gx as i32, b.min.y as i32 + gy as i32);
                     if px >= 0 && py >= 0 && (px as u32) < W && (py as u32) < H {
                         let p = img.get_pixel_mut(px as u32, py as u32);
-                        for k in 0..3 {
-                            p.0[k] = (f32::from(p.0[k]) * (1.0 - cov) + f32::from(c[k]) * cov) as u8;
+                        for (dst, src) in p.0.iter_mut().zip(c) {
+                            *dst = (f32::from(*dst) * (1.0 - cov) + f32::from(src) * cov) as u8;
                         }
                     }
                 });
@@ -388,7 +445,14 @@ fn draw_chart(frames: &[Frame], queue_len: &[usize], path: &std::path::Path) {
             }
         }
     };
-    text(&mut img, 40.0, 18.0, 30.0, "SimpleEngine — phase 37 : file d'attente", [235, 236, 240]);
+    text(
+        &mut img,
+        40.0,
+        18.0,
+        30.0,
+        "SimpleEngine — phase 37 : file d'attente",
+        [235, 236, 240],
+    );
     text(
         &mut img,
         40.0,
@@ -405,9 +469,23 @@ fn draw_chart(frames: &[Frame], queue_len: &[usize], path: &std::path::Path) {
     let ys = |pos: usize| bottom - ((bottom - top) as f32 * pos as f32 / 200.0) as i32;
     for p in (0..=200).step_by(50) {
         rect(&mut img, left, ys(p), right, ys(p) + 1, [52, 56, 70]);
-        text(&mut img, 40.0, ys(p) as f32 - 10.0, 15.0, &format!("{p}"), [140, 146, 160]);
+        text(
+            &mut img,
+            40.0,
+            ys(p) as f32 - 10.0,
+            15.0,
+            &format!("{p}"),
+            [140, 146, 160],
+        );
     }
-    text(&mut img, left as f32, bottom as f32 + 12.0, 15.0, "vagues de départs (temps) →", [140, 146, 160]);
+    text(
+        &mut img,
+        left as f32,
+        bottom as f32 + 12.0,
+        15.0,
+        "vagues de départs (temps) →",
+        [140, 146, 160],
+    );
     text(&mut img, 14.0, 84.0, 15.0, "position", [140, 146, 160]);
     // Chaque joueur en file : sa position au fil des vagues, couleur selon l'arrivée.
     for ticket in 1001..=1200u64 {
@@ -438,14 +516,46 @@ fn draw_chart(frames: &[Frame], queue_len: &[usize], path: &std::path::Path) {
     // Panneau de droite : taille de la file.
     let (l2, r2) = (940, 1170);
     rect(&mut img, l2, top, r2, bottom, [32, 35, 44]);
-    text(&mut img, l2 as f32 + 10.0, top as f32 + 8.0, 17.0, "taille de la file", [235, 236, 240]);
+    text(
+        &mut img,
+        l2 as f32 + 10.0,
+        top as f32 + 8.0,
+        17.0,
+        "taille de la file",
+        [235, 236, 240],
+    );
     let bar_w = ((r2 - l2 - 20) as f32 / queue_len.len().max(1) as f32).max(1.0);
     for (i, &q) in queue_len.iter().enumerate() {
         let x = l2 + 10 + (bar_w * i as f32) as i32;
         let y = bottom - 10 - ((bottom - top - 60) as f32 * q as f32 / 200.0) as i32;
-        rect(&mut img, x, y, x + bar_w.ceil() as i32 - 1, bottom - 10, [242, 170, 76]);
+        rect(
+            &mut img,
+            x,
+            y,
+            x + bar_w.ceil() as i32 - 1,
+            bottom - 10,
+            [242, 170, 76],
+        );
     }
-    text(&mut img, l2 as f32 + 10.0, top as f32 + 34.0, 15.0, &format!("{} → 0 en {} vagues", queue_len.first().unwrap_or(&0), queue_len.len() - 1), [160, 166, 180]);
-    text(&mut img, 40.0, 690.0, 15.0, "1000 joueurs en jeu en permanence · 200 entrées dans l'ordre d'arrivée · 0 refus · vérifié par crates/server/tests/queue.rs", [120, 200, 140]);
+    text(
+        &mut img,
+        l2 as f32 + 10.0,
+        top as f32 + 34.0,
+        15.0,
+        &format!(
+            "{} → 0 en {} vagues",
+            queue_len.first().unwrap_or(&0),
+            queue_len.len() - 1
+        ),
+        [160, 166, 180],
+    );
+    text(
+        &mut img,
+        40.0,
+        690.0,
+        15.0,
+        "1000 joueurs en jeu en permanence · 200 entrées dans l'ordre d'arrivée · 0 refus · vérifié par crates/server/tests/queue.rs",
+        [120, 200, 140],
+    );
     img.save(path).unwrap();
 }

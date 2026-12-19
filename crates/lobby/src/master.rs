@@ -152,11 +152,10 @@ impl ServerFilter {
     #[must_use]
     pub fn matches(&self, info: &ServerInfo) -> bool {
         let free = info.max_players.saturating_sub(info.players);
-        self.name.as_ref().is_none_or(|n| {
-            info.name
-                .to_lowercase()
-                .contains(&n.to_lowercase())
-        }) && self.game.as_ref().is_none_or(|g| &info.game == g)
+        self.name
+            .as_ref()
+            .is_none_or(|n| info.name.to_lowercase().contains(&n.to_lowercase()))
+            && self.game.as_ref().is_none_or(|g| &info.game == g)
             && self.min_players.is_none_or(|m| info.players >= m)
             && self.max_players.is_none_or(|m| info.players <= m)
             && self.free_slots.is_none_or(|m| free >= m)
@@ -165,7 +164,9 @@ impl ServerFilter {
                 .tags
                 .iter()
                 .all(|t| info.tags.iter().any(|it| it.eq_ignore_ascii_case(t)))
-            && self.protocol_version.is_none_or(|v| info.protocol_version == v)
+            && self
+                .protocol_version
+                .is_none_or(|v| info.protocol_version == v)
             && self.password.is_none_or(|p| info.password == p)
             && self
                 .region
@@ -230,7 +231,9 @@ impl ServerFilter {
             let boolean = |v: &str| match v {
                 "true" | "1" => Ok(true),
                 "false" | "0" => Ok(false),
-                _ => Err(format!("paramètre « {k} » : true ou false attendu, reçu « {v} »")),
+                _ => Err(format!(
+                    "paramètre « {k} » : true ou false attendu, reçu « {v} »"
+                )),
             };
             match k {
                 "name" => filter.name = Some(v),
@@ -443,10 +446,7 @@ fn json_response(status: StatusCode, body: String) -> Response {
 }
 
 fn error_response(status: StatusCode, message: &str) -> Response {
-    json_response(
-        status,
-        serde_json::json!({ "error": message }).to_string(),
-    )
+    json_response(status, serde_json::json!({ "error": message }).to_string())
 }
 
 async fn heartbeat_route(
@@ -520,10 +520,7 @@ async fn unregister_route(
     }
 }
 
-async fn list_route(
-    State(state): State<Arc<MasterState>>,
-    RawQuery(query): RawQuery,
-) -> Response {
+async fn list_route(State(state): State<Arc<MasterState>>, RawQuery(query): RawQuery) -> Response {
     let filter = match ServerFilter::from_query(query.as_deref().unwrap_or("")) {
         Ok(f) => f,
         Err(e) => return error_response(StatusCode::BAD_REQUEST, &e),

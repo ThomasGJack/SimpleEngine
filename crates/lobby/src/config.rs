@@ -20,12 +20,12 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::LobbyError;
 use crate::account::{AccountId, Accounts, DevProvider};
 use crate::discord::DiscordProvider;
 use crate::http::{HttpClient, UreqHttp};
-use crate::steam::{STEAM_TEST_APP_ID, SteamWebApiProvider};
 use crate::relay::TransportKind;
-use crate::LobbyError;
+use crate::steam::{STEAM_TEST_APP_ID, SteamWebApiProvider};
 
 /// Configuration du lobby d'un serveur de jeu.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

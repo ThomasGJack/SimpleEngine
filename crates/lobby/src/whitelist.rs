@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::account::AccountId;
 use crate::LobbyError;
+use crate::account::AccountId;
 
 /// Version du format de liste blanche.
 pub const WHITELIST_VERSION: u32 = 1;

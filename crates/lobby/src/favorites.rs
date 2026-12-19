@@ -67,7 +67,10 @@ impl Favorites {
         if file.version != FAVORITES_VERSION {
             return Err(LobbyError::file(
                 &path,
-                format!("version {} inconnue (gérée : {FAVORITES_VERSION})", file.version),
+                format!(
+                    "version {} inconnue (gérée : {FAVORITES_VERSION})",
+                    file.version
+                ),
             ));
         }
         Ok(Self {

@@ -1,5 +1,7 @@
 //! Comptes Discord (OAuth2) et Steam (API Web) avec un faux client HTTP : aucun réseau.
 
+#![allow(clippy::unwrap_used)]
+
 use std::sync::{Arc, Mutex};
 
 use se_lobby::discord::{DiscordOAuth, DiscordProvider};
@@ -70,16 +72,18 @@ impl HttpClient for FakeHttp {
         let fields: Vec<String> = form.iter().map(|(k, v)| format!("{k}={v}")).collect();
         self.log(format!("POST {url} {}", fields.join("&")));
         let code = form.iter().find(|(k, _)| *k == "code").map(|(_, v)| *v);
-        Ok(if url.ends_with("/oauth2/token") && code == Some("abc123") {
-            HttpResponse::ok(
-                r#"{"access_token":"good-token","token_type":"Bearer","expires_in":604800,"refresh_token":"r","scope":"identify"}"#,
-            )
-        } else {
-            HttpResponse {
-                status: 400,
-                body: r#"{"error":"invalid_grant"}"#.into(),
-            }
-        })
+        Ok(
+            if url.ends_with("/oauth2/token") && code == Some("abc123") {
+                HttpResponse::ok(
+                    r#"{"access_token":"good-token","token_type":"Bearer","expires_in":604800,"refresh_token":"r","scope":"identify"}"#,
+                )
+            } else {
+                HttpResponse {
+                    status: 400,
+                    body: r#"{"error":"invalid_grant"}"#.into(),
+                }
+            },
+        )
     }
 
     fn post_json(&self, url: &str, _body: &str) -> Result<HttpResponse, LobbyError> {
@@ -98,15 +102,24 @@ fn discord_oauth_flow_with_fake_http() {
     app.api_base = "http://discord.test/api/v10".into();
     let url = app.authorize_url("etat-42");
     assert!(url.starts_with("https://discord.com/oauth2/authorize?response_type=code&client_id=1234&scope=identify&state=etat-42"));
-    assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A53134%2Fcallback"), "{url}");
+    assert!(
+        url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A53134%2Fcallback"),
+        "{url}"
+    );
 
     let tokens = app.exchange_code(http.as_ref(), "abc123").unwrap();
     assert_eq!(tokens.access_token, "good-token");
-    let err = app.exchange_code(http.as_ref(), "vieux").unwrap_err().to_string();
+    let err = app
+        .exchange_code(http.as_ref(), "vieux")
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("code expiré"), "{err}");
 
     let user = app.fetch_user(http.as_ref(), &tokens.access_token).unwrap();
-    assert_eq!(user.account().unwrap().id.as_str(), "discord:80351110224678912");
+    assert_eq!(
+        user.account().unwrap().id.as_str(),
+        "discord:80351110224678912"
+    );
     assert_eq!(user.account().unwrap().display_name, "Nelly");
 
     // Côté serveur : le jeton joint au hello suffit, le secret ne quitte pas le lanceur.
@@ -186,7 +199,10 @@ fn authenticator_runs_providers_off_thread() {
     let http = Arc::new(FakeHttp::default());
     let accounts = Accounts::new()
         .with(DevProvider::new())
-        .with(DiscordProvider::with_api(http, "http://discord.test/api/v10"));
+        .with(DiscordProvider::with_api(
+            http,
+            "http://discord.test/api/v10",
+        ));
     let auth = Authenticator::start(accounts).unwrap();
     assert_eq!(auth.providers(), ["dev", "discord"]);
     auth.submit(
@@ -213,7 +229,10 @@ fn authenticator_runs_providers_off_thread() {
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert_eq!(got[0].1.as_ref().unwrap().id.as_str(), "discord:80351110224678912");
+    assert_eq!(
+        got[0].1.as_ref().unwrap().id.as_str(),
+        "discord:80351110224678912"
+    );
     let err = got[1].1.as_ref().unwrap_err();
     assert!(err.contains("fournisseurs actifs : dev, discord"), "{err}");
 }

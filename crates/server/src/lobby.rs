@@ -5,9 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use se_lobby::{
-    MasterClient, Registrar, ServerFilter, ServerInfo, UreqHttp,
-};
+use se_lobby::{MasterClient, Registrar, ServerFilter, ServerInfo, UreqHttp};
 use se_mcp::{Permission, ToolContent, ToolDef};
 use se_net::PROTOCOL_VERSION;
 use serde_json::{Map, Value, json};
@@ -286,7 +284,11 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
             .map_err(|e| e.to_string())?;
             let wl = game.net.whitelist();
             let verb = if tool == "whitelist_add" {
-                if changed { "ajouté" } else { "déjà présent" }
+                if changed {
+                    "ajouté"
+                } else {
+                    "déjà présent"
+                }
             } else if changed {
                 "retiré"
             } else {
@@ -335,7 +337,8 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
         "server_register_status" => match &game.registrar {
             None => json_out(
                 json!({ "registered": false, "master": null, "announced": server_info(game) }),
-                "pas d'enregistrement : lancer le serveur avec --master URL ou [lobby] master".into(),
+                "pas d'enregistrement : lancer le serveur avec --master URL ou [lobby] master"
+                    .into(),
             ),
             Some(r) => {
                 let status = r.status();
@@ -349,13 +352,13 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
                     format!(
                         "non enregistré auprès de {} : {}",
                         status.master,
-                        status.last_error.as_deref().unwrap_or("premier battement en cours")
+                        status
+                            .last_error
+                            .as_deref()
+                            .unwrap_or("premier battement en cours")
                     )
                 };
-                json_out(
-                    json!({ "status": status, "announced": r.info() }),
-                    summary,
-                )
+                json_out(json!({ "status": status, "announced": r.info() }), summary)
             }
         },
         other => Err(format!("outil du lobby « {other} » inconnu")),

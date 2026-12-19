@@ -1,5 +1,7 @@
 //! Serveur maître : enregistrement, expiration, filtres (registre pur puis vrai HTTP).
 
+#![allow(clippy::unwrap_used)]
+
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,8 +37,12 @@ fn registry_expiry_and_filters() {
     let mut reg = ServerRegistry::new(Duration::from_secs(30));
     reg.heartbeat(ip, info("Ville RP", 5000, 120, 128, &["rp", "fr"]), 0)
         .unwrap();
-    reg.heartbeat(ip, info("Survie Hardcore", 5001, 1000, 1000, &["survie"]), 0)
-        .unwrap();
+    reg.heartbeat(
+        ip,
+        info("Survie Hardcore", 5001, 1000, 1000, &["survie"]),
+        0,
+    )
+    .unwrap();
     let mut empty = info("Vide", 5002, 0, 64, &["rp"]);
     empty.password = true;
     empty.region = "na".into();
@@ -60,7 +66,10 @@ fn registry_expiry_and_filters() {
     let f = ServerFilter::from_query("password=true").unwrap();
     assert_eq!(names(&reg.list(&f, 20_000)), ["Vide"]);
     let f = ServerFilter::from_query("protocol_version=5&not_empty=true&min_players=100").unwrap();
-    assert_eq!(names(&reg.list(&f, 20_000)), ["Survie Hardcore", "Ville RP"]);
+    assert_eq!(
+        names(&reg.list(&f, 20_000)),
+        ["Survie Hardcore", "Ville RP"]
+    );
     let f = ServerFilter::from_query("max_players=10&limit=1").unwrap();
     let list = reg.list(&f, 20_000);
     assert_eq!((list.matched, list.servers.len()), (2, 1));
@@ -96,8 +105,8 @@ fn registry_expiry_and_filters() {
 
 #[test]
 fn master_over_http_with_registrar_and_expiry() {
-    let master = MasterServer::start("127.0.0.1:0".parse().unwrap(), Duration::from_secs(1))
-        .unwrap();
+    let master =
+        MasterServer::start("127.0.0.1:0".parse().unwrap(), Duration::from_secs(1)).unwrap();
     let http = Arc::new(UreqHttp::new(Duration::from_secs(5)));
     let client = MasterClient::new(master.url(), http.clone());
 
@@ -160,11 +169,23 @@ fn http_get(url: &str) -> String {
 
 #[test]
 fn unreachable_master_is_explained() {
-    let client = MasterClient::new("http://127.0.0.1:9", Arc::new(UreqHttp::new(Duration::from_secs(2))));
-    let err = client.list(&ServerFilter::default()).unwrap_err().to_string();
-    assert!(err.starts_with("serveur maître http://127.0.0.1:9"), "{err}");
+    let client = MasterClient::new(
+        "http://127.0.0.1:9",
+        Arc::new(UreqHttp::new(Duration::from_secs(2))),
+    );
+    let err = client
+        .list(&ServerFilter::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.starts_with("serveur maître http://127.0.0.1:9"),
+        "{err}"
+    );
     let https = MasterClient::new("https://exemple.test", Arc::new(UreqHttp::default()));
-    let err = https.list(&ServerFilter::default()).unwrap_err().to_string();
+    let err = https
+        .list(&ServerFilter::default())
+        .unwrap_err()
+        .to_string();
     if !cfg!(feature = "https") {
         assert!(err.contains("feature `https`"), "{err}");
     }

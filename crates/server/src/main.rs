@@ -431,9 +431,9 @@ fn main() -> Result<()> {
         let events = game.poll();
         for event in game.net.drain_lobby_events() {
             match event {
-                se_net::LobbyEvent::Queued {
-                    name, position, ..
-                } => println!("… {name} en file d'attente (position {position})"),
+                se_net::LobbyEvent::Queued { name, position, .. } => {
+                    println!("… {name} en file d'attente (position {position})")
+                }
                 se_net::LobbyEvent::Admitted {
                     name, waited_ticks, ..
                 } => println!("… {name} sort de la file après {waited_ticks} ticks"),

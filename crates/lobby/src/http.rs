@@ -148,10 +148,7 @@ impl UreqHttp {
         };
         let mut response = result.map_err(|e| err(&e))?;
         let status = response.status().as_u16();
-        let body = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| err(&e))?;
+        let body = response.body_mut().read_to_string().map_err(|e| err(&e))?;
         Ok(HttpResponse { status, body })
     }
 }

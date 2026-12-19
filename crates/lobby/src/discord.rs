@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
+use crate::LobbyError;
 use crate::account::{Account, AccountId, AccountProof, IdentityProvider};
 use crate::http::{HttpClient, url_encode};
-use crate::LobbyError;
 
 /// Base de l'API Discord.
 pub const DISCORD_API: &str = "https://discord.com/api/v10";

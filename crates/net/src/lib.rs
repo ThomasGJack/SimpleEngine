@@ -25,9 +25,7 @@ pub mod snapshot;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
 pub use bots::BotBrain;
-pub use client::{
-    ClientOptions, ClientState, NetClient, QueueStatus, RemoteEntity, UpdateNotice,
-};
+pub use client::{ClientOptions, ClientState, NetClient, QueueStatus, RemoteEntity, UpdateNotice};
 pub use config::{RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, ServerConfig};
 pub use error::NetError;
 pub use interpolation::{InterpolationBuffer, ServerClock};
