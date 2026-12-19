@@ -4299,6 +4299,7 @@ dependencies = [
  "se_assets",
  "se_audio",
  "se_build",
+ "se_building",
  "se_command",
  "se_core",
  "se_ecs",

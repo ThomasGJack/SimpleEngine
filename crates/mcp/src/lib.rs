@@ -13,6 +13,7 @@
 mod audio;
 mod bridge;
 mod build;
+mod building;
 mod catalog;
 mod config;
 mod dispatch;

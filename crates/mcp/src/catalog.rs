@@ -75,6 +75,24 @@ const GROUPS: &[(&str, &[&str])] = &[
         &["list_players", "server_metrics", "spawn_bots", "kick_bots"],
     ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
+    (
+        "monde modifiable",
+        &[
+            "build_place",
+            "build_remove",
+            "furniture_place",
+            "ground_dig",
+            "plant_seed",
+            "plant_harvest",
+            "tree_spawn",
+            "tree_chop",
+            "property_create",
+            "property_set_owner",
+            "property_add_roommate",
+            "key_give",
+            "building_list",
+        ],
+    ),
     ("catalogue", &["find_tools", "tool_coverage"]),
 ];
 
