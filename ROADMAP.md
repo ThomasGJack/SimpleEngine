@@ -218,6 +218,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [ ] Phase 42 — MCP à 100 %
 - **Livrables :** outils MCP pour rendu, matériaux, lumières, terrain, végétation, animations, UI, audio, build ; un test vérifie que chaque action de l'éditeur a son outil MCP.
 - **Validé si :** le test de couverture passe à 100 %.
+- *État :* infrastructure faite (registre `crates/editor/src/actions.rs` + test `mcp_coverage` à 100 %, découverte automatique des boutons, `find_tools`, `tool_coverage`). Reste : outils des domaines livrés par les phases parallèles (matériaux, lumières, terrain, végétation, UI), vérifiés par `tool_coverage` en fin de course.
 
 ### [ ] Phase 43 — L'IA voit et joue
 - **Livrables :** vidéo courte, vues multiples (dessus, personnage), lecture de l'UI ; l'IA contrôle un personnage, fait un playtest et rapporte ; bots LLM.

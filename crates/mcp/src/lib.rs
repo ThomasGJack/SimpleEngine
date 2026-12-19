@@ -12,8 +12,10 @@
 
 mod bridge;
 mod build;
+mod catalog;
 mod config;
 mod dispatch;
+mod editing;
 mod game_data;
 mod journal;
 mod model_info;
@@ -23,6 +25,7 @@ mod tools;
 
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{BuildJobs, build_running, last_build, start_build};
+pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
 };
