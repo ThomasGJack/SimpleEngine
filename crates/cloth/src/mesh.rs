@@ -94,7 +94,7 @@ impl ClothModel {
             garment: name.to_owned(),
             message,
         };
-        if indices.len() < 3 || indices.len() % 3 != 0 {
+        if indices.len() < 3 || !indices.len().is_multiple_of(3) {
             return Err(fail(format!(
                 "{} indices : il faut des triangles (multiple de 3, au moins 3)",
                 indices.len()
@@ -151,7 +151,9 @@ impl ClothModel {
             }
         }
         // Arêtes et charnières.
-        let mut edge_faces: HashMap<(u32, u32), Vec<(usize, u32, u32)>> = HashMap::new();
+        // Arête (min, max) → (face, premier sommet de l'arête dans la face, sommet opposé).
+        type EdgeFaces = HashMap<(u32, u32), Vec<(usize, u32, u32)>>;
+        let mut edge_faces: EdgeFaces = HashMap::new();
         for (fi, f) in faces.iter().enumerate() {
             for k in 0..3 {
                 let (u, v) = (f[k], f[(k + 1) % 3]);

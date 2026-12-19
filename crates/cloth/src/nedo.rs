@@ -6,6 +6,9 @@
 //! des voisins + MLP 96 → 384 → 96), tête de direction (tanh) et tête d'échelle (log du pas,
 //! une valeur par axe pour tout le vêtement).
 
+// Boucles indexées : même écriture que les shaders WGSL (un fil par sommet).
+#![allow(clippy::needless_range_loop)]
+
 use std::path::Path;
 
 use glam::DVec3;

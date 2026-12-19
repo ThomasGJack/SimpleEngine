@@ -1,6 +1,9 @@
 //! Solveur de référence sur CPU (double précision) : mêmes étapes que les shaders WGSL.
 //! Sert aux tests, au débogage et aux machines sans GPU.
 
+// Boucles indexées : même écriture que les shaders WGSL (un fil par sommet).
+#![allow(clippy::needless_range_loop)]
+
 use glam::{DVec3, Vec3};
 
 use crate::energy::{EnergyInput, gradient};

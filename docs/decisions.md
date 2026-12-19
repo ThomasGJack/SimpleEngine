@@ -310,3 +310,19 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sans base | Sessions en mémoire (reprise tant que le serveur tourne) ; `MemoryStore` pour les tests | Développement sans PostgreSQL |
 | Configuration | URL dans `--database` ou `SE_DATABASE_URL` ; mot de passe masqué dans tous les messages (`redact_url`) | Pas de secret dans les fichiers versionnés ni les journaux |
 | Tests | Tests PostgreSQL ignorés sans `SE_TEST_DATABASE_URL`, obligatoires avec `SE_REQUIRE_DB=1` ; `scripts/dev-postgres.sh` lance une base jetable | Même logique que les tests GPU (`SE_REQUIRE_GPU`) |
+
+## Créateur de personnage (phase 32)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crates | `se_character` (données, sans GPU : catalogue, `Character`, `LipSync`, `Cloth`) et `se_cloth` (solveur CPU + WGSL) ; le dessin est dans `client` (`character_view`, `cloth_view`, `creator`) | Le serveur et le MCP manipulent les personnages sans tirer `wgpu` ; le tissu reste purement client |
+| Dépendances | Aucune nouvelle dépendance externe ; `client` utilise `taffy` (déjà dans le workspace) pour la mise en page du créateur | — |
+| Pièces modulaires | Un `.glb` par pièce, tous sur la même armature (mêmes os dans le même ordre, vérifié) ; une **palette d'os calculée une fois** depuis le squelette du corps, partagée par toutes les pièces (`ModelInstance::joints`) | Coût d'animation indépendant du nombre de pièces |
+| `.secharacter` | JSON versionné = valeur du composant `Character` (pièces par emplacement, couleurs `#rrggbb`, morphs 0..1, proportions 0,8..1,25) ; validé contre `characters/catalog.json` | Tout en texte ; l'IA et le créateur écrivent le même format |
+| Vêtements et carrure | Champ `fit` des corps dans le catalogue : poids de `corpulence` ajouté aux autres pièces (mince −0,45, costaud +0,62) | Vêtements taillés pour le corps moyen ; sans Blender dans le conteneur, les pièces n'ont pas pu être régénérées par carrure (de légers débords de peau restent sur les côtés du torse du corps costaud) |
+| Blend shapes | Deltas par maillage dans un tampon de stockage, poids par instance (`Frame3d::morph_weights`), 64 au plus par modèle, appliqués dans le shader de sommets avant le skinning | Une instance par personnage, aucun maillage recopié sur CPU |
+| Lip sync | Visèmes par règles graphème → phonème françaises (digrammes, e muet, h muet) ou enveloppe RMS d'un son (`se_audio::sound_envelope`) ; composant `LipSync` dans l'ECS, temps avancé à pas fixe | Pas de dépendance de synthèse vocale ; état dans l'ECS |
+| Aperçu MCP | `character_preview` utilise une fonction fournie par l'application qui a un GPU (`CharacterPreviewer`, ressource non-`Send`) | `se_mcp` reste sans GPU ; sur le serveur, l'outil répond une erreur lisible |
+| Tissu | Composant `Cloth` (données) ; `ClothSystem` côté client charge le vêtement une 2e fois sans skinning et le calcul WGSL écrit directement dans son tampon de sommets ; épingles = sommets du haut skinnés, corps = 9 capsules sur les os | Purement visuel, jamais répliqué (budget réseau, serveur autoritaire) |
+| WGSL tissu | Au plus 4 tampons de stockage par étape (limite par défaut de `wgpu`) : entiers, flottants (bits) et poids du réseau réunis dans un seul tampon en lecture ; pas d'atomiques flottantes (rassemblement par listes d'adjacence) | iGPU AMD de Thomas, lavapipe |
+| Cible partagée | Plusieurs worktrees dans une même `CARGO_TARGET_DIR` produisent des artefacts de même empreinte ; en cas d'erreur « introuvable » incohérente, `cargo clean -p <paquet>` | Constaté pendant la phase 32 |

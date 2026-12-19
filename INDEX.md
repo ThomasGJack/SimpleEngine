@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 10, après les phases 6 à 9, 11, 12, 14 à 17
+Dernière mise à jour : phase 32 (après les phases 6 à 12, 14 à 18)
 
 ---
 
@@ -32,6 +32,8 @@ Dernière mise à jour : phase 10, après les phases 6 à 9, 11, 12, 14 à 17
 | `pixel` (paquet `se_pixel`) | Pixel art : formats, outils, animation | 14 | Phase 14 faite (`.sesprite`/`.seanim`/`.sepalette`, outils, `SpriteAnimation`, import Aseprite, `PixelEditor`) |
 | `platform` (paquet `se_platform`) | Succès, réglages Steam Cloud, overlay ; Steam derrière la feature `steam` | 16 | Phase 16 faite (mode local sans Steam) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
+| `character` (paquet `se_character`) | Personnages modulaires (sans GPU) : catalogue, `Character` / `.secharacter`, lip sync, réglage `Cloth` | 32 | Phase 32 faite |
+| `cloth` (paquet `se_cloth`) | Tissu simulé : énergie + NeDO (poids réels) ou repli classique, CPU (référence) et WGSL | 32 | Phase 32 faite |
 
 ---
 
@@ -395,6 +397,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 |---|---|---|
 | `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` | `crates/mcp/src/dispatch.rs` | 5 (servis aussi par l'éditeur en phase 6) |
 | `sprite_create` (dont import Aseprite), `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` | `crates/mcp/src/pixel.rs` | 14 |
+| `character_list_parts`, `character_create`, `character_set`, `character_randomize`, `character_save` (`Command::WriteFile`), `character_preview` (PNG), `cloth_attach`, `cloth_set_params`, `lipsync_say` | `crates/mcp/src/character.rs` | 32 |
 
 ---
 
@@ -415,6 +418,9 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.seanim` | `se_pixel::AnimSheet::from_json` | `export_sheet` + `AnimSheet::to_json` | `crates/pixel/src/anim.rs` |
 | `.sepalette` | `se_pixel::Palette::from_json` | `Palette::to_json` | `crates/pixel/src/palette.rs` |
 | `.ase`, `.aseprite` (import) | `se_pixel::import_aseprite` | — | `crates/pixel/src/aseprite.rs` |
+| `.secharacter` (JSON, `version` 1) | `se_character::Character::from_file` | `Character::to_pretty_json` (outil `character_save`) | `crates/character/src/character.rs` |
+| `characters/catalog.json` (`version` 1) | `se_character::Catalog::load` | `tools/blender/personnage_pieces.py` | `crates/character/src/catalog.rs` |
+| `.senedo` (poids NeDO : en-tête JSON versionné + f32) | `se_cloth::NedoWeights::from_file` | `tools/nedo/convert.py` | `crates/cloth/src/nedo.rs` |
 
 ### build (`se_build`, binaire `sebuild`)
 
@@ -441,3 +447,41 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `build` | `crates/mcp/src/build.rs` | `BuildJobs` (ressource du monde), `start_build`, `last_build`, `build_running` | Outils `build_game` (permission `run`, build en arrière-plan, `confirm` pour remplacer) et `build_status` (`read`) ; bouton « Build » de l'éditeur (`EditorState::build`, `build_running`, fin annoncée dans la console) |
+
+### character (`se_character`) — phase 32
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/character/src/lib.rs` | `register_character_components` (« Character », « LipSync », « Cloth »), `install_character` (+ système `advance_lipsync`), `CharacterPreviewer`, `PreviewFn` (aperçu GPU fourni par le client, ressource non-`Send`) | Point d'entrée |
+| `catalog` | `crates/character/src/catalog.rs` | `Catalog` (`load`, `from_json`, `part`, `parts_in`, `ids_in`), `PartInfo` (`model_path`, champ `fit` : morphs ajoutés aux vêtements selon le corps), `SLOTS`, `REQUIRED_SLOTS`, `CATALOG_DIR`, `CATALOG_VERSION` | Pièces `.glb` sur l'armature commune de `personnage.glb` |
+| `character` | `crates/character/src/character.rs` | `Character` (composant + `.secharacter` : `random`, `validate`, `patched`, `available_morphs`, `draw_parts`, `from_file`, `to_pretty_json`), `Proportions`, `PartDraw`, `Rng`, `parse_hex`, `color_key`, `COLOR_KEYS`, `MOUTH_MORPHS`, `PROPORTION_RANGE`, `CHARACTER_VERSION`, `CHARACTER_EXTENSION` | Description modulaire, tirage déterministe, fusion partielle validée (erreurs avec les choix possibles) |
+| `lipsync` | `crates/character/src/lipsync.rs` | `LipSync` (`from_text`, `from_amplitude`, `weights_at`, `current_weights`, `duration`, `finished`), `Viseme`, `VisemeKey`, `phonemes_fr`, `advance_lipsync` | Visèmes depuis un texte français (règles) ou l'enveloppe d'un son |
+| `cloth` | `crates/character/src/cloth.rs` | `Cloth` (`new`, `validate`), `CLOTH_SOLVERS` | Réglage d'un vêtement simulé (données ECS, simulation côté client) |
+
+Tests : `crates/character/tests/catalog.rs`.
+
+### cloth (`se_cloth`) — phase 32
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `mesh` | `crates/cloth/src/mesh.rs` | `ClothModel` (`new`, `square`, `masses`, `stretch_diagonal`, `normals`, `vertex_count`), `Csr` | Soudure des sommets, arêtes, charnières, listes d'adjacence (remplacent les atomiques flottantes) |
+| `energy` | `crates/cloth/src/energy.rs` | `energy`, `gradient`, `stretching`, `bending`, `contact_potential`, `EnergyInput` | Énergie d'Euler implicite (formules NeDO) en f64 |
+| `nedo` | `crates/cloth/src/nedo.rs` | `NedoWeights` (`from_file`, `from_bytes`, `offset`), `NedoHistory`, `NedoOutput`, `forward_cpu`, `erf`, `TENSORS`, `WIDTH` | Poids `.senedo` et inférence de référence |
+| `cpu` | `crates/cloth/src/cpu.rs` | `CpuCloth` (`new`, `step`, `positions`, `set_positions`, `uses_nedo`) | Solveur de référence |
+| `gpu` | `crates/cloth/src/gpu.rs`, `cloth.wgsl` | `GpuCloth` (`new`, `step`, `positions`, `set_positions`, `set_iterations`, `uses_nedo`) | Même solveur en WGSL (4 tampons de stockage), écrit dans le tampon de sommets du rendu |
+| `capsule`, `params`, `error` | `crates/cloth/src/*.rs` | `Capsule` (`closest`, `distance`, `push_out`), `MAX_CAPSULES`, `ClothParams`, `SolverKind`, `ClothError` | Corps, paramètres (défauts = NeDO), erreurs |
+
+Tests : `crates/cloth/tests/solver.rs` (CPU = PyTorch < 1e-4 sur `tests/data/nedo_reference.json`, WGSL = CPU < 1e-4 sur un carré, tissu qui ne traverse pas une capsule). Outils hors moteur : `tools/nedo/convert.py` (`.pt` → `.senedo`), `tools/nedo/reference.py`. Poids : `assets/nedo/nedo-2026-12-05.senedo` (Apache 2.0).
+
+### Phase 32 dans les autres crates
+
+| Crate | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `se_render` | `three/model.rs`, `three/renderer.rs`, `pbr.wgsl`, `offscreen.rs`, `window.rs` | `MorphTarget`, `MeshData::morph_targets`, `ModelData::morph_names`, `ModelInstance::morph_weights`, `Frame3d::morph_weights`, `MAX_MORPH_TARGETS`, `Renderer3d::morph_names` / `mesh_vertex_buffer` / `update_mesh_vertices` / `set_model_bounds`, `OffscreenRenderer::gpu_and_3d`, `WindowRenderer::gpu_and_3d` | Blend shapes glTF sur GPU (poids par instance), maillages écrits par un calcul GPU |
+| `se_audio` | `crates/audio/src/info.rs` | `sound_envelope` | Enveloppe d'amplitude (lip sync) |
+| `client` | `crates/client/src/character_view.rs` | `push_character`, `resolve_characters`, `CharacterSlot`, `CharacterRenderer` (`render`), `portrait_camera`, `install_preview` | Personnages dans `collect_3d` : une palette d'os partagée par toutes les pièces, poids de blend shapes (morphs + bouche) |
+| `client` | `crates/client/src/cloth_view.rs` | `ClothSystem` (`new`, `simulate`, `tick`, `inspect`, `uses_nedo`), `NEDO_WEIGHTS` | Composant `Cloth` → `GpuCloth` (épingles skinnées, capsules sur les os) ; ressource non-`Send`, utilisée par `Scene3d::simulate_cloth` |
+| `client` | `crates/client/src/creator.rs` | `CharacterCreator` (`new`, `apply`, `frame_input`, `update`, `render`, `sprites`, `render_preview`, `character`, `focus`, `focused_label`, `status`, `wants_quit`), `CreatorAction`, `CreatorTextures` | Créateur en jeu (`se_ui`), chaque choix est une `Command` |
+| `client` | `crates/client/examples/character_creator.rs` | — | `cargo run -p client --example character_creator [-- --seed N --mcp \| --screenshot f.png --actions down,right]` |
+
+Tests phase 32 : `crates/client/tests/characters_mcp.rs` (**validation** : 50 personnages par le vrai serveur MCP HTTP, sauvegardés, relus, planche PNG), `crates/client/tests/character_creator.rs` (créateur sans fenêtre, blend shapes GPU), `crates/client/tests/character_cloth.rs` (cape NeDO sur un personnage qui marche). `SE_SHOT_DIR=d` écrit les captures.

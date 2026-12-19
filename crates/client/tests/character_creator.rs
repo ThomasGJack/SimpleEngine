@@ -105,3 +105,81 @@ fn creator_changes_parts_undoes_speaks_and_renders() {
         .unwrap();
     }
 }
+
+#[test]
+fn blend_shapes_are_read_and_applied_on_gpu() {
+    let catalog = se_character::Catalog::load(&assets()).unwrap();
+    // Noms des blend shapes lus dans le .glb = ceux du catalogue.
+    for part in &catalog.parts {
+        let model = se_render::ModelData::from_glb_file(assets().join(part.model_path())).unwrap();
+        assert_eq!(model.morph_names(), part.morphs, "{}", part.id);
+    }
+    let mut renderer = client::character_view::CharacterRenderer::new(assets());
+    let base = se_character::Character::random(&catalog, 21)
+        .patched(
+            &serde_json::json!({"parts": {"chapeau": null, "cheveux": null}}),
+            &catalog,
+        )
+        .unwrap();
+    let render = |r: &mut client::character_view::CharacterRenderer,
+                  lip: Option<se_character::LipSync>| {
+        let y = 1.64 * base.proportions.taille;
+        let camera = se_render::Camera3d {
+            fov_y: 30f32.to_radians(),
+            ..se_render::Camera3d::look_at(
+                glam::Vec3::new(0.2, y + 0.03, 0.8),
+                glam::Vec3::new(0.0, y, 0.0),
+            )
+        };
+        r.render(
+            (240, 240),
+            &[(base.clone(), glam::Mat4::IDENTITY, lip)],
+            None,
+            Some(camera),
+        )
+    };
+    let closed = match render(&mut renderer, None) {
+        Ok(img) => img,
+        Err(e) => {
+            assert!(
+                std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1"),
+                "GPU requis : {e}"
+            );
+            return;
+        }
+    };
+    // Bouche grande ouverte (visème « a » au milieu de la phrase).
+    let mut lip = se_character::LipSync::from_text("aaaa", 1.0);
+    lip.time = lip.duration() * 0.5;
+    assert!(lip.current_weights()[0].1 > 0.5);
+    let open = render(&mut renderer, Some(lip)).unwrap();
+    let diff = closed
+        .rgba()
+        .chunks_exact(4)
+        .zip(open.rgba().chunks_exact(4))
+        .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 10))
+        .count();
+    assert!(
+        diff > 20,
+        "la bouche ne bouge pas ({diff} pixels différents)"
+    );
+    if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = (closed.width(), closed.height());
+        let mut both = vec![0u8; (w * h * 8) as usize];
+        for y in 0..h {
+            for (k, img) in [&closed, &open].iter().enumerate() {
+                let src = (y * w * 4) as usize;
+                let dst = ((y * w * 2 + k as u32 * w) * 4) as usize;
+                both[dst..dst + (w * 4) as usize]
+                    .copy_from_slice(&img.rgba()[src..src + (w * 4) as usize]);
+            }
+        }
+        let image = se_render::ImageData::from_rgba(w * 2, h, both).unwrap();
+        std::fs::write(
+            PathBuf::from(dir).join("phase32_lipsync.png"),
+            image.to_png().unwrap(),
+        )
+        .unwrap();
+    }
+}

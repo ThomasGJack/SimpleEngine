@@ -501,12 +501,12 @@ impl CharacterCreator {
         let shift = right * (-0.32 * half_width);
         camera.position += shift;
         camera.target += shift;
-        Ok(self.preview.render(
+        self.preview.render(
             size,
             &[(character, Mat4::IDENTITY, lip)],
             Some(("repos", time)),
             Some(camera),
-        )?)
+        )
     }
 
     /// Sprites de l'image : aperçu 3D plein écran puis UI par-dessus.
