@@ -37,7 +37,9 @@ pub use component::{
 pub use draw::{Brush, DrawOp, Symmetry, pick};
 pub use editor::{PixelEditor, Tool};
 pub use editor::{derived_paths, save_command};
-pub use effects::{apply_pixel_style, outline, palette_swap, parse_hex_color, rotsprite, scale2x};
+pub use effects::{
+    apply_pixel_style, normal_map, outline, palette_swap, parse_hex_color, rotsprite, scale2x,
+};
 pub use error::PixelError;
 pub use palette::{PALETTE_EXTENSION, PALETTE_VERSION, Palette};
 pub use sprite::{

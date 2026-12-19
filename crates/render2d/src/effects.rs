@@ -1,10 +1,10 @@
-//! Effets 2D calculés côté CPU : parallax, météo, normal map générée.
+//! Effets 2D calculés côté CPU : parallax et météo.
 //!
 //! Tout est déterministe : mêmes paramètres et même temps ⇒ mêmes sprites (deux clients qui
 //! partagent l'heure du serveur voient la même pluie).
 
 use glam::Vec2;
-use se_render::{ImageData, RenderError, TextureId};
+use se_render::TextureId;
 
 use crate::Sprite2d;
 
@@ -191,48 +191,6 @@ pub fn weather_sprites(
     out
 }
 
-/// Génère une normal map à partir de la luminosité d'une image (les zones claires sont
-/// « en relief »). `strength` : 1 = relief normal, 4 = très marqué. Les pixels transparents
-/// gardent une normale plate.
-///
-/// # Errors
-/// [`RenderError::InvalidImageData`] ne peut pas arriver pour une image valide.
-pub fn generate_normal_map(image: &ImageData, strength: f32) -> Result<ImageData, RenderError> {
-    let (w, h) = (image.width(), image.height());
-    let height_at = |x: i64, y: i64| -> f32 {
-        let x = x.clamp(0, i64::from(w) - 1) as u32;
-        let y = y.clamp(0, i64::from(h) - 1) as u32;
-        image.pixel(x, y).map_or(0.0, |p| {
-            let l = (0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2]))
-                / 255.0;
-            l * f32::from(p[3]) / 255.0
-        })
-    };
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..i64::from(h) {
-        for x in 0..i64::from(w) {
-            let alpha = image.pixel(x as u32, y as u32).map_or(0, |p| p[3]);
-            // Sobel ; y image vers le bas, normale avec vert = haut.
-            let dx = (height_at(x + 1, y - 1)
-                + 2.0 * height_at(x + 1, y)
-                + height_at(x + 1, y + 1))
-                - (height_at(x - 1, y - 1) + 2.0 * height_at(x - 1, y) + height_at(x - 1, y + 1));
-            let dy = (height_at(x - 1, y + 1)
-                + 2.0 * height_at(x, y + 1)
-                + height_at(x + 1, y + 1))
-                - (height_at(x - 1, y - 1) + 2.0 * height_at(x, y - 1) + height_at(x + 1, y - 1));
-            let n = glam::Vec3::new(-dx * strength, dy * strength, 1.0).normalize();
-            let enc = |v: f32| ((v * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
-            if alpha == 0 {
-                rgba.extend_from_slice(&[128, 128, 255, 0]);
-            } else {
-                rgba.extend_from_slice(&[enc(n.x), enc(n.y), enc(n.z), alpha]);
-            }
-        }
-    }
-    ImageData::from_rgba(w, h, rgba)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,22 +283,5 @@ mod tests {
             ..w
         };
         assert!(weather_sprites(&clear, 1.0, TextureId(0), Vec2::ZERO, Vec2::ONE).is_empty());
-    }
-
-    #[test]
-    fn normal_map_of_flat_image_is_flat() {
-        let img = ImageData::from_rgba(3, 3, vec![200; 36]).unwrap();
-        let n = generate_normal_map(&img, 2.0).unwrap();
-        assert_eq!(n.pixel(1, 1), Some([128, 128, 255, 200]));
-        // Bord droit plus clair : la normale penche vers la gauche (rouge < 128).
-        let mut rgba = vec![0u8; 36];
-        for y in 0..3 {
-            let i = (y * 3 + 2) * 4;
-            rgba[i..i + 4].copy_from_slice(&[255, 255, 255, 255]);
-            let j = (y * 3 + 1) * 4;
-            rgba[j + 3] = 255;
-        }
-        let n = generate_normal_map(&ImageData::from_rgba(3, 3, rgba).unwrap(), 1.0).unwrap();
-        assert!(n.pixel(1, 1).unwrap()[0] < 128);
     }
 }

@@ -212,8 +212,59 @@ pub fn apply_pixel_style(
     Ok(out)
 }
 
+/// Normal map tirée de la luminosité d'une image (les zones claires sont « en relief »),
+/// pour l'éclairage 2D. `strength` : 1 = relief normal, 4 = très marqué. Encodage
+/// habituel : rouge = droite, vert = haut, bleu = vers l'écran ; les pixels transparents
+/// gardent une normale plate (alpha conservé).
+#[must_use]
+pub fn normal_map(source: &RgbaImage, strength: f32) -> RgbaImage {
+    let (w, h) = source.dimensions();
+    let height_at = |x: i64, y: i64| -> f32 {
+        let x = x.clamp(0, i64::from(w) - 1) as u32;
+        let y = y.clamp(0, i64::from(h) - 1) as u32;
+        let p = source.get_pixel(x, y).0;
+        let l =
+            (0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])) / 255.0;
+        l * f32::from(p[3]) / 255.0
+    };
+    RgbaImage::from_fn(w, h, |x, y| {
+        let alpha = source.get_pixel(x, y).0[3];
+        if alpha == 0 {
+            return image::Rgba([128, 128, 255, 0]);
+        }
+        let (x, y) = (i64::from(x), i64::from(y));
+        // Sobel ; l'image a y vers le bas, la normale a vert = haut.
+        let dx = (height_at(x + 1, y - 1) + 2.0 * height_at(x + 1, y) + height_at(x + 1, y + 1))
+            - (height_at(x - 1, y - 1) + 2.0 * height_at(x - 1, y) + height_at(x - 1, y + 1));
+        let dy = (height_at(x - 1, y + 1) + 2.0 * height_at(x, y + 1) + height_at(x + 1, y + 1))
+            - (height_at(x - 1, y - 1) + 2.0 * height_at(x, y - 1) + height_at(x + 1, y - 1));
+        let (nx, ny, nz) = (-dx * strength, dy * strength, 1.0f32);
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        let enc = |v: f32| ((v / len * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
+        image::Rgba([enc(nx), enc(ny), enc(nz), alpha])
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn normal_map_is_flat_on_uniform_image_and_leans_to_light_side() {
+        let flat = RgbaImage::from_pixel(3, 3, image::Rgba([200, 200, 200, 200]));
+        assert_eq!(
+            super::normal_map(&flat, 2.0).get_pixel(1, 1).0,
+            [128, 128, 255, 200]
+        );
+        // Colonne de droite plus claire : la normale penche vers la gauche (rouge < 128).
+        let img = RgbaImage::from_fn(3, 3, |x, _| {
+            if x == 2 {
+                image::Rgba([255; 4])
+            } else {
+                image::Rgba([0, 0, 0, 255])
+            }
+        });
+        assert!(super::normal_map(&img, 1.0).get_pixel(1, 1).0[0] < 128);
+    }
+
     use super::*;
 
     const RED: [u8; 4] = [255, 0, 0, 255];
