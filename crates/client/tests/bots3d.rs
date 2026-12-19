@@ -14,7 +14,9 @@ use se_command::assign_ids;
 use se_core::Engine;
 use se_ecs::{Animator, Transform3d};
 use se_mcp::ScreenshotRequest;
-use se_physics::{Physics3d, Physics3dConfig, add_physics3d_systems, register_physics3d_components};
+use se_physics::{
+    Physics3d, Physics3dConfig, add_physics3d_systems, register_physics3d_components,
+};
 use se_render::TextureFilter;
 use se_script::{ScriptHost, register_script_component, run_scripts};
 
@@ -53,7 +55,10 @@ fn two_hundred_animated_bots_hold_20_hz() {
     // Budget d'un tick à 20 Hz : 50 ms. En debug (tests par défaut), Luau et rapier3d sont
     // non optimisés : on tolère plus, la vraie mesure est en release (≈ 4 ms).
     let budget = if cfg!(debug_assertions) { 200 } else { 50 };
-    assert!(average < Duration::from_millis(budget), "tick moyen {average:?}");
+    assert!(
+        average < Duration::from_millis(budget),
+        "tick moyen {average:?}"
+    );
 
     // Les bots ont bougé, tourné, et leurs animations ont avancé de 30 s.
     let end: Vec<Transform3d> = q.iter(&engine.world).copied().collect();
