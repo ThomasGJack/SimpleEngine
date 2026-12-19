@@ -17,14 +17,18 @@ use se_render::{
 pub struct SceneModels {
     asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
+    /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
+    pub crowd: crate::crowd_view::CrowdView,
 }
 
 impl SceneModels {
     /// Cache vide ; les modèles sont cherchés dans `asset_root`.
     #[must_use]
     pub fn new(asset_root: impl Into<PathBuf>) -> Self {
+        let asset_root = asset_root.into();
         Self {
-            asset_root: asset_root.into(),
+            crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
+            asset_root,
             by_path: HashMap::new(),
         }
     }
@@ -78,6 +82,10 @@ pub struct Scene3d {
     pub instances: Vec<ModelInstance>,
     /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
     pub animations: Vec<(usize, String, f32, bool)>,
+    /// Entité de chaque instance (même ordre que `instances`).
+    pub entities: Vec<bevy_ecs::entity::Entity>,
+    /// Boîte englobante des personnages passés au chemin foule (cadrage automatique).
+    pub crowd_bounds: Option<(Vec3, Vec3)>,
 }
 
 impl Scene3d {
@@ -110,12 +118,22 @@ impl Scene3d {
         }
     }
 
+    /// Boîte englobante des instances et des personnages de foule.
+    #[must_use]
+    pub fn bounds(&self, renderer: &Renderer3d) -> Option<(Vec3, Vec3)> {
+        let classic = renderer.scene_bounds(&self.instances);
+        match (classic, self.crowd_bounds) {
+            (Some((a, b)), Some((c, d))) => Some((a.min(c), b.max(d))),
+            (one, other) => one.or(other),
+        }
+    }
+
     /// Caméra de la scène, ou caméra qui cadre toutes les instances.
     #[must_use]
     pub fn camera_or_framing(&self, renderer: &Renderer3d, aspect: f32) -> Camera3d {
         self.camera.unwrap_or_else(|| {
-            let (min, max) = renderer
-                .scene_bounds(&self.instances)
+            let (min, max) = self
+                .bounds(renderer)
                 .unwrap_or((Vec3::splat(-5.0), Vec3::splat(5.0)));
             Camera3d::framing(min, max, Vec3::new(0.9, 0.75, 1.3), aspect)
         })
@@ -154,6 +172,8 @@ where
         light: DirectionalLight::default(),
         instances: Vec::new(),
         animations: Vec::new(),
+        entities: Vec::new(),
+        crowd_bounds: None,
     };
     let step = world
         .get_resource::<se_core::FixedStep>()
@@ -173,6 +193,7 @@ where
                 pose: None,
                 joints: None,
             });
+            scene.entities.push(entity);
             if let Some(animator) = entity_ref.get::<Animator>() {
                 // Temps interpolé entre deux ticks, comme les positions.
                 let time = animator.time + alpha.clamp(0.0, 1.0) * step * animator.speed;
@@ -236,6 +257,10 @@ pub fn render_window(
     models: &mut SceneModels,
 ) -> Result<(FrameStatus, usize)> {
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
+    let agents = {
+        let (gpu, three) = renderer.gpu_and_3d()?;
+        models.crowd.extract(&mut scene, world, gpu, three)
+    };
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
     let (w, h) = renderer.size();
@@ -243,9 +268,15 @@ pub fn render_window(
     let camera = scene.camera_or_framing(renderer.renderer_3d()?, aspect);
     let frame = se_render::Frame3d {
         light: scene.light,
+        crowd: &agents,
         ..se_render::Frame3d::new(camera, &scene.instances)
     };
-    Ok((renderer.render_3d(&frame)?, scene.instances.len()))
+    let status = renderer.render_3d(&frame)?;
+    if !agents.is_empty() {
+        let stats = models.crowd.stats(renderer.renderer_3d()?, None);
+        world.insert_resource(stats);
+    }
+    Ok((status, scene.instances.len() + agents.len()))
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).
@@ -272,14 +303,20 @@ pub fn render_offscreen(
         models,
         &mut load,
     )?;
+    let agents = {
+        let (gpu, three) = renderer.gpu_and_3d()?;
+        models
+            .crowd
+            .extract(&mut scene, &engine.world, gpu, three)
+    };
     scene.apply_animations(renderer.renderer_3d()?)?;
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let three = renderer.renderer_3d()?;
     let mut camera = scene.camera_or_framing(three, aspect);
     if let Some(eye) = eye {
         let target = look_at.unwrap_or_else(|| {
-            three
-                .scene_bounds(&scene.instances)
+            scene
+                .bounds(three)
                 .map_or(Vec3::ZERO, |(min, max)| (min + max) * 0.5)
         });
         camera = Camera3d {
@@ -290,9 +327,15 @@ pub fn render_offscreen(
     }
     let frame = se_render::Frame3d {
         light: scene.light,
+        crowd: &agents,
         ..se_render::Frame3d::new(camera, &scene.instances)
     };
-    Ok(renderer.render_3d(&frame)?)
+    let image = renderer.render_3d(&frame)?;
+    if !agents.is_empty() {
+        let stats = models.crowd.stats(renderer.renderer_3d()?, None);
+        engine.world.insert_resource(stats);
+    }
+    Ok(image)
 }
 
 #[cfg(test)]
