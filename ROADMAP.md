@@ -228,7 +228,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** pour chaque script ou fonction écrit par l'IA, une vue visuelle des étapes (schéma du déroulé + explication en français), liée au journal IA ; mise en évidence de l'étape en cours pendant l'exécution.
 - **Validé si :** Thomas ouvre un script écrit par l'IA et comprend ce qu'il fait sans lire le code.
 
-### [ ] Phase 45 — Agents IA et autonomie
+### [x] Phase 45 — Agents IA et autonomie
 - **Livrables :** agents spécialisés (level design, script, art, QA, économie, traduction), branches de scène, rejouer une session IA, coût en tokens, mode nuit, MCP distant sécurisé (OAuth) et passerelle pour une flotte de serveurs. *(Le chat IA intégré reste hors périmètre tant que la décision « client MCP externe » tient.)*
 - **Validé si :** trois agents travaillent en parallèle une nuit sans rien casser (tests verts au matin).
 
