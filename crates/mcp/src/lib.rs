@@ -20,7 +20,9 @@ mod editing;
 mod game_data;
 mod journal;
 mod model_info;
+mod nav;
 mod pixel;
+mod populate;
 mod server;
 mod tools;
 
@@ -32,5 +34,6 @@ pub use config::{
 };
 pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
 pub use journal::{McpLog, McpLogEntry};
+pub use populate::{DEFAULT_KIT_PATH, install_populate};
 pub use server::{McpServer, client_config_snippet};
 pub use tools::{ToolDef, tool_defs};

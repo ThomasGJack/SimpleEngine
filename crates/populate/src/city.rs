@@ -289,7 +289,7 @@ impl City {
         let zs = lines(bounds.min.y, bounds.max.y, p.block_size, jitter, &mut rng);
         let every = p.avenue_every.max(1) as usize;
         let width = |i: usize, n: usize| {
-            if i == 0 || i + 1 == n || i % every == 0 {
+            if i == 0 || i + 1 == n || i.is_multiple_of(every) {
                 p.avenue_width
             } else {
                 p.road_width

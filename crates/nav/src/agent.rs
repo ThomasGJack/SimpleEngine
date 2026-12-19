@@ -578,10 +578,8 @@ pub fn nav_step_agents(world: &mut World) {
             };
             // Bloqué : contourner par le côté (alterne toutes les `stuck_repath_ticks`).
             if agent.stuck_ticks > settings.stuck_repath_ticks {
-                let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1)
-                    + snap.id as u32)
-                    % 2
-                    == 0
+                let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1) + snap.id as u32)
+                    .is_multiple_of(2)
                 {
                     1.0
                 } else {

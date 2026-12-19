@@ -161,7 +161,7 @@ impl GlbBuilder {
                 }
             }
             let mut push_view = |bytes: &[u8], target: u32| -> usize {
-                while bin.len() % 4 != 0 {
+                while !bin.len().is_multiple_of(4) {
                     bin.push(0);
                 }
                 let offset = bin.len();
@@ -194,7 +194,7 @@ impl GlbBuilder {
                 "material": materials.len() - 1,
             }));
         }
-        while bin.len() % 4 != 0 {
+        while !bin.len().is_multiple_of(4) {
             bin.push(0);
         }
         let doc: Value = json!({
@@ -209,7 +209,7 @@ impl GlbBuilder {
             "buffers": [{"byteLength": bin.len()}],
         });
         let mut text = serde_json::to_vec(&doc).unwrap_or_default();
-        while text.len() % 4 != 0 {
+        while !text.len().is_multiple_of(4) {
             text.push(b' ');
         }
         let total = 12 + 8 + text.len() + 8 + bin.len();
