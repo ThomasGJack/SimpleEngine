@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/net", "crates/server"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,7 @@ se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }
 se_mcp = { path = "crates/mcp" }
 se_physics = { path = "crates/physics" }
+se_net = { path = "crates/net" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -47,6 +48,10 @@ toml = "1"
 
 # Phase 15 : physique (déterminisme multiplateforme, sans SIMD ni parallélisme)
 rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
+
+# Phase 8 : réseau client/serveur
+renet2 = "1.0"
+renet2_netcode = { version = "1.0", default-features = false, features = ["native_transport"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

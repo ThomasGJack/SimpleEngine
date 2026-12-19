@@ -194,3 +194,23 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Erreurs | Collider invalide ou `RigidBody` sans `Collider` : entité ignorée, raison lisible dans `Physics::warnings()` | Pas de panique de rapier sur des données venant de l'IA |
 | Serveur | `install_physics(&mut engine, PhysicsConfig)` ; le client l'installe aussi (jeu solo = serveur local). Le binaire `server` (phase 8) appellera la même fonction | Calcul côté serveur, le client réseau se contentera d'afficher les `Transform` répliqués |
 | Gravité | `PhysicsConfig.gravity`, défaut `(0, -9,81)` ; `Vec2::ZERO` pour une vue de dessus | Genres visés variés (plateforme, vue de dessus) |
+
+## Réseau client / serveur (phase 8)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Versions | `renet2` 1.0, `renet2_netcode` 1.0 (feature `native_transport` seule) | Choix validé (renet2) ; UDP natif, pas de WebTransport/WebSocket pour l'instant |
+| Fil | Réseau sur le fil du moteur (sockets non bloquantes), **sans `tokio`** | Le monde ECS n'est jamais partagé ; `renet2` est synchrone |
+| Canaux | 0 = non fiable (instantanés, entrées), 1 = fiable ordonné (handshake, apparitions, mises à jour, disparitions) | Les positions se remplacent chaque tick, le reste ne doit pas se perdre |
+| Formats | Messages fiables en **JSON** (énumérations « externally tagged » : `{"hello": {…}}`), instantanés/entrées en **binaire** maison (`codec`) | JSON lisible et identique aux scènes ; `arbitrary_precision` de `serde_json` casse les énumérations à étiquette interne ; pas de nouvelle dépendance de sérialisation |
+| Version de protocole | `NETCODE_PROTOCOL_ID` **fixe**, `PROTOCOL_VERSION` dans `hello` ; refus « Ton jeu n'est plus à jour (protocole X, serveur Y). Mets à jour via Steam. » (ou « serveur pas encore à jour ») puis coupure 500 ms après | Un identifiant `netcode` différent ferait ignorer les paquets en silence, sans message clair |
+| Authentification | `netcode` en mode `Unsecure` ; jeton de session de 128 bits (hex) donné au `welcome`, renvoyé dans `hello` pour reprendre sa partie | Pas encore de service d'authentification (Steam plus tard) ; le jeton sert à la reconnexion (phase 10) |
+| Adresses publiques | Boucle locale + IP du réseau local ajoutées seules ; `public_addresses` dans `.seserver` pour une IP publique | `netcode` refuse un client qui vise une adresse non déclarée |
+| Réplication | Marqueur `Replicated` + `ReplicationRegistry` (défaut `Name`, `Sprite`, `Transform`) ; `NetId` jamais réutilisé ; `Transform` par instantanés, autres composants en JSON à l'apparition puis s'ils changent | Règle CLAUDE.md §9 (« registre équivalent ») ; mêmes noms et JSON que les scènes |
+| Entrées | Une entrée numérotée par tick client (20 Hz), les 8 dernières renvoyées à chaque paquet ; serveur : une par tick, deux si plus de 8 en attente | Résiste aux pertes ; le rattrapage tardif évite que la gigue accélère le joueur vu par les autres |
+| Prédiction | `apply_input` partagé ; à chaque instantané : position serveur + rejeu des entrées non confirmées ; l'écart est résorbé à l'affichage (exponentielle, 12/s) | Prédiction exacte en pratique (0 correction dans les tests) |
+| Interpolation | Autres entités affichées 100 ms (2 ticks) dans le passé, horloge serveur lissée, pas d'extrapolation | Fluide avec gigue et pertes ; mieux vaut un arrêt qu'un retour en arrière |
+| Connexion | Relance automatique si `netcode` reste « en connexion » 2 s (5 tentatives) | Si la première confirmation du serveur est perdue, `renetcode2` reste bloqué (le serveur n'envoie plus de *keep-alive* tant qu'il envoie autre chose) |
+| Latence simulée | `LaggySocket` côté client : latence dans chaque sens, gigue, pertes | Test de validation « 100 ms » sans outil externe ; `client --latency-ms 100` |
+| Client | Mode `client --connect` séparé (`net_game`) avec monde miroir jamais « tické » | Le client ne décide rien ; le mode solo reste intact |
+| `.seserver` | TOML `version = 1` : `name`, `bind`, `port`, `slots`, `tick_rate`, `scene`, `player_sprite`, `player_speed`, `spawn`, `public_addresses` | `respawn_mode` arrive en phase 10 |

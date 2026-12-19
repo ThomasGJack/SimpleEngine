@@ -44,7 +44,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 ## Bloc B — Multijoueur
 
-### [ ] Phase 8 — Client / serveur
+### [x] Phase 8 — Client / serveur
 - **Livrables :** binaires `server` (headless) et `client`, `renet2`, handshake avec version de protocole et jeton de session, réplication des composants marqués, prédiction du joueur local, interpolation des autres.
 - **Validé si :** 2 clients sur le même serveur se voient bouger de façon fluide avec 100 ms de latence simulée ; un client avec mauvaise version de protocole reçoit un message clair.
 

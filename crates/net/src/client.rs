@@ -1,0 +1,579 @@
+//! Client réseau : handshake, prédiction du joueur local, interpolation des autres.
+//!
+//! Le client **ne décide rien** : il envoie ses entrées (numérotées) et affiche.
+//! - Joueur local : [`apply_input`] est appliqué tout de suite (prédiction) ; à chaque
+//!   instantané, la position du serveur remplace la prédiction et les entrées pas encore
+//!   traitées par le serveur sont rejouées (réconciliation). L'écart éventuel est résorbé
+//!   en douceur à l'affichage.
+//! - Autres entités : affichées ≈ 100 ms dans le passé, interpolées entre deux instantanés.
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::net::{SocketAddr, UdpSocket};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
+use glam::Vec2;
+use renet2::RenetClient;
+use renet2_netcode::{ClientAuthentication, NetcodeClientTransport, generate_random_bytes};
+use se_core::SceneOrder;
+use se_ecs::{ComponentRegistry, SerializedComponents, Transform};
+
+use crate::NetError;
+use crate::interpolation::{InterpolationBuffer, ServerClock};
+use crate::lag::{LagSettings, LaggySocket};
+use crate::movement::{DEFAULT_PLAYER_SPEED, MoveInput, apply_input};
+use crate::protocol::{
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, INPUT_REDUNDANCY, InputFrame,
+    NETCODE_PROTOCOL_ID, PROTOCOL_VERSION, ServerMessage, Snapshot, connection_config, decode_json,
+    encode_json,
+};
+use crate::replication::TRANSFORM;
+
+/// Retard d'affichage des entités distantes par défaut.
+pub const DEFAULT_INTERPOLATION_DELAY: Duration = Duration::from_millis(100);
+/// Vitesse de résorption d'un écart de prédiction (fraction par seconde, exponentielle).
+const CORRECTION_RATE: f32 = 12.0;
+/// Entrées non confirmées gardées au maximum (≈ 3 s à 20 Hz).
+const MAX_PENDING_INPUTS: usize = 64;
+/// Délai après lequel une connexion `netcode` toujours en cours est relancée de zéro.
+///
+/// Si le tout premier paquet de confirmation du serveur est perdu, `renetcode2` peut rester
+/// bloqué en « connexion » (le serveur, lui, croit le client connecté) : on rouvre une
+/// socket avec un nouvel identifiant.
+pub const CONNECT_RETRY: Duration = Duration::from_secs(2);
+/// Nombre de tentatives avant d'abandonner.
+pub const CONNECT_ATTEMPTS: u32 = 5;
+
+/// Paramètres de connexion.
+#[derive(Debug, Clone)]
+pub struct ClientOptions {
+    /// Adresse UDP du serveur.
+    pub server: SocketAddr,
+    /// Nom du joueur.
+    pub name: String,
+    /// Jeton d'une session précédente, pour la reprendre.
+    pub session_token: Option<String>,
+    /// Version de protocole annoncée (toujours [`PROTOCOL_VERSION`], sauf tests).
+    pub protocol_version: u32,
+    /// Latence / pertes simulées.
+    pub lag: LagSettings,
+    /// Retard d'affichage des entités distantes.
+    pub interpolation_delay: Duration,
+}
+
+impl ClientOptions {
+    /// Options par défaut pour `server`.
+    #[must_use]
+    pub fn new(server: SocketAddr, name: impl Into<String>) -> Self {
+        Self {
+            server,
+            name: name.into(),
+            session_token: None,
+            protocol_version: PROTOCOL_VERSION,
+            lag: LagSettings::default(),
+            interpolation_delay: DEFAULT_INTERPOLATION_DELAY,
+        }
+    }
+}
+
+/// État de la connexion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientState {
+    /// Connexion ou handshake en cours.
+    Connecting,
+    /// En jeu.
+    Connected,
+    /// Refusé par le serveur : message à afficher au joueur.
+    Rejected(String),
+    /// Connexion perdue ou fermée.
+    Disconnected(String),
+}
+
+/// Entité répliquée vue par le client.
+#[derive(Debug, Clone)]
+pub struct RemoteEntity {
+    /// Composants répliqués (JSON des scènes), `Transform` compris.
+    pub components: SerializedComponents,
+    buffer: InterpolationBuffer,
+}
+
+#[derive(Debug, Clone)]
+struct Welcome {
+    client_id: u64,
+    player: u32,
+    session_token: String,
+    tick_rate: f64,
+    player_speed: f32,
+}
+
+/// Statistiques de prédiction (tests, titre de la fenêtre).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PredictionStats {
+    /// Instantanés reçus.
+    pub snapshots: u64,
+    /// Réconciliations avec un écart > 1 mm.
+    pub corrections: u64,
+    /// Plus grand écart corrigé (m).
+    pub max_correction: f32,
+    /// Entrées pas encore confirmées par le serveur.
+    pub pending_inputs: usize,
+}
+
+/// Client réseau.
+pub struct NetClient {
+    client: RenetClient,
+    transport: NetcodeClientTransport,
+    options: ClientOptions,
+    state: ClientState,
+    hello_sent: bool,
+    welcome: Option<Welcome>,
+    entities: BTreeMap<u32, RemoteEntity>,
+    clock: ServerClock,
+    last_snapshot_tick: u32,
+    accumulator: Duration,
+    input_seq: u32,
+    pending: VecDeque<(u32, MoveInput)>,
+    predicted: Option<Transform>,
+    previous_predicted: Option<Transform>,
+    correction: Vec2,
+    stats: PredictionStats,
+    mirror: HashMap<u32, Entity>,
+    connecting_for: Duration,
+    attempts: u32,
+}
+
+fn now_since_epoch() -> Duration {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+}
+
+impl NetClient {
+    /// Ouvre une socket UDP locale et lance la connexion.
+    ///
+    /// # Errors
+    /// [`NetError::Transport`] si la socket ne peut pas être créée.
+    pub fn connect(options: ClientOptions) -> Result<Self, NetError> {
+        let transport = open_transport(&options)?;
+        Ok(Self {
+            client: RenetClient::new(connection_config(), false),
+            transport,
+            options,
+            state: ClientState::Connecting,
+            hello_sent: false,
+            welcome: None,
+            entities: BTreeMap::new(),
+            clock: ServerClock::default(),
+            last_snapshot_tick: 0,
+            accumulator: Duration::ZERO,
+            input_seq: 0,
+            pending: VecDeque::new(),
+            predicted: None,
+            previous_predicted: None,
+            correction: Vec2::ZERO,
+            stats: PredictionStats::default(),
+            mirror: HashMap::new(),
+            connecting_for: Duration::ZERO,
+            attempts: 1,
+        })
+    }
+
+    /// Relance la connexion `netcode` bloquée (voir [`CONNECT_RETRY`]).
+    fn retry_connect(&mut self) {
+        if self.attempts >= CONNECT_ATTEMPTS {
+            self.state = ClientState::Disconnected(format!(
+                "serveur {} injoignable après {} tentatives ; vérifie l'adresse, le port et que le serveur tourne",
+                self.options.server, self.attempts
+            ));
+            return;
+        }
+        match open_transport(&self.options) {
+            Ok(transport) => {
+                self.transport = transport;
+                self.client = RenetClient::new(connection_config(), false);
+                self.hello_sent = false;
+                self.attempts += 1;
+                self.connecting_for = Duration::ZERO;
+            }
+            Err(err) => self.state = ClientState::Disconnected(err.to_string()),
+        }
+    }
+
+    /// Nombre de tentatives de connexion (1 = première).
+    #[must_use]
+    pub fn connect_attempts(&self) -> u32 {
+        self.attempts
+    }
+}
+
+/// Ouvre une socket UDP locale (enveloppée par [`LaggySocket`]) et la couche `netcode`.
+fn open_transport(options: &ClientOptions) -> Result<NetcodeClientTransport, NetError> {
+    {
+        let bind: SocketAddr = if options.server.is_ipv6() {
+            SocketAddr::from(([0u16; 8], 0))
+        } else {
+            SocketAddr::from(([0, 0, 0, 0], 0))
+        };
+        let socket = UdpSocket::bind(bind).map_err(|e| NetError::Bind {
+            addr: bind,
+            reason: e.to_string(),
+        })?;
+        let socket = LaggySocket::new(socket, options.lag).map_err(NetError::transport)?;
+        let client_id = u64::from_le_bytes(generate_random_bytes::<8>());
+        let authentication = ClientAuthentication::Unsecure {
+            socket_id: 0,
+            server_addr: options.server,
+            client_id,
+            user_data: None,
+            protocol_id: NETCODE_PROTOCOL_ID,
+        };
+        NetcodeClientTransport::new(now_since_epoch(), authentication, socket)
+            .map_err(NetError::transport)
+    }
+}
+
+impl NetClient {
+    /// État de la connexion.
+    #[must_use]
+    pub fn state(&self) -> &ClientState {
+        &self.state
+    }
+
+    /// Entité contrôlée par ce client (après le handshake).
+    #[must_use]
+    pub fn player(&self) -> Option<u32> {
+        self.welcome.as_ref().map(|w| w.player)
+    }
+
+    /// Identifiant de connexion attribué au handshake.
+    #[must_use]
+    pub fn client_id(&self) -> Option<u64> {
+        self.welcome.as_ref().map(|w| w.client_id)
+    }
+
+    /// Jeton de session à garder pour reprendre la partie.
+    #[must_use]
+    pub fn session_token(&self) -> Option<&str> {
+        self.welcome.as_ref().map(|w| w.session_token.as_str())
+    }
+
+    /// Entités répliquées connues.
+    #[must_use]
+    pub fn entities(&self) -> &BTreeMap<u32, RemoteEntity> {
+        &self.entities
+    }
+
+    /// Statistiques de prédiction.
+    #[must_use]
+    pub fn stats(&self) -> PredictionStats {
+        PredictionStats {
+            pending_inputs: self.pending.len(),
+            ..self.stats
+        }
+    }
+
+    /// Temps d'aller-retour mesuré par `renet2` (s).
+    #[must_use]
+    pub fn rtt(&self) -> f64 {
+        self.client.rtt()
+    }
+
+    fn tick_rate(&self) -> f64 {
+        self.welcome
+            .as_ref()
+            .map_or(se_core::DEFAULT_TICK_RATE, |w| w.tick_rate)
+    }
+
+    fn step(&self) -> Duration {
+        Duration::from_secs_f64(1.0 / self.tick_rate())
+    }
+
+    /// Avance le client de `dt` : réseau, entrées à pas fixe (`input` = touches tenues),
+    /// envoi des paquets.
+    pub fn update(&mut self, dt: Duration, input: MoveInput) {
+        self.client.update(dt);
+        if let Err(err) = self.transport.update(dt, &mut self.client) {
+            self.disconnected(format!("{err:?}"));
+        }
+        if !self.client.is_connected() && self.state == ClientState::Connecting {
+            self.connecting_for += dt;
+            if self.connecting_for >= CONNECT_RETRY {
+                self.retry_connect();
+                return;
+            }
+        }
+        if self.client.is_connected() && !self.hello_sent {
+            let hello = ClientMessage::Hello {
+                protocol_version: self.options.protocol_version,
+                name: self.options.name.clone(),
+                session_token: self.options.session_token.clone(),
+            };
+            self.client
+                .send_message(CHANNEL_RELIABLE, encode_json(&hello));
+            self.hello_sent = true;
+        }
+        while let Some(bytes) = self.client.receive_message(CHANNEL_RELIABLE) {
+            self.on_reliable(&bytes);
+        }
+        while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
+            if let Ok(snapshot) = Snapshot::decode(&bytes) {
+                self.on_snapshot(&snapshot);
+            }
+        }
+        self.clock.advance(dt.as_secs_f64() * self.tick_rate());
+        self.accumulator += dt;
+        let step = self.step();
+        let mut ticks = 0;
+        while self.accumulator >= step {
+            self.accumulator -= step;
+            ticks += 1;
+            // Rattrapage plafonné, comme la boucle du moteur.
+            if ticks <= 5 {
+                self.fixed_tick(input);
+            }
+        }
+        let decay = (-CORRECTION_RATE * dt.as_secs_f32()).exp();
+        self.correction *= decay;
+        if self.transport.is_disconnected() {
+            let reason = self
+                .transport
+                .disconnect_reason()
+                .map_or_else(|| "connexion fermée".to_owned(), |r| format!("{r:?}"));
+            self.disconnected(reason);
+        }
+        if let Err(err) = self.transport.send_packets(&mut self.client) {
+            self.disconnected(format!("{err:?}"));
+        }
+    }
+
+    fn disconnected(&mut self, reason: String) {
+        if matches!(
+            self.state,
+            ClientState::Rejected(_) | ClientState::Disconnected(_)
+        ) {
+            return;
+        }
+        self.state = ClientState::Disconnected(format!(
+            "connexion perdue avec {} : {reason}",
+            self.options.server
+        ));
+    }
+
+    fn fixed_tick(&mut self, input: MoveInput) {
+        if self.state != ClientState::Connected {
+            return;
+        }
+        let (Some(predicted), Some(welcome)) = (self.predicted, &self.welcome) else {
+            return;
+        };
+        let speed = welcome.player_speed;
+        self.input_seq = self.input_seq.wrapping_add(1);
+        self.pending.push_back((self.input_seq, input));
+        while self.pending.len() > MAX_PENDING_INPUTS {
+            self.pending.pop_front();
+        }
+        let dt = self.step().as_secs_f32();
+        self.previous_predicted = Some(predicted);
+        self.predicted = Some(apply_input(predicted, input, dt, speed));
+        let recent: Vec<(u32, MoveInput)> = self
+            .pending
+            .iter()
+            .rev()
+            .take(INPUT_REDUNDANCY)
+            .rev()
+            .copied()
+            .collect();
+        if let Some((first_seq, _)) = recent.first() {
+            let frame = InputFrame {
+                first_seq: *first_seq,
+                inputs: recent.iter().map(|(_, i)| *i).collect(),
+            };
+            self.client.send_message(CHANNEL_UNRELIABLE, frame.encode());
+        }
+    }
+
+    fn on_reliable(&mut self, bytes: &[u8]) {
+        let message: ServerMessage = match decode_json(bytes, "message serveur") {
+            Ok(m) => m,
+            Err(err) => {
+                eprintln!("réseau : {err}");
+                return;
+            }
+        };
+        match message {
+            ServerMessage::Welcome {
+                client_id,
+                player,
+                session_token,
+                tick_rate,
+                player_speed,
+                ..
+            } => {
+                self.welcome = Some(Welcome {
+                    client_id,
+                    player,
+                    session_token,
+                    tick_rate,
+                    player_speed,
+                });
+                self.state = ClientState::Connected;
+            }
+            ServerMessage::Reject { message, .. } => {
+                self.state = ClientState::Rejected(message);
+                self.client.disconnect();
+            }
+            ServerMessage::Spawn { net_id, components } => {
+                let mut buffer = InterpolationBuffer::default();
+                if let Some(t) = transform_of(&components) {
+                    buffer.push(f64::from(self.last_snapshot_tick), t);
+                }
+                self.entities
+                    .insert(net_id, RemoteEntity { components, buffer });
+            }
+            ServerMessage::Update { net_id, components } => {
+                if let Some(entity) = self.entities.get_mut(&net_id) {
+                    entity.components.extend(components);
+                }
+            }
+            ServerMessage::Despawn { net_id } => {
+                self.entities.remove(&net_id);
+            }
+        }
+    }
+
+    fn on_snapshot(&mut self, snapshot: &Snapshot) {
+        if snapshot.tick <= self.last_snapshot_tick {
+            return; // en retard ou dupliqué
+        }
+        self.last_snapshot_tick = snapshot.tick;
+        self.stats.snapshots += 1;
+        let tick = f64::from(snapshot.tick);
+        self.clock.observe(tick);
+        let player = self.player();
+        for e in &snapshot.entities {
+            let Some(entity) = self.entities.get_mut(&e.net_id) else {
+                continue; // apparition pas encore reçue (canal fiable)
+            };
+            let mut transform = transform_of(&entity.components).unwrap_or_default();
+            transform.translation = e.position;
+            transform.rotation = e.rotation;
+            entity.buffer.push(tick, transform);
+            if Some(e.net_id) == player {
+                self.reconcile(transform, snapshot.ack_input);
+            }
+        }
+    }
+
+    fn reconcile(&mut self, server: Transform, ack: u32) {
+        let speed = self
+            .welcome
+            .as_ref()
+            .map_or(DEFAULT_PLAYER_SPEED, |w| w.player_speed);
+        while self.pending.front().is_some_and(|(seq, _)| *seq <= ack) {
+            self.pending.pop_front();
+        }
+        let dt = self.step().as_secs_f32();
+        let mut replayed = server;
+        for (_, input) in &self.pending {
+            replayed = apply_input(replayed, *input, dt, speed);
+        }
+        match self.predicted {
+            None => {
+                self.predicted = Some(replayed);
+                self.previous_predicted = Some(replayed);
+            }
+            Some(old) => {
+                let delta = replayed.translation - old.translation;
+                let error = delta.length();
+                if error > 1e-3 {
+                    self.stats.corrections += 1;
+                    self.stats.max_correction = self.stats.max_correction.max(error);
+                }
+                self.predicted = Some(replayed);
+                if let Some(previous) = &mut self.previous_predicted {
+                    previous.translation += delta;
+                }
+                // L'affichage ne saute pas : l'écart est résorbé en quelques images.
+                self.correction -= delta;
+            }
+        }
+    }
+
+    /// `Transform` à afficher pour `net_id` maintenant.
+    ///
+    /// Joueur local : prédiction (interpolée entre les deux derniers ticks client) ;
+    /// autres : état du serveur ≈ `interpolation_delay` dans le passé.
+    #[must_use]
+    pub fn display_transform(&self, net_id: u32) -> Option<Transform> {
+        if Some(net_id) == self.player()
+            && let (Some(previous), Some(current)) = (self.previous_predicted, self.predicted)
+        {
+            let alpha = (self.accumulator.as_secs_f64() * self.tick_rate()) as f32;
+            let mut shown = previous.lerp(&current, alpha.clamp(0.0, 1.0));
+            shown.translation += self.correction;
+            return Some(shown);
+        }
+        let entity = self.entities.get(&net_id)?;
+        let delay_ticks = self.options.interpolation_delay.as_secs_f64() * self.tick_rate();
+        match self.clock.now() {
+            Some(now) => entity.buffer.sample(now - delay_ticks),
+            None => transform_of(&entity.components),
+        }
+    }
+
+    /// Recopie les entités répliquées dans `world` (monde miroir pour le rendu) : apparitions,
+    /// disparitions, composants, et `Transform` affiché.
+    pub fn sync_world(&mut self, world: &mut World, registry: &ComponentRegistry) {
+        self.mirror.retain(|net_id, entity| {
+            let keep = self.entities.contains_key(net_id);
+            if !keep {
+                world.despawn(*entity);
+            }
+            keep
+        });
+        let ids: Vec<u32> = self.entities.keys().copied().collect();
+        for net_id in ids {
+            let display = self.display_transform(net_id);
+            let Some(remote) = self.entities.get(&net_id) else {
+                continue;
+            };
+            let entity = *self
+                .mirror
+                .entry(net_id)
+                .or_insert_with(|| world.spawn(SceneOrder(u64::from(net_id))).id());
+            let Ok(mut entity_mut) = world.get_entity_mut(entity) else {
+                continue;
+            };
+            for (name, value) in &remote.components {
+                if name == TRANSFORM {
+                    continue;
+                }
+                // Réécrit seulement si la valeur a changé (évite des allocations inutiles).
+                let same = registry
+                    .get(entity_mut.world(), entity, name)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|v| &v == value);
+                if !same {
+                    let _ = registry.insert(&mut entity_mut, name, value.clone());
+                }
+            }
+            if let Some(t) = display {
+                entity_mut.insert(t);
+            }
+        }
+    }
+
+    /// Ferme la connexion proprement.
+    pub fn disconnect(&mut self) {
+        self.transport.disconnect();
+        self.state = ClientState::Disconnected("déconnecté par le joueur".into());
+    }
+}
+
+fn transform_of(components: &SerializedComponents) -> Option<Transform> {
+    components
+        .get(TRANSFORM)
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+}
