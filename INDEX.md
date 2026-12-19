@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 10, après les phases 6 à 9, 11, 12, 14 à 17
+Dernière mise à jour : phase 64 (langues, accessibilité), après les phases 6 à 17
 
 ---
 
@@ -21,8 +21,8 @@ Dernière mise à jour : phase 10, après les phases 6 à 9, 11, 12, 14 à 17
 | `editor` (paquet `editor`, binaire + bibliothèque) | Éditeur egui | 0, 6 | Phase 6 faite (egui_dock, 6 panneaux, Play/Pause/Step/Stop, Paramètres > IA, serveur MCP intégré) |
 | `input` (paquet `se_input`) | Système d'actions | 7 | Phase 7 faite (`input.toml`, clavier `winit`, manettes `gilrs`) |
 | `audio` (paquet `se_audio`) | kira | 7, 55 | Phase 7 faite (bus musique / effets / UI, moteur muet, réglages TOML) ; phase 55 faite (audio spatial : occlusion, réverbération par pièce, musique dynamique, carte du son) |
-| `ui` (paquet `se_ui`) | UI en jeu (taffy) | 7 | Phase 7 faite (panneau, texte, image, bouton, focus, rendu par sprites) |
-| `i18n` (paquet `se_i18n`) | Localisation | 7 | Phase 7 faite (clés, JSON par langue, secours, `{arguments}`) |
+| `ui` (paquet `se_ui`) | UI en jeu (taffy) | 7, 64 | Phase 7 faite (panneau, texte, image, bouton, focus, rendu par sprites) ; phase 64 : polices de secours CJK, accessibilité (taille du texte, contraste élevé, sous-titres) |
+| `i18n` (paquet `se_i18n`) | Localisation | 7, 64 | Phase 7 faite (clés, JSON par langue, secours, `{arguments}`) ; phase 64 : 10 langues, pluriels, formats, détection système, couverture, textes du moteur intégrés |
 | `net` (paquet `se_net`) | Protocole, réplication, prédiction, AOI | 8–9 | Phase 8 faite (renet2, handshake versionné, jetons de session, réplication des composants marqués, prédiction, interpolation, latence simulée) |
 | `server` (paquet `server`, binaire) | Serveur headless autoritaire | 8 | Phase 8 faite (`.seserver`, scène répliquée, physique, 20 Hz) |
 | `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; phase 8 : mode multijoueur `--connect` |
@@ -137,7 +137,7 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
 
-Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`).
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`). Phase 64 (`locale.rs`) : `translation_coverage`, `list_missing_translations`, `set_translations`, `set_language`, `get_accessibility`, `set_accessibility` ; `screenshot` accepte `color_vision`.
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
 Test phase 11 : `crates/mcp/tests/resource_tools.rs` (l'IA crée, écrit, redémarre et arrête une ressource uniquement par MCP).
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
@@ -175,19 +175,25 @@ Phase 55 — validation : `crates/audio/tests/house.rs` (scène `assets/scenes/m
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `tree` | `crates/ui/src/tree.rs` | `Ui` (`new`, `clear`, `root`, `panel`, `text`, `image`, `button`, `set_text`, `text_of`, `layout`, `rect`, `focusables`, `focus`, `set_focus`, `navigate`, `hit`, `screen_to_ui`, `handle_input`, `draw_list`, `size`, `font`), `WidgetId`, `TextStyle`, `ButtonStyle` (thème Forge), `PanelStyle` (`column`, `row`, `with_background`), `UiInput`, `UiResponse` (`activated`, `focus_changed`, `back`, `adjust`), `Nav`, `DEFAULT_VIRTUAL_HEIGHT` (720) | Widgets + mise en page `taffy` en résolution virtuelle ; navigation spatiale clavier/manette avec retour au bout ; souris |
-| `font` | `crates/ui/src/font.rs` | `Font` (`from_file`, `from_bytes`, `measure`, `line_height`, `rasterize`) | `ab_glyph` ; police variable réglée en graisse 600 |
+| `tree` | `crates/ui/src/tree.rs` | `Ui` (`new`, `clear`, `root`, `panel`, `text`, `image`, `button`, `set_text`, `text_of`, `layout`, `rect`, `focusables`, `focus`, `set_focus`, `navigate`, `hit`, `screen_to_ui`, `handle_input`, `draw_list`, `size`, `font`, `set_text_scale`, `text_scale`, `set_high_contrast`, `high_contrast`), `WidgetId`, `TextStyle`, `ButtonStyle` (thème Forge), `PanelStyle` (`column`, `row`, `with_background`), `UiInput`, `UiResponse` (`activated`, `focus_changed`, `back`, `adjust`), `Nav`, `DEFAULT_VIRTUAL_HEIGHT` (720), `TEXT_SCALE_RANGE` | Widgets + mise en page `taffy` en résolution virtuelle ; navigation spatiale clavier/manette avec retour au bout ; souris |
+| `font` | `crates/ui/src/font.rs` | `Font` (`from_file`, `from_bytes`, `default_with_fallbacks`, `with_fallback`, `font_count`, `has_glyph`, `missing_glyphs`, `measure`, `line_height`, `rasterize`), `DEFAULT_FONT`, `CJK_FALLBACK_FONT` | `ab_glyph` ; police variable réglée en graisse 600 ; chaque caractère pris dans la première police qui l'a (Manrope puis Noto Sans CJK) |
+| `accessibility` | `crates/ui/src/accessibility.rs` | `AccessibilitySettings` (`validate`, `from_toml`, `to_toml`, `load_or_default`, `save`, `color_matrix`, `apply_to_ui`, `step_text_scale`), `Subtitles` (`say`, `caption`, `update`, `visible`, `clear`, `build`), `SubtitleLine`, `SubtitleKind`, `ACCESSIBILITY_FILE`, `ACCESSIBILITY_VERSION`, `SUBTITLE_SCALE_RANGE`, `MAX_SUBTITLE_LINES` | Phase 64 : réglages d'accessibilité versionnés (TOML) et sous-titres / légendes des sons |
 | `render` | `crates/ui/src/render.rs` | `UiRenderer` (`new`, `sprites`, `cached_texts`), `TextureLoader` (fenêtre et hors écran) | Liste de dessin → sprites `se_render` par-dessus la scène, texte net à la taille réelle, cache |
 | `draw` | `crates/ui/src/draw.rs` | `DrawCmd` (`Rect`, `Text`, `Image`), `Rect`, `Color`, `srgb`, `hex` | Primitives ; couleurs données en sRGB |
 | `error` | `crates/ui/src/error.rs` | `UiError` | Erreurs lisibles |
 
-Test : `crates/ui/tests/focus.rs`. Police : `assets/fonts/Manrope.ttf` (licence OFL, `assets/fonts/OFL.txt`).
+Test : `crates/ui/tests/focus.rs`. Polices : `assets/fonts/Manrope.ttf` (licence OFL, `assets/fonts/OFL.txt`) ; `assets/fonts/NotoSansCJK-subset.ttf` (Noto Sans SC, graisse 600, sous-ensemble GB2312 + JIS X 0208 + kana, 3,4 Mo, licence OFL, `assets/fonts/OFL-NotoSansCJK.txt`).
 
 ### i18n (`se_i18n`)
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `translator` | `crates/i18n/src/translator.rs` | `Translator` (`new`, `load_dir`, `read_file`, `set_language`, `cycle_language`, `language`, `language_name`, `languages`, `get`, `t`, `t_args`, `missing_keys`), `LocaleFile`, `LOCALE_VERSION`, `LOCALE_EXTENSION` | Un `<langue>.json` par langue (`version`, `language`, `name`, `strings`) ; clé absente → langue de secours puis la clé elle-même |
+| `translator` | `crates/i18n/src/translator.rs` | `Translator` (`new`, `load_dir`, `read_file`, `set_language`, `cycle_language`, `cycle_language_by`, `languages_in_menu_order`, `language`, `language_name`, `languages`, `get`, `t`, `t_args`, `t_count`, `number`, `percent`, `fallback`, `locale`, `insert_locale`, `set_string`, `coverage`, `missing_keys`), `LocaleFile` (`new`, `from_json`, `to_json`, champ `context`), `LOCALE_VERSION`, `LOCALE_EXTENSION` | Un `<langue>.json` par langue (`version`, `language`, `name`, `strings`, `context` facultatif) ; clé absente → langue de secours puis la clé elle-même ; pluriel `clé.one/.few/.many/.other` |
+| `plural` | `crates/i18n/src/plural.rs` | `PluralCategory` (`suffix`), `plural_category`, `plural_categories` | Règles CLDR simplifiées (fr/pt : 0-1 singulier ; ru/pl : one/few/many ; ja/zh : une forme) |
+| `format` | `crates/i18n/src/format.rs` | `format_number`, `format_integer`, `format_percent`, `format_date` | Séparateurs et dates selon la langue |
+| `languages` | `crates/i18n/src/languages.rs` | `SUPPORTED_LANGUAGES`, `LanguageInfo`, `language_info`, `match_language`, `system_language_tags`, `detect_language`, `detect_from_tags` | 10 langues livrées ; langue du système (variables `LANG`… puis `sys-locale`) |
+| `coverage` | `crates/i18n/src/coverage.rs` | `language_coverage`, `LanguageCoverage` (`is_complete`), `required_keys`, `RequiredKey`, `placeholders` | Couverture : clés manquantes / en trop, arguments `{…}`, formes de pluriel par langue |
+| `engine` | `crates/i18n/src/engine.rs` | `engine_translator`, `engine_locales`, `ENGINE_LOCALES`, `Translator::merge_missing` | Textes du moteur intégrés au binaire (`crates/i18n/locales/*.json`, 10 langues) : mise à jour, réseau, menus communs, accessibilité |
 | `error` | `crates/i18n/src/error.rs` | `I18nError` | « langue « de » introuvable ; langues chargées : en, fr » |
 
 ### assets (`se_assets`)
@@ -228,12 +234,12 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 | `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`, `asset_server`) | Branche le serveur MCP sur la boucle du client |
 | `keys` | `crates/client/src/keys.rs` | `key_name`, `apply_key`, `release_all` | Clavier winit → ressource `PressedKeys` (noms : `w`, `space`, `arrowup`…) |
 | `net_game` | `crates/client/src/net_game.rs` | `run`, `NetOptions` (`parse`, option `--resource-cache D`), `NetScripts` (champs `resources`, `host` : scripts client reçus, exécutés à 20 Hz sur le monde miroir), `NetSession` (champ `scripts`, `new`, `frame`, `status`, `screenshot`, `player_position`, `finished`), `BotPattern` | Mode multijoueur : `client --connect IP:PORT [--name, --latency-ms, --jitter-ms, --loss, --interp-ms, --bot carre, --protocol-version, --token, --seconds, --headless, --screenshot]` ; ZQSD/flèches — phase 18 : rendu 3D si le monde est en 3D, caméra locale qui suit le joueur (`FOLLOW_OFFSET`), `NetSession::player_position_3d` |
-| `update_screen` | `crates/client/src/update_screen.rs` | `UpdateScreen` (`new`, `sprites`) | Phase 13 : bandeau de compte à rebours puis écran plein « Mise à jour en cours » (`se_ui`), dessinés par-dessus la scène en mode multijoueur |
+| `update_screen` | `crates/client/src/update_screen.rs` | `UpdateScreen` (`new`, `set_language`, `sprites`) | Phase 13 : bandeau de compte à rebours puis écran plein « Mise à jour en cours » (`se_ui`), dessinés par-dessus la scène en mode multijoueur ; phase 64 : textes du moteur traduits (langue du système) |
 | `console` | `crates/client/src/console.rs` | `Console` (`spawn`, `pump`), `execute_line` | Console texte (`restart <ressource>`, `list`…) lue sur stdin, exécutée sur le fil du moteur |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
 | `game` | `crates/client/src/game.rs` | `GameSource` (`from_pak`, `from_project`, `pak_next_to_exe`, `platform_config`), `PlayerSettings`, `SETTINGS_FILE` | Jeu lancé (archive ou projet) et réglages du joueur |
-| `game_io` | `crates/client/src/game_io.rs` | `GameIo` (`load`, `reload`, `reload_if_changed`, `handle_key_event`, `release_all`, `before_ticks`, `after_ticks`, `stop`, `has_actions`), `INPUT_FILE`, `I18N_DIR` | `assets/input.toml` + manettes → `ScriptActions` ; `ScriptAudio` → `se_audio` (carte son ouverte au 1er son) ; audio spatial + musique dynamique (`SpatialAudio`, `assets/audio/music.toml`) ; `assets/i18n/` → `ScriptI18n` ; relecture auto des fichiers modifiés. Utilisé par le client et l'éditeur |
-| `pong` | `crates/client/src/pong.rs` | `Pong` (`new`, `frame`, `sprites`, `set_language`, `screen`, `button_labels`, `focused_label`, `wants_quit`, `camera`, `ui_size`), `Screen`, `Game`, `PongSettings`, `CLEAR_COLOR` | Démo phase 7 : menu traduit, manette, bus audio, UI en jeu (sans fenêtre, pilotable par les tests) |
+| `game_io` | `crates/client/src/game_io.rs` | `GameIo` (`load`, `reload`, `reload_if_changed`, `handle_key_event`, `release_all`, `before_ticks`, `after_ticks`, `stop`, `has_actions`), `INPUT_FILE`, `I18N_DIR`, champ `accessibility` | `assets/input.toml` + manettes → `ScriptActions` ; `ScriptAudio` → `se_audio` (carte son ouverte au 1er son) ; audio spatial + musique dynamique (`SpatialAudio`, `assets/audio/music.toml`) ; `assets/i18n/` → `ScriptI18n` ; `assets/accessibility.toml` → filtre de couleur de la fenêtre (phase 64) ; relecture auto des fichiers modifiés. Utilisé par le client et l'éditeur |
+| `pong` | `crates/client/src/pong.rs` | `Pong` (`new`, `frame`, `sprites`, `set_language`, `set_accessibility`, `color_matrix`, `show`, `screen`, `button_labels`, `focused_label`, `wants_quit`, `camera`, `ui_size`, champ `subtitles`), `Screen` (dont `Accessibility`), `Game`, `PongSettings` (champ `accessibility`, langue du système au 1er lancement), `CLEAR_COLOR` | Démo phase 7 : menu traduit, manette, bus audio, UI en jeu (sans fenêtre, pilotable par les tests) ; phase 64 : 10 langues, écran Accessibilité, légendes des sons, éclair coupé en mouvement réduit |
 
 Tests, outils et données :
 
@@ -242,6 +248,7 @@ Tests, outils et données :
 | `crates/client/tests/headless.rs` | Validation : `--headless` 600 ticks puis arrêt propre ; resauvegarde identique octet pour octet ; cadence temps réel ; erreur lisible |
 | `crates/client/tests/asset_streaming.rs` | Validation phase 12 : texture remplacée côté serveur + `push_assets` → téléchargée en arrière-plan, affichée sans redémarrer (GPU), ancienne purgée du cache. `SE_SHOT_DIR=d` écrit la capture avant/après |
 | `crates/client/tests/dist.rs` | Validation phase 16 : le dossier produit par `se_build::build` se lance seul (autre dossier, profil utilisateur vide), extrait `data.sepak` puis réutilise le cache |
+| `crates/client/tests/accessibility.rs` | Validation phase 64 : glyphes de tous les textes des 10 langues, menus japonais / chinois / russe, écran Accessibilité au clavier et à la manette, légendes des sons en jeu, réglages enregistrés |
 | `crates/client/tests/update_screen.rs` | Phase 13 : rendu GPU du bandeau et de l'écran de redémarrage ; `SE_SHOT_DIR=d` écrit `phase13_ecran_mise_a_jour.png` |
 | `crates/client/tests/net_resources.rs` | **Validation phase 11** : 10 clients UDP réels ; script serveur + script client modifiés, `restart demo` → nouvelle logique des deux côtés, PNJ et compteur local conservés, mêmes connexions, aucune déconnexion |
 | `crates/client/tests/resources_demo.rs` | Phase 11 : `restart demo` dans la console après modification de la ressource → nouvelle couleur et nouveau rayon, angle conservé (GPU). `SE_SHOT_DIR=d` écrit `phase11_avant_apres.png` |
@@ -249,7 +256,7 @@ Tests, outils et données :
 | `crates/client/tests/script_game_io.rs` | Luau : actions clavier/manette, sons, traductions, erreurs lisibles |
 | `crates/client/tests/pong_menu.rs` | Validation phase 7 : menu FR/EN, clavier, manette, volumes séparés, souris |
 | `crates/client/examples/pong_menu.rs` | `cargo run -p client --example pong_menu [-- --lang en]` ; `--screenshot f.png --screen main\|options\|game\|pause` (rendu hors écran) |
-| `assets/pong/input.toml`, `assets/pong/i18n/{fr,en}.json` | Actions et textes du Pong |
+| `assets/pong/input.toml`, `assets/pong/i18n/*.json` | Actions et textes du Pong (10 langues depuis la phase 64) |
 | `crates/client/examples/generate_scene.rs` | `cargo run -p client --example generate_scene -- sortie.sescene [N]` : grille de N sprites |
 | `assets/scenes/sprites_1000.sescene` | Scène de validation (1000 sprites) |
 | `assets/scenes/demo.sescene` | Petite scène (12 sprites) |
@@ -271,6 +278,7 @@ Tests, outils et données :
 | `window` | `crates/render/src/window.rs` | `WindowRenderer` (`new`, `resize`, `render`, `render_3d`, `renderer_3d`, `load_model`, `set_vsync`, `load_png_file`, `load_texture`, `replace_texture`, `replace_png_file`, `sprites_mut`), `FrameStatus` | Surface wgpu d'une fenêtre `winit` ; minimisation (taille 0) et surface perdue gérées |
 | `offscreen` | `crates/render/src/offscreen.rs` | `OffscreenRenderer` (`new`, `load_texture`, `replace_texture`, `render` → `ImageData`, `render_3d`, `renderer_3d`, `load_model`) | Rendu sans fenêtre + relecture des pixels (tests, futur `screenshot`) |
 | `sprite` | `crates/render/src/sprite.rs`, `sprite.wgsl` | `Sprite` (`texture`, `position`, `size`, `rotation`, `color`, `filter`, `uv`, `FULL_UV`, `uv_from_pixels`), `SpriteRenderer` (`load_texture`, `replace_texture`, `load_png_file`, `draw`, `set_default_filter`, `clear_color`) | Pipeline instancié, un appel de dessin par suite de sprites de même texture + filtrage |
+| `color_filter` | `crates/render/src/color_filter.rs` | `ColorFilter` (`ALL`, `name`, `from_name`, `next`, `simulation`, `correction`, `matrix`), `ColorFilterMode`, `ColorMatrix`, `IDENTITY_COLOR_MATRIX`, `apply_color_matrix`, `filter_image` | Phase 64 : filtres daltonisme (Machado 2009, correction par daltonisation), appliqués par `SpriteRenderer::color_matrix` (champ public) à toute l'image 2D, ou à une capture PNG |
 | `camera` | `crates/render/src/camera.rs` | `Camera2d` (`position`, `view_height`, `view_projection`, `visible_size`, `screen_to_world`) | Caméra orthographique, Y vers le haut, 1 unité = 1 m, hauteur visible fixe |
 | `filter` | `crates/render/src/filter.rs` | `TextureFilter` (`Nearest`, `Linear`, `toggled`, `FromStr` « nearest »/« linear ») | Filtrage par défaut du projet, surchargeable par sprite |
 | `texture` | `crates/render/src/texture.rs` | `ImageData` (dont `to_png`) (`from_png_file`, `from_png_bytes`, `from_rgba`, `pixel`), `TextureId` | Décodage PNG (crate `image`) et envoi au GPU (sRGB) |
@@ -417,6 +425,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
 | `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
+| `translation_coverage`, `list_missing_translations`, `set_translations`, `set_language`, `get_accessibility`, `set_accessibility` ; `screenshot` + `color_vision` | `crates/mcp/src/locale.rs` | 64 |
 
 ---
 
@@ -428,7 +437,8 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.seproj` | `se_build::ProjectFile::load` | `ProjectFile::to_toml` | `crates/build/src/project.rs` |
 | `.sepak` | `se_build::mount_pak` | `se_build::write_pak` | `crates/build/src/pak.rs` |
 | `input.toml` | `se_input::InputMap::load` | `InputMap::to_toml_string` | `crates/input/src/map.rs` |
-| `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
+| `<langue>.json` | `se_i18n::Translator::load_dir` | `LocaleFile::to_json` | `crates/i18n/src/translator.rs` |
+| `accessibility.toml` | `se_ui::AccessibilitySettings::load_or_default` | `AccessibilitySettings::save` | `crates/ui/src/accessibility.rs` |
 | réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
 | `audio/music.toml` (musique dynamique) | `se_audio::MusicConfig::load` | `MusicConfig::save` | `crates/audio/src/music.rs` |
 | `.seserver` | `se_net::ServerConfig::load` | (à la main) | `crates/net/src/config.rs` |

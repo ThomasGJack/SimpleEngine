@@ -12,6 +12,9 @@ pub enum UiError {
     /// Erreur interne de taffy.
     #[error("mise en page taffy : {0}")]
     Layout(String),
+    /// Réglages d'accessibilité invalides (valeur hors bornes, TOML illisible…).
+    #[error("réglages d'accessibilité : {0}")]
+    Accessibility(String),
     /// Erreur de rendu (texture).
     #[error(transparent)]
     Render(#[from] se_render::RenderError),

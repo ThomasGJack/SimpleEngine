@@ -230,6 +230,28 @@ pub struct Ui {
     font: Font,
     size: Vec2,
     dirty: bool,
+    text_scale: f32,
+    high_contrast: bool,
+}
+
+/// Bornes de l'échelle du texte (accessibilité).
+pub const TEXT_SCALE_RANGE: (f32, f32) = (0.75, 2.0);
+
+/// Thème contraste élevé : fond noir opaque, texte blanc, focus jaune.
+mod contrast {
+    use crate::draw::{Color, hex};
+    pub fn panel() -> Color {
+        hex(0x000000, 1.0)
+    }
+    pub fn text() -> Color {
+        hex(0xffffff, 1.0)
+    }
+    pub fn focus() -> Color {
+        hex(0xffd400, 1.0)
+    }
+    pub fn focus_text() -> Color {
+        hex(0x000000, 1.0)
+    }
 }
 
 impl Ui {
@@ -243,6 +265,8 @@ impl Ui {
             font,
             size: Vec2::new(DEFAULT_VIRTUAL_HEIGHT * 16.0 / 9.0, DEFAULT_VIRTUAL_HEIGHT),
             dirty: true,
+            text_scale: 1.0,
+            high_contrast: false,
         };
         ui.clear();
         ui
@@ -280,6 +304,43 @@ impl Ui {
     #[must_use]
     pub fn font(&self) -> &Font {
         &self.font
+    }
+
+    /// Échelle appliquée à tous les textes (accessibilité), bornée à [`TEXT_SCALE_RANGE`].
+    pub fn set_text_scale(&mut self, scale: f32) {
+        let scale = if scale.is_finite() {
+            scale.clamp(TEXT_SCALE_RANGE.0, TEXT_SCALE_RANGE.1)
+        } else {
+            1.0
+        };
+        if (scale - self.text_scale).abs() > f32::EPSILON {
+            self.text_scale = scale;
+            self.mark_all_dirty();
+        }
+    }
+
+    /// Échelle actuelle des textes.
+    #[must_use]
+    pub fn text_scale(&self) -> f32 {
+        self.text_scale
+    }
+
+    /// Active le thème contraste élevé (fonds noirs opaques, textes blancs, focus jaune épais).
+    pub fn set_high_contrast(&mut self, on: bool) {
+        self.high_contrast = on;
+    }
+
+    /// Thème contraste élevé actif.
+    #[must_use]
+    pub fn high_contrast(&self) -> bool {
+        self.high_contrast
+    }
+
+    fn mark_all_dirty(&mut self) {
+        for w in &self.widgets {
+            let _ = self.taffy.mark_dirty(w.node);
+        }
+        self.dirty = true;
     }
 
     /// Taille virtuelle utilisée par la dernière mise en page.
@@ -439,8 +500,10 @@ impl Ui {
             taffy,
             widgets,
             font,
+            text_scale,
             ..
         } = self;
+        let scale = *text_scale;
         taffy
             .compute_layout_with_measure(
                 root,
@@ -452,8 +515,10 @@ impl Ui {
                     let content = context
                         .and_then(|i| widgets.get(*i))
                         .map(|w| match &w.kind {
-                            Kind::Text { text, style } => font.measure(text, style.size),
-                            Kind::Button { label, style } => font.measure(label, style.text_size),
+                            Kind::Text { text, style } => font.measure(text, style.size * scale),
+                            Kind::Button { label, style } => {
+                                font.measure(label, style.text_size * scale)
+                            }
                             Kind::Panel(_) | Kind::Image { .. } => (0.0, 0.0),
                         })
                         .unwrap_or((0.0, 0.0));
@@ -635,20 +700,28 @@ impl Ui {
             return;
         };
         let rect = widget.rect;
+        let hc = self.high_contrast;
+        let scale = self.text_scale;
         match &widget.kind {
             Kind::Panel(background) => {
                 if let Some(color) = background {
                     out.push(DrawCmd::Rect {
                         rect,
-                        color: *color,
+                        color: if hc { contrast::panel() } else { *color },
                     });
                 }
             }
             Kind::Text { text, style } => out.push(DrawCmd::Text {
                 rect,
                 text: text.clone(),
-                size: style.size,
-                color: style.color,
+                size: style.size * scale,
+                color: if hc {
+                    let mut c = contrast::text();
+                    c[3] = style.color[3].max(0.9);
+                    c
+                } else {
+                    style.color
+                },
             }),
             Kind::Image { path, tint } => out.push(DrawCmd::Image {
                 rect,
@@ -657,26 +730,34 @@ impl Ui {
             }),
             Kind::Button { label, style } => {
                 let focused = self.focus == Some(id);
-                let (bg, fg, border) = if focused {
-                    (
+                let (bg, fg, border) = match (hc, focused) {
+                    (true, true) => (contrast::focus(), contrast::focus_text(), contrast::text()),
+                    (true, false) => (contrast::panel(), contrast::text(), contrast::text()),
+                    (false, true) => (
                         style.focus_background,
                         style.focus_text_color,
                         style.focus_border_color,
-                    )
-                } else {
-                    (style.background, style.text_color, style.border_color)
+                    ),
+                    (false, false) => (style.background, style.text_color, style.border_color),
                 };
-                if style.border > 0.0 {
+                // Contraste élevé : bordure toujours visible, plus épaisse avec le focus.
+                let thickness = match (hc, focused) {
+                    (true, true) => style.border.max(2.0) * 2.0,
+                    (true, false) => style.border.max(2.0),
+                    (false, _) => style.border,
+                };
+                if thickness > 0.0 {
                     out.push(DrawCmd::Rect {
                         rect,
                         color: border,
                     });
                 }
                 out.push(DrawCmd::Rect {
-                    rect: rect.inset(style.border),
+                    rect: rect.inset(thickness),
                     color: bg,
                 });
-                let (tw, th) = self.font.measure(label, style.text_size);
+                let text_size = style.text_size * scale;
+                let (tw, th) = self.font.measure(label, text_size);
                 out.push(DrawCmd::Text {
                     rect: Rect {
                         x: rect.x + (rect.w - tw) * 0.5,
@@ -685,7 +766,7 @@ impl Ui {
                         h: th,
                     },
                     text: label.clone(),
-                    size: style.text_size,
+                    size: text_size,
                     color: fg,
                 });
             }

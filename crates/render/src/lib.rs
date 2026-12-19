@@ -11,6 +11,7 @@
 //! [`WindowRenderer::render_3d`] et [`OffscreenRenderer::render_3d`] le branchent.
 
 mod camera;
+mod color_filter;
 mod error;
 mod filter;
 mod gpu;
@@ -21,6 +22,10 @@ mod three;
 mod window;
 
 pub use camera::Camera2d;
+pub use color_filter::{
+    ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
+    apply_color_matrix, filter_image,
+};
 pub use error::RenderError;
 pub use filter::TextureFilter;
 pub use gpu::GpuContext;

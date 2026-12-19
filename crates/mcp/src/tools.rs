@@ -131,7 +131,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "screenshot",
-            description: "Capture d'écran PNG de la scène. 2D : par défaut cadre toutes les entités ; sinon `center` [x, y] et `view_height` en mètres. 3D (scène avec Model3d ou Camera3d) : vue de la Camera3d de la scène, ou point de vue libre sans modifier la scène avec `eye` [x, y, z] (position de l'œil) et `look_at` [x, y, z] (point regardé). Taille par défaut 960×540.",
+            description: "Capture d'écran PNG de la scène. 2D : par défaut cadre toutes les entités ; sinon `center` [x, y] et `view_height` en mètres. 3D (scène avec Model3d ou Camera3d) : vue de la Camera3d de la scène, ou point de vue libre sans modifier la scène avec `eye` [x, y, z] (position de l'œil) et `look_at` [x, y, z] (point regardé). Taille par défaut 960×540. `color_vision` (protanopia, deuteranopia, tritanopia, grayscale) simule ce que voit une personne daltonienne.",
             schema: object(
                 json!({
                     "width": { "type": "integer", "minimum": 16, "maximum": 4096 },
@@ -139,7 +139,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
                     "center": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
                     "view_height": { "type": "number", "exclusiveMinimum": 0 },
                     "eye": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
-                    "look_at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+                    "look_at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                    "color_vision": { "type": "string", "enum": ["none", "protanopia", "deuteranopia", "tritanopia", "grayscale"], "description": "Simule une vision daltonienne sur la capture (vérifier qu'un jeu reste lisible)" }
                 }),
                 &[],
             ),
@@ -252,5 +253,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::audio::audio_tool_defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
+    // Phase 64 : traduction par l'IA, accessibilité.
+    defs.extend(crate::locale::defs());
     defs
 }

@@ -984,6 +984,8 @@ impl App {
             }
             self.camera_fitted = true;
         }
+        // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
+        renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
         Ok(renderer.render(&self.camera, &sprites)?)
     }
 

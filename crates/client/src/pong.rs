@@ -1,5 +1,9 @@
-//! Démo phase 7 : Pong avec menu principal traduit (FR/EN), jouable au clavier et à la manette,
+//! Démo phase 7 : Pong avec menu principal traduit, jouable au clavier et à la manette,
 //! musique et effets réglables séparément.
+//!
+//! Phase 64 : 10 langues (dont japonais et chinois avec la police de secours CJK), écran
+//! « Accessibilité » (taille du texte, contraste élevé, filtres daltonisme, sous-titres et
+//! légendes des sons, mouvement réduit), entièrement utilisable au clavier et à la manette.
 //!
 //! Tout passe par les briques du moteur : actions `se_input` (`assets/pong/input.toml`),
 //! bus `se_audio`, UI `se_ui` (taffy) et textes `se_i18n` (`assets/pong/i18n/*.json`).
@@ -12,13 +16,16 @@ use anyhow::{Context, Result};
 use glam::Vec2;
 use se_audio::{AudioEngine, AudioSettings, Bus};
 use se_core::FixedClock;
-use se_i18n::Translator;
+use se_i18n::{SUPPORTED_LANGUAGES, Translator, detect_language, engine_translator};
 use se_input::{InputDevice, InputMap, InputState};
-use se_render::{Camera2d, ImageData, Sprite, TextureFilter, TextureId};
+use se_render::{
+    Camera2d, ColorFilter, ColorFilterMode, ColorMatrix, ImageData, Sprite, TextureFilter,
+    TextureId,
+};
 use se_ui::taffy::prelude::{JustifyContent, Size, length, percent};
 use se_ui::{
-    ButtonStyle, Color, Font, PanelStyle, TextStyle, TextureLoader, Ui, UiInput, UiRenderer,
-    WidgetId,
+    AccessibilitySettings, ButtonStyle, Color, Font, PanelStyle, Subtitles, TextStyle,
+    TextureLoader, Ui, UiInput, UiRenderer, WidgetId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -53,14 +60,23 @@ pub struct PongSettings {
     pub language: String,
     /// Volumes.
     pub audio: AudioSettings,
+    /// Accessibilité (phase 64) ; absent des anciens fichiers → valeurs par défaut.
+    #[serde(default)]
+    pub accessibility: AccessibilitySettings,
 }
 
 impl Default for PongSettings {
+    /// Premier lancement : langue du système si elle est livrée, sinon le français.
     fn default() -> Self {
+        let codes: Vec<String> = SUPPORTED_LANGUAGES
+            .iter()
+            .map(|l| l.code.to_owned())
+            .collect();
         Self {
             version: 1,
-            language: "fr".to_owned(),
+            language: detect_language(&codes, "fr"),
             audio: AudioSettings::default(),
+            accessibility: AccessibilitySettings::default(),
         }
     }
 }
@@ -109,6 +125,11 @@ pub enum Screen {
     /// Options (volumes, langue) ; `from_pause` pour y revenir.
     Options {
         /// Ouvert depuis la pause.
+        from_pause: bool,
+    },
+    /// Accessibilité (sous-menu des options).
+    Accessibility {
+        /// Options ouvertes depuis la pause.
         from_pause: bool,
     },
     /// Partie en cours.
@@ -242,6 +263,14 @@ enum Item {
     Quit,
     Volume(Bus),
     Language,
+    Accessibility,
+    TextScale,
+    HighContrast,
+    ColorFilter,
+    FilterMode,
+    Subtitles,
+    SoundCaptions,
+    ReducedMotion,
     Back,
     Resume,
     MainMenu,
@@ -272,6 +301,10 @@ pub struct Pong {
     ball_texture: Option<TextureId>,
     last_device: InputDevice,
     winner_left: bool,
+    /// Sous-titres et légendes des sons.
+    pub subtitles: Subtitles,
+    /// Éclair d'écran après un point (coupé en mouvement réduit), secondes restantes.
+    flash: f32,
 }
 
 impl Pong {
@@ -282,6 +315,8 @@ impl Pong {
     pub fn new(assets: &Path, audio: AudioEngine, settings_path: Option<PathBuf>) -> Result<Self> {
         let map = InputMap::load(assets.join("pong/input.toml"))?;
         let mut tr = Translator::load_dir(assets.join("pong/i18n"), "en")?;
+        // Textes communs du moteur (menu Accessibilité…), sans écraser ceux du jeu.
+        tr.merge_missing(&engine_translator("en")?);
         let settings = settings_path
             .as_deref()
             .map(PongSettings::load_or_default)
@@ -289,7 +324,8 @@ impl Pong {
         if tr.set_language(&settings.language).is_err() {
             tr.set_language("fr")?;
         }
-        let font = Font::from_file(assets.join("fonts/Manrope.ttf"))?;
+        // Manrope (latin, cyrillique) + Noto Sans CJK en secours (japonais, chinois).
+        let font = Font::default_with_fallbacks(assets)?;
         let mut pong = Self {
             input: InputState::new(map),
             audio,
@@ -307,8 +343,11 @@ impl Pong {
             ball_texture: None,
             last_device: InputDevice::Keyboard,
             winner_left: true,
+            subtitles: Subtitles::default(),
+            flash: 0.0,
         };
         pong.settings.audio.apply(&mut pong.audio);
+        pong.settings.accessibility.apply_to_ui(&mut pong.ui);
         for sound in ["bounce", "wall", "score", "ui_move", "ui_accept"] {
             pong.audio.preload(pong.sound(sound))?;
         }
@@ -337,6 +376,30 @@ impl Pong {
         let focus = self.focused_index();
         self.build_screen(focus);
         Ok(())
+    }
+
+    /// Remplace les réglages d'accessibilité (validés) et reconstruit l'écran.
+    ///
+    /// # Errors
+    /// Valeur hors bornes (message avec la valeur et les bornes).
+    pub fn set_accessibility(&mut self, settings: AccessibilitySettings) -> Result<()> {
+        settings.validate()?;
+        self.settings.accessibility = settings;
+        self.settings.accessibility.apply_to_ui(&mut self.ui);
+        let focus = self.focused_index();
+        self.build_screen(focus);
+        Ok(())
+    }
+
+    /// Matrice de couleur à donner au rendu (filtre daltonisme choisi).
+    #[must_use]
+    pub fn color_matrix(&self) -> ColorMatrix {
+        self.settings.accessibility.color_matrix()
+    }
+
+    /// Ouvre directement un écran (captures, tests).
+    pub fn show(&mut self, screen: Screen) {
+        self.change_screen(screen);
     }
 
     /// Écran affiché.
@@ -374,8 +437,12 @@ impl Pong {
         self.build_screen(None);
     }
 
-    fn percent(volume: f32) -> String {
-        format!("{} %", (volume * 100.0).round() as u32)
+    fn on_off(tr: &Translator, on: bool) -> String {
+        tr.t(if on { "common.on" } else { "common.off" })
+    }
+
+    fn filter_name(tr: &Translator, filter: ColorFilter) -> String {
+        tr.t(&format!("a11y.filter.{}", filter.name()))
     }
 
     /// Reconstruit l'UI de l'écran courant (changement d'écran, de langue ou de valeur).
@@ -384,6 +451,7 @@ impl Pong {
         self.items.clear();
         let root = self.ui.root();
         let tr = &self.tr;
+        let pct = |v: f32| tr.percent(f64::from((v * 100.0).round() / 100.0));
         let title_style = TextStyle::new(96.0).color(se_ui::hex(0xf2782a, 1.0));
         let sub_style = TextStyle::new(26.0).color(se_ui::hex(0xb4b4bc, 1.0));
         let hint_style = TextStyle::new(22.0).color(se_ui::hex(0x9a9aa4, 1.0));
@@ -416,20 +484,80 @@ impl Pong {
                 let a = &self.settings.audio;
                 items = vec![
                     (
-                        tr.t_args("options.music", &[("value", &Self::percent(a.music))]),
+                        tr.t_args("options.music", &[("value", &pct(a.music))]),
                         Item::Volume(Bus::Music),
                     ),
                     (
-                        tr.t_args("options.effects", &[("value", &Self::percent(a.effects))]),
+                        tr.t_args("options.effects", &[("value", &pct(a.effects))]),
                         Item::Volume(Bus::Effects),
                     ),
                     (
-                        tr.t_args("options.ui", &[("value", &Self::percent(a.ui))]),
+                        tr.t_args("options.ui", &[("value", &pct(a.ui))]),
                         Item::Volume(Bus::Ui),
                     ),
                     (
                         tr.t_args("options.language", &[("value", tr.language_name())]),
                         Item::Language,
+                    ),
+                    (tr.t("options.accessibility"), Item::Accessibility),
+                    (tr.t("options.back"), Item::Back),
+                ];
+            }
+            Screen::Accessibility { .. } => {
+                let p = self.ui.panel(
+                    root,
+                    PanelStyle::column(10.0).with_background(PANEL_BG, 24.0),
+                );
+                self.ui.text(p, tr.t("a11y.title"), TextStyle::new(44.0));
+                panel = Some(p);
+                let a = &self.settings.accessibility;
+                let mode = match a.color_filter_mode {
+                    ColorFilterMode::Correction => tr.t("a11y.mode.correction"),
+                    ColorFilterMode::Simulation => tr.t("a11y.mode.simulation"),
+                };
+                items = vec![
+                    (
+                        tr.t_args("a11y.text_scale", &[("value", &pct(a.text_scale))]),
+                        Item::TextScale,
+                    ),
+                    (
+                        tr.t_args(
+                            "a11y.high_contrast",
+                            &[("value", &Self::on_off(tr, a.high_contrast))],
+                        ),
+                        Item::HighContrast,
+                    ),
+                    (
+                        tr.t_args(
+                            "a11y.color_filter",
+                            &[("value", &Self::filter_name(tr, a.color_filter))],
+                        ),
+                        Item::ColorFilter,
+                    ),
+                    (
+                        tr.t_args("a11y.filter_mode", &[("value", &mode)]),
+                        Item::FilterMode,
+                    ),
+                    (
+                        tr.t_args(
+                            "a11y.subtitles",
+                            &[("value", &Self::on_off(tr, a.subtitles))],
+                        ),
+                        Item::Subtitles,
+                    ),
+                    (
+                        tr.t_args(
+                            "a11y.sound_captions",
+                            &[("value", &Self::on_off(tr, a.sound_captions))],
+                        ),
+                        Item::SoundCaptions,
+                    ),
+                    (
+                        tr.t_args(
+                            "a11y.reduced_motion",
+                            &[("value", &Self::on_off(tr, a.reduced_motion))],
+                        ),
+                        Item::ReducedMotion,
                     ),
                     (tr.t("options.back"), Item::Back),
                 ];
@@ -464,6 +592,12 @@ impl Pong {
                     tr.t_args("over.winner", &[("player", &player)]),
                     TextStyle::new(56.0),
                 );
+                let points = self.game.score.0.max(self.game.score.1);
+                self.ui.text(
+                    p,
+                    tr.t_count("over.points", u64::from(points), &[]),
+                    sub_style,
+                );
                 panel = Some(p);
                 items = vec![
                     (tr.t("over.replay"), Item::Replay),
@@ -491,10 +625,25 @@ impl Pong {
                 } else {
                     "hud.keyboard"
                 };
-                self.ui.text(hud, tr.t(key), hint_style);
+                // Sous-titres et légendes au-dessus de l'aide (colonne espacée : bloc du bas).
+                let bottom = self.ui.panel(hud, PanelStyle::column(12.0));
+                self.subtitles
+                    .build(&mut self.ui, bottom, &self.settings.accessibility, 28.0);
+                self.ui.text(bottom, tr.t(key), hint_style);
             }
         }
         let parent = panel.unwrap_or(root);
+        // L'écran Accessibilité a 8 lignes : boutons plus compacts pour tenir avec un texte agrandi.
+        let button = if matches!(self.screen, Screen::Accessibility { .. }) {
+            ButtonStyle {
+                text_size: 24.0,
+                min_width: 460.0,
+                padding: (20.0, 7.0),
+                ..button
+            }
+        } else {
+            button
+        };
         for (label, item) in items {
             let id = self.ui.button(parent, label, button);
             self.items.push((id, item));
@@ -563,18 +712,29 @@ impl Pong {
             self.game
                 .step(self.clock.step().as_secs_f32(), left, right, &mut events);
         }
+        let mut rebuild = self.subtitles.update(dt as f32);
+        self.flash = (self.flash - dt as f32).max(0.0);
         for event in events {
-            let name = match event {
-                GameEvent::Paddle => "bounce",
-                GameEvent::Wall => "wall",
-                GameEvent::Score => "score",
+            let (name, caption) = match event {
+                GameEvent::Paddle => ("bounce", "caption.paddle"),
+                GameEvent::Wall => ("wall", "caption.wall"),
+                GameEvent::Score => ("score", "caption.score"),
             };
             self.play(Bus::Effects, name);
+            // Légende du son pour les joueurs sourds ou malentendants.
+            if self.settings.accessibility.sound_captions {
+                let text = self.tr.t(caption);
+                self.subtitles.caption(text, 1.5);
+                rebuild = true;
+            }
+            if event == GameEvent::Score && !self.settings.accessibility.reduced_motion {
+                self.flash = 0.2;
+            }
         }
         if let Some(left_won) = self.game.winner() {
             self.winner_left = left_won;
             self.change_screen(Screen::GameOver);
-        } else if self.game.score != before {
+        } else if self.game.score != before || rebuild {
             self.build_screen(None);
         }
     }
@@ -603,8 +763,9 @@ impl Pong {
                 Some(Item::Volume(bus)) => {
                     self.adjust_volume(bus, response.adjust as f32 * VOLUME_STEP);
                 }
-                Some(Item::Language) => self.tr.cycle_language(),
-                _ => {}
+                Some(Item::Language) => self.tr.cycle_language_by(response.adjust),
+                Some(other) => self.change_accessibility(other, response.adjust),
+                None => {}
             }
             self.save_settings();
             self.build_screen(focused);
@@ -618,10 +779,41 @@ impl Pong {
             match self.screen {
                 Screen::Options { from_pause: true } => self.change_screen(Screen::Paused),
                 Screen::Options { from_pause: false } => self.change_screen(Screen::Main),
+                Screen::Accessibility { from_pause } => {
+                    self.change_screen(Screen::Options { from_pause });
+                }
                 Screen::Paused => self.change_screen(Screen::Playing),
                 Screen::Main | Screen::Playing | Screen::GameOver => {}
             }
         }
+    }
+
+    /// Change un réglage d'accessibilité (`step` : -1 / +1, valider = +1) puis applique.
+    fn change_accessibility(&mut self, item: Item, step: i32) {
+        let a = &mut self.settings.accessibility;
+        match item {
+            Item::TextScale => {
+                // Valider au maximum : retour au minimum.
+                a.text_scale = if step > 0 && a.text_scale >= se_ui::TEXT_SCALE_RANGE.1 {
+                    se_ui::TEXT_SCALE_RANGE.0
+                } else {
+                    a.step_text_scale(step)
+                };
+            }
+            Item::HighContrast => a.high_contrast = !a.high_contrast,
+            Item::ColorFilter => a.color_filter = a.color_filter.next(step),
+            Item::FilterMode => {
+                a.color_filter_mode = match a.color_filter_mode {
+                    ColorFilterMode::Correction => ColorFilterMode::Simulation,
+                    ColorFilterMode::Simulation => ColorFilterMode::Correction,
+                };
+            }
+            Item::Subtitles => a.subtitles = !a.subtitles,
+            Item::SoundCaptions => a.sound_captions = !a.sound_captions,
+            Item::ReducedMotion => a.reduced_motion = !a.reduced_motion,
+            _ => return,
+        }
+        self.settings.accessibility.apply_to_ui(&mut self.ui);
     }
 
     fn adjust_volume(&mut self, bus: Bus, delta: f32) {
@@ -664,14 +856,28 @@ impl Pong {
                 self.save_settings();
                 self.build_screen(focused);
             }
-            Item::Back => {
+            Item::Accessibility => {
                 let from_pause = matches!(self.screen, Screen::Options { from_pause: true });
-                self.change_screen(if from_pause {
-                    Screen::Paused
-                } else {
-                    Screen::Main
-                });
+                self.change_screen(Screen::Accessibility { from_pause });
             }
+            Item::TextScale
+            | Item::HighContrast
+            | Item::ColorFilter
+            | Item::FilterMode
+            | Item::Subtitles
+            | Item::SoundCaptions
+            | Item::ReducedMotion => {
+                self.change_accessibility(item, 1);
+                self.save_settings();
+                self.build_screen(focused);
+            }
+            Item::Back => match self.screen {
+                Screen::Accessibility { from_pause } => {
+                    self.change_screen(Screen::Options { from_pause });
+                }
+                Screen::Options { from_pause: true } => self.change_screen(Screen::Paused),
+                _ => self.change_screen(Screen::Main),
+            },
             Item::Resume => self.change_screen(Screen::Playing),
             Item::MainMenu => {
                 self.game = Game::new(true);
@@ -759,6 +965,14 @@ impl Pong {
                 Vec2::ZERO,
                 Vec2::new(FIELD_HALF_WIDTH * 4.0, FIELD_HEIGHT * 2.0),
                 se_ui::hex(0x0c0c0e, 0.6),
+            ));
+        }
+        // Éclair bref après un point (jamais en mouvement réduit).
+        if self.flash > 0.0 {
+            sprites.push(rect(
+                Vec2::ZERO,
+                Vec2::new(FIELD_HALF_WIDTH * 4.0, FIELD_HEIGHT * 2.0),
+                se_ui::hex(0xffffff, self.flash * 0.6),
             ));
         }
         sprites.extend(ui_renderer.sprites(loader, &self.ui, &Self::camera(), screen_size)?);

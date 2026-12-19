@@ -4257,6 +4257,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sys-locale",
  "thiserror 2.0.21",
 ]
 
@@ -4290,8 +4291,10 @@ dependencies = [
  "se_i18n",
  "se_input",
  "se_pixel",
+ "se_render",
  "se_resources",
  "se_script",
+ "se_ui",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4380,6 +4383,7 @@ dependencies = [
  "gltf",
  "image 0.25.9",
  "pollster",
+ "serde",
  "thiserror 2.0.21",
  "wgpu",
  "winit",
@@ -4423,8 +4427,10 @@ dependencies = [
  "anyhow",
  "glam 0.34.3",
  "se_render",
+ "serde",
  "taffy",
  "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -5064,6 +5070,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
