@@ -337,3 +337,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Style | `style.toml` : palette par rôle de matériau (bois, feuillage, pierre, toit…), rugosité, variation, budget de triangles, côtés des formes rondes, références (palette tirée par k-moyennes) ; note de cohérence (écart de couleur + budget) | « Style cohérent » mesurable |
 | Audio | WAV PCM 16 bits 44,1 kHz (lu par `kira`) : bruitages synthétisés, musique selon l'humeur, voix « babillage » | Pas de dépendance de synthèse vocale |
 
+## Un jeu en une conversation (phase 47)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_gamegen` (`crates/gamegen`), aucune nouvelle dépendance | |
+| Lecture de la description | Mots-clés FR/EN déterministes (modèle, décor, métiers, nombre de joueurs) ; c'est l'IA connectée par MCP qui reformule ou enchaîne les outils. Aucun service payant | Pas de clé API sans accord |
+| Source de vérité | `data/*.json` versionnés (spec, niveau, PNJ, quêtes, économie) ; la scène et `server/coeur.luau` en sont régénérés à chaque outil | Tout en texte, modifiable par l'IA |
+| État du jeu | Argent, métier, quête, étape, paies dans le composant `Data` du joueur ; le script Luau ne garde que des tables de données constantes | Règle d'or n° 1 (état dans l'ECS) |
+| Joueurs | Reconnus par leur sprite (`net/player_16.png`, fixé dans le `.seserver` généré) | `Player` n'est pas un composant exposé aux scripts |
+| Gameplay RP | Embauche à 2 m d'un PNJ employeur, étapes de quête à 2–3 m, paie tous les `pay_interval_secs` ; tout est décidé par le serveur | Serveur autoritaire |
+| Équilibrage | Salaires dans 75–135 % du médian, argent de départ ≈ 1 h de salaire, prix bornés, récompense = étapes × `quest_reward_per_step` (± 30 %) | Règles simples et explicables |
+| Emplacement | Outils MCP : jeux dans `<racine du projet>/games/<nom>/` ; `create_game` et `generate_level` demandent `confirm` avant de remplacer | Confirmation avant écrasement |
+| Modèles MMO, survie, life, ferme | Même socle (lieux, PNJ, métiers, quêtes, économie) avec des métiers par défaut propres ; leurs mécaniques propres (combat, faim, besoins, cultures) viennent avec les phases 48 à 54 | Une phase à la fois |

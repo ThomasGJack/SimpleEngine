@@ -254,6 +254,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::twod::defs());
     defs.extend(crate::audio::audio_tool_defs());
     defs.extend(crate::generation::defs());
+    defs.extend(crate::gamegen::defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
     // Phase 43 : l'IA voit et joue.

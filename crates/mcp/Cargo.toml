@@ -23,6 +23,7 @@ se_deploy.workspace = true
 se_cine.workspace = true
 se_assetpipe.workspace = true
 se_gen.workspace = true
+se_gamegen.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true

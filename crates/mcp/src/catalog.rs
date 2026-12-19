@@ -102,6 +102,19 @@ const GROUPS: &[(&str, &[&str])] = &[
             "set_style_guide",
         ],
     ),
+    (
+        "jeu complet",
+        &[
+            "list_game_templates",
+            "create_game",
+            "list_games",
+            "get_game",
+            "generate_level",
+            "create_npc",
+            "create_quest",
+            "balance_game",
+        ],
+    ),
     ("catalogue", &["find_tools", "tool_coverage"]),
     (
         "jouer",

@@ -238,7 +238,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** pipeline image ou texte vers 3D (retopologie, UV, LOD, rigging), textures, musique, sons, voix ; cohérence de style par guide et références.
 - **Validé si :** 20 objets 3D générés et importés dans le village avec un style cohérent.
 
-### [ ] Phase 47 — Un jeu en une conversation
+### [x] Phase 47 — Un jeu en une conversation
 - **Livrables :** modèles de projets (MMO, survie, RP, life, ferme), outils `generate_level`, `create_quest`, `create_npc`, `balance_game`.
 - **Validé si :** depuis une seule description, l'IA livre un mini-jeu RP multijoueur jouable.
 

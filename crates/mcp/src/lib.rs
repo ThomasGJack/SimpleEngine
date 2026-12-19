@@ -21,6 +21,7 @@ mod deploy;
 mod dispatch;
 mod editing;
 mod game_data;
+mod gamegen;
 mod generation;
 mod journal;
 mod model_info;
