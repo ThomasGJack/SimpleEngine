@@ -498,7 +498,9 @@ impl ToolContext<'_> {
                     [x, z] => Some([*x, 0.0, *z]),
                     [x, y, z] => Some([*x, *y, *z]),
                     _ => {
-                        return Err("argument « position » : [x, z] ou [x, y, z] attendu".to_owned());
+                        return Err(
+                            "argument « position » : [x, z] ou [x, y, z] attendu".to_owned()
+                        );
                     }
                 }
             }
