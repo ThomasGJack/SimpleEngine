@@ -80,6 +80,15 @@ const GROUPS: &[(&str, &[&str])] = &[
 
 /// Mots du nom → groupe, pour les outils absents de la table.
 const KEYWORDS: &[(&str, &str)] = &[
+    // Phases 48+ : services de se_gameplay (préfixe = espace de noms Luau).
+    ("inventory_", "gameplay"),
+    ("wallet_", "gameplay"),
+    ("trade_", "gameplay"),
+    ("shop_", "gameplay"),
+    ("craft_", "gameplay"),
+    ("economy_", "gameplay"),
+    ("data_", "gameplay"),
+    ("events_", "gameplay"),
     ("sprite_", "pixel art"),
     ("anim_", "pixel art"),
     ("_resource", "ressources"),
