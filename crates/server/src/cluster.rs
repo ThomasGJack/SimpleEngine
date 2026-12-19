@@ -161,6 +161,9 @@ pub fn run_shard(mut game: GameServer, stop: &AtomicBool, seconds: Option<f64>) 
     game.net.shutdown();
 }
 
+/// Fil d'un shard (nom, poignée).
+type ShardThread = (String, JoinHandle<()>);
+
 /// Hôte d'un cluster : zones et instances d'un processus, chacune sur son fil.
 #[derive(Clone)]
 pub struct ClusterHost {
@@ -170,7 +173,7 @@ pub struct ClusterHost {
     pub map: Arc<ClusterMap>,
     base: ServerConfig,
     stop: Arc<AtomicBool>,
-    threads: Arc<Mutex<Vec<(String, JoinHandle<()>)>>>,
+    threads: Arc<Mutex<Vec<ShardThread>>>,
 }
 
 impl ClusterHost {
