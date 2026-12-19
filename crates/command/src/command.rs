@@ -50,6 +50,16 @@ pub enum Command {
         /// Nom du composant.
         name: String,
     },
+    /// Écrit (ou supprime) un fichier de données : sprites, animations, images exportées.
+    ///
+    /// L'inverse restaure le contenu précédent, ou supprime le fichier s'il n'existait pas.
+    WriteFile {
+        /// Chemin du fichier (déjà résolu et vérifié par l'appelant).
+        path: String,
+        /// Nouveau contenu ; absent = supprimer le fichier.
+        #[serde(default, with = "crate::file_bytes")]
+        contents: Option<Vec<u8>>,
+    },
     /// Plusieurs commandes exécutées (et annulées) d'un bloc, tout ou rien.
     Batch {
         /// Description affichée dans l'historique.
@@ -77,6 +87,7 @@ impl Command {
             Self::DeleteEntity { .. } => "delete_entity",
             Self::SetComponent { .. } => "set_component",
             Self::RemoveComponent { .. } => "remove_component",
+            Self::WriteFile { .. } => "write_file",
             Self::Batch { .. } => "batch",
         }
     }
@@ -101,6 +112,7 @@ impl Command {
             Self::DeleteEntity { id } => delete(world, registry, id),
             Self::SetComponent { id, name, value } => set(world, registry, id, name, value),
             Self::RemoveComponent { id, name } => remove(world, registry, id, name),
+            Self::WriteFile { path, contents } => write_file(path, contents),
             Self::Batch { label, commands } => batch(world, registry, label, commands),
         }
     }
@@ -226,6 +238,49 @@ fn remove(
     ))
 }
 
+fn write_file(
+    path: String,
+    contents: Option<Vec<u8>>,
+) -> Result<(CommandOutput, Command), CommandError> {
+    let file = std::path::Path::new(&path);
+    let previous = match std::fs::read(file) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(CommandError::Io(format!("lecture de « {path} » : {e}"))),
+    };
+    let summary = match &contents {
+        Some(bytes) => {
+            if let Some(dir) = file.parent()
+                && !dir.as_os_str().is_empty()
+            {
+                std::fs::create_dir_all(dir).map_err(|e| {
+                    CommandError::Io(format!("dossier « {} » : {e}", dir.display()))
+                })?;
+            }
+            std::fs::write(file, bytes)
+                .map_err(|e| CommandError::Io(format!("écriture de « {path} » : {e}")))?;
+            format!("fichier « {path} » écrit ({} octets)", bytes.len())
+        }
+        None => {
+            if previous.is_some() {
+                std::fs::remove_file(file)
+                    .map_err(|e| CommandError::Io(format!("suppression de « {path} » : {e}")))?;
+            }
+            format!("fichier « {path} » supprimé")
+        }
+    };
+    Ok((
+        CommandOutput {
+            entity: None,
+            summary,
+        },
+        Command::WriteFile {
+            path,
+            contents: previous,
+        },
+    ))
+}
+
 fn batch(
     world: &mut World,
     registry: &ComponentRegistry,
@@ -264,4 +319,46 @@ fn batch(
             commands: inverses,
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_file_is_undoable_and_serializable() {
+        let dir = std::env::temp_dir().join(format!("se_cmd_wf_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("a/b.txt").to_string_lossy().into_owned();
+        let mut world = World::new();
+        let registry = ComponentRegistry::with_base_components();
+        let cmd = Command::WriteFile {
+            path: path.clone(),
+            contents: Some(b"un".to_vec()),
+        };
+        let json = serde_json::to_string(&cmd).unwrap();
+        assert!(json.contains(r#""text":"un""#), "{json}");
+        assert_eq!(serde_json::from_str::<Command>(&json).unwrap(), cmd);
+        let png = Command::WriteFile {
+            path: path.clone(),
+            contents: Some(vec![0x89, 0xff, 0x00]),
+        };
+        let json = serde_json::to_string(&png).unwrap();
+        assert!(json.contains("base64"), "{json}");
+        assert_eq!(serde_json::from_str::<Command>(&json).unwrap(), png);
+
+        let (_, undo_create) = cmd.apply(&mut world, &registry).unwrap();
+        let (_, undo_second) = Command::WriteFile {
+            path: path.clone(),
+            contents: Some(b"deux".to_vec()),
+        }
+        .apply(&mut world, &registry)
+        .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"deux");
+        undo_second.apply(&mut world, &registry).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"un");
+        undo_create.apply(&mut world, &registry).unwrap();
+        assert!(!std::path::Path::new(&path).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

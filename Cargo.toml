@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel"]
 
 [workspace.package]
 version = "0.1.0"
@@ -23,6 +23,7 @@ se_ui = { path = "crates/ui" }
 se_i18n = { path = "crates/i18n" }
 se_net = { path = "crates/net" }
 se_assets = { path = "crates/assets" }
+se_pixel = { path = "crates/pixel" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -73,6 +74,9 @@ ab_glyph = "0.2"
 # Phase 8 : réseau client/serveur
 renet2 = "1.0"
 renet2_netcode = { version = "1.0", default-features = false, features = ["native_transport"] }
+
+# Phase 14 : pixel art (import Aseprite)
+asefile = "0.3"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

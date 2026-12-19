@@ -9,6 +9,7 @@
 
 mod command;
 mod error;
+mod file_bytes;
 mod history;
 mod id;
 mod journal;

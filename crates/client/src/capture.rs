@@ -96,8 +96,23 @@ impl Capturer {
             .map_err(|e| format!("capture impossible : {e:#}"))?;
             return image.to_png().map_err(|e| e.to_string());
         }
-        let mut load =
-            |path: &std::path::Path| load_image(path).and_then(|img| renderer.load_texture(&img));
+        let reloaded = self
+            .textures
+            .reload_changed(&mut |id, path: &std::path::Path| {
+                let img = load_image(path)?;
+                renderer.replace_texture(id, &img)?;
+                Ok::<_, se_render::RenderError>((img.width(), img.height()))
+            });
+        for (_, result) in reloaded {
+            if let Err(e) = result {
+                eprintln!("[capture] {e}");
+            }
+        }
+        let mut load = |path: &std::path::Path| {
+            let img = load_image(path)?;
+            let size = (img.width(), img.height());
+            renderer.load_texture(&img).map(|id| (id, size))
+        };
         let alpha = engine.alpha();
         let sprites = collect_sprites(
             &mut engine.world,

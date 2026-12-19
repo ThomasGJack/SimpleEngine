@@ -17,6 +17,8 @@ struct VertexInput {
     @location(3) color: vec4<f32>,
     // (cos, sin) de la rotation autour du centre.
     @location(4) rotation: vec2<f32>,
+    // Rectangle UV affiché (u0, v0, u1, v1), v = 0 en haut.
+    @location(5) uv_rect: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -35,7 +37,8 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
     out.clip = camera.view_proj * vec4<f32>(world, 0.0, 1.0);
     // Les images sont stockées ligne du haut en premier : v = 0 en haut.
-    out.uv = vec2<f32>(in.corner.x, 1.0 - in.corner.y);
+    let t = vec2<f32>(in.corner.x, 1.0 - in.corner.y);
+    out.uv = mix(in.uv_rect.xy, in.uv_rect.zw, t);
     out.color = in.color;
     return out;
 }

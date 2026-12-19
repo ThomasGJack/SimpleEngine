@@ -440,7 +440,11 @@ impl NetApp {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
-        let mut load = |path: &Path| renderer.load_png_file(path);
+        let mut load = |path: &Path| {
+            let img = crate::view::load_image(path)?;
+            let size = (img.width(), img.height());
+            renderer.load_texture(&img).map(|id| (id, size))
+        };
         let sprites = collect_sprites(
             &mut self.session.engine.world,
             &self.session.engine.registry,

@@ -14,6 +14,9 @@ use crate::state::{EditorState, PlayMode, Severity};
 use crate::theme::{self, color};
 use crate::viewport::Viewport;
 
+mod pixel;
+pub use pixel::PixelPanel;
+
 /// Panneaux ancrables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -29,6 +32,8 @@ pub enum Tab {
     Journal,
     /// Fichiers du projet.
     Assets,
+    /// Éditeur pixel art (`.sesprite`).
+    PixelArt,
 }
 
 impl Tab {
@@ -40,6 +45,7 @@ impl Tab {
             Self::Console => "Console",
             Self::Journal => "Journal IA",
             Self::Assets => "Assets",
+            Self::PixelArt => "Pixel art",
         }
     }
 }
@@ -48,7 +54,7 @@ impl Tab {
 /// avec Console / Journal IA / Assets en dessous.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
-    let mut dock = DockState::new(vec![Tab::Viewport]);
+    let mut dock = DockState::new(vec![Tab::Viewport, Tab::PixelArt]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
     let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector]);
@@ -130,6 +136,8 @@ pub struct EditorUi {
     fps: f32,
     frame_times: std::collections::VecDeque<Instant>,
     want_frame_all: bool,
+    /// Panneau pixel art.
+    pub pixel: PixelPanel,
 }
 
 impl Default for EditorUi {
@@ -152,6 +160,7 @@ impl Default for EditorUi {
             fps: 0.0,
             frame_times: std::collections::VecDeque::new(),
             want_frame_all: true,
+            pixel: PixelPanel::default(),
         }
     }
 }
@@ -226,6 +235,11 @@ impl EditorUi {
                     .show_leaf_close_all_buttons(false)
                     .show_leaf_collapse_buttons(false)
                     .show_inside(ui, &mut viewer);
+                if std::mem::take(&mut self.pixel.focus_tab)
+                    && let Some(path) = dock.find_tab(&Tab::PixelArt)
+                {
+                    let _ = dock.set_active_tab(path);
+                }
                 self.dock = dock;
             });
         if self.show_settings {
@@ -620,6 +634,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Console => self.console_ui(ui),
             Tab::Journal => self.journal_ui(ui),
             Tab::Assets => self.assets_ui(ui),
+            Tab::PixelArt => self.pixel_ui(ui),
         }
     }
 
@@ -629,7 +644,7 @@ impl TabViewer for Viewer<'_> {
 
     fn scroll_bars(&self, tab: &Tab) -> [bool; 2] {
         match tab {
-            Tab::Viewport => [false, false],
+            Tab::Viewport | Tab::PixelArt => [false, false],
             _ => [false, true],
         }
     }
@@ -1216,6 +1231,7 @@ impl Viewer<'_> {
                         Some("sescene") => "scène ",
                         Some("luau") => "script",
                         Some("png") => "image ",
+                        Some("sesprite") => "pixel ",
                         Some("ogg") => "son   ",
                         _ => "      ",
                     };
@@ -1230,9 +1246,16 @@ impl Viewer<'_> {
                         .inner;
                     let r = r.on_hover_text(if rel.ends_with(".sescene") {
                         "Double-clic : ouvrir la scène"
+                    } else if rel.ends_with(".sesprite") {
+                        "Double-clic : ouvrir dans le panneau Pixel art"
                     } else {
                         "Chemin à utiliser dans les composants"
                     });
+                    if r.double_clicked() && rel.ends_with(".sesprite") {
+                        let rel = rel.replace('\\', "/");
+                        self.pixel_open(&rel);
+                        self.ui_state.pixel.focus_tab = true;
+                    }
                     if r.double_clicked() && rel.ends_with(".sescene") {
                         self.state.open_scene(&path);
                         self.ui_state.want_frame_all = true;
