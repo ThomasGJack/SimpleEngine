@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phases 11 et 16, après les phases 6, 7, 8, 12, 14, 15 et 17
+Dernière mise à jour : phase 10, après les phases 6 à 9, 11, 12, 14 à 17
 
 ---
 
@@ -26,7 +26,7 @@ Dernière mise à jour : phases 11 et 16, après les phases 6, 7, 8, 12, 14, 15 
 | `net` (paquet `se_net`) | Protocole, réplication, prédiction, AOI | 8–9 | Phase 8 faite (renet2, handshake versionné, jetons de session, réplication des composants marqués, prédiction, interpolation, latence simulée) |
 | `server` (paquet `server`, binaire) | Serveur headless autoritaire | 8 | Phase 8 faite (`.seserver`, scène répliquée, physique, 20 Hz) |
 | `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; phase 8 : mode multijoueur `--connect` |
-| `persist` | PostgreSQL | 10 | À créer |
+| `persist` (paquet `se_persist`) | PostgreSQL | 10 | Fait : stockage des joueurs, sauvegarde par lots, branché sur le serveur |
 | `resources` (paquet `se_resources`) | Ressources façon FiveM, hot reload niveau 1 | 11, 13 | Phase 11 faite (`.seres`, start/stop/restart, paquets client diffusés par `renet2`, console, outils MCP) |
 | `assets` (paquet `se_assets`) | Cache, hash, streaming, .sepak | 12 | Phase 12 faite (`.semanifest`, hash SHA-256, serveur HTTP, streaming par zone, purge du cache) ; `.sepak` en phase 16 |
 | `pixel` (paquet `se_pixel`) | Pixel art : formats, outils, animation | 14 | Phase 14 faite (`.sesprite`/`.seanim`/`.sepalette`, outils, `SpriteAnimation`, import Aseprite, `PixelEditor`) |
@@ -58,6 +58,7 @@ Format : une section par crate, un tableau par module.
 | `clippy.toml` | Autorise `unwrap`/`expect` dans les tests |
 | `rust-toolchain.toml` | Rust stable + `rustfmt` + `clippy` |
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
+| `scripts/dev-postgres.sh` | PostgreSQL local jetable (`start`/`stop`/`url`) pour `se_persist` et le test de reconnexion |
 | `scripts/build-release.ps1` / `.sh` | Build de distribution Windows (cible MSVC, CRT statique) puis `check-dist.ps1` |
 | `scripts/check-dist.ps1` | Vérifie les DLL importées par l'exe (aucun CRT dynamique ni Rust) et le lance en headless |
 | `.github/workflows/release-windows.yml` | Build de distribution Windows sur GitHub Actions (manuel, tags `v*`, PR touchant build/platform/client) ; artefact `SimpleDemo-windows` |
@@ -271,6 +272,20 @@ Tests et démo :
 | `crates/render/examples/sprite.rs` | Démo phase 1 : `cargo run -p se_render --example sprite`. `F`/`Espace` = nearest↔linear, flèches/ZQSD = caméra, molette = zoom, `V` = vsync, FPS dans le titre. Options `--filter`, `--no-vsync`, `--seconds N`, `--stress-resize` |
 | `assets/test/smiley_16.png` | Sprite pixel art 16×16 de test |
 
+### persist (`se_persist`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/persist/src/lib.rs` | ré-exports ci-dessous, `DATABASE_URL_ENV` (`SE_DATABASE_URL`) | Point d'entrée |
+| `record` | `crates/persist/src/record.rs` | `PlayerRecord` (`token`, `name`, `position`, `data`, `updated_at` ; `new`, `validate`), `now_millis` | Ce qui survit à une déconnexion ou un redémarrage |
+| `store` | `crates/persist/src/store.rs` | trait `PlayerStore` (`load`, `save_batch`, `save_now`, `count`) | Stockage synchrone (bloquant) |
+| `memory` | `crates/persist/src/memory.rs` | `MemoryStore` (`new`, `snapshot`, `batches_written`) | Tests, serveur sans base ; clones partagés |
+| `postgres` | `crates/persist/src/postgres.rs` | `PostgresStore` (`connect`, `url`, `delete`), `SCHEMA_VERSION`, `redact_url` | `sqlx` + runtime `tokio` mono-fil privé ; schéma créé au démarrage ; upsert par lot (`UNNEST`) |
+| `saver` | `crates/persist/src/saver.rs` | `BatchSaver` (`new`, `connect_postgres`, `spawn_with`, `queue`, `save_now`, `load`, `flush`, `shutdown`, `stats`), `SaverStats`, `DEFAULT_BATCH_INTERVAL` (5 s) | Fil dédié : regroupe par jeton, écrit par lots, retente en cas d'échec |
+| `error` | `crates/persist/src/error.rs` | `PersistError` | « connexion PostgreSQL impossible à postgres://se:***@… ; vérifie que le service tourne… » |
+
+Tests : `crates/persist/tests/postgres.rs` (PostgreSQL réel, 1000 joueurs par lot puis relecture après reconnexion) ; ignoré sans `SE_TEST_DATABASE_URL`, obligatoire avec `SE_REQUIRE_DB=1`. Base locale : `scripts/dev-postgres.sh` (port 5433, `postgres://se:se@127.0.0.1:5433/se`).
+
 ### physics (`se_physics`)
 
 | Module | Fichier | Éléments publics | Rôle |
@@ -298,13 +313,13 @@ Tests et démo :
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `protocol` | `crates/net/src/protocol.rs` | `PROTOCOL_VERSION` (2 : phase 11, 3 : phase 13, 4 : phase 9), `NETCODE_PROTOCOL_ID` (fixe), `CHANNEL_RELIABLE`, `CHANNEL_UNRELIABLE`, `INPUT_REDUNDANCY`, `connection_config`, `ClientMessage` (`Hello`), `ServerMessage` (`Welcome`, `Reject`, `Spawn`, `Update`, `Despawn`, `Resource` (phase 11 : paquet de ressource en JSON opaque), `UpdateAnnounce`, `Restarting` (phase 13)), `RejectReason` (`message`), `InputFrame`, `Snapshot` (`origin`, `own`, `entities`), `SnapshotEntity`, `QuantizedState`, `quantize_coord`/`dequantize_coord`, `quantize_angle`/`dequantize_angle`, `POSITION_STEP`, `SNAPSHOT_HEADER_BYTES`, `SNAPSHOT_DIMENSION_2D`, `encode_json`, `decode_json` | Messages fiables en JSON, instantanés et entrées en binaire. Phase 9 : positions i16 (pas 1/128 m) autour de l'origine de la cellule du joueur, angle sur u8, id en varint, joueur local en f32, champ `dimension` (2 ; 3 réservé à la 3D) |
-| `server` | `crates/net/src/server.rs` | `NetServer` (`bind`, `local_addr`, `receive`, `apply_inputs`, `send`, `drain_events`, `player_count`, `connection_count`, `tick`, `bytes_sent_last_tick`, `send_resource`, `broadcast_resource`, `announce_update`, `announce_restart`, `shutdown`, `config`, `spawn_bots`, `kick_bots`, `bot_count`, `entity_count`, `assign_net_ids`, `viewer_stats`, `bandwidth_per_viewer`), `ServerEvent`, `SessionToken`, `Bot`, `ViewerStats` | Serveur autoritaire : handshake, refus de version, jetons, entrées (une par tick). Phase 9 : réplication par observateur (joueurs et bots) avec AOI incrémentale, delta (2 envois redondants, rafraîchissement tous les 40 ticks), priorité par distance sous budget de 700 o, entités lointaines à 10 Hz, composants comparés un tick sur 4 |
-| `client` | `crates/net/src/client.rs` | `NetClient` (`connect`, `update`, `state`, `player`, `client_id`, `session_token`, `entities`, `stats`, `rtt`, `display_transform`, `sync_world`, `connect_attempts`, `drain_resources`, `update_notice`, `disconnect`), `UpdateNotice` (`seconds_left`, `text`), `ClientOptions`, `ClientState`, `RemoteEntity`, `PredictionStats`, `DEFAULT_INTERPOLATION_DELAY`, `CONNECT_RETRY`, `CONNECT_ATTEMPTS` | Prédiction + réconciliation du joueur local, interpolation des autres, monde miroir |
+| `server` | `crates/net/src/server.rs` | `NetServer` (`bind`, `local_addr`, `receive`, `apply_inputs`, `send`, `drain_events`, `player_count`, `connection_count`, `tick`, `bytes_sent_last_tick`, `send_resource`, `broadcast_resource`, `announce_update`, `announce_restart`, `shutdown`, `set_session_loader`, `connected_sessions`, `drain_departed` (phase 10), `config`, `spawn_bots`, `kick_bots`, `bot_count`, `entity_count`, `assign_net_ids`, `viewer_stats`, `bandwidth_per_viewer`), `ServerEvent`, `SessionToken`, `PlayerSession`, `SessionLoader`, `Bot`, `ViewerStats` | Serveur autoritaire : handshake, refus de version, jetons, entrées (une par tick). Phase 9 : réplication par observateur (joueurs et bots) avec AOI incrémentale, delta (2 envois redondants, rafraîchissement tous les 40 ticks), priorité par distance sous budget de 700 o, entités lointaines à 10 Hz, composants comparés un tick sur 4 |
+| `client` | `crates/net/src/client.rs` | `NetClient` (`connect`, `update`, `state`, `player`, `client_id`, `session_token`, `entities`, `stats`, `rtt`, `display_transform`, `sync_world`, `connect_attempts`, `drain_resources`, `update_notice`, `reconnects`, `disconnect`), `UpdateNotice` (`seconds_left`, `text`), `ClientOptions` (phase 10 : `reconnect_for`), `ClientState` (phase 10 : `Reconnecting`), `RemoteEntity`, `PredictionStats`, `DEFAULT_INTERPOLATION_DELAY`, `CONNECT_RETRY`, `CONNECT_ATTEMPTS`, `RECONNECT_WINDOW` (120 s), `RECONNECT_DELAY` (1 s), `SERVER_SILENCE` (3 s) | Prédiction + réconciliation du joueur local, interpolation des autres, monde miroir. Phase 10 : reconnexion automatique avec le jeton (coupure, serveur muet 3 s, message `restarting`), monde miroir vidé à la nouvelle session |
 | `snapshot` | `crates/net/src/snapshot.rs` | `save_world_snapshot`, `load_world_snapshot`, `WORLD_SAVE_FILE` | Phase 13 : instantané du monde (sans les joueurs) en `.sescene` à l'arrêt planifié, relu au redémarrage (entités remarquées `Replicated`) ; écriture atomique |
 | `interpolation` | `crates/net/src/interpolation.rs` | `InterpolationBuffer` (`push`, `push_after`, `sample`, `latest_tick`), `ServerClock` (`advance`, `observe`, `now`) | Affichage ≈ 100 ms dans le passé, horloge serveur lissée ; avec le delta, une entité qui repart après un arrêt repart de la position affichée (pas de saut) |
 | `movement` | `crates/net/src/movement.rs` | `MoveInput`, `apply_input`, `DEFAULT_PLAYER_SPEED`, `NetId`, `Replicated`, `Player`, `player_color` | Règle de déplacement unique (serveur + prédiction), marqueurs ECS |
 | `replication` | `crates/net/src/replication.rs` | `ReplicationRegistry` (`base`, `add`, `names`, `contains`, `serialize`), `TRANSFORM` | Composants répliqués (registre explicite) |
-| `config` | `crates/net/src/config.rs` | `ServerConfig` (`from_toml`, `load` ; phase 9 : `aoi_cell_size` = 50, `bot_area`), `SERVER_CONFIG_VERSION`, `SERVER_CONFIG_EXTENSION` | Fichier `.seserver` |
+| `config` | `crates/net/src/config.rs` | `ServerConfig` (`from_toml`, `load` ; phase 9 : `aoi_cell_size` = 50, `bot_area` ; phase 10 : `respawn_mode`), `RespawnMode` (`LastPosition`, `Spawn`), `SERVER_CONFIG_VERSION`, `SERVER_CONFIG_EXTENSION` | Fichier `.seserver` |
 | `aoi` | `crates/net/src/aoi.rs` | `AoiGrid` (`new`, `cell_size`, `clear`, `cell_of`, `cell_center`, `insert`, `around`, `cell_distance`), `Cell`, `DEFAULT_CELL_SIZE`, `ENTER_RADIUS`, `LEAVE_RADIUS` | Phase 9 : grille AOI ; on entre dans la vue à 3×3 cellules, on en sort au-delà de 5×5 (hystérésis) |
 | `bots` | `crates/net/src/bots.rs` | `BotBrain` (`new`, `next_u32`, `random_position`, `next_input`) | Phase 9 : marche aléatoire déterministe des bots de charge |
 | `lag` | `crates/net/src/lag.rs` | `LaggySocket`, `LagSettings` | Latence / gigue / pertes simulées côté client |
@@ -318,11 +333,14 @@ Test de validation phase 8 : `crates/net/tests/two_clients.rs` (2 clients, 100 m
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `lib` | `crates/server/src/lib.rs` | `GameServer` (`new`, `with_options`, `tick`, `poll`, `until_next_tick`, `metrics`, `console_line` ; champs `engine`, `net`, `ticks`, `mcp`, `resources`, `restored`), `load_replicated_scene` | Moteur + réseau + mesures + MCP + ressources, partagé par le binaire et les tests. Le `ResourceManager` vit dans le monde, donc les outils MCP `list_resources` / `restart_resource` marchent aussi sur le serveur |
+| `lib` | `crates/server/src/lib.rs` | `GameServer` (`new`, `with_setup`, `tick`, `poll`, `until_next_tick`, `metrics`, `save_players`, `console_line` ; champs `engine`, `net`, `ticks`, `mcp`, `resources`, `restored`, `persistence`), `ServerSetup` (`resources`, `restore`, `persistence`), `load_replicated_scene` | Moteur + réseau + mesures + MCP + ressources, partagé par le binaire et les tests. Le `ResourceManager` vit dans le monde, donc les outils MCP `list_resources` / `restart_resource` marchent aussi sur le serveur |
 | `mcp` | `crates/server/src/mcp.rs` | `ServerMcp` (`pump`), `call`, `server_tool_defs`, `MAX_BOTS_PER_CALL` | Phase 9 : outils MCP `list_players`, `server_metrics` (lecture), `spawn_bots`, `kick_bots` (run) ; les autres outils sont délégués à `se_mcp` |
 | `metrics` | `crates/server/src/metrics.rs` | `TickMetrics`, `ServerMetrics` (`collect`, champ `within_targets`) | Tick moyen / max, fréquence mesurée, Ko/s par client (moyenne / max) |
+| `persistence` | `crates/server/src/persistence.rs` | `Persistence` (`new`, `loader`, `queue_due`, `queue`, `save_now`, `flush`, `metrics`), `PersistMetrics`, `record_of`, `session_of`, `QUEUE_INTERVAL` (1 s) | Phase 10 : positions confiées chaque seconde au `BatchSaver` (lot toutes les 5 s), écriture immédiate au départ d'un joueur, relecture par jeton à la reconnexion ; état dans `server_metrics.persistence` |
 | `resources` | `crates/server/src/resources.rs` | `start_resources`, `console_line`, `broadcast_bundles`, `send_all_bundles` | Ressources de la phase 11 côté serveur |
-| `main` | `crates/server/src/main.rs` | `main()` | `cargo run -p server -- --headless` ; options `--config F.seserver` (défaut `assets/server.seserver`), `--port`, `--bind`, `--scene`, `--tick-rate`, `--bots N`, `--mcp`, `--mcp-config F`, `--mcp-port N` (défaut : port de la config MCP + 1), `--mcp-stdio NOM` (phase 9), `--ticks`, `--seconds`, `--resources D` (phase 11 : scripts `server/`+`shared/` ici, paquets `client/`+`shared/` envoyés à chaque joueur à son arrivée et diffusés après `restart`), `--save-dir D`, `--restore`, `--update-exit` (phase 13). Console stdin : commandes de ressources et `update <secondes> [message]` (compte à rebours annoncé chaque seconde, puis `Restarting`, instantané du monde, arrêt et relance du binaire avec `--restore`, ou code 75 avec `--update-exit`). Physique installée, entités de la scène marquées `Replicated`, bilan toutes les 10 s |
+| `main` | `crates/server/src/main.rs` | `main()` | `cargo run -p server -- --headless` ; options `--config F.seserver` (défaut `assets/server.seserver`), `--port`, `--bind`, `--scene`, `--tick-rate`, `--bots N`, `--mcp`, `--mcp-config F`, `--mcp-port N` (défaut : port de la config MCP + 1), `--mcp-stdio NOM` (phase 9), `--ticks`, `--seconds`, `--resources D` (phase 11 : scripts `server/`+`shared/` ici, paquets `client/`+`shared/` envoyés à chaque joueur à son arrivée et diffusés après `restart`), `--save-dir D`, `--restore`, `--update-exit` (phase 13), `--database URL` / `SE_DATABASE_URL`, `--no-database` (phase 10 ; joueurs sauvegardés à l'arrêt et avant une mise à jour). Console stdin : commandes de ressources et `update <secondes> [message]` (compte à rebours annoncé chaque seconde, puis `Restarting`, instantané du monde, arrêt et relance du binaire avec `--restore`, ou code 75 avec `--update-exit`). Physique installée, entités de la scène marquées `Replicated`, bilan toutes les 10 s |
+
+Test de validation phase 10 : `crates/server/tests/reconnect.rs` (vrai processus `server` + PostgreSQL tué par SIGKILL puis relancé : 3 clients UDP revenus seuls en ~4 s à leur position ; `respawn_mode` `last_position` / `spawn` avec `MemoryStore`). `SE_TEST_DATABASE_URL=$(./scripts/dev-postgres.sh url) cargo test -p server --test reconnect -- --nocapture`.
 
 Test de validation phase 9 : `crates/server/tests/load.rs` (outils MCP appelés en HTTP : 200 puis 1000 bots + 2 vrais clients UDP ; `cargo test --release -p server --test load -- --nocapture` ; seuil de 25 ms vérifié en release seulement).
 

@@ -9,3 +9,5 @@ scene = "scenes/net_arena.sescene"
 player_sprite = "net/player_16.png"
 player_speed = 4.0
 spawn = [-3.0, 1.5]
+# Où réapparaît un joueur qui revient (reconnexion, redémarrage) : "last_position" ou "spawn".
+respawn_mode = "last_position"

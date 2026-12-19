@@ -44,6 +44,14 @@ const MAX_PENDING_INPUTS: usize = 64;
 pub const CONNECT_RETRY: Duration = Duration::from_secs(2);
 /// Nombre de tentatives avant d'abandonner.
 pub const CONNECT_ATTEMPTS: u32 = 5;
+/// Durée pendant laquelle le client tente de se reconnecter seul après une coupure
+/// (phase 10), avec son jeton de session.
+pub const RECONNECT_WINDOW: Duration = Duration::from_secs(120);
+/// Attente entre deux tentatives de reconnexion.
+pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
+/// Silence du serveur (aucun instantané) au-delà duquel la connexion est jugée perdue,
+/// sans attendre le délai de `netcode` (15 s) : serveur tué, câble débranché…
+pub const SERVER_SILENCE: Duration = Duration::from_secs(3);
 
 /// Paramètres de connexion.
 #[derive(Debug, Clone)]
@@ -60,6 +68,9 @@ pub struct ClientOptions {
     pub lag: LagSettings,
     /// Retard d'affichage des entités distantes.
     pub interpolation_delay: Duration,
+    /// Reconnexion automatique après une coupure : durée maximale des essais
+    /// ([`RECONNECT_WINDOW`] par défaut ; zéro = désactivée).
+    pub reconnect_for: Duration,
 }
 
 impl ClientOptions {
@@ -73,6 +84,7 @@ impl ClientOptions {
             protocol_version: PROTOCOL_VERSION,
             lag: LagSettings::default(),
             interpolation_delay: DEFAULT_INTERPOLATION_DELAY,
+            reconnect_for: RECONNECT_WINDOW,
         }
     }
 }
@@ -86,6 +98,9 @@ pub enum ClientState {
     Connected,
     /// Refusé par le serveur : message à afficher au joueur.
     Rejected(String),
+    /// Connexion perdue : reconnexion automatique en cours avec le jeton de session
+    /// (raison de la coupure).
+    Reconnecting(String),
     /// Connexion perdue ou fermée.
     Disconnected(String),
 }
@@ -186,6 +201,16 @@ pub struct NetClient {
     resources: Vec<serde_json::Value>,
     /// Mise à jour annoncée (effacée à la prochaine connexion réussie).
     update: Option<UpdateNotice>,
+    /// Reconnexion en cours : début des essais.
+    reconnect_since: Option<Instant>,
+    /// Attente avant la prochaine tentative de reconnexion.
+    reconnect_wait: Duration,
+    /// Reconnexions réussies.
+    reconnects: u32,
+    /// Temps écoulé depuis le dernier message du serveur.
+    silence: Duration,
+    /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
+    mirror_reset: bool,
 }
 
 fn now_since_epoch() -> Duration {
@@ -235,7 +260,57 @@ impl NetClient {
             attempts: 1,
             resources: Vec::new(),
             update: None,
+            reconnect_since: None,
+            reconnect_wait: Duration::ZERO,
+            reconnects: 0,
+            silence: Duration::ZERO,
+            mirror_reset: false,
         })
+    }
+
+    /// Reconnexions automatiques réussies depuis le début.
+    #[must_use]
+    pub fn reconnects(&self) -> u32 {
+        self.reconnects
+    }
+
+    /// Passe en reconnexion automatique (si elle est permise), sinon en « déconnecté ».
+    fn start_reconnect(&mut self, reason: String) {
+        let Some(token) = self.welcome.as_ref().map(|w| w.session_token.clone()) else {
+            self.state = ClientState::Disconnected(reason);
+            return;
+        };
+        if self.options.reconnect_for.is_zero() {
+            self.state = ClientState::Disconnected(reason);
+            return;
+        }
+        let since = *self.reconnect_since.get_or_insert_with(Instant::now);
+        if since.elapsed() >= self.options.reconnect_for {
+            self.state = ClientState::Disconnected(format!(
+                "{reason} ; reconnexion abandonnée après {} s",
+                self.options.reconnect_for.as_secs()
+            ));
+            return;
+        }
+        self.transport.disconnect();
+        let _ = self.transport.send_packets(&mut self.client);
+        self.options.session_token = Some(token);
+        self.reconnect_wait = RECONNECT_DELAY;
+        self.state = ClientState::Reconnecting(reason);
+    }
+
+    /// Nouvelle tentative de reconnexion (socket neuve, même jeton).
+    fn reconnect_attempt(&mut self) {
+        match open_transport(&self.options) {
+            Ok(transport) => {
+                self.transport = transport;
+                self.client = RenetClient::new(connection_config(), false);
+                self.hello_sent = false;
+                self.connecting_for = Duration::ZERO;
+                self.silence = Duration::ZERO;
+            }
+            Err(err) => self.start_reconnect(err.to_string()),
+        }
     }
 
     /// Relance la connexion `netcode` bloquée (voir [`CONNECT_RETRY`]).
@@ -351,6 +426,23 @@ impl NetClient {
     /// Avance le client de `dt` : réseau, entrées à pas fixe (`input` = touches tenues),
     /// envoi des paquets.
     pub fn update(&mut self, dt: Duration, input: MoveInput) {
+        if let ClientState::Reconnecting(reason) = &self.state {
+            if self.reconnect_wait > Duration::ZERO {
+                self.reconnect_wait = self.reconnect_wait.saturating_sub(dt);
+                if self.reconnect_wait.is_zero() {
+                    self.reconnect_attempt();
+                }
+                return;
+            }
+            if !self.client.is_connected() {
+                self.connecting_for += dt;
+                if self.connecting_for >= CONNECT_RETRY {
+                    let reason = reason.clone();
+                    self.start_reconnect(reason);
+                    return;
+                }
+            }
+        }
         self.client.update(dt);
         if let Err(err) = self.transport.update(dt, &mut self.client) {
             self.disconnected(format!("{err:?}"));
@@ -377,7 +469,18 @@ impl NetClient {
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
             if let Ok(snapshot) = Snapshot::decode(&bytes) {
+                self.silence = Duration::ZERO;
                 self.on_snapshot(&snapshot);
+            }
+        }
+        if self.state == ClientState::Connected {
+            self.silence += dt;
+            if self.silence >= SERVER_SILENCE {
+                self.disconnected(format!(
+                    "aucune nouvelle du serveur depuis {} s",
+                    SERVER_SILENCE.as_secs()
+                ));
+                return;
             }
         }
         self.clock.advance(dt.as_secs_f64() * self.tick_rate());
@@ -407,16 +510,18 @@ impl NetClient {
     }
 
     fn disconnected(&mut self, reason: String) {
-        if matches!(
-            self.state,
-            ClientState::Rejected(_) | ClientState::Disconnected(_)
-        ) {
-            return;
+        match &self.state {
+            ClientState::Rejected(_) | ClientState::Disconnected(_) => {}
+            ClientState::Reconnecting(first) => {
+                // Tentative ratée (serveur pas encore relancé) : on réessaie.
+                let first = first.clone();
+                self.start_reconnect(first);
+            }
+            ClientState::Connected | ClientState::Connecting => {
+                let reason = format!("connexion perdue avec {} : {reason}", self.options.server);
+                self.start_reconnect(reason);
+            }
         }
-        self.state = ClientState::Disconnected(format!(
-            "connexion perdue avec {} : {reason}",
-            self.options.server
-        ));
     }
 
     fn fixed_tick(&mut self, input: MoveInput) {
@@ -469,6 +574,20 @@ impl NetClient {
                 player_speed,
                 ..
             } => {
+                if self.reconnect_since.take().is_some() {
+                    // Nouvelle session (peut-être un nouveau serveur) : tout ce qui vient de
+                    // l'ancienne est oublié ; les apparitions suivent ce message.
+                    self.reconnects += 1;
+                    self.entities.clear();
+                    self.mirror_reset = true;
+                    self.clock = ServerClock::default();
+                    self.last_snapshot_tick = 0;
+                    self.pending.clear();
+                    self.input_seq = 0;
+                    self.predicted = None;
+                    self.previous_predicted = None;
+                    self.correction = Vec2::ZERO;
+                }
                 self.welcome = Some(Welcome {
                     client_id,
                     player,
@@ -477,6 +596,7 @@ impl NetClient {
                     player_speed,
                 });
                 self.state = ClientState::Connected;
+                self.silence = Duration::ZERO;
                 self.update = None;
             }
             ServerMessage::Reject { message, .. } => {
@@ -517,6 +637,8 @@ impl NetClient {
                     deadline: Instant::now(),
                     restarting: true,
                 });
+                // Le serveur s'arrête : inutile d'attendre la fin du délai de `netcode`.
+                self.start_reconnect("le serveur redémarre".to_owned());
             }
         }
     }
@@ -613,6 +735,11 @@ impl NetClient {
     /// Recopie les entités répliquées dans `world` (monde miroir pour le rendu) : apparitions,
     /// disparitions, composants, et `Transform` affiché.
     pub fn sync_world(&mut self, world: &mut World, registry: &ComponentRegistry) {
+        if std::mem::take(&mut self.mirror_reset) {
+            for (_, entity) in self.mirror.drain() {
+                world.despawn(entity);
+            }
+        }
         self.mirror.retain(|net_id, entity| {
             let keep = self.entities.contains_key(net_id);
             if !keep {
@@ -656,6 +783,7 @@ impl NetClient {
     /// Ferme la connexion proprement.
     pub fn disconnect(&mut self) {
         self.transport.disconnect();
+        self.reconnect_since = None;
         self.state = ClientState::Disconnected("déconnecté par le joueur".into());
     }
 }

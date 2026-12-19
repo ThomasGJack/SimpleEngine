@@ -35,6 +35,7 @@ use se_ecs::{ComponentRegistry, Name, SerializedComponents, Sprite, Transform};
 
 use crate::aoi::{AoiGrid, Cell, ENTER_RADIUS, LEAVE_RADIUS};
 use crate::bots::BotBrain;
+use crate::config::RespawnMode;
 use crate::movement::{MoveInput, NetId, Player, Replicated, apply_input, player_color};
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, InputFrame, NETCODE_PROTOCOL_ID,
@@ -100,6 +101,24 @@ pub enum ServerEvent {
         reason: String,
     },
 }
+
+/// Session d'un joueur telle qu'elle est persistée (phase 10) : ce qu'il faut pour le
+/// faire réapparaître après une déconnexion ou un redémarrage du serveur.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayerSession {
+    /// Jeton de session (renvoyé par le client pour reprendre sa partie).
+    pub token: SessionToken,
+    /// Nom affiché.
+    pub name: String,
+    /// Dernière position connue (m).
+    pub position: Vec2,
+    /// Indice de couleur (stable d'une session à l'autre).
+    pub color_index: u64,
+}
+
+/// Cherche une session inconnue en mémoire (base de données…) quand un client présente un
+/// jeton. Appelé pendant le handshake : doit rester rapide.
+pub type SessionLoader = Box<dyn FnMut(&str) -> Option<PlayerSession>>;
 
 /// Marque l'entité d'un bot (côté serveur).
 #[derive(bevy_ecs::component::Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -229,6 +248,8 @@ pub struct NetServer {
     tick: u32,
     events: Vec<ServerEvent>,
     bytes_sent_last_tick: usize,
+    session_loader: Option<SessionLoader>,
+    departed: Vec<PlayerSession>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -244,6 +265,12 @@ fn new_token() -> SessionToken {
             let _ = write!(out, "{b:02x}");
             out
         })
+}
+
+/// Point d'apparition du joueur n° `index`, avec un petit décalage pour que les joueurs
+/// n'apparaissent pas les uns sur les autres.
+fn spawn_point(spawn: Vec2, index: u64) -> Vec2 {
+    spawn + Vec2::new((index % 5) as f32 * 1.5, (index / 5 % 5) as f32 * -1.5)
 }
 
 fn key_of(position: Vec2, rotation: f32) -> (i32, i32, u8) {
@@ -306,6 +333,8 @@ impl NetServer {
             tick: 0,
             events: Vec::new(),
             bytes_sent_last_tick: 0,
+            session_loader: None,
+            departed: Vec::new(),
         })
     }
 
@@ -324,6 +353,43 @@ impl NetServer {
     /// Événements depuis le dernier appel.
     pub fn drain_events(&mut self) -> Vec<ServerEvent> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Branche la recherche des sessions absentes de la mémoire (phase 10 : base de
+    /// données). Sans elle, un jeton inconnu (serveur redémarré) donne une nouvelle session.
+    pub fn set_session_loader(&mut self, loader: SessionLoader) {
+        self.session_loader = Some(loader);
+    }
+
+    /// Sessions des joueurs en jeu, avec leur position actuelle (sauvegarde par lots).
+    #[must_use]
+    pub fn connected_sessions(&self, world: &World) -> Vec<PlayerSession> {
+        self.clients
+            .values()
+            .filter_map(|slot| match &slot.state {
+                SlotState::Playing { net_id, token } => Some((net_id, token)),
+                _ => None,
+            })
+            .filter_map(|(net_id, token)| {
+                let session = self.sessions.get(token)?;
+                let position = self
+                    .viewers
+                    .get(net_id)
+                    .and_then(|v| world.get::<Transform>(v.entity))
+                    .map_or(session.position, |t| t.translation);
+                Some(PlayerSession {
+                    token: token.clone(),
+                    name: session.name.clone(),
+                    position,
+                    color_index: session.color_index,
+                })
+            })
+            .collect()
+    }
+
+    /// Sessions des joueurs partis depuis le dernier appel (sauvegarde immédiate).
+    pub fn drain_departed(&mut self) -> Vec<PlayerSession> {
+        std::mem::take(&mut self.departed)
     }
 
     /// Joueurs humains en jeu.
@@ -486,6 +552,12 @@ impl NetServer {
                 }
                 session.connected = false;
                 name = Some(session.name.clone());
+                self.departed.push(PlayerSession {
+                    token: token.clone(),
+                    name: session.name.clone(),
+                    position: session.position,
+                    color_index: session.color_index,
+                });
             }
             world.despawn(viewer.entity);
         }
@@ -655,6 +727,23 @@ impl NetServer {
         } else {
             name
         };
+        // Jeton inconnu en mémoire (serveur redémarré) : la base de données le connaît peut-être.
+        if let Some(t) = &token
+            && !self.sessions.contains_key(t)
+            && let Some(loader) = self.session_loader.as_mut()
+            && let Some(stored) = loader(t)
+        {
+            self.next_color = self.next_color.max(stored.color_index + 1);
+            self.sessions.insert(
+                t.clone(),
+                Session {
+                    name: stored.name,
+                    position: stored.position,
+                    color_index: stored.color_index,
+                    connected: false,
+                },
+            );
+        }
         let resumable = token.filter(|t| self.sessions.get(t).is_some_and(|s| !s.connected));
         let resumed = resumable.is_some();
         let token = resumable.unwrap_or_else(new_token);
@@ -663,17 +752,18 @@ impl NetServer {
         let session = self.sessions.entry(token.clone()).or_insert_with(|| {
             let index = *next_color;
             *next_color += 1;
-            // Petit décalage pour que les joueurs n'apparaissent pas les uns sur les autres.
-            let offset = Vec2::new((index % 5) as f32 * 1.5, (index / 5 % 5) as f32 * -1.5);
             Session {
                 name: name.clone(),
-                position: spawn + offset,
+                position: spawn_point(spawn, index),
                 color_index: index,
                 connected: false,
             }
         });
         session.connected = true;
         session.name = name.clone();
+        if resumed && self.config.respawn_mode == RespawnMode::Spawn {
+            session.position = spawn_point(spawn, session.color_index);
+        }
         let (position, color) = (session.position, player_color(session.color_index));
         let (net_id, entity) = self.spawn_avatar(world, &name, position, color, client_id);
         let ring = self.ring_len();

@@ -367,12 +367,20 @@ impl NetSession {
             self.last_state = self.net.state().clone();
             match &self.last_state {
                 ClientState::Connected => println!(
-                    "connecté : entité {}, jeton de session {}",
+                    "connecté : entité {}, jeton de session {}{}",
                     self.net.player().unwrap_or_default(),
-                    self.net.session_token().unwrap_or("?")
+                    self.net.session_token().unwrap_or("?"),
+                    if self.net.reconnects() > 0 {
+                        format!(" (reconnexion n° {})", self.net.reconnects())
+                    } else {
+                        String::new()
+                    }
                 ),
                 ClientState::Rejected(message) => eprintln!("REFUS DU SERVEUR : {message}"),
                 ClientState::Disconnected(reason) => eprintln!("{reason}"),
+                ClientState::Reconnecting(reason) => {
+                    eprintln!("{reason} — reconnexion automatique…");
+                }
                 ClientState::Connecting => {}
             }
         }
@@ -412,6 +420,9 @@ impl NetSession {
                 )
             }
             ClientState::Rejected(message) => format!("REFUSÉ : {message}"),
+            ClientState::Reconnecting(_) => {
+                format!("connexion perdue — reconnexion à {}…", self.options.server)
+            }
             ClientState::Disconnected(reason) => reason.clone(),
         }
     }
