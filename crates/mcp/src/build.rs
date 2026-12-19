@@ -28,8 +28,13 @@ enum JobState {
         project: String,
         seconds: f64,
         result: Result<Value, String>,
+        /// Numéro du build terminé (1, 2…), pour que l'éditeur n'annonce chaque fin qu'une fois.
+        seq: u64,
     },
 }
+
+/// Compteur des builds terminés.
+static FINISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Build de distribution lancé par l'IA (ressource du monde, partagée avec le fil de build).
 #[derive(Resource, Clone)]
@@ -180,6 +185,7 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
                 project: thread_name,
                 seconds: started.elapsed().as_secs_f64(),
                 result,
+                seq: FINISHED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1,
             });
         });
     if let Err(e) = spawned {
@@ -192,6 +198,45 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
         if steam { " (avec Steam)" } else { "" }
     );
     Ok((vec![ToolContent::Text(summary.clone())], summary))
+}
+
+/// Bouton « Build » de l'éditeur : même chemin que l'outil `build_game` (projet unique du
+/// dossier, sortie `dist/<exécutable>` remplacée). Renvoie le message à afficher.
+///
+/// # Errors
+/// Pas de `.seproj`, projet invalide, build déjà en cours.
+pub fn start_build(world: &mut World, assets_root: &Path, steam: bool) -> Result<String, String> {
+    let mut args = Map::new();
+    args.insert("confirm".into(), json!(true));
+    args.insert("steam".into(), json!(steam));
+    start(world, assets_root, &args).map(|(_, summary)| summary)
+}
+
+/// Dernier build terminé : `(numéro, Ok(résumé) | Err(erreur))`, `None` si aucun.
+#[must_use]
+pub fn last_build(world: &World) -> Option<(u64, Result<String, String>)> {
+    let jobs = world.get_resource::<BuildJobs>()?;
+    match jobs.get() {
+        JobState::Done { result, seq, .. } => Some((
+            seq,
+            result.map(|r| {
+                r.get("summary")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim_end()
+                    .to_owned()
+            }),
+        )),
+        _ => None,
+    }
+}
+
+/// `true` si un build tourne.
+#[must_use]
+pub fn build_running(world: &World) -> bool {
+    world
+        .get_resource::<BuildJobs>()
+        .is_some_and(|j| matches!(j.get(), JobState::Running { .. }))
 }
 
 /// `build_status` : état du build en cours ou du dernier build.
@@ -213,6 +258,7 @@ pub(crate) fn status(world: &mut World) -> Out {
             project,
             seconds,
             result: Ok(report),
+            ..
         } => (
             json!({ "state": "done", "project": project, "seconds": seconds, "report": report }),
             format!("build de « {project} » terminé en {seconds:.0} s"),
@@ -221,6 +267,7 @@ pub(crate) fn status(world: &mut World) -> Out {
             project,
             seconds,
             result: Err(e),
+            ..
         } => (
             json!({ "state": "failed", "project": project, "seconds": seconds, "error": e }),
             format!("build de « {project} » échoué : {e}"),
