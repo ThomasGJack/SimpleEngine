@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,7 @@ se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }
 se_mcp = { path = "crates/mcp" }
+se_physics = { path = "crates/physics" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -49,6 +50,9 @@ egui = "0.38"
 egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"
+
+# Phase 15 : physique (déterminisme multiplateforme, sans SIMD ni parallélisme)
+rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

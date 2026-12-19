@@ -36,6 +36,7 @@ use glam::Vec2;
 use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
+use se_physics::{PhysicsConfig, add_physics_systems, register_physics_components};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
 use se_script::{ScriptHost, register_script_component, run_scripts};
 use winit::application::ApplicationHandler;
@@ -168,6 +169,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
         engine.add_fixed_systems(spin_scene);
     }
     register_script_component(&mut engine.registry)?;
+    register_physics_components(&mut engine.registry)?;
     let scripts = options
         .scripts
         .clone()
@@ -182,6 +184,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         engine.world.insert_non_send(host);
         engine.add_fixed_systems(run_scripts);
     }
+    // Après les scripts : la physique voit leurs déplacements dans le même tick.
+    add_physics_systems(&mut engine, PhysicsConfig::default());
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
     say!(

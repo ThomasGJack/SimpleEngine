@@ -102,12 +102,15 @@ impl EditorState {
         let assets_root = assets_root.into();
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
+        se_physics::register_physics_components(&mut engine.registry)?;
         let scripts = assets_root.join("scripts");
         std::fs::create_dir_all(&scripts)?;
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
         let watch_error = host.watch().err();
         engine.world.insert_non_send(host);
         engine.add_fixed_systems(run_scripts);
+        // Après les scripts, comme dans le client (phase 15).
+        se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let mut state = Self {
