@@ -64,6 +64,7 @@ impl ModelData {
                 },
             ],
             images: Vec::new(),
+            skeleton: super::Skeleton::default(),
         }
     }
 }
@@ -75,6 +76,7 @@ impl MeshData {
             vertices: Vec::new(),
             indices: Vec::new(),
             material,
+            skin: Vec::new(),
         }
     }
 

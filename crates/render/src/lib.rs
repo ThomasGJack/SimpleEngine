@@ -31,8 +31,10 @@ pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
-    BUILTIN_MODELS, Camera3d, DirectionalLight, FieldId, FieldSettings, Frame3d, LodChain, LodMesh,
-    LodVertex, MassiveRenderer, MassiveStats, MaterialData, MeshData, ModelData, ModelId,
-    ModelInstance, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, Vertex3d,
+    AnimChannel, AnimProperty, AnimationClip, AnimationPose, BUILTIN_MODELS, Camera3d,
+    DirectionalLight, FieldId, FieldSettings, Frame3d, Interpolation, LodChain, LodMesh, LodVertex,
+    MassiveRenderer, MassiveStats, MaterialData, MeshData, ModelData, ModelId, ModelInstance,
+    NodeData, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, Skeleton, SkinData,
+    SkinVertex, Vertex3d,
 };
 pub use window::{FrameStatus, WindowRenderer};

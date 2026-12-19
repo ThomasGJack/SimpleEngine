@@ -5,8 +5,8 @@
 //! fixe, donc le même résultat.
 
 use bevy_ecs::component::Component;
-use glam::Vec2;
-use se_ecs::Transform;
+use glam::{Vec2, Vec3};
+use se_ecs::{Transform, Transform3d};
 
 /// Vitesse de déplacement d'un joueur, en mètres par seconde.
 pub const DEFAULT_PLAYER_SPEED: f32 = 4.0;
@@ -64,6 +64,54 @@ pub fn apply_input(transform: Transform, input: MoveInput, dt: f32, speed: f32) 
     next
 }
 
+/// Comme [`apply_input`], et tourne l'entité vers sa direction de marche (lacet du plan,
+/// voir [`yaw_towards`]) : utilisé en 3D, où les personnages regardent où ils vont.
+#[must_use]
+pub fn apply_input_facing(
+    transform: Transform,
+    input: MoveInput,
+    dt: f32,
+    speed: f32,
+) -> Transform {
+    let mut next = apply_input(transform, input, dt, speed);
+    let direction = input.direction();
+    if direction != Vec2::ZERO {
+        next.rotation = yaw_towards(direction);
+    }
+    next
+}
+
+/// Lacet (rad) qui oriente l'avant d'un modèle 3D (−Z) vers `direction`, exprimée dans le
+/// plan au sol (X, −Z) : (0, 1) = vers −Z → 0 ; (1, 0) = vers +X → −π/2.
+#[must_use]
+pub fn yaw_towards(direction: Vec2) -> f32 {
+    (-direction.x).atan2(direction.y)
+}
+
+/// Projection au sol d'un [`Transform3d`] : `translation` = (X, −Z), `rotation` = lacet (rad).
+///
+/// C'est dans ce plan que tournent l'AOI, la prédiction et les instantanés ; la hauteur (Y)
+/// voyage à côté. « Haut » sur la manette fait avancer vers −Z, l'avant des modèles.
+#[must_use]
+pub fn plane_of(t: &Transform3d) -> (Transform, f32) {
+    let plane = Transform {
+        translation: Vec2::new(t.translation.x, -t.translation.z),
+        rotation: t.rotation.y.to_radians(),
+        ..Transform::IDENTITY
+    };
+    (plane, t.translation.y)
+}
+
+/// Inverse de [`plane_of`] : applique la position au sol, la hauteur et le lacet à `base`
+/// (les rotations X / Z et l'échelle de `base` sont gardées).
+#[must_use]
+pub fn from_plane(base: &Transform3d, plane: &Transform, height: f32) -> Transform3d {
+    let mut out = *base;
+    out.translation = Vec3::new(plane.translation.x, height, -plane.translation.y);
+    out.rotation.y = plane.rotation.to_degrees();
+    out
+}
+
 /// Teinte distincte pour le joueur n° `index` (sprites des joueurs).
 #[must_use]
 pub fn player_color(index: u64) -> [f32; 4] {
@@ -91,5 +139,30 @@ mod tests {
         assert_eq!(MoveInput::new(-9, 0).x, -1);
         let still = apply_input(Transform::from_xy(1.0, 2.0), MoveInput::default(), 1.0, 4.0);
         assert_eq!(still.translation, Vec2::new(1.0, 2.0));
+    }
+
+    #[test]
+    fn plane_round_trip_and_facing() {
+        let t3 = Transform3d {
+            translation: Vec3::new(3.0, 1.5, -7.0),
+            rotation: Vec3::new(10.0, 90.0, 0.0),
+            scale: Vec3::splat(2.0),
+        };
+        let (plane, height) = plane_of(&t3);
+        assert_eq!(plane.translation, Vec2::new(3.0, 7.0));
+        assert_eq!(height, 1.5);
+        let back = from_plane(&t3, &plane, height);
+        assert!((back.translation - t3.translation).length() < 1e-5);
+        assert!((back.rotation - t3.rotation).length() < 1e-3);
+        // Marcher vers +X : l'avant du modèle (−Z tourné du lacet) pointe vers +X.
+        let moved = apply_input_facing(plane, MoveInput::new(1, 0), 1.0, 4.0);
+        let facing = from_plane(&t3, &moved, height);
+        let forward = Transform3d {
+            rotation: Vec3::new(0.0, facing.rotation.y, 0.0),
+            ..Transform3d::IDENTITY
+        }
+        .forward();
+        assert!((forward - Vec3::X).length() < 1e-4, "{forward}");
+        assert!((facing.translation.x - 7.0).abs() < 1e-5);
     }
 }

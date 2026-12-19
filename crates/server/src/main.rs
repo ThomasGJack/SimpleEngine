@@ -43,7 +43,7 @@ use anyhow::{Context, Result, bail};
 use se_command::CommandHistory;
 use se_core::{ENGINE_NAME, ENGINE_VERSION};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
-use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent, WORLD_SAVE_FILE, save_world_snapshot};
+use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent};
 use server::{GameServer, Persistence, ServerMcp, ServerSetup, server_tool_defs};
 
 const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
@@ -240,29 +240,20 @@ impl RunningUpdate {
 }
 
 /// Fin du compte à rebours : message « redémarrage », sauvegarde du monde, arrêt, relance.
-fn restart_for_update(options: &Options, mut game: GameServer, message: &str) -> Result<()> {
-    match game.save_players() {
-        Ok(n) if game.persistence.is_some() => {
-            println!("mise à jour : {n} joueur(s) sauvegardé(s)")
-        }
+fn restart_for_update(options: &Options, game: GameServer, message: &str) -> Result<()> {
+    let has_persistence = game.persistence.is_some();
+    let done = game.shutdown_for_update(message, &options.save_dir)?;
+    match &done.players {
+        Ok(n) if has_persistence => println!("mise à jour : {n} joueur(s) sauvegardé(s)"),
         Ok(_) => {}
         Err(e) => eprintln!("mise à jour : sauvegarde des joueurs impossible : {e}"),
     }
-    let GameServer {
-        mut engine,
-        mut net,
-        ..
-    } = game;
-    let notified = net.announce_restart(message);
-    let saved = save_world_snapshot(&mut engine.world, &engine.registry, &options.save_dir)?;
     println!(
-        "mise à jour : {notified} joueur(s) prévenu(s), monde sauvegardé ({saved} entités) dans « {} »",
-        options.save_dir.join(WORLD_SAVE_FILE).display()
+        "mise à jour : {} joueur(s) prévenu(s), monde sauvegardé ({} entités) dans « {} »",
+        done.notified,
+        done.entities,
+        done.snapshot.display()
     );
-    // Laisse partir le message avant de fermer les connexions.
-    std::thread::sleep(Duration::from_millis(100));
-    net.shutdown();
-    drop(net); // libère le port UDP pour le nouveau processus
     if options.update_exit {
         println!("arrêt pour mise à jour (code {EXIT_UPDATE}) : le superviseur relance le serveur");
         std::process::exit(EXIT_UPDATE);
@@ -272,7 +263,9 @@ fn restart_for_update(options: &Options, mut game: GameServer, message: &str) ->
     if !args.iter().any(|a| a == "--restore") {
         args.push("--restore".to_owned());
     }
-    println!("relance de « {} » {}", exe.display(), args.join(" "));
+    // Pas de mot de passe de base dans les journaux.
+    let shown: Vec<String> = args.iter().map(|a| se_persist::redact_url(a)).collect();
+    println!("relance de « {} » {}", exe.display(), shown.join(" "));
     std::process::Command::new(&exe)
         .args(&args)
         .spawn()
