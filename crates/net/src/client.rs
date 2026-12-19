@@ -141,6 +141,8 @@ pub struct NetClient {
     mirror: HashMap<u32, Entity>,
     connecting_for: Duration,
     attempts: u32,
+    /// Paquets de ressources reçus, pas encore lus par l'application.
+    resources: Vec<serde_json::Value>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -150,6 +152,12 @@ fn now_since_epoch() -> Duration {
 }
 
 impl NetClient {
+    /// Paquets de ressources reçus depuis le dernier appel (JSON d'un
+    /// `se_resources::ResourceBundle`), dans l'ordre d'envoi.
+    pub fn drain_resources(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.resources)
+    }
+
     /// Ouvre une socket UDP locale et lance la connexion.
     ///
     /// # Errors
@@ -176,6 +184,7 @@ impl NetClient {
             mirror: HashMap::new(),
             connecting_for: Duration::ZERO,
             attempts: 1,
+            resources: Vec::new(),
         })
     }
 
@@ -439,6 +448,7 @@ impl NetClient {
             ServerMessage::Despawn { net_id } => {
                 self.entities.remove(&net_id);
             }
+            ServerMessage::Resource { bundle } => self.resources.push(bundle),
         }
     }
 

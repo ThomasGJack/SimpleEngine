@@ -19,7 +19,13 @@
 //!   --headless            sans fenêtre
 //!   --screenshot F.png    capture PNG (hors écran) en quittant
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
+//!   --resource-cache D    cache des scripts client reçus du serveur
+//!                         (défaut : .simpleengine/resource_cache/<nom>)
 //! ```
+//!
+//! Phase 11 : le serveur envoie les scripts `client/` + `shared/` de ses ressources ; le
+//! client les exécute sur son monde miroir et les recharge à chaud (`restart <ressource>`
+//! côté serveur) sans se déconnecter.
 //!
 //! Touches : ZQSD / WASD (position physique) ou flèches pour se déplacer, `Échap` quitte.
 
@@ -42,12 +48,15 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
+use se_resources::{ClientResources, ResourceBundle};
+use se_script::{ScriptHost, register_script_component};
+
 use crate::capture::Capturer;
 use crate::view::{SceneTextures, collect_sprites};
 
 const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
                            --bot, --protocol-version, --token, --seconds, --headless, \
-                           --screenshot, --assets, --filter, --no-vsync";
+                           --screenshot, --assets, --filter, --no-vsync, --resource-cache";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -106,6 +115,8 @@ pub struct NetOptions {
     pub filter: TextureFilter,
     /// Synchronisation verticale.
     pub vsync: bool,
+    /// Cache des scripts reçus (`None` : `.simpleengine/resource_cache/<nom>`).
+    pub resource_cache: Option<PathBuf>,
 }
 
 fn value(flag: &str, v: Option<String>) -> Result<String> {
@@ -139,6 +150,7 @@ impl NetOptions {
             assets: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"),
             filter: TextureFilter::Nearest,
             vsync: true,
+            resource_cache: None,
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -188,6 +200,9 @@ impl NetOptions {
                 "--assets" => options.assets = value("--assets", args.next())?.into(),
                 "--filter" => options.filter = value("--filter", args.next())?.parse()?,
                 "--no-vsync" => options.vsync = false,
+                "--resource-cache" => {
+                    options.resource_cache = Some(value("--resource-cache", args.next())?.into());
+                }
                 other => bail!(
                     "option « {other} » inconnue en mode multijoueur ; options : {NET_OPTIONS}"
                 ),
@@ -207,12 +222,68 @@ impl NetOptions {
     }
 }
 
+/// Scripts client des ressources du serveur (phase 11).
+pub struct NetScripts {
+    /// Ressources reçues (cache local).
+    pub resources: ClientResources,
+    /// Hôte des scripts `client/` + `shared/`, exécutés sur le monde miroir.
+    pub host: ScriptHost,
+    accumulator: Duration,
+}
+
+impl NetScripts {
+    fn new(cache: PathBuf, engine: &Engine) -> Result<Self> {
+        let resources = ClientResources::new(&cache)?;
+        let mut host = ScriptHost::new(cache, engine.registry.clone())?;
+        resources.install_filter(&mut host);
+        Ok(Self {
+            resources,
+            host,
+            accumulator: Duration::ZERO,
+        })
+    }
+
+    /// Applique les paquets reçus puis fait tourner les scripts à pas fixe (20 Hz).
+    fn frame(&mut self, net: &mut NetClient, world: &mut bevy_ecs::world::World, dt: Duration) {
+        for value in net.drain_resources() {
+            let result = serde_json::from_value::<ResourceBundle>(value)
+                .map_err(|e| format!("paquet de ressource illisible : {e}"))
+                .and_then(|bundle| {
+                    self.resources
+                        .apply(&bundle, &mut self.host)
+                        .map_err(|e| e.to_string())
+                });
+            match result {
+                Ok(report) if report.reloaded.is_empty() && !report.unloaded.is_empty() => {
+                    println!("ressource « {} » arrêtée par le serveur", report.resource);
+                }
+                Ok(report) => println!("{}", report.summary("reçue")),
+                Err(e) => eprintln!("ressources : {e}"),
+            }
+        }
+        let step = Duration::from_secs_f64(1.0 / se_core::DEFAULT_TICK_RATE);
+        self.accumulator += dt;
+        let mut ticks = 0;
+        while self.accumulator >= step && ticks < 5 {
+            self.accumulator -= step;
+            self.host.run_tick(world, step.as_secs_f32());
+            ticks += 1;
+        }
+        if ticks == 5 {
+            self.accumulator = Duration::ZERO;
+        }
+    }
+}
+
 /// Session de jeu en réseau : client + monde miroir pour le rendu.
 pub struct NetSession {
     /// Client réseau.
     pub net: NetClient,
-    /// Monde miroir (jamais « tické »).
+    /// Monde miroir (jamais « tické » par la logique de jeu ; seuls les scripts client y
+    /// écrivent leurs entités locales).
     pub engine: Engine,
+    /// Scripts client reçus du serveur.
+    pub scripts: NetScripts,
     options: NetOptions,
     started: Instant,
     last_state: ClientState,
@@ -241,9 +312,21 @@ impl NetSession {
                 )
             }
         );
+        let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
+        register_script_component(&mut engine.registry)?;
+        let cache = options.resource_cache.clone().unwrap_or_else(|| {
+            let safe: String = options
+                .name
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            PathBuf::from(".simpleengine/resource_cache").join(safe)
+        });
+        let scripts = NetScripts::new(cache, &engine)?;
         Ok(Self {
             net,
-            engine: Engine::new(se_core::DEFAULT_TICK_RATE)?,
+            engine,
+            scripts,
             options,
             started: Instant::now(),
             last_state: ClientState::Connecting,
@@ -259,6 +342,8 @@ impl NetSession {
         self.net.update(dt, input);
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
+        self.scripts
+            .frame(&mut self.net, &mut self.engine.world, dt);
         if self.net.state() != &self.last_state {
             self.last_state = self.net.state().clone();
             match &self.last_state {

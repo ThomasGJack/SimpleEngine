@@ -25,7 +25,9 @@ toml.workspace = true
 se_net.workspace = true
 se_assets.workspace = true
 se_pixel.workspace = true
+se_resources.workspace = true
 bevy_ecs.workspace = true
+serde_json.workspace = true
 glam.workspace = true
 winit.workspace = true
 anyhow.workspace = true
@@ -47,4 +49,3 @@ required-features = ["mcp"]
 workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
