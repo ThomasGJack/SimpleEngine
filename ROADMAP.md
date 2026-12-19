@@ -107,6 +107,199 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 ---
 
+Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions de `docs/decisions.md` restent valables : les points qui les dépassent (client navigateur, mobile, consoles, autres langages de script, UI HTML, chat IA intégré) demandent l'accord de Thomas avant d'être codés.
+
+## Bloc F — Rendu haut de gamme
+
+### [ ] Phase 19 — Pipeline HDR et post-traitement
+- **Livrables :** rendu HDR, bloom, LUT, vignette, grain, aberration, profondeur de champ, flou de mouvement, exposition auto, SSAO, SSR ; TAA / FXAA / SMAA / MSAA ; préréglages bas → ultra, détection auto du PC, échelle de rendu.
+- **Validé si :** la scène village tourne à 60 FPS en « bas » sur l'iGPU Radeon, chaque effet se règle via MCP, captures avant/après.
+
+### [ ] Phase 20 — Ombres et éclairage global
+- **Livrables :** ombres en cascade, PCSS, ombres des lumières ponctuelles, ombres de contact ; probes de lumière et de réflexion ; GI temps réel par sondes (DDGI) ; cycle jour/nuit.
+- **Validé si :** un cycle jour/nuit complet sans précalcul, 60 FPS en « moyen » sur GPU moyen.
+
+### [ ] Phase 21 — Géométrie massive
+- **Livrables :** culling GPU, instancing massif, LOD auto, imposteurs, streaming de géométrie (première étape vers un équivalent de Nanite).
+- **Validé si :** une forêt d'un million d'arbres à 60 FPS sur un GPU moyen.
+
+### [ ] Phase 22 — Ciel, eau et nature
+- **Livrables :** atmosphère physique, nuages et brouillard volumétriques, océan, rivières, herbe dense, vent, neige accumulée, météo synchronisée par le serveur, saisons.
+- **Validé si :** 100 clients voient la même météo et la même heure, captures de chaque météo.
+
+### [ ] Phase 23 — Matériaux, shaders et particules
+- **Livrables :** PBR étendu (SSS, tissu, cheveux, verre, décals), shaders WGSL avec hot reload, styles toon / outline / PS1 / peint, particules GPU + éditeur, matériaux et effets créés par l'IA depuis un texte.
+- **Validé si :** l'IA crée « feu magique bleu » et « métal rouillé » via MCP et les vérifie par capture.
+
+### [ ] Phase 24 — Upscaling et ray tracing
+- **Livrables :** FSR et DLSS, résolution dynamique, génération d'images ; reflets et ombres ray tracés en option ; path tracing pour captures et cinématiques.
+- **Validé si :** +40 % de FPS avec l'upscaling ; le RT s'active sur GPU compatible et se coupe proprement ailleurs.
+
+## Bloc G — 2D avancée
+
+### [ ] Phase 25 — 2D et 2.5D avancées
+- **Livrables :** lumières et ombres 2D, normal maps, tilemaps (carré, iso, hexagonal, auto-tiling, import .tmx), parallax, météo 2D, options pixel art (RotSprite, palette swap, outline), mode 2.5D (sprites dans un monde 3D éclairé).
+- **Validé si :** 100 000 sprites à 60 FPS sur PC modeste et une scène 2.5D éclairée par le soleil 3D.
+
+## Bloc H — Monde ouvert
+
+### [ ] Phase 26 — Terrain
+- **Livrables :** heightmap sculptable, peinture de textures, grottes, terrain procédural, terrain généré par l'IA depuis une description, routes et rivières par splines.
+- **Validé si :** l'IA crée une région de 4 km² via MCP depuis un texte.
+
+### [ ] Phase 27 — Streaming de monde (World Partition)
+- **Livrables :** découpage en tuiles, chargement asynchrone, intérieurs sans chargement, instances (donjons, appartements), plusieurs cartes par serveur.
+- **Validé si :** traverser 16 km² sans écran de chargement ni saccade.
+
+### [ ] Phase 28 — Remplir le monde et navigation
+- **Livrables :** pinceau de végétation, placement procédural, villes procédurales, kits modulaires ; NavMesh auto et dynamique, flow fields pour les foules.
+- **Validé si :** une ville générée avec 500 PNJ qui s'y déplacent.
+
+### [ ] Phase 29 — Monde modifiable par les joueurs
+- **Livrables :** construction modulaire, meubles, creuser, planter, abattre, permissions (clés, colocataires), tout persisté en base.
+- **Validé si :** 200 bots construisent en même temps et tout revient après un redémarrage.
+
+### [ ] Phase 30 — Véhicules et montures
+- **Livrables :** voitures, motos, bateaux, avions, montures ; physique serveur + prédiction du conducteur.
+- **Validé si :** 100 véhicules en réseau fluides à 150 ms de latence.
+
+## Bloc I — Personnages
+
+### [ ] Phase 31 — Animation avancée
+- **Livrables :** machine à états, blend trees, IK pieds et mains, ragdoll, retargeting, émotes, interactions à deux, import Mixamo.
+- **Validé si :** un personnage marche sur un escalier sans glisser, et deux joueurs se serrent la main en réseau.
+
+### [ ] Phase 32 — Créateur de personnage
+- **Livrables :** personnages modulaires (corps, visage, coiffure, habits), blend shapes, lip sync, vêtements simulés (NeDO), créateur en jeu.
+- **Validé si :** 50 personnages différents générés par l'IA et sauvegardés.
+
+### [ ] Phase 33 — Foules
+- **Livrables :** animation sur GPU, LOD de personnages, imposteurs animés, fusion des équipements, priorité aux amis.
+- **Validé si :** 1000 joueurs animés à l'écran à 60 FPS sur GPU moyen.
+
+## Bloc J — Réseau au-delà de 1000
+
+### [ ] Phase 34 — Sharding et zones multi-serveurs
+- **Livrables :** zones réparties sur plusieurs serveurs, transfert de joueur invisible, couches (layers), serveurs d'instances.
+- **Validé si :** 3000 bots sur 3 serveurs, en traversant les frontières sans coupure.
+
+### [ ] Phase 35 — Bande passante et combat
+- **Livrables :** zstd, bit-packing, quantification des rotations, priorités par importance, budget par client ; combat avec compensation de lag et validation serveur.
+- **Validé si :** < 10 Ko/s par joueur dans une foule de 1000, combat juste à 150 ms.
+
+### [ ] Phase 36 — Voix et chat
+- **Livrables :** voix de proximité, radio / téléphone, canaux ; chat proximité / global / guilde / privé, /me /do, bulles, filtre, traduction IA.
+- **Validé si :** 100 bots parlent en même temps, le son baisse avec la distance.
+
+### [ ] Phase 37 — Comptes, liste de serveurs, file d'attente
+- **Livrables :** comptes Steam + Discord, liste de serveurs avec filtres, favoris, whitelist, file d'attente, Steam Datagram Relay.
+- **Validé si :** 1200 bots, 200 en file d'attente qui entrent dans l'ordre.
+
+### [ ] Phase 38 — Client navigateur
+- **Livrables :** client WebGPU + WebTransport (et WebSocket de secours). *(Hors décisions actuelles : demander l'accord de Thomas avant de commencer.)*
+- **Validé si :** un joueur navigateur et un joueur PC se voient sur le même serveur.
+
+## Bloc K — Exploitation et sécurité
+
+### [ ] Phase 39 — Administration
+- **Livrables :** console web d'admin, panneau en jeu, rôles, kick / ban / mute, rollback joueur, annonces, métriques Grafana, alertes Discord, admin en langage naturel via l'IA.
+- **Validé si :** l'IA bannit un bot tricheur sur demande et un rollback restaure son inventaire.
+
+### [ ] Phase 40 — Déploiement en un clic
+- **Livrables :** image Docker, script Linux, service Windows, déploiement depuis l'éditeur, sauvegardes S3, redémarrages planifiés.
+- **Validé si :** un serveur neuf en ligne en moins de 5 minutes depuis l'éditeur.
+
+### [ ] Phase 41 — Anti-triche, modération et RGPD
+- **Livrables :** détection de vitesse / téléportation / gains anormaux, limitation des messages, chiffrement, modération IA du chat, signalements, export et suppression de compte.
+- **Validé si :** 10 types de triches simulées par des bots sont tous détectés.
+
+## Bloc L — L'IA pilote tout
+
+### [ ] Phase 42 — MCP à 100 %
+- **Livrables :** outils MCP pour rendu, matériaux, lumières, terrain, végétation, animations, UI, audio, build ; un test vérifie que chaque action de l'éditeur a son outil MCP.
+- **Validé si :** le test de couverture passe à 100 %.
+
+### [ ] Phase 43 — L'IA voit et joue
+- **Livrables :** vidéo courte, vues multiples (dessus, personnage), lecture de l'UI ; l'IA contrôle un personnage, fait un playtest et rapporte ; bots LLM.
+- **Validé si :** l'IA termine une quête toute seule et rédige un rapport de bugs.
+
+### [ ] Phase 44 — Voir la réflexion de l'IA
+- **Livrables :** pour chaque script ou fonction écrit par l'IA, une vue visuelle des étapes (schéma du déroulé + explication en français), liée au journal IA ; mise en évidence de l'étape en cours pendant l'exécution.
+- **Validé si :** Thomas ouvre un script écrit par l'IA et comprend ce qu'il fait sans lire le code.
+
+### [ ] Phase 45 — Agents IA et autonomie
+- **Livrables :** agents spécialisés (level design, script, art, QA, économie, traduction), branches de scène, rejouer une session IA, coût en tokens, mode nuit, MCP distant sécurisé (OAuth) et passerelle pour une flotte de serveurs. *(Le chat IA intégré reste hors périmètre tant que la décision « client MCP externe » tient.)*
+- **Validé si :** trois agents travaillent en parallèle une nuit sans rien casser (tests verts au matin).
+
+### [ ] Phase 46 — Génération de contenu
+- **Livrables :** pipeline image ou texte vers 3D (retopologie, UV, LOD, rigging), textures, musique, sons, voix ; cohérence de style par guide et références.
+- **Validé si :** 20 objets 3D générés et importés dans le village avec un style cohérent.
+
+### [ ] Phase 47 — Un jeu en une conversation
+- **Livrables :** modèles de projets (MMO, survie, RP, life, ferme), outils `generate_level`, `create_quest`, `create_npc`, `balance_game`.
+- **Validé si :** depuis une seule description, l'IA livre un mini-jeu RP multijoueur jouable.
+
+## Bloc M — Gameplay prêt à l'emploi (ressources officielles)
+
+### [ ] Phase 48 — Inventaire, craft et économie
+- **Validé si :** 1000 bots échangent pendant une heure sans aucune duplication d'objet.
+
+### [ ] Phase 49 — Quêtes, dialogues, compétences et métiers
+- **Validé si :** une chaîne de quêtes à embranchements écrite par l'IA se joue de bout en bout.
+
+### [ ] Phase 50 — Survie
+- **Validé si :** un bot survit 3 jours de jeu en récoltant, cultivant et chassant.
+
+### [ ] Phase 51 — RP
+- **Validé si :** un serveur RP de démo avec police, médecin, téléphone et propriétés tourne avec 200 bots.
+
+### [ ] Phase 52 — Life sim
+- **Validé si :** 50 personnages avec besoins, humeurs et relations vivent une semaine de jeu.
+
+### [ ] Phase 53 — MMO
+- **Validé si :** un raid de 20 bots termine un donjon instancié, et l'hôtel des ventes fonctionne.
+
+### [ ] Phase 54 — PNJ et directeur IA
+- **Livrables :** arbres de comportement, utility AI, GOAP, routines, LOD d'IA, PNJ LLM avec mémoire, directeur IA d'événements.
+- **Validé si :** 10 000 PNJ simulés sur un serveur à 20 Hz.
+
+### [ ] Phase 55 — Audio avancé
+- **Validé si :** occlusion et réverbération correctes dans une maison, musique qui change en combat.
+
+### [ ] Phase 56 — UI en jeu complète
+- **Livrables :** HUD, inventaire glisser-déposer, menus radiaux, minimap, carte, téléphone RP, éditeur visuel d'UI, thèmes, accessibilité.
+- **Validé si :** l'IA crée un HUD complet via MCP et il est utilisable à la manette.
+
+## Bloc N — Éditeur pro
+
+### [ ] Phase 57 — Ergonomie de l'éditeur
+- **Validé si :** gizmos, navigateur d'assets, palette de commandes et multi-écrans utilisables sans souris pour les raccourcis courants.
+
+### [ ] Phase 58 — Code Luau et collaboration
+- **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
+- **Validé si :** un point d'arrêt arrête un script serveur et deux éditeurs modifient la même scène.
+
+### [ ] Phase 59 — Cinématiques, mode photo, replays
+- **Validé si :** une cinématique de 30 s créée par l'IA et exportée en vidéo.
+
+### [ ] Phase 60 — Pipeline d'assets
+- **Livrables :** KTX2 / BC7, atlas, import FBX / Aseprite / PSD, prefabs imbriqués et variantes, détection d'assets inutilisés.
+- **Validé si :** la taille du jeu de démo baisse d'au moins 40 %.
+
+## Bloc O — Plateformes et finition
+
+### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam, mods
+### [ ] Phase 62 — Boutique, launcher et outils communauté
+### [ ] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
+### [ ] Phase 64 — 10 langues, traduction IA, accessibilité
+
+## Bloc P — Premier jeu
+
+### [ ] Phase 65 — Jeu de démo public
+- **Validé si :** le jeu est sur Steam (App ID réel) avec un serveur public ouvert.
+
+---
+
 ## Jalons
 
 | Jalon | Après la phase | Signification |
@@ -116,3 +309,9 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | 1000 bots | 9 | La cible de performance est atteinte |
 | Façon FiveM | 13 | Mises à jour à chaud complètes |
 | Premier jeu Steam | 16 | Un jeu SimpleEngine peut sortir |
+| Beau comme un AAA | 24 | Le rendu rivalise avec Unreal sur une scène |
+| Monde ouvert | 30 | 16 km² modifiables, sans chargement |
+| 3000 joueurs | 35 | Au-delà de la cible initiale |
+| L'IA fait tout | 47 | Un jeu complet depuis une conversation |
+| Moteur complet | 64 | Tous les systèmes prêts à l'emploi |
+| Premier jeu public | 65 | Un vrai jeu en ligne |
