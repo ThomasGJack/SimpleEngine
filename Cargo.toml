@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/input", "crates/audio", "crates/ui", "crates/i18n"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,10 @@ se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }
 se_mcp = { path = "crates/mcp" }
+se_input = { path = "crates/input" }
+se_audio = { path = "crates/audio" }
+se_ui = { path = "crates/ui" }
+se_i18n = { path = "crates/i18n" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -43,6 +47,12 @@ tokio-util = "0.7"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 toml = "1"
+
+# Phase 7 : input, audio, UI en jeu
+gilrs = "0.11"
+kira = { version = "0.12", default-features = false, features = ["cpal", "ogg", "vorbis", "wav", "pcm"] }
+taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout", "content_size"] }
+ab_glyph = "0.2"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

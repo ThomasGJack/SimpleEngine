@@ -36,7 +36,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** `egui_dock` avec panneaux Viewport (Play/Pause/Step), Console, Journal IA, Hiérarchie, Inspecteur, Assets. Paramètres > IA (MCP on/off, port, token, permissions, bouton « Copier la config » pour Claude Code / Codex / LM Studio).
 - **Validé si :** **Test Pong** — une IA crée un Pong jouable de A à Z (`examples/pong`) uniquement via MCP, sans édition manuelle du code.
 
-### [ ] Phase 7 — Input, audio, UI en jeu
+### [x] Phase 7 — Input, audio, UI en jeu
 - **Livrables :** système d'actions (`input.toml`, `winit` + `gilrs`), `kira` avec bus musique/effets/UI, UI en jeu minimale (texte, image, bouton, focus clavier/manette, `taffy`), localisation par clés (JSON par langue).
 - **Validé si :** le Pong a un menu principal traduit FR/EN, jouable au clavier et à la manette, avec musique et effets réglables séparément.
 

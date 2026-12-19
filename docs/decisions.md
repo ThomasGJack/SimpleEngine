@@ -78,6 +78,9 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Audio | `kira`, bus musique / effets / UI |
 | Physique 2D | AABB maison, puis `rapier2d` côté serveur |
 | UI en jeu | Maison + `taffy` (egui réservé à l'éditeur) |
+| Texte de l'UI en jeu | `ab_glyph` (rastérisation, police variable) + police Manrope (OFL, celle du thème Forge). Ajouté en phase 7 : `taffy` ne dessine pas le texte |
+| Résolution de l'UI | Virtuelle (720 de haut), mise à l'échelle de l'écran ; texte rastérisé à la taille réelle |
+| Sortie audio absente | Moteur muet (backend factice kira) : le jeu tourne, sans son |
 | Localisation | Clés + JSON par langue, import/export CSV |
 | Sauvegardes | Serveur : PostgreSQL. Client : réglages locaux en JSON versionné |
 | Build | Runtime release + `.sepak` (zip), bouton « Build » dans l'éditeur |

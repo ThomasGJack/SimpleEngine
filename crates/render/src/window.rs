@@ -99,6 +99,17 @@ impl WindowRenderer {
         self.sprites.load_png_file(&self.gpu, path)
     }
 
+    /// Envoie une image déjà décodée au GPU (texte rastérisé, UI, images générées).
+    ///
+    /// # Errors
+    /// Voir [`SpriteRenderer::load_texture`].
+    pub fn load_texture(
+        &mut self,
+        image: &crate::ImageData,
+    ) -> Result<crate::TextureId, RenderError> {
+        self.sprites.load_texture(&self.gpu, image)
+    }
+
     /// Taille actuelle de la surface en pixels.
     #[must_use]
     pub fn size(&self) -> (u32, u32) {
