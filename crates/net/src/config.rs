@@ -14,6 +14,9 @@
 //! aoi_cell_size = 50.0                # zone d'intérêt : cellules de 50 m
 //! bot_area = [500.0, 500.0]           # demi-taille de la zone des bots
 //! respawn_mode = "last_position"      # ou "spawn" : où réapparaît un joueur qui revient
+//!
+//! [lobby]                             # phase 37 : file d'attente, comptes, liste blanche…
+//! queue_size = 256                    # (voir `se_lobby::LobbyConfig`)
 //! ```
 
 use std::net::IpAddr;
@@ -88,6 +91,10 @@ pub struct ServerConfig {
     /// Où réapparaît un joueur qui revient : `"last_position"` (défaut) ou `"spawn"`.
     #[serde(default)]
     pub respawn_mode: RespawnMode,
+    /// Phase 37 : file d'attente, comptes, liste blanche, mot de passe, serveur maître,
+    /// transport (section `[lobby]`).
+    #[serde(default)]
+    pub lobby: se_lobby::LobbyConfig,
 }
 
 impl Default for ServerConfig {
@@ -107,6 +114,7 @@ impl Default for ServerConfig {
             aoi_cell_size: Self::default_cell_size(),
             bot_area: Self::default_bot_area(),
             respawn_mode: RespawnMode::default(),
+            lobby: se_lobby::LobbyConfig::default(),
         }
     }
 }
@@ -175,6 +183,7 @@ impl ServerConfig {
                 config.slots
             )));
         }
+        config.lobby.validate().map_err(|e| err(e.to_string()))?;
         Ok(config)
     }
 
@@ -194,6 +203,11 @@ impl ServerConfig {
             && scene.is_relative()
         {
             config.scene = Some(dir.join(scene));
+        }
+        if let (Some(list), Some(dir)) = (&config.lobby.whitelist, path.parent())
+            && list.is_relative()
+        {
+            config.lobby.whitelist = Some(dir.join(list));
         }
         Ok(config)
     }

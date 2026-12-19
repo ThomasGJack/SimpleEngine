@@ -5,6 +5,7 @@
 //! avec les outils propres au serveur (`list_players`, `server_metrics`, `spawn_bots`,
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
+pub mod lobby;
 pub mod mcp;
 pub mod metrics;
 pub mod persistence;
@@ -57,6 +58,8 @@ pub struct GameServer {
     pub restored: bool,
     /// Sauvegarde des joueurs (phase 10), si elle est branchée.
     pub persistence: Option<Persistence>,
+    /// Phase 37 : battements de cœur vers le serveur maître (liste de serveurs).
+    pub registrar: Option<se_lobby::Registrar>,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -118,6 +121,7 @@ impl GameServer {
             resources,
             restored,
             persistence,
+            registrar: None,
             next_tick: now,
             last_receive: now,
         })
@@ -130,6 +134,7 @@ impl GameServer {
         self.net.apply_inputs(&mut self.engine.world, step);
         self.engine.tick();
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        lobby::refresh_registration(self);
         self.ticks.record(begin.elapsed());
     }
 

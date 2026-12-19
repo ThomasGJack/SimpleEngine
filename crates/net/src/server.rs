@@ -28,7 +28,7 @@ use bevy_ecs::world::World;
 use glam::Vec2;
 use renet2::RenetServer;
 use renet2_netcode::{
-    NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig,
+    BoxedSocket, NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig,
     generate_random_bytes,
 };
 use se_ecs::{ComponentRegistry, Name, SerializedComponents, Sprite, Transform};
@@ -44,6 +44,9 @@ use crate::protocol::{
 };
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
+
+mod lobby;
+pub use lobby::{Admission, JoinReport, LobbyEvent, QueueMember, QueueRow};
 
 /// Délai laissé à un client pour envoyer `hello` après la connexion.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -155,11 +158,25 @@ enum SlotState {
     Rejected { at: Instant },
     /// En jeu : contrôle l'entité `net_id`.
     Playing { net_id: u32, token: SessionToken },
+    /// Phase 37 : preuve de compte en cours de vérification.
+    Authenticating {
+        since: Instant,
+        name: String,
+        token: Option<SessionToken>,
+    },
+    /// Phase 37 : serveur plein, en file d'attente (`sent` : dernière position envoyée).
+    Queued {
+        name: String,
+        token: Option<SessionToken>,
+        sent: u32,
+    },
 }
 
 #[derive(Debug)]
 struct ClientSlot {
     state: SlotState,
+    /// Phase 37 : compte vérifié de la connexion.
+    account: Option<se_lobby::AccountId>,
 }
 
 #[derive(Debug, Clone)]
@@ -250,6 +267,8 @@ pub struct NetServer {
     bytes_sent_last_tick: usize,
     session_loader: Option<SessionLoader>,
     departed: Vec<PlayerSession>,
+    /// Phase 37 : file d'attente, liste blanche, comptes.
+    lobby: lobby::LobbyState,
 }
 
 fn now_since_epoch() -> Duration {
@@ -287,6 +306,27 @@ impl NetServer {
     /// # Errors
     /// [`NetError::Bind`] si le port est pris, [`NetError::Transport`] sinon.
     pub fn bind(config: &ServerConfig, replication: ReplicationRegistry) -> Result<Self, NetError> {
+        Self::bind_with_sockets(config, replication, Vec::new())
+    }
+
+    /// Comme [`Self::bind`], avec des sockets supplémentaires (phase 37 : transport Steam
+    /// Datagram Relay, `se_lobby::relay::SdrServerSocket`), chacune avec ses adresses
+    /// publiques. Sans socket UDP si `config.lobby.transport` vaut `steam_relay`.
+    ///
+    /// # Errors
+    /// Comme [`Self::bind`] ; SDR demandé sans socket relais fournie.
+    pub fn bind_with_sockets(
+        config: &ServerConfig,
+        replication: ReplicationRegistry,
+        extra: Vec<(BoxedSocket, Vec<SocketAddr>)>,
+    ) -> Result<Self, NetError> {
+        if config.lobby.transport.uses_relay() && extra.is_empty() {
+            se_lobby::relay::require_steam("le transport Steam Datagram Relay")
+                .map_err(|e| NetError::Transport(e.to_string()))?;
+            return Err(NetError::Transport(
+                "transport Steam Datagram Relay demandé mais aucune socket relais fournie : crée `se_lobby::relay::SdrServerSocket` avec le serveur Steam et passe-la à `NetServer::bind_with_sockets`".into(),
+            ));
+        }
         let addr = SocketAddr::new(config.bind, config.port);
         let socket = UdpSocket::bind(addr).map_err(|e| NetError::Bind {
             addr,
@@ -307,16 +347,32 @@ impl NetServer {
                 public.push(*addr);
             }
         }
+        let mut sockets = Vec::new();
+        let mut addresses = Vec::new();
+        if config.lobby.transport.uses_udp() {
+            let native = NativeSocket::new(socket).map_err(NetError::transport)?;
+            sockets.push(BoxedSocket::new(native));
+            addresses.push(public);
+        }
+        for (socket, public) in extra {
+            sockets.push(socket);
+            addresses.push(public);
+        }
         let setup = ServerSetupConfig {
             current_time: now_since_epoch(),
             max_token_lifetime: 30,
-            max_clients: config.slots,
+            // Phase 37 : les connexions en file d'attente occupent aussi une place `netcode`.
+            max_clients: config.slots + config.lobby.queue_size,
             protocol_id: NETCODE_PROTOCOL_ID,
-            socket_addresses: vec![public],
+            socket_addresses: addresses,
             authentication: ServerAuthentication::Unsecure,
         };
-        let native = NativeSocket::new(socket).map_err(NetError::transport)?;
-        let transport = NetcodeServerTransport::new(setup, native).map_err(NetError::transport)?;
+        let transport =
+            NetcodeServerTransport::new_with_sockets(setup, sockets).map_err(NetError::transport)?;
+        let lobby = lobby::LobbyState::new(config).map_err(|e| NetError::Config {
+            path: "[lobby]".into(),
+            reason: e.to_string(),
+        })?;
         Ok(Self {
             server: RenetServer::new(connection_config()),
             transport,
@@ -335,6 +391,7 @@ impl NetServer {
             bytes_sent_last_tick: 0,
             session_loader: None,
             departed: Vec::new(),
+            lobby,
         })
     }
 
@@ -499,6 +556,7 @@ impl NetServer {
                             state: SlotState::AwaitingHello {
                                 since: Instant::now(),
                             },
+                            account: None,
                         },
                     );
                 }
@@ -518,6 +576,7 @@ impl NetServer {
                 }
             }
         }
+        self.lobby_update(world);
         self.expire_slots();
     }
 
@@ -543,6 +602,9 @@ impl NetServer {
             return;
         };
         let mut name = None;
+        if matches!(slot.state, SlotState::Queued { .. }) {
+            self.lobby.queue.remove(&QueueMember::Remote(client_id));
+        }
         if let SlotState::Playing { net_id, token } = slot.state
             && let Some(viewer) = self.viewers.remove(&net_id)
         {
@@ -673,12 +735,14 @@ impl NetServer {
             protocol_version,
             name,
             session_token,
+            account,
+            password,
         } = hello;
         if protocol_version != PROTOCOL_VERSION {
             self.reject(client_id, version_reason(protocol_version));
             return;
         }
-        self.accept(client_id, name, session_token, world);
+        self.on_hello(client_id, name, session_token, account, password, world);
     }
 
     fn alloc_net_id(&mut self) -> u32 {
@@ -721,6 +785,13 @@ impl NetServer {
         token: Option<SessionToken>,
         world: &mut World,
     ) {
+        // Phase 37 : un compte vérifié retrouve toujours la même session (et sa sauvegarde) ;
+        // une clé de compte présentée sans compte vérifié est ignorée.
+        let account = self.clients.get(&client_id).and_then(|s| s.account.clone());
+        let token = match &account {
+            Some(a) => Some(a.session_key()),
+            None => token.filter(|t| !t.starts_with("account:")),
+        };
         let name: String = name.trim().chars().take(32).collect();
         let name = if name.is_empty() {
             format!("Joueur {client_id}")

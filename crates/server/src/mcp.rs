@@ -51,6 +51,9 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Run,
         },
     ]
+    .into_iter()
+    .chain(crate::lobby::tool_defs())
+    .collect()
 }
 
 /// Serveur MCP branché sur le serveur de jeu.
@@ -204,8 +207,14 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
             let value = json!({ "removed": removed, "bots": game.net.bot_count() });
             Ok((vec![ToolContent::Json(value)], summary))
         }
+        other if crate::lobby::is_tool(other) => crate::lobby::call(game, other, args),
         other => Err(format!(
-            "outil serveur « {other} » inconnu ; outils : list_players, server_metrics, spawn_bots, kick_bots"
+            "outil serveur « {other} » inconnu ; outils : {}",
+            server_tool_defs()
+                .iter()
+                .map(|d| d.name)
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
     }
 }
