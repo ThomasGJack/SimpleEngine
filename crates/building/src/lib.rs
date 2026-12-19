@@ -119,3 +119,26 @@ pub fn tick(world: &mut World) -> usize {
     sync(world);
     changed
 }
+
+/// Marque : le système [`tick`] est déjà dans la boucle à pas fixe du moteur.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy)]
+struct TickSystemInstalled;
+
+fn tick_system(world: &mut World) {
+    tick(world);
+}
+
+/// Installe le monde modifiable dans un [`se_core::Engine`] ([`install`]) et ajoute
+/// [`tick`] à sa boucle à pas fixe (croissance, repousse, index), une seule fois. C'est ce
+/// qu'appellent le serveur et les outils MCP de construction.
+///
+/// # Errors
+/// Voir [`install`].
+pub fn install_engine(engine: &mut se_core::Engine) -> Result<(), EcsError> {
+    install(&mut engine.world, &mut engine.registry)?;
+    if !engine.world.contains_resource::<TickSystemInstalled>() {
+        engine.world.insert_resource(TickSystemInstalled);
+        engine.add_fixed_systems(tick_system);
+    }
+    Ok(())
+}
