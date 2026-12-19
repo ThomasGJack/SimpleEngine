@@ -292,7 +292,9 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam, mods
 ### [ ] Phase 62 — Boutique, launcher et outils communauté
-### [ ] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
+### [x] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
+- **Livrables :** crate `se_debug` (profileur CPU par portées + export Chrome trace, Tracy derrière la feature `tracy`, rapports de crash `.secrash`, golden images avec image de diff, références de perf `.seperf`), temps GPU par horodatages wgpu (`GpuTimer`), panneau « Profileur » de l'éditeur, 11 outils MCP (`profile_start`, `profile_stop`, `get_profile`, `export_profile`, `gpu_timings`, `list_crashes`, `read_crash`, `golden_capture`, `golden_check`, `perf_baseline`, `perf_check`), `scripts/perf-check.sh` / `.ps1`.
+- **Validé si :** une panique simulée laisse un rapport lisible par l'IA ; un rendu identique passe le golden et une entité déplacée est détectée avec l'image de diff (GPU réel) ; une régression artificielle est détectée ; la trace exportée est un JSON Chrome valide ; l'IA fait tout cela uniquement par MCP. ✔ (`crates/debug/tests/crash_report.rs`, `crates/client/tests/golden_render.rs`, `crates/mcp/tests/debug_tools.rs`, tests unitaires de `se_debug`.)
 ### [ ] Phase 64 — 10 langues, traduction IA, accessibilité
 
 ## Bloc P — Premier jeu

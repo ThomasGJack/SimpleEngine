@@ -15,6 +15,7 @@ mod bridge;
 mod build;
 mod catalog;
 mod config;
+mod debug;
 mod dispatch;
 mod editing;
 mod game_data;

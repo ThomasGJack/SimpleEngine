@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 10, après les phases 6 à 9, 11, 12, 14 à 17
+Dernière mise à jour : phase 63 (debug et performance), après les phases 6 à 17
 
 ---
 
@@ -32,6 +32,7 @@ Dernière mise à jour : phase 10, après les phases 6 à 9, 11, 12, 14 à 17
 | `pixel` (paquet `se_pixel`) | Pixel art : formats, outils, animation | 14 | Phase 14 faite (`.sesprite`/`.seanim`/`.sepalette`, outils, `SpriteAnimation`, import Aseprite, `PixelEditor`) |
 | `platform` (paquet `se_platform`) | Succès, réglages Steam Cloud, overlay ; Steam derrière la feature `steam` | 16 | Phase 16 faite (mode local sans Steam) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
+| `debug` (paquet `se_debug`) | Profileur CPU/GPU, Tracy (feature `tracy`), rapports de crash `.secrash`, golden images, régressions de perf `.seperf` | 63 | Phase 63 faite |
 
 ---
 
@@ -58,6 +59,7 @@ Format : une section par crate, un tableau par module.
 | `clippy.toml` | Autorise `unwrap`/`expect` dans les tests |
 | `rust-toolchain.toml` | Rust stable + `rustfmt` + `clippy` |
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
+| `scripts/perf-check.sh` / `scripts/perf-check.ps1` | Phase 63 : banc `perf_bench` (1000 sprites, release) comparé à `perf/baseline-<os>-<arch>.seperf` (créée au premier lancement, ignorée par git) ; code 1 en cas de régression |
 | `scripts/dev-postgres.sh` | PostgreSQL local jetable (`start`/`stop`/`url`) pour `se_persist` et le test de reconnexion |
 | `scripts/build-release.ps1` / `.sh` | Build de distribution Windows (cible MSVC, CRT statique) puis `check-dist.ps1` |
 | `scripts/check-dist.ps1` | Vérifie les DLL importées par l'exe (aucun CRT dynamique ni Rust) et le lance en headless |
@@ -138,6 +140,7 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
 
 Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`).
+Phase 63 (`debug.rs`) : `profile_start`, `profile_stop`, `get_profile`, `export_profile`, `gpu_timings`, `list_crashes`, `read_crash`, `golden_capture`, `golden_check`, `perf_baseline`, `perf_check` ; `dispatch::screenshot_request` (paramètres de capture partagés). Test : `crates/mcp/tests/debug_tools.rs`.
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
 Test phase 11 : `crates/mcp/tests/resource_tools.rs` (l'IA crée, écrit, redémarre et arrête une ressource uniquement par MCP).
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
@@ -223,7 +226,7 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 |---|---|---|---|
 | `main` | `crates/client/src/main.rs` | `main()` | Physique installée après les scripts. `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused`, `--serve-assets ADRESSE:PORT`, `--asset-server URL`, `--asset-cache D`, `--zones Z1,Z2\|all`, `--resources D` (ressources démarrées, console sur l'entrée standard) , `--pak F`, `--project F.seproj`, `--achievement ID` ; sans argument, lance `data.sepak` placé à côté de l'exe ; features `mcp` (défaut ; sans elle `--mcp` est refusé) et `steam` ; erreurs écrites dans `<données joueur>/last_error.txt` ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
 | `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load` → (id, taille), `reload_changed` (rechargement à chaud par date de fichier), `len`, `path_of`, `apply_sync` : textures rechargées en place après un streaming), `collect_sprites`, `find_asset_root`, `sprite_bounds`, `load_image`, `BUILTIN_WHITE` (`"@white"`, carré blanc intégré) | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
-| `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`, `apply_sync`) | Capture PNG hors écran (outil `screenshot`), 2D ou 3D |
+| `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`, `apply_sync`, `gpu_frame_ms`) | Capture PNG hors écran (outil `screenshot`), 2D ou 3D |
 | `view3d` | `crates/client/src/view3d.rs` | `SceneModels` (`new`, `get_or_load`, `len`), `Scene3d` (`camera_or_framing`, `apply_animations`), `has_3d`, `collect_3d`, `render_window`, `render_offscreen` | Monde ECS → image 3D (caméra de la scène ou cadrage auto, soleil, modèles interpolés) |
 | `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`, `asset_server`) | Branche le serveur MCP sur la boucle du client |
 | `keys` | `crates/client/src/keys.rs` | `key_name`, `apply_key`, `release_all` | Clavier winit → ressource `PressedKeys` (noms : `w`, `space`, `arrowup`…) |
@@ -246,6 +249,8 @@ Tests, outils et données :
 | `crates/client/tests/net_resources.rs` | **Validation phase 11** : 10 clients UDP réels ; script serveur + script client modifiés, `restart demo` → nouvelle logique des deux côtés, PNJ et compteur local conservés, mêmes connexions, aucune déconnexion |
 | `crates/client/tests/resources_demo.rs` | Phase 11 : `restart demo` dans la console après modification de la ressource → nouvelle couleur et nouveau rayon, angle conservé (GPU). `SE_SHOT_DIR=d` écrit `phase11_avant_apres.png` |
 | `crates/client/tests/render_scene.rs` | Validation : la scène de 1000 sprites se charge et s'affiche (GPU réel) ; interpolation entre deux ticks |
+| `crates/client/tests/golden_render.rs` | Validation phase 63 : deux rendus GPU identiques sont conformes, une entité déplacée est détectée avec l'image de diff ; `SE_GOLDEN_OUT=d` écrit référence, rendu et diff |
+| `crates/client/examples/perf_bench.rs` | Phase 63 : `cargo run --release -p client --example perf_bench -- [--scene S] [--ticks N] [--out R.seperf] [--check R.seperf] [--threshold P]` (métriques `tick`, `rendu`, `gpu`) |
 | `crates/client/tests/script_game_io.rs` | Luau : actions clavier/manette, sons, traductions, erreurs lisibles |
 | `crates/client/tests/pong_menu.rs` | Validation phase 7 : menu FR/EN, clavier, manette, volumes séparés, souris |
 | `crates/client/examples/pong_menu.rs` | `cargo run -p client --example pong_menu [-- --lang en]` ; `--screenshot f.png --screen main\|options\|game\|pause` (rendu hors écran) |
@@ -274,7 +279,8 @@ Tests, outils et données :
 | `camera` | `crates/render/src/camera.rs` | `Camera2d` (`position`, `view_height`, `view_projection`, `visible_size`, `screen_to_world`) | Caméra orthographique, Y vers le haut, 1 unité = 1 m, hauteur visible fixe |
 | `filter` | `crates/render/src/filter.rs` | `TextureFilter` (`Nearest`, `Linear`, `toggled`, `FromStr` « nearest »/« linear ») | Filtrage par défaut du projet, surchargeable par sprite |
 | `texture` | `crates/render/src/texture.rs` | `ImageData` (dont `to_png`) (`from_png_file`, `from_png_bytes`, `from_rgba`, `pixel`), `TextureId` | Décodage PNG (crate `image`) et envoi au GPU (sRGB) |
-| `gpu` | `crates/render/src/gpu.rs` | `GpuContext` (`create_instance`, `default_backends`, `new_headless`, `from_instance`, `adapter_summary`) | Instance, adaptateur, périphérique, file wgpu |
+| `gpu` | `crates/render/src/gpu.rs` | `GpuContext` (`create_instance`, `default_backends`, `new_headless`, `from_instance`, `adapter_summary`) | Instance, adaptateur, périphérique, file wgpu ; demande `TIMESTAMP_QUERY` quand l'adaptateur le gère (phase 63) |
+| `gpu_timer` | `crates/render/src/gpu_timer.rs` | `GpuTimer` (`supported`, `new`, `begin`, `end`, `after_submit`, `poll`, `last_ms`) | Phase 63 : temps GPU d'une image par horodatages (deux passes de calcul vides), relecture asynchrone ; `None` sans `TIMESTAMP_QUERY`. Utilisé par `WindowRenderer`/`OffscreenRenderer` (`gpu_frame_ms`, `gpu_timing_supported`) et le viewport de l'éditeur |
 | `three::model` | `crates/render/src/three/model.rs` | `ModelData` (`from_glb_file`, `from_glb_bytes`, `cube`, `plane`, `bounds`, `triangle_count`, `is_skinned`, `skeleton`), `SkinVertex`, `MeshData` (`transform`, `compute_flat_normals`), `MaterialData`, `Vertex3d` | Lecture `.glb` (crate `gltf`) : maillages à plat dans le repère du modèle, matériaux PBR, textures PNG |
 | `three::camera` | `crates/render/src/three/camera.rs` | `Camera3d` (`look_at`, `view`, `projection`, `view_projection`, `framing`) | Caméra perspective, profondeur 0..1 |
 | `three::light` | `crates/render/src/three/light.rs` | `DirectionalLight` (`shadow_view_projection`) | Soleil + ambiante, volume de la carte d'ombre |
@@ -392,8 +398,9 @@ Tests : `crates/pixel/tests/aseprite.rs` (fichier Aseprite écrit octet par octe
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `main` | `crates/editor/src/main.rs` | `main()` | `cargo run -p editor [-- --project D] [--scene F] [--seconds N]` ; config MCP dans `<projet>/.simpleengine/mcp.toml` ; clavier → jeu pendant la lecture quand la souris est sur le viewport |
-| `state` | `crates/editor/src/state.rs` | `EditorState` (`new`, `mode`, `execute`, `undo`, `redo`, `create_entity`, `delete_selected`, `open_scene`, `save_scene`, `play`, `pause`, `step`, `stop`, `update`, `start_mcp`, `stop_mcp`, `save_mcp_config`, `mcp_url`), `PlayMode` | État de l'éditeur sans UI : moteur, historique, MCP, console ; Stop restaure la scène (IDs compris) |
-| `panels` | `crates/editor/src/panels.rs` | `EditorUi`, `Tab`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
+| `state` | `crates/editor/src/state.rs` | `EditorState` (champ `profiler` (phase 63) ; `new`, `export_profile`, `mode`, `execute`, `undo`, `redo`, `create_entity`, `delete_selected`, `open_scene`, `save_scene`, `play`, `pause`, `step`, `stop`, `update`, `start_mcp`, `stop_mcp`, `save_mcp_config`, `mcp_url`), `PlayMode` | État de l'éditeur sans UI : moteur, historique, MCP, console ; Stop restaure la scène (IDs compris) |
+| `panels` | `crates/editor/src/panels.rs` | `EditorUi`, `Tab`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets, Profileur), fenêtre Paramètres > IA |
+| `panels::profiler` | `crates/editor/src/panels/profiler.rs` | (interne) `Viewer::profiler_ui` | Phase 63 : « Démarrer la mesure » / « Arrêter la mesure », graphe empilé par image (logique, rendu, interface, mcp) + courbe GPU, info-bulle par image, tableau moyenne/95 %/max, « Exporter la trace » (`EditorState::export_profile` → `profiles/editeur.json`, annulable) |
 | `panels::pixel` | `crates/editor/src/panels/pixel.rs` | `PixelPanel` | Panneau Pixel art : outils (raccourcis B E L R C G I), symétrie, pelure d'oignon, palette, calques, frames, durées, aperçu animé ; double-clic sur un `.sesprite` dans Assets ; chaque trait = commande annulable ; suit les modifications de l'IA |
 | `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
 | `gfx` | `crates/editor/src/gfx.rs` | `Gfx` | Fenêtre, surface wgpu, egui-winit + egui-wgpu |
@@ -417,6 +424,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
 | `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
+| `profile_start`, `profile_stop`, `get_profile`, `export_profile`, `gpu_timings`, `list_crashes`, `read_crash`, `golden_capture`, `golden_check`, `perf_baseline`, `perf_check` | `crates/mcp/src/debug.rs` | 63 |
 
 ---
 
@@ -438,6 +446,9 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.seanim` | `se_pixel::AnimSheet::from_json` | `export_sheet` + `AnimSheet::to_json` | `crates/pixel/src/anim.rs` |
 | `.sepalette` | `se_pixel::Palette::from_json` | `Palette::to_json` | `crates/pixel/src/palette.rs` |
 | `.ase`, `.aseprite` (import) | `se_pixel::import_aseprite` | — | `crates/pixel/src/aseprite.rs` |
+| `.secrash` (JSON, rapport de crash) | `se_debug::crash::read_crash` | crochet de panique (`crash::install`), `write_report_to` | `crates/debug/src/crash.rs` |
+| `.seperf` (JSON, référence de perf) | `se_debug::PerfBaseline::load` | `PerfBaseline::save` | `crates/debug/src/perf.rs` |
+| `golden/<nom>.png` + `.json` | `se_debug::golden::check_file` | outil `golden_capture` | `crates/debug/src/golden.rs`, `crates/mcp/src/debug.rs` |
 
 ### build (`se_build`, binaire `sebuild`)
 
@@ -464,3 +475,16 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `build` | `crates/mcp/src/build.rs` | `BuildJobs` (ressource du monde), `start_build`, `last_build`, `build_running` | Outils `build_game` (permission `run`, build en arrière-plan, `confirm` pour remplacer) et `build_status` (`read`) ; bouton « Build » de l'éditeur (`EditorState::build`, `build_running`, fin annoncée dans la console) |
+
+### debug (`se_debug`, phase 63)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/debug/src/lib.rs` | ré-exports ci-dessous, `DebugError` | Point d'entrée ; feature `tracy` |
+| `profiler` | `crates/debug/src/profiler.rs` | `Profiler` (`with_capacity`, `start`, `stop`, `is_recording`, `begin_frame`, `end_frame`, `open_scope`, `close_scope`, `record_gpu`, `set_gpu_supported`, `gpu_supported`, `gpu_history`, `last_gpu_ms`, `frames`, `frame_count`, `samples`, `stats`, `summary`, `chrome_trace`), `ProfilerHandle` (ressource ECS clonable : `lock`, `scope` → `Scope`, `begin_frame`…), `FrameProfile`, `ScopeSample`, `ScopeStats`, `DEFAULT_FRAME_CAPACITY` (600) | Portées imbriquées par image, anneau, export Chrome trace (Perfetto). Branché dans l'éditeur (`mcp`, `logique`, `rendu`, `interface` + GPU), le client fenêtré (`mcp`, `logique`, `rendu` + GPU) et le serveur (un tick = une image : `entrées`, `logique`, `réplication`) |
+| `tracy` | `crates/debug/src/tracy.rs` | `init` | Feature `tracy` : chaque portée devient un `tracing::span` envoyé à Tracy (`tracing-tracy`) |
+| `crash` | `crates/debug/src/crash.rs` | `install`, `note`, `set_scene`, `default_dir`, `installed_dir`, `report_from_panic`, `build_report`, `write_report`, `write_report_to`, `read_crash`, `list_crashes`, `CrashReport`, `CrashSummary`, `CRASH_VERSION`, `CRASH_EXTENSION`, `RECENT_LOG_LINES` | Crochet de panique → `.secrash` (version, OS, fil, message, fichier:ligne, pile, 50 derniers logs, scène). Installé par `client`, `server`, `editor` (`<dossier utilisateur>/<app>/crashes`) ; la console de l'éditeur alimente `note` |
+| `golden` | `crates/debug/src/golden.rs` | `compare_images`, `compare_png`, `check_file`, `encode_png`, `decode_png`, `GoldenTolerance` (`channel` 8, `max_ratio` 0,02 %), `GoldenResult` (`summary`, `diff_png`, `bounds`) | Comparaison pixel à pixel + image de diff (référence grisée, différences en rouge) |
+| `perf` | `crates/debug/src/perf.rs` | `PerfBaseline` (`from_samples`, `load`, `save`), `PerfMetric`, `PerfReport` (`compare`, `summary`), `PerfComparison`, `PERF_VERSION`, `PERF_EXTENSION`, `MIN_ABSOLUTE_MS`, `DEFAULT_THRESHOLD_PCT` (15) | Références `.seperf` ; régression = moyenne + seuil % et ≥ 0,05 ms |
+
+Tests : `crates/debug/tests/crash_report.rs` (panique simulée → rapport lisible), tests unitaires (golden, perf, trace Chrome valide), `crates/render/tests/offscreen.rs` (`gpu_frame_time_is_measured_when_supported`), `crates/mcp/tests/debug_tools.rs`, `crates/client/tests/golden_render.rs`.

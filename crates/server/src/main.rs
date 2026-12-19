@@ -342,6 +342,11 @@ fn start_mcp(options: &Options) -> Result<Option<ServerMcp>> {
 }
 
 fn main() -> Result<()> {
+    se_debug::crash::install(
+        "server",
+        se_core::ENGINE_VERSION,
+        &se_debug::crash::default_dir("server"),
+    );
     let options = Options::parse()?;
     let config = &options.config;
     let restore = options.restore.then_some(options.save_dir.as_path());

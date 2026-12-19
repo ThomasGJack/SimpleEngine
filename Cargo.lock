@@ -727,6 +727,7 @@ dependencies = [
  "se_build",
  "se_command",
  "se_core",
+ "se_debug",
  "se_ecs",
  "se_i18n",
  "se_input",
@@ -1208,6 +1209,7 @@ dependencies = [
  "se_audio",
  "se_command",
  "se_core",
+ "se_debug",
  "se_ecs",
  "se_mcp",
  "se_physics",
@@ -4241,6 +4243,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_debug"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "image 0.25.9",
+ "se_platform",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "tracing-tracy",
+]
+
+[[package]]
 name = "se_ecs"
 version = "0.1.0"
 dependencies = [
@@ -4280,12 +4297,14 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "gltf",
+ "image 0.25.9",
  "rmcp",
  "se_assets",
  "se_audio",
  "se_build",
  "se_command",
  "se_core",
+ "se_debug",
  "se_ecs",
  "se_i18n",
  "se_input",
@@ -4519,6 +4538,7 @@ dependencies = [
  "glam 0.34.3",
  "se_command",
  "se_core",
+ "se_debug",
  "se_ecs",
  "se_mcp",
  "se_net",
@@ -4550,6 +4570,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.2",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "sharded-slab"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
+dependencies = [
+ "lazy_static",
 ]
 
 [[package]]
@@ -5347,6 +5376,48 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
+name = "tracing-subscriber"
+version = "0.3.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
+dependencies = [
+ "sharded-slab",
+ "thread_local",
+ "tracing-core",
+]
+
+[[package]]
+name = "tracing-tracy"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b326790213b869d948a5d1ea56472ed5b20c7cefde07684ee35d6b7a980fef1"
+dependencies = [
+ "tracing-core",
+ "tracing-subscriber",
+ "tracy-client",
+]
+
+[[package]]
+name = "tracy-client"
+version = "0.19.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35acccc9485dbf035f1c6d5b73125e5c31141e8e4a7b7af0cfa5004fcd186db2"
+dependencies = [
+ "once_cell",
+ "tracy-client-sys",
+]
+
+[[package]]
+name = "tracy-client-sys"
+version = "0.31.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "971f90be8b682a04fb4df866413f0d39bf9ea64876df726e076e8e1450821872"
+dependencies = [
+ "cc",
+ "windows-targets",
+]
 
 [[package]]
 name = "tree_magic_mini"

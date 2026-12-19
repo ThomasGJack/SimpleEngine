@@ -15,6 +15,7 @@ use crate::theme::{self, color};
 use crate::viewport::Viewport;
 
 mod pixel;
+mod profiler;
 pub use pixel::PixelPanel;
 
 /// Panneaux ancrables.
@@ -34,6 +35,8 @@ pub enum Tab {
     Assets,
     /// Éditeur pixel art (`.sesprite`).
     PixelArt,
+    /// Temps des images, portées, GPU (phase 63).
+    Profiler,
 }
 
 impl Tab {
@@ -46,6 +49,7 @@ impl Tab {
             Self::Journal => "Journal IA",
             Self::Assets => "Assets",
             Self::PixelArt => "Pixel art",
+            Self::Profiler => "Profileur",
         }
     }
 }
@@ -58,7 +62,11 @@ pub fn default_layout() -> DockState<Tab> {
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
     let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector]);
-    surface.split_below(center, 0.7, vec![Tab::Console, Tab::Journal, Tab::Assets]);
+    surface.split_below(
+        center,
+        0.7,
+        vec![Tab::Console, Tab::Journal, Tab::Assets, Tab::Profiler],
+    );
     dock
 }
 
@@ -650,6 +658,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Journal => self.journal_ui(ui),
             Tab::Assets => self.assets_ui(ui),
             Tab::PixelArt => self.pixel_ui(ui),
+            Tab::Profiler => self.profiler_ui(ui),
         }
     }
 

@@ -173,3 +173,19 @@ fn uv_rect_shows_spritesheet_frame_and_texture_can_be_replaced() {
     );
     assert!(r.replace_texture(se_render::TextureId(99), &blue).is_err());
 }
+
+/// Phase 63 : temps GPU mesuré par horodatage quand l'adaptateur le permet.
+#[test]
+fn gpu_frame_time_is_measured_when_supported() {
+    let Some(mut r) = renderer() else { return };
+    assert_eq!(r.gpu_frame_ms(), None);
+    let texture = r.load_texture(&checker()).unwrap();
+    let sprites = vec![Sprite::new(texture, Vec2::ZERO, Vec2::ONE); 200];
+    r.render(&Camera2d::default(), &sprites).unwrap();
+    if r.gpu_timing_supported() {
+        let ms = r.gpu_frame_ms().expect("temps GPU attendu après un rendu");
+        assert!(ms > 0.0 && ms < 10_000.0, "temps GPU aberrant : {ms} ms");
+    } else {
+        assert_eq!(r.gpu_frame_ms(), None);
+    }
+}

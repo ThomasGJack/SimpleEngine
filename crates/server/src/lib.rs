@@ -132,11 +132,28 @@ impl GameServer {
     /// Un tick logique complet : entrées, logique, réplication. Mesuré.
     pub fn tick(&mut self) {
         let begin = Instant::now();
+        // Phase 63 : chaque tick est une « image » du profileur (outils MCP profile_*).
+        let profiler = self
+            .engine
+            .world
+            .get_resource_or_insert_with(se_debug::ProfilerHandle::default)
+            .clone();
+        profiler.begin_frame();
         let step = self.engine.step().as_secs_f32();
-        self.net.apply_inputs(&mut self.engine.world, step);
-        equip_3d_avatars(&mut self.engine.world);
-        self.engine.tick();
-        self.net.send(&mut self.engine.world, &self.engine.registry);
+        {
+            let _s = profiler.scope("entrées");
+            self.net.apply_inputs(&mut self.engine.world, step);
+            equip_3d_avatars(&mut self.engine.world);
+        }
+        {
+            let _s = profiler.scope("logique");
+            self.engine.tick();
+        }
+        {
+            let _s = profiler.scope("réplication");
+            self.net.send(&mut self.engine.world, &self.engine.registry);
+        }
+        profiler.end_frame();
         self.ticks.record(begin.elapsed());
     }
 

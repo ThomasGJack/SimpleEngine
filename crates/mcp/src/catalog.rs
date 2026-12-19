@@ -76,6 +76,22 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
     ("catalogue", &["find_tools", "tool_coverage"]),
+    (
+        "debug et performance",
+        &[
+            "profile_start",
+            "profile_stop",
+            "get_profile",
+            "export_profile",
+            "gpu_timings",
+            "list_crashes",
+            "read_crash",
+            "golden_capture",
+            "golden_check",
+            "perf_baseline",
+            "perf_check",
+        ],
+    ),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.

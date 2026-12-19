@@ -5,7 +5,7 @@ use std::sync::Arc;
 use winit::window::Window;
 
 use crate::{
-    Camera2d, Frame3d, GpuContext, ModelData, ModelId, RenderError, Renderer3d, Sprite,
+    Camera2d, Frame3d, GpuContext, GpuTimer, ModelData, ModelId, RenderError, Renderer3d, Sprite,
     SpriteRenderer,
 };
 
@@ -33,6 +33,7 @@ pub struct WindowRenderer {
     gpu: GpuContext,
     sprites: SpriteRenderer,
     three: Option<Renderer3d>,
+    timer: Option<GpuTimer>,
     /// Taille demandée par la fenêtre (peut être 0 × 0 si minimisée).
     requested_size: (u32, u32),
 }
@@ -67,6 +68,7 @@ impl WindowRenderer {
         surface.configure(&gpu.device, &config);
 
         let sprites = SpriteRenderer::new(&gpu, config.format);
+        let timer = GpuTimer::new(&gpu);
         Ok(Self {
             window,
             surface,
@@ -74,8 +76,21 @@ impl WindowRenderer {
             gpu,
             sprites,
             three: None,
+            timer,
             requested_size: (size.width, size.height),
         })
+    }
+
+    /// Temps GPU (ms) d'une image récente, si l'adaptateur sait horodater (phase 63).
+    #[must_use]
+    pub fn gpu_frame_ms(&self) -> Option<f64> {
+        self.timer.as_ref().and_then(GpuTimer::last_ms)
+    }
+
+    /// `true` si les temps GPU sont mesurables sur cet adaptateur.
+    #[must_use]
+    pub fn gpu_timing_supported(&self) -> bool {
+        self.timer.is_some()
     }
 
     /// Contexte GPU.
@@ -278,6 +293,11 @@ impl WindowRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("se_render.frame_encoder"),
             });
+        if let Some(timer) = self.timer.as_mut() {
+            // Résultat de l'image précédente, sans attendre le GPU.
+            timer.poll(&self.gpu, false);
+            timer.begin(&mut encoder);
+        }
         let size = (self.config.width, self.config.height);
         match content {
             Content::Sprites(camera, sprites) => {
@@ -290,7 +310,13 @@ impl WindowRenderer {
                 }
             }
         }
+        if let Some(timer) = self.timer.as_mut() {
+            timer.end(&mut encoder);
+        }
         self.gpu.queue.submit([encoder.finish()]);
+        if let Some(timer) = self.timer.as_mut() {
+            timer.after_submit();
+        }
         self.window.pre_present_notify();
         self.gpu.queue.present(frame);
         Ok(FrameStatus::Presented)
