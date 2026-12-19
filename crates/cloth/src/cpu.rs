@@ -119,6 +119,7 @@ impl CpuCloth {
         }
         let masses = self.model.masses(p.density);
         let max_log = f64::from(ClothParams::max_log_scale());
+        let mut history_slot = self.history.take();
         for _ in 0..p.iterations {
             let g = gradient(
                 &self.model,
@@ -129,10 +130,15 @@ impl CpuCloth {
                     capsules,
                 },
             );
-            let proposal: Vec<DVec3> = match (use_nedo, &self.weights, &mut self.history) {
+            let proposal: Vec<DVec3> = match (use_nedo, &self.weights, &mut history_slot) {
                 (true, Some(weights), Some(history)) => {
-                    let out =
-                        forward_cpu(weights, &self.model.neighbors, &g, history, &self.model.pinned);
+                    let out = forward_cpu(
+                        weights,
+                        &self.model.neighbors,
+                        &g,
+                        history,
+                        &self.model.pinned,
+                    );
                     let proposal: Vec<DVec3> = (0..n)
                         .map(|i| match pin_target[i] {
                             Some(t) => t,
@@ -165,6 +171,7 @@ impl CpuCloth {
             };
             candidate = proposal;
         }
+        self.history = history_slot;
         for i in 0..n {
             self.v_prev[i] = self.v[i];
             self.v[i] = (candidate[i] - self.x[i]) / dt;

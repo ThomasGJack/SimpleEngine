@@ -113,7 +113,9 @@ impl NedoWeights {
             message,
         };
         if bytes.get(..8) != Some(MAGIC.as_slice()) {
-            return Err(fail("pas un fichier .senedo (magie « SENEDO » absente)".to_owned()));
+            return Err(fail(
+                "pas un fichier .senedo (magie « SENEDO » absente)".to_owned(),
+            ));
         }
         let len = bytes
             .get(8..12)
@@ -140,7 +142,10 @@ impl NedoWeights {
         let mut expected_offset = 0;
         for (i, (name, shape)) in TENSORS.iter().enumerate() {
             let entry = header.tensors.get(i).ok_or_else(|| {
-                fail(format!("tenseur « {name} » absent ({} présents)", header.tensors.len()))
+                fail(format!(
+                    "tenseur « {name} » absent ({} présents)",
+                    header.tensors.len()
+                ))
             })?;
             let count: usize = shape.iter().product();
             if entry.name != *name
@@ -311,7 +316,10 @@ pub fn forward_cpu(
         .zip(pinned)
         .map(|(g, p)| if *p { DVec3::ZERO } else { *g })
         .collect();
-    let peak = raw.iter().map(|g| g.abs().max_element()).fold(0.0, f64::max);
+    let peak = raw
+        .iter()
+        .map(|g| g.abs().max_element())
+        .fold(0.0, f64::max);
     let div = if peak > 0.0 { peak } else { 1.0 };
     let free = pinned.iter().filter(|p| !**p).count();
     let count = (free * 3).max(1) as f64;
@@ -413,7 +421,12 @@ mod tests {
     #[test]
     fn erf_is_accurate() {
         // Valeurs de référence (erf exacte).
-        for (x, e) in [(0.0, 0.0), (0.5, 0.520_499_877_8), (1.0, 0.842_700_792_9), (-2.0, -0.995_322_265)] {
+        for (x, e) in [
+            (0.0, 0.0),
+            (0.5, 0.520_499_877_8),
+            (1.0, 0.842_700_792_9),
+            (-2.0, -0.995_322_265),
+        ] {
             assert!((erf(x) - e).abs() < 2e-7, "erf({x}) = {}", erf(x));
         }
     }

@@ -14,9 +14,9 @@ struct Params {
     ou0: vec4<u32>,
     // vh_ptr, vh_items, nb_ptr, nb_items
     ou1: vec4<u32>,
-    // pin_index, render_map
+    // pin_index, render_map, début des poids du réseau
     ou2: vec4<u32>,
-    // décalages dans `fs` : dm (4 par face), aire, poids de flexion, masse
+    // décalages (absolus) des flottants : dm (4 par face), aire, poids de flexion, masse
     of0: vec4<u32>,
     // diagonale élastique (solveur classique)
     of1: vec4<u32>,
@@ -39,13 +39,18 @@ struct Params {
 };
 
 @group(0) @binding(0) var<uniform> P: Params;
-@group(0) @binding(1) var<storage, read> iu: array<u32>;
-@group(0) @binding(2) var<storage, read> fs: array<f32>;
-@group(0) @binding(3) var<storage, read_write> st: array<vec4<f32>>;
-@group(0) @binding(4) var<storage, read_write> hid: array<f32>;
-@group(0) @binding(5) var<storage, read> w: array<f32>;
+// Données en lecture seule réunies dans un seul tampon (4 tampons de stockage au plus par
+// étape sur le matériel modeste) : entiers, puis flottants (bitcast), puis poids du réseau.
+@group(0) @binding(1) var<storage, read> ro: array<u32>;
+@group(0) @binding(2) var<storage, read_write> st: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read_write> hid: array<f32>;
 // Sommets du maillage rendu (Vertex3d : position, normale, uv = 8 flottants).
 @group(1) @binding(0) var<storage, read_write> out_vertices: array<f32>;
+
+fn iu(i: u32) -> u32 { return ro[i]; }
+fn fs(i: u32) -> f32 { return bitcast<f32>(ro[i]); }
+// Poids du réseau (décalage du bloc de poids : `P.ou2.z`).
+fn wt(i: u32) -> f32 { return bitcast<f32>(ro[P.ou2.z + i]); }
 
 const NONE: u32 = 0xffffffffu;
 const WIDTH: u32 = 96u;
@@ -53,8 +58,8 @@ const TINY: f32 = 1.17549435e-38;
 
 fn xv(i: u32) -> vec3<f32> { return st[P.os0.x + i].xyz; }
 fn cand(i: u32) -> vec3<f32> { return st[P.os1.x + i].xyz; }
-fn pin_of(i: u32) -> u32 { return iu[P.ou2.x + i]; }
-fn mass(i: u32) -> f32 { return fs[P.of0.w + i]; }
+fn pin_of(i: u32) -> u32 { return iu(P.ou2.x + i); }
+fn mass(i: u32) -> f32 { return fs(P.of0.w + i); }
 
 fn closest_on_capsule(p: vec3<f32>, c: u32) -> vec4<f32> {
     let a = st[P.os3.y + 2u * c];
@@ -131,17 +136,17 @@ fn predict(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 // --- Élasticité : étirement par face, flexion par charnière ---
 fn stretching(f: u32) {
-    let fi = iu[P.ou0.x + 4u * f];
-    let fj = iu[P.ou0.x + 4u * f + 1u];
-    let fk = iu[P.ou0.x + 4u * f + 2u];
+    let fi = iu(P.ou0.x + 4u * f);
+    let fj = iu(P.ou0.x + 4u * f + 1u);
+    let fk = iu(P.ou0.x + 4u * f + 2u);
     let xi = cand(fi);
     let a = cand(fj) - xi;
     let b = cand(fk) - xi;
-    let m00 = fs[P.of0.x + 4u * f];
-    let m10 = fs[P.of0.x + 4u * f + 1u];
-    let m01 = fs[P.of0.x + 4u * f + 2u];
-    let m11 = fs[P.of0.x + 4u * f + 3u];
-    let area = fs[P.of0.y + f];
+    let m00 = fs(P.of0.x + 4u * f);
+    let m10 = fs(P.of0.x + 4u * f + 1u);
+    let m01 = fs(P.of0.x + 4u * f + 2u);
+    let m11 = fs(P.of0.x + 4u * f + 3u);
+    let area = fs(P.of0.y + f);
     let mu = P.p0.z;
     let bulk = P.p0.w;
     let f0 = a * m00 + b * m10;
@@ -168,11 +173,11 @@ fn normal_derivative(n: vec3<f32>, len: f32, g: vec3<f32>) -> vec3<f32> {
 }
 
 fn bending(h: u32) {
-    let x0 = cand(iu[P.ou0.y + 4u * h]);
-    let x1 = cand(iu[P.ou0.y + 4u * h + 1u]);
-    let x2 = cand(iu[P.ou0.y + 4u * h + 2u]);
-    let x3 = cand(iu[P.ou0.y + 4u * h + 3u]);
-    let weight = fs[P.of0.z + h];
+    let x0 = cand(iu(P.ou0.y + 4u * h));
+    let x1 = cand(iu(P.ou0.y + 4u * h + 1u));
+    let x2 = cand(iu(P.ou0.y + 4u * h + 2u));
+    let x3 = cand(iu(P.ou0.y + 4u * h + 3u));
+    let weight = fs(P.of0.z + h);
     let a = x2 - x0;
     let b = x3 - x0;
     let c = x3 - x1;
@@ -242,15 +247,15 @@ fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
     g.y += P.p0.y * m;
     let ct = contact(x);
     g += ct.xyz;
-    for (var k = iu[P.ou0.z + i]; k < iu[P.ou0.z + i + 1u]; k++) {
-        g += st[P.os2.y + iu[P.ou0.w + k]].xyz;
+    for (var k = iu(P.ou0.z + i); k < iu(P.ou0.z + i + 1u); k++) {
+        g += st[P.os2.y + iu(P.ou0.w + k)].xyz;
     }
-    for (var k = iu[P.ou1.x + i]; k < iu[P.ou1.x + i + 1u]; k++) {
-        g += st[P.os2.z + iu[P.ou1.y + k]].xyz;
+    for (var k = iu(P.ou1.x + i); k < iu(P.ou1.x + i + 1u); k++) {
+        g += st[P.os2.z + iu(P.ou1.y + k)].xyz;
     }
     st[P.os1.y + i] = vec4<f32>(g, 0.0);
     if P.m.y == 0u && pin_of(i) == NONE {
-        let diag = m / (dt * dt) + fs[P.of1.x + i] + ct.w;
+        let diag = m / (dt * dt) + fs(P.of1.x + i) + ct.w;
         st[P.os1.x + i] = vec4<f32>(project(x - g * (P.p2.x / diag)), 0.0);
     }
 }
@@ -353,7 +358,7 @@ fn layer_norm_sb(j: u32, weight: u32, bias: u32) -> f32 {
         var_sum += d * d;
     }
     let inv = inverseSqrt(var_sum / f32(WIDTH) + P.p2.y);
-    return (sb[j] - mean) * inv * w[weight + j] + w[bias + j];
+    return (sb[j] - mean) * inv * wt(weight + j) + wt(bias + j);
 }
 
 @compute @workgroup_size(96)
@@ -385,15 +390,15 @@ fn encode(
         }
     }
     workgroupBarrier();
-    var s = w[W_INPUT_ENCODER_0_BIAS + j];
+    var s = wt(W_INPUT_ENCODER_0_BIAS + j);
     for (var k = 0u; k < 9u; k++) {
-        s += w[W_INPUT_ENCODER_0_WEIGHT + j * 9u + k] * feat[k];
+        s += wt(W_INPUT_ENCODER_0_WEIGHT + j * 9u + k) * feat[k];
     }
     sa[j] = silu(s);
     workgroupBarrier();
-    var h = w[W_INPUT_ENCODER_2_BIAS + j];
+    var h = wt(W_INPUT_ENCODER_2_BIAS + j);
     for (var k = 0u; k < WIDTH; k++) {
-        h += w[W_INPUT_ENCODER_2_WEIGHT + j * WIDTH + k] * sa[k];
+        h += wt(W_INPUT_ENCODER_2_WEIGHT + j * WIDTH + k) * sa[k];
     }
     sb[j] = h;
     hid[P.oh.x + v * WIDTH + j] = h;
@@ -412,17 +417,17 @@ fn block(
         return;
     }
     // Moyenne des voisins (dont le sommet lui-même) de la sortie de norm1.
-    let start = iu[P.ou1.z + v];
-    let end = iu[P.ou1.z + v + 1u];
+    let start = iu(P.ou1.z + v);
+    let end = iu(P.ou1.z + v + 1u);
     var mean = 0.0;
     for (var k = start; k < end; k++) {
-        mean += hid[P.oh.y + iu[P.ou1.w + k] * WIDTH + j];
+        mean += hid[P.oh.y + iu(P.ou1.w + k) * WIDTH + j];
     }
     sc[j] = mean / f32(max(end - start, 1u));
     workgroupBarrier();
-    var h1 = hid[P.oh.x + v * WIDTH + j] + w[W_BLOCKS_0_PROJECTION_BIAS + j];
+    var h1 = hid[P.oh.x + v * WIDTH + j] + wt(W_BLOCKS_0_PROJECTION_BIAS + j);
     for (var k = 0u; k < WIDTH; k++) {
-        h1 += w[W_BLOCKS_0_PROJECTION_WEIGHT + j * WIDTH + k] * sc[k];
+        h1 += wt(W_BLOCKS_0_PROJECTION_WEIGHT + j * WIDTH + k) * sc[k];
     }
     sb[j] = h1;
     workgroupBarrier();
@@ -432,16 +437,16 @@ fn block(
     workgroupBarrier();
     for (var r = 0u; r < 4u; r++) {
         let o = j + r * WIDTH;
-        var s = w[W_BLOCKS_0_MLP_0_BIAS + o];
+        var s = wt(W_BLOCKS_0_MLP_0_BIAS + o);
         for (var k = 0u; k < WIDTH; k++) {
-            s += w[W_BLOCKS_0_MLP_0_WEIGHT + o * WIDTH + k] * sc[k];
+            s += wt(W_BLOCKS_0_MLP_0_WEIGHT + o * WIDTH + k) * sc[k];
         }
         sa[o] = gelu(s);
     }
     workgroupBarrier();
-    var h2 = h1 + w[W_BLOCKS_0_MLP_2_BIAS + j];
+    var h2 = h1 + wt(W_BLOCKS_0_MLP_2_BIAS + j);
     for (var k = 0u; k < 384u; k++) {
-        h2 += w[W_BLOCKS_0_MLP_2_WEIGHT + j * 384u + k] * sa[k];
+        h2 += wt(W_BLOCKS_0_MLP_2_WEIGHT + j * 384u + k) * sa[k];
     }
     sb[j] = h2;
     workgroupBarrier();
@@ -450,16 +455,16 @@ fn block(
     workgroupBarrier();
     sc[j] = on;
     workgroupBarrier();
-    var d1 = w[W_DIRECTION_HEAD_0_BIAS + j];
+    var d1 = wt(W_DIRECTION_HEAD_0_BIAS + j);
     for (var k = 0u; k < WIDTH; k++) {
-        d1 += w[W_DIRECTION_HEAD_0_WEIGHT + j * WIDTH + k] * sc[k];
+        d1 += wt(W_DIRECTION_HEAD_0_WEIGHT + j * WIDTH + k) * sc[k];
     }
     sa[j] = silu(d1);
     workgroupBarrier();
     if j < 3u {
-        var d = w[W_DIRECTION_HEAD_2_BIAS + j];
+        var d = wt(W_DIRECTION_HEAD_2_BIAS + j);
         for (var k = 0u; k < WIDTH; k++) {
-            d += w[W_DIRECTION_HEAD_2_WEIGHT + j * WIDTH + k] * sa[k];
+            d += wt(W_DIRECTION_HEAD_2_WEIGHT + j * WIDTH + k) * sa[k];
         }
         sb[j] = tanh(d);
     }
@@ -478,16 +483,16 @@ fn pool(@builtin(local_invocation_index) j: u32) {
     }
     sc[j] = sum / f32(max(P.n.x, 1u));
     workgroupBarrier();
-    var s = w[W_SCALE_HEAD_0_BIAS + j];
+    var s = wt(W_SCALE_HEAD_0_BIAS + j);
     for (var k = 0u; k < WIDTH; k++) {
-        s += w[W_SCALE_HEAD_0_WEIGHT + j * WIDTH + k] * sc[k];
+        s += wt(W_SCALE_HEAD_0_WEIGHT + j * WIDTH + k) * sc[k];
     }
     sa[j] = silu(s);
     workgroupBarrier();
     if j < 3u {
-        var z = w[W_SCALE_HEAD_2_BIAS + j];
+        var z = wt(W_SCALE_HEAD_2_BIAS + j);
         for (var k = 0u; k < WIDTH; k++) {
-            z += w[W_SCALE_HEAD_2_WEIGHT + j * WIDTH + k] * sa[k];
+            z += wt(W_SCALE_HEAD_2_WEIGHT + j * WIDTH + k) * sa[k];
         }
         let controller = 2.0 * tanh(z / 2.0) - 1.0;
         let previous = st[P.os2.w + 1u][j];
@@ -546,14 +551,14 @@ fn write_vertices(@builtin(global_invocation_id) gid: vec3<u32>) {
     if r >= P.m.x {
         return;
     }
-    let i = iu[P.ou2.y + r];
+    let i = iu(P.ou2.y + r);
     let p = xv(i);
     var n = vec3<f32>(0.0);
-    for (var k = iu[P.ou0.z + i]; k < iu[P.ou0.z + i + 1u]; k++) {
-        let f = iu[P.ou0.w + k] / 3u;
-        let a = xv(iu[P.ou0.x + 4u * f]);
-        let b = xv(iu[P.ou0.x + 4u * f + 1u]);
-        let c = xv(iu[P.ou0.x + 4u * f + 2u]);
+    for (var k = iu(P.ou0.z + i); k < iu(P.ou0.z + i + 1u); k++) {
+        let f = iu(P.ou0.w + k) / 3u;
+        let a = xv(iu(P.ou0.x + 4u * f));
+        let b = xv(iu(P.ou0.x + 4u * f + 1u));
+        let c = xv(iu(P.ou0.x + 4u * f + 2u));
         n += cross(b - a, c - a);
     }
     let len = length(n);

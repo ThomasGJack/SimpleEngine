@@ -115,9 +115,9 @@ impl ClothModel {
         for tri in indices.chunks_exact(3) {
             let mut f = [0u32; 3];
             for (k, &i) in tri.iter().enumerate() {
-                f[k] = *render_map.get(i as usize).ok_or_else(|| {
-                    fail(format!("indice {i} pour {} sommets", positions.len()))
-                })?;
+                f[k] = *render_map
+                    .get(i as usize)
+                    .ok_or_else(|| fail(format!("indice {i} pour {} sommets", positions.len())))?;
             }
             if f[0] == f[1] || f[1] == f[2] || f[0] == f[2] {
                 continue;
@@ -320,7 +320,14 @@ mod tests {
 
     #[test]
     fn welds_duplicated_vertices() {
-        let p = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::X, Vec3::Y, Vec3::new(1.0, 1.0, 0.0)];
+        let p = [
+            Vec3::ZERO,
+            Vec3::X,
+            Vec3::Y,
+            Vec3::X,
+            Vec3::Y,
+            Vec3::new(1.0, 1.0, 0.0),
+        ];
         let m = ClothModel::new("t", &p, &[0, 1, 2, 3, 5, 4], |_| false).unwrap();
         assert_eq!(m.vertex_count(), 4);
         assert_eq!(m.hinges.len(), 1);

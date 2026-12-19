@@ -126,9 +126,22 @@ pub fn energy(model: &ClothModel, params: &ClothParams, input: &EnergyInput<'_>)
             total += capsule_term(x, c, params).0;
         }
     }
-    for (f, (dm, area)) in model.faces.iter().zip(model.dm_inverse.iter().zip(&model.area)) {
+    for (f, (dm, area)) in model
+        .faces
+        .iter()
+        .zip(model.dm_inverse.iter().zip(&model.area))
+    {
         let [i, j, k] = f.map(|v| input.x[v as usize]);
-        total += stretching(j - i, k - i, dm.map(f64::from), f64::from(*area), mu, bulk, slope).0;
+        total += stretching(
+            j - i,
+            k - i,
+            dm.map(f64::from),
+            f64::from(*area),
+            mu,
+            bulk,
+            slope,
+        )
+        .0;
     }
     for (h, len) in model.hinges.iter().zip(&model.hinge_length) {
         let w = f64::from(params.edge_ke) * f64::from(*len);
@@ -158,10 +171,21 @@ pub fn gradient(model: &ClothModel, params: &ClothParams, input: &EnergyInput<'_
             total
         })
         .collect();
-    for (f, (dm, area)) in model.faces.iter().zip(model.dm_inverse.iter().zip(&model.area)) {
+    for (f, (dm, area)) in model
+        .faces
+        .iter()
+        .zip(model.dm_inverse.iter().zip(&model.area))
+    {
         let [i, j, k] = f.map(|v| input.x[v as usize]);
-        let (_, g1, g2) =
-            stretching(j - i, k - i, dm.map(f64::from), f64::from(*area), mu, bulk, slope);
+        let (_, g1, g2) = stretching(
+            j - i,
+            k - i,
+            dm.map(f64::from),
+            f64::from(*area),
+            mu,
+            bulk,
+            slope,
+        );
         out[f[0] as usize] -= g1 + g2;
         out[f[1] as usize] += g1;
         out[f[2] as usize] += g2;
@@ -213,7 +237,10 @@ mod tests {
         let grad = gradient(&model, &params, &input);
         let h = 1e-7;
         let mut worst = 0.0f64;
-        let scale = grad.iter().map(|g| g.abs().max_element()).fold(0.0, f64::max);
+        let scale = grad
+            .iter()
+            .map(|g| g.abs().max_element())
+            .fold(0.0, f64::max);
         for v in 0..x.len() {
             for axis in 0..3 {
                 let mut plus = x.clone();
