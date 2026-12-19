@@ -720,11 +720,13 @@ name = "client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "bevy_ecs",
  "glam 0.34.3",
  "se_assets",
  "se_audio",
  "se_build",
+ "se_cine",
  "se_command",
  "se_core",
  "se_ecs",
@@ -1206,6 +1208,7 @@ dependencies = [
  "glam 0.34.3",
  "pollster",
  "se_audio",
+ "se_cine",
  "se_command",
  "se_core",
  "se_ecs",
@@ -2250,6 +2253,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core 0.5.5",
+ "zune-jpeg 0.5.17",
 ]
 
 [[package]]
@@ -4228,6 +4233,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_cine"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "image 0.25.9",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_command"
 version = "0.1.0"
 dependencies = [
@@ -4297,6 +4316,7 @@ dependencies = [
  "se_assets",
  "se_audio",
  "se_build",
+ "se_cine",
  "se_command",
  "se_core",
  "se_ecs",
@@ -5159,7 +5179,7 @@ dependencies = [
  "half",
  "quick-error",
  "weezl",
- "zune-jpeg",
+ "zune-jpeg 0.4.21",
 ]
 
 [[package]]
@@ -6603,10 +6623,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f423a2c17029964870cfaabb1f13dfab7d092a62a29a89264f4d36990ca414a"
 
 [[package]]
+name = "zune-core"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3514e5fd6f1c692bc739bae3db0800e91556c305919b06c4d757f69be1da4453"
+
+[[package]]
 name = "zune-jpeg"
 version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29ce2c8a9384ad323cf564b67da86e21d3cfdff87908bc1223ed5c99bc792713"
 dependencies = [
- "zune-core",
+ "zune-core 0.4.12",
+]
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6eb1cee40a2340f6da285a47e41ff72a40a3a62b23ded56a1612683014489165"
+dependencies = [
+ "zune-core 0.5.5",
 ]
