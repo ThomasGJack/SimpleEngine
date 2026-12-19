@@ -79,9 +79,8 @@ pub(crate) fn anim_table<'scope, 'env: 'scope, 'w>(
     )?;
     anim.set(
         "trigger",
-        scope.create_function(|_, (id, name): (LuaValue, String)| {
-            set_param(ctx, &id, &name, 1.0)
-        })?,
+        scope
+            .create_function(|_, (id, name): (LuaValue, String)| set_param(ctx, &id, &name, 1.0))?,
     )?;
     anim.set(
         "play_emote",
@@ -111,38 +110,36 @@ pub(crate) fn anim_table<'scope, 'env: 'scope, 'w>(
     )?;
     anim.set(
         "start_interaction",
-        scope.create_function(
-            |_, (a, b, clip): (LuaValue, LuaValue, Option<String>)| {
-                let (ia, ib) = (to_id(&a)?, to_id(&b)?);
-                let value = |partner: u64| {
-                    let mut v = json!({ "partner": partner });
-                    if let (Some(c), Some(o)) = (&clip, v.as_object_mut()) {
-                        o.insert("clip".into(), json!(c));
-                        o.insert("kind".into(), json!(c));
-                    }
-                    v
-                };
-                apply(
-                    ctx,
-                    Command::Batch {
-                        label: "interaction (script)".into(),
-                        commands: vec![
-                            Command::SetComponent {
-                                id: ia,
-                                name: "Interaction".into(),
-                                value: value(ib.0),
-                            },
-                            Command::SetComponent {
-                                id: ib,
-                                name: "Interaction".into(),
-                                value: value(ia.0),
-                            },
-                        ],
-                    },
-                )?;
-                Ok(())
-            },
-        )?,
+        scope.create_function(|_, (a, b, clip): (LuaValue, LuaValue, Option<String>)| {
+            let (ia, ib) = (to_id(&a)?, to_id(&b)?);
+            let value = |partner: u64| {
+                let mut v = json!({ "partner": partner });
+                if let (Some(c), Some(o)) = (&clip, v.as_object_mut()) {
+                    o.insert("clip".into(), json!(c));
+                    o.insert("kind".into(), json!(c));
+                }
+                v
+            };
+            apply(
+                ctx,
+                Command::Batch {
+                    label: "interaction (script)".into(),
+                    commands: vec![
+                        Command::SetComponent {
+                            id: ia,
+                            name: "Interaction".into(),
+                            value: value(ib.0),
+                        },
+                        Command::SetComponent {
+                            id: ib,
+                            name: "Interaction".into(),
+                            value: value(ia.0),
+                        },
+                    ],
+                },
+            )?;
+            Ok(())
+        })?,
     )?;
     anim.set_readonly(true);
     Ok(anim)

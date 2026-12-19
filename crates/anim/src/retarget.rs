@@ -4,8 +4,11 @@
 //!    `cuisse.G`…), préfixes `mixamorig*:` / `mixamorig*_` retirés.
 //! 2. Orientation : Mixamo regarde +Z, le moteur −Z (demi-tour autour de Y). Les côtés
 //!    gauche / droite sont vérifiés par la géométrie (inversés si besoin).
-//! 3. Rotations transférées en repère modèle (`Δ = R(t) · R₀⁻¹`), donc indépendantes des
-//!    axes locaux de chaque logiciel ; translation du bassin mise à l'échelle par le
+//! 3. Os qui ont un enfant relié : leur **direction** (os → enfant) est copiée de la source,
+//!    indépendamment des poses de repos (T-pose Mixamo, bras le long du corps du moteur) et
+//!    des axes locaux de chaque logiciel (la torsion autour de l'os n'est pas transférée).
+//!    Racine et extrémités : rotation en repère modèle relative au repos (`Δ = R(t) · R₀⁻¹`).
+//!    Translation du bassin mise à l'échelle par le
 //!    rapport des hauteurs de bassin (correction des proportions). Les longueurs d'os
 //!    restent celles de la cible.
 
@@ -210,6 +213,29 @@ pub fn retarget_clip(
             *slot = Some(*s);
         }
     }
+    // Os « directionnels » : un enfant direct de la cible relié à un descendant de la source.
+    // Leur direction (os → enfant) est copiée de la source, ce qui rend le transfert
+    // indépendant de la pose de repos (T-pose Mixamo → bras le long du corps du moteur).
+    let is_descendant = |s: &Skeleton, mut node: usize, ancestor: usize| {
+        while let Some(p) = s.nodes.get(node).and_then(|n| n.parent) {
+            if p == ancestor {
+                return true;
+            }
+            node = p;
+        }
+        false
+    };
+    let mut child_pair: Vec<Option<(usize, usize)>> = vec![None; target.nodes.len()];
+    for (si, ti) in &map.pairs {
+        child_pair[*ti] = map
+            .pairs
+            .iter()
+            .find(|(sc, tc)| {
+                target.nodes.get(*tc).and_then(|n| n.parent) == Some(*ti)
+                    && is_descendant(source, *sc, *si)
+            })
+            .copied();
+    }
     for f in 0..frames {
         let time = (f as f32 / fps).min(clip.duration);
         times.push(time);
@@ -223,9 +249,26 @@ pub fn retarget_clip(
                 .copied()
                 .unwrap_or(Mat4::IDENTITY);
             if let (Some(si), Some(rest_global)) = (src_of[ti], gt0.get(ti)) {
-                let delta = rot(&gs[si]) * rot(&gs0[si]).inverse();
-                let world =
-                    (map.facing * delta * map.facing.inverse() * rot(rest_global)).normalize();
+                let is_root = root.is_some_and(|(_, r)| r == ti);
+                let world = match child_pair[ti].filter(|_| !is_root) {
+                    Some((sc, tc)) => {
+                        // Direction de l'os : celle de la source (repère moteur).
+                        let current = rot(&parent) * rest_t.nodes[ti].rotation;
+                        let child = rest_t.nodes[tc].translation * rest_t.nodes[ti].scale;
+                        let now = current * child;
+                        let wanted = map.facing * (gs[sc].w_axis - gs[si].w_axis).truncate();
+                        match (now.try_normalize(), wanted.try_normalize()) {
+                            (Some(a), Some(b)) => Quat::from_rotation_arc(a, b) * current,
+                            _ => current,
+                        }
+                    }
+                    None => {
+                        // Racine et extrémités : rotation relative au repos.
+                        let delta = rot(&gs[si]) * rot(&gs0[si]).inverse();
+                        map.facing * delta * map.facing.inverse() * rot(rest_global)
+                    }
+                }
+                .normalize();
                 local.nodes[ti].rotation = (rot(&parent).inverse() * world).normalize();
                 if root.is_some_and(|(_, r)| r == ti) {
                     let moved = (gs[si].w_axis - gs0[si].w_axis).truncate();

@@ -87,7 +87,10 @@ fn ai_drives_advanced_animation_through_mcp() {
 
     // Graphe : création depuis le modèle, confirmation avant écrasement, validation.
     let created = h.ok("anim_graph_create", json!({"path": graph}));
-    assert!(created["states"].as_array().unwrap().len() >= 3, "{created}");
+    assert!(
+        created["states"].as_array().unwrap().len() >= 3,
+        "{created}"
+    );
     assert!(h.assets.join(graph).is_file());
     let err = h.err("anim_graph_create", json!({"path": graph}));
     assert!(err.contains("confirm"), "{err}");
@@ -132,13 +135,26 @@ fn ai_drives_advanced_animation_through_mcp() {
         "anim_set_param",
         json!({"id": a, "name": "vitesse", "value": 1.1, "graph": graph}),
     );
-    let err = h.err("anim_set_param", json!({"id": a, "name": "sauter", "value": 1}));
-    assert!(err.contains("sauter") && err.contains("saluer, vitesse"), "{err}");
+    let err = h.err(
+        "anim_set_param",
+        json!({"id": a, "name": "sauter", "value": 1}),
+    );
+    assert!(
+        err.contains("sauter") && err.contains("saluer, vitesse"),
+        "{err}"
+    );
     h.ok("step", json!({"n": 10}));
     let g: AnimGraph = h.get(a).unwrap();
     assert_eq!(g.state, "sol");
-    assert!((g.phase - 0.5).abs() < 0.02, "marche : 1 cycle/s, {}", g.phase);
-    h.ok("anim_set_param", json!({"id": a, "name": "saluer", "value": 1}));
+    assert!(
+        (g.phase - 0.5).abs() < 0.02,
+        "marche : 1 cycle/s, {}",
+        g.phase
+    );
+    h.ok(
+        "anim_set_param",
+        json!({"id": a, "name": "saluer", "value": 1}),
+    );
     h.ok("step", json!({"n": 1}));
     let g: AnimGraph = h.get(a).unwrap();
     assert_eq!((g.state.as_str(), g.params["saluer"]), ("salut", 0.0));
@@ -177,7 +193,10 @@ fn ai_drives_advanced_animation_through_mcp() {
     assert!(h.get::<Interaction>(a).is_none() && h.get::<Interaction>(b).is_none());
 
     // Ragdoll : le corps tombe au sol (hauteur ≈ 0) ; undo coupe le ragdoll.
-    h.ok("anim_ragdoll", json!({"id": b, "impulse": [0.0, 0.0, -2.0]}));
+    h.ok(
+        "anim_ragdoll",
+        json!({"id": b, "impulse": [0.0, 0.0, -2.0]}),
+    );
     h.ok("step", json!({"n": 60}));
     let rag: Ragdoll = h.get(b).unwrap();
     let top = rag.points.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
