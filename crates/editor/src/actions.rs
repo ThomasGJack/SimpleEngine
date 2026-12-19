@@ -1,0 +1,272 @@
+//! Phase 42 : registre des actions de l'éditeur et de l'outil MCP qui fait la même chose.
+//!
+//! Règle : **chaque action de l'éditeur a son outil MCP**, pour que l'IA puisse tout faire
+//! sans l'utilisateur. Le test `tests/mcp_coverage.rs` :
+//!
+//! 1. trouve tout seul les boutons du code de l'éditeur (`button("…")`, `small_button`,
+//!    `Button::new`, `accent_button`, `toggle_value`) et exige une entrée ici pour chacun ;
+//! 2. vérifie que chaque outil cité existe vraiment (outils `se_mcp` + outils de l'éditeur) ;
+//! 3. exige 100 % de couverture : seules les préférences d'affichage personnelles et les
+//!    réglages de sécurité de l'IA elle-même peuvent être [`Mcp::UiOnly`].
+//!
+//! Ajouter un bouton à l'éditeur = ajouter sa ligne ici (et son outil s'il n'existe pas).
+
+/// Équivalent MCP d'une action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mcp {
+    /// Outil(s) MCP qui font la même chose.
+    Tools(&'static [&'static str]),
+    /// Pas d'outil, volontairement : la raison.
+    UiOnly(&'static str),
+}
+
+/// Une action de l'éditeur.
+#[derive(Debug, Clone, Copy)]
+pub struct EditorAction {
+    /// Texte du bouton (avant le raccourci), ou description pour une action sans bouton
+    /// littéral (glisser, double-clic, libellé calculé).
+    pub label: &'static str,
+    /// Où elle se trouve.
+    pub place: &'static str,
+    /// Outil MCP équivalent.
+    pub mcp: Mcp,
+}
+
+const fn tools(names: &'static [&'static str]) -> Mcp {
+    Mcp::Tools(names)
+}
+
+/// Toutes les actions de l'éditeur.
+pub const EDITOR_ACTIONS: &[EditorAction] = &[
+    // Menu Fichier
+    EditorAction {
+        label: "Nouvelle scène",
+        place: "Fichier",
+        mcp: tools(&["new_scene"]),
+    },
+    EditorAction {
+        label: "Enregistrer",
+        place: "Fichier",
+        mcp: tools(&["save_scene"]),
+    },
+    // Menu Édition + barre d'outils
+    EditorAction {
+        label: "Annuler",
+        place: "Édition, barre d'outils, inspecteur",
+        mcp: tools(&["undo"]),
+    },
+    EditorAction {
+        label: "Rétablir",
+        place: "Édition, barre d'outils",
+        mcp: tools(&["redo"]),
+    },
+    EditorAction {
+        label: "Supprimer l'entité",
+        place: "Édition",
+        mcp: tools(&["delete_entity"]),
+    },
+    EditorAction {
+        label: "Supprimer",
+        place: "Hiérarchie",
+        mcp: tools(&["delete_entity"]),
+    },
+    // Menu Affichage
+    EditorAction {
+        label: "Cadrer la scène",
+        place: "Affichage",
+        mcp: tools(&["focus_view", "screenshot"]),
+    },
+    EditorAction {
+        label: "Réinitialiser la disposition",
+        place: "Affichage",
+        mcp: Mcp::UiOnly("disposition des panneaux : préférence d'affichage de l'utilisateur"),
+    },
+    // Menu Paramètres
+    EditorAction {
+        label: "IA (MCP)…",
+        place: "Paramètres",
+        mcp: Mcp::UiOnly(
+            "sécurité : l'IA ne modifie ni ses jetons ni ses permissions (CLAUDE.md, section 8)",
+        ),
+    },
+    EditorAction {
+        label: "+ Ajouter un client",
+        place: "Paramètres > IA",
+        mcp: Mcp::UiOnly("sécurité : seul l'utilisateur crée un jeton d'accès MCP"),
+    },
+    EditorAction {
+        label: "Retirer",
+        place: "Paramètres > IA",
+        mcp: Mcp::UiOnly("sécurité : seul l'utilisateur retire un jeton d'accès MCP"),
+    },
+    EditorAction {
+        label: "Copier",
+        place: "Paramètres > IA",
+        mcp: Mcp::UiOnly("sécurité : copie le jeton dans le presse-papiers de l'utilisateur"),
+    },
+    EditorAction {
+        label: "Régénérer",
+        place: "Paramètres > IA",
+        mcp: Mcp::UiOnly("sécurité : seul l'utilisateur régénère un jeton"),
+    },
+    EditorAction {
+        label: "Enregistrer et appliquer",
+        place: "Paramètres > IA",
+        mcp: Mcp::UiOnly("sécurité : seul l'utilisateur change la configuration MCP"),
+    },
+    // Barre d'outils
+    EditorAction {
+        label: "Play",
+        place: "barre d'outils",
+        mcp: tools(&["run"]),
+    },
+    EditorAction {
+        label: "Pause",
+        place: "barre d'outils",
+        mcp: tools(&["pause"]),
+    },
+    EditorAction {
+        label: "Step",
+        place: "barre d'outils",
+        mcp: tools(&["step"]),
+    },
+    EditorAction {
+        label: "Stop",
+        place: "barre d'outils",
+        mcp: tools(&["stop"]),
+    },
+    EditorAction {
+        label: "(libellé calculé) Build / Build…",
+        place: "barre d'outils",
+        mcp: tools(&["build_game", "build_status"]),
+    },
+    // Hiérarchie
+    EditorAction {
+        label: "+ Entité",
+        place: "Hiérarchie",
+        mcp: tools(&["create_entity"]),
+    },
+    EditorAction {
+        label: "(clic) sélectionner une entité",
+        place: "Hiérarchie, Viewport",
+        mcp: tools(&["select_entity", "query_entities"]),
+    },
+    // Inspecteur
+    EditorAction {
+        label: "×",
+        place: "Inspecteur (retirer le composant)",
+        mcp: tools(&["remove_component"]),
+    },
+    EditorAction {
+        label: "(menu) + Ajouter un composant",
+        place: "Inspecteur",
+        mcp: tools(&["set_component"]),
+    },
+    EditorAction {
+        label: "Appliquer",
+        place: "Inspecteur (JSON d'un composant)",
+        mcp: tools(&["set_component"]),
+    },
+    EditorAction {
+        label: "(glisser) position, rotation, taille",
+        place: "Inspecteur, Viewport",
+        mcp: tools(&["set_component"]),
+    },
+    // Console, journal IA
+    EditorAction {
+        label: "Effacer",
+        place: "Console",
+        mcp: tools(&["clear_console"]),
+    },
+    EditorAction {
+        label: "(lecture) console et journal IA",
+        place: "Console, Journal IA",
+        mcp: tools(&["get_logs"]),
+    },
+    // Assets
+    EditorAction {
+        label: "(double-clic) ouvrir une scène",
+        place: "Assets",
+        mcp: tools(&["load_scene"]),
+    },
+    EditorAction {
+        label: "(double-clic) ouvrir un sprite",
+        place: "Assets",
+        mcp: tools(&["sprite_preview"]),
+    },
+    // Viewport
+    EditorAction {
+        label: "(molette, clic droit) zoomer, déplacer la vue",
+        place: "Viewport",
+        mcp: tools(&["screenshot"]),
+    },
+    // Pixel art
+    EditorAction {
+        label: "Créer",
+        place: "Pixel art",
+        mcp: tools(&["sprite_create"]),
+    },
+    EditorAction {
+        label: "(outils) crayon, gomme, ligne, rectangle, cercle, pot, pipette",
+        place: "Pixel art",
+        mcp: tools(&["sprite_draw", "sprite_preview"]),
+    },
+    EditorAction {
+        label: "Symétrie X",
+        place: "Pixel art",
+        mcp: tools(&["sprite_draw"]),
+    },
+    EditorAction {
+        label: "Symétrie Y",
+        place: "Pixel art",
+        mcp: tools(&["sprite_draw"]),
+    },
+    EditorAction {
+        label: "Pelure d'oignon",
+        place: "Pixel art",
+        mcp: tools(&["sprite_preview"]),
+    },
+    EditorAction {
+        label: "(libellé calculé) Lire l'animation / Arrêter l'aperçu",
+        place: "Pixel art",
+        mcp: tools(&["sprite_preview"]),
+    },
+    EditorAction {
+        label: "+ Calque",
+        place: "Pixel art",
+        mcp: tools(&["sprite_add_layer"]),
+    },
+    EditorAction {
+        label: "(calques) renommer, masquer, opacité",
+        place: "Pixel art",
+        mcp: tools(&["sprite_set_layer", "sprite_remove_layer"]),
+    },
+    EditorAction {
+        label: "+ Frame",
+        place: "Pixel art",
+        mcp: tools(&["anim_add_frame"]),
+    },
+    EditorAction {
+        label: "− Frame",
+        place: "Pixel art",
+        mcp: tools(&["anim_remove_frame"]),
+    },
+    EditorAction {
+        label: "(glisser) durée d'une frame",
+        place: "Pixel art",
+        mcp: tools(&["anim_set_timing"]),
+    },
+];
+
+/// Normalise un libellé de bouton : sans le raccourci (« Enregistrer   Ctrl+S »).
+#[must_use]
+pub fn normalize_label(label: &str) -> &str {
+    label.split("  ").next().unwrap_or(label).trim()
+}
+
+/// Action dont le libellé correspond.
+#[must_use]
+pub fn action_for(label: &str) -> Option<&'static EditorAction> {
+    let label = normalize_label(label);
+    EDITOR_ACTIONS.iter().find(|a| a.label == label)
+}

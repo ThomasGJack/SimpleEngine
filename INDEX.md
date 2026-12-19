@@ -131,11 +131,14 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `journal` | `crates/mcp/src/journal.rs` | `McpLog`, `McpLogEntry` | Journal IA (client, outil, paramètres, résultat) |
 | `game_data` | `crates/mcp/src/game_data.rs` | (interne) `defs`, `call` | Phase 7 : outils des fichiers de jeu (`input.toml`, traductions, sons), confirmation avant écrasement |
 | `model_info` | `crates/mcp/src/model_info.rs` | (interne) `def`, `call` | Phase 18 : outil `inspect_model` (bornes, triangles, matériaux, os, animations d'un `.glb`, sans GPU) |
+| `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
+| `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
 
 Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`.
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
 Test phase 11 : `crates/mcp/tests/resource_tools.rs` (l'IA crée, écrit, redémarre et arrête une ressource uniquement par MCP).
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
+Phase 42 : `crates/mcp/tests/catalog.rs` — chaque outil déclaré est réellement exécuté (jamais « outil inconnu »), a un groupe, une description et un schéma ; `find_tools`, `tool_coverage`, `new_scene`, `remove_component`, `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame`. **Ajouter un outil** : sa `ToolDef` dans un `defs()` étendu par `tool_defs()` + son bras dans `call` ; ce test vérifie le reste. Les applications (éditeur, serveur) déposent leurs outils propres dans la ressource `AppTools`.
 
 ### input (`se_input`)
 
@@ -385,7 +388,11 @@ Tests : `crates/pixel/tests/aseprite.rs` (fichier Aseprite écrit octet par octe
 | `panels::pixel` | `crates/editor/src/panels/pixel.rs` | `PixelPanel` | Panneau Pixel art : outils (raccourcis B E L R C G I), symétrie, pelure d'oignon, palette, calques, frames, durées, aperçu animé ; double-clic sur un `.sesprite` dans Assets ; chaque trait = commande annulable ; suit les modifications de l'IA |
 | `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
 | `gfx` | `crates/editor/src/gfx.rs` | `Gfx` | Fenêtre, surface wgpu, egui-winit + egui-wgpu |
+| `actions` | `crates/editor/src/actions.rs` | `EDITOR_ACTIONS`, `EditorAction`, `Mcp` (`Tools`, `UiOnly`), `action_for`, `normalize_label` | Phase 42 : chaque action de l'éditeur et son outil MCP ; **ajouter un bouton = ajouter sa ligne ici** |
+| `mcp_tools` | `crates/editor/src/mcp_tools.rs` | `editor_tool_defs` | Phase 42 : outils propres à l'éditeur `stop`, `select_entity`, `focus_view` (`EditorState::focus_request`), `clear_console` ; `run`/`step` par MCP mémorisent la scène comme Play |
 | `theme` | `crates/editor/src/theme.rs` | `color::*`, `apply`, `panel_frame`, `section`, `pill`, `accent_button` | Thème « Forge Doux » (polices Manrope + JetBrains Mono, `crates/editor/assets/fonts`, licence OFL) |
+
+Validation phase 42 : `crates/editor/tests/mcp_coverage.rs` — trouve tout seul les boutons du code de l'éditeur, exige une entrée dans `actions.rs` pour chacun et un outil MCP existant pour chaque action (100 % ; seules la sécurité MCP et la disposition des panneaux sont exemptées). `cargo test -p editor --test mcp_coverage -- --nocapture` affiche le tableau.
 
 Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong` (créée uniquement via MCP : `write_script`, `create_entity`, `set_component`, `save_scene`) se joue et Stop la restaure. Jouer : `cargo run -p editor -- --project examples/pong --scene examples/pong/assets/scenes/pong.sescene`, Play, souris sur le viewport, W/S et flèches.
 
@@ -397,6 +404,9 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 |---|---|---|
 | `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` | `crates/mcp/src/dispatch.rs` | 5 (servis aussi par l'éditeur en phase 6) |
 | `sprite_create` (dont import Aseprite), `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` | `crates/mcp/src/pixel.rs` | 14 |
+| `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
+| `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
+| `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
 
 ---
 

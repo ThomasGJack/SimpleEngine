@@ -71,6 +71,12 @@ impl ServerMcp {
     /// Traite les appels en attente. Renvoie leur nombre.
     pub fn pump(&mut self, game: &mut GameServer) -> usize {
         let mut handled = 0;
+        // Phase 42 : `find_tools` voit aussi les outils du serveur.
+        if !game.engine.world.contains_resource::<se_mcp::AppTools>() {
+            game.engine
+                .world
+                .insert_resource(se_mcp::AppTools(server_tool_defs()));
+        }
         while let Ok(request) = self.server.requests.try_recv() {
             let line = format!("[mcp] {} → {}", request.client, request.tool);
             if server_tool_defs().iter().any(|d| d.name == request.tool) {
