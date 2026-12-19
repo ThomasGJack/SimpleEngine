@@ -11,6 +11,7 @@
 //! max = [-150.0, 300.0]
 //! addr = "127.0.0.1:5101"  # adresse UDP du serveur de la zone (port 0 : choisi au lancement)
 //! spawn = [-300.0, 0.0]    # optionnel (défaut : centre)
+//! scene = "scenes/ouest.sescene"  # optionnel : scène chargée par le serveur de la zone
 //!
 //! [instances]
 //! max = 16                 # instances ouvertes au plus
@@ -101,6 +102,9 @@ pub struct ZoneDef {
     /// Point d'apparition (défaut : centre).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawn: Option<Vec2>,
+    /// Scène `.sescene` chargée par le serveur de la zone (défaut : aucune).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<std::path::PathBuf>,
 }
 
 impl ZoneDef {
@@ -221,6 +225,7 @@ impl ClusterMap {
                     max: Vec2::new(x0 + width, height * 0.5),
                     addr: SocketAddr::from(([127, 0, 0, 1], 0)),
                     spawn: None,
+                    scene: None,
                 }
             })
             .collect();

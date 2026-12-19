@@ -29,6 +29,10 @@
 //!   --restore             relit l'instantané au démarrage (ajouté seul après une mise à jour)
 //!   --update-exit         après `update`, quitte avec le code 75 au lieu de se relancer
 //!                         (serveur surveillé par systemd, Docker…)
+//!   --cluster F.secluster phase 34 : un serveur par zone de la carte, dans ce processus
+//!                         (transferts invisibles aux frontières, instances à la demande) ;
+//!                         `--bots N` voyageurs répartis entre les zones ; avec `--mcp`, le
+//!                         MCP de la zone n° i écoute sur le port MCP + i
 //! ```
 //!
 //! Console (entrée standard) : `update <secondes> [message]` annonce une mise à jour du
@@ -49,7 +53,7 @@ use server::{GameServer, Persistence, ServerMcp, ServerSetup, server_tool_defs};
 const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
                             --seconds, --mcp, --mcp-config, --mcp-port, --mcp-stdio, --headless, \
                             --resources, --save-dir, --restore, --update-exit, --database, \
-                            --no-database";
+                            --no-database, --cluster";
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
@@ -68,6 +72,7 @@ struct Options {
     restore: bool,
     update_exit: bool,
     database: Option<String>,
+    cluster: Option<PathBuf>,
 }
 
 fn parse_value<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -116,6 +121,7 @@ impl Options {
             database: std::env::var(se_persist::DATABASE_URL_ENV)
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
+            cluster: None,
         };
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
@@ -152,6 +158,13 @@ impl Options {
                 }
                 "--no-database" => options.database = None,
                 "--update-exit" => options.update_exit = true,
+                "--cluster" => {
+                    options.cluster = Some(
+                        it.next()
+                            .context("--cluster attend un fichier .secluster")?
+                            .into(),
+                    );
+                }
                 "--resources" => {
                     options.resources =
                         Some(it.next().context("--resources attend un dossier")?.into());
@@ -318,9 +331,26 @@ fn start_mcp(options: &Options) -> Result<Option<ServerMcp>> {
     if !options.mcp && options.mcp_stdio.is_none() {
         return Ok(None);
     }
-    let mut config = McpConfig::load_or_create(&options.mcp_config)?;
-    config.port = options.mcp_port.unwrap_or(config.port.saturating_add(1));
-    let server = match &options.mcp_stdio {
+    start_mcp_with(
+        &options.mcp_config,
+        options.mcp_port,
+        options.mcp_stdio.as_deref(),
+        0,
+    )
+}
+
+/// Démarre le MCP ; `offset` décale le port (zone n° `offset` d'un cluster).
+fn start_mcp_with(
+    mcp_config: &std::path::Path,
+    mcp_port: Option<u16>,
+    mcp_stdio: Option<&str>,
+    offset: u16,
+) -> Result<Option<ServerMcp>> {
+    let mut config = McpConfig::load_or_create(mcp_config)?;
+    config.port = mcp_port
+        .unwrap_or(config.port.saturating_add(1))
+        .saturating_add(offset);
+    let server = match mcp_stdio {
         Some(client) => {
             McpServer::start_stdio_with_tools(config.clone(), client, server_tool_defs())
         }
@@ -328,10 +358,7 @@ fn start_mcp(options: &Options) -> Result<Option<ServerMcp>> {
     }
     .map_err(anyhow::Error::msg)?;
     if let Some(url) = server.url() {
-        println!(
-            "MCP : {url} (configuration : « {} »)",
-            options.mcp_config.display()
-        );
+        println!("MCP : {url} (configuration : « {} »)", mcp_config.display());
         if let Some(client) = config.clients.first() {
             println!(
                 "MCP : pour Claude Code → {}",
@@ -348,8 +375,36 @@ fn start_mcp(options: &Options) -> Result<Option<ServerMcp>> {
     }))
 }
 
+/// Phase 34 : `--cluster F.secluster`.
+fn run_cluster(options: &Options, map: &std::path::Path) -> Result<()> {
+    println!(
+        "{ENGINE_NAME} {ENGINE_VERSION} — cluster « {} », protocole {PROTOCOL_VERSION}, {} Hz, {} bots voyageurs",
+        map.display(),
+        options.config.tick_rate,
+        options.bots
+    );
+    let mcp = options.mcp;
+    let (mcp_config, mcp_port) = (options.mcp_config.clone(), options.mcp_port);
+    server::cluster::run_cluster(
+        map,
+        &options.config,
+        options.bots,
+        options.seconds,
+        move |index| {
+            if !mcp {
+                return Ok(None);
+            }
+            let offset = u16::try_from(index).unwrap_or(u16::MAX);
+            start_mcp_with(&mcp_config, mcp_port, None, offset)
+        },
+    )
+}
+
 fn main() -> Result<()> {
     let options = Options::parse()?;
+    if let Some(map) = options.cluster.clone() {
+        return run_cluster(&options, &map);
+    }
     let config = &options.config;
     let restore = options.restore.then_some(options.save_dir.as_path());
     let persistence = start_persistence(&options)?;

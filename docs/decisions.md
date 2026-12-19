@@ -298,3 +298,19 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sans base | Sessions en mémoire (reprise tant que le serveur tourne) ; `MemoryStore` pour les tests | Développement sans PostgreSQL |
 | Configuration | URL dans `--database` ou `SE_DATABASE_URL` ; mot de passe masqué dans tous les messages (`redact_url`) | Pas de secret dans les fichiers versionnés ni les journaux |
 | Tests | Tests PostgreSQL ignorés sans `SE_TEST_DATABASE_URL`, obligatoires avec `SE_REQUIRE_DB=1` ; `scripts/dev-postgres.sh` lance une base jetable | Même logique que les tests GPU (`SE_REQUIRE_GPU`) |
+
+## Sharding et zones multi-serveurs (phase 34) — 2026-12-19
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dépendances | Aucune nouvelle. `image` (déjà dans le workspace) ajouté en dépendance de développement du paquet `server` pour la capture `examples/shard_map.rs` ; `glam` passe en dépendance normale de `server` | Pas de bibliothèque externe pour le sharding |
+| Crate | `se_shard` : carte `.secluster`, `ShardNode`, lien entre shards ; `se_net` ne gagne que l'export / import d'un joueur (`server/handoff.rs`), les couches (`layer.rs`) et le message `Transfer` | Modifications de `server.rs` / `client.rs` petites et localisées |
+| Carte | `.secluster` (TOML, `version = 1`) : rectangles sans chevauchement, `handoff_margin` (hystérésis, 4 m) < `ghost_margin` (fantômes, 60 m), réglages des instances | Chaque point du monde a un seul propriétaire ; pas d'allers-retours sur la frontière |
+| Propriété | Un joueur / bot appartient à un seul shard ; transfert quand il dépasse sa zone de plus de `handoff_margin`. L'état complet part (cerveau du bot, entrées non appliquées, dernier numéro d'entrée, couleur, couche) | Le nouveau shard reprend la suite exacte : aucun saut, aucune entrée perdue ni appliquée deux fois |
+| Identifiants | Plage de `NetId` par shard (`(i + 1) × 2^20`, instances à partir de la plage 64) ; un `NetId` est conservé d'un shard à l'autre | Le monde miroir du client reste valable après un transfert |
+| Fantômes | Entités à moins de `ghost_margin` d'une zone voisine répliquées chez elle (composant `Ghost`, position / rotation / couche chaque tick, composants à l'apparition) ; disparition après 3 listes sans elles ; une entité transférée devient fantôme chez l'ancien propriétaire | Les joueurs voient au-delà de la frontière ; l'entité transférée ne disparaît jamais de leur écran |
+| Client | Message `Transfer { addr, session_token }` (protocole 5) : nouvelle connexion `netcode` avec le jeton, état `Connected` conservé, monde miroir et prédiction gardés, ticks recalés, entrées non confirmées renvoyées 3 ticks, entités non annoncées par le nouveau shard retirées après 1 s | Transfert invisible : pas d'écran de chargement ni de saut |
+| Lien | `MemoryHub` (JSON, un fil par shard dans un processus : `server --cluster F.secluster`) ; trait `ShardLink` pour un futur lien réseau entre machines | Suffisant pour valider 3000 bots sur 3 serveurs ; le lien inter-machines viendra avec le déploiement |
+| Couches | Composant `Layer(u32)` (0 = monde commun) ; l'AOI filtre par couche ; outil `set_layer` | Intérieurs, phases de quête, instances légères sans changer de serveur |
+| Instances | `create_instance` lance un serveur dédié (port choisi par le système, scène optionnelle) sur son fil ; `close_instance` renvoie les occupants vers `return_to` ; une instance vide depuis `idle_close_secs` se ferme seule | Donjons à la demande pilotables par l'IA |
+| Validation | `LockstepCluster` : zones en pas synchronisés sur un fil (mesure de chaque zone séparée) ; en release, 3 × 1000 bots dans 3 bandes de 600 × 1500 m (densité du test de charge de la phase 9) | Vérifie « chaque bot dans exactement un shard à chaque tick », sans dépendre de l'ordonnancement des fils |

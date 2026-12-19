@@ -28,6 +28,7 @@ pub fn zone_config(base: &ServerConfig, zone: &ZoneDef) -> ServerConfig {
     config.port = zone.addr.port();
     config.spawn = zone.spawn_point();
     config.bot_area = (zone.max - zone.min) * 0.5;
+    config.scene.clone_from(&zone.scene);
     config
 }
 
@@ -323,4 +324,79 @@ where
     }
     host.join();
     Ok(())
+}
+
+/// Cluster dont toutes les zones tournent **sur le fil appelant, en pas synchronisés** :
+/// à chaque [`Self::step`], chaque zone simule son tick (transferts envoyés), puis chaque
+/// zone reçoit les messages des autres et réplique. Après un pas, chaque joueur / bot
+/// appartient à exactement une zone. Sert aux tests de validation, aux captures et aux
+/// simulations déterministes pilotées par une IA.
+pub struct LockstepCluster {
+    /// Hôte (carte, lien).
+    pub host: ClusterHost,
+    /// Serveurs des zones, dans l'ordre de la carte.
+    pub zones: Vec<GameServer>,
+}
+
+impl LockstepCluster {
+    /// Crée un serveur par zone de `map` (ports de la carte, 0 = choisi par le système).
+    ///
+    /// # Errors
+    /// Port pris, scène illisible.
+    pub fn new(map: ClusterMap, base: &ServerConfig) -> Result<Self> {
+        let host = ClusterHost::new(map, base.clone());
+        let zones = host
+            .map
+            .zones
+            .iter()
+            .map(|z| host.zone(&z.name))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self { host, zones })
+    }
+
+    /// Ajoute `per_zone` bots voyageurs dans chaque zone.
+    pub fn spawn_travelers(&mut self, per_zone: usize, seed: u64) {
+        for (index, game) in self.zones.iter_mut().enumerate() {
+            se_shard::spawn_travelers(
+                &mut game.net,
+                &mut game.engine.world,
+                &self.host.map,
+                index,
+                per_zone,
+                seed,
+            );
+        }
+    }
+
+    /// Un pas synchronisé ; renvoie la durée de travail de chaque zone (simulation +
+    /// réplication, comme si chacune avait son processeur).
+    pub fn step(&mut self) -> Vec<Duration> {
+        let mut work = Vec::with_capacity(self.zones.len());
+        for game in &mut self.zones {
+            let begin = Instant::now();
+            game.tick_simulate();
+            work.push(begin.elapsed());
+        }
+        for (game, spent) in self.zones.iter_mut().zip(&mut work) {
+            let begin = Instant::now();
+            game.tick_replicate();
+            *spent += begin.elapsed();
+        }
+        work
+    }
+
+    /// Joueurs et bots possédés par chaque zone (fantômes exclus) : `(zone, viewer)`.
+    #[must_use]
+    pub fn owned(&self) -> Vec<(usize, se_net::OwnedViewer)> {
+        self.zones
+            .iter()
+            .enumerate()
+            .flat_map(|(i, g)| {
+                g.net
+                    .owned_viewers(&g.engine.world)
+                    .into_iter()
+                    .map(move |v| (i, v))
+            })
+            .collect()
+    }
 }

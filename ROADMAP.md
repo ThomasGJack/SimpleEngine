@@ -179,7 +179,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc J — Réseau au-delà de 1000
 
-### [ ] Phase 34 — Sharding et zones multi-serveurs
+### [x] Phase 34 — Sharding et zones multi-serveurs
 - **Livrables :** zones réparties sur plusieurs serveurs, transfert de joueur invisible, couches (layers), serveurs d'instances.
 - **Validé si :** 3000 bots sur 3 serveurs, en traversant les frontières sans coupure.
 
