@@ -1,4 +1,5 @@
-//! API moteur exposée aux scripts : `entity`, `world`, `input`, `audio`, `i18n`, `log`.
+//! API moteur exposée aux scripts : `entity`, `world`, `input`, `audio`, `i18n`, `log`,
+//! `anim` (phase 31, voir `anim_api`).
 //!
 //! Les fonctions sont créées pour la durée d'un tick (`Lua::scope`) : elles empruntent le
 //! monde ECS sans copie, et un script qui garderait une référence vers elles ne peut plus
@@ -25,7 +26,7 @@ pub(crate) struct ApiContext<'a> {
     pub current: RefCell<String>,
 }
 
-fn to_id(value: &LuaValue) -> mlua::Result<EntityId> {
+pub(crate) fn to_id(value: &LuaValue) -> mlua::Result<EntityId> {
     let n = match value {
         LuaValue::Integer(i) => *i as f64,
         LuaValue::Number(n) => *n,
@@ -45,11 +46,11 @@ fn to_id(value: &LuaValue) -> mlua::Result<EntityId> {
     Ok(EntityId(n as u64))
 }
 
-fn runtime<E: std::fmt::Display>(e: E) -> mlua::Error {
+pub(crate) fn runtime<E: std::fmt::Display>(e: E) -> mlua::Error {
     mlua::Error::runtime(e.to_string())
 }
 
-fn apply(ctx: &ApiContext<'_>, command: Command) -> mlua::Result<Option<EntityId>> {
+pub(crate) fn apply(ctx: &ApiContext<'_>, command: Command) -> mlua::Result<Option<EntityId>> {
     let mut world = ctx.world.borrow_mut();
     command
         .apply(&mut world, ctx.registry)
@@ -430,6 +431,7 @@ pub(crate) fn with_api<R>(
         api.raw_set("input", input)?;
         api.raw_set("audio", audio)?;
         api.raw_set("i18n", i18n)?;
+        api.raw_set("anim", crate::anim_api::anim_table(lua, scope, ctx)?)?;
         api.set_readonly(true);
         Ok(f())
     })

@@ -4417,6 +4417,7 @@ dependencies = [
  "bevy_ecs",
  "mlua",
  "notify",
+ "se_anim",
  "se_command",
  "se_core",
  "se_ecs",

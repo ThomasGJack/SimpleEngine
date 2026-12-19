@@ -20,6 +20,7 @@
 //! end
 //! ```
 
+mod anim_api;
 mod api;
 mod component;
 mod convert;
