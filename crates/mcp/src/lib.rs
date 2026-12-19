@@ -12,6 +12,7 @@
 
 mod bridge;
 mod build;
+mod character;
 mod config;
 mod dispatch;
 mod game_data;

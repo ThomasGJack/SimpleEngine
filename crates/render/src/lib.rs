@@ -30,8 +30,6 @@ pub use texture::{ImageData, TextureId};
 pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, Camera3d, DirectionalLight, Frame3d,
     Interpolation, MAX_MORPH_TARGETS, MaterialData, MeshData, ModelData, ModelId, ModelInstance,
-    MorphTarget, NodeData,
-    Renderer3d,
-    SHADOW_MAP_SIZE, Skeleton, SkinData, SkinVertex, Vertex3d,
+    MorphTarget, NodeData, Renderer3d, SHADOW_MAP_SIZE, Skeleton, SkinData, SkinVertex, Vertex3d,
 };
 pub use window::{FrameStatus, WindowRenderer};

@@ -497,7 +497,10 @@ impl Renderer3d {
         });
         let morph_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.morph_layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX), storage_entry(1)],
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX),
+                storage_entry(1),
+            ],
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.shadow_layout"),

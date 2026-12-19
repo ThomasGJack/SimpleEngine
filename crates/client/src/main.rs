@@ -383,6 +383,9 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_physics::register_physics3d_components(&mut engine.registry)?;
     // Pixel art : animations de spritesheets (.seanim relus à chaud).
     register_pixel_components(&mut engine.registry)?;
+    // Personnages modulaires (phase 32) : composants, lip sync, aperçu GPU paresseux (MCP).
+    se_character::install_character(&mut engine)?;
+    client::character_view::install_preview(&mut engine.world, asset_root(options));
     engine
         .world
         .insert_resource(AnimLibrary::new(asset_root(options)));

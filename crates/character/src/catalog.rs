@@ -1,0 +1,146 @@
+//! Catalogue des pièces modulaires (`assets/characters/catalog.json`, généré par
+//! `tools/blender/personnage_pieces.py`) : chaque pièce est un `.glb` sur l'armature commune
+//! de `personnage.glb`.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::CharacterError;
+
+/// Emplacements, dans l'ordre de dessin. Les trois premiers sont obligatoires.
+pub const SLOTS: [&str; 9] = [
+    "corps",
+    "tete",
+    "yeux",
+    "cheveux",
+    "haut",
+    "bas",
+    "chaussures",
+    "chapeau",
+    "cape",
+];
+
+/// Emplacements obligatoires.
+pub const REQUIRED_SLOTS: [&str; 3] = ["corps", "tete", "yeux"];
+
+/// Dossier du catalogue, relatif aux assets.
+pub const CATALOG_DIR: &str = "characters";
+
+/// Version du format du catalogue lue par ce moteur.
+pub const CATALOG_VERSION: u32 = 1;
+
+/// Une pièce de personnage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PartInfo {
+    /// Identifiant (ex. « cheveux_longs »).
+    pub id: String,
+    /// Emplacement (voir [`SLOTS`]).
+    pub slot: String,
+    /// Modèle `.glb`, relatif au dossier du catalogue.
+    pub model: String,
+    /// Mots-clés (aide au choix par l'IA).
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Blend shapes du modèle.
+    #[serde(default)]
+    pub morphs: Vec<String>,
+}
+
+impl PartInfo {
+    /// Chemin du modèle relatif aux assets (ex. `characters/cheveux/cheveux_longs.glb`).
+    #[must_use]
+    pub fn model_path(&self) -> String {
+        format!("{CATALOG_DIR}/{}", self.model)
+    }
+}
+
+/// Catalogue complet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Catalog {
+    /// Version du format.
+    pub version: u32,
+    /// Os de l'armature commune.
+    #[serde(default)]
+    pub skeleton_bones: Vec<String>,
+    /// Pièces.
+    pub parts: Vec<PartInfo>,
+}
+
+impl Catalog {
+    /// Lit `<assets>/characters/catalog.json`.
+    ///
+    /// # Errors
+    /// [`CharacterError::Catalog`] : fichier absent, JSON invalide, version inconnue,
+    /// emplacement inconnu.
+    pub fn load(assets_root: &Path) -> Result<Self, CharacterError> {
+        let path = assets_root.join(CATALOG_DIR).join("catalog.json");
+        let shown = path.display().to_string();
+        let text = std::fs::read_to_string(&path).map_err(|e| CharacterError::Catalog {
+            path: shown.clone(),
+            message: format!(
+                "lecture impossible ({e}) ; le régénérer avec tools/blender/personnage_pieces.py"
+            ),
+        })?;
+        Self::from_json(&text, &shown)
+    }
+
+    /// Lit un catalogue depuis du JSON.
+    ///
+    /// # Errors
+    /// Voir [`Self::load`].
+    pub fn from_json(text: &str, origin: &str) -> Result<Self, CharacterError> {
+        let fail = |message: String| CharacterError::Catalog {
+            path: origin.to_owned(),
+            message,
+        };
+        let catalog: Self =
+            serde_json::from_str(text).map_err(|e| fail(format!("JSON invalide : {e}")))?;
+        if catalog.version != CATALOG_VERSION {
+            return Err(fail(format!(
+                "version {} ; version lue : {CATALOG_VERSION}",
+                catalog.version
+            )));
+        }
+        if let Some(p) = catalog
+            .parts
+            .iter()
+            .find(|p| !SLOTS.contains(&p.slot.as_str()))
+        {
+            return Err(fail(format!(
+                "pièce « {} » : emplacement « {} » inconnu ; emplacements : {}",
+                p.id,
+                p.slot,
+                SLOTS.join(", ")
+            )));
+        }
+        for slot in REQUIRED_SLOTS {
+            if catalog.parts_in(slot).next().is_none() {
+                return Err(fail(format!(
+                    "aucune pièce pour l'emplacement obligatoire « {slot} »"
+                )));
+            }
+        }
+        Ok(catalog)
+    }
+
+    /// Pièce `id`.
+    #[must_use]
+    pub fn part(&self, id: &str) -> Option<&PartInfo> {
+        self.parts.iter().find(|p| p.id == id)
+    }
+
+    /// Pièces d'un emplacement.
+    pub fn parts_in<'a>(&'a self, slot: &'a str) -> impl Iterator<Item = &'a PartInfo> + 'a {
+        self.parts.iter().filter(move |p| p.slot == slot)
+    }
+
+    /// Identifiants des pièces d'un emplacement, séparés par des virgules (messages).
+    #[must_use]
+    pub fn ids_in(&self, slot: &str) -> String {
+        self.parts_in(slot)
+            .map(|p| p.id.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}

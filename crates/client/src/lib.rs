@@ -11,6 +11,7 @@
 //! Phase 16 : jeu distribué (`data.sepak` à côté de l'exécutable), services Steam.
 
 pub mod capture;
+pub mod character_view;
 pub mod console;
 pub mod demo;
 pub mod game;

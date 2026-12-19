@@ -17,6 +17,8 @@ use se_render::{
 pub struct SceneModels {
     asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
+    /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
+    catalog: Option<se_character::Catalog>,
 }
 
 impl SceneModels {
@@ -26,7 +28,21 @@ impl SceneModels {
         Self {
             asset_root: asset_root.into(),
             by_path: HashMap::new(),
+            catalog: None,
         }
+    }
+
+    /// Catalogue des pièces de personnage (`characters/catalog.json`), lu une fois.
+    ///
+    /// # Errors
+    /// Catalogue absent ou invalide.
+    pub fn catalog(&mut self) -> Result<&se_character::Catalog> {
+        if self.catalog.is_none() {
+            self.catalog = Some(se_character::Catalog::load(&self.asset_root)?);
+        }
+        self.catalog
+            .as_ref()
+            .context("catalogue des personnages indisponible")
     }
 
     /// Nombre de modèles chargés.
@@ -78,6 +94,12 @@ pub struct Scene3d {
     pub instances: Vec<ModelInstance>,
     /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
     pub animations: Vec<(usize, String, f32, bool)>,
+    /// Personnages modulaires (phase 32) : instances à relier à leur palette d'os.
+    pub characters: Vec<crate::character_view::CharacterSlot>,
+    /// Palette d'os partagée par les pièces d'un même personnage (`Frame3d::joint_palette`).
+    pub joint_palette: Vec<glam::Mat4>,
+    /// Poids de blend shapes (`Frame3d::morph_weights`).
+    pub morph_weights: Vec<f32>,
 }
 
 impl Scene3d {
@@ -103,6 +125,15 @@ impl Scene3d {
                 Err(err) => errors.push(err.to_string()),
             }
         }
+        self.joint_palette.clear();
+        self.morph_weights.clear();
+        errors.extend(crate::character_view::resolve_characters(
+            renderer,
+            &self.characters,
+            &mut self.instances,
+            &mut self.joint_palette,
+            &mut self.morph_weights,
+        ));
         if errors.is_empty() {
             Ok(())
         } else {
@@ -122,13 +153,15 @@ impl Scene3d {
     }
 }
 
-/// `true` si la scène contient au moins un `Model3d` ou une `Camera3d` : elle s'affiche en 3D.
+/// `true` si la scène contient au moins un `Model3d`, une `Camera3d` ou un `Character` : elle
+/// s'affiche en 3D.
 #[must_use]
 pub fn has_3d(world: &mut World) -> bool {
     world
         .query_filtered::<(), bevy_ecs::query::Or<(
             bevy_ecs::query::With<Model3d>,
             bevy_ecs::query::With<se_ecs::Camera3d>,
+            bevy_ecs::query::With<se_character::Character>,
         )>>()
         .iter(world)
         .next()
@@ -154,6 +187,9 @@ where
         light: DirectionalLight::default(),
         instances: Vec::new(),
         animations: Vec::new(),
+        characters: Vec::new(),
+        joint_palette: Vec::new(),
+        morph_weights: Vec::new(),
     };
     let step = world
         .get_resource::<se_core::FixedStep>()
@@ -184,6 +220,23 @@ where
                     animator.looping,
                 ));
             }
+        }
+        if let Some(character) = entity_ref.get::<se_character::Character>() {
+            let catalog = models.catalog()?.clone();
+            let mut load_part = |path: &str| models.get_or_load(path, load);
+            let mut slot = crate::character_view::push_character(
+                &mut scene.instances,
+                &catalog,
+                character,
+                transform.matrix(),
+                entity_ref.get::<se_character::LipSync>(),
+                &mut load_part,
+            )?;
+            slot.clip = entity_ref.get::<Animator>().map(|a| {
+                let time = a.time + alpha.clamp(0.0, 1.0) * step * a.speed;
+                (a.clip.clone(), time, a.looping)
+            });
+            scene.characters.push(slot);
         }
         if scene.camera.is_none()
             && let Some(camera) = entity_ref.get::<se_ecs::Camera3d>()
@@ -244,6 +297,8 @@ pub fn render_window(
     let camera = scene.camera_or_framing(renderer.renderer_3d()?, aspect);
     let frame = se_render::Frame3d {
         light: scene.light,
+        joint_palette: &scene.joint_palette,
+        morph_weights: &scene.morph_weights,
         ..se_render::Frame3d::new(camera, &scene.instances)
     };
     Ok((renderer.render_3d(&frame)?, scene.instances.len()))
@@ -291,6 +346,8 @@ pub fn render_offscreen(
     }
     let frame = se_render::Frame3d {
         light: scene.light,
+        joint_palette: &scene.joint_palette,
+        morph_weights: &scene.morph_weights,
         ..se_render::Frame3d::new(camera, &scene.instances)
     };
     Ok(renderer.render_3d(&frame)?)
