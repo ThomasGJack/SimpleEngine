@@ -8,12 +8,16 @@ use se_render::{Camera2d, OffscreenRenderer, TextureFilter};
 
 use crate::view::{SceneTextures, collect_sprites, load_image, sprite_bounds};
 use crate::view3d::{self, SceneModels};
+use crate::view2d::{self, Scene2d};
+use se_render2d::Renderer2d;
 
 /// Rend la scène dans une image, avec son propre contexte GPU (indépendant de la fenêtre).
 pub struct Capturer {
     renderer: Option<(u32, u32, OffscreenRenderer)>,
     textures: SceneTextures,
     models: SceneModels,
+    /// Phase 25 : rendu 2D éclairé (créé à la première scène 2D avancée).
+    lit2d: Option<(Renderer2d, Scene2d)>,
     asset_root: std::path::PathBuf,
     filter: TextureFilter,
     /// Dernière synchronisation du streaming (réappliquée si le contexte GPU change).
@@ -29,6 +33,7 @@ impl Capturer {
             renderer: None,
             textures: SceneTextures::new(asset_root.clone()),
             models: SceneModels::new(asset_root.clone()),
+            lit2d: None,
             asset_root,
             filter,
             last_sync: None,
@@ -74,6 +79,7 @@ impl Capturer {
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
             self.models = SceneModels::new(self.asset_root.clone());
+            self.lit2d = None;
             if let Some(report) = &self.last_sync {
                 // Aucune texture chargée : seule la résolution vers le cache change.
                 let mut none = |_, _: &std::path::Path| Ok::<(), std::io::Error>(());
@@ -92,6 +98,27 @@ impl Capturer {
                 engine,
                 &mut self.models,
                 (request.eye.map(Vec3::from), request.look_at.map(Vec3::from)),
+            )
+            .map_err(|e| format!("capture impossible : {e:#}"))?;
+            return image.to_png().map_err(|e| e.to_string());
+        }
+        if view2d::has_advanced_2d(&mut engine.world) {
+            let (r2d, scene) = self.lit2d.get_or_insert_with(|| {
+                let mut r2d = Renderer2d::new(renderer.gpu(), renderer.format());
+                r2d.set_default_filter(self.filter);
+                (r2d, Scene2d::new(self.asset_root.clone()))
+            });
+            let alpha = engine.alpha();
+            let time = view2d::scene_time(engine);
+            let image = view2d::render_offscreen(
+                renderer,
+                r2d,
+                scene,
+                &mut engine.world,
+                &engine.registry,
+                alpha,
+                time,
+                (request.center.map(Vec2::from), request.view_height),
             )
             .map_err(|e| format!("capture impossible : {e:#}"))?;
             return image.to_png().map_err(|e| e.to_string());
