@@ -1,0 +1,433 @@
+//! Modèles 3D côté CPU : lecture des fichiers `.glb` (glTF 2.0 binaire) et formes simples.
+//!
+//! Repère : Y vers le haut, 1 unité = 1 mètre — le même que glTF et que l'export Blender
+//! (« +Y Up » coché par défaut), donc aucune conversion n'est nécessaire.
+
+use std::path::Path;
+
+use glam::{Mat3, Mat4, Vec3};
+
+use crate::{ImageData, RenderError};
+
+/// Sommet d'un maillage 3D, tel qu'envoyé au GPU.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Vertex3d {
+    /// Position en mètres, dans le repère du maillage.
+    pub position: [f32; 3],
+    /// Normale (unitaire).
+    pub normal: [f32; 3],
+    /// Coordonnées de texture (0,0 = coin haut gauche de l'image, comme glTF).
+    pub uv: [f32; 2],
+}
+
+/// Matériau PBR « metallic-roughness » simplifié (celui de glTF et du Principled BSDF de Blender).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaterialData {
+    /// Nom du matériau dans le fichier (messages, éditeur).
+    pub name: String,
+    /// Couleur de base RGBA linéaire, multipliée par la texture.
+    pub base_color: [f32; 4],
+    /// Indice dans [`ModelData::images`] de la texture de couleur, s'il y en a une.
+    pub base_color_texture: Option<usize>,
+    /// 0 = diélectrique (bois, plastique), 1 = métal.
+    pub metallic: f32,
+    /// 0 = miroir, 1 = complètement mat.
+    pub roughness: f32,
+    /// Émission RGB linéaire (s'ajoute à l'éclairage).
+    pub emissive: [f32; 3],
+}
+
+impl Default for MaterialData {
+    fn default() -> Self {
+        Self {
+            name: "défaut".to_owned(),
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            base_color_texture: None,
+            metallic: 0.0,
+            roughness: 0.5,
+            emissive: [0.0; 3],
+        }
+    }
+}
+
+/// Maillage triangulé, déjà placé dans le repère du modèle (transformations des nœuds appliquées).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeshData {
+    /// Nom du nœud ou du maillage d'origine.
+    pub name: String,
+    /// Sommets.
+    pub vertices: Vec<Vertex3d>,
+    /// Triangles (3 indices par triangle).
+    pub indices: Vec<u32>,
+    /// Indice dans [`ModelData::materials`].
+    pub material: usize,
+}
+
+/// Modèle 3D complet en mémoire : maillages, matériaux, images.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelData {
+    /// Origine (chemin du fichier ou nom de la forme), pour les messages.
+    pub origin: String,
+    /// Maillages.
+    pub meshes: Vec<MeshData>,
+    /// Matériaux (au moins un).
+    pub materials: Vec<MaterialData>,
+    /// Images référencées par les matériaux (sRGB).
+    pub images: Vec<ImageData>,
+}
+
+impl ModelData {
+    /// Lit un fichier `.glb`.
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] : fichier absent, pas un `.glb`, données invalides,
+    /// texture qui n'est pas un PNG…
+    pub fn from_glb_file(path: impl AsRef<Path>) -> Result<Self, RenderError> {
+        let path = path.as_ref();
+        let origin = path.display().to_string();
+        let bytes = std::fs::read(path).map_err(|e| RenderError::Model {
+            origin: origin.clone(),
+            message: format!("lecture impossible ({e})"),
+        })?;
+        Self::from_glb_bytes(&bytes, &origin)
+    }
+
+    /// Lit un `.glb` en mémoire. `origin` sert aux messages d'erreur.
+    ///
+    /// # Errors
+    /// Voir [`Self::from_glb_file`].
+    pub fn from_glb_bytes(bytes: &[u8], origin: &str) -> Result<Self, RenderError> {
+        let fail = |message: String| RenderError::Model {
+            origin: origin.to_owned(),
+            message,
+        };
+        let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| {
+            fail(format!(
+                "{e}. Seul le format glTF binaire (.glb) est accepté : dans Blender, \
+                 Fichier > Exporter > glTF 2.0, format « glTF Binary (.glb) »"
+            ))
+        })?;
+        let blob = gltf.blob.as_deref();
+        let buffers: Vec<&[u8]> = gltf
+            .buffers()
+            .map(|buffer| match buffer.source() {
+                gltf::buffer::Source::Bin => blob
+                    .ok_or_else(|| fail("le tampon binaire interne du .glb est absent".to_owned())),
+                gltf::buffer::Source::Uri(uri) => Err(fail(format!(
+                    "le tampon « {uri} » est un fichier externe ; exporter en .glb \
+                     (tout dans un seul fichier)"
+                ))),
+            })
+            .collect::<Result<_, _>>()?;
+
+        let mut images = Vec::new();
+        for (index, image) in gltf.images().enumerate() {
+            let data = match image.source() {
+                gltf::image::Source::View { view, mime_type } => {
+                    if mime_type != "image/png" {
+                        return Err(fail(format!(
+                            "texture n° {index} au format « {mime_type} » ; seul le PNG est \
+                             accepté (dans Blender : export glTF > Textures > Format « PNG »)"
+                        )));
+                    }
+                    let buffer = buffers
+                        .get(view.buffer().index())
+                        .ok_or_else(|| fail(format!("texture n° {index} : tampon introuvable")))?;
+                    let start = view.offset();
+                    let end = start + view.length();
+                    buffer.get(start..end).ok_or_else(|| {
+                        fail(format!("texture n° {index} : données hors du tampon"))
+                    })?
+                }
+                gltf::image::Source::Uri { uri, .. } => {
+                    return Err(fail(format!(
+                        "texture n° {index} externe (« {uri} ») ; exporter en .glb"
+                    )));
+                }
+            };
+            images.push(ImageData::from_png_bytes(
+                data,
+                &format!("{origin}, texture n° {index}"),
+            )?);
+        }
+
+        let mut materials: Vec<MaterialData> = gltf
+            .materials()
+            .enumerate()
+            .map(|(index, material)| {
+                let pbr = material.pbr_metallic_roughness();
+                MaterialData {
+                    name: material
+                        .name()
+                        .map_or_else(|| format!("matériau {index}"), str::to_owned),
+                    base_color: pbr.base_color_factor(),
+                    base_color_texture: pbr
+                        .base_color_texture()
+                        .map(|info| info.texture().source().index()),
+                    metallic: pbr.metallic_factor(),
+                    roughness: pbr.roughness_factor(),
+                    emissive: material.emissive_factor(),
+                }
+            })
+            .collect();
+        let default_material = materials.len();
+        materials.push(MaterialData::default());
+
+        let scene = gltf
+            .default_scene()
+            .or_else(|| gltf.scenes().next())
+            .ok_or_else(|| fail("le fichier ne contient aucune scène".to_owned()))?;
+        let mut meshes = Vec::new();
+        let mut stack: Vec<(gltf::Node<'_>, Mat4)> =
+            scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
+        while let Some((node, parent)) = stack.pop() {
+            let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+            if let Some(mesh) = node.mesh() {
+                let name = node
+                    .name()
+                    .or_else(|| mesh.name())
+                    .map_or_else(|| format!("maillage {}", mesh.index()), str::to_owned);
+                for primitive in mesh.primitives() {
+                    if primitive.mode() != gltf::mesh::Mode::Triangles {
+                        continue;
+                    }
+                    let reader = primitive.reader(|b| buffers.get(b.index()).copied());
+                    let positions: Vec<[f32; 3]> = reader
+                        .read_positions()
+                        .ok_or_else(|| fail(format!("« {name} » n'a pas de positions")))?
+                        .collect();
+                    let normals: Option<Vec<[f32; 3]>> =
+                        reader.read_normals().map(Iterator::collect);
+                    let uvs: Option<Vec<[f32; 2]>> =
+                        reader.read_tex_coords(0).map(|tc| tc.into_f32().collect());
+                    let indices: Vec<u32> = match reader.read_indices() {
+                        Some(indices) => indices.into_u32().collect(),
+                        None => (0..positions.len() as u32).collect(),
+                    };
+                    if let Some(bad) = indices.iter().find(|&&i| i as usize >= positions.len()) {
+                        return Err(fail(format!(
+                            "« {name} » : indice {bad} pour {} sommets",
+                            positions.len()
+                        )));
+                    }
+                    let mut part = MeshData {
+                        name: name.clone(),
+                        vertices: positions
+                            .iter()
+                            .enumerate()
+                            .map(|(i, p)| Vertex3d {
+                                position: *p,
+                                normal: normals
+                                    .as_ref()
+                                    .and_then(|n| n.get(i).copied())
+                                    .unwrap_or([0.0, 1.0, 0.0]),
+                                uv: uvs
+                                    .as_ref()
+                                    .and_then(|u| u.get(i).copied())
+                                    .unwrap_or([0.0, 0.0]),
+                            })
+                            .collect(),
+                        indices,
+                        material: primitive.material().index().unwrap_or(default_material),
+                    };
+                    if normals.is_none() {
+                        part.compute_flat_normals();
+                    }
+                    part.transform(world);
+                    meshes.push(part);
+                }
+            }
+            stack.extend(node.children().map(|child| (child, world)));
+        }
+        if meshes.is_empty() {
+            return Err(fail(
+                "aucun maillage triangulé dans la scène par défaut du fichier".to_owned(),
+            ));
+        }
+        // Ordre stable et lisible : par nom (la pile inverse l'ordre des nœuds frères).
+        meshes.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(Self {
+            origin: origin.to_owned(),
+            meshes,
+            materials,
+            images,
+        })
+    }
+
+    /// Cube de `size` mètres centré sur l'origine, d'une couleur donnée.
+    #[must_use]
+    pub fn cube(size: f32, color: [f32; 4]) -> Self {
+        let h = size * 0.5;
+        let mut vertices = Vec::with_capacity(24);
+        let mut indices = Vec::with_capacity(36);
+        let faces = [
+            (Vec3::X, Vec3::Y),
+            (Vec3::NEG_X, Vec3::Y),
+            (Vec3::Y, Vec3::NEG_Z),
+            (Vec3::NEG_Y, Vec3::Z),
+            (Vec3::Z, Vec3::Y),
+            (Vec3::NEG_Z, Vec3::Y),
+        ];
+        for (normal, up) in faces {
+            let right = up.cross(normal);
+            let base = vertices.len() as u32;
+            for (u, v) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let p = (normal + right * u + up * v) * h;
+                vertices.push(Vertex3d {
+                    position: p.to_array(),
+                    normal: normal.to_array(),
+                    uv: [(u + 1.0) * 0.5, (1.0 - v) * 0.5],
+                });
+            }
+            indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+        Self::single("cube", vertices, indices, color)
+    }
+
+    /// Plan horizontal (normale +Y) de `size` mètres de côté, centré sur l'origine.
+    #[must_use]
+    pub fn plane(size: f32, color: [f32; 4]) -> Self {
+        let h = size * 0.5;
+        let vertices = [(-h, h), (h, h), (h, -h), (-h, -h)]
+            .iter()
+            .map(|&(x, z)| Vertex3d {
+                position: [x, 0.0, z],
+                normal: [0.0, 1.0, 0.0],
+                uv: [(x / size) + 0.5, (z / size) + 0.5],
+            })
+            .collect();
+        Self::single("plan", vertices, vec![0, 1, 2, 0, 2, 3], color)
+    }
+
+    fn single(name: &str, vertices: Vec<Vertex3d>, indices: Vec<u32>, color: [f32; 4]) -> Self {
+        Self {
+            origin: name.to_owned(),
+            meshes: vec![MeshData {
+                name: name.to_owned(),
+                vertices,
+                indices,
+                material: 0,
+            }],
+            materials: vec![MaterialData {
+                name: name.to_owned(),
+                base_color: color,
+                ..MaterialData::default()
+            }],
+            images: Vec::new(),
+        }
+    }
+
+    /// Boîte englobante (min, max) en mètres ; `None` si le modèle n'a aucun sommet.
+    #[must_use]
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.meshes
+            .iter()
+            .flat_map(|m| m.vertices.iter())
+            .fold(None, |acc, v| {
+                let p = Vec3::from(v.position);
+                Some(match acc {
+                    None => (p, p),
+                    Some((min, max)) => (min.min(p), max.max(p)),
+                })
+            })
+    }
+
+    /// Nombre total de triangles.
+    #[must_use]
+    pub fn triangle_count(&self) -> usize {
+        self.meshes.iter().map(|m| m.indices.len() / 3).sum()
+    }
+}
+
+impl MeshData {
+    /// Applique une transformation (position et normales).
+    pub fn transform(&mut self, matrix: Mat4) {
+        if matrix == Mat4::IDENTITY {
+            return;
+        }
+        let normal_matrix = Mat3::from_mat4(matrix).inverse().transpose();
+        let flips = matrix.determinant() < 0.0;
+        for v in &mut self.vertices {
+            v.position = matrix.transform_point3(Vec3::from(v.position)).to_array();
+            v.normal = (normal_matrix * Vec3::from(v.normal))
+                .normalize_or(Vec3::Y)
+                .to_array();
+        }
+        if flips {
+            // Une échelle négative retourne les triangles : on rétablit le sens anti-horaire.
+            for tri in self.indices.chunks_exact_mut(3) {
+                tri.swap(1, 2);
+            }
+        }
+    }
+
+    /// Calcule des normales par face (maillages exportés sans normales).
+    pub fn compute_flat_normals(&mut self) {
+        let mut normals = vec![Vec3::ZERO; self.vertices.len()];
+        for tri in self.indices.chunks_exact(3) {
+            let [a, b, c] =
+                [tri[0], tri[1], tri[2]].map(|i| Vec3::from(self.vertices[i as usize].position));
+            let n = (b - a).cross(c - a);
+            for &i in tri {
+                normals[i as usize] += n;
+            }
+        }
+        for (v, n) in self.vertices.iter_mut().zip(normals) {
+            v.normal = n.normalize_or(Vec3::Y).to_array();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cube_has_outward_ccw_faces() {
+        let cube = ModelData::cube(2.0, [1.0; 4]);
+        assert_eq!(cube.triangle_count(), 12);
+        let (min, max) = cube.bounds().unwrap();
+        assert_eq!((min, max), (Vec3::splat(-1.0), Vec3::splat(1.0)));
+        let mesh = &cube.meshes[0];
+        for tri in mesh.indices.chunks_exact(3) {
+            let [a, b, c] =
+                [tri[0], tri[1], tri[2]].map(|i| Vec3::from(mesh.vertices[i as usize].position));
+            let face_normal = (b - a).cross(c - a).normalize();
+            let center = (a + b + c) / 3.0;
+            assert!(
+                face_normal.dot(center) > 0.0,
+                "face tournée vers l'intérieur"
+            );
+            assert!(
+                (face_normal - Vec3::from(mesh.vertices[tri[0] as usize].normal)).length() < 1e-5
+            );
+        }
+    }
+
+    #[test]
+    fn transform_moves_positions_and_keeps_winding_with_mirror() {
+        let mut mesh = ModelData::cube(1.0, [1.0; 4]).meshes.remove(0);
+        let before = mesh.indices.clone();
+        mesh.transform(Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)));
+        assert_ne!(mesh.indices, before);
+        mesh.transform(Mat4::from_translation(Vec3::new(0.0, 5.0, 0.0)));
+        assert!(mesh.vertices.iter().all(|v| v.position[1] >= 4.5));
+    }
+
+    #[test]
+    fn garbage_is_rejected_with_blender_hint() {
+        let err = ModelData::from_glb_bytes(b"pas un glb", "maison.glb").unwrap_err();
+        let text = err.to_string();
+        assert!(
+            text.contains("maison.glb") && text.contains(".glb"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn missing_file_names_the_path() {
+        let err = ModelData::from_glb_file("introuvable/arbre.glb").unwrap_err();
+        assert!(err.to_string().contains("introuvable/arbre.glb"), "{err}");
+    }
+}

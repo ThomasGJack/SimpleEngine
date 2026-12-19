@@ -13,7 +13,10 @@ mod time;
 pub use engine::{DEFAULT_TICK_RATE, Engine, FixedStep, PressedKeys, Tick};
 pub use error::CoreError;
 pub use headless::{HeadlessOptions, HeadlessReport, run_headless};
-pub use interpolation::{PreviousTransform, interpolated_transform, snapshot_previous_transforms};
+pub use interpolation::{
+    PreviousTransform, PreviousTransform3d, interpolated_transform, interpolated_transform3d,
+    snapshot_previous_transforms,
+};
 pub use scene::{
     SCENE_EXTENSION, SCENE_VERSION, SceneEntity, SceneFile, SceneOrder, load_scene, load_scene_str,
     save_scene, scene_entities, scene_to_string, world_to_scene,
