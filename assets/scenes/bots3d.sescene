@@ -1,0 +1,7870 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "camera",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            38.0,
+            62.0
+          ]
+        },
+        "Camera3d": {
+          "fov": 50.0,
+          "far": 400.0,
+          "target": [
+            0.0,
+            0.0,
+            2.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [
+            -0.35,
+            -1.0,
+            -0.45
+          ],
+          "intensity": 3.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            5.0,
+            1.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/village.glb"
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                12.0,
+                0.01,
+                12.0
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 0",
+        "Transform3d": {
+          "translation": [
+            -47.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 1",
+        "Transform3d": {
+          "translation": [
+            -42.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.37
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 2",
+        "Transform3d": {
+          "translation": [
+            -37.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.74
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 3",
+        "Transform3d": {
+          "translation": [
+            -32.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.110000014
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 4",
+        "Transform3d": {
+          "translation": [
+            -27.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.48000002
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 5",
+        "Transform3d": {
+          "translation": [
+            -22.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.85
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 6",
+        "Transform3d": {
+          "translation": [
+            -17.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.22000003
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 7",
+        "Transform3d": {
+          "translation": [
+            -12.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.59000015
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 8",
+        "Transform3d": {
+          "translation": [
+            -7.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.96000004
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 9",
+        "Transform3d": {
+          "translation": [
+            -2.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.32999992
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 10",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.70000005
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 11",
+        "Transform3d": {
+          "translation": [
+            7.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.07000017
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 12",
+        "Transform3d": {
+          "translation": [
+            12.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.44000006
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 13",
+        "Transform3d": {
+          "translation": [
+            17.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.80999994
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 14",
+        "Transform3d": {
+          "translation": [
+            22.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.1800003
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 15",
+        "Transform3d": {
+          "translation": [
+            27.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5500002
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 16",
+        "Transform3d": {
+          "translation": [
+            32.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.9200001
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 17",
+        "Transform3d": {
+          "translation": [
+            37.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.28999996
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 18",
+        "Transform3d": {
+          "translation": [
+            42.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.65999985
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 19",
+        "Transform3d": {
+          "translation": [
+            47.5,
+            0.0,
+            -25.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.03000021
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 20",
+        "Transform3d": {
+          "translation": [
+            -47.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.4000001
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 21",
+        "Transform3d": {
+          "translation": [
+            -42.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.77
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 22",
+        "Transform3d": {
+          "translation": [
+            -37.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.14000034
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 23",
+        "Transform3d": {
+          "translation": [
+            -32.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5100002
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 24",
+        "Transform3d": {
+          "translation": [
+            -27.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8800001
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 25",
+        "Transform3d": {
+          "translation": [
+            -22.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.25
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 26",
+        "Transform3d": {
+          "translation": [
+            -17.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.6199999
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 27",
+        "Transform3d": {
+          "translation": [
+            -12.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.9899998
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 28",
+        "Transform3d": {
+          "translation": [
+            -7.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.3600006
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 29",
+        "Transform3d": {
+          "translation": [
+            -2.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.7300005
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 30",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.10000038
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 31",
+        "Transform3d": {
+          "translation": [
+            7.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.47000027
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 32",
+        "Transform3d": {
+          "translation": [
+            12.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.84000015
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 33",
+        "Transform3d": {
+          "translation": [
+            17.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.21000004
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 34",
+        "Transform3d": {
+          "translation": [
+            22.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5799999
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 35",
+        "Transform3d": {
+          "translation": [
+            27.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.9499998
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 36",
+        "Transform3d": {
+          "translation": [
+            32.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.3199997
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 37",
+        "Transform3d": {
+          "translation": [
+            37.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.69000053
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 38",
+        "Transform3d": {
+          "translation": [
+            42.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.06000042
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 39",
+        "Transform3d": {
+          "translation": [
+            47.5,
+            0.0,
+            -20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.4300003
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 40",
+        "Transform3d": {
+          "translation": [
+            -47.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8000002
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 41",
+        "Transform3d": {
+          "translation": [
+            -42.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.17000008
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 42",
+        "Transform3d": {
+          "translation": [
+            -37.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.53999996
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 43",
+        "Transform3d": {
+          "translation": [
+            -32.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.90999985
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 44",
+        "Transform3d": {
+          "translation": [
+            -27.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.2800007
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 45",
+        "Transform3d": {
+          "translation": [
+            -22.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.6499996
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 46",
+        "Transform3d": {
+          "translation": [
+            -17.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.020000458
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 47",
+        "Transform3d": {
+          "translation": [
+            -12.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.3899994
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 48",
+        "Transform3d": {
+          "translation": [
+            -7.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.7600002
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 49",
+        "Transform3d": {
+          "translation": [
+            -2.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.13000107
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 50",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 51",
+        "Transform3d": {
+          "translation": [
+            7.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.87000084
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 52",
+        "Transform3d": {
+          "translation": [
+            12.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.23999977
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 53",
+        "Transform3d": {
+          "translation": [
+            17.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.6100006
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 54",
+        "Transform3d": {
+          "translation": [
+            22.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.97999954
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 55",
+        "Transform3d": {
+          "translation": [
+            27.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.35000038
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 56",
+        "Transform3d": {
+          "translation": [
+            32.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.7200012
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 57",
+        "Transform3d": {
+          "translation": [
+            37.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.09000015
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 58",
+        "Transform3d": {
+          "translation": [
+            42.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.460001
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 59",
+        "Transform3d": {
+          "translation": [
+            47.5,
+            0.0,
+            -15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8299999
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 60",
+        "Transform3d": {
+          "translation": [
+            -47.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.20000076
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 61",
+        "Transform3d": {
+          "translation": [
+            -42.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5699997
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 62",
+        "Transform3d": {
+          "translation": [
+            -37.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.94000053
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 63",
+        "Transform3d": {
+          "translation": [
+            -32.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.30999947
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 64",
+        "Transform3d": {
+          "translation": [
+            -27.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.6800003
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 65",
+        "Transform3d": {
+          "translation": [
+            -22.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.050001144
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 66",
+        "Transform3d": {
+          "translation": [
+            -17.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.42000008
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 67",
+        "Transform3d": {
+          "translation": [
+            -12.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.7900009
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 68",
+        "Transform3d": {
+          "translation": [
+            -7.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.15999985
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 69",
+        "Transform3d": {
+          "translation": [
+            -2.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5300007
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 70",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8999996
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 71",
+        "Transform3d": {
+          "translation": [
+            7.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.27000046
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 72",
+        "Transform3d": {
+          "translation": [
+            12.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.6399994
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 73",
+        "Transform3d": {
+          "translation": [
+            17.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.010000229
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 74",
+        "Transform3d": {
+          "translation": [
+            22.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.38000107
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 75",
+        "Transform3d": {
+          "translation": [
+            27.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.75
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 76",
+        "Transform3d": {
+          "translation": [
+            32.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.12000084
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 77",
+        "Transform3d": {
+          "translation": [
+            37.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.48999977
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 78",
+        "Transform3d": {
+          "translation": [
+            42.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8600006
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 79",
+        "Transform3d": {
+          "translation": [
+            47.5,
+            0.0,
+            -10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.22999954
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 80",
+        "Transform3d": {
+          "translation": [
+            -47.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.6000004
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 81",
+        "Transform3d": {
+          "translation": [
+            -42.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.9700012
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 82",
+        "Transform3d": {
+          "translation": [
+            -37.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.34000015
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 83",
+        "Transform3d": {
+          "translation": [
+            -32.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.710001
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 84",
+        "Transform3d": {
+          "translation": [
+            -27.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.07999992
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 85",
+        "Transform3d": {
+          "translation": [
+            -22.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.45000076
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 86",
+        "Transform3d": {
+          "translation": [
+            -17.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8199997
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 87",
+        "Transform3d": {
+          "translation": [
+            -12.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.18999863
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 88",
+        "Transform3d": {
+          "translation": [
+            -7.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5600014
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 89",
+        "Transform3d": {
+          "translation": [
+            -2.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.9300003
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 90",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.29999924
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 91",
+        "Transform3d": {
+          "translation": [
+            7.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.670002
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 92",
+        "Transform3d": {
+          "translation": [
+            12.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.040000916
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 93",
+        "Transform3d": {
+          "translation": [
+            17.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.40999985
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 94",
+        "Transform3d": {
+          "translation": [
+            22.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.7799988
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 95",
+        "Transform3d": {
+          "translation": [
+            27.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.15000153
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 96",
+        "Transform3d": {
+          "translation": [
+            32.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.52000046
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 97",
+        "Transform3d": {
+          "translation": [
+            37.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8899994
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 98",
+        "Transform3d": {
+          "translation": [
+            42.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.26000214
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 99",
+        "Transform3d": {
+          "translation": [
+            47.5,
+            0.0,
+            -5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.63000107
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 100",
+        "Transform3d": {
+          "translation": [
+            -47.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 101",
+        "Transform3d": {
+          "translation": [
+            -42.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.36999893
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 102",
+        "Transform3d": {
+          "translation": [
+            -37.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.7400017
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 103",
+        "Transform3d": {
+          "translation": [
+            -32.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.11000061
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 104",
+        "Transform3d": {
+          "translation": [
+            -27.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.47999954
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 105",
+        "Transform3d": {
+          "translation": [
+            -22.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8500023
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 106",
+        "Transform3d": {
+          "translation": [
+            -17.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.22000122
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 107",
+        "Transform3d": {
+          "translation": [
+            -12.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.59000015
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 108",
+        "Transform3d": {
+          "translation": [
+            -7.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.9599991
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 109",
+        "Transform3d": {
+          "translation": [
+            -2.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.33000183
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 110",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.70000076
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 111",
+        "Transform3d": {
+          "translation": [
+            7.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.069999695
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 112",
+        "Transform3d": {
+          "translation": [
+            12.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.44000244
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 113",
+        "Transform3d": {
+          "translation": [
+            17.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8100014
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 114",
+        "Transform3d": {
+          "translation": [
+            22.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.1800003
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 115",
+        "Transform3d": {
+          "translation": [
+            27.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.54999924
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 116",
+        "Transform3d": {
+          "translation": [
+            32.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.920002
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 117",
+        "Transform3d": {
+          "translation": [
+            37.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.29000092
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 118",
+        "Transform3d": {
+          "translation": [
+            42.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.65999985
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 119",
+        "Transform3d": {
+          "translation": [
+            47.5,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.02999878
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 120",
+        "Transform3d": {
+          "translation": [
+            -47.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.40000153
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 121",
+        "Transform3d": {
+          "translation": [
+            -42.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.77000046
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 122",
+        "Transform3d": {
+          "translation": [
+            -37.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.13999939
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 123",
+        "Transform3d": {
+          "translation": [
+            -32.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.51000214
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 124",
+        "Transform3d": {
+          "translation": [
+            -27.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.88000107
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 125",
+        "Transform3d": {
+          "translation": [
+            -22.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.25
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 126",
+        "Transform3d": {
+          "translation": [
+            -17.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.61999893
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 127",
+        "Transform3d": {
+          "translation": [
+            -12.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.9900017
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 128",
+        "Transform3d": {
+          "translation": [
+            -7.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.3600006
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 129",
+        "Transform3d": {
+          "translation": [
+            -2.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.72999954
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 130",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.10000229
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 131",
+        "Transform3d": {
+          "translation": [
+            7.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.47000122
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 132",
+        "Transform3d": {
+          "translation": [
+            12.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.84000015
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 133",
+        "Transform3d": {
+          "translation": [
+            17.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.20999908
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 134",
+        "Transform3d": {
+          "translation": [
+            22.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.58000183
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 135",
+        "Transform3d": {
+          "translation": [
+            27.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.95000076
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 136",
+        "Transform3d": {
+          "translation": [
+            32.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.3199997
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 137",
+        "Transform3d": {
+          "translation": [
+            37.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.69000244
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 138",
+        "Transform3d": {
+          "translation": [
+            42.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.060001373
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 139",
+        "Transform3d": {
+          "translation": [
+            47.5,
+            0.0,
+            5.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.4300003
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 140",
+        "Transform3d": {
+          "translation": [
+            -47.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.79999924
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 141",
+        "Transform3d": {
+          "translation": [
+            -42.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.17000198
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 142",
+        "Transform3d": {
+          "translation": [
+            -37.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5400009
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 143",
+        "Transform3d": {
+          "translation": [
+            -32.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.90999985
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 144",
+        "Transform3d": {
+          "translation": [
+            -27.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.27999878
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 145",
+        "Transform3d": {
+          "translation": [
+            -22.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.6500015
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 146",
+        "Transform3d": {
+          "translation": [
+            -17.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.020000458
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 147",
+        "Transform3d": {
+          "translation": [
+            -12.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.3899994
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 148",
+        "Transform3d": {
+          "translation": [
+            -7.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.76000214
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 149",
+        "Transform3d": {
+          "translation": [
+            -2.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.13000107
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 150",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 151",
+        "Transform3d": {
+          "translation": [
+            7.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.86999893
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 152",
+        "Transform3d": {
+          "translation": [
+            12.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.24000168
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 153",
+        "Transform3d": {
+          "translation": [
+            17.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.6100006
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 154",
+        "Transform3d": {
+          "translation": [
+            22.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.97999954
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 155",
+        "Transform3d": {
+          "translation": [
+            27.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.3500023
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 156",
+        "Transform3d": {
+          "translation": [
+            32.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.7200012
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 157",
+        "Transform3d": {
+          "translation": [
+            37.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.09000015
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 158",
+        "Transform3d": {
+          "translation": [
+            42.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.45999908
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 159",
+        "Transform3d": {
+          "translation": [
+            47.5,
+            0.0,
+            10.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.83000183
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 160",
+        "Transform3d": {
+          "translation": [
+            -47.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.20000076
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 161",
+        "Transform3d": {
+          "translation": [
+            -42.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5699997
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 162",
+        "Transform3d": {
+          "translation": [
+            -37.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.94000244
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 163",
+        "Transform3d": {
+          "translation": [
+            -32.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.31000137
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 164",
+        "Transform3d": {
+          "translation": [
+            -27.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.6800003
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 165",
+        "Transform3d": {
+          "translation": [
+            -22.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.049999237
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 166",
+        "Transform3d": {
+          "translation": [
+            -17.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.42000198
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 167",
+        "Transform3d": {
+          "translation": [
+            -12.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.7900009
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 168",
+        "Transform3d": {
+          "translation": [
+            -7.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.15999985
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 169",
+        "Transform3d": {
+          "translation": [
+            -2.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5300026
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 170",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.9000015
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 171",
+        "Transform3d": {
+          "translation": [
+            7.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.27000046
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 172",
+        "Transform3d": {
+          "translation": [
+            12.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.6399994
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 173",
+        "Transform3d": {
+          "translation": [
+            17.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.010002136
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 174",
+        "Transform3d": {
+          "translation": [
+            22.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.37999725
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 175",
+        "Transform3d": {
+          "translation": [
+            27.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.75
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 176",
+        "Transform3d": {
+          "translation": [
+            32.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.12000275
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 177",
+        "Transform3d": {
+          "translation": [
+            37.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.48999786
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 178",
+        "Transform3d": {
+          "translation": [
+            42.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8600006
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 179",
+        "Transform3d": {
+          "translation": [
+            47.5,
+            0.0,
+            15.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.23000336
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 180",
+        "Transform3d": {
+          "translation": [
+            -47.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5999985
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 181",
+        "Transform3d": {
+          "translation": [
+            -42.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.9700012
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 182",
+        "Transform3d": {
+          "translation": [
+            -37.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.34000397
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 183",
+        "Transform3d": {
+          "translation": [
+            -32.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.7099991
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 184",
+        "Transform3d": {
+          "translation": [
+            -27.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.08000183
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 185",
+        "Transform3d": {
+          "translation": [
+            -22.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.45000458
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 186",
+        "Transform3d": {
+          "translation": [
+            -17.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8199997
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 187",
+        "Transform3d": {
+          "translation": [
+            -12.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.19000244
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 188",
+        "Transform3d": {
+          "translation": [
+            -7.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.55999756
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 189",
+        "Transform3d": {
+          "translation": [
+            -2.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.9300003
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 190",
+        "Transform3d": {
+          "translation": [
+            2.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.30000305
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 191",
+        "Transform3d": {
+          "translation": [
+            7.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.66999817
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 192",
+        "Transform3d": {
+          "translation": [
+            12.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.040000916
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 193",
+        "Transform3d": {
+          "translation": [
+            17.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.41000366
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 194",
+        "Transform3d": {
+          "translation": [
+            22.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.7799988
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 195",
+        "Transform3d": {
+          "translation": [
+            27.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.15000153
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 196",
+        "Transform3d": {
+          "translation": [
+            32.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            1.0,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.5200043
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 197",
+        "Transform3d": {
+          "translation": [
+            37.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            1.0,
+            0.8,
+            0.85,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.8899994
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 198",
+        "Transform3d": {
+          "translation": [
+            42.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.6,
+            0.8,
+            0.7,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.26000214
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "bot 199",
+        "Transform3d": {
+          "translation": [
+            47.5,
+            0.0,
+            20.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/personnage.glb",
+          "tint": [
+            0.8,
+            0.8,
+            0.54999995,
+            1.0
+          ]
+        },
+        "Animator": {
+          "clip": "marche",
+          "time": 0.62999725
+        },
+        "RigidBody3d": {
+          "kind": "kinematic"
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.6,
+              "radius": 0.3
+            }
+          }
+        },
+        "Script": {
+          "path": "bot_marche.luau"
+        }
+      }
+    }
+  ]
+}

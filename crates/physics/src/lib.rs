@@ -20,7 +20,7 @@ pub use components::{BodyKind, Collider, ColliderShape, RigidBody};
 pub use error::PhysicsError;
 pub use physics3d::{
     Collider3d, ColliderShape3d, DEFAULT_GRAVITY_3D, Physics3d, Physics3dConfig, RigidBody3d,
-    install_physics3d, physics3d_step, register_physics3d_components,
+    add_physics3d_systems, install_physics3d, physics3d_step, register_physics3d_components,
 };
 pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,

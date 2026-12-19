@@ -225,6 +225,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     }
     register_script_component(&mut engine.registry)?;
     register_physics_components(&mut engine.registry)?;
+    se_physics::register_physics3d_components(&mut engine.registry)?;
     // Pixel art : animations de spritesheets (.seanim relus à chaud).
     register_pixel_components(&mut engine.registry)?;
     engine
@@ -247,6 +248,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     }
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
+    se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
     say!(

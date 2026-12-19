@@ -551,10 +551,15 @@ pub fn register_physics3d_components(registry: &mut ComponentRegistry) -> Result
 /// Voir [`register_physics3d_components`].
 pub fn install_physics3d(engine: &mut Engine, config: Physics3dConfig) -> Result<(), EcsError> {
     register_physics3d_components(&mut engine.registry)?;
+    add_physics3d_systems(engine, config);
+    Ok(())
+}
+
+/// Ajoute les ressources et le système [`physics3d_step`] (après les scripts).
+pub fn add_physics3d_systems(engine: &mut Engine, config: Physics3dConfig) {
     engine.world.insert_resource(config);
     engine.world.insert_resource(Physics3d::default());
     engine.add_fixed_systems(physics3d_step);
-    Ok(())
 }
 
 #[cfg(test)]
