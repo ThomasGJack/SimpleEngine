@@ -873,7 +873,7 @@ mod tests {
         let kit = default_kit();
         let city = City::generate(&params(), &kit).unwrap();
         let entities = city.entities(&kit).unwrap();
-        let buildings = entities.iter().filter(|e| e.contains_key("NavObstacle") && e["CityPiece"]["kind"] == "building").count();
+        let buildings = entities.iter().filter(|e| e.contains_key("NavObstacle") && e.get("CityPiece").is_some_and(|c| c["kind"] == "building")).count();
         assert_eq!(buildings, city.buildings.len());
         assert!(entities.iter().any(|e| e.contains_key("Landmark")));
         assert!(entities.iter().any(|e| e.contains_key("DirectionalLight")));

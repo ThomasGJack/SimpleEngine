@@ -504,6 +504,8 @@ pub fn nav_step_agents(world: &mut World) {
                 stats.paths_invalidated += 1;
             }
             let mut dir = None;
+            // But recalé sur le navmesh (une place dont le centre est une fontaine).
+            let mut goal = dest;
             match agent.mode {
                 NavMode::Path => {
                     let stale = path.goal != Some(dest)
@@ -539,6 +541,9 @@ pub fn nav_step_agents(world: &mut World) {
                         {
                             path.next += 1;
                         }
+                        if let Some(last) = path.points.last() {
+                            goal = *last;
+                        }
                         if let Some(target) = path.points.get(path.next) {
                             dir = Some((*target - pos).normalize_or_zero());
                             agent.state = NavState::Moving;
@@ -548,6 +553,7 @@ pub fn nav_step_agents(world: &mut World) {
                 NavMode::Flow => match nav.flows.get(mesh, dest, &mut flow_budget) {
                     Ok(Some(field)) => match field.direction(pos) {
                         Some(d) => {
+                            goal = field.goal();
                             dir = Some(d);
                             agent.state = NavState::Moving;
                         }
@@ -636,7 +642,7 @@ pub fn nav_step_agents(world: &mut World) {
                 let v = new - pos;
                 transform.rotation.y = (-v.x).atan2(-v.y).to_degrees();
             }
-            let remaining = new.distance(dest);
+            let remaining = new.distance(goal);
             // Arrivée, y compris « dans la foule » : bloqué tout près du but.
             let crowded = agent.stuck_ticks > settings.stuck_repath_ticks
                 && remaining < agent.arrive_radius * 4.0 + contact;
