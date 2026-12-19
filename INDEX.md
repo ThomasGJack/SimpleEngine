@@ -20,7 +20,7 @@ Dernière mise à jour : phase 10, après les phases 6 à 9, 11, 12, 14 à 17
 | `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
 | `editor` (paquet `editor`, binaire + bibliothèque) | Éditeur egui | 0, 6 | Phase 6 faite (egui_dock, 6 panneaux, Play/Pause/Step/Stop, Paramètres > IA, serveur MCP intégré) |
 | `input` (paquet `se_input`) | Système d'actions | 7 | Phase 7 faite (`input.toml`, clavier `winit`, manettes `gilrs`) |
-| `audio` (paquet `se_audio`) | kira | 7 | Phase 7 faite (bus musique / effets / UI, moteur muet, réglages TOML) |
+| `audio` (paquet `se_audio`) | kira | 7, 55 | Phase 7 faite (bus musique / effets / UI, moteur muet, réglages TOML) ; phase 55 faite (audio spatial : occlusion, réverbération par pièce, musique dynamique, carte du son) |
 | `ui` (paquet `se_ui`) | UI en jeu (taffy) | 7 | Phase 7 faite (panneau, texte, image, bouton, focus, rendu par sprites) |
 | `i18n` (paquet `se_i18n`) | Localisation | 7 | Phase 7 faite (clés, JSON par langue, secours, `{arguments}`) |
 | `net` (paquet `se_net`) | Protocole, réplication, prédiction, AOI | 8–9 | Phase 8 faite (renet2, handshake versionné, jetons de session, réplication des composants marqués, prédiction, interpolation, latence simulée) |
@@ -112,7 +112,7 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 |---|---|---|---|
 | `host` | `crates/script/src/host.rs` | `ScriptHost` (`new`, `watch`, `reload`, `check`, `poll_changes`, `run_tick`, `loaded`, `reload_count`, `load_error`, `set_budget`, `set_load_filter`, `load_global`, `unload`, `unload_prefix`, `is_known`, `globals`, champ `logs`), `LoadFilter`, `run_scripts` (système exclusif), `DEFAULT_TICK_BUDGET` | Machine Luau sandboxée, un environnement gelé par script. Par tick : `on_start()` des scripts globaux (re)chargés, `on_tick(dt)` des globaux, puis `on_tick(self, dt)` des entités par ordre d'ID |
 | `api` | `crates/script/src/api.rs` | (interne) `entity.get/set/remove/create/delete/exists`, `world.query/tick`, `input.key_down(nom)`, `log.info/warn/error` | API exposée ; écritures = `Command::apply` |
-| `game` | `crates/script/src/game.rs` | `ScriptActions` (`new`, `record`, `release_all`, `end_tick`, `pressed`, `just_pressed`, `just_released`, `value`, `known`), `ScriptAudio` (`push`, `drain`, `volume`, `pending`), `AudioRequest`, `ScriptI18n`, `AUDIO_BUSES`, `MAX_PENDING_AUDIO` | Ressources ECS entre scripts et jeu : fronts gardés jusqu'au tick suivant, file audio jouée par la fenêtre |
+| `game` | `crates/script/src/game.rs` | `ScriptActions` (`new`, `record`, `release_all`, `end_tick`, `pressed`, `just_pressed`, `just_released`, `value`, `known`), `ScriptAudio` (`push`, `drain`, `volume`, `pending`), `AudioRequest` (dont `MusicState`, phase 55), `ScriptI18n`, `AUDIO_BUSES`, `MAX_PENDING_AUDIO` | Ressources ECS entre scripts et jeu : fronts gardés jusqu'au tick suivant, file audio jouée par la fenêtre |
 | `component` | `crates/script/src/component.rs` | `Script` (`path`), `Data` (objet JSON libre), `register_script_component` | Composants « Script » et « Data » (état de gameplay des scripts, dans l'ECS) |
 | `convert` | `crates/script/src/convert.rs` | (interne) `json_to_lua`, `lua_to_json` | JSON des composants ↔ tables Luau |
 | `log` | `crates/script/src/log.rs` | `ScriptLogs` (`push`, `push_lua_error`, `entries`, `since`), `ScriptLog`, `LogLevel` | Console : fichier + ligne |
@@ -132,11 +132,13 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `config` | `crates/mcp/src/config.rs` | `McpConfig` (`load_or_create`, `save`, `with_client`, `client_by_token`), `ClientEntry`, `Permission`, `generate_token`, `DEFAULT_PORT` (7878) | Configuration TOML versionnée |
 | `journal` | `crates/mcp/src/journal.rs` | `McpLog`, `McpLogEntry` | Journal IA (client, outil, paramètres, résultat) |
 | `game_data` | `crates/mcp/src/game_data.rs` | (interne) `defs`, `call` | Phase 7 : outils des fichiers de jeu (`input.toml`, traductions, sons), confirmation avant écrasement |
+| `audio` | `crates/mcp/src/audio.rs` | (interne) `audio_tool_defs`, `ToolContext::call_audio` | Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state` (`Command::WriteFile`, annulable), `request_music` |
+
 | `model_info` | `crates/mcp/src/model_info.rs` | (interne) `def`, `call` | Phase 18 : outil `inspect_model` (bornes, triangles, matériaux, os, animations d'un `.glb`, sans GPU) |
 | `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
 
-Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`.
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`).
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
 Test phase 11 : `crates/mcp/tests/resource_tools.rs` (l'IA crée, écrit, redémarre et arrête une ressource uniquement par MCP).
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
@@ -158,11 +160,17 @@ Phase 42 : `crates/mcp/tests/catalog.rs` — chaque outil déclaré est réellem
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `info` | `crates/audio/src/info.rs` | `SoundInfo`, `sound_info` | Durée, crête, niveau moyen d'un son (outil MCP `check_sound`) |
-| `engine` | `crates/audio/src/engine.rs` | `AudioEngine` (`new`, `new_silent`, `new_or_silent`, `output`, `set_volume`, `volume`, `set_master_volume`, `master_volume`, `preload`, `play`, `play_music`, `stop_music`, `current_music`, `played_count`), `Bus` (`Music`, `Effects`, `Ui`, `ALL`, `name`, `FromStr`), `AudioOutput`, `volume_to_decibels` | kira : un sous-bus par catégorie, cache des sons, musique en boucle ; moteur muet (backend factice) pour serveur et tests |
+| `engine` | `crates/audio/src/engine.rs` | `AudioEngine` (`new`, `new_silent`, `new_or_silent`, `output`, `set_volume`, `volume`, `set_master_volume`, `master_volume`, `preload`, `play`, `play_music`, `stop_music`, `current_music`, `played_count`, `crossfade_music`, `set_ambience`, `ambience`, `play_spatial`, `update_voice`, `stop_voice`, `voice_finished`, `voice_hearing`, `voice_count`), `VoiceId`, `Bus` (`Music`, `Effects`, `Ui`, `ALL`, `name`, `FromStr`), `AudioOutput`, `volume_to_decibels` | kira : un sous-bus par catégorie, cache des sons, musique en boucle ; moteur muet (backend factice) pour serveur et tests |
+| `acoustics` | `crates/audio/src/acoustics.rs` | `Acoustics` (`zone_at`, `ambience`, `hear`), `Hearing`, `Ambience`, `Listener`, `Source`, `Zone`, `Obstacle`, `Aabb`, `ReverbParams`, `REVERB_PRESETS`, `reverb_preset`, `reverb_preset_names`, `distance_attenuation`, `OPEN_CUTOFF_HZ`, `MIN_CUTOFF_HZ` | Phase 55 : calcul déterministe sans carte son — distance, occlusion (segment × boîtes, passe-bas), réverbération selon la pièce |
+| `components` | `crates/audio/src/components.rs` | `AudioListener`, `AudioEmitter`, `ReverbZone`, `AudioOccluder` (`effective_absorption`), `MusicTrigger`, `OCCLUDER_MATERIALS`, `register_audio_components`, `entity_pose`, `find_listener`, `collect_acoustics` | Composants ECS de l'audio spatial (placés par `Transform3d` ou `Transform`) |
+| `music` | `crates/audio/src/music.rs` | `MusicConfig` (`load`, `save`, `validate`, `state`, `names`, `upsert`), `MusicState`, `MusicDirector` (ressource : `new`, `request`, `trigger`, `release`, `activate`, `is_active`, `desired`, `current`, `update`, `set_config`), `MusicChange`, `MUSIC_CONFIG_FILE`, `MUSIC_CONFIG_VERSION` | Musique dynamique : états à priorité + maintien (`hold_secs`) + fondu ; `assets/audio/music.toml` |
+| `spatial` | `crates/audio/src/spatial.rs` | `SpatialAudio` (`new`, `sync`, `voice_of`, `stop_all`), `SpatialReport`, `drive_music`, `hear_all`, `emitter_source`, `load_music_director` | Applique le monde ECS au moteur : une voix kira par source (passe-bas + envoi réverb), réverb de la pièce de l'auditeur, musique |
+| `map` | `crates/audio/src/map.rs` | `render_audio_map`, `AudioMap`, `AudioMapOptions`, `MapPlane` | Carte PNG vue de dessus de la propagation du son (outil MCP `audio_map`) |
 | `settings` | `crates/audio/src/settings.rs` | `AudioSettings` (`volume`, `set_volume`, `apply`, `load`, `load_or_default`, `save`), `AUDIO_SETTINGS_VERSION` | Volumes du joueur en TOML |
 | `error` | `crates/audio/src/error.rs` | `AudioError` | « son « x.ogg » illisible : … (formats acceptés : .ogg, .wav) » |
 
 Fonctionnalité `device` (cpal, carte son) : activée par le client, pas par le serveur ni `se_mcp`. Test : `crates/audio/tests/buses.rs`. Sons de démo (générés) : `assets/audio/*.ogg`.
+Phase 55 — validation : `crates/audio/tests/house.rs` (scène `assets/scenes/maison_audio.sescene` : occlusion, réverbération par pièce, musique de combat ; `SE_AUDIO_MAP_OUT=<dossier>` écrit la carte du son). Musiques de démo `music_exploration.ogg`, `music_combat.ogg`, son `radio.ogg` (générés avec ffmpeg). Luau : `audio.music_state(nom, durée?)`, `audio.release_music_state(nom)`.
 
 ### ui (`se_ui`)
 
@@ -225,7 +233,7 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 | `console` | `crates/client/src/console.rs` | `Console` (`spawn`, `pump`), `execute_line` | Console texte (`restart <ressource>`, `list`…) lue sur stdin, exécutée sur le fil du moteur |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
 | `game` | `crates/client/src/game.rs` | `GameSource` (`from_pak`, `from_project`, `pak_next_to_exe`, `platform_config`), `PlayerSettings`, `SETTINGS_FILE` | Jeu lancé (archive ou projet) et réglages du joueur |
-| `game_io` | `crates/client/src/game_io.rs` | `GameIo` (`load`, `reload`, `reload_if_changed`, `handle_key_event`, `release_all`, `before_ticks`, `after_ticks`, `stop`, `has_actions`), `INPUT_FILE`, `I18N_DIR` | `assets/input.toml` + manettes → `ScriptActions` ; `ScriptAudio` → `se_audio` (carte son ouverte au 1er son) ; `assets/i18n/` → `ScriptI18n` ; relecture auto des fichiers modifiés. Utilisé par le client et l'éditeur |
+| `game_io` | `crates/client/src/game_io.rs` | `GameIo` (`load`, `reload`, `reload_if_changed`, `handle_key_event`, `release_all`, `before_ticks`, `after_ticks`, `stop`, `has_actions`), `INPUT_FILE`, `I18N_DIR` | `assets/input.toml` + manettes → `ScriptActions` ; `ScriptAudio` → `se_audio` (carte son ouverte au 1er son) ; audio spatial + musique dynamique (`SpatialAudio`, `assets/audio/music.toml`) ; `assets/i18n/` → `ScriptI18n` ; relecture auto des fichiers modifiés. Utilisé par le client et l'éditeur |
 | `pong` | `crates/client/src/pong.rs` | `Pong` (`new`, `frame`, `sprites`, `set_language`, `screen`, `button_labels`, `focused_label`, `wants_quit`, `camera`, `ui_size`), `Screen`, `Game`, `PongSettings`, `CLEAR_COLOR` | Démo phase 7 : menu traduit, manette, bus audio, UI en jeu (sans fenêtre, pilotable par les tests) |
 
 Tests, outils et données :
@@ -411,6 +419,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 |---|---|---|
 | `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` | `crates/mcp/src/dispatch.rs` | 5 (servis aussi par l'éditeur en phase 6) |
 | `sprite_create` (dont import Aseprite), `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` | `crates/mcp/src/pixel.rs` | 14 |
+| `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` | `crates/mcp/src/audio.rs` | 55 |
 | `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
 | `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
@@ -427,6 +436,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `input.toml` | `se_input::InputMap::load` | `InputMap::to_toml_string` | `crates/input/src/map.rs` |
 | `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
 | réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
+| `audio/music.toml` (musique dynamique) | `se_audio::MusicConfig::load` | `MusicConfig::save` | `crates/audio/src/music.rs` |
 | `.seserver` | `se_net::ServerConfig::load` | (à la main) | `crates/net/src/config.rs` |
 | `.seres` | `se_resources::ResourceManifest::load` | `ResourceManifest::to_toml` | `crates/resources/src/manifest.rs` |
 | `.semanifest` | `se_assets::AssetManifest::load` | `se_assets::AssetManifest::save` | `crates/assets/src/manifest.rs` |

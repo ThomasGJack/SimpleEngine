@@ -20,4 +20,13 @@ pub enum AudioError {
     /// Fichier de réglages invalide.
     #[error("réglages audio « {path} » : {reason}")]
     Settings { path: PathBuf, reason: String },
+    /// Préréglage de réverbération inconnu.
+    #[error("préréglage de réverbération « {name} » inconnu ; préréglages : {known}")]
+    UnknownPreset { name: String, known: String },
+    /// État musical inconnu.
+    #[error("état musical « {name} » inconnu ; états définis : {known}")]
+    UnknownMusicState { name: String, known: String },
+    /// Fichier de musique dynamique invalide.
+    #[error("musique dynamique « {path} » : {reason}")]
+    Music { path: PathBuf, reason: String },
 }
