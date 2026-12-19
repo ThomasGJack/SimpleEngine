@@ -13,3 +13,4 @@ Thumbs.db
 .env
 *.local.toml
 .claude/settings.local.json
+.simpleengine/

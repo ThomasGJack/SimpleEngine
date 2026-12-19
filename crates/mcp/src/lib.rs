@@ -1,0 +1,27 @@
+//! `se_mcp` — serveur MCP de SimpleEngine : une IA pilote le moteur par des outils.
+//!
+//! Phase 5. Architecture :
+//!
+//! - [`McpServer`] tourne dans un fil à part (runtime `tokio`), en HTTP « Streamable »
+//!   sur `127.0.0.1` uniquement (jeton obligatoire), ou en stdio.
+//! - Chaque appel d'outil devient une [`McpRequest`] envoyée au fil du moteur, qui la
+//!   traite avec [`handle_request`] entre deux images : le monde n'est jamais partagé
+//!   entre fils.
+//! - Les outils qui modifient le monde passent par `se_command` (annulables, journalisés
+//!   avec la source `Mcp { client, tool }`). Chaque appel est aussi noté dans [`McpLog`].
+
+mod bridge;
+mod config;
+mod dispatch;
+mod journal;
+mod server;
+mod tools;
+
+pub use bridge::{McpRequest, ToolContent, ToolReply};
+pub use config::{
+    ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
+};
+pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
+pub use journal::{McpLog, McpLogEntry};
+pub use server::{McpServer, client_config_snippet};
+pub use tools::{ToolDef, tool_defs};

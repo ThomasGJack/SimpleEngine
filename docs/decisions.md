@@ -164,3 +164,18 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Erreurs | Fichier + ligne extraits du message Luau, une même erreur d'exécution n'est notée qu'une fois | Console lisible, `get_logs` (phase 5) |
 | Boucle infinie | Interruption Luau après 250 ms par appel (`set_budget`) | Un script ne gèle pas le serveur |
 | JSON ↔ Luau | Conversion manuelle | `serde_json` utilise `arbitrary_precision`, incompatible avec le serde de `mlua` |
+
+## MCP (phase 5)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Versions | `rmcp` 3.16 (`server`, `transport-io`, `transport-streamable-http-server`), `tokio` 1, `axum` 0.8 (sans fonctionnalités par défaut), `tokio-util` 0.7, `base64` 0.22, `toml` 1 | `axum` sert le service tower de `rmcp` (comme ses exemples) et porte le contrôle du jeton ; `base64` encode les captures |
+| Fils | Serveur dans son propre fil (`tokio`, 2 workers) ; chaque appel devient une `McpRequest` traitée par le fil du moteur entre deux images (`McpRuntime::pump`) ; délai de 30 s | Le monde ECS n'est jamais partagé entre fils ; `tokio` reste confiné au réseau |
+| Sécurité | Écoute **toujours** sur `127.0.0.1` ; jeton `Authorization: Bearer` obligatoire (401 sinon) ; jeton de 256 bits généré à la création de `.simpleengine/mcp.toml` (ignoré par git) | Règles CLAUDE.md §8 |
+| Permissions | `read`, `scenes`, `scripts`, `run` par client ; refus explicite (« permission « scenes » requise… ; le client « x » a : read ») | |
+| Confirmations | `delete_entity`, `save_scene` (écrasement) et `write_script` (écrasement) exigent `confirm: true`, sinon une erreur explique comment confirmer | Un client MCP n'a pas de boîte de dialogue |
+| Annulation | Toute modification passe par `CommandHistory` avec la source `Mcp { client, tool }` ; `load_scene` = un lot (`Batch`) annulable d'un coup ; outils `undo`/`redo` ajoutés | Ctrl+Z dans le moteur annule l'IA |
+| Journal IA | `McpLog` : client, outil, paramètres (sources de script abrégées), résultat, pour **chaque** appel, lecture comprise | Panneau Journal IA (phase 6) |
+| Captures | Rendu hors écran avec un contexte GPU dédié (`Capturer`), PNG en base64 ; cadre toute la scène par défaut | Indépendant de la fenêtre et du mode headless |
+| Chemins | Relatifs au dossier `assets` (scènes) ou des scripts, sans `..` ni racine, extension vérifiée | Pas d'accès hors du projet |
+| stdio | `client --mcp-stdio <client>` : permissions de ce client de la configuration ; les messages du moteur passent sur stderr | stdout est réservé au protocole |

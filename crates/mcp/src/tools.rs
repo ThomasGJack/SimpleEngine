@@ -1,0 +1,175 @@
+//! Liste des outils MCP : nom, description, schéma des arguments, permission requise.
+//!
+//! Un outil = une action simple (voir `CLAUDE.md`, section 8).
+
+use serde_json::{Value, json};
+
+use crate::Permission;
+
+/// Définition d'un outil.
+#[derive(Debug, Clone)]
+pub struct ToolDef {
+    /// Nom de l'outil.
+    pub name: &'static str,
+    /// Description pour l'IA.
+    pub description: &'static str,
+    /// Schéma JSON des arguments.
+    pub schema: Value,
+    /// Permission nécessaire.
+    pub permission: Permission,
+}
+
+fn object(properties: Value, required: &[&str]) -> Value {
+    json!({ "type": "object", "properties": properties, "required": required })
+}
+
+fn id_prop() -> Value {
+    json!({ "type": "integer", "minimum": 1, "description": "ID stable de l'entité" })
+}
+
+/// Tous les outils, dans l'ordre d'affichage.
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn tool_defs() -> Vec<ToolDef> {
+    use Permission::{Read, Run, Scenes, Scripts};
+    vec![
+        ToolDef {
+            name: "create_entity",
+            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. Renvoie l'ID. Annulable.",
+            schema: object(
+                json!({ "components": { "type": "object", "description": "Composants par nom" } }),
+                &["components"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "delete_entity",
+            description: "Supprime une entité. Demande `confirm: true` (suppression). Annulable.",
+            schema: object(
+                json!({ "id": id_prop(), "confirm": { "type": "boolean" } }),
+                &["id"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "set_component",
+            description: "Ajoute ou remplace un composant d'une entité (valeur JSON complète). Annulable.",
+            schema: object(
+                json!({ "id": id_prop(), "name": { "type": "string" }, "value": {} }),
+                &["id", "name", "value"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "get_component",
+            description: "Lit un composant d'une entité, ou tous ses composants si `name` est absent.",
+            schema: object(
+                json!({ "id": id_prop(), "name": { "type": "string" } }),
+                &["id"],
+            ),
+            permission: Read,
+        },
+        ToolDef {
+            name: "query_entities",
+            description: "Liste les entités (ID, nom, composants). Filtres facultatifs : `with` (composants requis), `name_contains`. 200 résultats au plus.",
+            schema: object(
+                json!({
+                    "with": { "type": "array", "items": { "type": "string" } },
+                    "name_contains": { "type": "string" }
+                }),
+                &[],
+            ),
+            permission: Read,
+        },
+        ToolDef {
+            name: "load_scene",
+            description: "Remplace la scène par un fichier .sescene (chemin relatif au dossier assets, ex. scenes/demo.sescene). Annulable d'un bloc.",
+            schema: object(json!({ "path": { "type": "string" } }), &["path"]),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "save_scene",
+            description: "Sauvegarde la scène dans un .sescene (chemin relatif au dossier assets). Écraser un fichier existant demande `confirm: true`.",
+            schema: object(
+                json!({ "path": { "type": "string" }, "confirm": { "type": "boolean" } }),
+                &["path"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "undo",
+            description: "Annule la dernière commande (de l'IA ou de l'éditeur).",
+            schema: object(json!({}), &[]),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "redo",
+            description: "Rétablit la dernière commande annulée.",
+            schema: object(json!({}), &[]),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "run",
+            description: "Lance la simulation (logique à pas fixe, scripts).",
+            schema: object(json!({}), &[]),
+            permission: Run,
+        },
+        ToolDef {
+            name: "pause",
+            description: "Met la simulation en pause.",
+            schema: object(json!({}), &[]),
+            permission: Run,
+        },
+        ToolDef {
+            name: "step",
+            description: "En pause : exécute exactement `n` ticks logiques (défaut 1, max 10000) puis rend la main.",
+            schema: object(
+                json!({ "n": { "type": "integer", "minimum": 1, "maximum": 10000 } }),
+                &[],
+            ),
+            permission: Run,
+        },
+        ToolDef {
+            name: "screenshot",
+            description: "Capture d'écran PNG de la scène. Par défaut cadre toutes les entités ; sinon `center` [x, y] et `view_height` en mètres. Taille par défaut 960×540.",
+            schema: object(
+                json!({
+                    "width": { "type": "integer", "minimum": 16, "maximum": 4096 },
+                    "height": { "type": "integer", "minimum": 16, "maximum": 4096 },
+                    "center": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "view_height": { "type": "number", "exclusiveMinimum": 0 }
+                }),
+                &[],
+            ),
+            permission: Read,
+        },
+        ToolDef {
+            name: "get_logs",
+            description: "Messages des scripts (erreurs avec fichier + ligne) et journal des commandes. `since` : numéro du dernier message déjà lu ; `limit` (défaut 100).",
+            schema: object(
+                json!({ "since": { "type": "integer", "minimum": 0 }, "limit": { "type": "integer", "minimum": 1 } }),
+                &[],
+            ),
+            permission: Read,
+        },
+        ToolDef {
+            name: "write_script",
+            description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` ; API : entity.get/set/create/delete/exists, world.query/tick, log.info.",
+            schema: object(
+                json!({
+                    "path": { "type": "string" },
+                    "source": { "type": "string" },
+                    "confirm": { "type": "boolean" }
+                }),
+                &["path", "source"],
+            ),
+            permission: Scripts,
+        },
+        ToolDef {
+            name: "reload_script",
+            description: "Recharge un script depuis le disque.",
+            schema: object(json!({ "path": { "type": "string" } }), &["path"]),
+            permission: Scripts,
+        },
+    ]
+}

@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 4 (terminée)
+Dernière mise à jour : phase 5 (terminée)
 
 ---
 
@@ -16,7 +16,7 @@ Dernière mise à jour : phase 4 (terminée)
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture | 1 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) |
-| `mcp` | Serveur MCP et outils | 5 | À créer |
+| `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) |
 | `editor` (paquet `editor`, binaire) | Éditeur egui | 0, 6 | Créé (squelette) |
 | `input` | Système d'actions | 7 | À créer |
 | `audio` | kira | 7 | À créer |
@@ -106,12 +106,28 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 
 Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p client -- assets/scenes/script_demo.sescene` puis modifier `assets/scripts/orbit.luau`.
 
+### mcp (`se_mcp`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `server` | `crates/mcp/src/server.rs` | `McpServer` (`start_http`, `start_stdio`, `addr`, `url`, `stop`, champ `requests`), `client_config_snippet` | `rmcp` + `axum` dans un fil `tokio` ; jeton vérifié avant le protocole ; permissions par outil |
+| `dispatch` | `crates/mcp/src/dispatch.rs` | `handle_request`, `ToolContext`, `RunState`, `ScreenshotRequest`, `ScreenshotFn` | Exécution des outils sur le fil du moteur ; modifications via `CommandHistory` (source `Mcp`) |
+| `tools` | `crates/mcp/src/tools.rs` | `tool_defs`, `ToolDef` | Nom, description, schéma JSON, permission de chaque outil |
+| `bridge` | `crates/mcp/src/bridge.rs` | `McpRequest`, `ToolContent` (`Text`, `Json`, `Png`), `ToolReply` | Messages fil MCP ↔ fil moteur |
+| `config` | `crates/mcp/src/config.rs` | `McpConfig` (`load_or_create`, `save`, `with_client`, `client_by_token`), `ClientEntry`, `Permission`, `generate_token`, `DEFAULT_PORT` (7878) | Configuration TOML versionnée |
+| `journal` | `crates/mcp/src/journal.rs` | `McpLog`, `McpLogEntry` | Journal IA (client, outil, paramètres, résultat) |
+
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`.
+Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
+
 ### client (binaire `client`)
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `main` | `crates/client/src/main.rs` | `main()` | `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`) |
+| `main` | `crates/client/src/main.rs` | `main()` | `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused` ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
 | `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load`, `len`), `collect_sprites`, `find_asset_root`, `sprite_bounds` | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
+| `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`) | Capture PNG hors écran (outil `screenshot`) |
+| `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`) | Branche le serveur MCP sur la boucle du client |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
 
 Tests, outils et données :
@@ -123,6 +139,7 @@ Tests, outils et données :
 | `crates/client/examples/generate_scene.rs` | `cargo run -p client --example generate_scene -- sortie.sescene [N]` : grille de N sprites |
 | `assets/scenes/sprites_1000.sescene` | Scène de validation (1000 sprites) |
 | `assets/scenes/demo.sescene` | Petite scène (12 sprites) |
+| `assets/scenes/empty.sescene` | Scène vide (point de départ pour l'IA) |
 | `assets/scenes/script_demo.sescene` + `assets/scripts/orbit.luau` | Démo phase 4 : sprite piloté par un script rechargé à chaud |
 
 ### render (`se_render`)
@@ -135,7 +152,7 @@ Tests, outils et données :
 | `sprite` | `crates/render/src/sprite.rs`, `sprite.wgsl` | `Sprite` (`texture`, `position`, `size`, `rotation`, `color`, `filter`), `SpriteRenderer` (`load_texture`, `load_png_file`, `draw`, `set_default_filter`, `clear_color`) | Pipeline instancié, un appel de dessin par suite de sprites de même texture + filtrage |
 | `camera` | `crates/render/src/camera.rs` | `Camera2d` (`position`, `view_height`, `view_projection`, `visible_size`, `screen_to_world`) | Caméra orthographique, Y vers le haut, 1 unité = 1 m, hauteur visible fixe |
 | `filter` | `crates/render/src/filter.rs` | `TextureFilter` (`Nearest`, `Linear`, `toggled`, `FromStr` « nearest »/« linear ») | Filtrage par défaut du projet, surchargeable par sprite |
-| `texture` | `crates/render/src/texture.rs` | `ImageData` (`from_png_file`, `from_png_bytes`, `from_rgba`, `pixel`), `TextureId` | Décodage PNG (crate `image`) et envoi au GPU (sRGB) |
+| `texture` | `crates/render/src/texture.rs` | `ImageData` (dont `to_png`) (`from_png_file`, `from_png_bytes`, `from_rgba`, `pixel`), `TextureId` | Décodage PNG (crate `image`) et envoi au GPU (sRGB) |
 | `gpu` | `crates/render/src/gpu.rs` | `GpuContext` (`create_instance`, `default_backends`, `new_headless`, `from_instance`, `adapter_summary`) | Instance, adaptateur, périphérique, file wgpu |
 | `error` | `crates/render/src/error.rs` | `RenderError` | Erreurs lisibles (ex. « texture 5 introuvable ; textures chargées : 0, 1 ») |
 

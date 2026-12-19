@@ -42,6 +42,10 @@ pub enum RenderError {
         message: String,
     },
 
+    /// Encodage PNG impossible (capture d'écran).
+    #[error("encodage PNG impossible : {0}")]
+    EncodeImage(String),
+
     /// Image vide ou trop grande pour le GPU.
     #[error(
         "taille d'image {width}×{height} non supportée : chaque côté doit être entre 1 et {max} pixels"

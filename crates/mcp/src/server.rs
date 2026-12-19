@@ -1,0 +1,349 @@
+//! Serveur MCP (`rmcp`) : HTTP Streamable sur `127.0.0.1` avec jeton, ou stdio.
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
+
+use axum::extract::{Request, State};
+use axum::http::{StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use base64::Engine as _;
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+};
+use rmcp::service::RequestContext;
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+
+use crate::{McpConfig, McpRequest, Permission, ToolContent, tool_defs};
+
+/// Le moteur doit répondre en moins de ce délai (il traite les requêtes entre deux images).
+const ENGINE_TIMEOUT: Duration = Duration::from_secs(30);
+
+const INSTRUCTIONS: &str = "SimpleEngine : moteur de jeu 2D. Repère Y vers le haut, 1 unité = 1 mètre. \
+Les entités ont un ID stable ; les composants de base sont Name (texte), Transform \
+({translation: [x, y], rotation, scale: [sx, sy]}), Sprite ({image, size: [w, h], color: [r, g, b, a]}) \
+et Script ({path}). Toutes les modifications sont annulables (undo). Vérifiez votre travail avec screenshot.";
+
+#[derive(Clone)]
+struct EngineServer {
+    config: Arc<McpConfig>,
+    requests: Sender<McpRequest>,
+    /// Client imposé (stdio) ; sinon déduit du jeton HTTP.
+    fixed_client: Option<String>,
+}
+
+fn bearer(value: &str) -> Option<&str> {
+    value.strip_prefix("Bearer ").map(str::trim)
+}
+
+impl EngineServer {
+    fn client(
+        &self,
+        context: &RequestContext<RoleServer>,
+    ) -> Result<(String, Vec<Permission>), String> {
+        if let Some(name) = &self.fixed_client {
+            let entry = self.config.clients.iter().find(|c| &c.name == name);
+            return Ok((
+                name.clone(),
+                entry.map(|c| c.permissions.clone()).unwrap_or_default(),
+            ));
+        }
+        let parts = context
+            .extensions
+            .get::<axum::http::request::Parts>()
+            .ok_or("requête sans en-têtes HTTP")?;
+        let token = parts
+            .headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(bearer)
+            .ok_or("jeton manquant (en-tête Authorization: Bearer <jeton>)")?;
+        let entry = self.config.client_by_token(token).ok_or("jeton inconnu")?;
+        Ok((entry.name.clone(), entry.permissions.clone()))
+    }
+}
+
+fn to_blocks(content: Vec<ToolContent>) -> Vec<ContentBlock> {
+    content
+        .into_iter()
+        .map(|c| match c {
+            ToolContent::Text(t) => ContentBlock::text(t),
+            ToolContent::Json(v) => {
+                ContentBlock::text(serde_json::to_string_pretty(&v).unwrap_or_default())
+            }
+            ToolContent::Png(bytes) => ContentBlock::image(
+                base64::engine::general_purpose::STANDARD.encode(bytes),
+                "image/png",
+            ),
+        })
+        .collect()
+}
+
+impl ServerHandler for EngineServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("simpleengine", se_core::ENGINE_VERSION))
+            .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        let tools = tool_defs()
+            .into_iter()
+            .map(|def| {
+                let schema = match def.schema {
+                    Value::Object(map) => map,
+                    _ => serde_json::Map::new(),
+                };
+                Tool::new(def.name, def.description, Arc::new(schema))
+            })
+            .collect();
+        Ok(ListToolsResult::with_all_items(tools))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        let error = |message: String| -> Result<CallToolResponse, McpError> {
+            Ok(CallToolResult::error(vec![ContentBlock::text(message)]).into())
+        };
+        let (client, permissions) = match self.client(&context) {
+            Ok(c) => c,
+            Err(e) => return error(e),
+        };
+        let tool = request.name.to_string();
+        let Some(def) = tool_defs().into_iter().find(|d| d.name == tool) else {
+            return error(format!(
+                "outil « {tool} » inconnu ; outils : {}",
+                tool_defs()
+                    .iter()
+                    .map(|t| t.name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        };
+        if !permissions.contains(&def.permission) {
+            let have: Vec<_> = permissions.iter().map(|p| p.as_str()).collect();
+            return error(format!(
+                "permission « {} » requise pour {tool} ; le client « {client} » a : {}",
+                def.permission.as_str(),
+                if have.is_empty() {
+                    "aucune".into()
+                } else {
+                    have.join(", ")
+                }
+            ));
+        }
+        let args = Value::Object(request.arguments.unwrap_or_default());
+        let (message, reply) = McpRequest::new(client, tool, args);
+        if self.requests.send(message).is_err() {
+            return error("le moteur est arrêté".to_owned());
+        }
+        match tokio::time::timeout(ENGINE_TIMEOUT, reply).await {
+            Ok(Ok(Ok(content))) => Ok(CallToolResult::success(to_blocks(content)).into()),
+            Ok(Ok(Err(message))) => error(message),
+            Ok(Err(_)) => error("le moteur a abandonné la requête".to_owned()),
+            Err(_) => error(format!(
+                "le moteur n'a pas répondu en {} s (fenêtre figée ou en pause de débogage ?)",
+                ENGINE_TIMEOUT.as_secs()
+            )),
+        }
+    }
+}
+
+async fn require_token(
+    State(config): State<Arc<McpConfig>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let token = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(bearer);
+    match token {
+        Some(t) if config.client_by_token(t).is_some() => next.run(request).await,
+        Some(_) => (StatusCode::UNAUTHORIZED, "jeton MCP inconnu").into_response(),
+        None => (
+            StatusCode::UNAUTHORIZED,
+            "jeton MCP manquant : en-tête « Authorization: Bearer <jeton> » (voir la configuration MCP du moteur)",
+        )
+            .into_response(),
+    }
+}
+
+/// Serveur MCP lancé dans son propre fil. Les requêtes arrivent sur [`Self::requests`].
+pub struct McpServer {
+    /// Appels d'outils à traiter par le fil du moteur (`try_recv` à chaque image).
+    pub requests: Receiver<McpRequest>,
+    addr: Option<SocketAddr>,
+    shutdown: CancellationToken,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl McpServer {
+    /// Démarre le serveur HTTP sur `127.0.0.1:<port>` (port 0 = choisi par le système).
+    ///
+    /// # Errors
+    /// Texte lisible si le port est pris ou si la configuration n'a aucun client.
+    pub fn start_http(config: McpConfig) -> Result<Self, String> {
+        if config.clients.iter().all(|c| c.token.is_empty()) {
+            return Err("configuration MCP sans client ni jeton : ajoutez un client".to_owned());
+        }
+        let config = Arc::new(config);
+        let (tx, requests) = channel();
+        let shutdown = CancellationToken::new();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .thread_name("se-mcp")
+            .build()
+            .map_err(|e| format!("runtime MCP impossible : {e}"))?;
+        // Toujours 127.0.0.1 : jamais exposé hors de la machine.
+        let listener = runtime
+            .block_on(tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port)))
+            .map_err(|e| {
+                format!(
+                    "port MCP 127.0.0.1:{} indisponible : {e} (changez « port » dans la configuration)",
+                    config.port
+                )
+            })?;
+        let addr = listener.local_addr().map_err(|e| e.to_string())?;
+        let server = EngineServer {
+            config: Arc::clone(&config),
+            requests: tx,
+            fixed_client: None,
+        };
+        let service = StreamableHttpService::new(
+            move || Ok(server.clone()),
+            Arc::new(LocalSessionManager::default()),
+            StreamableHttpServerConfig::default().with_cancellation_token(shutdown.child_token()),
+        );
+        let app = axum::Router::new().nest_service("/mcp", service).layer(
+            axum::middleware::from_fn_with_state(Arc::clone(&config), require_token),
+        );
+        let stop = shutdown.clone();
+        let thread = std::thread::Builder::new()
+            .name("se-mcp-http".into())
+            .spawn(move || {
+                runtime.block_on(async move {
+                    let _ = axum::serve(listener, app)
+                        .with_graceful_shutdown(async move { stop.cancelled().await })
+                        .await;
+                });
+            })
+            .map_err(|e| format!("fil MCP impossible : {e}"))?;
+        Ok(Self {
+            requests,
+            addr: Some(addr),
+            shutdown,
+            thread: Some(thread),
+        })
+    }
+
+    /// Démarre le serveur sur l'entrée/sortie standard, au nom de `client` (qui doit exister
+    /// dans la configuration ; ses permissions s'appliquent).
+    ///
+    /// # Errors
+    /// Texte lisible si le client est inconnu.
+    pub fn start_stdio(config: McpConfig, client: &str) -> Result<Self, String> {
+        if !config.clients.iter().any(|c| c.name == client) {
+            return Err(format!(
+                "client MCP « {client} » absent de la configuration ; clients : {}",
+                config
+                    .clients
+                    .iter()
+                    .map(|c| c.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        let (tx, requests) = channel();
+        let shutdown = CancellationToken::new();
+        let server = EngineServer {
+            config: Arc::new(config),
+            requests: tx,
+            fixed_client: Some(client.to_owned()),
+        };
+        let stop = shutdown.clone();
+        let thread = std::thread::Builder::new()
+            .name("se-mcp-stdio".into())
+            .spawn(move || {
+                let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                else {
+                    return;
+                };
+                runtime.block_on(async move {
+                    if let Ok(running) = server.serve(rmcp::transport::stdio()).await {
+                        tokio::select! {
+                            _ = running.waiting() => {}
+                            () = stop.cancelled() => {}
+                        }
+                    }
+                });
+            })
+            .map_err(|e| format!("fil MCP impossible : {e}"))?;
+        Ok(Self {
+            requests,
+            addr: None,
+            shutdown,
+            thread: Some(thread),
+        })
+    }
+
+    /// Adresse HTTP d'écoute (`None` en stdio).
+    #[must_use]
+    pub fn addr(&self) -> Option<SocketAddr> {
+        self.addr
+    }
+
+    /// URL de l'endpoint MCP, ex. `http://127.0.0.1:7878/mcp`.
+    #[must_use]
+    pub fn url(&self) -> Option<String> {
+        self.addr.map(|a| format!("http://{a}/mcp"))
+    }
+
+    /// Arrête le serveur et attend la fin de son fil.
+    pub fn stop(&mut self) {
+        self.shutdown.cancel();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for McpServer {
+    fn drop(&mut self) {
+        self.shutdown.cancel();
+    }
+}
+
+/// Configuration à coller dans un client IA (`kind` : `claude-code`, `codex`, `lmstudio`).
+#[must_use]
+pub fn client_config_snippet(kind: &str, url: &str, token: &str) -> String {
+    match kind {
+        "codex" => format!(
+            "[mcp_servers.simpleengine]\nurl = \"{url}\"\nhttp_headers = {{ Authorization = \"Bearer {token}\" }}\n"
+        ),
+        "lmstudio" => format!(
+            "{{\n  \"mcpServers\": {{\n    \"simpleengine\": {{\n      \"url\": \"{url}\",\n      \"headers\": {{ \"Authorization\": \"Bearer {token}\" }}\n    }}\n  }}\n}}\n"
+        ),
+        _ => format!(
+            "claude mcp add --transport http simpleengine {url} --header \"Authorization: Bearer {token}\"\n"
+        ),
+    }
+}

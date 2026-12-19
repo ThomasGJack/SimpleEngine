@@ -74,6 +74,24 @@ impl ImageData {
         Self::from_png_bytes(&bytes, &path.display().to_string())
     }
 
+    /// Encode l'image en PNG (captures d'écran, outils MCP).
+    ///
+    /// # Errors
+    /// [`RenderError::EncodeImage`] si l'encodeur échoue.
+    pub fn to_png(&self) -> Result<Vec<u8>, RenderError> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::write_buffer_with_format(
+            &mut out,
+            &self.rgba,
+            self.width,
+            self.height,
+            image::ColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .map_err(|e| RenderError::EncodeImage(e.to_string()))?;
+        Ok(out.into_inner())
+    }
+
     /// Largeur en pixels.
     #[must_use]
     pub fn width(&self) -> u32 {

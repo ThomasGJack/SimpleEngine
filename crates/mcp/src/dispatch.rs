@@ -1,0 +1,550 @@
+//! Côté moteur : exécution des outils MCP sur le monde (fil du moteur uniquement).
+
+use std::path::{Component, Path, PathBuf};
+
+use se_command::{
+    Command, CommandHistory, CommandSource, EntityId, assign_ids, entity_by_id, existing_ids,
+};
+use se_core::{Engine, SCENE_VERSION, SceneFile};
+use se_ecs::{Name, SerializedComponents};
+use se_script::ScriptHost;
+use serde_json::{Map, Value, json};
+
+use crate::{McpLog, McpRequest, ToolContent, ToolReply};
+
+/// État d'exécution piloté par `run` / `pause` / `step`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RunState {
+    /// `true` : la logique ne tourne pas (seul `step` avance).
+    pub paused: bool,
+}
+
+/// Paramètres d'une capture d'écran.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScreenshotRequest {
+    /// Largeur en pixels.
+    pub width: u32,
+    /// Hauteur en pixels.
+    pub height: u32,
+    /// Centre de la vue en mètres ; `None` = cadrer toute la scène.
+    pub center: Option<[f32; 2]>,
+    /// Hauteur visible en mètres ; `None` = cadrer toute la scène.
+    pub view_height: Option<f32>,
+}
+
+/// Fonction de capture fournie par l'application (elle seule a le GPU). Renvoie un PNG.
+pub type ScreenshotFn<'a> =
+    &'a mut dyn FnMut(&mut Engine, &ScreenshotRequest) -> Result<Vec<u8>, String>;
+
+/// Ce dont les outils ont besoin, emprunté au moteur le temps d'un appel.
+pub struct ToolContext<'a> {
+    /// Moteur (monde, registre, ticks).
+    pub engine: &'a mut Engine,
+    /// Historique des commandes (undo/redo partagé avec l'éditeur).
+    pub history: &'a mut CommandHistory,
+    /// Lecture / pause.
+    pub run: &'a mut RunState,
+    /// Journal IA.
+    pub log: &'a mut McpLog,
+    /// Dossier des assets (scènes, images).
+    pub assets_root: &'a Path,
+    /// Capture d'écran, si un GPU est disponible.
+    pub screenshot: Option<ScreenshotFn<'a>>,
+}
+
+type Out = Result<(Vec<ToolContent>, String), String>;
+
+fn arg_id(args: &Map<String, Value>) -> Result<EntityId, String> {
+    args.get("id")
+        .and_then(Value::as_u64)
+        .filter(|id| *id >= 1)
+        .map(EntityId)
+        .ok_or_else(|| "argument « id » manquant ou invalide (entier ≥ 1 attendu)".to_owned())
+}
+
+fn arg_str<'a>(args: &'a Map<String, Value>, name: &str) -> Result<&'a str, String> {
+    args.get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("argument « {name} » manquant (texte attendu)"))
+}
+
+fn confirmed(args: &Map<String, Value>) -> bool {
+    args.get("confirm").and_then(Value::as_bool) == Some(true)
+}
+
+/// Chemin relatif sûr sous `root`, avec l'extension `ext`.
+fn safe_path(root: &Path, rel: &str, ext: &str) -> Result<PathBuf, String> {
+    let rel_path = Path::new(rel);
+    let ok = !rel.is_empty()
+        && rel_path
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)));
+    if !ok {
+        return Err(format!(
+            "chemin « {rel} » refusé : il doit être relatif à « {} », sans « .. » ni racine",
+            root.display()
+        ));
+    }
+    if rel_path.extension().is_none_or(|e| e != ext) {
+        return Err(format!(
+            "chemin « {rel} » refusé : extension .{ext} attendue"
+        ));
+    }
+    Ok(root.join(rel_path))
+}
+
+fn json_text(value: &Value) -> ToolContent {
+    ToolContent::Text(serde_json::to_string_pretty(value).unwrap_or_default())
+}
+
+impl ToolContext<'_> {
+    fn execute(&mut self, client: &str, tool: &str, command: Command) -> Result<Value, String> {
+        let source = CommandSource::Mcp {
+            client: client.to_owned(),
+            tool: tool.to_owned(),
+        };
+        let out = self
+            .history
+            .execute(
+                &mut self.engine.world,
+                &self.engine.registry,
+                source,
+                command,
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(json!({ "id": out.entity.map(|i| i.0), "summary": out.summary }))
+    }
+
+    fn create_entity(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let components: SerializedComponents = match args.get("components") {
+            Some(Value::Object(map)) => map.clone().into_iter().collect(),
+            _ => {
+                return Err(format!(
+                    "argument « components » manquant (objet attendu) ; composants connus : {}",
+                    self.engine.registry.names().join(", ")
+                ));
+            }
+        };
+        let out = self.execute(
+            client,
+            "create_entity",
+            Command::CreateEntity {
+                id: None,
+                components,
+                scene_order: None,
+            },
+        )?;
+        let summary = out["summary"].as_str().unwrap_or_default().to_owned();
+        Ok((vec![json_text(&out)], summary))
+    }
+
+    fn delete_entity(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_id(args)?;
+        entity_by_id(&mut self.engine.world, id).map_err(|e| e.to_string())?;
+        if !confirmed(args) {
+            return Err(format!(
+                "confirmation requise : supprimer l'entité {id} ? Rappelez delete_entity avec \"confirm\": true"
+            ));
+        }
+        let out = self.execute(client, "delete_entity", Command::DeleteEntity { id })?;
+        let summary = out["summary"].as_str().unwrap_or_default().to_owned();
+        Ok((vec![json_text(&out)], summary))
+    }
+
+    fn set_component(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_id(args)?;
+        let name = arg_str(args, "name")?.to_owned();
+        let value = args
+            .get("value")
+            .cloned()
+            .ok_or("argument « value » manquant (valeur JSON du composant)")?;
+        let out = self.execute(
+            client,
+            "set_component",
+            Command::SetComponent { id, name, value },
+        )?;
+        let summary = out["summary"].as_str().unwrap_or_default().to_owned();
+        Ok((vec![json_text(&out)], summary))
+    }
+
+    fn get_component(&mut self, args: &Map<String, Value>) -> Out {
+        let id = arg_id(args)?;
+        let world = &mut self.engine.world;
+        let entity = entity_by_id(world, id).map_err(|e| e.to_string())?;
+        let registry = &self.engine.registry;
+        let value = match args.get("name").and_then(Value::as_str) {
+            Some(name) => registry
+                .get(world, entity, name)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| {
+                    let present: Vec<String> = registry
+                        .serialize_entity(world, entity)
+                        .map(|c| c.into_keys().collect())
+                        .unwrap_or_default();
+                    format!(
+                        "l'entité {id} n'a pas de composant « {name} » ; composants présents : {}",
+                        if present.is_empty() {
+                            "aucun".into()
+                        } else {
+                            present.join(", ")
+                        }
+                    )
+                })?,
+            None => {
+                let all = registry
+                    .serialize_entity(world, entity)
+                    .map_err(|e| e.to_string())?;
+                Value::Object(all.into_iter().collect())
+            }
+        };
+        Ok((vec![json_text(&value)], format!("entité {id} lue")))
+    }
+
+    fn query_entities(&mut self, args: &Map<String, Value>) -> Out {
+        let with: Vec<String> = args
+            .get("with")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for name in &with {
+            if !self.engine.registry.contains(name) {
+                return Err(format!(
+                    "composant « {name} » inconnu ; composants enregistrés : {}",
+                    self.engine.registry.names().join(", ")
+                ));
+            }
+        }
+        let needle = args
+            .get("name_contains")
+            .and_then(Value::as_str)
+            .map(str::to_lowercase);
+        let world = &mut self.engine.world;
+        let mut rows = Vec::new();
+        let mut total = 0;
+        for id in existing_ids(world) {
+            let Ok(entity) = entity_by_id(world, id) else {
+                continue;
+            };
+            let components = self
+                .engine
+                .registry
+                .serialize_entity(world, entity)
+                .map_err(|e| e.to_string())?;
+            if !with.iter().all(|n| components.contains_key(n)) {
+                continue;
+            }
+            let name = world.get::<Name>(entity).map(|n| n.0.clone());
+            if let Some(needle) = &needle
+                && !name
+                    .as_deref()
+                    .is_some_and(|n| n.to_lowercase().contains(needle))
+            {
+                continue;
+            }
+            total += 1;
+            if rows.len() < 200 {
+                rows.push(json!({
+                    "id": id.0,
+                    "name": name,
+                    "components": components.keys().collect::<Vec<_>>(),
+                }));
+            }
+        }
+        let summary = format!("{total} entité(s)");
+        Ok((
+            vec![json_text(&json!({ "total": total, "entities": rows }))],
+            summary,
+        ))
+    }
+
+    fn load_scene(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let rel = arg_str(args, "path")?;
+        let path = safe_path(self.assets_root, rel, "sescene")?;
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("scène « {rel} » illisible : {e}"))?;
+        let scene: SceneFile =
+            serde_json::from_str(&text).map_err(|e| format!("scène « {rel} » invalide : {e}"))?;
+        if scene.version != SCENE_VERSION {
+            return Err(format!(
+                "scène « {rel} » : version {} non prise en charge (attendue : {SCENE_VERSION})",
+                scene.version
+            ));
+        }
+        assign_ids(&mut self.engine.world, &self.engine.registry);
+        let mut commands: Vec<Command> = existing_ids(&mut self.engine.world)
+            .into_iter()
+            .map(|id| Command::DeleteEntity { id })
+            .collect();
+        let count = scene.entities.len();
+        commands.extend(scene.entities.into_iter().enumerate().map(|(i, e)| {
+            Command::CreateEntity {
+                id: None,
+                components: e.components,
+                scene_order: Some(i as u64),
+            }
+        }));
+        self.execute(
+            client,
+            "load_scene",
+            Command::Batch {
+                label: format!("charger {rel}"),
+                commands,
+            },
+        )?;
+        let summary = format!("scène « {rel} » chargée : {count} entités");
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn save_scene(&mut self, args: &Map<String, Value>) -> Out {
+        let rel = arg_str(args, "path")?;
+        let path = safe_path(self.assets_root, rel, "sescene")?;
+        if path.exists() && !confirmed(args) {
+            return Err(format!(
+                "confirmation requise : « {rel} » existe déjà. Rappelez save_scene avec \"confirm\": true pour l'écraser"
+            ));
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("dossier impossible à créer : {e}"))?;
+        }
+        self.engine.save_scene(&path).map_err(|e| e.to_string())?;
+        let summary = format!("scène sauvegardée dans « {rel} »");
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn undo_redo(&mut self, client: &str, redo: bool) -> Out {
+        let source = CommandSource::Mcp {
+            client: client.to_owned(),
+            tool: if redo { "redo" } else { "undo" }.to_owned(),
+        };
+        let world = &mut self.engine.world;
+        let registry = &self.engine.registry;
+        let out = if redo {
+            self.history.redo(world, registry, source)
+        } else {
+            self.history.undo(world, registry, source)
+        }
+        .map_err(|e| e.to_string())?;
+        Ok((vec![ToolContent::Text(out.summary.clone())], out.summary))
+    }
+
+    fn step(&mut self, args: &Map<String, Value>) -> Out {
+        if !self.run.paused {
+            return Err("step n'est possible qu'en pause : appelez d'abord pause".to_owned());
+        }
+        let n = args.get("n").and_then(Value::as_u64).unwrap_or(1);
+        if !(1..=10_000).contains(&n) {
+            return Err(format!("n = {n} hors limites (1 à 10000)"));
+        }
+        self.engine.run_ticks(n);
+        let summary = format!(
+            "{n} tick(s) exécuté(s), tick actuel : {}",
+            self.engine.tick_count()
+        );
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn screenshot(&mut self, args: &Map<String, Value>) -> Out {
+        let dim = |name: &str, default: u32| -> Result<u32, String> {
+            match args.get(name) {
+                None => Ok(default),
+                Some(v) => v
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .filter(|n| (16..=4096).contains(n))
+                    .ok_or_else(|| format!("« {name} » doit être un entier entre 16 et 4096")),
+            }
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let center = args
+            .get("center")
+            .and_then(Value::as_array)
+            .and_then(|a| Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32]));
+        #[allow(clippy::cast_possible_truncation)]
+        let request = ScreenshotRequest {
+            width: dim("width", 960)?,
+            height: dim("height", 540)?,
+            center,
+            view_height: args
+                .get("view_height")
+                .and_then(Value::as_f64)
+                .map(|v| v as f32),
+        };
+        let Some(capture) = self.screenshot.as_mut() else {
+            return Err(
+                "capture indisponible : ce moteur tourne sans rendu (pas de GPU)".to_owned(),
+            );
+        };
+        let png = capture(self.engine, &request)?;
+        let summary = format!(
+            "capture {}×{} ({} octets), tick {}",
+            request.width,
+            request.height,
+            png.len(),
+            self.engine.tick_count()
+        );
+        Ok((
+            vec![ToolContent::Png(png), ToolContent::Text(summary.clone())],
+            summary,
+        ))
+    }
+
+    fn get_logs(&mut self, args: &Map<String, Value>) -> Out {
+        let since = args.get("since").and_then(Value::as_u64).unwrap_or(0);
+        let limit = args
+            .get("limit")
+            .and_then(Value::as_u64)
+            .map_or(100, |l| usize::try_from(l).unwrap_or(100));
+        let (scripts, next) = match self.engine.world.get_non_send::<ScriptHost>() {
+            Some(host) => {
+                let logs: Vec<_> = host.logs.since(since).collect();
+                let next = logs.last().map_or(since, |l| l.seq);
+                let start = logs.len().saturating_sub(limit);
+                (
+                    serde_json::to_value(&logs[start..]).unwrap_or_default(),
+                    next,
+                )
+            }
+            None => (json!([]), since),
+        };
+        let commands: Vec<_> = self.history.journal.entries().rev().take(limit).collect();
+        let commands: Vec<Value> = commands
+            .into_iter()
+            .rev()
+            .map(|e| {
+                json!({
+                    "seq": e.seq,
+                    "source": e.source.to_string(),
+                    "action": e.action,
+                    "command": e.command.kind(),
+                    "result": match &e.result { Ok(s) => json!({"ok": s}), Err(s) => json!({"error": s}) },
+                })
+            })
+            .collect();
+        let value = json!({ "scripts": scripts, "next_since": next, "commands": commands });
+        Ok((vec![json_text(&value)], "logs lus".to_owned()))
+    }
+
+    fn with_host<R>(
+        &mut self,
+        f: impl FnOnce(&mut ScriptHost) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let mut host = self
+            .engine
+            .world
+            .get_non_send_mut::<ScriptHost>()
+            .ok_or("scripts désactivés : le moteur a été lancé sans dossier de scripts")?;
+        f(&mut host)
+    }
+
+    fn write_script(&mut self, args: &Map<String, Value>) -> Out {
+        let rel = arg_str(args, "path")?.to_owned();
+        let source = arg_str(args, "source")?.to_owned();
+        let confirm = confirmed(args);
+        self.with_host(|host| {
+            let path = safe_path(host.root(), &rel, "luau")?;
+            host.check(&rel, &source).map_err(|e| format!("script non écrit : {e}"))?;
+            if path.exists() && !confirm {
+                return Err(format!(
+                    "confirmation requise : « {rel} » existe déjà. Rappelez write_script avec \"confirm\": true pour l'écraser"
+                ));
+            }
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&path, &source).map_err(|e| format!("écriture impossible : {e}"))?;
+            host.reload(&rel).map_err(|e| e.to_string())?;
+            let summary = format!("script « {rel} » écrit et chargé");
+            Ok((vec![ToolContent::Text(summary.clone())], summary))
+        })
+    }
+
+    fn reload_script(&mut self, args: &Map<String, Value>) -> Out {
+        let rel = arg_str(args, "path")?.to_owned();
+        self.with_host(|host| {
+            safe_path(host.root(), &rel, "luau")?;
+            host.reload(&rel).map_err(|e| e.to_string())?;
+            let summary = format!("script « {rel} » rechargé");
+            Ok((vec![ToolContent::Text(summary.clone())], summary))
+        })
+    }
+
+    /// Exécute l'outil `tool` pour `client`.
+    fn call(&mut self, client: &str, tool: &str, args: &Map<String, Value>) -> Out {
+        match tool {
+            "create_entity" => self.create_entity(client, args),
+            "delete_entity" => self.delete_entity(client, args),
+            "set_component" => self.set_component(client, args),
+            "get_component" => self.get_component(args),
+            "query_entities" => self.query_entities(args),
+            "load_scene" => self.load_scene(client, args),
+            "save_scene" => self.save_scene(args),
+            "undo" => self.undo_redo(client, false),
+            "redo" => self.undo_redo(client, true),
+            "run" => {
+                self.run.paused = false;
+                Ok((
+                    vec![ToolContent::Text("simulation lancée".into())],
+                    "lancé".into(),
+                ))
+            }
+            "pause" => {
+                self.run.paused = true;
+                let s = format!("simulation en pause au tick {}", self.engine.tick_count());
+                Ok((vec![ToolContent::Text(s.clone())], s))
+            }
+            "step" => self.step(args),
+            "screenshot" => self.screenshot(args),
+            "get_logs" => self.get_logs(args),
+            "write_script" => self.write_script(args),
+            "reload_script" => self.reload_script(args),
+            other => Err(format!(
+                "outil « {other} » inconnu ; outils : {}",
+                crate::tool_defs()
+                    .iter()
+                    .map(|t| t.name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    }
+}
+
+fn logged_params(args: &Map<String, Value>) -> Value {
+    let mut params = args.clone();
+    if let Some(Value::String(source)) = params.get_mut("source")
+        && source.len() > 200
+    {
+        let cut: String = source.chars().take(200).collect();
+        *source = format!("{cut}… ({} caractères)", source.chars().count());
+    }
+    Value::Object(params)
+}
+
+/// Exécute une requête MCP, la note dans le journal IA et envoie la réponse.
+pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
+    let McpRequest {
+        client,
+        tool,
+        args,
+        reply,
+    } = request;
+    let result: ToolReply = match ctx.call(&client, &tool, &args) {
+        Ok((content, summary)) => {
+            ctx.log
+                .push(&client, &tool, logged_params(&args), Ok(summary));
+            Ok(content)
+        }
+        Err(message) => {
+            ctx.log
+                .push(&client, &tool, logged_params(&args), Err(message.clone()));
+            Err(message)
+        }
+    };
+    // Le client a pu abandonner l'appel (délai dépassé) : rien à faire.
+    let _ = reply.send(result);
+}
