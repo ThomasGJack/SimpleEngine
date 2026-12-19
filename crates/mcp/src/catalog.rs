@@ -127,6 +127,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("music", "audio"),
     ("ui_", "interface"),
     ("_ui", "interface"),
+    ("admin_", "administration"),
     ("bot", "serveur"),
     ("player", "serveur"),
     ("build", "build"),
