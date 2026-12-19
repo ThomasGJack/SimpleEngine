@@ -98,6 +98,8 @@ impl GameServer {
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
         // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
         se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
+        // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
+        se_building::register_building_components(&mut engine.registry)?;
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);

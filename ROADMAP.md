@@ -155,7 +155,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** pinceau de végétation, placement procédural, villes procédurales, kits modulaires ; NavMesh auto et dynamique, flow fields pour les foules.
 - **Validé si :** une ville générée avec 500 PNJ qui s'y déplacent.
 
-### [ ] Phase 29 — Monde modifiable par les joueurs
+### [x] Phase 29 — Monde modifiable par les joueurs
 - **Livrables :** construction modulaire, meubles, creuser, planter, abattre, permissions (clés, colocataires), tout persisté en base.
 - **Validé si :** 200 bots construisent en même temps et tout revient après un redémarrage.
 
@@ -281,7 +281,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
 - **Validé si :** un point d'arrêt arrête un script serveur et deux éditeurs modifient la même scène.
 
-### [ ] Phase 59 — Cinématiques, mode photo, replays
+### [x] Phase 59 — Cinématiques, mode photo, replays
 - **Validé si :** une cinématique de 30 s créée par l'IA et exportée en vidéo.
 
 ### [ ] Phase 60 — Pipeline d'assets

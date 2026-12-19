@@ -2,6 +2,8 @@
 //! creuser, planter, abattre, permissions (propriétaire, colocataires, clés), undo via
 //! `CommandHistory`, photographie/rechargement.
 
+#![allow(clippy::unwrap_used)]
+
 use se_building::{
     Actor, BuildError, BuildRequest, GroundEditor, HeightGrid, ObjectKind, PieceKind, PlantStage,
     Rights, Tree, TreeState, WorldObjects, apply, install_engine, load_objects, plan,
