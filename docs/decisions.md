@@ -97,3 +97,12 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | `.sesprite` | Sprite pixel art éditable | JSON |
 | `.seanim` | Animations de spritesheet | JSON |
 | `.sepalette` | Palette | JSON |
+
+## Conventions du workspace (phase 0)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Édition Rust | 2024, `resolver = "3"`, toolchain `stable` | Dernière édition stable |
+| Noms de paquets | `se_<nom>` pour les bibliothèques, nom court pour les binaires | `core` entre en conflit avec le crate `core` de Rust |
+| Lints | `clippy::unwrap_used` et `expect_used` en `deny`, `unsafe_code` en `deny` | Applique la règle d'or n° 8 automatiquement (`#[allow]` local si un jour `unsafe` est indispensable, ex. FFI) |
+| CI | Locale (`scripts/ci.sh`, `scripts/ci.ps1`) | Phase 0 ; GitHub Actions possible plus tard |

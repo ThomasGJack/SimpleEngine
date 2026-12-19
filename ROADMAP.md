@@ -8,7 +8,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 ## Bloc A — Fondations (solo, local)
 
-### [ ] Phase 0 — Workspace
+### [x] Phase 0 — Workspace
 - **Livrables :** workspace Cargo, crates vides `core`, `render`, `editor`, `INDEX.md` initial, `.gitignore`, CI locale (`fmt`, `clippy`, `test`).
 - **Validé si :** `cargo build` et `cargo clippy -- -D warnings` passent sans erreur.
 
