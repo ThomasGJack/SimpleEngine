@@ -154,7 +154,7 @@ fn hundred_bots_talk_over_udp_and_chat_works() {
     assert!(lines.iter().any(|l| l == "* Alice salue de la main"), "{lines:?}");
     assert!(lines.iter().any(|l| l == "[Global] Alice : annonce globale"), "{lines:?}");
     assert!(lines.iter().any(|l| l.starts_with("[en] Alice : (en)")), "{lines:?}");
-    assert!(lines.iter().any(|l| l == "[Serveur] le serveur vous salue"), "{lines:?}");
+    assert!(lines.iter().any(|l| l == "[Global] le serveur vous salue"), "{lines:?}");
     assert!(alice.chat.iter().all(|m| m.kind != ChatKind::Translation));
     let me = bob.chat.iter().find(|m| m.kind == ChatKind::Me).unwrap();
     assert_eq!(me.bubble_text().as_deref(), Some("* salue de la main *"));

@@ -8,9 +8,11 @@
 //! Phase 8 : mode multijoueur (`--connect IP:PORT`, module [`net_game`]).
 //! Phase 13 : écran de mise à jour du cœur ([`update_screen`]).
 //! Phase 11 : ressources (`--resources`) et console (`restart <ressource>`).
+//! Phase 36 : chat (journal, bulles, saisie) et voix mixée ([`chat_overlay`]).
 //! Phase 16 : jeu distribué (`data.sepak` à côté de l'exécutable), services Steam.
 
 pub mod capture;
+pub mod chat_overlay;
 pub mod console;
 pub mod demo;
 pub mod game;
