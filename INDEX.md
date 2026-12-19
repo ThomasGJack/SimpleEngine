@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 59 (après les phases 6 à 12, 14 à 17)
+Dernière mise à jour : phases 59 et 60, après les phases 6 à 18
 
 ---
 
@@ -34,6 +34,8 @@ Dernière mise à jour : phase 59 (après les phases 6 à 12, 14 à 17)
 | `platform` (paquet `se_platform`) | Succès, réglages Steam Cloud, overlay ; Steam derrière la feature `steam` | 16 | Phase 16 faite (mode local sans Steam) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
 | `cine` (paquet `se_cine`) | Cinématiques `.secine`, mode photo, replays `.sereplay`, vidéo AVI MJPEG | 59 | Phase 59 faite (pistes de clés et courbes, caméra de capture, événements, filtres photo, replays par deltas, export vidéo + .mp4 via ffmpeg si présent) |
+| `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16, 60 | Phase 16 faite ; phase 60 : pipeline d'assets appliqué au build (section `[pipeline]`, archive zstd) |
+| `assetpipe` (paquet `se_assetpipe`) | Pipeline d'assets : inutilisés, atlas, KTX2/BC7, imports PSD/FBX/Aseprite | 60 | Phase 60 faite (jeu de démo −90 %) |
 
 ---
 
@@ -81,6 +83,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `time` | `crates/core/src/time.rs` | `FixedClock` (`from_hz`, `accumulate`, `alpha`, `step`, `DEFAULT_MAX_TICKS_PER_UPDATE`) | Accumulateur de temps ; rattrapage plafonné à 5 ticks par image |
 | `interpolation` | `crates/core/src/interpolation.rs` | `PreviousTransform`, `PreviousTransform3d`, `snapshot_previous_transforms`, `interpolated_transform`, `interpolated_transform3d` | `Transform` / `Transform3d` du tick précédent, mélange pour le rendu |
 | `animation` | `crates/core/src/animation.rs` | `advance_animators` | Avance le temps des `Animator` à chaque tick (ajouté par défaut dans `Engine::new`) |
+| `prefab` | `crates/core/src/prefab.rs` | `PrefabFile` (`from_json`, `to_json`), `PrefabEntity`, `ResolvedEntity`, `Placement` (`from_json`), `load_prefab`, `resolve_prefab`, `resolve_prefab_file`, `place`, `merge_patch`, `PREFAB_VERSION`, `PREFAB_EXTENSION` | Phase 60 : `.seprefab` (JSON versionné) ; prefabs imbriqués (`prefab` + transform local), variantes (`base` + `overrides` par chemin « parent/enfant », fusion JSON), cycles et chemins inconnus signalés avec la liste de l'existant |
 | `scene` | `crates/core/src/scene.rs` | `SceneFile`, `SceneEntity`, `SceneOrder`, `SCENE_VERSION`, `SCENE_EXTENSION`, `load_scene`, `load_scene_str`, `save_scene`, `scene_to_string`, `world_to_scene`, `scene_entities` | Lecture/écriture `.sescene` (tout ou rien, sortie déterministe) |
 | `headless` | `crates/core/src/headless.rs` | `run_headless`, `HeadlessOptions` (`max_ticks`, `fast`), `HeadlessReport` | Boucle sans fenêtre, temps réel ou accélérée |
 | `error` | `crates/core/src/error.rs` | `CoreError` | Erreurs lisibles (ex. « scène « x », entité n° 1 (« arbre ») : composant « Sprite » invalide… ») |
@@ -438,7 +441,9 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | Extension | Lecture | Écriture | Fichier |
 |---|---|---|---|
 | `.sescene` | `se_core::load_scene` | `se_core::save_scene` | `crates/core/src/scene.rs` |
-| `.seproj` | `se_build::ProjectFile::load` | `ProjectFile::to_toml` | `crates/build/src/project.rs` |
+| `.seprefab` | `se_core::load_prefab` / `resolve_prefab_file` | `PrefabFile::to_json` (outils MCP `prefab_create`, `prefab_variant`) | `crates/core/src/prefab.rs` |
+| `.ktx2` (BC7 + zstd) | `se_render::ImageData::from_file` / `ktx2::read_ktx2` | `se_render::ktx2::write_ktx2` | `crates/render/src/ktx2.rs` |
+| `.seproj` | `ProjectFile::to_toml` | `crates/build/src/project.rs` |
 | `.sepak` | `se_build::mount_pak` | `se_build::write_pak` | `crates/build/src/pak.rs` |
 | `input.toml` | `se_input::InputMap::load` | `InputMap::to_toml_string` | `crates/input/src/map.rs` |
 | `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
@@ -464,6 +469,23 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `main` | `crates/build/src/main.rs` | binaire `sebuild` | `cargo run -p se_build --bin sebuild -- demo.seproj [--out D] [--steam] [--target T] [--runtime F]` |
 
 Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déterminisme, purge du cache, erreurs).
+Phase 60 : `ProjectFile.pipeline` = `PipelineSettings` (`[pipeline]` : `keep`, `strip_unused`, `atlas`, `textures` = `auto|bc7|png`, `minify_json`) ; `BuildOptions.optimize` (`sebuild --no-optimize` pour l'ancien comportement) ; `write_pak_with` + `PakCompression` (`Deflate`, `Zstd`) ; `BuildReport.pipeline`. Exemple chiffré : `cargo run -p se_build --example pipeline_report -- dossier` (`report.json`, `atlas.png`, BC7 avant/après).
+
+### assetpipe (`se_assetpipe`, phase 60)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/assetpipe/src/lib.rs` | `encode_png`, ré-exports | Point d'entrée |
+| `refs` | `crates/assetpipe/src/refs.rs` | `analyze`, `UsageReport` (`summary`, `only_sprite_data`), `UnusedAsset`, `UnusedReason`, `Reference`, `RefKind`, `list_files`, `ENGINE_FILES`, `EDITOR_SOURCES` | Graphe des références (scènes, prefabs, JSON, TOML, chaînes Luau) depuis des racines ; assets inutilisés avec raison, références cassées |
+| `atlas` | `crates/assetpipe/src/atlas.rs` | `pack`, `build_atlas`, `build_atlas_from_files`, `atlas_png`, `rewrite_sprites`, `Atlas`, `AtlasTable` | Rangement en étagères maison, marge anti-fuite, réécriture `Sprite.image` + `region` |
+| `textures` | `crates/assetpipe/src/textures.rs` | `TextureMode` (`Auto`, `Bc7`, `Png`), `rgba_to_ktx2`, `compress_file`, `should_compress`, `png_size`, `ktx2_path`, `CompressedTexture` | PNG → KTX2 BC7 + zstd (pas pour le pixel art `nearest` en mode `auto`) |
+| `import` | `crates/assetpipe/src/import.rs` | `import_file`, `import_psd`, `import_aseprite_files`, `convert_fbx`, `find_blender`, `BlenderRunner`, `SourceKind`, `ImportedFile` | PSD → PNG (aplati ou calque par calque), Aseprite → PNG + `.seanim` (via `se_pixel`), FBX → `.glb` par Blender (`SE_BLENDER`, `blender` du PATH ou module `bpy`) |
+| `optimize` | `crates/assetpipe/src/optimize.rs` | `optimize`, `PipelineOptions` (`for_scene`), `PipelineReport` (`summary`, `reduction_percent`), `AtlasInfo` | Applique le tout à une copie des assets avant l'archive |
+| `error` | `crates/assetpipe/src/error.rs` | `PipeError` | « Blender introuvable ; installer … » |
+
+Codec KTX2 / BC7 : `crates/render/src/ktx2.rs` (`encode_bc7`, `decode_bc7`, `encode_bc7_block`, `decode_bc7_block`, `write_ktx2`, `read_ktx2`, `Ktx2Texture`, `TextureFormat`) ; `ImageData::from_file` lit les `.ktx2` (`from_ktx2_bytes`, `bc7_blocks`, `to_png`), envoi BC7 direct au GPU si `TEXTURE_COMPRESSION_BC`, sinon décodage RGBA.
+Outils MCP (`crates/mcp/src/assetpipe.rs`, groupes « assets » et « prefabs ») : `find_unused_assets`, `asset_report`, `build_atlas`, `compress_textures`, `import_asset`, `prefab_create`, `prefab_variant`, `prefab_instantiate` (écritures par `Command::WriteFile`, instanciation par `Command::Batch`, tout annulable ; `confirm` avant écrasement).
+Tests : unitaires du crate, `crates/mcp/tests/assetpipe_tools.rs` (l'IA pilote tout le pipeline par MCP), **validation** `crates/client/tests/asset_pipeline.rs` (data.sepak du jeu de démo 721 712 → 70 588 octets, −90 %, et le jeu optimisé se lance seul avec ses 1000 entités).
 
 ### platform (`se_platform`)
 

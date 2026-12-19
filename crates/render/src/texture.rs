@@ -14,6 +14,8 @@ pub struct ImageData {
     width: u32,
     height: u32,
     rgba: Vec<u8>,
+    /// Blocs BC7 d'origine (texture KTX2) : envoyés tels quels si le GPU sait les lire.
+    bc7: Option<Vec<u8>>,
 }
 
 impl ImageData {
@@ -43,7 +45,54 @@ impl ImageData {
             width,
             height,
             rgba,
+            bc7: None,
         })
+    }
+
+    /// Lit une texture KTX2 (BC7 ou RGBA8, supercompression zstd possible). Les pixels sont
+    /// décodés sur le CPU (repli universel) et les blocs BC7 gardés pour un envoi compressé
+    /// au GPU quand il prend en charge `TEXTURE_COMPRESSION_BC`.
+    ///
+    /// # Errors
+    /// [`RenderError::DecodeImage`] si le fichier n'est pas un KTX2 pris en charge.
+    pub fn from_ktx2_bytes(bytes: &[u8], origin: &str) -> Result<Self, RenderError> {
+        let tex = crate::ktx2::read_ktx2(bytes, origin)?;
+        match tex.format {
+            crate::ktx2::TextureFormat::Rgba8Srgb => {
+                Self::from_rgba(tex.width, tex.height, tex.data)
+            }
+            crate::ktx2::TextureFormat::Bc7Srgb => {
+                let rgba = crate::ktx2::decode_bc7(tex.width, tex.height, &tex.data)?;
+                let mut image = Self::from_rgba(tex.width, tex.height, rgba)?;
+                image.bc7 = Some(tex.data);
+                Ok(image)
+            }
+        }
+    }
+
+    /// Lit une image selon son extension : `.ktx2` (voir [`Self::from_ktx2_bytes`]) ou PNG.
+    ///
+    /// # Errors
+    /// Fichier illisible ou format invalide.
+    pub fn from_file(path: impl AsRef<Path>) -> Result<Self, RenderError> {
+        let path = path.as_ref();
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("ktx2"))
+        {
+            let bytes = std::fs::read(path).map_err(|source| RenderError::ReadImage {
+                path: path.to_path_buf(),
+                source,
+            })?;
+            return Self::from_ktx2_bytes(&bytes, &path.display().to_string());
+        }
+        Self::from_png_file(path)
+    }
+
+    /// Blocs BC7 conservés (image lue depuis un KTX2 BC7), sinon `None`.
+    #[must_use]
+    pub fn bc7_blocks(&self) -> Option<&[u8]> {
+        self.bc7.as_deref()
     }
 
     /// Décode un PNG en mémoire. `origin` sert uniquement aux messages d'erreur.
@@ -152,13 +201,33 @@ impl GpuTexture {
             height: image.height,
             depth_or_array_layers: 1,
         };
+        // BC7 envoyé compressé si le GPU le lit (4× moins de mémoire vidéo), sinon RGBA.
+        let bc7 = image.bc7.as_deref().filter(|_| {
+            device
+                .features()
+                .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+        });
+        let (format, data, bytes_per_row, rows) = match bc7 {
+            Some(blocks) => (
+                wgpu::TextureFormat::Bc7RgbaUnormSrgb,
+                blocks,
+                image.width / 4 * 16,
+                image.height / 4,
+            ),
+            None => (
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                image.rgba.as_slice(),
+                4 * image.width,
+                image.height,
+            ),
+        };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("se_render.sprite_texture"),
             size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -169,11 +238,11 @@ impl GpuTexture {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &image.rgba,
+            data,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(4 * image.width),
-                rows_per_image: Some(image.height),
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: Some(rows),
             },
             size,
         );
