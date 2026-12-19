@@ -26,8 +26,5 @@ se_platform.workspace = true
 steamworks = { workspace = true, optional = true }
 renet2_netcode = { workspace = true, optional = true }
 
-[dev-dependencies]
-image.workspace = true
-
 [lints]
 workspace = true
