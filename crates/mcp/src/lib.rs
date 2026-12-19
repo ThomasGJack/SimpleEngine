@@ -16,6 +16,7 @@ mod config;
 mod dispatch;
 mod game_data;
 mod journal;
+mod model_info;
 mod pixel;
 mod server;
 mod tools;

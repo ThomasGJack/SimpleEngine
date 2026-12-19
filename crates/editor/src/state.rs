@@ -107,6 +107,7 @@ impl EditorState {
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
+        se_physics::register_physics3d_components(&mut engine.registry)?;
         se_pixel::register_pixel_components(&mut engine.registry)?;
         engine
             .world
@@ -120,6 +121,7 @@ impl EditorState {
         engine.add_fixed_systems(run_scripts);
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
+        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);

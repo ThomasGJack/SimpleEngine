@@ -12,19 +12,65 @@ const MAX_SAMPLES: usize = 32;
 /// le serveur n'envoie que les changements (delta), et au loin un tick sur deux.
 const MAX_GAP_TICKS: f64 = 3.0;
 
+/// État réseau d'une entité : `Transform` du plan (2D, ou projection au sol en 3D) et
+/// hauteur (Y en 3D, 0 en 2D).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct NetPose {
+    /// Position et rotation dans le plan.
+    pub transform: Transform,
+    /// Hauteur (m).
+    pub height: f32,
+}
+
+impl NetPose {
+    /// Pose 2D (hauteur nulle).
+    #[must_use]
+    pub fn flat(transform: Transform) -> Self {
+        Self {
+            transform,
+            height: 0.0,
+        }
+    }
+
+    /// Mélange linéaire (rotation par le plus court chemin, comme `Transform::lerp`).
+    #[must_use]
+    pub fn lerp(&self, next: &Self, alpha: f32) -> Self {
+        Self {
+            transform: self.transform.lerp(&next.transform, alpha),
+            height: self.height + (next.height - self.height) * alpha,
+        }
+    }
+}
+
 /// Positions reçues d'une entité, indexées par tick serveur.
 #[derive(Debug, Clone, Default)]
 pub struct InterpolationBuffer {
-    samples: VecDeque<(f64, Transform)>,
+    samples: VecDeque<(f64, NetPose)>,
 }
 
 impl InterpolationBuffer {
     /// Ajoute l'état au tick `tick` (ignoré s'il est plus ancien que le dernier reçu).
     pub fn push(&mut self, tick: f64, transform: Transform) {
-        self.push_after(tick, transform, None, None);
+        self.push_pose_after(tick, NetPose::flat(transform), None, None);
     }
 
-    /// Comme [`InterpolationBuffer::push`], pour un serveur qui n'envoie que les
+    /// Comme [`InterpolationBuffer::push`], avec la hauteur (3D).
+    pub fn push_pose(&mut self, tick: f64, pose: NetPose) {
+        self.push_pose_after(tick, pose, None, None);
+    }
+
+    /// [`InterpolationBuffer::push_pose_after`] pour une pose 2D.
+    pub fn push_after(
+        &mut self,
+        tick: f64,
+        transform: Transform,
+        seen_without: Option<f64>,
+        shown: Option<f64>,
+    ) {
+        self.push_pose_after(tick, NetPose::flat(transform), seen_without, shown);
+    }
+
+    /// Ajoute une pose pour un serveur qui n'envoie que les
     /// changements (delta) : une entité immobile ne reçoit plus d'échantillon, puis repart.
     ///
     /// - `shown` : tick affiché à l'écran juste avant. S'il a dépassé le dernier
@@ -33,10 +79,10 @@ impl InterpolationBuffer {
     ///   silence (> `MAX_GAP_TICKS`), elle était immobile jusque-là ; sans ce point,
     ///   l'interpolation étalerait le nouveau mouvement sur toute la durée d'immobilité. Si
     ///   des paquets ont été perdus entre-temps, ce tick est ancien et la vitesse est gardée.
-    pub fn push_after(
+    pub fn push_pose_after(
         &mut self,
         tick: f64,
-        transform: Transform,
+        transform: NetPose,
         seen_without: Option<f64>,
         shown: Option<f64>,
     ) {
@@ -70,6 +116,12 @@ impl InterpolationBuffer {
     /// d'extrapolation, un arrêt est plus agréable qu'un saut en arrière).
     #[must_use]
     pub fn sample(&self, render_tick: f64) -> Option<Transform> {
+        self.sample_pose(render_tick).map(|p| p.transform)
+    }
+
+    /// Comme [`InterpolationBuffer::sample`], avec la hauteur.
+    #[must_use]
+    pub fn sample_pose(&self, render_tick: f64) -> Option<NetPose> {
         let (first_tick, first) = self.samples.front()?;
         if render_tick <= *first_tick {
             return Some(*first);

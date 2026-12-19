@@ -101,7 +101,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** chargement `.glb` (`gltf`), caméra perspective, lumière directionnelle, matériaux PBR simples, ombres basiques.
 - **Validé si :** une scène 3D importée depuis Blender s'affiche correctement et se modifie via MCP.
 
-### [ ] Phase 18 — 3D multijoueur
+### [x] Phase 18 — 3D multijoueur
 - **Livrables :** AOI en 3D, `rapier3d`, animations squelettiques.
 - **Validé si :** 200 bots en 3D stables à 20 Hz.
 

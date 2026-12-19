@@ -13,6 +13,11 @@
 //! spawn = [0.0, 0.0]
 //! aoi_cell_size = 50.0                # zone d'intérêt : cellules de 50 m
 //! bot_area = [500.0, 500.0]           # demi-taille de la zone des bots
+//! # Phase 18 — monde 3D : les joueurs et bots sont des modèles animés (Transform3d), le
+//! # plan de jeu est X / −Z ; « spawn » et « bot_area » sont alors en (X, −Z).
+//! player_model = "models/personnage.glb"
+//! walk_clip = "marche"
+//! idle_clip = "repos"
 //! respawn_mode = "last_position"      # ou "spawn" : où réapparaît un joueur qui revient
 //! ```
 
@@ -85,6 +90,16 @@ pub struct ServerConfig {
     /// Demi-taille de la zone où apparaissent et marchent les bots, autour de `spawn` (m).
     #[serde(default = "ServerConfig::default_bot_area")]
     pub bot_area: Vec2,
+    /// Phase 18 : modèle `.glb` des joueurs et bots. S'il est donné, le monde est en 3D
+    /// (avatars `Transform3d` + `Model3d` + `Animator`, physique `rapier3d`, instantanés 3D).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player_model: Option<String>,
+    /// Animation jouée quand un avatar 3D marche.
+    #[serde(default = "ServerConfig::default_walk_clip")]
+    pub walk_clip: String,
+    /// Animation jouée quand un avatar 3D est immobile.
+    #[serde(default = "ServerConfig::default_idle_clip")]
+    pub idle_clip: String,
     /// Où réapparaît un joueur qui revient : `"last_position"` (défaut) ou `"spawn"`.
     #[serde(default)]
     pub respawn_mode: RespawnMode,
@@ -106,6 +121,9 @@ impl Default for ServerConfig {
             public_addresses: Vec::new(),
             aoi_cell_size: Self::default_cell_size(),
             bot_area: Self::default_bot_area(),
+            player_model: None,
+            walk_clip: Self::default_walk_clip(),
+            idle_clip: Self::default_idle_clip(),
             respawn_mode: RespawnMode::default(),
         }
     }
@@ -138,6 +156,18 @@ impl ServerConfig {
     }
     fn default_bot_area() -> Vec2 {
         Vec2::splat(500.0)
+    }
+    fn default_walk_clip() -> String {
+        "marche".into()
+    }
+    fn default_idle_clip() -> String {
+        "repos".into()
+    }
+
+    /// `true` si les avatars sont des modèles 3D (`player_model` donné).
+    #[must_use]
+    pub fn is_3d(&self) -> bool {
+        self.player_model.is_some()
     }
 
     /// Lit et valide un texte `.seserver`.

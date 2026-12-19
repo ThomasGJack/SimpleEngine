@@ -674,6 +674,13 @@ impl ToolContext<'_> {
             "stop_resource" => self.resource_action(args, "stop"),
             "restart_resource" => self.resource_action(args, "restart"),
             "push_assets" => self.push_assets(),
+            "inspect_model" => {
+                let rel = arg_str(args, "path")?;
+                let path = safe_path(self.assets_root, rel, "glb")?;
+                let info = crate::model_info::inspect_glb(&path, rel)?;
+                let summary = format!("modèle « {rel} » inspecté");
+                Ok((vec![json_text(&info)], summary))
+            }
             "build_game" => crate::build::start(&mut self.engine.world, self.assets_root, args),
             "build_status" => crate::build::status(&mut self.engine.world),
             other if let Some(out) = self.call_pixel(client, other, args) => out,

@@ -3,7 +3,7 @@
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
-use super::{Camera3d, DirectionalLight, ModelData, Vertex3d};
+use super::{Camera3d, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d};
 use crate::error::format_ids;
 use crate::{GpuContext, ImageData, RenderError};
 
@@ -25,18 +25,32 @@ pub struct ModelInstance {
     pub transform: Mat4,
     /// Teinte RGBA multipliée à la couleur des matériaux.
     pub tint: [f32; 4],
+    /// Pose d'animation (modèles à squelette) ; `None` = pose de repos.
+    pub pose: Option<AnimationPose>,
 }
 
 impl ModelInstance {
-    /// Instance sans teinte.
+    /// Instance sans teinte, en pose de repos.
     #[must_use]
     pub fn new(model: ModelId, transform: Mat4) -> Self {
         Self {
             model,
             transform,
             tint: [1.0; 4],
+            pose: None,
         }
     }
+}
+
+/// Instant d'un clip d'animation à afficher.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AnimationPose {
+    /// Indice du clip (voir [`Renderer3d::clip_index`]) ; `None` = pose de repos.
+    pub clip: Option<usize>,
+    /// Temps dans le clip, en secondes.
+    pub time: f32,
+    /// Rejoue en boucle (sinon reste sur la dernière image).
+    pub looping: bool,
 }
 
 /// Tout ce qu'il faut pour dessiner une image 3D.
@@ -91,6 +105,8 @@ struct InstanceRaw {
     model: [[f32; 4]; 4],
     normal: [[f32; 4]; 3],
     tint: [f32; 4],
+    /// x : premier os de l'instance dans le tampon des os.
+    joints: [u32; 4],
 }
 
 impl InstanceRaw {
@@ -106,6 +122,7 @@ impl InstanceRaw {
             ]
             .map(|c| c.to_array()),
             tint: instance.tint,
+            joints: [0; 4],
         }
     }
 }
@@ -115,12 +132,14 @@ struct GpuMesh {
     indices: wgpu::Buffer,
     index_count: u32,
     material: usize,
+    skin: Option<wgpu::Buffer>,
 }
 
 struct GpuModel {
     meshes: Vec<GpuMesh>,
     materials: Vec<wgpu::BindGroup>,
     bounds: (Vec3, Vec3),
+    skeleton: Option<Skeleton>,
     _textures: Vec<wgpu::Texture>,
 }
 
@@ -132,7 +151,14 @@ struct DepthTarget {
 /// Rendu 3D : PBR simple, une lumière directionnelle avec ombre.
 pub struct Renderer3d {
     pipeline: wgpu::RenderPipeline,
+    skinned_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
+    skinned_shadow_pipeline: wgpu::RenderPipeline,
+    scene_layout: wgpu::BindGroupLayout,
+    shadow_layout: wgpu::BindGroupLayout,
+    shadow_sampler: wgpu::Sampler,
+    joints: wgpu::Buffer,
+    joint_capacity: usize,
     material_layout: wgpu::BindGroupLayout,
     scene_buffer: wgpu::Buffer,
     scene_group: wgpu::BindGroup,
@@ -148,13 +174,15 @@ pub struct Renderer3d {
     models: Vec<GpuModel>,
 }
 
-fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
     const VERTEX: [wgpu::VertexAttribute; 3] =
         wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
-    const INSTANCE: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
+    const INSTANCE: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
         3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
-        7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4
+        7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Uint32x4
     ];
+    const SKIN: [wgpu::VertexAttribute; 2] =
+        wgpu::vertex_attr_array![12 => Uint32x4, 13 => Float32x4];
     [
         Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex3d>() as wgpu::BufferAddress,
@@ -166,7 +194,78 @@ fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &INSTANCE,
         }),
+        // Seulement pour les pipelines « skinned ».
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<SkinVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &SKIN,
+        }),
     ]
+}
+
+fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn joint_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.joints"),
+        size: (capacity.max(1) * std::mem::size_of::<Mat4>()) as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Pipeline PBR ou d'ombre, statique ou « skinned » (os).
+fn make_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::PipelineLayout,
+    (shader, vs_entry): (&wgpu::ShaderModule, &str),
+    skinned: bool,
+    fragment: Option<wgpu::FragmentState<'_>>,
+    bias: wgpu::DepthBiasState,
+) -> wgpu::RenderPipeline {
+    let layouts = vertex_layouts();
+    let buffers = if skinned { &layouts[..] } else { &layouts[..2] };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs_entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers,
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            // Pas d'élimination : les plans à une face exportés de Blender restent visibles
+            // des deux côtés (le shader retourne la normale des faces arrière).
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias,
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment,
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
@@ -233,6 +332,52 @@ fn upload_rgba(
     ))
 }
 
+/// Groupes de liaison de la scène (passe PBR) et de la passe d'ombre.
+fn make_groups(
+    device: &wgpu::Device,
+    (scene_layout, shadow_layout): (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
+    (scene_buffer, shadow_buffer, joints): (&wgpu::Buffer, &wgpu::Buffer, &wgpu::Buffer),
+    (shadow_view, shadow_sampler): (&wgpu::TextureView, &wgpu::Sampler),
+) -> (wgpu::BindGroup, wgpu::BindGroup) {
+    let scene = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("se_render.scene3d_group"),
+        layout: scene_layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: scene_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(shadow_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(shadow_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: joints.as_entire_binding(),
+            },
+        ],
+    });
+    let shadow = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("se_render.shadow_group"),
+        layout: shadow_layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: shadow_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: joints.as_entire_binding(),
+            },
+        ],
+    });
+    (scene, shadow)
+}
+
 impl Renderer3d {
     /// Crée les pipelines pour une cible de couleur au format `target_format`.
     ///
@@ -270,6 +415,7 @@ impl Renderer3d {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
+                storage_entry(3),
             ],
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -296,90 +442,78 @@ impl Renderer3d {
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.shadow_layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX),
+                storage_entry(1),
+            ],
         });
 
-        let layouts = vertex_layouts();
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.pbr_pipeline_layout"),
             bind_group_layouts: &[Some(&scene_layout), Some(&material_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("se_render.pbr_pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &layouts,
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                // Pas d'élimination : les plans à une face exportés de Blender restent visibles
-                // des deux côtés (le shader retourne la normale des faces arrière).
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
+        let color_target = [Some(wgpu::ColorTargetState {
+            format: target_format,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let fragment = || {
+            Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: target_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-
+                targets: &color_target,
+            })
+        };
+        let no_bias = wgpu::DepthBiasState::default();
+        let pipeline = make_pipeline(
+            device,
+            "se_render.pbr_pipeline",
+            &pipeline_layout,
+            (&shader, "vs_main"),
+            false,
+            fragment(),
+            no_bias,
+        );
+        let skinned_pipeline = make_pipeline(
+            device,
+            "se_render.pbr_skinned_pipeline",
+            &pipeline_layout,
+            (&shader, "vs_skinned"),
+            true,
+            fragment(),
+            no_bias,
+        );
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_render.shadow_pipeline_layout"),
                 bind_group_layouts: &[Some(&shadow_layout)],
                 immediate_size: 0,
             });
-        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("se_render.shadow_pipeline"),
-            layout: Some(&shadow_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shadow_shader,
-                entry_point: Some("vs_shadow"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &layouts,
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 2.0,
-                    clamp: 0.0,
-                },
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
-        });
+        let shadow_bias = wgpu::DepthBiasState {
+            constant: 2,
+            slope_scale: 2.0,
+            clamp: 0.0,
+        };
+        let shadow_pipeline = make_pipeline(
+            device,
+            "se_render.shadow_pipeline",
+            &shadow_pipeline_layout,
+            (&shadow_shader, "vs_shadow"),
+            false,
+            None,
+            shadow_bias,
+        );
+        let skinned_shadow_pipeline = make_pipeline(
+            device,
+            "se_render.shadow_skinned_pipeline",
+            &shadow_pipeline_layout,
+            (&shadow_shader, "vs_shadow_skinned"),
+            true,
+            None,
+            shadow_bias,
+        );
 
         let scene_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.scene3d_uniform"),
@@ -406,32 +540,14 @@ impl Renderer3d {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
-        let scene_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("se_render.scene3d_group"),
-            layout: &scene_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: scene_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&shadow_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
-                },
-            ],
-        });
-        let shadow_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("se_render.shadow_group"),
-            layout: &shadow_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: shadow_buffer.as_entire_binding(),
-            }],
-        });
+        let joint_capacity = 256;
+        let joints = joint_buffer(device, joint_capacity);
+        let (scene_group, shadow_group) = make_groups(
+            device,
+            (&scene_layout, &shadow_layout),
+            (&scene_buffer, &shadow_buffer, &joints),
+            (&shadow_view, &shadow_sampler),
+        );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.material_sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -450,7 +566,14 @@ impl Renderer3d {
         let instances = Self::create_instance_buffer(device, instance_capacity);
         Ok(Self {
             pipeline,
+            skinned_pipeline,
             shadow_pipeline,
+            skinned_shadow_pipeline,
+            scene_layout,
+            shadow_layout,
+            shadow_sampler,
+            joints,
+            joint_capacity,
             material_layout,
             scene_buffer,
             scene_group,
@@ -584,6 +707,13 @@ impl Renderer3d {
                 }),
                 index_count: mesh.indices.len() as u32,
                 material: mesh.material,
+                skin: (!mesh.skin.is_empty()).then(|| {
+                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("se_render.mesh_skin"),
+                        contents: bytemuck::cast_slice(&mesh.skin),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    })
+                }),
             });
         }
         let id = ModelId(self.models.len() as u32);
@@ -591,6 +721,7 @@ impl Renderer3d {
             meshes,
             materials,
             bounds: model.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO)),
+            skeleton: model.is_skinned().then(|| model.skeleton.clone()),
             _textures: textures,
         });
         Ok(id)
@@ -600,6 +731,31 @@ impl Renderer3d {
     #[must_use]
     pub fn model_count(&self) -> usize {
         self.models.len()
+    }
+
+    /// Indice du clip d'animation `name` du modèle `id`.
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] avec la liste des clips existants si `name` est inconnu ou
+    /// si le modèle n'a pas de squelette.
+    pub fn clip_index(&self, id: ModelId, name: &str) -> Result<usize, RenderError> {
+        let skeleton = self
+            .models
+            .get(id.0 as usize)
+            .and_then(|m| m.skeleton.as_ref());
+        match skeleton {
+            Some(skeleton) => skeleton.clip_index(name).ok_or_else(|| RenderError::Model {
+                origin: format!("modèle {}", id.0),
+                message: format!(
+                    "animation « {name} » introuvable ; animations : {}",
+                    skeleton.clip_names().join(", ")
+                ),
+            }),
+            None => Err(RenderError::Model {
+                origin: format!("modèle {}", id.0),
+                message: format!("pas de squelette : impossible de jouer « {name} »"),
+            }),
+        }
     }
 
     /// Boîte englobante d'un modèle (repère du modèle).
@@ -670,10 +826,39 @@ impl Renderer3d {
         // Instances regroupées par modèle : un appel de dessin par (modèle, maillage).
         let mut order: Vec<&ModelInstance> = frame.instances.iter().collect();
         order.sort_by_key(|i| i.model);
-        let raw: Vec<InstanceRaw> = order
-            .iter()
-            .map(|i| InstanceRaw::from_instance(i))
-            .collect();
+        // Poses des modèles animés : matrices d'os à la suite, l'instance garde son décalage.
+        let mut pose: Vec<Mat4> = vec![Mat4::IDENTITY];
+        let mut raw: Vec<InstanceRaw> = Vec::with_capacity(order.len());
+        for instance in &order {
+            let mut r = InstanceRaw::from_instance(instance);
+            if let Some(skeleton) = self
+                .models
+                .get(instance.model.0 as usize)
+                .and_then(|m| m.skeleton.as_ref())
+            {
+                r.joints[0] = pose.len() as u32;
+                let p = instance.pose.unwrap_or(AnimationPose {
+                    clip: None,
+                    time: 0.0,
+                    looping: true,
+                });
+                skeleton.sample_pose(p.clip, p.time, p.looping, &mut pose);
+            }
+            raw.push(r);
+        }
+        if pose.len() > self.joint_capacity {
+            self.joint_capacity = pose.len().next_power_of_two();
+            self.joints = joint_buffer(&gpu.device, self.joint_capacity);
+            (self.scene_group, self.shadow_group) = make_groups(
+                &gpu.device,
+                (&self.scene_layout, &self.shadow_layout),
+                (&self.scene_buffer, &self.shadow_buffer, &self.joints),
+                (&self.shadow_view, &self.shadow_sampler),
+            );
+        }
+        let pose_cols: Vec<[[f32; 4]; 4]> = pose.iter().map(Mat4::to_cols_array_2d).collect();
+        gpu.queue
+            .write_buffer(&self.joints, 0, bytemuck::cast_slice(&pose_cols));
         let mut groups: Vec<(ModelId, std::ops::Range<u32>)> = Vec::new();
         for (index, instance) in order.iter().enumerate() {
             let index = index as u32;
@@ -738,12 +923,18 @@ impl Renderer3d {
                 multiview_mask: None,
             });
             if shadows {
-                pass.set_pipeline(&self.shadow_pipeline);
                 pass.set_bind_group(0, &self.shadow_group, &[]);
                 pass.set_vertex_buffer(1, self.instances.slice(..));
                 for (model, range) in &groups {
                     if let Some(model) = self.models.get(model.0 as usize) {
                         for mesh in &model.meshes {
+                            match &mesh.skin {
+                                Some(skin) => {
+                                    pass.set_pipeline(&self.skinned_shadow_pipeline);
+                                    pass.set_vertex_buffer(2, skin.slice(..));
+                                }
+                                None => pass.set_pipeline(&self.shadow_pipeline),
+                            }
                             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                             pass.set_index_buffer(
                                 mesh.indices.slice(..),
@@ -786,12 +977,18 @@ impl Renderer3d {
         if raw.is_empty() {
             return Ok(());
         }
-        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.scene_group, &[]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         for (model, range) in &groups {
             if let Some(model) = self.models.get(model.0 as usize) {
                 for mesh in &model.meshes {
+                    match &mesh.skin {
+                        Some(skin) => {
+                            pass.set_pipeline(&self.skinned_pipeline);
+                            pass.set_vertex_buffer(2, skin.slice(..));
+                        }
+                        None => pass.set_pipeline(&self.pipeline),
+                    }
                     if let Some(material) = model.materials.get(mesh.material) {
                         pass.set_bind_group(1, material, &[]);
                         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
@@ -812,7 +1009,8 @@ mod tests {
     #[test]
     fn gpu_layouts_have_expected_sizes() {
         assert_eq!(std::mem::size_of::<Vertex3d>(), 32);
-        assert_eq!(std::mem::size_of::<InstanceRaw>(), 128);
+        assert_eq!(std::mem::size_of::<InstanceRaw>(), 144);
+        assert_eq!(std::mem::size_of::<SkinVertex>(), 32);
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
         assert_eq!(std::mem::size_of::<MaterialUniform>(), 48);
     }

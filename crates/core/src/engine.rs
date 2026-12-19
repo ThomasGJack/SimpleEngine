@@ -56,6 +56,8 @@ impl Engine {
         world.insert_resource(FixedStep(clock.step().as_secs_f32()));
         let mut fixed = Schedule::default();
         fixed.set_executor(SingleThreadedExecutor::new());
+        // Animations squelettiques : temps avancé à pas fixe (no-op sans `Animator`).
+        fixed.add_systems(crate::animation::advance_animators);
         Ok(Self {
             world,
             registry: ComponentRegistry::with_base_components(),
