@@ -1,0 +1,186 @@
+//! Configuration du serveur : fichier `.seserver` (TOML versionné).
+//!
+//! ```toml
+//! version = 1
+//! name = "Mon serveur"
+//! bind = "0.0.0.0"
+//! port = 5000
+//! slots = 64
+//! tick_rate = 20.0
+//! scene = "scenes/net_arena.sescene"   # relatif au dossier du fichier, optionnel
+//! player_sprite = "test/smiley_16.png"
+//! player_speed = 4.0
+//! spawn = [0.0, 0.0]
+//! ```
+
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+
+use glam::Vec2;
+use serde::{Deserialize, Serialize};
+
+use crate::NetError;
+use crate::movement::DEFAULT_PLAYER_SPEED;
+
+/// Version actuelle du format `.seserver`.
+pub const SERVER_CONFIG_VERSION: u32 = 1;
+/// Extension des fichiers de configuration serveur.
+pub const SERVER_CONFIG_EXTENSION: &str = "seserver";
+
+/// Contenu d'un fichier `.seserver`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServerConfig {
+    /// Version du format ([`SERVER_CONFIG_VERSION`]).
+    pub version: u32,
+    /// Nom affiché du serveur.
+    #[serde(default = "ServerConfig::default_name")]
+    pub name: String,
+    /// Adresse d'écoute UDP.
+    #[serde(default = "ServerConfig::default_bind")]
+    pub bind: IpAddr,
+    /// Port UDP.
+    #[serde(default = "ServerConfig::default_port")]
+    pub port: u16,
+    /// Nombre maximal de joueurs connectés.
+    #[serde(default = "ServerConfig::default_slots")]
+    pub slots: usize,
+    /// Fréquence logique (Hz).
+    #[serde(default = "ServerConfig::default_tick_rate")]
+    pub tick_rate: f64,
+    /// Scène chargée au démarrage (relative au dossier du fichier).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<PathBuf>,
+    /// Image des joueurs (relative au dossier d'assets des clients).
+    #[serde(default = "ServerConfig::default_player_sprite")]
+    pub player_sprite: String,
+    /// Vitesse des joueurs (m/s).
+    #[serde(default = "ServerConfig::default_player_speed")]
+    pub player_speed: f32,
+    /// Point d'apparition (m).
+    #[serde(default)]
+    pub spawn: Vec2,
+    /// Adresses publiques supplémentaires (IP:port) par lesquelles les clients joignent le
+    /// serveur (ex. IP publique derrière une box). `netcode` refuse un client qui vise une
+    /// adresse non déclarée ; la boucle locale et l'IP du réseau local sont ajoutées seules.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub public_addresses: Vec<std::net::SocketAddr>,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            version: SERVER_CONFIG_VERSION,
+            name: Self::default_name(),
+            bind: Self::default_bind(),
+            port: Self::default_port(),
+            slots: Self::default_slots(),
+            tick_rate: Self::default_tick_rate(),
+            scene: None,
+            player_sprite: Self::default_player_sprite(),
+            player_speed: Self::default_player_speed(),
+            spawn: Vec2::ZERO,
+            public_addresses: Vec::new(),
+        }
+    }
+}
+
+impl ServerConfig {
+    fn default_name() -> String {
+        "Serveur SimpleEngine".into()
+    }
+    fn default_bind() -> IpAddr {
+        IpAddr::from([0, 0, 0, 0])
+    }
+    fn default_port() -> u16 {
+        5000
+    }
+    fn default_slots() -> usize {
+        64
+    }
+    fn default_tick_rate() -> f64 {
+        se_core::DEFAULT_TICK_RATE
+    }
+    fn default_player_sprite() -> String {
+        "test/smiley_16.png".into()
+    }
+    fn default_player_speed() -> f32 {
+        DEFAULT_PLAYER_SPEED
+    }
+
+    /// Lit et valide un texte `.seserver`.
+    ///
+    /// # Errors
+    /// [`NetError::Config`] : TOML invalide, champ inconnu, version non gérée, valeur hors
+    /// limites.
+    pub fn from_toml(text: &str, path_for_errors: &str) -> Result<Self, NetError> {
+        let err = |reason: String| NetError::Config {
+            path: path_for_errors.to_owned(),
+            reason,
+        };
+        let config: Self = toml::from_str(text).map_err(|e| err(e.to_string()))?;
+        if config.version != SERVER_CONFIG_VERSION {
+            return Err(err(format!(
+                "version {} non gérée ; version attendue : {SERVER_CONFIG_VERSION}",
+                config.version
+            )));
+        }
+        if !(1.0..=1000.0).contains(&config.tick_rate) {
+            return Err(err(format!(
+                "tick_rate = {} hors limites (1 à 1000 Hz)",
+                config.tick_rate
+            )));
+        }
+        if config.slots == 0 || config.slots > 4096 {
+            return Err(err(format!(
+                "slots = {} hors limites (1 à 4096)",
+                config.slots
+            )));
+        }
+        Ok(config)
+    }
+
+    /// Charge un fichier `.seserver` ; le champ `scene` devient relatif au dossier du fichier.
+    ///
+    /// # Errors
+    /// [`NetError::Config`] si le fichier est illisible ou invalide.
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, NetError> {
+        let path = path.as_ref();
+        let shown = path.display().to_string();
+        let text = std::fs::read_to_string(path).map_err(|e| NetError::Config {
+            path: shown.clone(),
+            reason: format!("lecture impossible : {e}"),
+        })?;
+        let mut config = Self::from_toml(&text, &shown)?;
+        if let (Some(scene), Some(dir)) = (&config.scene, path.parent())
+            && scene.is_relative()
+        {
+            config.scene = Some(dir.join(scene));
+        }
+        Ok(config)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_and_errors() {
+        let config = ServerConfig::from_toml("version = 1\nport = 6000", "a.seserver").unwrap();
+        assert_eq!(config.port, 6000);
+        assert_eq!(config.slots, 64);
+        assert_eq!(config.tick_rate, 20.0);
+        let err = ServerConfig::from_toml("version = 2", "a.seserver")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("version 2") && err.contains("a.seserver"),
+            "{err}"
+        );
+        let err = ServerConfig::from_toml("version = 1\nprot = 1", "a.seserver")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("prot"), "{err}");
+    }
+}

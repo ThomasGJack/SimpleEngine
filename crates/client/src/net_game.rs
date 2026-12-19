@@ -1,0 +1,544 @@
+//! Mode multijoueur du client (phase 8) : `client --connect IP:PORT`.
+//!
+//! Le monde affiché est un **miroir** des entités répliquées par le serveur : le client ne
+//! fait tourner aucune logique de jeu, il envoie ses entrées, prédit son propre déplacement
+//! et interpole les autres (voir `se_net::client`).
+//!
+//! ```text
+//! cargo run -p client -- --connect 127.0.0.1:5000 [options]
+//!
+//!   --name NOM            nom du joueur (défaut : Joueur)
+//!   --latency-ms N        latence simulée ajoutée dans chaque sens
+//!   --jitter-ms N         gigue simulée (±)
+//!   --loss P              pertes simulées (0 à 1)
+//!   --interp-ms N         retard d'affichage des autres joueurs (défaut 100)
+//!   --bot carre|aucun     déplacement automatique (démo, tests)
+//!   --protocol-version N  annonce une autre version de protocole (test du refus)
+//!   --token JETON         reprend une session existante
+//!   --seconds N           quitte après N secondes
+//!   --headless            sans fenêtre
+//!   --screenshot F.png    capture PNG (hors écran) en quittant
+//!   --assets DOSSIER, --filter nearest|linear, --no-vsync
+//! ```
+//!
+//! Touches : ZQSD / WASD (position physique) ou flèches pour se déplacer, `Échap` quitte.
+
+use std::collections::HashSet;
+use std::net::{SocketAddr, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use glam::Vec2;
+use se_core::{ENGINE_NAME, Engine};
+use se_mcp::ScreenshotRequest;
+use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, PROTOCOL_VERSION};
+use se_render::{Camera2d, TextureFilter, WindowRenderer};
+use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
+use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{Window, WindowId};
+
+use crate::capture::Capturer;
+use crate::view::{SceneTextures, collect_sprites};
+
+const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
+                           --bot, --protocol-version, --token, --seconds, --headless, \
+                           --screenshot, --assets, --filter, --no-vsync";
+
+/// Hauteur visible de la caméra qui suit le joueur (m).
+const VIEW_HEIGHT: f32 = 14.0;
+
+/// Déplacement automatique.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BotPattern {
+    /// Aucun : clavier.
+    None,
+    /// Carré de 1 s par côté.
+    Square,
+}
+
+impl BotPattern {
+    /// Entrée à l'instant `t` (s).
+    #[must_use]
+    pub fn input(self, t: f32) -> MoveInput {
+        match self {
+            Self::None => MoveInput::default(),
+            Self::Square => match (t as u32) % 4 {
+                0 => MoveInput::new(1, 0),
+                1 => MoveInput::new(0, 1),
+                2 => MoveInput::new(-1, 0),
+                _ => MoveInput::new(0, -1),
+            },
+        }
+    }
+}
+
+/// Options du mode multijoueur.
+#[derive(Debug, Clone)]
+pub struct NetOptions {
+    /// Serveur.
+    pub server: SocketAddr,
+    /// Nom du joueur.
+    pub name: String,
+    /// Perturbations simulées.
+    pub lag: LagSettings,
+    /// Retard d'affichage des autres.
+    pub interpolation_delay: Duration,
+    /// Déplacement automatique.
+    pub bot: BotPattern,
+    /// Version de protocole annoncée.
+    pub protocol_version: u32,
+    /// Jeton de session à reprendre.
+    pub token: Option<String>,
+    /// Durée maximale.
+    pub seconds: Option<f64>,
+    /// Sans fenêtre.
+    pub headless: bool,
+    /// Capture finale.
+    pub screenshot: Option<PathBuf>,
+    /// Dossier des assets.
+    pub assets: PathBuf,
+    /// Filtrage par défaut.
+    pub filter: TextureFilter,
+    /// Synchronisation verticale.
+    pub vsync: bool,
+}
+
+fn value(flag: &str, v: Option<String>) -> Result<String> {
+    v.with_context(|| format!("{flag} attend une valeur"))
+}
+
+fn number<T: std::str::FromStr>(flag: &str, v: Option<String>) -> Result<T> {
+    let v = value(flag, v)?;
+    v.parse()
+        .map_err(|_| anyhow::anyhow!("{flag} : « {v} » n'est pas un nombre valide"))
+}
+
+impl NetOptions {
+    /// Lit les arguments (sans le nom du programme).
+    ///
+    /// # Errors
+    /// Option inconnue ou valeur invalide (message avec la liste des options).
+    pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self> {
+        let mut server = None;
+        let mut options = Self {
+            server: SocketAddr::from(([127, 0, 0, 1], 5000)),
+            name: "Joueur".into(),
+            lag: LagSettings::default(),
+            interpolation_delay: se_net::client::DEFAULT_INTERPOLATION_DELAY,
+            bot: BotPattern::None,
+            protocol_version: PROTOCOL_VERSION,
+            token: None,
+            seconds: None,
+            headless: false,
+            screenshot: None,
+            assets: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"),
+            filter: TextureFilter::Nearest,
+            vsync: true,
+        };
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--connect" => {
+                    let text = value("--connect", args.next())?;
+                    let addr = text
+                        .to_socket_addrs()
+                        .with_context(|| {
+                            format!("--connect : adresse « {text} » invalide (ex. 127.0.0.1:5000)")
+                        })?
+                        .next()
+                        .with_context(|| {
+                            format!("--connect : « {text} » ne correspond à aucune adresse")
+                        })?;
+                    server = Some(addr);
+                }
+                "--name" => options.name = value("--name", args.next())?,
+                "--latency-ms" => {
+                    options.lag.latency =
+                        Duration::from_millis(number("--latency-ms", args.next())?);
+                }
+                "--jitter-ms" => {
+                    options.lag.jitter = Duration::from_millis(number("--jitter-ms", args.next())?);
+                }
+                "--loss" => options.lag.loss = number("--loss", args.next())?,
+                "--interp-ms" => {
+                    options.interpolation_delay =
+                        Duration::from_millis(number("--interp-ms", args.next())?);
+                }
+                "--bot" => {
+                    options.bot = match value("--bot", args.next())?.as_str() {
+                        "carre" | "square" => BotPattern::Square,
+                        "aucun" | "none" => BotPattern::None,
+                        other => bail!("--bot : « {other} » inconnu ; valeurs : carre, aucun"),
+                    };
+                }
+                "--protocol-version" => {
+                    options.protocol_version = number("--protocol-version", args.next())?;
+                }
+                "--token" => options.token = Some(value("--token", args.next())?),
+                "--seconds" => options.seconds = Some(number("--seconds", args.next())?),
+                "--headless" => options.headless = true,
+                "--screenshot" => {
+                    options.screenshot = Some(value("--screenshot", args.next())?.into());
+                }
+                "--assets" => options.assets = value("--assets", args.next())?.into(),
+                "--filter" => options.filter = value("--filter", args.next())?.parse()?,
+                "--no-vsync" => options.vsync = false,
+                other => bail!(
+                    "option « {other} » inconnue en mode multijoueur ; options : {NET_OPTIONS}"
+                ),
+            }
+        }
+        options.server = server.context("--connect IP:PORT est obligatoire en mode multijoueur")?;
+        Ok(options)
+    }
+
+    fn client_options(&self) -> ClientOptions {
+        let mut options = ClientOptions::new(self.server, self.name.clone());
+        options.lag = self.lag;
+        options.interpolation_delay = self.interpolation_delay;
+        options.protocol_version = self.protocol_version;
+        options.session_token = self.token.clone();
+        options
+    }
+}
+
+/// Session de jeu en réseau : client + monde miroir pour le rendu.
+pub struct NetSession {
+    /// Client réseau.
+    pub net: NetClient,
+    /// Monde miroir (jamais « tické »).
+    pub engine: Engine,
+    options: NetOptions,
+    started: Instant,
+    last_state: ClientState,
+}
+
+impl NetSession {
+    /// Connexion au serveur.
+    ///
+    /// # Errors
+    /// Socket impossible à ouvrir.
+    pub fn new(options: NetOptions) -> Result<Self> {
+        let net = NetClient::connect(options.client_options())?;
+        println!(
+            "{ENGINE_NAME} — connexion à {} en tant que « {} » (protocole {}{})",
+            options.server,
+            options.name,
+            options.protocol_version,
+            if options.lag.is_none() {
+                String::new()
+            } else {
+                format!(
+                    ", latence simulée {} ms ±{} ms, pertes {:.0} %",
+                    options.lag.latency.as_millis(),
+                    options.lag.jitter.as_millis(),
+                    options.lag.loss * 100.0
+                )
+            }
+        );
+        Ok(Self {
+            net,
+            engine: Engine::new(se_core::DEFAULT_TICK_RATE)?,
+            options,
+            started: Instant::now(),
+            last_state: ClientState::Connecting,
+        })
+    }
+
+    /// Une image : réseau + miroir. `keys` = entrée clavier (ignorée en mode bot).
+    pub fn frame(&mut self, dt: Duration, keys: MoveInput) {
+        let input = match self.options.bot {
+            BotPattern::None => keys,
+            bot => bot.input(self.started.elapsed().as_secs_f32()),
+        };
+        self.net.update(dt, input);
+        self.net
+            .sync_world(&mut self.engine.world, &self.engine.registry);
+        if self.net.state() != &self.last_state {
+            self.last_state = self.net.state().clone();
+            match &self.last_state {
+                ClientState::Connected => println!(
+                    "connecté : entité {}, jeton de session {}",
+                    self.net.player().unwrap_or_default(),
+                    self.net.session_token().unwrap_or("?")
+                ),
+                ClientState::Rejected(message) => eprintln!("REFUS DU SERVEUR : {message}"),
+                ClientState::Disconnected(reason) => eprintln!("{reason}"),
+                ClientState::Connecting => {}
+            }
+        }
+    }
+
+    /// `true` quand il faut quitter (durée écoulée).
+    #[must_use]
+    pub fn finished(&self) -> bool {
+        self.options
+            .seconds
+            .is_some_and(|s| self.started.elapsed().as_secs_f64() >= s)
+    }
+
+    /// Position affichée du joueur local.
+    #[must_use]
+    pub fn player_position(&self) -> Option<Vec2> {
+        let id = self.net.player()?;
+        Some(self.net.display_transform(id)?.translation)
+    }
+
+    /// Texte d'état (titre de fenêtre, console).
+    #[must_use]
+    pub fn status(&self) -> String {
+        match self.net.state() {
+            ClientState::Connecting => format!("connexion à {}…", self.options.server),
+            ClientState::Connected => {
+                let stats = self.net.stats();
+                format!(
+                    "{} | {} entités | RTT {:.0} ms | corrections {}",
+                    self.options.name,
+                    self.net.entities().len(),
+                    self.net.rtt() * 1000.0,
+                    stats.corrections
+                )
+            }
+            ClientState::Rejected(message) => format!("REFUSÉ : {message}"),
+            ClientState::Disconnected(reason) => reason.clone(),
+        }
+    }
+
+    /// Capture PNG centrée sur le joueur.
+    ///
+    /// # Errors
+    /// Pas de GPU, image introuvable.
+    pub fn screenshot(&mut self, path: &Path) -> Result<()> {
+        let mut capturer = Capturer::new(self.options.assets.clone(), self.options.filter);
+        let request = ScreenshotRequest {
+            width: 960,
+            height: 540,
+            center: self.player_position().map(|p| p.to_array()),
+            view_height: Some(VIEW_HEIGHT),
+            eye: None,
+            look_at: None,
+        };
+        let png = capturer
+            .capture(&mut self.engine, &request)
+            .map_err(anyhow::Error::msg)?;
+        std::fs::write(path, png)
+            .with_context(|| format!("écriture de « {} » impossible", path.display()))?;
+        println!("capture : {}", path.display());
+        Ok(())
+    }
+
+    fn exit_status(&self) -> Result<()> {
+        match self.net.state() {
+            ClientState::Rejected(message) => bail!("connexion refusée : {message}"),
+            ClientState::Connecting => bail!(
+                "serveur {} injoignable (aucune réponse) ; vérifie l'adresse, le port et que le serveur tourne",
+                self.options.server
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Point d'entrée du mode multijoueur.
+///
+/// # Errors
+/// Options invalides, refus du serveur, serveur injoignable, erreur de rendu.
+pub fn run(args: Vec<String>) -> Result<()> {
+    let options = NetOptions::parse(args)?;
+    if options.headless {
+        run_headless(options)
+    } else {
+        run_window(options)
+    }
+}
+
+fn run_headless(options: NetOptions) -> Result<()> {
+    let screenshot = options.screenshot.clone();
+    let mut session = NetSession::new(options)?;
+    let mut last = Instant::now();
+    let mut report = Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_millis(8));
+        let now = Instant::now();
+        session.frame(now - last, MoveInput::default());
+        last = now;
+        if report.elapsed() >= Duration::from_secs(2) {
+            println!("{}", session.status());
+            report = Instant::now();
+        }
+        if matches!(session.net.state(), ClientState::Rejected(_)) || session.finished() {
+            break;
+        }
+        if session.options.seconds.is_none()
+            && matches!(session.net.state(), ClientState::Disconnected(_))
+        {
+            break;
+        }
+    }
+    if let Some(path) = &screenshot {
+        session.screenshot(path)?;
+    }
+    session.exit_status()
+}
+
+struct NetApp {
+    session: NetSession,
+    window: Option<Arc<Window>>,
+    renderer: Option<WindowRenderer>,
+    textures: SceneTextures,
+    camera: Camera2d,
+    pressed: HashSet<KeyCode>,
+    last_frame: Instant,
+    last_title: Instant,
+    error: Option<anyhow::Error>,
+}
+
+impl NetApp {
+    fn keys(&self) -> MoveInput {
+        let held = |codes: &[KeyCode]| codes.iter().any(|c| self.pressed.contains(c));
+        let x = i8::from(held(&[KeyCode::KeyD, KeyCode::ArrowRight]))
+            - i8::from(held(&[KeyCode::KeyA, KeyCode::ArrowLeft]));
+        let y = i8::from(held(&[KeyCode::KeyW, KeyCode::ArrowUp]))
+            - i8::from(held(&[KeyCode::KeyS, KeyCode::ArrowDown]));
+        MoveInput::new(x, y)
+    }
+
+    fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        let attributes = Window::default_attributes()
+            .with_title(format!("{ENGINE_NAME} — {}", self.session.status()))
+            .with_inner_size(PhysicalSize::new(960, 540));
+        let window = Arc::new(
+            event_loop
+                .create_window(attributes)
+                .context("création de la fenêtre impossible")?,
+        );
+        let mut renderer = WindowRenderer::new(window.clone())?;
+        renderer.set_vsync(self.session.options.vsync);
+        renderer
+            .sprites_mut()
+            .set_default_filter(self.session.options.filter);
+        self.window = Some(window);
+        self.renderer = Some(renderer);
+        self.last_frame = Instant::now();
+        Ok(())
+    }
+
+    fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        let now = Instant::now();
+        let dt = (now - self.last_frame).min(Duration::from_millis(250));
+        self.last_frame = now;
+        let keys = self.keys();
+        self.session.frame(dt, keys);
+        if let Some(position) = self.session.player_position() {
+            self.camera = Camera2d::new(position, VIEW_HEIGHT);
+        }
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(());
+        };
+        let mut load = |path: &Path| renderer.load_png_file(path);
+        let sprites = collect_sprites(
+            &mut self.session.engine.world,
+            &self.session.engine.registry,
+            1.0,
+            &mut self.textures,
+            &mut load,
+        )?;
+        renderer.render(&self.camera, &sprites)?;
+        if self.last_title.elapsed() >= Duration::from_millis(250) {
+            if let Some(window) = &self.window {
+                window.set_title(&format!("{ENGINE_NAME} — {}", self.session.status()));
+            }
+            self.last_title = Instant::now();
+        }
+        if self.session.finished() {
+            event_loop.exit();
+        }
+        Ok(())
+    }
+}
+
+impl ApplicationHandler for NetApp {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_none()
+            && let Err(err) = self.init(event_loop)
+        {
+            self.error = Some(err);
+            event_loop.exit();
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(size) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.resize(size.width, size.height);
+                }
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        physical_key: PhysicalKey::Code(code),
+                        state,
+                        ..
+                    },
+                ..
+            } => match state {
+                ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
+                ElementState::Pressed => {
+                    self.pressed.insert(code);
+                }
+                ElementState::Released => {
+                    self.pressed.remove(&code);
+                }
+            },
+            WindowEvent::Focused(false) => self.pressed.clear(),
+            WindowEvent::RedrawRequested => {
+                if let Err(err) = self.redraw(event_loop) {
+                    self.error = Some(err);
+                    event_loop.exit();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+}
+
+fn run_window(options: NetOptions) -> Result<()> {
+    let assets = options.assets.clone();
+    let screenshot = options.screenshot.clone();
+    let session = NetSession::new(options)?;
+    let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
+    event_loop.set_control_flow(ControlFlow::Poll);
+    let now = Instant::now();
+    let mut app = NetApp {
+        session,
+        window: None,
+        renderer: None,
+        textures: SceneTextures::new(assets),
+        camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
+        pressed: HashSet::new(),
+        last_frame: now,
+        last_title: now,
+        error: None,
+    };
+    event_loop.run_app(&mut app)?;
+    if let Some(err) = app.error.take() {
+        return Err(err);
+    }
+    if let Some(path) = &screenshot {
+        app.session.screenshot(path)?;
+    }
+    app.session.exit_status()
+}

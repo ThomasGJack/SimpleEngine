@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phases 6, 7, 15 et 17 (terminées)
+Dernière mise à jour : phases 6, 7, 8, 15 et 17 (terminées)
 
 ---
 
@@ -23,9 +23,9 @@ Dernière mise à jour : phases 6, 7, 15 et 17 (terminées)
 | `audio` (paquet `se_audio`) | kira | 7 | Phase 7 faite (bus musique / effets / UI, moteur muet, réglages TOML) |
 | `ui` (paquet `se_ui`) | UI en jeu (taffy) | 7 | Phase 7 faite (panneau, texte, image, bouton, focus, rendu par sprites) |
 | `i18n` (paquet `se_i18n`) | Localisation | 7 | Phase 7 faite (clés, JSON par langue, secours, `{arguments}`) |
-| `net` | Protocole, réplication, AOI | 8–9 | À créer |
-| `server` | Binaire serveur headless | 8 | À créer |
-| `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; réseau en phase 8 |
+| `net` (paquet `se_net`) | Protocole, réplication, prédiction, AOI | 8–9 | Phase 8 faite (renet2, handshake versionné, jetons de session, réplication des composants marqués, prédiction, interpolation, latence simulée) |
+| `server` (paquet `server`, binaire) | Serveur headless autoritaire | 8 | Phase 8 faite (`.seserver`, scène répliquée, physique, 20 Hz) |
+| `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; phase 8 : mode multijoueur `--connect` |
 | `persist` | PostgreSQL | 10 | À créer |
 | `resources` | Ressources, hot reload | 11, 13 | À créer |
 | `assets` | Cache, hash, streaming, .sepak | 12 | À créer |
@@ -177,6 +177,7 @@ Test : `crates/ui/tests/focus.rs`. Police : `assets/fonts/Manrope.ttf` (licence 
 | `view3d` | `crates/client/src/view3d.rs` | `SceneModels` (`new`, `get_or_load`, `len`), `Scene3d` (`camera_or_framing`), `has_3d`, `collect_3d`, `render_window`, `render_offscreen` | Monde ECS → image 3D (caméra de la scène ou cadrage auto, soleil, modèles interpolés) |
 | `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`) | Branche le serveur MCP sur la boucle du client |
 | `keys` | `crates/client/src/keys.rs` | `key_name`, `apply_key`, `release_all` | Clavier winit → ressource `PressedKeys` (noms : `w`, `space`, `arrowup`…) |
+| `net_game` | `crates/client/src/net_game.rs` | `run`, `NetOptions` (`parse`), `NetSession` (`new`, `frame`, `status`, `screenshot`, `player_position`, `finished`), `BotPattern` | Mode multijoueur : `client --connect IP:PORT [--name, --latency-ms, --jitter-ms, --loss, --interp-ms, --bot carre, --protocol-version, --token, --seconds, --headless, --screenshot]` ; ZQSD/flèches |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
 | `pong` | `crates/client/src/pong.rs` | `Pong` (`new`, `frame`, `sprites`, `set_language`, `screen`, `button_labels`, `focused_label`, `wants_quit`, `camera`, `ui_size`), `Screen`, `Game`, `PongSettings`, `CLEAR_COLOR` | Démo phase 7 : menu traduit, manette, bus audio, UI en jeu (sans fenêtre, pilotable par les tests) |
 
@@ -247,6 +248,31 @@ Tests et démo :
 | `assets/scenes/physics_500.sescene` | Scène de démo : `cargo run -p client -- assets/scenes/physics_500.sescene` |
 | `assets/test/box_16.png`, `assets/test/circle_32.png` | Sprites blancs (teintés par `Sprite.color`) |
 
+### net (`se_net`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `protocol` | `crates/net/src/protocol.rs` | `PROTOCOL_VERSION`, `NETCODE_PROTOCOL_ID` (fixe), `CHANNEL_RELIABLE`, `CHANNEL_UNRELIABLE`, `INPUT_REDUNDANCY`, `connection_config`, `ClientMessage` (`Hello`), `ServerMessage` (`Welcome`, `Reject`, `Spawn`, `Update`, `Despawn`), `RejectReason` (`message`), `InputFrame`, `Snapshot`, `SnapshotEntity`, `encode_json`, `decode_json` | Messages fiables en JSON, instantanés et entrées en binaire |
+| `server` | `crates/net/src/server.rs` | `NetServer` (`bind`, `local_addr`, `receive`, `apply_inputs`, `send`, `drain_events`, `player_count`, `connection_count`, `tick`, `bytes_sent_last_tick`, `shutdown`), `ServerEvent`, `SessionToken` | Serveur autoritaire : handshake, refus de version, jetons, entrées (une par tick), réplication |
+| `client` | `crates/net/src/client.rs` | `NetClient` (`connect`, `update`, `state`, `player`, `client_id`, `session_token`, `entities`, `stats`, `rtt`, `display_transform`, `sync_world`, `connect_attempts`, `disconnect`), `ClientOptions`, `ClientState`, `RemoteEntity`, `PredictionStats`, `DEFAULT_INTERPOLATION_DELAY`, `CONNECT_RETRY`, `CONNECT_ATTEMPTS` | Prédiction + réconciliation du joueur local, interpolation des autres, monde miroir |
+| `interpolation` | `crates/net/src/interpolation.rs` | `InterpolationBuffer` (`push`, `sample`, `latest_tick`), `ServerClock` (`advance`, `observe`, `now`) | Affichage ≈ 100 ms dans le passé, horloge serveur lissée |
+| `movement` | `crates/net/src/movement.rs` | `MoveInput`, `apply_input`, `DEFAULT_PLAYER_SPEED`, `NetId`, `Replicated`, `Player`, `player_color` | Règle de déplacement unique (serveur + prédiction), marqueurs ECS |
+| `replication` | `crates/net/src/replication.rs` | `ReplicationRegistry` (`base`, `add`, `names`, `contains`, `serialize`), `TRANSFORM` | Composants répliqués (registre explicite) |
+| `config` | `crates/net/src/config.rs` | `ServerConfig` (`from_toml`, `load`), `SERVER_CONFIG_VERSION`, `SERVER_CONFIG_EXTENSION` | Fichier `.seserver` |
+| `lag` | `crates/net/src/lag.rs` | `LaggySocket`, `LagSettings` | Latence / gigue / pertes simulées côté client |
+| `codec` | `crates/net/src/codec.rs` | `ByteWriter`, `ByteReader` | Binaire petit-boutiste avec erreurs « message tronqué » |
+| `error` | `crates/net/src/error.rs` | `NetError` | « impossible d'écouter sur 0.0.0.0:5000 : … ; choisis un autre port (--port)… » |
+
+Test de validation : `crates/net/tests/two_clients.rs` (2 clients, 100 ms de latence dans chaque sens : prédiction immédiate, aucune image figée ni saut, retard visuel ≈ 170 ms, convergence au cm ; refus « Mets à jour via Steam » ; gigue + 5 % de pertes).
+
+### server (binaire `server`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `main` | `crates/server/src/main.rs` | `main()` | `cargo run -p server -- --headless` ; options `--config F.seserver` (défaut `assets/server.seserver`), `--port`, `--bind`, `--scene`, `--tick-rate`, `--ticks`, `--seconds`. Physique installée, entités de la scène marquées `Replicated`, bilan toutes les 10 s |
+
+Données : `assets/server.seserver`, `assets/scenes/net_arena.sescene`, `assets/net/{player,tile,rock}_16.png`.
+
 ### editor (binaire)
 
 | Module | Fichier | Éléments publics | Rôle |
@@ -278,3 +304,4 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `input.toml` | `se_input::InputMap::load` | `InputMap::to_toml_string` | `crates/input/src/map.rs` |
 | `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
 | réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
+| `.seserver` | `se_net::ServerConfig::load` | (à la main) | `crates/net/src/config.rs` |

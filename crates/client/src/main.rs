@@ -18,6 +18,7 @@
 //!   --mcp-port N      port MCP (remplace celui de la configuration)
 //!   --mcp-stdio NOM   serveur MCP sur stdin/stdout, au nom du client NOM de la configuration
 //!   --paused          démarre en pause (l'IA avance avec step)
+//!   --connect IP:PORT mode multijoueur (voir `client::net_game` pour ses options)
 //! ```
 //!
 //! Touches : `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
@@ -666,6 +667,11 @@ fn run_with_window(options: Options) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // Mode multijoueur (phase 8) : options et boucle propres, voir `client::net_game`.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--connect") {
+        return client::net_game::run(args);
+    }
     let options = Options::parse()?;
     if options.headless {
         run_without_window(&options)

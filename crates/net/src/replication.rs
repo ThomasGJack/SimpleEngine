@@ -1,0 +1,112 @@
+//! Registre des composants répliqués (règle CLAUDE.md §9 : marqués explicitement).
+//!
+//! Une entité est répliquée si elle porte [`crate::Replicated`] ; seuls les composants dont
+//! le nom figure ici sont envoyés. `Transform` voyage dans les instantanés binaires (chaque
+//! tick), les autres en JSON fiable à l'apparition puis à chaque modification.
+
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
+use se_ecs::{ComponentRegistry, SerializedComponents};
+
+use crate::NetError;
+
+/// Nom du composant transmis par instantanés.
+pub const TRANSFORM: &str = "Transform";
+
+/// Liste des composants répliqués, validée contre le [`ComponentRegistry`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplicationRegistry {
+    names: Vec<String>,
+}
+
+impl ReplicationRegistry {
+    /// Composants de base : `Name`, `Sprite`, `Transform`.
+    #[must_use]
+    pub fn base() -> Self {
+        Self {
+            names: vec!["Name".into(), "Sprite".into(), TRANSFORM.into()],
+        }
+    }
+
+    /// Ajoute un composant à répliquer.
+    ///
+    /// # Errors
+    /// [`NetError::UnknownReplicated`] si `name` n'est pas dans `registry`.
+    pub fn add(&mut self, name: &str, registry: &ComponentRegistry) -> Result<(), NetError> {
+        if !registry.contains(name) {
+            return Err(NetError::UnknownReplicated {
+                name: name.to_owned(),
+                known: registry.names().join(", "),
+            });
+        }
+        if !self.names.iter().any(|n| n == name) {
+            self.names.push(name.to_owned());
+            self.names.sort();
+        }
+        Ok(())
+    }
+
+    /// Noms répliqués.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// `true` si `name` est répliqué.
+    #[must_use]
+    pub fn contains(&self, name: &str) -> bool {
+        self.names.iter().any(|n| n == name)
+    }
+
+    /// Composants répliqués de `entity` en JSON (`with_transform` : inclure `Transform`).
+    ///
+    /// Un composant non sérialisable est ignoré (il sera signalé par les scènes / le MCP).
+    #[must_use]
+    pub fn serialize(
+        &self,
+        world: &World,
+        registry: &ComponentRegistry,
+        entity: Entity,
+        with_transform: bool,
+    ) -> SerializedComponents {
+        let mut out = SerializedComponents::new();
+        for name in &self.names {
+            if !with_transform && name == TRANSFORM {
+                continue;
+            }
+            if let Ok(Some(value)) = registry.get(world, entity, name) {
+                out.insert(name.clone(), value);
+            }
+        }
+        out
+    }
+}
+
+impl Default for ReplicationRegistry {
+    fn default() -> Self {
+        Self::base()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use se_ecs::{Name, Transform};
+
+    use super::*;
+
+    #[test]
+    fn only_listed_components_are_serialized() {
+        let registry = ComponentRegistry::with_base_components();
+        let mut world = World::new();
+        let e = world
+            .spawn((Name::new("a"), Transform::from_xy(1.0, 2.0)))
+            .id();
+        let mut replication = ReplicationRegistry::base();
+        let without = replication.serialize(&world, &registry, e, false);
+        assert_eq!(without.keys().collect::<Vec<_>>(), vec!["Name"]);
+        let with = replication.serialize(&world, &registry, e, true);
+        assert!(with.contains_key(TRANSFORM));
+        let err = replication.add("Vie", &registry).unwrap_err().to_string();
+        assert!(err.contains("Vie") && err.contains("Sprite"), "{err}");
+    }
+}
