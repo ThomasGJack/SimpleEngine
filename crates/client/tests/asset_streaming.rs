@@ -57,7 +57,12 @@ fn render(
     r: &mut OffscreenRenderer,
     textures: &mut SceneTextures,
 ) -> ImageData {
-    let mut load = |path: &Path| ImageData::from_png_file(path).and_then(|i| r.load_texture(&i));
+    let mut load = |path: &Path| {
+        ImageData::from_png_file(path).and_then(|i| {
+            let size = (i.width(), i.height());
+            r.load_texture(&i).map(|id| (id, size))
+        })
+    };
     let sprites = collect_sprites(
         &mut engine.world,
         &engine.registry,

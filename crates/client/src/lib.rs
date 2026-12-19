@@ -6,8 +6,10 @@
 //! Phase 7 : démo Pong (`pong`) avec menu traduit, manette, audio par bus et UI en jeu.
 //! Phase 17 : scènes 3D (`Model3d`, `Camera3d`, `DirectionalLight`), à l'écran et en capture.
 //! Phase 8 : mode multijoueur (`--connect IP:PORT`, module [`net_game`]).
+//! Phase 11 : ressources (`--resources`) et console (`restart <ressource>`).
 
 pub mod capture;
+pub mod console;
 pub mod demo;
 pub mod game_io;
 pub mod keys;

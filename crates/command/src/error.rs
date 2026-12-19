@@ -33,6 +33,10 @@ pub enum CommandError {
     #[error("{0}")]
     Ecs(String),
 
+    /// Lecture ou écriture de fichier impossible ([`crate::Command::WriteFile`]).
+    #[error("{0}")]
+    Io(String),
+
     /// Rien à annuler / rétablir.
     #[error("{0}")]
     NothingTo(&'static str),

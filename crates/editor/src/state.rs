@@ -105,6 +105,11 @@ impl EditorState {
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
+        se_pixel::register_pixel_components(&mut engine.registry)?;
+        engine
+            .world
+            .insert_resource(se_pixel::AnimLibrary::new(assets_root.clone()));
+        engine.add_fixed_systems(se_pixel::animate_sprites);
         let scripts = assets_root.join("scripts");
         std::fs::create_dir_all(&scripts)?;
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;

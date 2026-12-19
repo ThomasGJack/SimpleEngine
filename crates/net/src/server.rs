@@ -311,6 +311,33 @@ impl NetServer {
         });
     }
 
+    /// Envoie un paquet de ressource (JSON d'un `se_resources::ResourceBundle`) à un joueur.
+    pub fn send_resource(&mut self, client_id: u64, bundle: &serde_json::Value) {
+        let message = ServerMessage::Resource {
+            bundle: bundle.clone(),
+        };
+        self.send_reliable(client_id, &message);
+    }
+
+    /// Envoie un paquet de ressource à tous les joueurs en jeu (redémarrage à chaud).
+    /// Renvoie le nombre de destinataires.
+    pub fn broadcast_resource(&mut self, bundle: &serde_json::Value) -> usize {
+        let bytes = encode_json(&ServerMessage::Resource {
+            bundle: bundle.clone(),
+        });
+        let playing: Vec<u64> = self
+            .clients
+            .iter()
+            .filter(|(_, slot)| matches!(slot.state, SlotState::Playing { .. }))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &playing {
+            self.server
+                .send_message(*id, CHANNEL_RELIABLE, bytes.clone());
+        }
+        playing.len()
+    }
+
     fn send_reliable(&mut self, client_id: u64, message: &ServerMessage) {
         self.server
             .send_message(client_id, CHANNEL_RELIABLE, encode_json(message));

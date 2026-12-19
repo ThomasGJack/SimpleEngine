@@ -25,6 +25,9 @@
 //!                     et les recharge à chaud quand ils changent
 //!   --asset-cache D   cache des assets téléchargés (défaut : .simpleengine/asset_cache)
 //!   --zones Z1,Z2     zones à télécharger en plus de « common » (« all » : toutes)
+//!   --resources D     ressources façon FiveM (D/<nom>/<nom>.seres, server/, client/, shared/),
+//!                     toutes démarrées, rechargées à chaud ; console sur l'entrée standard
+//!                     (`restart <ressource>`, `list`, `stop`, `start`, `ensure`, `help`)
 //! ```
 //!
 //! Touches : `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
@@ -37,6 +40,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use client::capture::Capturer;
+use client::console::Console;
 use client::demo::spin_scene;
 use client::mcp_runtime::McpRuntime;
 use client::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
@@ -47,7 +51,9 @@ use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
 use se_physics::{PhysicsConfig, add_physics_systems, register_physics_components};
+use se_pixel::{AnimLibrary, animate_sprites, register_pixel_components};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
+use se_resources::{ResourceManager, Side};
 use se_script::{ScriptHost, register_script_component, run_scripts};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
@@ -56,10 +62,13 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
+/// Intervalle de vérification des images modifiées sur le disque.
+const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
+
 const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --demo-spin, \
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
-                            --asset-server, --asset-cache, --zones";
+                            --asset-server, --asset-cache, --zones, --resources";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -87,6 +96,7 @@ struct Options {
     filter: TextureFilter,
     vsync: bool,
     scripts: Option<PathBuf>,
+    resources: Option<PathBuf>,
     mcp: bool,
     mcp_config: PathBuf,
     mcp_port: Option<u16>,
@@ -121,6 +131,7 @@ impl Options {
             filter: TextureFilter::Nearest,
             vsync: true,
             scripts: None,
+            resources: None,
             mcp: false,
             mcp_config: PathBuf::from(".simpleengine/mcp.toml"),
             mcp_port: None,
@@ -157,6 +168,10 @@ impl Options {
                 "--scripts" => {
                     options.scripts =
                         Some(args.next().context("--scripts attend un dossier")?.into());
+                }
+                "--resources" => {
+                    options.resources =
+                        Some(args.next().context("--resources attend un dossier")?.into());
                 }
                 "--mcp" => options.mcp = true,
                 "--mcp-config" => {
@@ -221,19 +236,49 @@ fn build_engine(options: &Options) -> Result<Engine> {
     }
     register_script_component(&mut engine.registry)?;
     register_physics_components(&mut engine.registry)?;
-    let scripts = options
-        .scripts
-        .clone()
-        .or_else(|| Some(asset_root(options).join("scripts")).filter(|d| d.is_dir()));
-    if let Some(dir) = scripts {
+    // Pixel art : animations de spritesheets (.seanim relus à chaud).
+    register_pixel_components(&mut engine.registry)?;
+    engine
+        .world
+        .insert_resource(AnimLibrary::new(asset_root(options)));
+    engine.add_fixed_systems(animate_sprites);
+    if let Some(dir) = &options.resources {
+        // Ressources : les scripts vivent dans les ressources, l'hôte a leur dossier pour racine.
+        let mut manager = ResourceManager::scan(dir.clone(), Side::Local)?;
         let mut host = ScriptHost::new(dir.clone(), engine.registry.clone())?;
         host.watch()?;
+        manager.install_filter(&mut host);
+        for report in manager.start_all(&mut host) {
+            say!("{}", report.summary("démarrée"));
+        }
+        for info in manager.list() {
+            if let Some(e) = info.error {
+                say!("ressource « {} » : {e}", info.name);
+            }
+        }
         say!(
-            "scripts : « {} » (rechargement à chaud actif)",
-            dir.display()
+            "ressources : « {} » ({} démarrée(s), rechargement à chaud actif)",
+            dir.display(),
+            manager.started().len()
         );
         engine.world.insert_non_send(host);
+        engine.world.insert_non_send(manager);
         engine.add_fixed_systems(run_scripts);
+    } else {
+        let scripts = options
+            .scripts
+            .clone()
+            .or_else(|| Some(asset_root(options).join("scripts")).filter(|d| d.is_dir()));
+        if let Some(dir) = scripts {
+            let mut host = ScriptHost::new(dir.clone(), engine.registry.clone())?;
+            host.watch()?;
+            say!(
+                "scripts : « {} » (rechargement à chaud actif)",
+                dir.display()
+            );
+            engine.world.insert_non_send(host);
+            engine.add_fixed_systems(run_scripts);
+        }
     }
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
@@ -363,6 +408,50 @@ fn save_if_asked(engine: &mut Engine, save: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
+/// Console sur l'entrée standard si des ressources sont chargées (et que stdin n'est pas
+/// réservé au MCP stdio).
+fn start_console(options: &Options) -> Option<Console> {
+    (options.resources.is_some() && options.mcp_stdio.is_none()).then(|| {
+        say!("console : tapez « help » (ex. « restart <ressource> »)");
+        Console::spawn()
+    })
+}
+
+fn pump_console(console: Option<&Console>, engine: &mut Engine) {
+    if let Some(console) = console {
+        for line in console.pump(engine) {
+            say!("{line}");
+        }
+    }
+}
+
+/// Sans fenêtre, sans MCP, avec ressources : boucle temps réel qui lit la console.
+fn run_headless_console(options: &Options, mut engine: Engine, console: &Console) -> Result<()> {
+    let mut last = Instant::now();
+    let mut log_seq = 0;
+    loop {
+        pump_console(Some(console), &mut engine);
+        let now = Instant::now();
+        let elapsed = (now - last).min(Duration::from_millis(250));
+        last = now;
+        if options.fast {
+            engine.tick();
+        } else {
+            engine.advance(elapsed);
+        }
+        print_script_logs(&mut engine, &mut log_seq);
+        if options.ticks.is_some_and(|max| engine.tick_count() >= max) {
+            break;
+        }
+        if !options.fast {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    save_if_asked(&mut engine, options.save.as_deref())?;
+    say!("headless : {} ticks, arrêt propre", engine.tick_count());
+    Ok(())
+}
+
 /// Sans fenêtre, avec MCP : boucle temps réel qui traite les appels de l'IA.
 fn run_headless_mcp(
     options: &Options,
@@ -372,8 +461,10 @@ fn run_headless_mcp(
 ) -> Result<()> {
     let mut last = Instant::now();
     let mut log_seq = 0;
+    let console = start_console(options);
     loop {
         mcp.pump(&mut engine);
+        pump_console(console.as_ref(), &mut engine);
         while let Some(event) = streamer.and_then(AssetStreamer::try_next) {
             match event {
                 AssetEvent::Synced(report) => {
@@ -393,7 +484,7 @@ fn run_headless_mcp(
         if !mcp.run.paused {
             engine.advance(elapsed);
         }
-        print_script_logs(&engine, &mut log_seq);
+        print_script_logs(&mut engine, &mut log_seq);
         if options.ticks.is_some_and(|max| engine.tick_count() >= max) {
             break;
         }
@@ -414,6 +505,9 @@ fn run_without_window(options: &Options) -> Result<()> {
         }
         return run_headless_mcp(options, engine, mcp, streamer.as_ref().map(|(s, _)| s));
     }
+    if let Some(console) = start_console(options) {
+        return run_headless_console(options, engine, &console);
+    }
     if options.ticks.is_none() {
         say!("headless sans limite de ticks : Ctrl+C pour arrêter");
     }
@@ -424,7 +518,7 @@ fn run_without_window(options: &Options) -> Result<()> {
             fast: options.fast,
         },
     );
-    print_script_logs(&engine, &mut 0);
+    print_script_logs(&mut engine, &mut 0);
     save_if_asked(&mut engine, options.save.as_deref())?;
     let seconds = report.elapsed.as_secs_f64();
     say!(
@@ -452,6 +546,7 @@ struct App {
     total_frames: u64,
     sprite_count: usize,
     log_seq: u64,
+    console: Option<Console>,
     mcp: Option<McpRuntime>,
     /// Streaming d'assets depuis un serveur (`--asset-server`).
     streamer: Option<AssetStreamer>,
@@ -460,6 +555,7 @@ struct App {
     /// Historique des raccourcis clavier quand le MCP est éteint.
     local_history: CommandHistory,
     paused: bool,
+    last_reload_check: Instant,
     modifiers: ModifiersState,
     /// Actions, audio et traductions des scripts (phase 7).
     game_io: client::game_io::GameIo,
@@ -467,7 +563,12 @@ struct App {
 }
 
 /// Affiche les nouveaux messages des scripts (erreurs avec fichier et ligne).
-fn print_script_logs(engine: &Engine, seq: &mut u64) {
+fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
+    if let Some(mut library) = engine.world.get_resource_mut::<AnimLibrary>() {
+        for message in library.take_messages() {
+            say!("{message}");
+        }
+    }
     if let Some(host) = engine.world.get_non_send::<ScriptHost>() {
         for log in host.logs.since(*seq) {
             say!("{log}");
@@ -505,6 +606,7 @@ impl App {
             }
             streamer
         });
+        let console = start_console(&options);
         Self {
             game_io,
             options,
@@ -522,7 +624,9 @@ impl App {
             fps: 0.0,
             total_frames: 0,
             sprite_count: 0,
+            last_reload_check: now,
             log_seq: 0,
+            console,
             paused,
             mcp,
             streamer,
@@ -673,7 +777,28 @@ impl App {
                 AssetEvent::Error(e) => say!("assets : {e}"),
             }
         }
-        let mut load = |path: &Path| load_image(path).and_then(|img| renderer.load_texture(&img));
+        // Rechargement à chaud des images (spritesheets exportées par l'éditeur pixel art ou
+        // le MCP, PNG remplacés à la main) : vérifié deux fois par seconde.
+        let now = Instant::now();
+        if now.duration_since(self.last_reload_check) >= TEXTURE_RELOAD_INTERVAL {
+            self.last_reload_check = now;
+            let reloaded = self.textures.reload_changed(&mut |id, path: &Path| {
+                let img = load_image(path)?;
+                renderer.replace_texture(id, &img)?;
+                Ok::<_, se_render::RenderError>((img.width(), img.height()))
+            });
+            for (image, result) in reloaded {
+                match result {
+                    Ok(()) => say!("image « {image} » rechargée à chaud"),
+                    Err(e) => say!("{e}"),
+                }
+            }
+        }
+        let mut load = |path: &Path| {
+            let img = load_image(path)?;
+            let size = (img.width(), img.height());
+            renderer.load_texture(&img).map(|id| (id, size))
+        };
         let sprites = collect_sprites(
             &mut self.engine.world,
             &self.engine.registry,
@@ -713,7 +838,8 @@ impl App {
         for message in self.game_io.messages.drain(..) {
             say!("{message}");
         }
-        print_script_logs(&self.engine, &mut self.log_seq);
+        pump_console(self.console.as_ref(), &mut self.engine);
+        print_script_logs(&mut self.engine, &mut self.log_seq);
 
         let Some(renderer) = &mut self.renderer else {
             return Ok(());

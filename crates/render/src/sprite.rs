@@ -25,6 +25,9 @@ pub struct Sprite {
     pub color: [f32; 4],
     /// Filtrage propre à ce sprite ; `None` = filtrage par défaut du projet.
     pub filter: Option<TextureFilter>,
+    /// Partie de la texture affichée : `[u0, v0, u1, v1]` dans `[0, 1]`, `v = 0` en haut
+    /// (frame d'une spritesheet). [`Sprite::FULL_UV`] = toute l'image.
+    pub uv: [f32; 4],
 }
 
 impl Sprite {
@@ -38,7 +41,20 @@ impl Sprite {
             rotation: 0.0,
             color: [1.0; 4],
             filter: None,
+            uv: Self::FULL_UV,
         }
+    }
+
+    /// Toute la texture.
+    pub const FULL_UV: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
+    /// Coordonnées UV d'un rectangle de pixels `[x, y, largeur, hauteur]` (origine en haut à
+    /// gauche) dans une texture de `texture_size` pixels.
+    #[must_use]
+    pub fn uv_from_pixels(rect: [u32; 4], texture_size: (u32, u32)) -> [f32; 4] {
+        let (w, h) = (texture_size.0.max(1) as f32, texture_size.1.max(1) as f32);
+        let [x, y, rw, rh] = rect.map(|v| v as f32);
+        [x / w, y / h, (x + rw) / w, (y + rh) / h]
     }
 }
 
@@ -50,6 +66,8 @@ struct SpriteInstance {
     color: [f32; 4],
     /// (cos, sin) de la rotation, calculés une fois par sprite côté CPU.
     rotation: [f32; 2],
+    /// Rectangle UV affiché `[u0, v0, u1, v1]`.
+    uv: [f32; 4],
 }
 
 #[repr(C)]
@@ -170,7 +188,7 @@ impl SpriteRenderer {
             Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<SpriteInstance>() as wgpu::BufferAddress,
                 step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![1 => Float32x2, 2 => Float32x2, 3 => Float32x4, 4 => Float32x2],
+                attributes: &wgpu::vertex_attr_array![1 => Float32x2, 2 => Float32x2, 3 => Float32x4, 4 => Float32x2, 5 => Float32x4],
             }),
         ];
 
@@ -406,6 +424,7 @@ impl SpriteRenderer {
                 size: s.size.to_array(),
                 color: s.color,
                 rotation: [s.rotation.cos(), s.rotation.sin()],
+                uv: s.uv,
             })
             .collect();
         if !instances.is_empty() {
@@ -494,7 +513,7 @@ mod tests {
     #[test]
     fn instance_layout_matches_shader() {
         // 2 + 2 + 4 + 2 flottants, sans rembourrage.
-        assert_eq!(std::mem::size_of::<SpriteInstance>(), 40);
+        assert_eq!(std::mem::size_of::<SpriteInstance>(), 56);
         assert_eq!(std::mem::size_of::<CameraUniform>(), 64);
     }
 }
