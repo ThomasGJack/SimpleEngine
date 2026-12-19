@@ -916,6 +916,53 @@ impl NetServer {
         ids
     }
 
+    /// Phase 43 : donne un but à un bot (piloté par une IA via MCP), ou le rend à la marche au
+    /// hasard avec `None`. Renvoie le nom du bot.
+    ///
+    /// # Errors
+    /// Message lisible si `net_id` n'est pas un bot, avec les bots existants.
+    pub fn set_bot_goal(&mut self, net_id: u32, goal: Option<Vec2>) -> Result<String, String> {
+        match self.viewers.get_mut(&net_id) {
+            Some(Viewer {
+                kind: ViewerKind::Bot { brain },
+                name,
+                ..
+            }) => {
+                brain.set_goal(goal);
+                Ok(name.clone())
+            }
+            _ => {
+                let mut bots: Vec<u32> = self
+                    .viewers
+                    .iter()
+                    .filter(|(_, v)| matches!(v.kind, ViewerKind::Bot { .. }))
+                    .map(|(id, _)| *id)
+                    .collect();
+                bots.sort_unstable();
+                let shown: Vec<String> = bots.iter().take(20).map(u32::to_string).collect();
+                Err(format!(
+                    "bot {net_id} introuvable ; bots existants ({}) : {}{}",
+                    bots.len(),
+                    if shown.is_empty() {
+                        "aucun (spawn_bots d'abord)".to_owned()
+                    } else {
+                        shown.join(", ")
+                    },
+                    if bots.len() > 20 { "…" } else { "" }
+                ))
+            }
+        }
+    }
+
+    /// But actuel d'un bot (`None` : marche au hasard ou pas un bot).
+    #[must_use]
+    pub fn bot_goal(&self, net_id: u32) -> Option<Vec2> {
+        match self.viewers.get(&net_id).map(|v| &v.kind) {
+            Some(ViewerKind::Bot { brain }) => brain.goal(),
+            _ => None,
+        }
+    }
+
     /// Retire `count` bots (les plus récents), ou tous si `None`. Renvoie le nombre retiré.
     pub fn kick_bots(&mut self, world: &mut World, count: Option<usize>) -> usize {
         let mut bots: Vec<u32> = self

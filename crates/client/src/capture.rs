@@ -18,6 +18,8 @@ pub struct Capturer {
     filter: TextureFilter,
     /// Dernière synchronisation du streaming (réappliquée si le contexte GPU change).
     last_sync: Option<SyncReport>,
+    /// Phase 43 : textes `UiLabel` dessinés sur la capture (l'IA voit le HUD).
+    hud: crate::hud::Hud,
 }
 
 impl Capturer {
@@ -29,6 +31,7 @@ impl Capturer {
             renderer: None,
             textures: SceneTextures::new(asset_root.clone()),
             models: SceneModels::new(asset_root.clone()),
+            hud: crate::hud::Hud::new(asset_root.clone()),
             asset_root,
             filter,
             last_sync: None,
@@ -114,7 +117,7 @@ impl Capturer {
             renderer.load_texture(&img).map(|id| (id, size))
         };
         let alpha = engine.alpha();
-        let sprites = collect_sprites(
+        let mut sprites = collect_sprites(
             &mut engine.world,
             &engine.registry,
             alpha,
@@ -136,6 +139,12 @@ impl Capturer {
                 Camera2d::new(center, height)
             }
         };
+        let labels = crate::hud::visible_labels(engine);
+        let hud = self
+            .hud
+            .sprites(&labels, renderer, &camera, size)
+            .map_err(|e| format!("HUD : {e:#}"))?;
+        sprites.extend(hud);
         let image = renderer
             .render(&camera, &sprites)
             .map_err(|e| format!("capture impossible : {e}"))?;

@@ -21,9 +21,9 @@ se_mcp.workspace = true
 se_command.workspace = true
 serde.workspace = true
 anyhow.workspace = true
+glam.workspace = true
 
 [dev-dependencies]
-glam.workspace = true
 
 [lints]
 workspace = true

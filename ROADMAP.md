@@ -220,9 +220,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** le test de couverture passe à 100 %.
 - *État :* infrastructure faite (registre `crates/editor/src/actions.rs` + test `mcp_coverage` à 100 %, découverte automatique des boutons, `find_tools`, `tool_coverage`). Reste : outils des domaines livrés par les phases parallèles (matériaux, lumières, terrain, végétation, UI), vérifiés par `tool_coverage` en fin de course.
 
-### [ ] Phase 43 — L'IA voit et joue
+### [x] Phase 43 — L'IA voit et joue
 - **Livrables :** vidéo courte, vues multiples (dessus, personnage), lecture de l'UI ; l'IA contrôle un personnage, fait un playtest et rapporte ; bots LLM.
 - **Validé si :** l'IA termine une quête toute seule et rédige un rapport de bugs.
+- **Fait :** outils `view_from`, `record_video`, `read_ui`, `observe`, `press_action`, `playtest_report`, `bot_goto` ; HUD `UiLabel` ; quête de démo `examples/quete`. Test `crates/mcp/tests/ai_quest.rs` ; partie réelle jouée par Claude via MCP sur le client (fenêtre + GPU), 3 bugs rapportés.
 
 ### [ ] Phase 44 — Voir la réflexion de l'IA
 - **Livrables :** pour chaque script ou fonction écrit par l'IA, une vue visuelle des étapes (schéma du déroulé + explication en français), liée au journal IA ; mise en évidence de l'étape en cours pendant l'exécution.
