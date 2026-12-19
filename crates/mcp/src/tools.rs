@@ -32,7 +32,7 @@ fn id_prop() -> Value {
 #[allow(clippy::too_many_lines)]
 pub fn tool_defs() -> Vec<ToolDef> {
     use Permission::{Read, Run, Scenes, Scripts};
-    vec![
+    let mut defs = vec![
         ToolDef {
             name: "create_entity",
             description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. Renvoie l'ID. Annulable.",
@@ -171,5 +171,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Scripts,
         },
-    ]
+    ];
+    // Phase 7 : actions d'entrée, traductions, sons.
+    defs.extend(crate::game_data::defs());
+    defs
 }

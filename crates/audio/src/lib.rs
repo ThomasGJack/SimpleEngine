@@ -12,8 +12,10 @@
 
 mod engine;
 mod error;
+mod info;
 mod settings;
 
 pub use engine::{AudioEngine, AudioOutput, Bus, volume_to_decibels};
 pub use error::AudioError;
+pub use info::{SoundInfo, sound_info};
 pub use settings::{AUDIO_SETTINGS_VERSION, AudioSettings};

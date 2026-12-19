@@ -2,10 +2,12 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+#[cfg(feature = "device")]
+use kira::DefaultBackend;
 use kira::backend::mock::{MockBackend, MockBackendSettings};
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
 use kira::track::{TrackBuilder, TrackHandle};
-use kira::{AudioManager, AudioManagerSettings, Decibels, DefaultBackend, Tween};
+use kira::{AudioManager, AudioManagerSettings, Decibels, Tween};
 
 use crate::AudioError;
 
@@ -69,6 +71,7 @@ pub enum AudioOutput {
 
 /// Le gestionnaire kira dépend du backend ; on garde l'un ou l'autre.
 enum Manager {
+    #[cfg(feature = "device")]
     Device(Box<AudioManager<DefaultBackend>>),
     Silent(Box<AudioManager<MockBackend>>),
 }
@@ -76,6 +79,7 @@ enum Manager {
 impl Manager {
     fn main_track(&mut self) -> &mut kira::track::MainTrackHandle {
         match self {
+            #[cfg(feature = "device")]
             Manager::Device(m) => m.main_track(),
             Manager::Silent(m) => m.main_track(),
         }
@@ -83,6 +87,7 @@ impl Manager {
 
     fn add_sub_track(&mut self, builder: TrackBuilder) -> Result<TrackHandle, AudioError> {
         match self {
+            #[cfg(feature = "device")]
             Manager::Device(m) => m.add_sub_track(builder),
             Manager::Silent(m) => m.add_sub_track(builder),
         }
@@ -119,9 +124,16 @@ impl AudioEngine {
     /// # Errors
     /// [`AudioError::Device`] si aucun périphérique n'est disponible.
     pub fn new() -> Result<Self, AudioError> {
-        let manager = AudioManager::<DefaultBackend>::new(AudioManagerSettings::default())
-            .map_err(|e| AudioError::Device(e.to_string()))?;
-        Self::with_manager(Manager::Device(Box::new(manager)), AudioOutput::Device)
+        #[cfg(feature = "device")]
+        {
+            let manager = AudioManager::<DefaultBackend>::new(AudioManagerSettings::default())
+                .map_err(|e| AudioError::Device(e.to_string()))?;
+            Self::with_manager(Manager::Device(Box::new(manager)), AudioOutput::Device)
+        }
+        #[cfg(not(feature = "device"))]
+        Err(AudioError::Device(
+            "se_audio compilé sans la fonctionnalité « device »".to_owned(),
+        ))
     }
 
     /// Moteur muet : mêmes fonctions, aucun son émis (serveur headless, tests).

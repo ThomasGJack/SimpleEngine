@@ -116,8 +116,9 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `bridge` | `crates/mcp/src/bridge.rs` | `McpRequest`, `ToolContent` (`Text`, `Json`, `Png`), `ToolReply` | Messages fil MCP ↔ fil moteur |
 | `config` | `crates/mcp/src/config.rs` | `McpConfig` (`load_or_create`, `save`, `with_client`, `client_by_token`), `ClientEntry`, `Permission`, `generate_token`, `DEFAULT_PORT` (7878) | Configuration TOML versionnée |
 | `journal` | `crates/mcp/src/journal.rs` | `McpLog`, `McpLogEntry` | Journal IA (client, outil, paramètres, résultat) |
+| `game_data` | `crates/mcp/src/game_data.rs` | (interne) `defs`, `call` | Phase 7 : outils des fichiers de jeu (`input.toml`, traductions, sons), confirmation avant écrasement |
 
-Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`.
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound`.
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
 
 ### input (`se_input`)
@@ -135,11 +136,12 @@ Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture,
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
+| `info` | `crates/audio/src/info.rs` | `SoundInfo`, `sound_info` | Durée, crête, niveau moyen d'un son (outil MCP `check_sound`) |
 | `engine` | `crates/audio/src/engine.rs` | `AudioEngine` (`new`, `new_silent`, `new_or_silent`, `output`, `set_volume`, `volume`, `set_master_volume`, `master_volume`, `preload`, `play`, `play_music`, `stop_music`, `current_music`, `played_count`), `Bus` (`Music`, `Effects`, `Ui`, `ALL`, `name`, `FromStr`), `AudioOutput`, `volume_to_decibels` | kira : un sous-bus par catégorie, cache des sons, musique en boucle ; moteur muet (backend factice) pour serveur et tests |
 | `settings` | `crates/audio/src/settings.rs` | `AudioSettings` (`volume`, `set_volume`, `apply`, `load`, `load_or_default`, `save`), `AUDIO_SETTINGS_VERSION` | Volumes du joueur en TOML |
 | `error` | `crates/audio/src/error.rs` | `AudioError` | « son « x.ogg » illisible : … (formats acceptés : .ogg, .wav) » |
 
-Test : `crates/audio/tests/buses.rs`. Sons de démo (générés) : `assets/audio/*.ogg`.
+Fonctionnalité `device` (cpal, carte son) : activée par le client, pas par le serveur ni `se_mcp`. Test : `crates/audio/tests/buses.rs`. Sons de démo (générés) : `assets/audio/*.ogg`.
 
 ### ui (`se_ui`)
 

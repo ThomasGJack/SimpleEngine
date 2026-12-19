@@ -6,6 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Sortie sur la carte son (cpal). Sans elle : moteur muet et analyse de fichiers seulement (serveur, MCP).
+default = ["device"]
+device = ["kira/cpal"]
+
 [dependencies]
 kira.workspace = true
 serde.workspace = true

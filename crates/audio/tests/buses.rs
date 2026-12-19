@@ -65,3 +65,14 @@ fn missing_sound_is_readable() {
         "{err}"
     );
 }
+
+#[test]
+fn sound_info_measures_assets() {
+    let info = se_audio::sound_info(asset("music_menu.ogg")).unwrap();
+    assert!(
+        info.duration_secs > 15.0 && info.duration_secs < 25.0,
+        "{info:?}"
+    );
+    assert!(info.peak > 0.1 && info.rms > 0.01, "{info:?}");
+    assert!(se_audio::sound_info(asset("absent.ogg")).is_err());
+}

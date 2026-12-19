@@ -1,0 +1,45 @@
+use std::path::Path;
+
+use kira::sound::static_sound::StaticSoundData;
+use serde::Serialize;
+
+use crate::AudioError;
+
+/// Résumé d'un fichier son, pour qu'une IA vérifie un asset sans l'écouter.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct SoundInfo {
+    /// Durée en secondes.
+    pub duration_secs: f64,
+    /// Fréquence d'échantillonnage (Hz).
+    pub sample_rate: u32,
+    /// Crête (0 à 1) : proche de 0 = silencieux, 1 = saturé.
+    pub peak: f32,
+    /// Niveau moyen (RMS, 0 à 1).
+    pub rms: f32,
+}
+
+/// Décode un son (.ogg, .wav) et mesure sa durée et son niveau.
+///
+/// # Errors
+/// [`AudioError::Load`] si le fichier est absent ou illisible.
+pub fn sound_info(path: impl AsRef<Path>) -> Result<SoundInfo, AudioError> {
+    let path = path.as_ref();
+    let data = StaticSoundData::from_file(path).map_err(|e| AudioError::Load {
+        path: path.to_path_buf(),
+        reason: e.to_string(),
+    })?;
+    let mut peak = 0.0_f32;
+    let mut sum = 0.0_f64;
+    for frame in data.frames.iter() {
+        let v = frame.left.abs().max(frame.right.abs());
+        peak = peak.max(v);
+        sum += f64::from(v) * f64::from(v);
+    }
+    let count = data.frames.len().max(1) as f64;
+    Ok(SoundInfo {
+        duration_secs: data.duration().as_secs_f64(),
+        sample_rate: data.sample_rate,
+        peak,
+        rms: (sum / count).sqrt() as f32,
+    })
+}
