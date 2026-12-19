@@ -140,6 +140,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "barre d'outils",
         mcp: tools(&["build_game", "build_status"]),
     },
+    EditorAction {
+        label: "(libellé calculé) Déployer / Déployer…",
+        place: "barre d'outils",
+        mcp: tools(&["deploy_server", "deploy_status"]),
+    },
+    // Fenêtre Déploiement (phase 40)
+    EditorAction {
+        label: "Déployer",
+        place: "Déploiement",
+        mcp: tools(&["deploy_server", "deploy_status"]),
+    },
+    EditorAction {
+        label: "Simuler",
+        place: "Déploiement",
+        mcp: tools(&["deploy_server"]),
+    },
     // Hiérarchie
     EditorAction {
         label: "+ Entité",

@@ -205,9 +205,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** console web d'admin, panneau en jeu, rôles, kick / ban / mute, rollback joueur, annonces, métriques Grafana, alertes Discord, admin en langage naturel via l'IA.
 - **Validé si :** l'IA bannit un bot tricheur sur demande et un rollback restaure son inventaire.
 
-### [ ] Phase 40 — Déploiement en un clic
+### [x] Phase 40 — Déploiement en un clic
 - **Livrables :** image Docker, script Linux, service Windows, déploiement depuis l'éditeur, sauvegardes S3, redémarrages planifiés.
 - **Validé si :** un serveur neuf en ligne en moins de 5 minutes depuis l'éditeur.
+- **Fait :** `crates/editor/tests/deploy_docker.rs` : en ligne en 13 s (image en cache), 2 min après une modification du code ; voir `docs/deploiement.md`.
 
 ### [ ] Phase 41 — Anti-triche, modération et RGPD
 - **Livrables :** détection de vitesse / téléportation / gains anormaux, limitation des messages, chiffrement, modération IA du chat, signalements, export et suppression de compte.

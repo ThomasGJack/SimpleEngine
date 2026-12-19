@@ -14,7 +14,9 @@ use crate::state::{EditorState, PlayMode, Severity};
 use crate::theme::{self, color};
 use crate::viewport::Viewport;
 
+mod deploy;
 mod pixel;
+pub use deploy::DeployWindow;
 pub use pixel::PixelPanel;
 
 /// Panneaux ancrables.
@@ -138,6 +140,8 @@ pub struct EditorUi {
     want_frame_all: bool,
     /// Panneau pixel art.
     pub pixel: PixelPanel,
+    /// Fenêtre Déploiement (phase 40).
+    pub deploy: DeployWindow,
 }
 
 impl Default for EditorUi {
@@ -161,6 +165,7 @@ impl Default for EditorUi {
             frame_times: std::collections::VecDeque::new(),
             want_frame_all: true,
             pixel: PixelPanel::default(),
+            deploy: DeployWindow::default(),
         }
     }
 }
@@ -245,6 +250,7 @@ impl EditorUi {
         if self.show_settings {
             self.settings_window(ui.ctx(), state);
         }
+        self.deploy.show(ui.ctx(), state);
     }
 
     fn shortcuts(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
@@ -434,6 +440,23 @@ impl EditorUi {
                 .clicked()
             {
                 state.build();
+            }
+            let deploying = state
+                .deploy_status()
+                .is_some_and(|s| s.phase == se_deploy::DeployPhase::Running);
+            if ui
+                .button(if deploying {
+                    "Déployer…"
+                } else {
+                    "Déployer"
+                })
+                .on_hover_text(
+                    "Met le serveur de jeu en ligne (Docker local ou distant, SSH + systemd) \
+                     selon la cible .sedeploy du projet ; étapes et journal dans la fenêtre",
+                )
+                .clicked()
+            {
+                self.deploy.open();
             }
         });
     }

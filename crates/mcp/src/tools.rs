@@ -252,5 +252,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::audio::audio_tool_defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
+    // Phase 40 : déploiement et sauvegardes.
+    defs.extend(crate::deploy::defs());
     defs
 }

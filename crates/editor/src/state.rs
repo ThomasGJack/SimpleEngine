@@ -89,6 +89,8 @@ pub struct EditorState {
     capturer: Capturer,
     /// Dernier build (bouton « Build » ou outil `build_game`) déjà annoncé dans la console.
     build_seen: u64,
+    /// Dernier déploiement (bouton « Déployer » ou outil `deploy_server`) déjà annoncé.
+    deploy_seen: u64,
     /// Actions (`input.toml`), audio et traductions des scripts (phase 7).
     pub game_io: client::game_io::GameIo,
 }
@@ -144,6 +146,7 @@ impl EditorState {
             script_log_seq: 0,
             capturer: Capturer::new(assets_root.clone(), TextureFilter::Nearest),
             build_seen: 0,
+            deploy_seen: 0,
             assets_root,
             scene_path: None,
             mcp_config,
@@ -411,6 +414,40 @@ impl EditorState {
         self.flush_game_messages();
         self.collect_script_logs();
         self.collect_build_result();
+        self.collect_deploy_result();
+    }
+
+    /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
+    /// `target` : fichier `.sedeploy` du dossier projet (`None` = seul fichier, ou Docker
+    /// local par défaut) ; `dry_run` : liste les commandes sans les lancer.
+    pub fn deploy(&mut self, target: Option<&str>, dry_run: bool) {
+        match se_mcp::start_deploy(&mut self.engine.world, &self.assets_root, target, dry_run) {
+            Ok(summary) => self.say(Severity::Info, summary),
+            Err(e) => self.say(Severity::Error, e),
+        }
+    }
+
+    /// État du déploiement en cours ou du dernier (`None` si aucun).
+    #[must_use]
+    pub fn deploy_status(&self) -> Option<se_deploy::DeployStatus> {
+        se_mcp::deploy_status(&self.engine.world)
+            .filter(|s| s.phase != se_deploy::DeployPhase::Idle)
+    }
+
+    fn collect_deploy_result(&mut self) {
+        if let Some(status) = se_mcp::deploy_status(&self.engine.world)
+            && status.seq != 0
+            && status.seq != self.deploy_seen
+            && status.phase != se_deploy::DeployPhase::Running
+        {
+            self.deploy_seen = status.seq;
+            let severity = if status.phase == se_deploy::DeployPhase::Failed {
+                Severity::Error
+            } else {
+                Severity::Info
+            };
+            self.say(severity, status.summary());
+        }
     }
 
     /// Bouton « Build » : build de distribution en arrière-plan (même chemin que l'outil MCP
