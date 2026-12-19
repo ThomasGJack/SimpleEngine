@@ -208,3 +208,20 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Erreurs | Collider invalide ou `RigidBody` sans `Collider` : entité ignorée, raison lisible dans `Physics::warnings()` | Pas de panique de rapier sur des données venant de l'IA |
 | Serveur | `install_physics(&mut engine, PhysicsConfig)` ; le client l'installe aussi (jeu solo = serveur local). Le binaire `server` (phase 8) appellera la même fonction | Calcul côté serveur, le client réseau se contentera d'afficher les `Transform` répliqués |
 | Gravité | `PhysicsConfig.gravity`, défaut `(0, -9,81)` ; `Vec2::ZERO` pour une vue de dessus | Genres visés variés (plateforme, vue de dessus) |
+
+## Rendu 3D (phase 17)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Version wgpu | `wgpu` 30 (au lieu de 31) | `egui-wgpu` 0.38 (éditeur, phase 6) dépend de wgpu 30 ; un seul wgpu dans le workspace |
+| Dépendance ajoutée | `gltf` 1.4, sans fonctionnalités par défaut (`utils`, `names`) | Déjà prévu par CLAUDE.md ; les textures PNG passent par notre crate `image` |
+| Format | `.glb` uniquement, textures PNG embarquées ; les erreurs disent quoi régler dans l'export Blender | Un seul fichier par modèle, streaming simple (phase 12) |
+| Repère | Main droite, Y vers le haut, 1 unité = 1 m, comme glTF : aucune conversion | L'export Blender (« +Y Up ») tombe juste |
+| Composants | `Transform3d` (rotation en **degrés**, Euler Y puis X puis Z), `Model3d`, `Camera3d`, `DirectionalLight` ; distincts des composants 2D | Plus simple à écrire pour une IA qu'un quaternion ; la 2D reste intacte |
+| Bascule 2D / 3D | Une scène qui contient un `Model3d` ou une `Camera3d` s'affiche en 3D | Aucun réglage à faire |
+| Éclairage | PBR metallic-roughness (GGX, Smith, Schlick), ambiante hémisphérique + reflet approximatif, tone mapping ACES, sortie sRGB | Correspond au Principled BSDF de Blender, sans carte d'environnement |
+| Ombres | Une carte 2048² pour le soleil, ajustée à la sphère englobante de la scène, PCF 3×3 | « Ombres basiques » de la roadmap ; cascades plus tard si besoin |
+| Faces | Pas d'élimination des faces arrière, normale retournée côté arrière | Les plans à une face exportés de Blender restent visibles |
+| Regroupement | Instances triées par modèle, un appel de dessin par (modèle, maillage) | Prépare les 200 bots de la phase 18 |
+| MCP | `screenshot` accepte `eye` / `look_at` en 3D (point de vue libre sans modifier la scène) | L'IA vérifie son travail sous plusieurs angles |
+| Scène de test | `tools/blender/village.py` (Blender 4.2+ ou module `bpy`) génère `assets/models/village.glb` et `tonneau.glb` | Vraie chaîne Blender → moteur, reproductible |

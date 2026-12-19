@@ -384,9 +384,8 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(
-            err.ends_with(
-                "composant « Vie » inconnu ; composants enregistrés : Name, Sprite, Transform"
-            ),
+            err.contains("composant « Vie » inconnu ; composants enregistrés : ")
+                && err.contains("Name, Sprite, Transform"),
             "{err}"
         );
     }

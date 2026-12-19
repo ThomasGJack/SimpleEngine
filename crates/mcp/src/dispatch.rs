@@ -30,6 +30,10 @@ pub struct ScreenshotRequest {
     pub center: Option<[f32; 2]>,
     /// Hauteur visible en mètres ; `None` = cadrer toute la scène.
     pub view_height: Option<f32>,
+    /// 3D : position de l'œil ; `None` = caméra de la scène.
+    pub eye: Option<[f32; 3]>,
+    /// 3D : point regardé (avec `eye`) ; `None` = centre de la scène.
+    pub look_at: Option<[f32; 3]>,
 }
 
 /// Fonction de capture fournie par l'application (elle seule a le GPU). Renvoie un PNG.
@@ -365,7 +369,29 @@ impl ToolContext<'_> {
             .and_then(Value::as_array)
             .and_then(|a| Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32]));
         #[allow(clippy::cast_possible_truncation)]
+        let vec3 = |name: &str| -> Result<Option<[f32; 3]>, String> {
+            match args.get(name) {
+                None | Some(Value::Null) => Ok(None),
+                Some(v) => v
+                    .as_array()
+                    .filter(|a| a.len() == 3)
+                    .and_then(|a| {
+                        Some([
+                            a[0].as_f64()? as f32,
+                            a[1].as_f64()? as f32,
+                            a[2].as_f64()? as f32,
+                        ])
+                    })
+                    .map(Some)
+                    .ok_or_else(|| {
+                        format!("« {name} » doit être un tableau de 3 nombres [x, y, z]")
+                    }),
+            }
+        };
+        #[allow(clippy::cast_possible_truncation)]
         let request = ScreenshotRequest {
+            eye: vec3("eye")?,
+            look_at: vec3("look_at")?,
             width: dim("width", 960)?,
             height: dim("height", 540)?,
             center,

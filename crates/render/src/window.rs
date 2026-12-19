@@ -4,7 +4,17 @@ use std::sync::Arc;
 
 use winit::window::Window;
 
-use crate::{Camera2d, GpuContext, RenderError, Sprite, SpriteRenderer};
+use crate::{
+    Camera2d, Frame3d, GpuContext, ModelData, ModelId, RenderError, Renderer3d, Sprite,
+    SpriteRenderer,
+};
+
+/// Contenu d'une image : sprites 2D ou scène 3D.
+#[derive(Clone, Copy)]
+enum Content<'a> {
+    Sprites(&'a Camera2d, &'a [Sprite]),
+    Scene3d(&'a Frame3d<'a>),
+}
 
 /// Résultat d'une tentative de rendu d'image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +32,7 @@ pub struct WindowRenderer {
     config: wgpu::SurfaceConfiguration,
     gpu: GpuContext,
     sprites: SpriteRenderer,
+    three: Option<Renderer3d>,
     /// Taille demandée par la fenêtre (peut être 0 × 0 si minimisée).
     requested_size: (u32, u32),
 }
@@ -62,6 +73,7 @@ impl WindowRenderer {
             config,
             gpu,
             sprites,
+            three: None,
             requested_size: (size.width, size.height),
         })
     }
@@ -155,6 +167,47 @@ impl WindowRenderer {
         camera: &Camera2d,
         sprites: &[Sprite],
     ) -> Result<FrameStatus, RenderError> {
+        self.render_content(Content::Sprites(camera, sprites))
+    }
+
+    /// Moteur 3D, créé à la première demande.
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::new`].
+    pub fn renderer_3d(&mut self) -> Result<&mut Renderer3d, RenderError> {
+        if self.three.is_none() {
+            self.three = Some(Renderer3d::new(&self.gpu, self.config.format)?);
+        }
+        self.three
+            .as_mut()
+            .ok_or_else(|| RenderError::SurfaceLost("moteur 3D indisponible".to_owned()))
+    }
+
+    /// Charge un modèle 3D sur le GPU.
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::load_model`].
+    pub fn load_model(&mut self, model: &ModelData) -> Result<ModelId, RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => three.load_model(&self.gpu, model),
+            None => Err(RenderError::SurfaceLost(
+                "moteur 3D indisponible".to_owned(),
+            )),
+        }
+    }
+
+    /// Rend et présente une image 3D.
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownModel`] si une instance référence un modèle non chargé,
+    /// [`RenderError::SurfaceLost`] si la surface est perdue.
+    pub fn render_3d(&mut self, frame: &Frame3d<'_>) -> Result<FrameStatus, RenderError> {
+        self.renderer_3d()?;
+        self.render_content(Content::Scene3d(frame))
+    }
+
+    fn render_content(&mut self, content: Content<'_>) -> Result<FrameStatus, RenderError> {
         if self.is_minimized() {
             return Ok(FrameStatus::Skipped);
         }
@@ -162,7 +215,7 @@ impl WindowRenderer {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
                 // On affiche quand même cette image, puis on reconfigure pour la suivante.
-                let status = self.draw_and_present(frame, camera, sprites);
+                let status = self.draw_and_present(frame, content);
                 self.reconfigure();
                 return status;
             }
@@ -183,14 +236,13 @@ impl WindowRenderer {
                 ));
             }
         };
-        self.draw_and_present(frame, camera, sprites)
+        self.draw_and_present(frame, content)
     }
 
     fn draw_and_present(
         &mut self,
         frame: wgpu::SurfaceTexture,
-        camera: &Camera2d,
-        sprites: &[Sprite],
+        content: Content<'_>,
     ) -> Result<FrameStatus, RenderError> {
         let view = frame
             .texture
@@ -201,14 +253,18 @@ impl WindowRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("se_render.frame_encoder"),
             });
-        self.sprites.draw(
-            &self.gpu,
-            &mut encoder,
-            &view,
-            (self.config.width, self.config.height),
-            camera,
-            sprites,
-        )?;
+        let size = (self.config.width, self.config.height);
+        match content {
+            Content::Sprites(camera, sprites) => {
+                self.sprites
+                    .draw(&self.gpu, &mut encoder, &view, size, camera, sprites)?;
+            }
+            Content::Scene3d(scene) => {
+                if let Some(three) = self.three.as_mut() {
+                    three.draw(&self.gpu, &mut encoder, &view, size, scene)?;
+                }
+            }
+        }
         self.gpu.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
         self.gpu.queue.present(frame);

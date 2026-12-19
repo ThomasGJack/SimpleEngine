@@ -93,7 +93,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 ## Bloc E — 3D
 
-### [ ] Phase 17 — Rendu 3D de base
+### [x] Phase 17 — Rendu 3D de base
 - **Livrables :** chargement `.glb` (`gltf`), caméra perspective, lumière directionnelle, matériaux PBR simples, ombres basiques.
 - **Validé si :** une scène 3D importée depuis Blender s'affiche correctement et se modifie via MCP.
 

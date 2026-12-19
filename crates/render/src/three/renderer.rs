@@ -1,0 +1,819 @@
+//! Moteur de rendu 3D : modèles sur le GPU, passe d'ombre, passe PBR.
+
+use glam::{Mat3, Mat4, Vec3};
+use wgpu::util::DeviceExt;
+
+use super::{Camera3d, DirectionalLight, ModelData, Vertex3d};
+use crate::error::format_ids;
+use crate::{GpuContext, ImageData, RenderError};
+
+/// Format du tampon de profondeur (caméra et carte d'ombre).
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// Côté de la carte d'ombre, en pixels.
+pub const SHADOW_MAP_SIZE: u32 = 2048;
+
+/// Identifiant d'un modèle chargé dans un [`Renderer3d`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ModelId(pub u32);
+
+/// Une occurrence d'un modèle dans le monde.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelInstance {
+    /// Modèle à dessiner.
+    pub model: ModelId,
+    /// Placement (modèle → monde).
+    pub transform: Mat4,
+    /// Teinte RGBA multipliée à la couleur des matériaux.
+    pub tint: [f32; 4],
+}
+
+impl ModelInstance {
+    /// Instance sans teinte.
+    #[must_use]
+    pub fn new(model: ModelId, transform: Mat4) -> Self {
+        Self {
+            model,
+            transform,
+            tint: [1.0; 4],
+        }
+    }
+}
+
+/// Tout ce qu'il faut pour dessiner une image 3D.
+#[derive(Debug, Clone, Copy)]
+pub struct Frame3d<'a> {
+    /// Point de vue.
+    pub camera: Camera3d,
+    /// Soleil + ambiante.
+    pub light: DirectionalLight,
+    /// Objets à dessiner.
+    pub instances: &'a [ModelInstance],
+    /// Couleur du fond (ciel), RGBA linéaire.
+    pub clear_color: [f64; 4],
+}
+
+impl<'a> Frame3d<'a> {
+    /// Image avec la lumière et le fond par défaut.
+    #[must_use]
+    pub fn new(camera: Camera3d, instances: &'a [ModelInstance]) -> Self {
+        Self {
+            camera,
+            light: DirectionalLight::default(),
+            instances,
+            clear_color: [0.32, 0.45, 0.62, 1.0],
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SceneUniform {
+    view_proj: [[f32; 4]; 4],
+    light_view_proj: [[f32; 4]; 4],
+    camera_pos: [f32; 4],
+    light_dir: [f32; 4],
+    light_color: [f32; 4],
+    ambient: [f32; 4],
+    shadow: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct MaterialUniform {
+    base_color: [f32; 4],
+    emissive: [f32; 4],
+    params: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct InstanceRaw {
+    model: [[f32; 4]; 4],
+    normal: [[f32; 4]; 3],
+    tint: [f32; 4],
+}
+
+impl InstanceRaw {
+    fn from_instance(instance: &ModelInstance) -> Self {
+        let n = Mat3::from_mat4(instance.transform).inverse().transpose();
+        let n = if n.is_finite() { n } else { Mat3::IDENTITY };
+        Self {
+            model: instance.transform.to_cols_array_2d(),
+            normal: [
+                n.x_axis.extend(0.0),
+                n.y_axis.extend(0.0),
+                n.z_axis.extend(0.0),
+            ]
+            .map(|c| c.to_array()),
+            tint: instance.tint,
+        }
+    }
+}
+
+struct GpuMesh {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
+    material: usize,
+}
+
+struct GpuModel {
+    meshes: Vec<GpuMesh>,
+    materials: Vec<wgpu::BindGroup>,
+    bounds: (Vec3, Vec3),
+    _textures: Vec<wgpu::Texture>,
+}
+
+struct DepthTarget {
+    size: (u32, u32),
+    view: wgpu::TextureView,
+}
+
+/// Rendu 3D : PBR simple, une lumière directionnelle avec ombre.
+pub struct Renderer3d {
+    pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: wgpu::RenderPipeline,
+    material_layout: wgpu::BindGroupLayout,
+    scene_buffer: wgpu::Buffer,
+    scene_group: wgpu::BindGroup,
+    shadow_buffer: wgpu::Buffer,
+    shadow_group: wgpu::BindGroup,
+    shadow_view: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    white: wgpu::TextureView,
+    _white_texture: wgpu::Texture,
+    depth: Option<DepthTarget>,
+    instances: wgpu::Buffer,
+    instance_capacity: usize,
+    models: Vec<GpuModel>,
+}
+
+fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+    const VERTEX: [wgpu::VertexAttribute; 3] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
+    const INSTANCE: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
+        3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
+        7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4
+    ];
+    [
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex3d>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &VERTEX,
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<InstanceRaw>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &INSTANCE,
+        }),
+    ]
+}
+
+fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn depth_texture(device: &wgpu::Device, label: &str, size: (u32, u32)) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: size.0.max(1),
+            height: size.1.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: DEPTH_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
+}
+
+fn upload_rgba(
+    gpu: &GpuContext,
+    label: &str,
+    image: &ImageData,
+) -> Result<wgpu::Texture, RenderError> {
+    let max = gpu.max_texture_size();
+    if image.width() > max || image.height() > max {
+        return Err(RenderError::InvalidImageSize {
+            width: image.width(),
+            height: image.height(),
+            max,
+        });
+    }
+    Ok(gpu.device.create_texture_with_data(
+        &gpu.queue,
+        &wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: image.width(),
+                height: image.height(),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        image.rgba(),
+    ))
+}
+
+impl Renderer3d {
+    /// Crée les pipelines pour une cible de couleur au format `target_format`.
+    ///
+    /// # Errors
+    /// [`RenderError::InvalidImageSize`] seulement si le GPU ne peut pas créer une texture 1×1
+    /// (ne devrait jamais arriver).
+    pub fn new(gpu: &GpuContext, target_format: wgpu::TextureFormat) -> Result<Self, RenderError> {
+        let device = &gpu.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.pbr_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("pbr.wgsl").into()),
+        });
+        let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.shadow_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shadow.wgsl").into()),
+        });
+
+        let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.scene3d_layout"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.material_layout"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.shadow_layout"),
+            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
+        });
+
+        let layouts = vertex_layouts();
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.pbr_pipeline_layout"),
+            bind_group_layouts: &[Some(&scene_layout), Some(&material_layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("se_render.pbr_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &layouts,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                // Pas d'élimination : les plans à une face exportés de Blender restent visibles
+                // des deux côtés (le shader retourne la normale des faces arrière).
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let shadow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.shadow_pipeline_layout"),
+                bind_group_layouts: &[Some(&shadow_layout)],
+                immediate_size: 0,
+            });
+        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("se_render.shadow_pipeline"),
+            layout: Some(&shadow_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shadow_shader,
+                entry_point: Some("vs_shadow"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &layouts,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 2.0,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let scene_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.scene3d_uniform"),
+            size: std::mem::size_of::<SceneUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let shadow_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.shadow_uniform"),
+            size: 64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let shadow_texture = depth_texture(
+            device,
+            "se_render.shadow_map",
+            (SHADOW_MAP_SIZE, SHADOW_MAP_SIZE),
+        );
+        let shadow_view = shadow_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.shadow_sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let scene_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.scene3d_group"),
+            layout: &scene_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: scene_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+            ],
+        });
+        let shadow_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.shadow_group"),
+            layout: &shadow_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: shadow_buffer.as_entire_binding(),
+            }],
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.material_sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let white_texture = upload_rgba(
+            gpu,
+            "se_render.white",
+            &ImageData::from_rgba(1, 1, vec![255; 4])?,
+        )?;
+        let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let instance_capacity = 64;
+        let instances = Self::create_instance_buffer(device, instance_capacity);
+        Ok(Self {
+            pipeline,
+            shadow_pipeline,
+            material_layout,
+            scene_buffer,
+            scene_group,
+            shadow_buffer,
+            shadow_group,
+            shadow_view,
+            sampler,
+            white,
+            _white_texture: white_texture,
+            depth: None,
+            instances,
+            instance_capacity,
+            models: Vec::new(),
+        })
+    }
+
+    fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.instances3d"),
+            size: (capacity * std::mem::size_of::<InstanceRaw>()) as wgpu::BufferAddress,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    /// Envoie un modèle au GPU et renvoie son identifiant.
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] si un matériau référence une image absente,
+    /// [`RenderError::InvalidImageSize`] pour une texture trop grande.
+    pub fn load_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+    ) -> Result<ModelId, RenderError> {
+        let device = &gpu.device;
+        let mut textures = Vec::with_capacity(model.images.len());
+        for (i, image) in model.images.iter().enumerate() {
+            textures.push(upload_rgba(
+                gpu,
+                &format!("se_render.model_texture_{i}"),
+                image,
+            )?);
+        }
+        let views: Vec<wgpu::TextureView> = textures
+            .iter()
+            .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()))
+            .collect();
+        let mut materials = Vec::with_capacity(model.materials.len());
+        for material in &model.materials {
+            let view = match material.base_color_texture {
+                Some(index) => views.get(index).ok_or_else(|| RenderError::Model {
+                    origin: model.origin.clone(),
+                    message: format!(
+                        "le matériau « {} » utilise l'image n° {index} ; images présentes : {}",
+                        material.name,
+                        format_ids(0..views.len() as u32)
+                    ),
+                })?,
+                None => &self.white,
+            };
+            let uniform = MaterialUniform {
+                base_color: material.base_color,
+                emissive: [
+                    material.emissive[0],
+                    material.emissive[1],
+                    material.emissive[2],
+                    0.0,
+                ],
+                params: [
+                    material.metallic,
+                    material.roughness,
+                    if material.base_color_texture.is_some() {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    0.0,
+                ],
+            };
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("se_render.material_uniform"),
+                contents: bytemuck::bytes_of(&uniform),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            materials.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.material_group"),
+                layout: &self.material_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            }));
+        }
+        let mut meshes = Vec::with_capacity(model.meshes.len());
+        for mesh in &model.meshes {
+            if mesh.indices.is_empty() {
+                continue;
+            }
+            if mesh.material >= materials.len() {
+                return Err(RenderError::Model {
+                    origin: model.origin.clone(),
+                    message: format!(
+                        "le maillage « {} » utilise le matériau n° {} ; matériaux : {}",
+                        mesh.name,
+                        mesh.material,
+                        format_ids(0..materials.len() as u32)
+                    ),
+                });
+            }
+            meshes.push(GpuMesh {
+                vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.mesh_vertices"),
+                    contents: bytemuck::cast_slice(&mesh.vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.mesh_indices"),
+                    contents: bytemuck::cast_slice(&mesh.indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                }),
+                index_count: mesh.indices.len() as u32,
+                material: mesh.material,
+            });
+        }
+        let id = ModelId(self.models.len() as u32);
+        self.models.push(GpuModel {
+            meshes,
+            materials,
+            bounds: model.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO)),
+            _textures: textures,
+        });
+        Ok(id)
+    }
+
+    /// Nombre de modèles chargés.
+    #[must_use]
+    pub fn model_count(&self) -> usize {
+        self.models.len()
+    }
+
+    /// Boîte englobante d'un modèle (repère du modèle).
+    #[must_use]
+    pub fn model_bounds(&self, id: ModelId) -> Option<(Vec3, Vec3)> {
+        self.models.get(id.0 as usize).map(|m| m.bounds)
+    }
+
+    /// Boîte englobante (monde) de toutes les instances ; `None` si la liste est vide.
+    #[must_use]
+    pub fn scene_bounds(&self, instances: &[ModelInstance]) -> Option<(Vec3, Vec3)> {
+        let mut acc: Option<(Vec3, Vec3)> = None;
+        for instance in instances {
+            let Some((lo, hi)) = self.model_bounds(instance.model) else {
+                continue;
+            };
+            for i in 0..8 {
+                let corner = Vec3::new(
+                    if i & 1 == 0 { lo.x } else { hi.x },
+                    if i & 2 == 0 { lo.y } else { hi.y },
+                    if i & 4 == 0 { lo.z } else { hi.z },
+                );
+                let p = instance.transform.transform_point3(corner);
+                acc = Some(match acc {
+                    None => (p, p),
+                    Some((min, max)) => (min.min(p), max.max(p)),
+                });
+            }
+        }
+        acc
+    }
+
+    fn check_models(&self, instances: &[ModelInstance]) -> Result<(), RenderError> {
+        if let Some(bad) = instances
+            .iter()
+            .find(|i| i.model.0 as usize >= self.models.len())
+        {
+            return Err(RenderError::UnknownModel {
+                requested: bad.model.0,
+                existing: format_ids(0..self.models.len() as u32),
+            });
+        }
+        Ok(())
+    }
+
+    /// Enregistre dans `encoder` le dessin de `frame` vers `target` (taille `target_size`).
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownModel`] si une instance référence un modèle non chargé.
+    pub fn draw(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+        frame: &Frame3d<'_>,
+    ) -> Result<(), RenderError> {
+        self.check_models(frame.instances)?;
+        let size = (target_size.0.max(1), target_size.1.max(1));
+        if self.depth.as_ref().is_none_or(|d| d.size != size) {
+            let texture = depth_texture(&gpu.device, "se_render.depth", size);
+            self.depth = Some(DepthTarget {
+                size,
+                view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            });
+        }
+
+        // Instances regroupées par modèle : un appel de dessin par (modèle, maillage).
+        let mut order: Vec<&ModelInstance> = frame.instances.iter().collect();
+        order.sort_by_key(|i| i.model);
+        let raw: Vec<InstanceRaw> = order
+            .iter()
+            .map(|i| InstanceRaw::from_instance(i))
+            .collect();
+        let mut groups: Vec<(ModelId, std::ops::Range<u32>)> = Vec::new();
+        for (index, instance) in order.iter().enumerate() {
+            let index = index as u32;
+            match groups.last_mut() {
+                Some((model, range)) if *model == instance.model => range.end = index + 1,
+                _ => groups.push((instance.model, index..index + 1)),
+            }
+        }
+        if raw.len() > self.instance_capacity {
+            self.instance_capacity = raw.len().next_power_of_two();
+            self.instances = Self::create_instance_buffer(&gpu.device, self.instance_capacity);
+        }
+        if !raw.is_empty() {
+            gpu.queue
+                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&raw));
+        }
+
+        let aspect = size.0 as f32 / size.1 as f32;
+        let light = &frame.light;
+        let (center, radius) = self
+            .scene_bounds(frame.instances)
+            .map_or((Vec3::ZERO, 10.0), |(min, max)| {
+                ((min + max) * 0.5, (max - min).length() * 0.5)
+            });
+        let light_vp = light.shadow_view_projection(center, radius);
+        let shadows = light.shadows && !raw.is_empty();
+        let uniform = SceneUniform {
+            view_proj: frame.camera.view_projection(aspect).to_cols_array_2d(),
+            light_view_proj: light_vp.to_cols_array_2d(),
+            camera_pos: frame.camera.position.extend(1.0).to_array(),
+            light_dir: light
+                .direction
+                .normalize_or(Vec3::NEG_Y)
+                .extend(if shadows { 1.0 } else { 0.0 })
+                .to_array(),
+            light_color: (light.color * light.intensity).extend(1.0).to_array(),
+            ambient: light.ambient.extend(1.0).to_array(),
+            shadow: [1.0 / SHADOW_MAP_SIZE as f32, 0.0, 0.0, 0.0],
+        };
+        gpu.queue
+            .write_buffer(&self.scene_buffer, 0, bytemuck::bytes_of(&uniform));
+        gpu.queue.write_buffer(
+            &self.shadow_buffer,
+            0,
+            bytemuck::bytes_of(&light_vp.to_cols_array_2d()),
+        );
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.shadow_pass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.shadow_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if shadows {
+                pass.set_pipeline(&self.shadow_pipeline);
+                pass.set_bind_group(0, &self.shadow_group, &[]);
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+                for (model, range) in &groups {
+                    if let Some(model) = self.models.get(model.0 as usize) {
+                        for mesh in &model.meshes {
+                            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                            pass.set_index_buffer(
+                                mesh.indices.slice(..),
+                                wgpu::IndexFormat::Uint32,
+                            );
+                            pass.draw_indexed(0..mesh.index_count, 0, range.clone());
+                        }
+                    }
+                }
+            }
+        }
+
+        let Some(depth) = self.depth.as_ref() else {
+            return Ok(());
+        };
+        let [r, g, b, a] = frame.clear_color;
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.pbr_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth.view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if raw.is_empty() {
+            return Ok(());
+        }
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.scene_group, &[]);
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        for (model, range) in &groups {
+            if let Some(model) = self.models.get(model.0 as usize) {
+                for mesh in &model.meshes {
+                    if let Some(material) = model.materials.get(mesh.material) {
+                        pass.set_bind_group(1, material, &[]);
+                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..mesh.index_count, 0, range.clone());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gpu_layouts_have_expected_sizes() {
+        assert_eq!(std::mem::size_of::<Vertex3d>(), 32);
+        assert_eq!(std::mem::size_of::<InstanceRaw>(), 128);
+        assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
+        assert_eq!(std::mem::size_of::<MaterialUniform>(), 48);
+    }
+}

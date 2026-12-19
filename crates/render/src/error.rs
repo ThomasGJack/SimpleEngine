@@ -91,6 +91,24 @@ pub enum RenderError {
     #[error("relecture de l'image rendue impossible : {0}")]
     Readback(String),
 
+    /// Fichier `.glb` illisible ou invalide.
+    #[error("modèle 3D « {origin} » invalide : {message}")]
+    Model {
+        /// Fichier ou origine des octets.
+        origin: String,
+        /// Ce qui ne va pas, et quoi faire.
+        message: String,
+    },
+
+    /// Une instance 3D référence un modèle qui n'a pas été chargé.
+    #[error("modèle 3D {requested} introuvable ; modèles chargés : {existing}")]
+    UnknownModel {
+        /// Identifiant demandé.
+        requested: u32,
+        /// Identifiants existants, déjà formatés.
+        existing: String,
+    },
+
     /// La surface de la fenêtre est perdue et n'a pas pu être recréée.
     #[error("surface de la fenêtre perdue : {0}")]
     SurfaceLost(String),

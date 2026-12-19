@@ -1,0 +1,269 @@
+//! Composants 3D (phase 17) : placement, modèle `.glb`, caméra perspective, soleil.
+//!
+//! Repère : Y vers le haut, 1 unité = 1 mètre, main droite (comme glTF et l'export Blender).
+//! Les rotations sont en **degrés** (angles d'Euler, ordre Y puis X puis Z : lacet, tangage,
+//! roulis), plus simples à écrire pour un humain ou une IA qu'un quaternion.
+
+use bevy_ecs::component::Component;
+use glam::{EulerRot, Mat4, Quat, Vec3};
+use serde::{Deserialize, Serialize};
+
+/// Position, rotation et échelle d'une entité dans le monde 3D.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Transform3d {
+    /// Position en mètres.
+    pub translation: Vec3,
+    /// Rotation en degrés autour de X, Y, Z (appliquée dans l'ordre Y, X, Z).
+    #[serde(default)]
+    pub rotation: Vec3,
+    /// Échelle.
+    #[serde(default = "Transform3d::default_scale")]
+    pub scale: Vec3,
+}
+
+impl Default for Transform3d {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
+}
+
+impl Transform3d {
+    /// Origine, sans rotation, échelle 1.
+    pub const IDENTITY: Self = Self {
+        translation: Vec3::ZERO,
+        rotation: Vec3::ZERO,
+        scale: Vec3::ONE,
+    };
+
+    fn default_scale() -> Vec3 {
+        Vec3::ONE
+    }
+
+    /// Transform placé en `(x, y, z)` mètres.
+    #[must_use]
+    pub fn from_xyz(x: f32, y: f32, z: f32) -> Self {
+        Self {
+            translation: Vec3::new(x, y, z),
+            ..Self::IDENTITY
+        }
+    }
+
+    /// Rotation sous forme de quaternion.
+    #[must_use]
+    pub fn quat(&self) -> Quat {
+        Quat::from_euler(
+            EulerRot::YXZ,
+            self.rotation.y.to_radians(),
+            self.rotation.x.to_radians(),
+            self.rotation.z.to_radians(),
+        )
+    }
+
+    /// Matrice modèle → monde.
+    #[must_use]
+    pub fn matrix(&self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(self.scale, self.quat(), self.translation)
+    }
+
+    /// Direction « avant » (−Z local, convention glTF), dans le monde.
+    #[must_use]
+    pub fn forward(&self) -> Vec3 {
+        self.quat() * Vec3::NEG_Z
+    }
+
+    /// Interpolation entre `self` (tick précédent) et `next` (tick courant).
+    /// Chaque angle suit le plus court chemin.
+    #[must_use]
+    pub fn lerp(&self, next: &Self, alpha: f32) -> Self {
+        let shortest = |from: f32, to: f32| {
+            let mut delta = (to - from) % 360.0;
+            if delta > 180.0 {
+                delta -= 360.0;
+            } else if delta < -180.0 {
+                delta += 360.0;
+            }
+            from + delta * alpha
+        };
+        Self {
+            translation: self.translation.lerp(next.translation, alpha),
+            rotation: Vec3::new(
+                shortest(self.rotation.x, next.rotation.x),
+                shortest(self.rotation.y, next.rotation.y),
+                shortest(self.rotation.z, next.rotation.z),
+            ),
+            scale: self.scale.lerp(next.scale, alpha),
+        }
+    }
+}
+
+/// Modèle 3D (`.glb`) affiché à la place du [`Transform3d`] de l'entité.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Model3d {
+    /// Chemin du `.glb`, relatif au dossier d'assets (séparateur `/`).
+    pub model: String,
+    /// Teinte RGBA multipliée aux matériaux (1.0 = inchangé).
+    #[serde(default = "Model3d::default_tint")]
+    pub tint: [f32; 4],
+}
+
+impl Model3d {
+    fn default_tint() -> [f32; 4] {
+        [1.0; 4]
+    }
+
+    /// Modèle sans teinte.
+    #[must_use]
+    pub fn new(model: impl Into<String>) -> Self {
+        Self {
+            model: model.into(),
+            tint: Self::default_tint(),
+        }
+    }
+}
+
+/// Caméra perspective, placée par le [`Transform3d`] de son entité.
+///
+/// Avec `target`, elle regarde ce point ; sans, elle regarde vers l'avant du `Transform3d`
+/// (−Z local, tourné par `rotation`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Camera3d {
+    /// Champ de vision vertical en degrés.
+    #[serde(default = "Camera3d::default_fov")]
+    pub fov: f32,
+    /// Plan proche en mètres.
+    #[serde(default = "Camera3d::default_near")]
+    pub near: f32,
+    /// Plan lointain en mètres.
+    #[serde(default = "Camera3d::default_far")]
+    pub far: f32,
+    /// Point regardé (mètres), facultatif.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Vec3>,
+}
+
+impl Default for Camera3d {
+    fn default() -> Self {
+        Self {
+            fov: Self::default_fov(),
+            near: Self::default_near(),
+            far: Self::default_far(),
+            target: None,
+        }
+    }
+}
+
+impl Camera3d {
+    fn default_fov() -> f32 {
+        50.0
+    }
+    fn default_near() -> f32 {
+        0.1
+    }
+    fn default_far() -> f32 {
+        500.0
+    }
+}
+
+/// Lumière directionnelle (soleil) avec ombre, plus la lumière ambiante de la scène.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectionalLight {
+    /// Direction de propagation (ex. `[-0.4, -1, -0.3]` : du haut vers le bas).
+    #[serde(default = "DirectionalLight::default_direction")]
+    pub direction: Vec3,
+    /// Couleur RGB linéaire.
+    #[serde(default = "DirectionalLight::default_color")]
+    pub color: [f32; 3],
+    /// Intensité (3 ≈ plein soleil).
+    #[serde(default = "DirectionalLight::default_intensity")]
+    pub intensity: f32,
+    /// Lumière ambiante RGB.
+    #[serde(default = "DirectionalLight::default_ambient")]
+    pub ambient: [f32; 3],
+    /// Ombres portées.
+    #[serde(default = "DirectionalLight::default_shadows")]
+    pub shadows: bool,
+}
+
+impl Default for DirectionalLight {
+    fn default() -> Self {
+        Self {
+            direction: Self::default_direction(),
+            color: Self::default_color(),
+            intensity: Self::default_intensity(),
+            ambient: Self::default_ambient(),
+            shadows: true,
+        }
+    }
+}
+
+impl DirectionalLight {
+    fn default_direction() -> Vec3 {
+        Vec3::new(-0.4, -1.0, -0.3)
+    }
+    fn default_color() -> [f32; 3] {
+        [1.0, 0.97, 0.92]
+    }
+    fn default_intensity() -> f32 {
+        3.0
+    }
+    fn default_ambient() -> [f32; 3] {
+        [0.18, 0.2, 0.24]
+    }
+    fn default_shadows() -> bool {
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rotation_is_in_degrees_yaw_first() {
+        let t = Transform3d {
+            rotation: Vec3::new(0.0, 90.0, 0.0),
+            ..Transform3d::IDENTITY
+        };
+        // Lacet de 90° : l'avant (−Z) tourne vers −X.
+        assert!(
+            (t.forward() - Vec3::NEG_X).length() < 1e-5,
+            "{}",
+            t.forward()
+        );
+        let p = t.matrix().transform_point3(Vec3::X);
+        assert!((p - Vec3::NEG_Z).length() < 1e-5, "{p}");
+    }
+
+    #[test]
+    fn lerp_takes_shortest_angle() {
+        let a = Transform3d {
+            rotation: Vec3::new(0.0, 350.0, 0.0),
+            ..Transform3d::IDENTITY
+        };
+        let b = Transform3d {
+            rotation: Vec3::new(0.0, 10.0, 0.0),
+            translation: Vec3::new(2.0, 0.0, 0.0),
+            ..Transform3d::IDENTITY
+        };
+        let mid = a.lerp(&b, 0.5);
+        assert!((mid.rotation.y - 360.0).abs() < 1e-4, "{}", mid.rotation.y);
+        assert_eq!(mid.translation, Vec3::new(1.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn json_defaults_are_filled() {
+        let t: Transform3d = serde_json::from_str(r#"{"translation":[1,2,3]}"#).unwrap();
+        assert_eq!(t, Transform3d::from_xyz(1.0, 2.0, 3.0));
+        let c: Camera3d = serde_json::from_str("{}").unwrap();
+        assert_eq!(c, Camera3d::default());
+        let l: DirectionalLight = serde_json::from_str(r#"{"intensity":2}"#).unwrap();
+        assert_eq!(l.intensity, 2.0);
+        assert!(l.shadows);
+        let m: Model3d = serde_json::from_str(r#"{"model":"models/a.glb"}"#).unwrap();
+        assert_eq!(m, Model3d::new("models/a.glb"));
+    }
+}

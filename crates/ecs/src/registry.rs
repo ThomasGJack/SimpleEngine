@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::{EcsError, Name, Sprite, Transform};
+use crate::{Camera3d, DirectionalLight, EcsError, Model3d, Name, Sprite, Transform, Transform3d};
 
 /// Composants d'une entité sous forme JSON, triés par nom (sortie déterministe).
 pub type SerializedComponents = BTreeMap<String, Value>;
@@ -72,6 +72,10 @@ impl ComponentRegistry {
         let _ = registry.register::<Name>("Name");
         let _ = registry.register::<Sprite>("Sprite");
         let _ = registry.register::<Transform>("Transform");
+        let _ = registry.register::<Transform3d>("Transform3d");
+        let _ = registry.register::<Model3d>("Model3d");
+        let _ = registry.register::<Camera3d>("Camera3d");
+        let _ = registry.register::<DirectionalLight>("DirectionalLight");
         registry
     }
 
@@ -243,9 +247,10 @@ mod tests {
             .insert(&mut entity, "Health", json!(10))
             .unwrap_err()
             .to_string();
-        assert_eq!(
-            err,
-            "composant « Health » inconnu ; composants enregistrés : Name, Sprite, Transform"
+        assert!(
+            err.starts_with("composant « Health » inconnu ; composants enregistrés : ")
+                && err.contains("Model3d, Name, Sprite, Transform, Transform3d"),
+            "{err}"
         );
     }
 
