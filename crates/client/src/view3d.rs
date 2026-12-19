@@ -171,6 +171,7 @@ where
                 transform: transform.matrix(),
                 tint: model.tint,
                 pose: None,
+                joints: None,
             });
             if let Some(animator) = entity_ref.get::<Animator>() {
                 // Temps interpolé entre deux ticks, comme les positions.
