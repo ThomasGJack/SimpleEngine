@@ -102,6 +102,11 @@ pub enum RejectReason {
         /// Détail.
         detail: String,
     },
+    /// Joueur banni ou expulsé par la modération (phase 62).
+    Banned {
+        /// Message de la modération (raison, durée).
+        reason: String,
+    },
 }
 
 impl RejectReason {
@@ -118,6 +123,7 @@ impl RejectReason {
             Self::InvalidHello { detail } => {
                 format!("Connexion refusée par le serveur : premier message invalide ({detail}).")
             }
+            Self::Banned { reason } => reason.clone(),
         }
     }
 }

@@ -291,7 +291,9 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ## Bloc O — Plateformes et finition
 
 ### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam, mods
-### [ ] Phase 62 — Boutique, launcher et outils communauté
+### [x] Phase 62 — Boutique, launcher et outils communauté
+- **Livrables :** crate `se_store` (catalogue `.sestore`, monnaie virtuelle, achats autoritaires annulables, offres limitées, argent réel décrit mais désactivé), crate `se_community` (annuaire de serveurs HTTP + battements, modération `moderation.json` relue à chaud, actualités, manifeste de version), binaire `launcher` (UI `se_ui`), 10 outils MCP.
+- **Validé si :** l'IA remplit la boutique et vend un objet par MCP (refus lisible si solde insuffisant, annulable) ; un bannissement écrit par `ban_player` expulse le joueur connecté et refuse sa reconnexion ; le launcher liste les serveurs d'un vrai annuaire et lance le client. ✅ (`crates/mcp/tests/community_tools.rs`, `crates/server/tests/community.rs`, `crates/launcher/tests/launcher.rs`)
 ### [ ] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
 ### [ ] Phase 64 — 10 langues, traduction IA, accessibilité
 

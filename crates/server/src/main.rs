@@ -29,6 +29,10 @@
 //!   --restore             relit l'instantané au démarrage (ajouté seul après une mise à jour)
 //!   --update-exit         après `update`, quitte avec le code 75 au lieu de se relancer
 //!                         (serveur surveillé par systemd, Docker…)
+//!   --moderation F        bannissements (moderation.json, relu à chaud ; défaut :
+//!                         <assets>/moderation.json s'il existe)
+//!   --directory URL       annonce le serveur à l'annuaire (battement toutes les 10 s)
+//!   --public-address A    adresse « ip:port » donnée aux joueurs par l'annuaire
 //! ```
 //!
 //! Console (entrée standard) : `update <secondes> [message]` annonce une mise à jour du
@@ -49,7 +53,7 @@ use server::{GameServer, Persistence, ServerMcp, ServerSetup, server_tool_defs};
 const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
                             --seconds, --mcp, --mcp-config, --mcp-port, --mcp-stdio, --headless, \
                             --resources, --save-dir, --restore, --update-exit, --database, \
-                            --no-database";
+                            --no-database, --moderation, --directory, --public-address";
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
@@ -68,6 +72,9 @@ struct Options {
     restore: bool,
     update_exit: bool,
     database: Option<String>,
+    moderation: Option<PathBuf>,
+    directory: Option<String>,
+    public_address: Option<String>,
 }
 
 fn parse_value<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -116,6 +123,9 @@ impl Options {
             database: std::env::var(se_persist::DATABASE_URL_ENV)
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
+            moderation: None,
+            directory: None,
+            public_address: None,
         };
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
@@ -155,6 +165,17 @@ impl Options {
                 "--resources" => {
                     options.resources =
                         Some(it.next().context("--resources attend un dossier")?.into());
+                }
+                "--moderation" => {
+                    options.moderation =
+                        Some(it.next().context("--moderation attend un fichier")?.into());
+                }
+                "--directory" => {
+                    options.directory = Some(it.next().context("--directory attend une URL")?);
+                }
+                "--public-address" => {
+                    options.public_address =
+                        Some(it.next().context("--public-address attend « ip:port »")?);
                 }
                 other => {
                     bail!("option inconnue « {other} » ; options disponibles : {OPTIONS_LIST}")
@@ -355,6 +376,18 @@ fn main() -> Result<()> {
         },
     )?;
     game.mcp = start_mcp(&options)?;
+    let moderation = options.moderation.clone().or_else(|| {
+        let default = assets_root().join(se_community::MODERATION_FILE);
+        default.exists().then_some(default)
+    });
+    if let Some(path) = moderation {
+        game.enable_moderation(&path)?;
+        println!("modération : « {} » (relu à chaud)", path.display());
+    }
+    if let Some(url) = &options.directory {
+        game.announce_to_directory(url, options.public_address.clone())?;
+        println!("annuaire : annonce à « {url} » toutes les 10 s");
+    }
     let console = spawn_console();
     if options.bots > 0 {
         game.net.spawn_bots(&mut game.engine.world, options.bots);

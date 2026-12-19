@@ -2482,6 +2482,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam 0.34.3",
+ "se_community",
+ "se_core",
+ "se_render",
+ "se_ui",
+ "serde",
+ "serde_json",
+ "winit",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4229,6 +4244,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_community"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
 name = "se_core"
 version = "0.1.0"
 dependencies = [
@@ -4285,6 +4312,7 @@ dependencies = [
  "se_audio",
  "se_build",
  "se_command",
+ "se_community",
  "se_core",
  "se_ecs",
  "se_i18n",
@@ -4292,6 +4320,7 @@ dependencies = [
  "se_pixel",
  "se_resources",
  "se_script",
+ "se_store",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4416,6 +4445,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_store"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "se_command",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_ui"
 version = "0.1.0"
 dependencies = [
@@ -4518,6 +4559,7 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "se_command",
+ "se_community",
  "se_core",
  "se_ecs",
  "se_mcp",

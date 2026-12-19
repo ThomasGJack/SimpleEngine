@@ -1,0 +1,19 @@
+[package]
+name = "se_store"
+description = "Boutique en jeu SimpleEngine : catalogue .sestore, monnaie virtuelle, achats autoritaires annulables (argent réel désactivé)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+se_ecs.workspace = true
+se_command.workspace = true
+bevy_ecs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

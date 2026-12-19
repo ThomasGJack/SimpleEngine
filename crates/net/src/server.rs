@@ -132,6 +132,10 @@ pub struct PlayerSession {
 /// jeton. Appelé pendant le handshake : doit rester rapide.
 pub type SessionLoader = Box<dyn FnMut(&str) -> Option<PlayerSession>>;
 
+/// Contrôle d'admission (phase 62, modération) : reçoit le nom du joueur, renvoie
+/// `Some(message)` pour refuser la connexion (ex. joueur banni).
+pub type AdmissionCheck = Box<dyn FnMut(&str) -> Option<String>>;
+
 /// Marque l'entité d'un bot (côté serveur).
 #[derive(bevy_ecs::component::Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Bot;
@@ -269,6 +273,7 @@ pub struct NetServer {
     /// Dimension des instantanés de ce tick (3 dès qu'une entité répliquée est en 3D).
     dimension: u8,
     session_loader: Option<SessionLoader>,
+    admission: Option<AdmissionCheck>,
     departed: Vec<PlayerSession>,
 }
 
@@ -383,6 +388,7 @@ impl NetServer {
                 SNAPSHOT_DIMENSION_2D
             },
             session_loader: None,
+            admission: None,
             departed: Vec::new(),
         })
     }
@@ -616,6 +622,47 @@ impl NetServer {
         });
     }
 
+    /// Installe le contrôle d'admission (modération) appelé à chaque nouvelle connexion.
+    pub fn set_admission_check(&mut self, check: AdmissionCheck) {
+        self.admission = Some(check);
+    }
+
+    /// Expulse les joueurs connectés dont le nom correspond (sans tenir compte de la casse) :
+    /// message `Reject` envoyé, avatar retiré, session sauvegardée. Renvoie le nombre
+    /// d'expulsés.
+    pub fn kick_player(&mut self, name: &str, message: &str, world: &mut World) -> usize {
+        let targets: Vec<u64> = self
+            .clients
+            .iter()
+            .filter_map(|(id, slot)| match &slot.state {
+                SlotState::Playing { net_id, .. } => self
+                    .viewers
+                    .get(net_id)
+                    .filter(|v| v.name.eq_ignore_ascii_case(name.trim()))
+                    .map(|_| *id),
+                _ => None,
+            })
+            .collect();
+        for &client_id in &targets {
+            let reason = RejectReason::Banned {
+                reason: message.to_owned(),
+            };
+            let reject = ServerMessage::Reject {
+                message: reason.message(),
+                reason,
+            };
+            self.send_reliable(client_id, &reject);
+        }
+        if !targets.is_empty() {
+            self.transport.send_packets(&mut self.server);
+        }
+        for &client_id in &targets {
+            self.on_disconnect(client_id, "expulsé par la modération", world);
+            self.server.disconnect(client_id);
+        }
+        targets.len()
+    }
+
     /// Envoie un paquet de ressource (JSON d'un `se_resources::ResourceBundle`) à un joueur.
     pub fn send_resource(&mut self, client_id: u64, bundle: &serde_json::Value) {
         let message = ServerMessage::Resource {
@@ -724,6 +771,12 @@ impl NetServer {
         } = hello;
         if protocol_version != PROTOCOL_VERSION {
             self.reject(client_id, version_reason(protocol_version));
+            return;
+        }
+        if let Some(check) = self.admission.as_mut()
+            && let Some(reason) = check(name.trim())
+        {
+            self.reject(client_id, RejectReason::Banned { reason });
             return;
         }
         self.accept(client_id, name, session_token, world);

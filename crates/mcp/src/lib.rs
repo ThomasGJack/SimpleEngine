@@ -14,6 +14,7 @@ mod audio;
 mod bridge;
 mod build;
 mod catalog;
+mod community;
 mod config;
 mod dispatch;
 mod editing;

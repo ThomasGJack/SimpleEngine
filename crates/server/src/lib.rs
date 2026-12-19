@@ -5,6 +5,7 @@
 //! avec les outils propres au serveur (`list_players`, `server_metrics`, `spawn_bots`,
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
+pub mod community;
 pub mod mcp;
 pub mod metrics;
 pub mod persistence;
@@ -61,6 +62,8 @@ pub struct GameServer {
     pub restored: bool,
     /// Sauvegarde des joueurs (phase 10), si elle est branchée.
     pub persistence: Option<Persistence>,
+    /// Modération et annuaire (phase 62).
+    pub community: community::Community,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -124,6 +127,7 @@ impl GameServer {
             resources,
             restored,
             persistence,
+            community: community::Community::default(),
             next_tick: now,
             last_receive: now,
         })
@@ -147,6 +151,7 @@ impl GameServer {
         let dt = now - self.last_receive;
         self.last_receive = now;
         self.net.receive(dt, &mut self.engine.world);
+        self.community.poll(&mut self.net, &mut self.engine.world);
         if let Some(mut mcp) = self.mcp.take() {
             mcp.pump(self);
             self.mcp = Some(mcp);
@@ -225,6 +230,48 @@ impl GameServer {
             snapshot: save_dir.join(WORLD_SAVE_FILE),
         })
         // `self` est libéré ici : le port UDP est rendu pour le serveur suivant.
+    }
+
+    /// Phase 62 : refuse (et expulse) les joueurs bannis dans `path` (`moderation.json`,
+    /// relu à chaud quand il change, par exemple après l'outil MCP `ban_player`).
+    ///
+    /// # Errors
+    /// Fichier présent mais invalide.
+    pub fn enable_moderation(&mut self, path: &Path) -> Result<()> {
+        self.community.enable_moderation(&mut self.net, path)
+    }
+
+    /// Phase 62 : annonce ce serveur à l'annuaire `url` (battement toutes les 10 s).
+    /// `public_address` : adresse donnée aux joueurs (défaut : adresse d'écoute, boucle
+    /// locale si on écoute partout).
+    ///
+    /// # Errors
+    /// Fil impossible à créer.
+    pub fn announce_to_directory(
+        &mut self,
+        url: &str,
+        public_address: Option<String>,
+    ) -> Result<()> {
+        let config = self.net.config().clone();
+        let address = public_address.unwrap_or_else(|| {
+            let mut addr = self
+                .net
+                .local_addr()
+                .unwrap_or_else(|| std::net::SocketAddr::new(config.bind, config.port));
+            if addr.ip().is_unspecified() {
+                addr.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
+            }
+            addr.to_string()
+        });
+        let entry = se_community::ServerEntry {
+            name: config.name.clone(),
+            address,
+            players: 0,
+            max_players: u32::try_from(config.slots).unwrap_or(u32::MAX),
+            version: se_core::ENGINE_VERSION.to_owned(),
+            tags: Vec::new(),
+        };
+        self.community.announce(url, entry)
     }
 
     /// Exécute une ligne de la console des ressources (`restart <ressource>`, `list`…).
