@@ -32,6 +32,7 @@ use client::capture::Capturer;
 use client::demo::spin_scene;
 use client::mcp_runtime::McpRuntime;
 use client::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
+use client::view3d::{self, SceneModels};
 use glam::Vec2;
 use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
@@ -309,6 +310,7 @@ struct App {
     options: Options,
     engine: Engine,
     textures: SceneTextures,
+    models: SceneModels,
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
     camera: Camera2d,
@@ -350,7 +352,8 @@ impl App {
         Self {
             options,
             engine,
-            textures: SceneTextures::new(asset_root),
+            textures: SceneTextures::new(asset_root.clone()),
+            models: SceneModels::new(asset_root),
             window: None,
             renderer: None,
             camera: Camera2d::default(),
@@ -490,24 +493,10 @@ impl App {
         self.camera.view_height = (self.camera.view_height * factor).clamp(0.5, 1000.0);
     }
 
-    fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
-        let now = Instant::now();
-        // Une image très longue (fenêtre déplacée…) ne doit pas déclencher un rattrapage énorme.
-        let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
-        self.last_frame = now;
-        if let Some(mcp) = &mut self.mcp {
-            mcp.pump(&mut self.engine);
-            self.paused = mcp.run.paused;
-        }
-        if !self.paused {
-            self.engine.advance(elapsed);
-        }
-        print_script_logs(&self.engine, &mut self.log_seq);
-
+    fn render_sprites(&mut self, alpha: f32) -> Result<FrameStatus> {
         let Some(renderer) = &mut self.renderer else {
-            return Ok(());
+            return Ok(FrameStatus::Skipped);
         };
-        let alpha = self.engine.alpha();
         let mut load = |path: &Path| load_image(path).and_then(|img| renderer.load_texture(&img));
         let sprites = collect_sprites(
             &mut self.engine.world,
@@ -528,7 +517,41 @@ impl App {
             }
             self.camera_fitted = true;
         }
-        if renderer.render(&self.camera, &sprites)? == FrameStatus::Presented {
+        Ok(renderer.render(&self.camera, &sprites)?)
+    }
+
+    fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        let now = Instant::now();
+        // Une image très longue (fenêtre déplacée…) ne doit pas déclencher un rattrapage énorme.
+        let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
+        self.last_frame = now;
+        if let Some(mcp) = &mut self.mcp {
+            mcp.pump(&mut self.engine);
+            self.paused = mcp.run.paused;
+        }
+        if !self.paused {
+            self.engine.advance(elapsed);
+        }
+        print_script_logs(&self.engine, &mut self.log_seq);
+
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(());
+        };
+        let alpha = self.engine.alpha();
+        let status = if view3d::has_3d(&mut self.engine.world) {
+            let (status, count) = view3d::render_window(
+                renderer,
+                &mut self.engine.world,
+                &self.engine.registry,
+                alpha,
+                &mut self.models,
+            )?;
+            self.sprite_count = count;
+            status
+        } else {
+            self.render_sprites(alpha)?
+        };
+        if status == FrameStatus::Presented {
             self.total_frames += 1;
             self.fps_frames += 1;
             let window = self.fps_window.elapsed();
@@ -626,12 +649,18 @@ fn run_with_window(options: Options) -> Result<()> {
     save_if_asked(&mut app.engine, save.as_deref())?;
     let seconds = app.started.elapsed().as_secs_f64();
     say!(
-        "bilan : {} images en {seconds:.1} s, moyenne {:.1} FPS, {} ticks, {} sprites, {} textures",
+        "bilan : {} images en {seconds:.1} s, moyenne {:.1} FPS, {} ticks, {} {}, {} textures, {} modèles 3D",
         app.total_frames,
         app.total_frames as f64 / seconds.max(1e-6),
         app.engine.tick_count(),
         app.sprite_count,
-        app.textures.len()
+        if app.models.is_empty() {
+            "sprites"
+        } else {
+            "objets 3D"
+        },
+        app.textures.len(),
+        app.models.len()
     );
     Ok(())
 }

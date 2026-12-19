@@ -35,7 +35,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     let mut defs = vec![
         ToolDef {
             name: "create_entity",
-            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. Renvoie l'ID. Annulable.",
+            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Renvoie l'ID. Annulable.",
             schema: object(
                 json!({ "components": { "type": "object", "description": "Composants par nom" } }),
                 &["components"],
@@ -131,13 +131,15 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "screenshot",
-            description: "Capture d'écran PNG de la scène. Par défaut cadre toutes les entités ; sinon `center` [x, y] et `view_height` en mètres. Taille par défaut 960×540.",
+            description: "Capture d'écran PNG de la scène. 2D : par défaut cadre toutes les entités ; sinon `center` [x, y] et `view_height` en mètres. 3D (scène avec Model3d ou Camera3d) : vue de la Camera3d de la scène, ou point de vue libre sans modifier la scène avec `eye` [x, y, z] (position de l'œil) et `look_at` [x, y, z] (point regardé). Taille par défaut 960×540.",
             schema: object(
                 json!({
                     "width": { "type": "integer", "minimum": 16, "maximum": 4096 },
                     "height": { "type": "integer", "minimum": 16, "maximum": 4096 },
                     "center": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
-                    "view_height": { "type": "number", "exclusiveMinimum": 0 }
+                    "view_height": { "type": "number", "exclusiveMinimum": 0 },
+                    "eye": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                    "look_at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
                 }),
                 &[],
             ),
