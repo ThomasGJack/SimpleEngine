@@ -633,7 +633,10 @@ mod tests {
     use super::*;
 
     fn state() -> (EditorState, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("se_editor_state_{}", std::process::id()));
+        // Un dossier par appel : les tests tournent en parallèle dans le même processus.
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("se_editor_state_{}_{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let s = EditorState::new(dir.join("assets"), dir.join("mcp.toml")).unwrap();

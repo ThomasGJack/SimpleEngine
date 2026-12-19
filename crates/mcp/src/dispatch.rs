@@ -695,6 +695,7 @@ impl ToolContext<'_> {
             }
             other if let Some(out) = self.call_cine(client, other, args) => out,
             other if let Some(out) = self.call_assetpipe(client, other, args) => out,
+            other if let Some(out) = self.call_flow(client, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
                 Err(format!(
                     "outil « {other} » inconnu ; outils : {}",
