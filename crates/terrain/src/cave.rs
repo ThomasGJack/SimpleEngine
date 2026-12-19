@@ -142,7 +142,9 @@ impl Cave {
                     .windows(2)
                     .map(|w| p.distance(closest_on_segment(p, w[0], w[1])))
                     .fold(f32::INFINITY, f32::min);
-                if d < self.radius * 0.92 {
+                // Devant l'entrée (avant le premier point) : pas de tunnel, pas de trou.
+                let before = curve.len() >= 2 && (p - curve[0]).dot(curve[1] - curve[0]) < 0.0;
+                if d < self.radius * 0.92 && !before {
                     let idx = j * map.cols() + i;
                     if !holes[idx] {
                         holes[idx] = true;
@@ -229,11 +231,14 @@ impl Cave {
     #[must_use]
     pub fn tube_mesh(&self, segments: usize) -> TerrainMesh {
         let segments = segments.max(6);
-        let axis = self.curve(self.radius * 0.6);
+        let mut axis = self.curve(self.radius * 0.6);
         let mut mesh = TerrainMesh::default();
         if axis.len() < 2 {
             return mesh;
         }
+        // Collerette : le tube dépasse un peu de l'entrée pour border le trou du terrain.
+        let out = (axis[0] - axis[1]).normalize_or(Vec3::X);
+        axis.insert(0, axis[0] + out * self.radius * 0.6);
         let mut normal = Vec3::Y;
         let total: f32 = axis.windows(2).map(|w| w[0].distance(w[1])).sum();
         let mut along = 0.0;

@@ -82,7 +82,9 @@ pub fn chunk_mesh(terrain: &Terrain, coord: ChunkCoord, chunk_size: f32, lod: u3
     }
     let cols = h.cols();
     let hole_in = |ia: usize, ib: usize, ja: usize, jb: usize| {
-        (ja..=jb).any(|j| (ia..=ib).any(|i| terrain.holes[j * cols + i]))
+        // Quad omis seulement s'il est entièrement dans le trou : le bord du terrain
+        // recouvre la paroi du tube et l'on ne voit pas le vide sous le terrain.
+        [(ia, ja), (ib, ja), (ia, jb), (ib, jb)].iter().all(|(i, j)| terrain.holes[j * cols + i])
     };
     for b in 0..js.len() - 1 {
         for a in 0..w - 1 {
@@ -214,8 +216,12 @@ mod tests {
         assert!(lo.abs() < 1e-4 && (hi - 256.0).abs() < 1e-3, "coordonnées locales");
         let cols = t.heights.cols();
         t.holes[10 * cols + 140] = true;
+        assert_eq!(chunk_mesh(&t, c, 256.0, 0).triangle_count(), full.triangle_count(), "un seul échantillon : aucun quad entier");
+        for (i, j) in [(141, 10), (140, 11), (141, 11)] {
+            t.holes[j * cols + i] = true;
+        }
         let holed = chunk_mesh(&t, c, 256.0, 0);
-        assert_eq!(holed.triangle_count(), full.triangle_count() - 8, "4 quads autour du trou");
+        assert_eq!(holed.triangle_count(), full.triangle_count() - 2, "1 quad entièrement dans le trou");
     }
 
     #[test]

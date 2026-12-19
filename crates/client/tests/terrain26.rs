@@ -233,7 +233,14 @@ fn ai_creates_a_4km2_region_from_text_through_mcp() {
         let look = baked["suggested_screenshot"]["look_at"].clone();
         let shot = ai_screenshot(&mut ai, json!({"width": 1280, "height": 720, "eye": eye, "look_at": look}));
         let top = ai_screenshot(&mut ai, json!({"width": 720, "height": 720, "eye": [0, 2400, 1], "look_at": [0, 0, 0]}));
-        done_tx.send((baked, shot, top)).unwrap();
+        // Gros plan sur l'entrée de la grotte, depuis l'extérieur de la falaise.
+        let e = [f(&cave["entrance"][0]), f(&cave["entrance"][1]), f(&cave["entrance"][2])];
+        let p1 = &cave["points"][1];
+        let (dx, dz) = (f(&p1[0]) - e[0], f(&p1[2]) - e[2]);
+        let l = (dx * dx + dz * dz).sqrt().max(1e-3);
+        let cave_eye = json!([e[0] - dx / l * 70.0, e[1] + 25.0, e[2] - dz / l * 70.0]);
+        let close = ai_screenshot(&mut ai, json!({"width": 960, "height": 540, "eye": cave_eye, "look_at": e}));
+        done_tx.send((baked, shot, top, close)).unwrap();
     });
 
     let mut engine = Engine::new(20.0).unwrap();
@@ -242,7 +249,7 @@ fn ai_creates_a_4km2_region_from_text_through_mcp() {
     let mut log = McpLog::default();
     let mut capturer = Capturer::new(assets.clone(), TextureFilter::Linear);
     let start = Instant::now();
-    let (baked, shot, top) = loop {
+    let (baked, shot, top, close) = loop {
         if let Ok(r) = done_rx.try_recv() {
             break r;
         }
@@ -307,6 +314,9 @@ fn ai_creates_a_4km2_region_from_text_through_mcp() {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(PathBuf::from(&dir).join("terrain_aerien.png"), &shot).unwrap();
             std::fs::write(PathBuf::from(&dir).join("terrain_dessus.png"), &top).unwrap();
+            if let Some(close) = &close {
+                std::fs::write(PathBuf::from(&dir).join("terrain_grotte.png"), close).unwrap();
+            }
         }
     }
     std::fs::remove_dir_all(&assets).ok();
