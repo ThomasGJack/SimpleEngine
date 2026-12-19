@@ -4301,6 +4301,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_nav"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_net"
 version = "0.1.0"
 dependencies = [
@@ -4367,6 +4381,23 @@ name = "se_platform"
 version = "0.1.0"
 dependencies = [
  "steamworks",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_populate"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_nav",
+ "se_render",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
