@@ -235,7 +235,11 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 - Composant `Animator` (clip, temps, vitesse, boucle) : l'état d'animation vit dans l'ECS, avancé à pas fixe par `advance_animators`, interpolé au rendu.
 - Physique 3D : `rapier3d` 0.36 (`enhanced-determinism`), mêmes principes que la 2D (ordre stable par `EntityId`, avertissements lisibles). Composants `RigidBody3d` / `Collider3d` (boîte, sphère, capsule).
 - Outil MCP `inspect_model` : l'IA connaît les clips, os et dimensions d'un `.glb` sans GPU avant de l'utiliser.
-- Réseau 3D (snapshots `Transform3d`, AOI grille X/Z) : branché sur le travail des phases 9-10.
+- Réseau 3D : le jeu se joue dans le **plan au sol (X, −Z)**. AOI, delta, quantification et prédiction réutilisent tels quels le code 2D de la phase 9 ; les instantanés de dimension 3 ajoutent la hauteur (i16, f32 pour le joueur local) et un octet de drapeaux. La rotation transmise est le lacet (les avatars regardent où ils marchent, règle partagée serveur / client : `apply_input_facing`).
+- Animation des avatars : le serveur n'envoie pas `Animator` (son temps change à chaque tick) mais un drapeau « en mouvement » (avec 200 ms d'hystérésis) ; chaque client choisit `walk_clip` / `idle_clip` (reçus dans `welcome`) et avance le temps lui-même. Mesuré : 20,9 Ko/s par client en renvoyant l'`Animator` en JSON, 16,1 Ko/s avec le drapeau (200 bots visibles).
+- Champs locaux (`LOCAL_FIELDS`) : un composant répliqué peut avoir des champs calculés par le client (`Animator.time`) qui ne voyagent jamais et sont gardés côté client.
+- Avatars 3D côté serveur : capsule `rapier3d` cinématique (déplacée par les entrées, pousse les objets dynamiques). La caméra 3D reste locale à chaque client (elle suit son joueur).
+- Validation : 200 bots 3D + 2 vrais clients, tick moyen 5,2 ms (max 6,8 ms) à 20 Hz en release, mesuré par `server_metrics`.
 
 ## Réseau client / serveur (phase 8)
 
