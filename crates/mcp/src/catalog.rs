@@ -85,6 +85,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("_resource", "ressources"),
     ("script", "scripts"),
     ("material", "rendu"),
+    ("model", "rendu"),
     ("light", "rendu"),
     ("render", "rendu"),
     ("camera", "rendu"),
