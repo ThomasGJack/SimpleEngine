@@ -254,6 +254,15 @@ impl ScriptHost {
     /// entité portant un [`Script`], par ordre d'ID (déterministe). Renvoie le nombre
     /// d'appels réussis. Les erreurs vont dans [`Self::logs`] sans arrêter les autres scripts.
     pub fn run_tick(&mut self, world: &mut World, dt: f32) -> usize {
+        let ok = self.run_tick_inner(world, dt);
+        // Les fronts d'actions (just_pressed…) ont été vus par ce tick.
+        if let Some(mut actions) = world.get_resource_mut::<crate::ScriptActions>() {
+            actions.end_tick();
+        }
+        ok
+    }
+
+    fn run_tick_inner(&mut self, world: &mut World, dt: f32) -> usize {
         self.poll_changes();
         assign_ids(world, &self.registry);
         let mut query = world.query::<(&EntityId, &Script)>();

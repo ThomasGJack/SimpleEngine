@@ -5,7 +5,7 @@
 //! fonction `on_tick(self, dt)` des entités qui portent un composant [`Script`].
 //!
 //! Règle d'or : l'état vit dans l'ECS. Les scripts lisent et écrivent les composants par
-//! l'API (`entity.get`, `entity.set`, `world.query`, `input.key_down`…) et rangent leur
+//! l'API (`entity.get`, `entity.set`, `world.query`, `input.pressed`, `audio.play`, `i18n.t`…) et rangent leur
 //! état de jeu dans le composant [`Data`] ; leurs variables globales sont
 //! gelées après le chargement, si bien qu'un rechargement ne perd jamais rien.
 //!
@@ -24,11 +24,13 @@ mod api;
 mod component;
 mod convert;
 mod error;
+mod game;
 mod host;
 mod log;
 mod watch;
 
 pub use component::{Data, Script, register_script_component};
 pub use error::ScriptError;
+pub use game::{AUDIO_BUSES, AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
 pub use host::{DEFAULT_TICK_BUDGET, ScriptHost, run_scripts};
 pub use log::{LogLevel, ScriptLog, ScriptLogs};

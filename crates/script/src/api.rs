@@ -1,4 +1,4 @@
-//! API moteur exposée aux scripts : `entity`, `world`, `input`, `log`.
+//! API moteur exposée aux scripts : `entity`, `world`, `input`, `audio`, `i18n`, `log`.
 //!
 //! Les fonctions sont créées pour la durée d'un tick (`Lua::scope`) : elles empruntent le
 //! monde ECS sans copie, et un script qui garderait une référence vers elles ne peut plus
@@ -13,6 +13,7 @@ use se_core::{PressedKeys, Tick};
 use se_ecs::{ComponentRegistry, SerializedComponents};
 
 use crate::convert::{json_to_lua, lua_to_json};
+use crate::game::{AUDIO_BUSES, AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
 use crate::{LogLevel, ScriptLogs};
 
 /// Ce que l'API emprunte pendant un tick.
@@ -67,6 +68,68 @@ fn display(value: &LuaValue) -> String {
             lua_to_json(other, 0).map_or_else(|_| other.type_name().to_owned(), |v| v.to_string())
         }
     }
+}
+
+const NO_I18N: &str = "aucune traduction chargée : ajouter un dossier assets/i18n avec un <langue>.json par langue (outil MCP set_translation)";
+
+/// Actions chargées, avec une erreur lisible si `action` n'existe pas.
+fn actions<'w>(world: &'w World, action: &str) -> mlua::Result<&'w ScriptActions> {
+    let a = world.get_resource::<ScriptActions>().ok_or_else(|| {
+        runtime("aucune action chargée : ajouter assets/input.toml (outil MCP set_input_action) ; en attendant, input.key_down(\"w\")")
+    })?;
+    if a.contains(action) {
+        Ok(a)
+    } else {
+        let known: Vec<&str> = a.known().collect();
+        Err(runtime(format!(
+            "action « {action} » inconnue ; actions d'input.toml : {}",
+            if known.is_empty() {
+                "aucune".to_owned()
+            } else {
+                known.join(", ")
+            }
+        )))
+    }
+}
+
+fn translator(world: &World) -> mlua::Result<&se_i18n::Translator> {
+    world
+        .get_resource::<ScriptI18n>()
+        .map(|t| &t.0)
+        .ok_or_else(|| runtime(NO_I18N))
+}
+
+fn check_bus(bus: &str) -> mlua::Result<()> {
+    if AUDIO_BUSES.contains(&bus) {
+        Ok(())
+    } else {
+        Err(runtime(format!(
+            "bus audio « {bus} » inconnu ; bus : {}",
+            AUDIO_BUSES.join(", ")
+        )))
+    }
+}
+
+fn check_asset(path: &str) -> mlua::Result<()> {
+    let p = std::path::Path::new(path);
+    let ok = !path.is_empty()
+        && p.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        && p.extension().is_some_and(|e| e == "ogg" || e == "wav");
+    if ok {
+        Ok(())
+    } else {
+        Err(runtime(format!(
+            "son « {path} » refusé : chemin relatif aux assets, sans « .. », en .ogg ou .wav (ex. audio/bounce.ogg)"
+        )))
+    }
+}
+
+fn push_audio(ctx: &ApiContext<'_>, request: AudioRequest) {
+    ctx.world
+        .borrow_mut()
+        .get_resource_or_insert_with(ScriptAudio::default)
+        .push(request);
 }
 
 /// Remplit `api` (tables `entity`, `world`, `log`) puis exécute `f` ; les fonctions sont
@@ -204,7 +267,141 @@ pub(crate) fn with_api<R>(
                     .is_some_and(|k| k.0.contains(&key)))
             })?,
         )?;
+        for (name, kind) in [("pressed", 0_u8), ("just_pressed", 1), ("just_released", 2)] {
+            input.set(
+                name,
+                scope.create_function(move |_, action: String| {
+                    let world = ctx.world.borrow();
+                    let a = actions(&world, &action)?;
+                    Ok(match kind {
+                        0 => a.pressed(&action),
+                        1 => a.just_pressed(&action),
+                        _ => a.just_released(&action),
+                    })
+                })?,
+            )?;
+        }
+        input.set(
+            "value",
+            scope.create_function(|_, action: String| {
+                let world = ctx.world.borrow();
+                Ok(actions(&world, &action)?.value(&action))
+            })?,
+        )?;
+        input.set(
+            "axis",
+            scope.create_function(|_, (negative, positive): (String, String)| {
+                let world = ctx.world.borrow();
+                let a = actions(&world, &negative)?;
+                actions(&world, &positive)?;
+                Ok(a.value(&positive) - a.value(&negative))
+            })?,
+        )?;
+        input.set(
+            "actions",
+            scope.create_function(|_, ()| {
+                let world = ctx.world.borrow();
+                Ok(world
+                    .get_resource::<ScriptActions>()
+                    .map(|a| a.known().map(str::to_owned).collect::<Vec<_>>())
+                    .unwrap_or_default())
+            })?,
+        )?;
         input.set_readonly(true);
+
+        let audio = lua.create_table()?;
+        audio.set(
+            "play",
+            scope.create_function(|_, (bus, path): (String, String)| {
+                check_bus(&bus)?;
+                check_asset(&path)?;
+                push_audio(ctx, AudioRequest::Play { bus, path });
+                Ok(())
+            })?,
+        )?;
+        audio.set(
+            "music",
+            scope.create_function(|_, path: String| {
+                check_asset(&path)?;
+                push_audio(ctx, AudioRequest::Music { path });
+                Ok(())
+            })?,
+        )?;
+        audio.set(
+            "stop_music",
+            scope.create_function(|_, ()| {
+                push_audio(ctx, AudioRequest::StopMusic);
+                Ok(())
+            })?,
+        )?;
+        audio.set(
+            "set_volume",
+            scope.create_function(|_, (bus, volume): (String, f64)| {
+                check_bus(&bus)?;
+                #[allow(clippy::cast_possible_truncation)]
+                let volume = volume.clamp(0.0, 1.0) as f32;
+                push_audio(ctx, AudioRequest::Volume { bus, volume });
+                Ok(())
+            })?,
+        )?;
+        audio.set(
+            "volume",
+            scope.create_function(|_, bus: String| {
+                check_bus(&bus)?;
+                let world = ctx.world.borrow();
+                Ok(world
+                    .get_resource::<ScriptAudio>()
+                    .and_then(|a| a.volume(&bus))
+                    .unwrap_or(1.0))
+            })?,
+        )?;
+        audio.set_readonly(true);
+
+        let i18n = lua.create_table()?;
+        i18n.set(
+            "t",
+            scope.create_function(|_, (key, args): (String, Option<Table>)| {
+                let world = ctx.world.borrow();
+                let tr = translator(&world)?;
+                let mut pairs: Vec<(String, String)> = Vec::new();
+                if let Some(args) = args {
+                    for pair in args.pairs::<String, LuaValue>() {
+                        let (k, v) = pair?;
+                        pairs.push((k, display(&v)));
+                    }
+                }
+                let refs: Vec<(&str, &str)> = pairs
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
+                Ok(tr.t_args(&key, &refs))
+            })?,
+        )?;
+        i18n.set(
+            "language",
+            scope.create_function(|_, ()| {
+                let world = ctx.world.borrow();
+                Ok(translator(&world)?.language().to_owned())
+            })?,
+        )?;
+        i18n.set(
+            "languages",
+            scope.create_function(|_, ()| {
+                let world = ctx.world.borrow();
+                Ok(translator(&world)?.languages())
+            })?,
+        )?;
+        i18n.set(
+            "set_language",
+            scope.create_function(|_, language: String| {
+                let mut world = ctx.world.borrow_mut();
+                let mut tr = world
+                    .get_resource_mut::<ScriptI18n>()
+                    .ok_or_else(|| runtime(NO_I18N))?;
+                tr.0.set_language(&language).map_err(runtime)
+            })?,
+        )?;
+        i18n.set_readonly(true);
 
         let log = lua.create_table()?;
         for (name, level) in [
@@ -231,6 +428,8 @@ pub(crate) fn with_api<R>(
         api.raw_set("world", world_t)?;
         api.raw_set("log", log)?;
         api.raw_set("input", input)?;
+        api.raw_set("audio", audio)?;
+        api.raw_set("i18n", i18n)?;
         api.set_readonly(true);
         Ok(f())
     })
