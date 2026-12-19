@@ -4532,7 +4532,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bevy_ecs",
+ "client",
  "glam 0.34.3",
+ "se_building",
  "se_command",
  "se_core",
  "se_ecs",
@@ -4540,6 +4542,7 @@ dependencies = [
  "se_net",
  "se_persist",
  "se_physics",
+ "se_render",
  "se_resources",
  "se_script",
  "serde",
