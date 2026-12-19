@@ -570,6 +570,8 @@ impl ToolContext<'_> {
             "write_script" => self.write_script(args),
             "reload_script" => self.reload_script(args),
             "push_assets" => self.push_assets(),
+            "build_game" => crate::build::start(&mut self.engine.world, self.assets_root, args),
+            "build_status" => crate::build::status(&mut self.engine.world),
             other if let Some(out) = self.call_pixel(client, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
                 Err(format!(

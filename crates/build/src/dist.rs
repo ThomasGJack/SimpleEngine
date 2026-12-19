@@ -1,0 +1,347 @@
+//! Dossier de distribution : runtime release (sans éditeur ni MCP) + `.sepak` + fichiers
+//! Steam, prêt à envoyer avec `steamcmd`.
+//!
+//! ```text
+//! <sortie>/
+//!   game/                 contenu du dépôt Steam (ce que reçoit le joueur)
+//!     <Jeu>.exe
+//!     data.sepak
+//!     steam_api64.dll     (build avec Steam)
+//!   steam/                scripts d'envoi (jamais distribués)
+//!     app_build_<app>.vdf
+//!     depot_build_<depot>.vdf
+//!     upload.ps1
+//!   build_report.txt
+//! ```
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::BuildError;
+use crate::pak::{PakReport, write_pak};
+use crate::project::{ProjectFile, SteamSettings};
+
+/// Nom de l'archive dans le dossier du jeu (cherchée par le runtime à côté de l'exécutable).
+pub const DIST_PAK_NAME: &str = "data.sepak";
+/// Témoin d'un dossier créé par `sebuild` (seuls ces dossiers sont vidés automatiquement).
+const DIST_MARKER: &str = ".sebuild";
+/// Paquet Cargo du runtime.
+pub const RUNTIME_PACKAGE: &str = "client";
+
+/// Paramètres d'un build.
+#[derive(Debug, Clone)]
+pub struct BuildOptions {
+    /// Fichier `.seproj`.
+    pub project: PathBuf,
+    /// Dossier de sortie (créé ; vidé seulement s'il vient d'un build précédent).
+    pub out: PathBuf,
+    /// Compile le runtime avec Steamworks.
+    pub steam: bool,
+    /// Cible Rust (ex. `x86_64-pc-windows-msvc`) ; `None` : machine actuelle.
+    pub target: Option<String>,
+    /// Exécutable runtime déjà compilé (saute `cargo build`, utile pour les tests).
+    pub runtime: Option<PathBuf>,
+    /// Racine du workspace Cargo (pour compiler le runtime).
+    pub workspace: PathBuf,
+}
+
+/// Bilan d'un build.
+#[derive(Debug, Clone)]
+pub struct BuildReport {
+    /// Projet construit.
+    pub project: ProjectFile,
+    /// Dossier `game/` (à envoyer sur Steam).
+    pub game_dir: PathBuf,
+    /// Exécutable du jeu.
+    pub executable: PathBuf,
+    /// Archive écrite.
+    pub pak: PakReport,
+    /// Fichiers Steam générés (`steam/…`), vide sans section `[steam]`.
+    pub steam_files: Vec<PathBuf>,
+}
+
+impl BuildReport {
+    /// Résumé lisible (aussi écrit dans `build_report.txt`).
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let mut s = String::new();
+        let _ = writeln!(
+            s,
+            "{} {} — build terminé",
+            self.project.name, self.project.game_version
+        );
+        let _ = writeln!(s, "jeu : {}", self.game_dir.display());
+        let _ = writeln!(s, "exécutable : {}", self.executable.display());
+        let _ = writeln!(
+            s,
+            "{DIST_PAK_NAME} : {} fichiers, {} Ko d'assets → {} Ko (empreinte {})",
+            self.pak.files.len(),
+            self.pak.raw_bytes.div_ceil(1024),
+            self.pak.pak_bytes.div_ceil(1024),
+            self.pak.hash
+        );
+        if self.steam_files.is_empty() {
+            let _ = writeln!(s, "Steam : aucune section [steam] dans le projet");
+        } else {
+            for f in &self.steam_files {
+                let _ = writeln!(s, "Steam : {}", f.display());
+            }
+        }
+        s
+    }
+}
+
+/// Workspace Cargo de ce moteur (là où `sebuild` et l'éditeur compilent le runtime).
+#[must_use]
+pub fn default_workspace() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Construit le dossier de distribution.
+///
+/// # Errors
+/// Projet invalide, compilation échouée, dossier de sortie non vide et inconnu, écriture
+/// impossible.
+pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
+    let project = ProjectFile::load(&options.project)?;
+    let project_dir = options
+        .project
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let assets_dir = project.assets_dir(&project_dir);
+    if options.steam && project.steam.is_none() {
+        return Err(BuildError::Project {
+            path: options.project.display().to_string(),
+            reason:
+                "build Steam demandé mais aucune section [steam] (ex. « [steam] app_id = 480 »)"
+                    .to_owned(),
+        });
+    }
+
+    let runtime = match &options.runtime {
+        Some(path) => path.clone(),
+        None => compile_runtime(options)?,
+    };
+    if !runtime.is_file() {
+        return Err(BuildError::Missing {
+            what: "exécutable du runtime".to_owned(),
+            path: runtime.display().to_string(),
+            hint: format!("compiler d'abord « cargo build --release -p {RUNTIME_PACKAGE}"),
+        });
+    }
+
+    prepare_out_dir(&options.out)?;
+    let game_dir = options.out.join("game");
+    create_dir(&game_dir)?;
+
+    let exe_ext = runtime
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let executable = game_dir.join(format!("{}{exe_ext}", project.executable_name()));
+    copy(&runtime, &executable)?;
+
+    let pak = write_pak(&project, &assets_dir, &game_dir.join(DIST_PAK_NAME))?;
+
+    if options.steam {
+        copy_steam_runtime_lib(&runtime, &game_dir)?;
+    }
+    let steam_files = match project.steam {
+        Some(steam) => write_steam_scripts(&project, steam, &options.out)?,
+        None => Vec::new(),
+    };
+
+    let report = BuildReport {
+        project,
+        game_dir,
+        executable,
+        pak,
+        steam_files,
+    };
+    let report_path = options.out.join("build_report.txt");
+    std::fs::write(&report_path, report.summary()).map_err(|e| BuildError::io(&report_path, &e))?;
+    Ok(report)
+}
+
+/// Compile le runtime en release, sans éditeur ni MCP (`--no-default-features`).
+/// Sur Windows (MSVC), le CRT est lié statiquement : aucun « Visual C++ Redistributable »
+/// n'est nécessaire sur le PC du joueur.
+fn compile_runtime(options: &BuildOptions) -> Result<PathBuf, BuildError> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut cmd = Command::new(cargo);
+    cmd.current_dir(&options.workspace).args([
+        "build",
+        "--release",
+        "-p",
+        RUNTIME_PACKAGE,
+        "--no-default-features",
+    ]);
+    if options.steam {
+        cmd.args(["--features", "steam"]);
+    }
+    let target = options.target.clone();
+    if let Some(t) = &target {
+        cmd.args(["--target", t]);
+    }
+    let msvc = target
+        .as_deref()
+        .map_or(cfg!(all(windows, target_env = "msvc")), |t| {
+            t.contains("windows-msvc")
+        });
+    let linux = target
+        .as_deref()
+        .map_or(cfg!(target_os = "linux"), |t| t.contains("linux"));
+    // Dossier séparé : changer RUSTFLAGS invaliderait le cache du build de développement.
+    let dist_dir = options.workspace.join("target/dist");
+    if msvc {
+        cmd.env("RUSTFLAGS", "-C target-feature=+crt-static");
+        cmd.env("CARGO_TARGET_DIR", &dist_dir);
+    } else if linux && options.steam {
+        // libsteam_api.so est cherchée à côté de l'exécutable (Windows le fait d'office).
+        cmd.env("RUSTFLAGS", "-C link-arg=-Wl,-rpath,$ORIGIN");
+        cmd.env("CARGO_TARGET_DIR", &dist_dir);
+    }
+    // Sortie capturée : en MCP stdio, stdout est réservé au protocole.
+    let output = cmd.output().map_err(|e| BuildError::Compile {
+        reason: format!("lancement de cargo impossible : {e}"),
+    })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let lines: Vec<&str> = stderr.lines().collect();
+        let tail = lines[lines.len().saturating_sub(30)..].join("\n");
+        return Err(BuildError::Compile {
+            reason: format!("cargo build a échoué ({}) :\n{tail}", output.status),
+        });
+    }
+    let target_dir = if msvc || (linux && options.steam) {
+        dist_dir
+    } else {
+        std::env::var_os("CARGO_TARGET_DIR")
+            .map_or_else(|| options.workspace.join("target"), PathBuf::from)
+    };
+    let mut dir = target_dir;
+    if let Some(t) = &target {
+        dir.push(t);
+    }
+    dir.push("release");
+    let windows = target
+        .as_deref()
+        .map_or(cfg!(windows), |t| t.contains("windows"));
+    Ok(dir.join(if windows {
+        format!("{RUNTIME_PACKAGE}.exe")
+    } else {
+        RUNTIME_PACKAGE.to_owned()
+    }))
+}
+
+/// Refuse de vider un dossier non vide qui ne vient pas de `sebuild`.
+fn prepare_out_dir(out: &Path) -> Result<(), BuildError> {
+    if out.exists() {
+        let marker = out.join(DIST_MARKER);
+        let empty = std::fs::read_dir(out)
+            .map_err(|e| BuildError::io(out, &e))?
+            .next()
+            .is_none();
+        if !empty && !marker.is_file() {
+            return Err(BuildError::OutDirNotEmpty {
+                path: out.display().to_string(),
+            });
+        }
+        std::fs::remove_dir_all(out).map_err(|e| BuildError::io(out, &e))?;
+    }
+    create_dir(out)?;
+    let marker = out.join(DIST_MARKER);
+    std::fs::write(
+        &marker,
+        b"dossier genere par sebuild, vide a chaque build\n",
+    )
+    .map_err(|e| BuildError::io(&marker, &e))
+}
+
+/// Copie la bibliothèque Steam fournie par `steamworks-sys` à côté de l'exécutable.
+fn copy_steam_runtime_lib(runtime: &Path, game_dir: &Path) -> Result<(), BuildError> {
+    let names = ["steam_api64.dll", "libsteam_api.so", "libsteam_api.dylib"];
+    let Some(build_dir) = runtime.parent().map(|p| p.join("build")) else {
+        return Err(steam_lib_missing(runtime));
+    };
+    let entries = std::fs::read_dir(&build_dir).map_err(|_| steam_lib_missing(runtime))?;
+    for entry in entries.flatten() {
+        if !entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("steamworks-sys-")
+        {
+            continue;
+        }
+        for name in names {
+            let candidate = entry.path().join("out").join(name);
+            if candidate.is_file() {
+                return copy(&candidate, &game_dir.join(name));
+            }
+        }
+    }
+    Err(steam_lib_missing(runtime))
+}
+
+fn steam_lib_missing(runtime: &Path) -> BuildError {
+    BuildError::Missing {
+        what: "bibliothèque Steam (steam_api64.dll)".to_owned(),
+        path: runtime
+            .parent()
+            .map(|p| p.join("build").display().to_string())
+            .unwrap_or_default(),
+        hint: "le runtime doit être compilé avec « --features steam »".to_owned(),
+    }
+}
+
+/// Scripts `steamcmd` : description de l'application, du dépôt et commande d'envoi.
+fn write_steam_scripts(
+    project: &ProjectFile,
+    steam: SteamSettings,
+    out: &Path,
+) -> Result<Vec<PathBuf>, BuildError> {
+    let dir = out.join("steam");
+    create_dir(&dir)?;
+    let app = steam.app_id;
+    let depot = steam.depot();
+    let app_vdf = dir.join(format!("app_build_{app}.vdf"));
+    let depot_vdf = dir.join(format!("depot_build_{depot}.vdf"));
+    let upload = dir.join("upload.ps1");
+    let desc = format!("{} {}", project.name, project.game_version).replace('"', "'");
+    let app_text = format!(
+        "\"AppBuild\"\n{{\n\t\"AppID\" \"{app}\"\n\t\"Desc\" \"{desc}\"\n\t\"ContentRoot\" \"..\\game\\\"\n\t\"BuildOutput\" \"..\\steam_output\\\"\n\t\"SetLive\" \"\"\n\t\"Depots\"\n\t{{\n\t\t\"{depot}\" \"depot_build_{depot}.vdf\"\n\t}}\n}}\n"
+    );
+    let depot_text = format!(
+        "\"DepotBuild\"\n{{\n\t\"DepotID\" \"{depot}\"\n\t\"FileMapping\"\n\t{{\n\t\t\"LocalPath\" \"*\"\n\t\t\"DepotPath\" \".\"\n\t\t\"Recursive\" \"1\"\n\t}}\n\t\"FileExclusion\" \"*.pdb\"\n\t\"FileExclusion\" \"steam_appid.txt\"\n}}\n"
+    );
+    let upload_text = format!(
+        "# Envoi du build sur Steam (App {app}, dépôt {depot}).\n\
+         # Pré-requis : steamcmd (SDK Steamworks, tools/ContentBuilder/builder) dans le PATH.\n\
+         # Usage : ./upload.ps1 -User <compte_steamworks>\n\
+         param([Parameter(Mandatory = $true)][string]$User)\n\
+         $ErrorActionPreference = 'Stop'\n\
+         Set-Location $PSScriptRoot\n\
+         steamcmd +login $User +run_app_build \"$PSScriptRoot\\app_build_{app}.vdf\" +quit\n\
+         if ($LASTEXITCODE -ne 0) {{ throw \"steamcmd a échoué (code $LASTEXITCODE)\" }}\n\
+         Write-Host 'Build envoyé. Le mettre en ligne depuis la page Builds de Steamworks.'\n"
+    );
+    for (path, text) in [
+        (&app_vdf, app_text),
+        (&depot_vdf, depot_text),
+        (&upload, upload_text),
+    ] {
+        std::fs::write(path, text).map_err(|e| BuildError::io(path, &e))?;
+    }
+    Ok(vec![app_vdf, depot_vdf, upload])
+}
+
+fn create_dir(dir: &Path) -> Result<(), BuildError> {
+    std::fs::create_dir_all(dir).map_err(|e| BuildError::io(dir, &e))
+}
+
+fn copy(from: &Path, to: &Path) -> Result<(), BuildError> {
+    std::fs::copy(from, to)
+        .map(|_| ())
+        .map_err(|e| BuildError::io(from, &e))
+}

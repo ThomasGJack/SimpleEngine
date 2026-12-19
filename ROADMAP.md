@@ -85,7 +85,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Validé si :** 500 objets physiques sur le serveur à 20 Hz, état identique entre deux exécutions avec les mêmes entrées.
 - **Fait :** `crates/physics/tests/determinism.rs` (500 objets, 400 ticks à 20 Hz, deux exécutions identiques octet pour octet, 0,44 ms par tick en release, moteur headless = celui du serveur).
 
-### [ ] Phase 16 — Build et Steam
+### [x] Phase 16 — Build et Steam
 - **Livrables :** bouton « Build » (runtime release sans éditeur ni MCP + `.sepak`), crate `platform` avec `steamworks` (succès, Steam Cloud pour les réglages, overlay) derrière une feature.
 - **Validé si :** le build produit un dossier prêt à envoyer sur Steam, qui se lance sur un PC sans Rust installé.
 

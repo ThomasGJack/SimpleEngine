@@ -179,6 +179,26 @@ pub fn tool_defs() -> Vec<ToolDef> {
             schema: object(json!({}), &[]),
             permission: Scenes,
         },
+        ToolDef {
+            name: "build_game",
+            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; remplacer un build existant demande `confirm: true`.",
+            schema: object(
+                json!({
+                    "project": { "type": "string" },
+                    "out": { "type": "string" },
+                    "steam": { "type": "boolean" },
+                    "confirm": { "type": "boolean" }
+                }),
+                &[],
+            ),
+            permission: Run,
+        },
+        ToolDef {
+            name: "build_status",
+            description: "État du build lancé par build_game : idle, running (secondes écoulées), done (dossier du jeu, exécutable, taille et empreinte du .sepak, fichiers Steam) ou failed (erreur détaillée).",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
     ];
     // Phase 7 : actions d'entrée, traductions, sons.
     defs.extend(crate::game_data::defs());
