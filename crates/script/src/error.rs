@@ -44,6 +44,10 @@ pub enum ScriptError {
         reason: String,
     },
 
+    /// Débogueur : ligne sans instruction, aucun script arrêté…
+    #[error("{0}")]
+    Debug(String),
+
     /// Surveillance des fichiers impossible.
     #[error("surveillance du dossier « {path} » impossible : {message}")]
     Watch {

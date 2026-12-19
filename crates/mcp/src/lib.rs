@@ -17,6 +17,7 @@ mod build;
 mod catalog;
 mod cine;
 mod code;
+mod debugger;
 mod config;
 mod dispatch;
 mod editing;

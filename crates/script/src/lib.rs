@@ -24,6 +24,7 @@ mod api;
 mod completion;
 mod component;
 mod convert;
+mod debug;
 mod error;
 mod game;
 mod host;
@@ -36,6 +37,7 @@ pub use completion::{
     declared_names, modules,
 };
 pub use component::{Data, Script, register_script_component};
+pub use debug::{DebugPause, StackFrame, breakable_lines};
 pub use error::ScriptError;
 pub use game::{AUDIO_BUSES, AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
 pub use host::{DEFAULT_TICK_BUDGET, LoadFilter, ScriptHost, run_scripts};

@@ -65,6 +65,18 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "débogueur",
+        &[
+            "debug_lines",
+            "debug_set_breakpoint",
+            "debug_clear_breakpoint",
+            "debug_state",
+            "debug_continue",
+            "debug_step",
+            "debug_eval",
+        ],
+    ),
+    (
         "versions (git)",
         &["git_status", "git_diff", "git_log", "git_commit"],
     ),
