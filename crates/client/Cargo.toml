@@ -45,7 +45,13 @@ steam = ["se_platform/steam"]
 name = "scene3d"
 required-features = ["mcp"]
 
+# Phase 30 : l'IA crée les véhicules par MCP et en fait une capture.
+[[test]]
+name = "vehicles_capture"
+required-features = ["mcp"]
+
 [lints]
 workspace = true
 
 [dev-dependencies]
+se_vehicle.workspace = true

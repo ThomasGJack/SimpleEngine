@@ -739,6 +739,7 @@ dependencies = [
  "se_resources",
  "se_script",
  "se_ui",
+ "se_vehicle",
  "serde",
  "serde_json",
  "toml",
