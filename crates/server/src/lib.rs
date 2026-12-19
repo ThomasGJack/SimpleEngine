@@ -110,7 +110,13 @@ impl GameServer {
             let count = load_replicated_scene(&mut engine, scene)?;
             println!("scène « {} » : {count} entités répliquées", scene.display());
         }
-        let mut net = NetServer::bind(config, ReplicationRegistry::base())?;
+        // Véhicules et montures (phase 30) : pas fixe serveur, réplication du composant
+        // `Vehicle`, conduite par les entrées des joueurs (crochet de contrôle).
+        se_vehicle::install_server(&mut engine)?;
+        let mut replication = ReplicationRegistry::base();
+        se_vehicle::add_replication(&mut replication, &engine.registry)?;
+        let mut net = NetServer::bind(config, replication)?;
+        se_vehicle::install_net_server(&mut net);
         net.assign_net_ids(&mut engine.world);
         if let Some(p) = &persistence {
             net.set_session_loader(p.loader());

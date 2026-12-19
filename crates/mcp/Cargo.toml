@@ -18,6 +18,7 @@ se_resources.workspace = true
 se_assets.workspace = true
 se_pixel.workspace = true
 se_build.workspace = true
+se_vehicle.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true

@@ -23,6 +23,7 @@ mod model_info;
 mod pixel;
 mod server;
 mod tools;
+mod vehicle;
 
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{BuildJobs, build_running, last_build, start_build};
