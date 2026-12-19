@@ -25,8 +25,18 @@ use crate::view::{SceneTextures, load_image};
 pub fn has_advanced_2d(world: &mut World) -> bool {
     world
         .query_filtered::<(), Or<(
-            Or<(With<Lighting2d>, With<Light2d>, With<Occluder2d>, With<SpriteNormal>)>,
-            Or<(With<ParallaxLayer>, With<Weather2d>, With<PixelStyle>, With<Tilemap>)>,
+            Or<(
+                With<Lighting2d>,
+                With<Light2d>,
+                With<Occluder2d>,
+                With<SpriteNormal>,
+            )>,
+            Or<(
+                With<ParallaxLayer>,
+                With<Weather2d>,
+                With<PixelStyle>,
+                With<Tilemap>,
+            )>,
         )>>()
         .iter(world)
         .next()
@@ -233,7 +243,11 @@ impl Scene2d {
         style: &PixelStyle,
         rotation: f32,
     ) -> Result<(TextureId, (u32, u32))> {
-        let angle = if style.rotsprite { rotation_key(rotation) } else { 0 };
+        let angle = if style.rotsprite {
+            rotation_key(rotation)
+        } else {
+            0
+        };
         let key = (
             image.to_owned(),
             serde_json::to_string(style).unwrap_or_default(),
@@ -322,7 +336,11 @@ impl Scene2d {
                             rotation: quad.rotation,
                             uv: quad.uv,
                             filter: Some(TextureFilter::Nearest),
-                            ..Sprite2d::new(texture, origin + quad.center * scale, quad.size * scale)
+                            ..Sprite2d::new(
+                                texture,
+                                origin + quad.center * scale,
+                                quad.size * scale,
+                            )
                         }));
                     }
                 }

@@ -35,7 +35,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     let mut defs = vec![
         ToolDef {
             name: "create_entity",
-            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Renvoie l'ID. Annulable.",
+            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Animer un modèle à squelette : {\"Animator\": {\"clip\": \"marche\", \"speed\": 1}} (clips listés par inspect_model). Renvoie l'ID. Annulable.",
             schema: object(
                 json!({ "components": { "type": "object", "description": "Composants par nom" } }),
                 &["components"],
@@ -180,6 +180,12 @@ pub fn tool_defs() -> Vec<ToolDef> {
             permission: Scenes,
         },
         ToolDef {
+            name: "inspect_model",
+            description: "Décrit un modèle 3D .glb (chemin relatif au dossier assets) : taille en mètres, maillages, matériaux, os et animations (noms et durées, à utiliser dans le composant Animator).",
+            schema: object(json!({ "path": { "type": "string" } }), &["path"]),
+            permission: Read,
+        },
+        ToolDef {
             name: "build_game",
             description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; remplacer un build existant demande `confirm: true`.",
             schema: object(
@@ -243,5 +249,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 7 : actions d'entrée, traductions, sons.
     defs.extend(crate::game_data::defs());
     defs.extend(crate::pixel::pixel_tool_defs());
+    defs.extend(crate::audio::audio_tool_defs());
+    // Phase 42 : édition manquante + catalogue.
+    defs.extend(crate::editing::defs());
     defs
 }

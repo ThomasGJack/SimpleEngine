@@ -174,3 +174,74 @@ fn script_errors_name_what_exists() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Phase 55 : un script passe la musique en combat (`audio.music_state`) puis la relâche.
+#[test]
+fn script_drives_dynamic_music() {
+    let dir = project("music");
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    for f in ["music_exploration.ogg", "music_combat.ogg"] {
+        std::fs::copy(assets.join("audio").join(f), dir.join("audio").join(f)).unwrap();
+    }
+    std::fs::write(
+        dir.join("audio/music.toml"),
+        "version = 1\ndefault = \"exploration\"\n\n[[states]]\nname = \"exploration\"\ntrack = \"audio/music_exploration.ogg\"\n\n[[states]]\nname = \"combat\"\ntrack = \"audio/music_combat.ogg\"\npriority = 10\nfade_secs = 0.5\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("scripts/combat.luau"),
+        r#"--!strict
+function on_tick(self: number, dt: number)
+    local d = entity.get(self, "Data")
+    d.t += 1
+    if d.t == 1 then
+        audio.music_state("combat")
+    elseif d.t == 3 then
+        audio.release_music_state("combat")
+    end
+    entity.set(self, "Data", d)
+end
+"#,
+    )
+    .unwrap();
+    let mut engine = Engine::new(20.0).unwrap();
+    register_script_component(&mut engine.registry).unwrap();
+    let host = ScriptHost::new(dir.join("scripts"), engine.registry.clone()).unwrap();
+    engine.world.insert_non_send(host);
+    engine.add_fixed_systems(run_scripts);
+    let mut start = serde_json::Map::new();
+    start.insert("t".into(), 0.into());
+    engine
+        .world
+        .spawn((Script::new("combat.luau"), Data(start)));
+    let mut io = client::game_io::GameIo::load(&mut engine.world, &dir);
+    io.set_audio(AudioEngine::new_silent().unwrap());
+
+    let mut music = Vec::new();
+    for _ in 0..4 {
+        io.before_ticks(&mut engine.world);
+        engine.tick();
+        io.after_ticks(&mut engine.world);
+        let current = io.audio().unwrap().current_music().map(Path::to_path_buf);
+        music.push(
+            current
+                .unwrap()
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    assert_eq!(
+        music,
+        [
+            "music_combat.ogg",
+            "music_combat.ogg",
+            "music_exploration.ogg",
+            "music_exploration.ogg"
+        ],
+        "{:?}",
+        io.messages
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -7,8 +7,8 @@ use se_mcp::ScreenshotRequest;
 use se_render::{Camera2d, OffscreenRenderer, TextureFilter};
 
 use crate::view::{SceneTextures, collect_sprites, load_image, sprite_bounds};
-use crate::view3d::{self, SceneModels};
 use crate::view2d::{self, Scene2d};
+use crate::view3d::{self, SceneModels};
 use se_render2d::Renderer2d;
 
 /// Rend la scène dans une image, avec son propre contexte GPU (indépendant de la fenêtre).

@@ -70,6 +70,7 @@ rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 12 : streaming d'assets
 sha2 = "0.10"
 ureq = { version = "3", default-features = false }
+rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 16 : build et Steam
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 steamworks = { version = "0.13", default-features = false }

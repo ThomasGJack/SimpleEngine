@@ -37,18 +37,30 @@ fn at(img: &ImageData, p: Vec2) -> u8 {
 
 #[test]
 fn unlit_frame_shows_full_color() {
-    let Some((mut r, mut r2)) = setup() else { return };
+    let Some((mut r, mut r2)) = setup() else {
+        return;
+    };
     let camera = Camera2d::new(Vec2::ZERO, 10.0);
-    let floor = [Sprite2d::new(Renderer2d::WHITE, Vec2::ZERO, Vec2::splat(10.0))];
+    let floor = [Sprite2d::new(
+        Renderer2d::WHITE,
+        Vec2::ZERO,
+        Vec2::splat(10.0),
+    )];
     let img = render(&mut r, &mut r2, &Frame2d::unlit(&camera, &floor));
     assert_eq!(at(&img, Vec2::new(3.0, 3.0)), 255);
 }
 
 #[test]
 fn light_falls_off_and_occluder_casts_shadow() {
-    let Some((mut r, mut r2)) = setup() else { return };
+    let Some((mut r, mut r2)) = setup() else {
+        return;
+    };
     let camera = Camera2d::new(Vec2::ZERO, 10.0);
-    let floor = [Sprite2d::new(Renderer2d::WHITE, Vec2::ZERO, Vec2::splat(10.0))];
+    let floor = [Sprite2d::new(
+        Renderer2d::WHITE,
+        Vec2::ZERO,
+        Vec2::splat(10.0),
+    )];
     let light = Light2d {
         height: 3.0,
         ..Light2d::point(Vec2::new(-3.0, 0.0), 8.0)
@@ -71,21 +83,36 @@ fn light_falls_off_and_occluder_casts_shadow() {
     let far_up = at(&img, Vec2::new(1.0, 3.8));
     let behind = at(&img, Vec2::new(1.0, 0.0));
     assert!(near > far_up, "atténuation : {near} > {far_up}");
-    assert!(far_up > behind + 20, "ombre derrière le mur : {far_up} > {behind}");
+    assert!(
+        far_up > behind + 20,
+        "ombre derrière le mur : {far_up} > {behind}"
+    );
     assert_eq!(r2.stats().lights, 1);
     assert_eq!(r2.stats().occluders, 1);
 
     // Sans ombres, le point derrière le mur est éclairé.
-    let no_shadow = render(&mut r, &mut r2, &Frame2d { shadows: false, ..frame });
+    let no_shadow = render(
+        &mut r,
+        &mut r2,
+        &Frame2d {
+            shadows: false,
+            ..frame
+        },
+    );
     assert!(at(&no_shadow, Vec2::new(1.0, 0.0)) > behind + 20);
 }
 
 #[test]
 fn normal_map_changes_lighting_side() {
-    let Some((mut r, mut r2)) = setup() else { return };
+    let Some((mut r, mut r2)) = setup() else {
+        return;
+    };
     // Normale penchée vers la gauche (rouge faible) : éclairée par une lumière à gauche.
     let left = r2
-        .load_normal_map(r.gpu(), &ImageData::from_rgba(1, 1, vec![20, 128, 160, 255]).unwrap())
+        .load_normal_map(
+            r.gpu(),
+            &ImageData::from_rgba(1, 1, vec![20, 128, 160, 255]).unwrap(),
+        )
         .unwrap();
     let camera = Camera2d::new(Vec2::ZERO, 10.0);
     let sprite = Sprite2d {
@@ -114,9 +141,15 @@ fn normal_map_changes_lighting_side() {
 
 #[test]
 fn spot_light_only_lights_its_cone() {
-    let Some((mut r, mut r2)) = setup() else { return };
+    let Some((mut r, mut r2)) = setup() else {
+        return;
+    };
     let camera = Camera2d::new(Vec2::ZERO, 10.0);
-    let floor = [Sprite2d::new(Renderer2d::WHITE, Vec2::ZERO, Vec2::splat(10.0))];
+    let floor = [Sprite2d::new(
+        Renderer2d::WHITE,
+        Vec2::ZERO,
+        Vec2::splat(10.0),
+    )];
     let spot = Light2d {
         cone: Some((0.0, 40f32.to_radians())),
         height: 2.0,

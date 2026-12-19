@@ -24,6 +24,6 @@ pub use components2d::{
     ParallaxLayer, PixelStyle, SpriteNormal, TILE_FLIP_D, TILE_FLIP_H, TILE_FLIP_V, TILE_ID_MASK,
     TileShape, Tilemap, Weather2d, Weather2dKind,
 };
-pub use components3d::{Camera3d, DirectionalLight, Model3d, Transform3d};
+pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
 pub use error::EcsError;
 pub use registry::{ComponentRegistry, SerializedComponents};

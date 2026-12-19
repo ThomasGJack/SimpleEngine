@@ -13,8 +13,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::{
-    Billboard, Camera3d, DirectionalLight, EcsError, Light2d, Lighting2d, Model3d, Name, Occluder2d,
-    ParallaxLayer, PixelStyle, Sprite, SpriteNormal, Tilemap, Transform, Transform3d, Weather2d,
+    Animator, Billboard, Camera3d, DirectionalLight, EcsError, Light2d, Lighting2d, Model3d, Name,
+    Occluder2d, ParallaxLayer, PixelStyle, Sprite, SpriteNormal, Tilemap, Transform, Transform3d,
+    Weather2d,
 };
 
 /// Composants d'une entité sous forme JSON, triés par nom (sortie déterministe).
@@ -79,6 +80,7 @@ impl ComponentRegistry {
         let _ = registry.register::<Model3d>("Model3d");
         let _ = registry.register::<Camera3d>("Camera3d");
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
+        let _ = registry.register::<Animator>("Animator");
         // Phase 25 : 2D avancée.
         let _ = registry.register::<Lighting2d>("Lighting2d");
         let _ = registry.register::<Light2d>("Light2d");

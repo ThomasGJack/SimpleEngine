@@ -106,6 +106,7 @@ pub fn billboard_model(image: &ImageData, name: &str) -> Result<Option<ModelData
             vertices,
             indices,
             material: 0,
+            skin: Vec::new(),
         }],
         materials: vec![MaterialData {
             name: name.to_owned(),
@@ -116,6 +117,7 @@ pub fn billboard_model(image: &ImageData, name: &str) -> Result<Option<ModelData
             emissive: [0.0; 3],
         }],
         images: vec![dilate(image)?],
+        skeleton: se_render::Skeleton::default(),
     }))
 }
 
@@ -187,6 +189,9 @@ mod tests {
             Vec3::new(0.0, 5.0, 5.0),
         );
         let f = s.transform_vector3(Vec3::Z).normalize();
-        assert!((f - Vec3::new(0.0, 1.0, 1.0).normalize()).length() < 1e-5, "{f}");
+        assert!(
+            (f - Vec3::new(0.0, 1.0, 1.0).normalize()).length() < 1e-5,
+            "{f}"
+        );
     }
 }

@@ -128,7 +128,11 @@ pub fn weather_sprites(
             out.push(Sprite2d {
                 color: [0.8, 0.82, 0.86, 0.12 * intensity],
                 lit: false,
-                ..Sprite2d::new(white, Vec2::new(x, y), Vec2::new(size.x * 0.4, size.y * 0.15))
+                ..Sprite2d::new(
+                    white,
+                    Vec2::new(x, y),
+                    Vec2::new(size.x * 0.4, size.y * 0.15),
+                )
             });
         }
         return out;
@@ -209,9 +213,13 @@ pub fn generate_normal_map(image: &ImageData, strength: f32) -> Result<ImageData
         for x in 0..i64::from(w) {
             let alpha = image.pixel(x as u32, y as u32).map_or(0, |p| p[3]);
             // Sobel ; y image vers le bas, normale avec vert = haut.
-            let dx = (height_at(x + 1, y - 1) + 2.0 * height_at(x + 1, y) + height_at(x + 1, y + 1))
+            let dx = (height_at(x + 1, y - 1)
+                + 2.0 * height_at(x + 1, y)
+                + height_at(x + 1, y + 1))
                 - (height_at(x - 1, y - 1) + 2.0 * height_at(x - 1, y) + height_at(x - 1, y + 1));
-            let dy = (height_at(x - 1, y + 1) + 2.0 * height_at(x, y + 1) + height_at(x + 1, y + 1))
+            let dy = (height_at(x - 1, y + 1)
+                + 2.0 * height_at(x, y + 1)
+                + height_at(x + 1, y + 1))
                 - (height_at(x - 1, y - 1) + 2.0 * height_at(x, y - 1) + height_at(x + 1, y - 1));
             let n = glam::Vec3::new(-dx * strength, dy * strength, 1.0).normalize();
             let enc = |v: f32| ((v * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -258,8 +266,14 @@ mod tests {
         );
         // 20 m de large / 4 m par copie : au moins 5 copies, et le bord gauche couvert.
         assert!(out.len() >= 5);
-        let min_x = out.iter().map(|s| s.position.x - 2.0).fold(f32::MAX, f32::min);
-        let max_x = out.iter().map(|s| s.position.x + 2.0).fold(f32::MIN, f32::max);
+        let min_x = out
+            .iter()
+            .map(|s| s.position.x - 2.0)
+            .fold(f32::MAX, f32::min);
+        let max_x = out
+            .iter()
+            .map(|s| s.position.x + 2.0)
+            .fold(f32::MIN, f32::max);
         assert!(min_x <= 27.0 && max_x >= 47.0, "{min_x} {max_x}");
     }
 
@@ -271,18 +285,41 @@ mod tests {
             wind: 2.0,
             seed: 7,
         };
-        let a = weather_sprites(&w, 3.25, TextureId(0), Vec2::splat(-10.0), Vec2::splat(10.0));
-        let b = weather_sprites(&w, 3.25, TextureId(0), Vec2::splat(-10.0), Vec2::splat(10.0));
+        let a = weather_sprites(
+            &w,
+            3.25,
+            TextureId(0),
+            Vec2::splat(-10.0),
+            Vec2::splat(10.0),
+        );
+        let b = weather_sprites(
+            &w,
+            3.25,
+            TextureId(0),
+            Vec2::splat(-10.0),
+            Vec2::splat(10.0),
+        );
         assert_eq!(a, b);
         assert!(!a.is_empty() && a.iter().all(|s| !s.lit));
-        let strong = Weather { intensity: 1.0, ..w };
-        let c = weather_sprites(&strong, 3.25, TextureId(0), Vec2::splat(-10.0), Vec2::splat(10.0));
+        let strong = Weather {
+            intensity: 1.0,
+            ..w
+        };
+        let c = weather_sprites(
+            &strong,
+            3.25,
+            TextureId(0),
+            Vec2::splat(-10.0),
+            Vec2::splat(10.0),
+        );
         assert!(c.len() > a.len());
         let snow = Weather {
             kind: WeatherKind::Snow,
             ..w
         };
-        assert!(!weather_sprites(&snow, 1.0, TextureId(0), Vec2::ZERO, Vec2::splat(8.0)).is_empty());
+        assert!(
+            !weather_sprites(&snow, 1.0, TextureId(0), Vec2::ZERO, Vec2::splat(8.0)).is_empty()
+        );
         let clear = Weather {
             kind: WeatherKind::Clear,
             ..w

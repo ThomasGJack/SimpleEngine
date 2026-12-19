@@ -7,12 +7,12 @@ use anyhow::{Context, Result};
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_core::{interpolated_transform3d, scene_entities};
-use se_ecs::{Billboard, BillboardMode, ComponentRegistry, Model3d, Transform3d};
-use se_render2d::{Facing, billboard_matrix};
+use se_ecs::{Animator, Billboard, BillboardMode, ComponentRegistry, Model3d, Transform3d};
 use se_render::{
-    Camera3d, DirectionalLight, FrameStatus, ModelData, ModelId, ModelInstance, OffscreenRenderer,
-    Renderer3d, WindowRenderer,
+    AnimationPose, Camera3d, DirectionalLight, FrameStatus, ModelData, ModelId, ModelInstance,
+    OffscreenRenderer, Renderer3d, WindowRenderer,
 };
+use se_render2d::{Facing, billboard_matrix};
 
 /// Modèles chargés, par chemin `.glb` de la scène.
 pub struct SceneModels {
@@ -77,6 +77,8 @@ pub struct Scene3d {
     pub light: DirectionalLight,
     /// Modèles à dessiner, dans l'ordre de la scène.
     pub instances: Vec<ModelInstance>,
+    /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
+    pub animations: Vec<(usize, String, f32, bool)>,
     /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
     pub billboards: Vec<BillboardItem>,
 }
@@ -103,7 +105,10 @@ pub struct BillboardItem {
 /// # Errors
 /// Fichier absent ou invalide, image entièrement transparente.
 pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError> {
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+    {
         let image = se_render::ImageData::from_png_file(path)?;
         let name = path.display().to_string();
         return se_render2d::billboard_model(&image, &name)?.ok_or_else(|| {
@@ -119,6 +124,35 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
 }
 
 impl Scene3d {
+    /// Résout les noms de clips des `Animator` et pose les instances.
+    ///
+    /// # Errors
+    /// Clip inconnu ou modèle sans squelette (message avec les clips existants). Les autres
+    /// animations sont quand même appliquées.
+    pub fn apply_animations(&mut self, renderer: &Renderer3d) -> Result<()> {
+        let mut errors = Vec::new();
+        for (index, clip, time, looping) in &self.animations {
+            let Some(instance) = self.instances.get_mut(*index) else {
+                continue;
+            };
+            match renderer.clip_index(instance.model, clip) {
+                Ok(clip) => {
+                    instance.pose = Some(AnimationPose {
+                        clip: Some(clip),
+                        time: *time,
+                        looping: *looping,
+                    });
+                }
+                Err(err) => errors.push(err.to_string()),
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            anyhow::bail!("Animator : {}", errors.join(" ; "))
+        }
+    }
+
     /// Caméra de la scène, ou caméra qui cadre toutes les instances.
     #[must_use]
     pub fn camera_or_framing(&self, renderer: &Renderer3d, aspect: f32) -> Camera3d {
@@ -140,6 +174,7 @@ impl Scene3d {
             model: b.model,
             transform: billboard_matrix(b.position, b.size, b.facing, b.rotation, eye),
             tint: b.tint,
+            pose: None,
         }));
         out
     }
@@ -179,7 +214,11 @@ where
         light: DirectionalLight::default(),
         instances: Vec::new(),
         billboards: Vec::new(),
+        animations: Vec::new(),
     };
+    let step = world
+        .get_resource::<se_core::FixedStep>()
+        .map_or(0.05, |s| s.0);
     let mut light_found = false;
     for entity in scene_entities(world, registry) {
         let Ok(entity_ref) = world.get_entity(entity) else {
@@ -192,7 +231,18 @@ where
                 model: id,
                 transform: transform.matrix(),
                 tint: model.tint,
+                pose: None,
             });
+            if let Some(animator) = entity_ref.get::<Animator>() {
+                // Temps interpolé entre deux ticks, comme les positions.
+                let time = animator.time + alpha.clamp(0.0, 1.0) * step * animator.speed;
+                scene.animations.push((
+                    scene.instances.len() - 1,
+                    animator.clip.clone(),
+                    time,
+                    animator.looping,
+                ));
+            }
         }
         if let Some(b) = entity_ref.get::<Billboard>()
             && !b.image.is_empty()
@@ -262,7 +312,9 @@ pub fn render_window(
     alpha: f32,
     models: &mut SceneModels,
 ) -> Result<(FrameStatus, usize)> {
-    let scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
+    let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
+    // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
+    let _ = scene.apply_animations(renderer.renderer_3d()?);
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let camera = scene.camera_or_framing(renderer.renderer_3d()?, aspect);
@@ -291,13 +343,14 @@ pub fn render_offscreen(
     let alpha = engine.alpha();
     let mut load =
         |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
-    let scene = collect_3d(
+    let mut scene = collect_3d(
         &mut engine.world,
         &engine.registry,
         alpha,
         models,
         &mut load,
     )?;
+    scene.apply_animations(renderer.renderer_3d()?)?;
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let three = renderer.renderer_3d()?;
     let mut camera = scene.camera_or_framing(three, aspect);

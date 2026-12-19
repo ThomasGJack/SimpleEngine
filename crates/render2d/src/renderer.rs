@@ -186,12 +186,22 @@ struct GpuLight {
 impl GpuLight {
     fn from_light(l: &Light2d) -> Self {
         let cone = match l.cone {
-            Some((dir, angle)) => [dir.cos(), dir.sin(), (angle * 0.5).clamp(0.0, 3.1).cos(), 0.0],
+            Some((dir, angle)) => [
+                dir.cos(),
+                dir.sin(),
+                (angle * 0.5).clamp(0.0, 3.1).cos(),
+                0.0,
+            ],
             None => [1.0, 0.0, -2.0, 0.0],
         };
         let [r, g, b] = l.color;
         Self {
-            position: [l.position.x, l.position.y, l.height.max(0.01), l.radius.max(0.01)],
+            position: [
+                l.position.x,
+                l.position.y,
+                l.height.max(0.01),
+                l.radius.max(0.01),
+            ],
             color: [
                 r * l.intensity,
                 g * l.intensity,
@@ -730,7 +740,8 @@ impl Renderer2d {
         } else {
             Vec::new()
         };
-        let use_shadows = frame.lighting && frame.shadows && lights.iter().any(|l| l.color[3] > 0.5);
+        let use_shadows =
+            frame.lighting && frame.shadows && lights.iter().any(|l| l.color[3] > 0.5);
         let [ar, ag, ab] = frame.ambient;
         let params = Params {
             view_proj: frame.camera.view_projection(aspect).to_cols_array_2d(),
@@ -970,6 +981,9 @@ mod tests {
         let many: Vec<_> = (0..300)
             .map(|i| Light2d::point(Vec2::new(i as f32 * 0.01, 0.0), 1.0))
             .collect();
-        assert_eq!(select_lights(&many, Vec2::ZERO, Vec2::ONE).len(), MAX_LIGHTS);
+        assert_eq!(
+            select_lights(&many, Vec2::ZERO, Vec2::ONE).len(),
+            MAX_LIGHTS
+        );
     }
 }
