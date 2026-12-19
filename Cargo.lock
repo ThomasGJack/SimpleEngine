@@ -722,6 +722,7 @@ dependencies = [
  "anyhow",
  "bevy_ecs",
  "glam 0.34.3",
+ "se_anim",
  "se_assets",
  "se_audio",
  "se_build",
