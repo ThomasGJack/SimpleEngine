@@ -51,6 +51,9 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Run,
         },
     ]
+    .into_iter()
+    .chain(crate::social::social_tool_defs())
+    .collect()
 }
 
 /// Serveur MCP branché sur le serveur de jeu.
@@ -134,6 +137,9 @@ fn arg_count(args: &Map<String, Value>, required: bool) -> Result<Option<u64>, S
 /// # Errors
 /// Message lisible : outil inconnu, argument manquant ou invalide.
 pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out {
+    if let Some(out) = crate::social::call(game, tool, args) {
+        return out;
+    }
     match tool {
         "list_players" => {
             let with_bots = args.get("bots").and_then(Value::as_bool).unwrap_or(true);
@@ -205,7 +211,7 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
             Ok((vec![ToolContent::Json(value)], summary))
         }
         other => Err(format!(
-            "outil serveur « {other} » inconnu ; outils : list_players, server_metrics, spawn_bots, kick_bots"
+            "outil serveur « {other} » inconnu ; outils : list_players, server_metrics, spawn_bots, kick_bots, chat_send, chat_history, set_chat_filter, chat_pending_translations, chat_submit_translation, chat_set_member, voice_stats, voice_bots_talk, set_voice_range"
         )),
     }
 }

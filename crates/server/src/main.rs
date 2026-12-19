@@ -362,6 +362,7 @@ fn main() -> Result<()> {
         },
     )?;
     game.mcp = start_mcp(&options)?;
+    game.social.load_files(&assets_root())?;
     let console = spawn_console();
     if options.bots > 0 {
         game.net.spawn_bots(&mut game.engine.world, options.bots);

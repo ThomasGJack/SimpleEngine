@@ -211,6 +211,15 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Phase 36 : messages de chat et trames de voix reçus, pas encore lus.
+    social: SocialInbox,
+}
+
+/// Phase 36 : chat et voix reçus par le client.
+#[derive(Debug, Default)]
+struct SocialInbox {
+    chat: Vec<serde_json::Value>,
+    voice: Vec<Vec<u8>>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -230,6 +239,37 @@ impl NetClient {
     /// `se_resources::ResourceBundle`), dans l'ordre d'envoi.
     pub fn drain_resources(&mut self) -> Vec<serde_json::Value> {
         std::mem::take(&mut self.resources)
+    }
+
+    /// Phase 36 : envoie une ligne de chat au serveur (ignorée hors connexion).
+    pub fn send_chat(&mut self, text: &str) {
+        if self.state == ClientState::Connected {
+            let message = ClientMessage::Chat {
+                text: text.to_owned(),
+            };
+            self.client
+                .send_message(CHANNEL_RELIABLE, encode_json(&message));
+        }
+    }
+
+    /// Phase 36 : envoie une trame de voix (charge utile `se_voice`, sans l'octet de type).
+    pub fn send_voice(&mut self, payload: &[u8]) {
+        if self.state == ClientState::Connected {
+            let mut bytes = Vec::with_capacity(payload.len() + 1);
+            bytes.push(crate::protocol::KIND_VOICE_UP);
+            bytes.extend_from_slice(payload);
+            self.client.send_message(CHANNEL_UNRELIABLE, bytes);
+        }
+    }
+
+    /// Phase 36 : messages de chat reçus depuis le dernier appel (JSON `se_chat`).
+    pub fn drain_chat(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.social.chat)
+    }
+
+    /// Phase 36 : trames de voix reçues depuis le dernier appel (sans l'octet de type).
+    pub fn drain_voice(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.social.voice)
     }
 
     /// Ouvre une socket UDP locale et lance la connexion.
@@ -259,6 +299,7 @@ impl NetClient {
             connecting_for: Duration::ZERO,
             attempts: 1,
             resources: Vec::new(),
+            social: SocialInbox::default(),
             update: None,
             reconnect_since: None,
             reconnect_wait: Duration::ZERO,
@@ -468,7 +509,9 @@ impl NetClient {
             self.on_reliable(&bytes);
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
-            if let Ok(snapshot) = Snapshot::decode(&bytes) {
+            if let Some((&crate::protocol::KIND_VOICE_DOWN, payload)) = bytes.split_first() {
+                self.social.voice.push(payload.to_vec());
+            } else if let Ok(snapshot) = Snapshot::decode(&bytes) {
                 self.silence = Duration::ZERO;
                 self.on_snapshot(&snapshot);
             }
@@ -620,6 +663,7 @@ impl NetClient {
                 self.entities.remove(&net_id);
             }
             ServerMessage::Resource { bundle } => self.resources.push(bundle),
+            ServerMessage::Chat { message } => self.social.chat.push(message),
             ServerMessage::UpdateAnnounce {
                 seconds_left,
                 message,

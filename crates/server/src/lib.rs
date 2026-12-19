@@ -9,6 +9,7 @@ pub mod mcp;
 pub mod metrics;
 pub mod persistence;
 pub mod resources;
+pub mod social;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -57,6 +58,8 @@ pub struct GameServer {
     pub restored: bool,
     /// Sauvegarde des joueurs (phase 10), si elle est branchée.
     pub persistence: Option<Persistence>,
+    /// Chat et voix (phase 36).
+    pub social: social::Social,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -118,6 +121,7 @@ impl GameServer {
             resources,
             restored,
             persistence,
+            social: social::Social::new(config.tick_rate),
             next_tick: now,
             last_receive: now,
         })
@@ -129,6 +133,7 @@ impl GameServer {
         let step = self.engine.step().as_secs_f32();
         self.net.apply_inputs(&mut self.engine.world, step);
         self.engine.tick();
+        self.social.tick(&mut self.net, &self.engine.world, step);
         self.net.send(&mut self.engine.world, &self.engine.registry);
         self.ticks.record(begin.elapsed());
     }

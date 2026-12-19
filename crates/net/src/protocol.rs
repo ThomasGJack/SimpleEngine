@@ -24,8 +24,9 @@ use crate::movement::MoveInput;
 
 /// Version du protocole de jeu. À incrémenter à chaque changement incompatible des messages.
 /// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`) ; 3 = phase 13
-/// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés).
-pub const PROTOCOL_VERSION: u32 = 4;
+/// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés) ;
+/// 5 = phase 36 (`chat` dans les deux sens, trames de voix binaires).
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -40,6 +41,11 @@ pub const INPUT_REDUNDANCY: usize = 8;
 
 const KIND_INPUT: u8 = 1;
 const KIND_SNAPSHOT: u8 = 3;
+/// Phase 36 : premier octet d'une trame de voix client → serveur (canal non fiable). Le
+/// reste est opaque pour le réseau (format défini par `se_voice`).
+pub const KIND_VOICE_UP: u8 = 5;
+/// Phase 36 : premier octet d'une trame de voix serveur → client (canal non fiable).
+pub const KIND_VOICE_DOWN: u8 = 6;
 
 /// Configuration des canaux `renet2`, identique côté serveur et client.
 #[must_use]
@@ -76,6 +82,12 @@ pub enum ClientMessage {
         /// Jeton de session reçu lors d'une connexion précédente (reprise), sinon `None`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_token: Option<String>,
+    },
+    /// Phase 36 : ligne de chat tapée par le joueur (texte brut, commandes `/me`, `/w`…
+    /// comprises). Le serveur l'analyse, la filtre et la route (`se_chat`).
+    Chat {
+        /// Texte tapé.
+        text: String,
     },
 }
 
@@ -189,6 +201,12 @@ pub enum ServerMessage {
     Restarting {
         /// Message affiché aux joueurs.
         message: String,
+    },
+    /// Phase 36 : message de chat reçu (un `se_chat::ChatMessage` en JSON, gardé opaque
+    /// ici pour que le réseau ne dépende pas du chat).
+    Chat {
+        /// Message.
+        message: serde_json::Value,
     },
 }
 
