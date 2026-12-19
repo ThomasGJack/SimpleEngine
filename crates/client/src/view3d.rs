@@ -291,8 +291,38 @@ pub fn render_offscreen(
     size: (u32, u32),
     engine: &mut se_core::Engine,
     models: &mut SceneModels,
-    (eye, look_at): (Option<Vec3>, Option<Vec3>),
+    view: (Option<Vec3>, Option<Vec3>),
 ) -> Result<se_render::ImageData> {
+    offscreen_frame(renderer, size, engine, models, view, |r, f| r.render_3d(f))
+}
+
+/// Comme [`render_offscreen`], mais soumet l'image sans relire les pixels (mesures de
+/// performance, exemple `crowd --offscreen --bench`).
+///
+/// # Errors
+/// Modèle introuvable, erreur GPU.
+pub fn draw_offscreen(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+) -> Result<()> {
+    offscreen_frame(renderer, size, engine, models, (None, None), |r, f| {
+        r.draw_3d(f)
+    })
+}
+
+fn offscreen_frame<T>(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    (eye, look_at): (Option<Vec3>, Option<Vec3>),
+    render: impl FnOnce(
+        &mut OffscreenRenderer,
+        &se_render::Frame3d<'_>,
+    ) -> Result<T, se_render::RenderError>,
+) -> Result<T> {
     let alpha = engine.alpha();
     let mut load =
         |path: &Path| ModelData::from_glb_file(path).and_then(|model| renderer.load_model(&model));
@@ -328,7 +358,7 @@ pub fn render_offscreen(
         crowd: &agents,
         ..se_render::Frame3d::new(camera, &scene.instances)
     };
-    let image = renderer.render_3d(&frame)?;
+    let image = render(renderer, &frame)?;
     if !agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         engine.world.insert_resource(stats);

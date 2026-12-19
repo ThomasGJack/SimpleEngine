@@ -186,7 +186,7 @@ impl CrowdView {
                 .map(CrowdEntry::Crowd)
                 .map_err(|e| e.to_string())
         })();
-        let entry = result.unwrap_or_else(|err| CrowdEntry::Classic(err));
+        let entry = result.unwrap_or_else(CrowdEntry::Classic);
         self.entries.insert(key, entry.clone());
         entry
     }

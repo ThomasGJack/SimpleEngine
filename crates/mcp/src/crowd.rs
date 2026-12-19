@@ -272,7 +272,7 @@ fn spawn_test(ctx: &mut ToolContext<'_>, client: &str, args: &Map<String, Value>
             id: None,
             components: json!({
                 "Name": "camera_foule",
-                "Transform3d": { "translation": [0.0, 7.0, 17.0] },
+                "Transform3d": { "translation": [0.0, 5.0, 10.0] },
                 "Camera3d": { "fov": 50.0, "far": (depth + 60.0).max(300.0), "target": [0.0, 0.0, -depth * 0.4] }
             })
             .as_object()
