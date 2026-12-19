@@ -75,6 +75,8 @@ pub const PACKET_OVERHEAD: usize = 28 + 40;
 /// Taille estimée d'un message d'apparition JSON (avant compression), pour étaler les
 /// apparitions sous le budget (phase 35).
 const SPAWN_JSON_ESTIMATE: usize = 200;
+/// Ticks sans essayer zstd sur les instantanés d'un client après un essai sans gain.
+const ZSTD_BACKOFF_TICKS: u8 = 20;
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
 pub type SessionToken = String;
@@ -253,6 +255,9 @@ struct Viewer {
     stats: BandwidthStats,
     pending: Vec<u32>,
     reliable_ratio: f32,
+    /// Ticks pendant lesquels on n'essaie plus de compresser les instantanés de ce client
+    /// (zstd ne gagnait rien au dernier essai : économie de CPU).
+    zstd_backoff: u8,
 }
 
 impl Viewer {
@@ -271,6 +276,7 @@ impl Viewer {
             stats: BandwidthStats::new(ring),
             pending: Vec::new(),
             reliable_ratio: 3.0,
+            zstd_backoff: 0,
         }
     }
 
@@ -1250,7 +1256,14 @@ impl NetServer {
         by_distance.sort_by(order);
         // Les apparitions peuvent prendre la moitié du budget du tick ; leur taille JSON est
         // divisée par le taux de compression observé pour ce client.
-        let allowance = (available / 2) as f32 * viewer.reliable_ratio.max(1.0);
+        // Beaucoup d'apparitions en retard (arrivée dans une foule) : elles passent avant
+        // les mises à jour d'entités que le client ne connaît pas encore (3/4 du budget).
+        let share = if viewer.pending.len() > 100 {
+            0.75
+        } else {
+            0.5
+        };
+        let allowance = available as f32 * share * viewer.reliable_ratio.max(1.0);
         let mut used = 0.0f32;
         let mut chosen = Vec::new();
         for (_, id) in by_distance {
@@ -1369,9 +1382,14 @@ impl NetServer {
             entities,
         });
         let raw_len = raw.len();
-        let wire = if self.compress_snapshots {
-            self.codec.pack_unreliable(raw)
+        let wire = if self.compress_snapshots && viewer.zstd_backoff == 0 {
+            let wire = self.codec.pack_unreliable(raw);
+            if wire.len() == raw_len {
+                viewer.zstd_backoff = ZSTD_BACKOFF_TICKS;
+            }
+            wire
         } else {
+            viewer.zstd_backoff = viewer.zstd_backoff.saturating_sub(1);
             raw
         };
         (wire, raw_len, count, bits.div_ceil(8))
