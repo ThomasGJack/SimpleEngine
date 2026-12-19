@@ -14,7 +14,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use se_core::Engine;
-use se_net::{NetServer, Replicated, ReplicationRegistry, ServerConfig, ServerEvent};
+use se_net::{
+    NetServer, Replicated, ReplicationRegistry, ServerConfig, ServerEvent, WORLD_SAVE_FILE,
+    load_world_snapshot,
+};
 use se_resources::ResourceManager;
 
 pub use mcp::{ServerMcp, server_tool_defs};
@@ -34,6 +37,8 @@ pub struct GameServer {
     /// `ResourceManager` vit dans le monde (ressource non-`Send`) pour que les outils MCP
     /// `list_resources` / `restart_resource` le trouvent comme dans l'éditeur.
     pub resources: bool,
+    /// Vrai si le monde vient d'un instantané sauvegardé (et non de la scène).
+    pub restored: bool,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -45,15 +50,22 @@ impl GameServer {
     /// # Errors
     /// Fréquence invalide, scène illisible, port pris.
     pub fn new(config: &ServerConfig) -> Result<Self> {
-        Self::with_resources(config, None)
+        Self::with_options(config, None, None)
     }
 
-    /// Comme [`GameServer::new`], en démarrant aussi les ressources de `resources`
-    /// (scripts serveur exécutés ici, paquets client envoyés aux joueurs).
+    /// Comme [`GameServer::new`], avec en plus :
+    /// - `resources` : dossier de ressources (phase 11) — scripts serveur exécutés ici,
+    ///   paquets client envoyés aux joueurs ;
+    /// - `restore` : dossier de sauvegarde (phase 13) — si un instantané du monde s'y
+    ///   trouve, il remplace la scène de la configuration ([`GameServer::restored`]).
     ///
     /// # Errors
-    /// Comme [`GameServer::new`], plus dossier de ressources illisible.
-    pub fn with_resources(config: &ServerConfig, resources: Option<&Path>) -> Result<Self> {
+    /// Comme [`GameServer::new`], plus dossier de ressources ou sauvegarde illisible.
+    pub fn with_options(
+        config: &ServerConfig,
+        resources: Option<&Path>,
+        restore: Option<&Path>,
+    ) -> Result<Self> {
         let mut engine = Engine::new(config.tick_rate)?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
@@ -62,8 +74,20 @@ impl GameServer {
             engine.world.insert_non_send(manager);
         }
         let resources = resources.is_some();
-        if let Some(scene) = &config.scene {
-            load_replicated_scene(&mut engine, scene)?;
+        let mut restored = false;
+        if let Some(dir) = restore {
+            let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
+            if let Some(count) = count {
+                println!(
+                    "monde restauré depuis « {} » : {count} entités répliquées",
+                    dir.join(WORLD_SAVE_FILE).display()
+                );
+                restored = true;
+            }
+        }
+        if let Some(scene) = config.scene.as_ref().filter(|_| !restored) {
+            let count = load_replicated_scene(&mut engine, scene)?;
+            println!("scène « {} » : {count} entités répliquées", scene.display());
         }
         let mut net = NetServer::bind(config, ReplicationRegistry::base())?;
         net.assign_net_ids(&mut engine.world);
@@ -74,6 +98,7 @@ impl GameServer {
             ticks: TickMetrics::new(config.tick_rate),
             mcp: None,
             resources,
+            restored,
             next_tick: now,
             last_receive: now,
         })

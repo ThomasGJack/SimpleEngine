@@ -507,9 +507,13 @@ impl NetServer {
     /// Envoie un paquet de ressource à tous les joueurs en jeu (redémarrage à chaud).
     /// Renvoie le nombre de destinataires.
     pub fn broadcast_resource(&mut self, bundle: &serde_json::Value) -> usize {
-        let bytes = encode_json(&ServerMessage::Resource {
+        self.broadcast(&ServerMessage::Resource {
             bundle: bundle.clone(),
-        });
+        })
+    }
+
+    fn broadcast(&mut self, message: &ServerMessage) -> usize {
+        let bytes = encode_json(message);
         let playing: Vec<u64> = self
             .clients
             .iter()
@@ -521,6 +525,25 @@ impl NetServer {
                 .send_message(*id, CHANNEL_RELIABLE, bytes.clone());
         }
         playing.len()
+    }
+
+    /// Annonce une mise à jour du cœur à tous les joueurs (compte à rebours affiché à
+    /// l'écran). Renvoie le nombre de destinataires.
+    pub fn announce_update(&mut self, seconds_left: f32, message: &str) -> usize {
+        self.broadcast(&ServerMessage::UpdateAnnounce {
+            seconds_left: seconds_left.max(0.0),
+            message: message.to_owned(),
+        })
+    }
+
+    /// Prévient les joueurs que le serveur redémarre maintenant, et envoie le message tout
+    /// de suite (avant [`Self::shutdown`]). Renvoie le nombre de destinataires.
+    pub fn announce_restart(&mut self, message: &str) -> usize {
+        let n = self.broadcast(&ServerMessage::Restarting {
+            message: message.to_owned(),
+        });
+        self.transport.send_packets(&mut self.server);
+        n
     }
 
     fn send_reliable(&mut self, client_id: u64, message: &ServerMessage) {

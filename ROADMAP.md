@@ -48,9 +48,10 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** binaires `server` (headless) et `client`, `renet2`, handshake avec version de protocole et jeton de session, réplication des composants marqués, prédiction du joueur local, interpolation des autres.
 - **Validé si :** 2 clients sur le même serveur se voient bouger de façon fluide avec 100 ms de latence simulée ; un client avec mauvaise version de protocole reçoit un message clair.
 
-### [ ] Phase 9 — AOI et montée en charge
+### [x] Phase 9 — AOI et montée en charge
 - **Livrables :** AOI par grille (~50 m), delta + quantification, priorité par distance, tick lointain réduit, outils MCP `list_players`, `server_metrics`, `spawn_bots(n)`, `kick_bots`.
 - **Validé si :** **200 bots** stables à 20 Hz, puis **1000 bots** avec tick moyen < 25 ms et < 20 Ko/s par client, mesurés par `server_metrics`.
+- **Validé par :** `crates/server/tests/load.rs` en release (outils appelés via MCP HTTP) : 200 bots → tick moyen 0,66 ms, 20,0 Hz ; 1000 bots → tick moyen 3,97 ms (max 5,76), 19,99 Hz, 4,0 Ko/s par client en moyenne (max 7,3).
 
 ### [ ] Phase 10 — Persistance et reconnexion
 - **Livrables :** crate `persist` (PostgreSQL, `sqlx`), sauvegarde par lots + à la déconnexion, reconnexion automatique par jeton, `respawn_mode` dans `.seserver`.
@@ -72,6 +73,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 ### [ ] Phase 13 — Mise à jour du cœur (niveau 3)
 - **Livrables :** annonce de mise à jour avec compte à rebours, sauvegarde monde + positions, écran de mise à jour côté client, redémarrage serveur, reconnexion automatique.
 - **Validé si :** scénario complet avec 10 clients : annonce → redémarrage → tous reconnectés et repositionnés en moins de 30 s.
+- **État :** partie 1 faite (annonce + compte à rebours, écran de mise à jour, instantané du monde, relance du serveur avec `--restore`). Reste la reconnexion automatique par jeton et la persistance des positions, livrées par la phase 10, puis le test à 10 clients.
 
 ---
 

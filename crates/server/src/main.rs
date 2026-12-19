@@ -21,7 +21,16 @@
 //!   --resources D         ressources (D/<nom>/<nom>.seres) : scripts server/ + shared/
 //!                         exécutés ici, client/ + shared/ envoyés aux joueurs ; console sur
 //!                         l'entrée standard (`restart <ressource>`, `list`, `stop`, `help`)
+//!   --save-dir D          dossier de l'instantané du monde (défaut : .simpleengine/save)
+//!   --restore             relit l'instantané au démarrage (ajouté seul après une mise à jour)
+//!   --update-exit         après `update`, quitte avec le code 75 au lieu de se relancer
+//!                         (serveur surveillé par systemd, Docker…)
 //! ```
+//!
+//! Console (entrée standard) : `update <secondes> [message]` annonce une mise à jour du
+//! cœur (phase 13) : compte à rebours chez les joueurs, puis sauvegarde du monde, message
+//! « redémarrage », arrêt et relance du binaire (éventuellement remplacé entre-temps) avec
+//! `--restore`. Les joueurs se reconnectent seuls avec leur jeton.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -30,11 +39,15 @@ use anyhow::{Context, Result, bail};
 use se_command::CommandHistory;
 use se_core::{ENGINE_NAME, ENGINE_VERSION};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
-use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent};
+use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent, WORLD_SAVE_FILE, save_world_snapshot};
 use server::{GameServer, ServerMcp, server_tool_defs};
 
 const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
-                            --seconds, --mcp, --mcp-config, --mcp-port, --mcp-stdio, --headless, --resources";
+                            --seconds, --mcp, --mcp-config, --mcp-port, --mcp-stdio, --headless, \
+                            --resources, --save-dir, --restore, --update-exit";
+
+/// Code de sortie après une mise à jour quand `--update-exit` est donné.
+const EXIT_UPDATE: i32 = 75;
 
 struct Options {
     config: ServerConfig,
@@ -46,6 +59,9 @@ struct Options {
     mcp_config: PathBuf,
     mcp_port: Option<u16>,
     mcp_stdio: Option<String>,
+    save_dir: PathBuf,
+    restore: bool,
+    update_exit: bool,
 }
 
 fn parse_value<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -88,6 +104,9 @@ impl Options {
             mcp_config: PathBuf::from(".simpleengine/mcp.toml"),
             mcp_port: None,
             mcp_stdio: None,
+            save_dir: PathBuf::from(".simpleengine/save"),
+            restore: false,
+            update_exit: false,
         };
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
@@ -115,6 +134,11 @@ impl Options {
                         Some(it.next().context("--mcp-stdio attend un nom de client")?);
                 }
                 "--headless" => {}
+                "--save-dir" => {
+                    options.save_dir = it.next().context("--save-dir attend un dossier")?.into();
+                }
+                "--restore" => options.restore = true,
+                "--update-exit" => options.update_exit = true,
                 "--resources" => {
                     options.resources =
                         Some(it.next().context("--resources attend un dossier")?.into());
@@ -127,6 +151,113 @@ impl Options {
         options.config = config;
         Ok(options)
     }
+}
+
+/// Commande `update <secondes> [message]`.
+struct UpdatePlan {
+    seconds: f32,
+    message: String,
+}
+
+impl UpdatePlan {
+    /// `None` si la ligne n'est pas une commande `update`.
+    fn parse(line: &str) -> Option<Result<Self, String>> {
+        let mut words = line.split_whitespace();
+        if words.next() != Some("update") {
+            return None;
+        }
+        let usage = "usage : update <secondes> [message] (ex. « update 30 Nouvelle version »)";
+        let Some(seconds) = words.next() else {
+            return Some(Err(usage.to_owned()));
+        };
+        let Ok(seconds) = seconds.parse::<f32>() else {
+            return Some(Err(format!("« {seconds} » n'est pas un nombre ; {usage}")));
+        };
+        if !(0.0..=3600.0).contains(&seconds) {
+            return Some(Err(format!(
+                "délai {seconds} s hors limites (0 à 3600) ; {usage}"
+            )));
+        }
+        let message = words.collect::<Vec<_>>().join(" ");
+        let message = if message.is_empty() {
+            "nouvelle version du serveur".to_owned()
+        } else {
+            message
+        };
+        Some(Ok(Self { seconds, message }))
+    }
+
+    fn start(self) -> RunningUpdate {
+        RunningUpdate {
+            deadline: Instant::now() + Duration::from_secs_f32(self.seconds),
+            message: self.message,
+            last_announce: None,
+        }
+    }
+}
+
+/// Compte à rebours en cours.
+struct RunningUpdate {
+    deadline: Instant,
+    message: String,
+    last_announce: Option<Instant>,
+}
+
+impl RunningUpdate {
+    fn seconds_left(&self) -> f32 {
+        self.deadline
+            .saturating_duration_since(Instant::now())
+            .as_secs_f32()
+    }
+
+    fn due(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+
+    /// Réannonce chaque seconde (les joueurs arrivés pendant le compte à rebours le voient).
+    fn announce_due(&mut self) -> bool {
+        let due = self
+            .last_announce
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(1));
+        if due {
+            self.last_announce = Some(Instant::now());
+        }
+        due
+    }
+}
+
+/// Fin du compte à rebours : message « redémarrage », sauvegarde du monde, arrêt, relance.
+fn restart_for_update(options: &Options, game: GameServer, message: &str) -> Result<()> {
+    let GameServer {
+        mut engine,
+        mut net,
+        ..
+    } = game;
+    let notified = net.announce_restart(message);
+    let saved = save_world_snapshot(&mut engine.world, &engine.registry, &options.save_dir)?;
+    println!(
+        "mise à jour : {notified} joueur(s) prévenu(s), monde sauvegardé ({saved} entités) dans « {} »",
+        options.save_dir.join(WORLD_SAVE_FILE).display()
+    );
+    // Laisse partir le message avant de fermer les connexions.
+    std::thread::sleep(Duration::from_millis(100));
+    net.shutdown();
+    drop(net); // libère le port UDP pour le nouveau processus
+    if options.update_exit {
+        println!("arrêt pour mise à jour (code {EXIT_UPDATE}) : le superviseur relance le serveur");
+        std::process::exit(EXIT_UPDATE);
+    }
+    let exe = std::env::current_exe().context("chemin du binaire serveur introuvable")?;
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.iter().any(|a| a == "--restore") {
+        args.push("--restore".to_owned());
+    }
+    println!("relance de « {} » {}", exe.display(), args.join(" "));
+    std::process::Command::new(&exe)
+        .args(&args)
+        .spawn()
+        .with_context(|| format!("relance de « {} » impossible", exe.display()))?;
+    Ok(())
 }
 
 /// Lit l'entrée standard sur un fil.
@@ -181,9 +312,10 @@ fn start_mcp(options: &Options) -> Result<Option<ServerMcp>> {
 fn main() -> Result<()> {
     let options = Options::parse()?;
     let config = &options.config;
-    let mut game = GameServer::with_resources(config, options.resources.as_deref())?;
+    let restore = options.restore.then_some(options.save_dir.as_path());
+    let mut game = GameServer::with_options(config, options.resources.as_deref(), restore)?;
     game.mcp = start_mcp(&options)?;
-    let console = game.resources.then(spawn_console);
+    let console = spawn_console();
     if options.bots > 0 {
         game.net.spawn_bots(&mut game.engine.world, options.bots);
     }
@@ -195,12 +327,37 @@ fn main() -> Result<()> {
         "{ENGINE_NAME} {ENGINE_VERSION} — serveur « {} » sur UDP {addr}, protocole {PROTOCOL_VERSION}, {} Hz, {} places, {} bots",
         config.name, config.tick_rate, config.slots, options.bots
     );
+    let mut update: Option<RunningUpdate> = None;
     let started = Instant::now();
     let mut report = Instant::now();
     loop {
-        if let Some(console) = console.as_ref() {
-            while let Ok(line) = console.try_recv() {
-                println!("{}", game.console_line(&line));
+        while let Ok(line) = console.try_recv() {
+            match UpdatePlan::parse(&line) {
+                Some(Ok(plan)) => {
+                    println!(
+                        "mise à jour annoncée : redémarrage dans {:.0} s ({})",
+                        plan.seconds, plan.message
+                    );
+                    update = Some(plan.start());
+                }
+                Some(Err(e)) => println!("{e}"),
+                None if line.trim().is_empty() => {}
+                None if game.resources => println!("{}", game.console_line(&line)),
+                None => println!(
+                    "commande inconnue ; commandes : update <secondes> [message] \
+                     (et ressources avec --resources)"
+                ),
+            }
+        }
+        if let Some(running) = update.as_mut() {
+            if running.due() {
+                let message = running.message.clone();
+                restart_for_update(&options, game, &message)?;
+                return Ok(());
+            }
+            if running.announce_due() {
+                game.net
+                    .announce_update(running.seconds_left(), &running.message);
             }
         }
         for event in game.poll() {
