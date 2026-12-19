@@ -82,7 +82,7 @@ fn ai_spawns_vehicles_and_takes_a_screenshot() {
     let ground_path = root.join(GROUND_MODEL);
     if !ground_path.exists() {
         std::fs::create_dir_all(ground_path.parent().unwrap()).unwrap();
-        let glb = se_vehicle::models::ground_glb(&ground(), [-40.0, -50.0], [50.0, 30.0], 90);
+        let glb = se_vehicle::models::ground_glb(&ground(), [-40.0, -50.0], [50.0, 30.0], 45);
         std::fs::write(&ground_path, glb).unwrap();
     }
     let mut session = Session {
