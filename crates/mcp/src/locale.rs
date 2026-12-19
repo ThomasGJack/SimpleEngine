@@ -558,7 +558,6 @@ mod tests {
                 .unwrap_err()
                 .contains("i18n")
         );
-        drop(run);
         let tr = Translator::load_dir(root.join("i18n"), "en").unwrap();
         world.insert_resource(ScriptI18n(tr));
         call(

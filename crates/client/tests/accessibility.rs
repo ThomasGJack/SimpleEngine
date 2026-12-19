@@ -167,7 +167,7 @@ fn sound_captions_appear_in_game() {
     for _ in 0..240 {
         p.input.update();
         p.frame(1.0 / 60.0, UI, None, false);
-        if p.subtitles.visible(&p.settings.accessibility).len() > 0 {
+        if !p.subtitles.visible(&p.settings.accessibility).is_empty() {
             break;
         }
     }
