@@ -133,6 +133,9 @@ pub struct FieldSettings {
     pub lod1_distance: Option<f32>,
     /// Distance du passage à l'imposteur ; `None` = automatique.
     pub impostor_distance: Option<f32>,
+    /// Début de l'éclaircissement lointain des imposteurs (moins d'occurrences, plus
+    /// grosses) ; `None` = automatique, `Some(0.0)` = désactivé.
+    pub thin_distance: Option<f32>,
     /// Occurrences envoyées au GPU au maximum par image (streaming).
     pub upload_budget: usize,
     /// Occurrences résidentes au maximum sur le GPU.
@@ -146,6 +149,7 @@ impl Default for FieldSettings {
             cell_size: 64.0,
             lod1_distance: None,
             impostor_distance: None,
+            thin_distance: None,
             upload_budget: 262_144,
             max_resident: 4_194_304,
         }
@@ -159,6 +163,14 @@ impl FieldSettings {
         let lod1 = self.lod1_distance.unwrap_or(radius * 6.0);
         let impostor = self.impostor_distance.unwrap_or(radius * 18.0).max(lod1);
         (lod1, impostor)
+    }
+
+    /// Début de l'éclaircissement lointain pour un modèle de rayon `radius`.
+    #[must_use]
+    pub fn thin_distance(&self, radius: f32) -> f32 {
+        self.thin_distance
+            .unwrap_or_else(|| self.lod_distances(radius).1 * 3.0)
+            .max(0.0)
     }
 }
 

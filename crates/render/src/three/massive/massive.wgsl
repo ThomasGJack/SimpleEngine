@@ -33,6 +33,25 @@ fn rotate_y(v: vec3<f32>, a: f32) -> vec3<f32> {
     return vec3<f32>(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
 }
 
+// Hachage entier (PCG) : même valeur dans le culling et dans le dessin.
+fn hash_u32(v: u32) -> f32 {
+    var x = v * 747796405u + 2891336453u;
+    x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+    x = (x >> 22u) ^ x;
+    return f32(x) / 4294967295.0;
+}
+
+// Éclaircissement lointain des imposteurs : au-delà de `start`, seule une fraction des
+// occurrences est gardée (∝ 1/d², au moins 10 %), et les survivantes grossissent pour couvrir
+// la même surface. Le nombre d'imposteurs ne croît plus avec la surface de la forêt.
+fn thin_keep(d: f32, start: f32) -> f32 {
+    if start <= 0.0 || d <= start {
+        return 1.0;
+    }
+    let r = start / d;
+    return max(r * r, 0.1);
+}
+
 // ---------------------------------------------------------------- culling
 
 struct Cull {
@@ -40,7 +59,7 @@ struct Cull {
     camera: vec4<f32>,
     // x : début du LOD 1, y : début des imposteurs, z : distance max, w : rayon du modèle.
     lod: vec4<f32>,
-    // xyz : centre de la sphère englobante (repère du modèle).
+    // xyz : centre de la sphère englobante (repère du modèle) ; w : début de l'éclaircissement.
     center: vec4<f32>,
     // x : capacité d'une liste de niveau, y : nombre de pages.
     info: vec4<u32>,
@@ -90,6 +109,9 @@ fn cull_main(
     var level = 0u;
     if d > cull.lod.y {
         level = 2u;
+        if hash_u32(i) > thin_keep(d, cull.center.w) {
+            return;
+        }
     } else if d > cull.lod.x {
         level = 1u;
     }
@@ -110,7 +132,8 @@ struct Scene {
 struct Field {
     // x : début de la liste du niveau, y : nombre d'angles de l'imposteur.
     info: vec4<u32>,
-    // x : demi-largeur de l'imposteur, y : bas, z : haut (repère du modèle).
+    // x : demi-largeur de l'imposteur, y : bas, z : haut (repère du modèle) ;
+    // w : début de l'éclaircissement lointain.
     extent: vec4<f32>,
     // xz : axe vertical du modèle (centre de la boîte).
     axis: vec4<f32>,
@@ -184,8 +207,12 @@ struct ImpostorOut {
 @vertex
 fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> ImpostorOut {
     let inst = instances[visible[field.info.x + ii]];
-    let scale = inst_scale(inst);
     let yaw = inst_yaw(inst);
+    let base_axis = inst.position
+        + rotate_y(vec3<f32>(field.axis.x, 0.0, field.axis.z), yaw) * inst_scale(inst);
+    // Compense l'éclaircissement : moins d'imposteurs, mais plus larges.
+    let keep = thin_keep(distance(base_axis, scene.camera_pos.xyz), field.extent.w);
+    let scale = inst_scale(inst) * min(inverseSqrt(keep), 2.2);
     let axis = inst.position + rotate_y(vec3<f32>(field.axis.x, 0.0, field.axis.z), yaw) * scale;
     var to_cam = scene.camera_pos.xyz - axis;
     to_cam.y = 0.0;

@@ -515,7 +515,12 @@ impl MassiveRenderer {
                 label: Some("se_render.massive_field_uniform"),
                 contents: bytemuck::bytes_of(&FieldUniform {
                     info: [level * capacity as u32, IMPOSTOR_TILES, 0, 0],
-                    extent: [half_width, lo_y, hi_y, 0.0],
+                    extent: [
+                        half_width,
+                        lo_y,
+                        hi_y,
+                        settings.thin_distance(chain.radius()),
+                    ],
                     axis: [axis.x, 0.0, axis.z, 0.0],
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
@@ -816,7 +821,10 @@ impl MassiveRenderer {
                 planes,
                 camera: camera.position.extend(1.0).to_array(),
                 lod: [lod1, impostor, draw, field.radius],
-                center: field.chain_center.extend(0.0).to_array(),
+                center: field
+                    .chain_center
+                    .extend(field.settings.thin_distance(field.radius))
+                    .to_array(),
                 info: [capacity, field.page_count, 0, 0],
             };
             gpu.queue

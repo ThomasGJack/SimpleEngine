@@ -5,6 +5,7 @@
 //!   la forêt, FPS moyen et pire image affichés à la fin ;
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre) ;
 //! - `--no-impostors` : imposteurs désactivés (comparaison) ;
+//! - `--no-thinning` : pas d'éclaircissement des imposteurs lointains (comparaison) ;
 //! - `--no-vsync`.
 
 use std::sync::Arc;
@@ -26,6 +27,7 @@ struct Options {
     seconds: f32,
     png: Option<String>,
     impostors: bool,
+    thinning: bool,
     vsync: bool,
 }
 
@@ -35,6 +37,7 @@ fn options() -> Result<Options> {
         seconds: 10.0,
         png: None,
         impostors: true,
+        thinning: true,
         vsync: true,
     };
     let mut args = std::env::args().skip(1);
@@ -44,10 +47,11 @@ fn options() -> Result<Options> {
             "--seconds" => o.seconds = args.next().context("--seconds S")?.parse()?,
             "--png" => o.png = Some(args.next().context("--png F")?),
             "--no-impostors" => o.impostors = false,
+            "--no-thinning" => o.thinning = false,
             "--no-vsync" => o.vsync = false,
             other => anyhow::bail!(
                 "option inconnue « {other} » ; options : --count N, --seconds S, --png F, \
-                 --no-impostors, --no-vsync"
+                 --no-impostors, --no-thinning, --no-vsync"
             ),
         }
     }
@@ -59,6 +63,7 @@ fn fields(o: &Options) -> Vec<(ModelData, Vec<se_render::ScatterInstance>, Field
     let settings = FieldSettings {
         draw_distance: 2500.0,
         impostor_distance: if o.impostors { None } else { Some(1e9) },
+        thin_distance: if o.thinning { None } else { Some(0.0) },
         ..FieldSettings::default()
     };
     let pines = o.count * 7 / 10;
@@ -235,6 +240,10 @@ fn main() -> Result<()> {
             light: light(),
             ..Frame3d::new(camera_at(0.0), &ground)
         };
+        // Quelques images d'abord : le streaming envoie les cellules par lots.
+        for _ in 0..4 {
+            r.render_3d(&frame)?;
+        }
         let image = r.render_3d(&frame)?;
         std::fs::write(png, image.to_png()?)?;
         println!(

@@ -96,6 +96,7 @@ fn impostor_looks_like_the_mesh_from_far_away() {
     let far = FieldSettings {
         lod1_distance: Some(1.0),
         impostor_distance: Some(1.0),
+        thin_distance: Some(0.0),
         ..FieldSettings::default()
     };
     let cam = camera(Vec3::new(14.0, 4.0, 14.0), Vec3::new(0.0, 4.0, 0.0));
