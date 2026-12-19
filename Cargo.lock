@@ -4450,6 +4450,7 @@ dependencies = [
  "anyhow",
  "bevy_ecs",
  "glam 0.34.3",
+ "image 0.25.9",
  "se_combat",
  "se_command",
  "se_core",

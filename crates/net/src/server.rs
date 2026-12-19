@@ -78,6 +78,9 @@ const SPAWN_JSON_ESTIMATE: usize = 200;
 /// Ticks sans essayer zstd sur les instantanés d'un client après un essai sans gain.
 const ZSTD_BACKOFF_TICKS: u8 = 20;
 
+/// Entité répliquée relevée à un tick : `(entité, NetId, Transform, joueur ?, importance imposée)`.
+type FoundEntity = (Entity, Option<NetId>, Transform, bool, Option<f32>);
+
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
 pub type SessionToken = String;
 
@@ -1493,7 +1496,7 @@ impl NetServer {
             Option<&Player>,
             Option<&NetImportance>,
         )>();
-        let found: Vec<(Entity, Option<NetId>, Transform, bool, Option<f32>)> = query
+        let found: Vec<FoundEntity> = query
             .iter(world)
             .map(|(e, _, id, t, player, importance)| {
                 (

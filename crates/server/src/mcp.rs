@@ -327,7 +327,7 @@ fn bandwidth_report(game: &GameServer, args: &Map<String, Value>) -> Out {
     let with_bots = args.get("bots").and_then(Value::as_bool).unwrap_or(true);
     let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
     let mut stats = game.net.viewer_stats(&game.engine.world);
-    stats.sort_by(|a, b| b.bandwidth.bytes_per_sec.cmp(&a.bandwidth.bytes_per_sec));
+    stats.sort_by_key(|s| std::cmp::Reverse(s.bandwidth.bytes_per_sec));
     let n = stats.len().max(1) as f64;
     let avg = |f: &dyn Fn(&se_net::ViewerStats) -> f64| stats.iter().map(f).sum::<f64>() / n;
     let avg_bytes = avg(&|s| s.bandwidth.bytes_per_sec as f64);

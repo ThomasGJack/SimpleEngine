@@ -131,7 +131,11 @@ fn fair_combat_at_150_ms() {
     // 1. Tirs honnêtes sur la cible qui court de haut en bas (perpendiculaire au tir) à
     //    4 m/s, demi-tour toutes les 1,2 s. Un tir toutes les 300 ms (cadence : 200 ms).
     let strafe = |t: f32| {
-        let dir = if (t / 1.2) as u32 % 2 == 0 { 1 } else { -1 };
+        let dir = if ((t / 1.2) as u32).is_multiple_of(2) {
+            1
+        } else {
+            -1
+        };
         (MoveInput::default(), MoveInput::new(0, dir))
     };
     let mut honest: Vec<u32> = Vec::new();

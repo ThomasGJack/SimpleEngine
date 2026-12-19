@@ -44,7 +44,14 @@ fn run_for(game: &mut GameServer, players: &mut [NetClient], seconds: f64) {
                     (t * 0.8).cos().signum() as i8,
                     (t * 0.8).sin().signum() as i8,
                 ),
-                1 => MoveInput::new(if (t as u32 / 2) % 2 == 0 { 1 } else { -1 }, 0),
+                1 => MoveInput::new(
+                    if (t as u32 / 2).is_multiple_of(2) {
+                        1
+                    } else {
+                        -1
+                    },
+                    0,
+                ),
                 _ => MoveInput::default(),
             };
             p.update(dt, input);
