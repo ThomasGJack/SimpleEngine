@@ -17,6 +17,7 @@ se_mcp.workspace = true
 se_deploy.workspace = true
 se_physics.workspace = true
 se_pixel.workspace = true
+se_cine.workspace = true
 client = { path = "../client" }
 bevy_ecs.workspace = true
 glam.workspace = true

@@ -14,6 +14,7 @@ mod audio;
 mod bridge;
 mod build;
 mod catalog;
+mod cine;
 mod config;
 mod deploy;
 mod dispatch;

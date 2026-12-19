@@ -272,6 +272,47 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Pixel art",
         mcp: tools(&["anim_set_timing"]),
     },
+    // Cinématique (phase 59)
+    EditorAction {
+        label: "Nouvelle (30 s)",
+        place: "Cinématique",
+        mcp: tools(&["cine_create"]),
+    },
+    EditorAction {
+        label: "(libellé calculé) Lire / Pause",
+        place: "Cinématique",
+        mcp: tools(&["cine_preview"]),
+    },
+    EditorAction {
+        label: "Début",
+        place: "Cinématique",
+        mcp: tools(&["cine_preview"]),
+    },
+    EditorAction {
+        label: "(clic sur la timeline) tête de lecture, clés",
+        place: "Cinématique",
+        mcp: tools(&["cine_preview", "cine_list", "cine_add_key"]),
+    },
+    EditorAction {
+        label: "Exporter",
+        place: "Cinématique",
+        mcp: tools(&["cine_export_video"]),
+    },
+    EditorAction {
+        label: "Enregistrer la photo",
+        place: "Cinématique",
+        mcp: tools(&["photo_save", "photo_capture"]),
+    },
+    EditorAction {
+        label: "Enregistrer le replay",
+        place: "Cinématique (replay)",
+        mcp: tools(&["replay_record", "replay_stop"]),
+    },
+    EditorAction {
+        label: "Aller à cet instant",
+        place: "Cinématique (replay)",
+        mcp: tools(&["replay_play"]),
+    },
 ];
 
 /// Normalise un libellé de bouton : sans le raccourci (« Enregistrer   Ctrl+S »).

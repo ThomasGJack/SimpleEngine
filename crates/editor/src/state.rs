@@ -580,6 +580,52 @@ impl EditorState {
             handle_request(&mut ctx, request);
         }
     }
+
+    /// Exécute un outil MCP depuis l'éditeur lui-même (client « editeur ») : mêmes règles,
+    /// même journal IA et même historique que pour une IA. Utilisé par les panneaux
+    /// (cinématiques…) pour ne pas dupliquer la logique des outils.
+    ///
+    /// # Errors
+    /// Message d'erreur de l'outil.
+    pub fn run_tool(
+        &mut self,
+        tool: &str,
+        args: serde_json::Value,
+    ) -> Result<Vec<se_mcp::ToolContent>, String> {
+        let (request, mut reply) = se_mcp::McpRequest::new("editeur", tool, args);
+        let capturer = &mut self.capturer;
+        let mut capture =
+            |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
+        let mut ctx = ToolContext {
+            engine: &mut self.engine,
+            history: &mut self.history,
+            run: &mut self.run,
+            log: &mut self.mcp_log,
+            assets_root: &self.assets_root,
+            screenshot: Some(&mut capture),
+            asset_server: None,
+        };
+        handle_request(&mut ctx, request);
+        reply
+            .try_recv()
+            .unwrap_or_else(|_| Err(format!("outil « {tool} » sans réponse")))
+    }
+
+    /// Comme [`Self::run_tool`], sans entrée dans le journal IA : pour les lectures
+    /// répétées d'un panneau (aperçu d'une cinématique pendant la lecture).
+    ///
+    /// # Errors
+    /// Message d'erreur de l'outil.
+    pub fn run_tool_quiet(
+        &mut self,
+        tool: &str,
+        args: serde_json::Value,
+    ) -> Result<Vec<se_mcp::ToolContent>, String> {
+        let saved = std::mem::take(&mut self.mcp_log);
+        let result = self.run_tool(tool, args);
+        self.mcp_log = saved;
+        result
+    }
 }
 
 #[cfg(test)]
