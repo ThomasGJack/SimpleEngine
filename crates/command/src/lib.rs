@@ -1,0 +1,22 @@
+//! `se_command` — système de commandes de SimpleEngine.
+//!
+//! Phase 3 : toute modification du monde passe par une [`Command`] (éditeur, MCP, scripts).
+//! [`CommandHistory`] l'exécute, garde l'inverse pour l'annuler (undo/redo) et note chaque
+//! exécution dans un [`Journal`] (source, commande, résultat).
+//!
+//! Les commandes désignent les entités par un [`EntityId`] stable : une entité supprimée
+//! puis restaurée par undo garde le même identifiant, ce qui permet de rejouer l'historique.
+
+mod command;
+mod error;
+mod history;
+mod id;
+mod journal;
+
+pub use command::{Command, CommandOutput};
+pub use error::CommandError;
+pub use history::{CommandHistory, DEFAULT_HISTORY_LIMIT};
+pub use id::{
+    EntityId, IdAllocator, assign_ids, entity_by_id, existing_ids, id_of, world_snapshot,
+};
+pub use journal::{CommandSource, DEFAULT_JOURNAL_LIMIT, Journal, JournalAction, JournalEntry};

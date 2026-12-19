@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 - **Livrables :** `bevy_ecs` intégré, composants de base (`Transform`, `Sprite`, `Name`), chargement/sauvegarde `.sescene` (JSON avec `version`), boucle logique à pas fixe + interpolation du rendu, mode `--headless`.
 - **Validé si :** une scène de 1000 sprites se charge et s'affiche ; sauvegarde puis rechargement donne un fichier identique ; `--headless` tourne 600 ticks et se ferme proprement.
 
-### [ ] Phase 3 — Système de commandes
+### [x] Phase 3 — Système de commandes
 - **Livrables :** crate `command` (`CreateEntity`, `DeleteEntity`, `SetComponent`…), historique undo/redo, journal (source, commande, résultat).
 - **Validé si :** test automatisé : 50 commandes aléatoires, puis 50 undo → état initial identique.
 

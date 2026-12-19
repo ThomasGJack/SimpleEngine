@@ -19,11 +19,17 @@ pub type SerializedComponents = BTreeMap<String, Value>;
 
 type SerializeFn = fn(&EntityRef<'_>) -> Option<Result<Value, serde_json::Error>>;
 type InsertFn = fn(&mut EntityWorldMut<'_>, Value) -> Result<(), serde_json::Error>;
+type RemoveFn = fn(&mut EntityWorldMut<'_>) -> bool;
 
 struct Registration {
     name: &'static str,
     serialize: SerializeFn,
     insert: InsertFn,
+    remove: RemoveFn,
+}
+
+fn remove_component<T: Component>(entity: &mut EntityWorldMut<'_>) -> bool {
+    entity.take::<T>().is_some()
 }
 
 fn serialize_component<T: Component + Serialize>(
@@ -83,6 +89,7 @@ impl ComponentRegistry {
             name,
             serialize: serialize_component::<T>,
             insert: insert_component::<T>,
+            remove: remove_component::<T>,
         });
         Ok(())
     }
@@ -97,6 +104,53 @@ impl ComponentRegistry {
 
     fn known(&self) -> String {
         self.names().join(", ")
+    }
+
+    fn entry(&self, name: &str) -> Result<&Registration, EcsError> {
+        self.entries
+            .iter()
+            .find(|e| e.name == name)
+            .ok_or_else(|| EcsError::UnknownComponent {
+                name: name.to_owned(),
+                known: self.known(),
+            })
+    }
+
+    /// `true` si `name` est enregistré.
+    #[must_use]
+    pub fn contains(&self, name: &str) -> bool {
+        self.entries.iter().any(|e| e.name == name)
+    }
+
+    /// Valeur JSON du composant `name` sur `entity`, ou `None` s'il est absent.
+    ///
+    /// # Errors
+    /// [`EcsError::UnknownComponent`], [`EcsError::EntityNotFound`] ou
+    /// [`EcsError::InvalidComponent`] (valeur non sérialisable).
+    pub fn get(
+        &self,
+        world: &World,
+        entity: Entity,
+        name: &str,
+    ) -> Result<Option<Value>, EcsError> {
+        let entry = self.entry(name)?;
+        let entity_ref = world
+            .get_entity(entity)
+            .map_err(|_| EcsError::EntityNotFound(entity.to_string()))?;
+        (entry.serialize)(&entity_ref)
+            .transpose()
+            .map_err(|e| EcsError::InvalidComponent {
+                name: name.to_owned(),
+                message: e.to_string(),
+            })
+    }
+
+    /// Retire le composant `name` de `entity`. Renvoie `true` s'il était présent.
+    ///
+    /// # Errors
+    /// [`EcsError::UnknownComponent`] si `name` n'est pas enregistré.
+    pub fn remove(&self, entity: &mut EntityWorldMut<'_>, name: &str) -> Result<bool, EcsError> {
+        Ok((self.entry(name)?.remove)(entity))
     }
 
     /// Composants enregistrés présents sur `entity`, en JSON.
@@ -146,14 +200,7 @@ impl ComponentRegistry {
         name: &str,
         value: Value,
     ) -> Result<(), EcsError> {
-        let entry = self
-            .entries
-            .iter()
-            .find(|e| e.name == name)
-            .ok_or_else(|| EcsError::UnknownComponent {
-                name: name.to_owned(),
-                known: self.known(),
-            })?;
+        let entry = self.entry(name)?;
         (entry.insert)(entity, value).map_err(|e| EcsError::InvalidComponent {
             name: name.to_owned(),
             message: e.to_string(),
@@ -214,6 +261,19 @@ mod tests {
             err.starts_with("composant « Sprite » invalide") && err.contains("image"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn get_and_remove_single_component() {
+        let registry = ComponentRegistry::with_base_components();
+        let mut world = World::new();
+        let id = world.spawn(Name::new("a")).id();
+        assert_eq!(registry.get(&world, id, "Name").unwrap(), Some(json!("a")));
+        assert_eq!(registry.get(&world, id, "Sprite").unwrap(), None);
+        let mut e = world.entity_mut(id);
+        assert!(registry.remove(&mut e, "Name").unwrap());
+        assert!(!registry.remove(&mut e, "Name").unwrap());
+        assert!(registry.remove(&mut e, "Vie").is_err());
     }
 
     #[test]

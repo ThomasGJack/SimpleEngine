@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 2 (terminée)
+Dernière mise à jour : phase 3 (terminée)
 
 ---
 
@@ -13,7 +13,7 @@ Dernière mise à jour : phase 2 (terminée)
 |---|---|---|---|
 | `core` (paquet `se_core`) | Boucle à pas fixe, temps, scènes | 0–2 | Phase 2 faite (moteur, pas fixe, interpolation, `.sescene`, headless) |
 | `ecs` (paquet `se_ecs`) | Composants de base, sérialisation | 2 | Phase 2 faite (`Transform`, `Sprite`, `Name`, registre) |
-| `command` | Commandes, undo/redo, journal | 3 | À créer |
+| `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture | 1 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) |
 | `script` | Luau, sandbox, hot reload | 4 | À créer |
 | `mcp` | Serveur MCP et outils | 5 | À créer |
@@ -77,8 +77,20 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 |---|---|---|---|
 | racine | `crates/ecs/src/lib.rs` | ré-export `bevy_ecs`, éléments ci-dessous | Point d'entrée, sans dépendance graphique |
 | `components` | `crates/ecs/src/components.rs` | `Transform` (`translation`, `rotation`, `scale`, `IDENTITY`, `from_xy`, `lerp`), `Sprite` (`image`, `size`, `color`, `filter`, `new`), `SpriteFilter`, `Name` | Composants de base sérialisables |
-| `registry` | `crates/ecs/src/registry.rs` | `ComponentRegistry` (`with_base_components`, `register`, `names`, `serialize_entity`, `insert`, `has_any`), `SerializedComponents` | Nom de composant (fichiers, futur MCP) ↔ type Rust |
+| `registry` | `crates/ecs/src/registry.rs` | `ComponentRegistry` (`with_base_components`, `register`, `names`, `contains`, `get`, `serialize_entity`, `insert`, `remove`, `has_any`), `SerializedComponents` | Nom de composant (fichiers, futur MCP) ↔ type Rust |
 | `error` | `crates/ecs/src/error.rs` | `EcsError` | « composant « Vie » inconnu ; composants enregistrés : Name, Sprite, Transform » |
+
+### command (`se_command`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `command` | `crates/command/src/command.rs` | `Command` (`CreateEntity`, `DeleteEntity`, `SetComponent`, `RemoveComponent`, `Batch` ; `apply`, `kind`), `CommandOutput` | Modification du monde, JSON `{"type": "set_component", …}` ; `apply` renvoie l'inverse ; tout ou rien |
+| `history` | `crates/command/src/history.rs` | `CommandHistory` (`execute`, `undo`, `redo`, `undo_len`, `redo_len`, `next_undo_source`, `clear`, champ `journal`), `DEFAULT_HISTORY_LIMIT` | Exécution + piles undo/redo (1000 pas) |
+| `journal` | `crates/command/src/journal.rs` | `Journal` (`entries`, `since`, `len`), `JournalEntry`, `JournalAction`, `CommandSource` (`Editor`, `Mcp`, `Script`, `Engine`), `DEFAULT_JOURNAL_LIMIT` | Journal IA : source, commande, résultat |
+| `id` | `crates/command/src/id.rs` | `EntityId`, `IdAllocator`, `assign_ids`, `entity_by_id`, `id_of`, `existing_ids`, `world_snapshot` | IDs stables (jamais réutilisés, conservés par undo) |
+| `error` | `crates/command/src/error.rs` | `CommandError` | « entité 42 introuvable ; IDs existants : 1, 3 » |
+
+Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoires puis 50 undo → état identique, puis 50 redo).
 
 ### client (binaire `client`)
 
