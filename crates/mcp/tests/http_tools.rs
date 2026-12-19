@@ -208,6 +208,7 @@ fn ai_creates_entities_screenshots_and_engine_undo_reverts() {
                 log: &mut log,
                 assets_root: &assets,
                 screenshot: Some(&mut capture),
+                asset_server: None,
             };
             handle_request(&mut ctx, request);
         }

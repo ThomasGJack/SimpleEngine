@@ -43,6 +43,7 @@ impl Session {
             log: &mut self.log,
             assets_root: &assets,
             screenshot: Some(&mut capture),
+            asset_server: None,
         };
         handle_request(&mut ctx, request);
         rx.blocking_recv().unwrap()

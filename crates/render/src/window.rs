@@ -117,6 +117,19 @@ impl WindowRenderer {
         self.sprites.load_texture(&self.gpu, image)
     }
 
+    /// Recharge un PNG dans la texture `id` (même identifiant).
+    ///
+    /// # Errors
+    /// Voir [`SpriteRenderer::replace_texture`] et [`ImageData::from_png_file`].
+    pub fn replace_png_file(
+        &mut self,
+        id: crate::TextureId,
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<(), RenderError> {
+        let image = crate::ImageData::from_png_file(path)?;
+        self.sprites.replace_texture(&self.gpu, id, &image)
+    }
+
     /// Taille actuelle de la surface en pixels.
     #[must_use]
     pub fn size(&self) -> (u32, u32) {

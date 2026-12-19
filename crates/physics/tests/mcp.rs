@@ -28,6 +28,7 @@ fn call(
         log: &mut log,
         assets_root: Path::new("."),
         screenshot: None,
+        asset_server: None,
     };
     handle_request(&mut ctx, request);
     let reply = rx.try_recv().unwrap()?;
