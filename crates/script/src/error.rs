@@ -25,6 +25,16 @@ pub enum ScriptError {
         loaded: String,
     },
 
+    /// Chargement refusé par le filtre de l'hôte (ex. script serveur sur un client,
+    /// ressource arrêtée).
+    #[error("script « {name} » refusé : {reason}")]
+    Denied {
+        /// Script demandé.
+        name: String,
+        /// Raison donnée par le filtre.
+        reason: String,
+    },
+
     /// Surveillance des fichiers impossible.
     #[error("surveillance du dossier « {path} » impossible : {message}")]
     Watch {

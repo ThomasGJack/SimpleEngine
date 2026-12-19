@@ -716,6 +716,7 @@ dependencies = [
  "se_physics",
  "se_pixel",
  "se_render",
+ "se_resources",
  "se_script",
  "se_ui",
  "serde",
@@ -3998,6 +3999,7 @@ dependencies = [
  "se_i18n",
  "se_input",
  "se_pixel",
+ "se_resources",
  "se_script",
  "serde",
  "serde_json",
@@ -4069,6 +4071,20 @@ dependencies = [
  "thiserror 2.0.21",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "se_resources"
+version = "0.1.0"
+dependencies = [
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_script",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -4191,6 +4207,9 @@ dependencies = [
  "se_ecs",
  "se_net",
  "se_physics",
+ "se_resources",
+ "se_script",
+ "serde_json",
 ]
 
 [[package]]

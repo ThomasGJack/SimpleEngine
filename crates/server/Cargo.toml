@@ -12,6 +12,9 @@ se_core.workspace = true
 se_ecs.workspace = true
 se_net.workspace = true
 se_physics.workspace = true
+se_resources.workspace = true
+se_script.workspace = true
+serde_json.workspace = true
 bevy_ecs.workspace = true
 anyhow.workspace = true
 
