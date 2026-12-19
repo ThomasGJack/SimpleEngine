@@ -1,0 +1,100 @@
+# Design de l'UI — thème Forge Doux
+
+Référence visuelle de **toute** l'interface : éditeur (egui) et UI en jeu (`se_ui`).
+Couvre les phases 56 (UI en jeu complète) et 57 (ergonomie de l'éditeur) de `ROADMAP.md`.
+
+- Maquettes interactives (canevas, 3 pages : Composants, UI en jeu, Éditeur) : https://claude.ai/artifact/HAv4EZm2d8c8EURnvNm6jX
+- Maquettes d'origine du thème : https://claude.ai/artifact/5ketGbC8wF1kDGa7SgaKnn
+- Captures des maquettes : `docs/ui/maquettes/*.png`
+
+## 1. Jetons de design
+
+| Jeton | Valeur | Usage |
+|---|---|---|
+| `bg` | `#18191c` | Fond de l'application |
+| `panel` | `#232428` | Panneaux, fenêtres |
+| `panel_header` | `#2a2b30` | En-têtes, menus déroulants, boutons secondaires |
+| `border` | `#383a41` | Bordures 1 px, pistes de curseurs, interrupteurs éteints |
+| `text` | `#e6e6e8` | Texte principal |
+| `text_muted` | `#a3a6ae` | Libellés, en-têtes de section |
+| `text_disabled` | `#6b6e76` | Contrôles désactivés |
+| `accent` | `#f08a3c` | Action principale, focus, sélection, onglet actif |
+| `on_accent` | `#1c1d20` | Texte sur l'accent |
+| `selection` | accent à 16 % | Ligne sélectionnée, survol de menu |
+| `ok` / `warn` / `error` | `#7bd88f` / `#f2c14e` / `#ff7b72` | États |
+| `viewport` | `#15161a` | Fond du viewport |
+| `scrim` | noir à 55-72 % | Fond derrière pause, options, inventaire |
+
+Formes : panneaux 10 px, contrôles 6 px, boutons en jeu 14 px, panneaux détachés de 6 px.
+Focus : anneau accent 2 px décalé de 2 px (3 px en jeu).
+Polices : Manrope (UI), JetBrains Mono (valeurs, chemins, journaux).
+Tailles : éditeur 13 px (texte) / 12 px (en-têtes MAJ) ; jeu 15-16 px (libellés), 22-26 px (titres d'écran), 40-52 px (titre du jeu), en résolution virtuelle 1280 × 720.
+
+## 2. Composants
+
+Chaque composant de l'UI en jeu a un **identifiant stable** (`ecran.groupe.nom`, ex. `options.audio.master`) que l'IA lit et pilote par MCP.
+
+| Composant | Type MCP | Valeur lue / écrite | Manette |
+|---|---|---|---|
+| Bouton (primaire, secondaire, fantôme, danger, icône) | `Button` | — (`ui_click`) | A |
+| Interrupteur | `Toggle` | `true` / `false` | A bascule |
+| Case à cocher, bouton radio | `Toggle` / `Choice` | `true` / `false`, index | A |
+| Curseur (simple, crans, plage) | `Slider` | nombre (min, max, pas) | ← → |
+| Sélecteur ‹ valeur › (carrousel) | `Choice` | index ou libellé | ← → |
+| Liste déroulante | `Select` | clé de l'option | A ouvre, ↑ ↓ |
+| Onglets (souligné, segmenté, latéral) | `Tabs` | index | LB / RB |
+| Champ texte, nombre, vecteur | `TextInput` | texte | A ouvre le clavier |
+| Barre de valeur (vie, endurance) | `ValueBar` | nombre (liaison ECS) | — |
+| Emplacement / grille d'inventaire | `Slot` / `SlotGrid` | objet + quantité | A prendre / poser |
+| Menu radial | `Radial` | index | stick droit |
+| Liste (serveurs, boutique) | `List` | index sélectionné | ↑ ↓ |
+| Notification, infobulle, badge, barre de progression | `Toast` / `Label` / `Progress` | texte, nombre | — |
+| Fenêtre de confirmation | `Dialog` | bouton choisi | A / B |
+
+Les indications de touches (A, B, X, Y, LB, RB, Échap…) suivent le dernier périphérique utilisé.
+
+## 3. Écrans de l'UI en jeu (`se_ui`)
+
+| Écran | Capture | Contenu |
+|---|---|---|
+| Menu principal | `JeuMenuPrincipal.png` | Continuer, Nouvelle partie, Multijoueur, Options, Crédits, Quitter ; nouveautés ; dernier serveur |
+| Navigateur de serveurs | `JeuServeurs.png` | Onglets Internet / Favoris / Historique / Réseau local, recherche, filtres, liste (joueurs, ping, langue), connexion directe |
+| Chargement | `JeuChargement.png` | Étapes de connexion, téléchargement des ressources, astuce, barre de progression |
+| Pause | `JeuPause.png` | Reprendre, Options, Contrôles, Joueurs, Signaler, Retour au menu, Quitter ; infos serveur |
+| Options · Graphismes | `JeuOptionsGraphismes.png` | Mode d'affichage, résolution, VSync, limite d'images, préréglage, échelle de rendu, ombres, distance, lissage ; aperçu |
+| Options · Audio | `JeuOptionsAudio.png` | Volumes général / musique / effets / interface / voix, chat vocal, périphérique |
+| Options · Contrôles | `JeuOptionsControles.png` | Réassignation clavier + manette (écoute, conflits), sensibilité, inversion, vibrations |
+| Options · Accessibilité | `JeuOptionsAccessibilite.png` | Taille du texte, échelle UI, contraste, daltonisme, animations réduites, sous-titres, narration, langue, opacité du HUD |
+| HUD | `JeuHud.png` | Vie, endurance, faim, soif, effets, boussole, minimap, heure/météo, quête, notifications, invite d'interaction, chat, barre d'objets, argent, voix |
+| Inventaire | `JeuInventaire.png` | Équipement, grille glisser-déposer, poids, coffre, fiche d'objet et actions |
+| Menu radial + chat | `JeuChatRadial.png` | 8 secteurs, chat à onglets, auto-complétion des commandes |
+| Carte + téléphone | `JeuCarteTelephone.png` | Carte, marqueurs, itinéraire, légende ; téléphone RP (applications) |
+| Dialogue + boutique | `JeuDialogueBoutique.png` | Dialogue PNJ à choix (choix liés à une compétence), boutique achat/vente, quantité |
+| Mort + annonce | `JeuMort.png` | Écran d'inconscience, réapparition, appel des secours, annonce de redémarrage |
+
+## 4. Écrans de l'éditeur (egui)
+
+| Écran | Capture | Contenu |
+|---|---|---|
+| Vue principale | `EdPrincipal.png` | Barre de menus + pastille MCP, barre d'outils (outils, aimantation, Lecture, palette, Build), Hiérarchie filtrable, Viewport avec gizmo, dock Console / Journal IA / Assets / Profileur, Inspecteur à sections repliables, barre d'état |
+| Tous les menus | `EdMenus.png` | Fichier, Édition, Scène (+ sous-menu Créer), Ressources, IA, Fenêtre, Aide ; clics droits viewport et assets |
+| Palette de commandes | `EdPalette.png` | Ctrl K : commandes, entités, assets et outils MCP ; raccourcis sans souris |
+| Paramètres · IA et MCP | `EdParametres.png` | Serveur, adresse, jeton, confirmations, stdio, clients et permissions `read` / `scenes` / `scripts` / `run` |
+| Navigateur d'assets | `EdAssets.png` | Dossiers, filtres, grille / liste, aperçu, métadonnées, « utilisé par », import |
+| Éditeur visuel d'UI | `EdEditeurUi.png` | Palette de widgets, arbre, canevas 1280 × 720, propriétés (id MCP, liaison ECS, mise en page taffy, navigation manette) |
+| Projets et build | `EdProjets.png` | Projets récents, modèles, création ; panneau Build (cible, Steam App ID 480, progression) |
+
+## 5. Pilotage par l'IA (étape 2)
+
+Outils MCP prévus (un outil = une action, chaque écriture passe par `Command`) :
+
+| Outil | Rôle | Permission |
+|---|---|---|
+| `ui_list` | Écrans et widgets visibles : id, type, valeur, focus | `read` |
+| `ui_get` | Valeur et propriétés d'un widget | `read` |
+| `ui_set` | Change la valeur d'un widget (curseur, interrupteur, liste…) | `run` |
+| `ui_click` | Active un bouton ou un élément de liste | `run` |
+| `ui_open` | Ouvre un écran (`options.audio`, `inventory`…) | `run` |
+| `ui_create` / `ui_save` | Crée ou modifie un écran d'UI décrit en JSON (éditeur visuel d'UI) | `scenes` |
+
+Erreur type : « widget `options.audio.mast` introuvable ; widgets de l'écran `options.audio` : master, music, sfx, ui, voice ».
