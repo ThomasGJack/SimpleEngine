@@ -25,6 +25,9 @@ anyhow.workspace = true
 
 [dev-dependencies]
 glam.workspace = true
+# Phase 31 : capture GPU de la poignée de main vue par un client (test handshake).
+client = { path = "../client" }
+se_render.workspace = true
 
 [lints]
 workspace = true

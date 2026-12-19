@@ -818,6 +818,11 @@ impl NetClient {
                 if name == TRANSFORM || name == TRANSFORM3D {
                     continue;
                 }
+                // `null` : composant retiré par le serveur (phase 31).
+                if value.is_null() {
+                    let _ = registry.remove(&mut entity_mut, name);
+                    continue;
+                }
                 // Réécrit seulement si la valeur a changé (évite des allocations inutiles) ;
                 // les champs locaux (temps d'animation) ne comptent pas et sont gardés.
                 let same = registry

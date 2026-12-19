@@ -1306,11 +1306,17 @@ impl NetServer {
                 .replication
                 .serialize(world, registry, tracked.entity, false);
             if current != tracked.components {
-                let changed: SerializedComponents = current
+                let mut changed: SerializedComponents = current
                     .iter()
                     .filter(|(k, v)| tracked.components.get(*k) != Some(*v))
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
+                // Phase 31 : composant retiré (fin d'interaction, d'émote…) → `null`.
+                for k in tracked.components.keys() {
+                    if !current.contains_key(k) {
+                        changed.insert(k.clone(), serde_json::Value::Null);
+                    }
+                }
                 tracked.components = current;
                 if !first && !changed.is_empty() {
                     updated.insert(*net_id, changed);
