@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 11 (ressources, niveau 1), après les phases 6, 7, 8, 12, 14, 15 et 17
+Dernière mise à jour : phases 11 et 16, après les phases 6, 7, 8, 12, 14, 15 et 17
 
 ---
 
@@ -16,7 +16,7 @@ Dernière mise à jour : phase 11 (ressources, niveau 1), après les phases 6, 7
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) |
-| `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) ; phase 14 : 7 outils pixel art |
+| `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) ; phase 14 : 7 outils pixel art ; phase 16 : `build_game`, `build_status` |
 | `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
 | `editor` (paquet `editor`, binaire + bibliothèque) | Éditeur egui | 0, 6 | Phase 6 faite (egui_dock, 6 panneaux, Play/Pause/Step/Stop, Paramètres > IA, serveur MCP intégré) |
 | `input` (paquet `se_input`) | Système d'actions | 7 | Phase 7 faite (`input.toml`, clavier `winit`, manettes `gilrs`) |
@@ -30,7 +30,8 @@ Dernière mise à jour : phase 11 (ressources, niveau 1), après les phases 6, 7
 | `resources` (paquet `se_resources`) | Ressources façon FiveM, hot reload niveau 1 | 11, 13 | Phase 11 faite (`.seres`, start/stop/restart, paquets client diffusés par `renet2`, console, outils MCP) |
 | `assets` (paquet `se_assets`) | Cache, hash, streaming, .sepak | 12 | Phase 12 faite (`.semanifest`, hash SHA-256, serveur HTTP, streaming par zone, purge du cache) ; `.sepak` en phase 16 |
 | `pixel` (paquet `se_pixel`) | Pixel art : formats, outils, animation | 14 | Phase 14 faite (`.sesprite`/`.seanim`/`.sepalette`, outils, `SpriteAnimation`, import Aseprite, `PixelEditor`) |
-| `platform` | Steam | 16 | À créer |
+| `platform` (paquet `se_platform`) | Succès, réglages Steam Cloud, overlay ; Steam derrière la feature `steam` | 16 | Phase 16 faite (mode local sans Steam) |
+| `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
 
 ---
 
@@ -57,6 +58,10 @@ Format : une section par crate, un tableau par module.
 | `clippy.toml` | Autorise `unwrap`/`expect` dans les tests |
 | `rust-toolchain.toml` | Rust stable + `rustfmt` + `clippy` |
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
+| `scripts/build-release.ps1` / `.sh` | Build de distribution Windows (cible MSVC, CRT statique) puis `check-dist.ps1` |
+| `scripts/check-dist.ps1` | Vérifie les DLL importées par l'exe (aucun CRT dynamique ni Rust) et le lance en headless |
+| `.github/workflows/release-windows.yml` | Build de distribution Windows sur GitHub Actions (manuel, tags `v*`, PR touchant build/platform/client) ; artefact `SimpleDemo-windows` |
+| `demo.seproj` | Projet de démo (scène 1000 sprites, Steam App 480 = test Valve) |
 | `tools/blender/village.py` | Génère la scène de test 3D avec Blender (`blender --background --python …` ou module `bpy`) |
 | `docs/nedo.md` | Étude NVIDIA NeDO (tissus appris) et plan d'intégration en calcul wgpu |
 
@@ -122,7 +127,7 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `journal` | `crates/mcp/src/journal.rs` | `McpLog`, `McpLogEntry` | Journal IA (client, outil, paramètres, résultat) |
 | `game_data` | `crates/mcp/src/game_data.rs` | (interne) `defs`, `call` | Phase 7 : outils des fichiers de jeu (`input.toml`, traductions, sons), confirmation avant écrasement |
 
-Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée).
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`).
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
 Test phase 11 : `crates/mcp/tests/resource_tools.rs` (l'IA crée, écrit, redémarre et arrête une ressource uniquement par MCP).
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
@@ -199,7 +204,7 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `main` | `crates/client/src/main.rs` | `main()` | Physique installée après les scripts. `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused`, `--serve-assets ADRESSE:PORT`, `--asset-server URL`, `--asset-cache D`, `--zones Z1,Z2\|all`, `--resources D` (ressources démarrées, console sur l'entrée standard) ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
+| `main` | `crates/client/src/main.rs` | `main()` | Physique installée après les scripts. `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused`, `--serve-assets ADRESSE:PORT`, `--asset-server URL`, `--asset-cache D`, `--zones Z1,Z2\|all`, `--resources D` (ressources démarrées, console sur l'entrée standard) , `--pak F`, `--project F.seproj`, `--achievement ID` ; sans argument, lance `data.sepak` placé à côté de l'exe ; features `mcp` (défaut ; sans elle `--mcp` est refusé) et `steam` ; erreurs écrites dans `<données joueur>/last_error.txt` ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
 | `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load` → (id, taille), `reload_changed` (rechargement à chaud par date de fichier), `len`, `path_of`, `apply_sync` : textures rechargées en place après un streaming), `collect_sprites`, `find_asset_root`, `sprite_bounds`, `load_image`, `BUILTIN_WHITE` (`"@white"`, carré blanc intégré) | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
 | `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`, `apply_sync`) | Capture PNG hors écran (outil `screenshot`), 2D ou 3D |
 | `view3d` | `crates/client/src/view3d.rs` | `SceneModels` (`new`, `get_or_load`, `len`), `Scene3d` (`camera_or_framing`), `has_3d`, `collect_3d`, `render_window`, `render_offscreen` | Monde ECS → image 3D (caméra de la scène ou cadrage auto, soleil, modèles interpolés) |
@@ -209,6 +214,7 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 | `update_screen` | `crates/client/src/update_screen.rs` | `UpdateScreen` (`new`, `sprites`) | Phase 13 : bandeau de compte à rebours puis écran plein « Mise à jour en cours » (`se_ui`), dessinés par-dessus la scène en mode multijoueur |
 | `console` | `crates/client/src/console.rs` | `Console` (`spawn`, `pump`), `execute_line` | Console texte (`restart <ressource>`, `list`…) lue sur stdin, exécutée sur le fil du moteur |
 | `demo` | `crates/client/src/demo.rs` | `spin_scene`, `SPIN_SPEED` | Système de démo qui fait tourner la scène (montre l'interpolation) |
+| `game` | `crates/client/src/game.rs` | `GameSource` (`from_pak`, `from_project`, `pak_next_to_exe`, `platform_config`), `PlayerSettings`, `SETTINGS_FILE` | Jeu lancé (archive ou projet) et réglages du joueur |
 | `pong` | `crates/client/src/pong.rs` | `Pong` (`new`, `frame`, `sprites`, `set_language`, `screen`, `button_labels`, `focused_label`, `wants_quit`, `camera`, `ui_size`), `Screen`, `Game`, `PongSettings`, `CLEAR_COLOR` | Démo phase 7 : menu traduit, manette, bus audio, UI en jeu (sans fenêtre, pilotable par les tests) |
 
 Tests, outils et données :
@@ -217,6 +223,7 @@ Tests, outils et données :
 |---|---|
 | `crates/client/tests/headless.rs` | Validation : `--headless` 600 ticks puis arrêt propre ; resauvegarde identique octet pour octet ; cadence temps réel ; erreur lisible |
 | `crates/client/tests/asset_streaming.rs` | Validation phase 12 : texture remplacée côté serveur + `push_assets` → téléchargée en arrière-plan, affichée sans redémarrer (GPU), ancienne purgée du cache. `SE_SHOT_DIR=d` écrit la capture avant/après |
+| `crates/client/tests/dist.rs` | Validation phase 16 : le dossier produit par `se_build::build` se lance seul (autre dossier, profil utilisateur vide), extrait `data.sepak` puis réutilise le cache |
 | `crates/client/tests/update_screen.rs` | Phase 13 : rendu GPU du bandeau et de l'écran de redémarrage ; `SE_SHOT_DIR=d` écrit `phase13_ecran_mise_a_jour.png` |
 | `crates/client/tests/net_resources.rs` | **Validation phase 11** : 10 clients UDP réels ; script serveur + script client modifiés, `restart demo` → nouvelle logique des deux côtés, PNJ et compteur local conservés, mêmes connexions, aucune déconnexion |
 | `crates/client/tests/resources_demo.rs` | Phase 11 : `restart demo` dans la console après modification de la ressource → nouvelle couleur et nouveau rayon, angle conservé (GPU). `SE_SHOT_DIR=d` écrit `phase11_avant_apres.png` |
@@ -365,6 +372,8 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | Extension | Lecture | Écriture | Fichier |
 |---|---|---|---|
 | `.sescene` | `se_core::load_scene` | `se_core::save_scene` | `crates/core/src/scene.rs` |
+| `.seproj` | `se_build::ProjectFile::load` | `ProjectFile::to_toml` | `crates/build/src/project.rs` |
+| `.sepak` | `se_build::mount_pak` | `se_build::write_pak` | `crates/build/src/pak.rs` |
 | `input.toml` | `se_input::InputMap::load` | `InputMap::to_toml_string` | `crates/input/src/map.rs` |
 | `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
 | réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
@@ -375,3 +384,29 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.seanim` | `se_pixel::AnimSheet::from_json` | `export_sheet` + `AnimSheet::to_json` | `crates/pixel/src/anim.rs` |
 | `.sepalette` | `se_pixel::Palette::from_json` | `Palette::to_json` | `crates/pixel/src/palette.rs` |
 | `.ase`, `.aseprite` (import) | `se_pixel::import_aseprite` | — | `crates/pixel/src/aseprite.rs` |
+
+### build (`se_build`, binaire `sebuild`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/build/src/lib.rs` | ré-exports ci-dessous | Point d'entrée |
+| `project` | `crates/build/src/project.rs` | `ProjectFile` (`load`, `from_toml`, `to_toml`, `executable_name`, `assets_dir`), `SteamSettings` (`app_id`, `depot_id`, `require_steam`, `depot`), `PROJECT_VERSION`, `PROJECT_EXTENSION`, `is_safe_relative`, `sanitize_file_name` | Fichier `.seproj` (TOML versionné) |
+| `pak` | `crates/build/src/pak.rs` | `write_pak`, `mount_pak`, `PakReport`, `MountedPak` (`assets_dir`, `start_scene`), `list_files`, `hash_file`, `PAK_EXTENSION`, `PAK_PROJECT_FILE`, `PAK_ASSETS_DIR` | Archive `.sepak` déterministe ; extraction unique dans le cache (empreinte FNV-1a), purge des anciennes versions |
+| `dist` | `crates/build/src/dist.rs` | `build`, `BuildOptions`, `BuildReport` (`summary`), `default_workspace`, `DIST_PAK_NAME`, `RUNTIME_PACKAGE` | `game/` (exe + `data.sepak` + `steam_api64.dll`), `steam/` (VDF + `upload.ps1`), `build_report.txt` ; ne vide jamais un dossier qu'il n'a pas créé |
+| `error` | `crates/build/src/error.rs` | `BuildError` | Erreurs lisibles (« scène de départ introuvable … ; scènes disponibles : … ») |
+| `main` | `crates/build/src/main.rs` | binaire `sebuild` | `cargo run -p se_build --bin sebuild -- demo.seproj [--out D] [--steam] [--target T] [--runtime F]` |
+
+Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déterminisme, purge du cache, erreurs).
+
+### platform (`se_platform`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/platform/src/lib.rs` | `Platform` (`init`, `is_steam`, `status`, `local_dir`, `run_callbacks`, `overlay_enabled`, `unlock_achievement`, `unlocked_achievements`, `read_settings`, `write_settings`), `PlatformConfig`, `Startup`, `PlatformError` | Même API avec ou sans Steam ; repli local si Steam absent |
+| `paths` | `crates/platform/src/paths.rs` | `user_data_dir`, `cache_dir` | `%LOCALAPPDATA%/SimpleEngine/<jeu>` (Windows), `~/.local/share/simpleengine/<jeu>` (Linux) |
+
+### mcp — build (phase 16)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `build` | `crates/mcp/src/build.rs` | `BuildJobs` (ressource du monde), `start_build`, `last_build`, `build_running` | Outils `build_game` (permission `run`, build en arrière-plan, `confirm` pour remplacer) et `build_status` (`read`) ; bouton « Build » de l'éditeur (`EditorState::build`, `build_running`, fin annoncée dans la console) |

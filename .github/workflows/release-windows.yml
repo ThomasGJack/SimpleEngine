@@ -1,0 +1,41 @@
+# Build de distribution Windows (phase 16) : produit le dossier prêt pour Steam et vérifie
+# qu'il se lance sans Rust (CRT statique, DLL système uniquement + steam_api64.dll).
+name: Build Windows (distribution)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+    paths:
+      - "crates/build/**"
+      - "crates/platform/**"
+      - "crates/client/**"
+      - "scripts/build-release.ps1"
+      - "scripts/check-dist.ps1"
+      - ".github/workflows/release-windows.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust stable
+        run: rustup show active-toolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: dist-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Build de distribution + vérification
+        shell: pwsh
+        run: ./scripts/build-release.ps1 -Project demo.seproj -Out dist/SimpleDemo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SimpleDemo-windows
+          path: dist/SimpleDemo
+          include-hidden-files: false

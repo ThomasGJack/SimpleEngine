@@ -265,3 +265,18 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | MCP serveur | `server --mcp` : outils du moteur + `list_players`, `server_metrics` (lecture), `spawn_bots`, `kick_bots` (run, 2000 bots max par appel) ; port MCP par défaut = port de la config + 1 | L'IA pilote et mesure la charge elle-même ; les outils bots ne passent pas par `Command` (ce sont des actions d'exécution, pas des modifications de scène) mais sont journalisés |
 | Limite connue | Foule dense (1000 bots tous visibles par chacun) : ~40 ms par tick en release ; cas réel (≈ 65 entités visibles) : ~4 ms | Un plafond d'entités visibles par client est à envisager si un jeu concentre autant de monde |
 | Protocole | `PROTOCOL_VERSION` = 4 (1 = phase 8, 2 = phase 11, 3 = phase 13, 4 = phase 9) | Les instantanés changent de format |
+
+## Build et Steam (phase 16)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dépendances | `zip` 9 (sans fonctionnalités par défaut, `deflate-flate2-zlib-rs`) pour `.sepak` ; `steamworks` 0.13 (optionnel, feature `steam` de `se_platform` et `client`) | `.sepak` = zip (CLAUDE.md §5) ; zlib-rs = Rust pur ; `steamworks` est dans la stack prévue |
+| Crates | `se_build` (projet, archive, dossier de distribution, binaire `sebuild`) et `se_platform` (Steam) | `se_assets` (phase 12) gère le streaming réseau ; `se_build` gère le build et le montage local du `.sepak` |
+| Runtime distribué | `client --no-default-features` : le serveur MCP ne peut pas démarrer (`--mcp` refusé ; feature `mcp` par défaut en développement), pas d'éditeur ; sous Windows, pas de console (`windows_subsystem`), erreurs dans `last_error.txt` | Le joueur ne doit pas pouvoir piloter le jeu par MCP |
+| Lancement | Sans argument, l'exe cherche `data.sepak` à côté de lui, l'extrait une fois dans `<données joueur>/cache/data/<empreinte>` puis réutilise ce cache ; les anciennes versions sont purgées | Garde tout le code existant basé sur des fichiers ; extraction ~instantanée (assets déjà compressés stockés tels quels) |
+| `.sepak` | `project.seproj` + `assets/…`, ordre trié, dates fixes, fichiers cachés exclus (`.simpleengine/` contient le jeton MCP) ; empreinte FNV-1a 64 bits | Build reproductible ; aucun secret distribué |
+| Windows sans Rust | Cible MSVC avec `+crt-static` (dans `target/dist` pour ne pas invalider le cache de dev) ; `check-dist.ps1` refuse tout `vcruntime`/`msvcp`/`ucrtbase` et lance l'exe | Pas de « Visual C++ Redistributable » à installer |
+| Steam | App ID **480** (Spacewar) pour tous les tests : SimpleEngine est un moteur, pas un jeu (Thomas). `require_steam` (relance via Steam) désactivé par défaut. Steam absent → mode local, jamais de plantage | Tests possibles sans compte Steamworks |
+| Steam Cloud | `settings.toml` (filtre, vsync) écrit en local **et** dans Steam Cloud ; lu depuis Steam Cloud d'abord | Réglages suivis d'un PC à l'autre |
+| Envoi | `steam/app_build_<app>.vdf`, `depot_build_<dépôt>.vdf` (exclut `*.pdb`, `steam_appid.txt`) et `upload.ps1` (`steamcmd +run_app_build`) ; jamais de mise en ligne automatique | Mettre en ligne reste une action humaine |
+| IA | Outils MCP `build_game` (build en arrière-plan, `confirm` pour remplacer un build) et `build_status` ; bouton « Build » de l'éditeur : même chemin (`se_mcp::start_build`), fin annoncée dans la console | Le build release dure plusieurs minutes : pas de blocage du moteur ni du délai MCP de 30 s |
