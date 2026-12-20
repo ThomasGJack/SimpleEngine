@@ -289,6 +289,41 @@ overrides!(
     }
 );
 
+/// Rayons de Lueur (phase 70).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LueurModeOption {
+    /// RT matériel s'il existe, sinon champ de distance.
+    Auto,
+    /// Toujours le champ de distance (logiciel).
+    Software,
+    /// RT matériel (repli logiciel s'il manque).
+    Hardware,
+}
+
+overrides!(
+    /// Éclairage global dynamique Lueur (phase 70) : champ de distance de la scène, cache
+    /// monde et cache de radiance ; remplace les sondes de la phase 20 quand il est actif.
+    LueurOverride {
+        /// Actif (préréglages moyen et plus ; bas = sondes de la phase 20).
+        enabled: bool,
+        /// Rayons : auto, software, hardware.
+        mode: LueurModeOption,
+        /// Force de la lumière indirecte.
+        intensity: f32,
+        /// Volumes emboîtés autour de la caméra (1 à 3).
+        cascades: u32,
+        /// Côté d'un voxel du premier volume, en mètres.
+        voxel_size: f32,
+        /// Rayons par sonde et par image (16 à 64).
+        rays_per_probe: u32,
+        /// Temps de réponse de la lumière, en secondes.
+        response: f32,
+        /// Reflets brillants par rayon dans le champ.
+        reflections: bool,
+    }
+);
+
 overrides!(
     /// Composant `RenderSettings` : préréglage + surcharges par effet (voir le module).
     #[derive(Component)]
@@ -333,6 +368,8 @@ overrides!(
         gi: GiOverride,
         /// Sonde de réflexion (phase 20).
         reflections: ReflectionsOverride,
+        /// Éclairage global dynamique (phase 70).
+        lueur: LueurOverride,
     }
 );
 
@@ -348,6 +385,8 @@ pub struct RenderInfo {
     pub effective: serde_json::Value,
     /// Erreur de résolution des réglages (LUT introuvable…), s'il y en a une.
     pub error: Option<String>,
+    /// État de Lueur après la dernière image (outil MCP `get_lueur`) ; `null` sans 3D.
+    pub lueur: serde_json::Value,
 }
 
 #[cfg(test)]

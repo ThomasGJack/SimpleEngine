@@ -17,6 +17,7 @@ use super::lights_gpu::{
     MAIN_VIEW, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, VIEW_SLOTS,
     fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer, write_slots,
 };
+use super::lueur::{self, LueurBindings, LueurLight, LueurRenderer, LueurStats};
 use super::material::{MaterialOverride, OverrideGpu, ShaderId};
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
@@ -380,6 +381,8 @@ pub struct Renderer3d {
     rt_used: bool,
     massive: MassiveRenderer,
     nature: NatureRenderer,
+    /// Phase 70 : éclairage global dynamique.
+    lueur: LueurRenderer,
 }
 
 fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
@@ -418,7 +421,7 @@ fn depth(binding: u32, view_dimension: wgpu::TextureViewDimension) -> wgpu::Bind
 
 /// Liaisons du groupe 0 de la passe PBR (la variante RT ajoute la TLAS en liaison 12).
 fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
-    vec![
+    let mut entries = vec![
         dynamic_entry(
             0,
             wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -444,7 +447,10 @@ fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
             wgpu::TextureViewDimension::Cube,
         ),
         sampler_entry(11, wgpu::SamplerBindingType::Filtering),
-    ]
+    ];
+    // Phase 70 : Lueur.
+    entries.extend(lueur::pbr_layout_entries());
+    entries
 }
 
 fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -681,6 +687,8 @@ struct GroupInputs<'a> {
     env: &'a wgpu::TextureView,
     dummy_cube: &'a wgpu::TextureView,
     env_sampler: &'a wgpu::Sampler,
+    /// Phase 70 : Lueur (liaisons 13 à 19).
+    lueur: LueurBindings<'a>,
 }
 
 /// Liaisons du groupe 0 de la passe PBR (`env` : cubemap de la sonde de réflexion).
@@ -743,6 +751,38 @@ fn scene_group_entries<'a>(
         wgpu::BindGroupEntry {
             binding: 11,
             resource: wgpu::BindingResource::Sampler(i.env_sampler),
+        },
+        wgpu::BindGroupEntry {
+            binding: 13,
+            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: i.lueur.params,
+                offset: 0,
+                size: wgpu::BufferSize::new(std::mem::size_of::<lueur::LueurParams>() as u64),
+            }),
+        },
+        wgpu::BindGroupEntry {
+            binding: 14,
+            resource: texture(i.lueur.field),
+        },
+        wgpu::BindGroupEntry {
+            binding: 15,
+            resource: texture(i.lueur.cache),
+        },
+        wgpu::BindGroupEntry {
+            binding: 16,
+            resource: texture(i.lueur.irr),
+        },
+        wgpu::BindGroupEntry {
+            binding: 17,
+            resource: texture(i.lueur.vis),
+        },
+        wgpu::BindGroupEntry {
+            binding: 18,
+            resource: i.lueur.probes.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 19,
+            resource: wgpu::BindingResource::Sampler(i.lueur.sampler),
         },
     ]
 }
@@ -909,7 +949,11 @@ fn override_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
 /// Source WGSL du PBR : fonction `surface` donnée (ou celle par défaut), et ombres par
 /// requête de rayon si `ray_traced` (phase 24).
 pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
-    let composed = se_shader::compose(include_str!("pbr.wgsl"), surface);
+    let composed = se_shader::compose(include_str!("pbr.wgsl"), surface).replacen(
+        "//#lueur",
+        &lueur::pbr_block(),
+        1,
+    );
     if ray_traced {
         format!(
             "enable wgpu_ray_query;\n{}",
@@ -1254,6 +1298,7 @@ impl Renderer3d {
         let overrides = override_buffer(device, override_capacity);
         let morph_weight_capacity = 1024;
         let morph_weights = weight_buffer(device, morph_weight_capacity);
+        let lueur = LueurRenderer::new(gpu, gpu.ray_tracing().ray_query);
         let groups = make_groups(
             device,
             &GroupInputs {
@@ -1272,6 +1317,7 @@ impl Renderer3d {
                 env: &dummy_cube,
                 dummy_cube: &dummy_cube,
                 env_sampler: &env_sampler,
+                lueur: lueur.bindings(),
             },
         );
         let rt = {
@@ -1408,6 +1454,7 @@ impl Renderer3d {
             rt_used: false,
             massive: MassiveRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
+            lueur,
         })
     }
 
@@ -1435,7 +1482,33 @@ impl Renderer3d {
             env: self.env.as_ref().map_or(&self.dummy_cube, |e| &e.cube_view),
             dummy_cube: &self.dummy_cube,
             env_sampler: &self.env_sampler,
+            lueur: self.lueur.bindings(),
         }
+    }
+
+    /// Phase 70 : état de Lueur après la dernière image (mode de traçage, volumes, sondes).
+    #[must_use]
+    pub fn lueur_stats(&self) -> &LueurStats {
+        self.lueur.stats()
+    }
+
+    /// Phase 70 : champ de distance calculé au chargement d'un modèle (`None` : modèle
+    /// animé ou sans triangle).
+    #[must_use]
+    pub fn lueur_field(&self, id: ModelId) -> Option<&super::lueur::MeshField> {
+        self.lueur.field(id.0)
+    }
+
+    /// Phase 70, diagnostic : rayons de la sonde la plus proche de `p` (cascade 0).
+    #[doc(hidden)]
+    pub fn lueur_debug_rays(&self, gpu: &GpuContext, p: Vec3) -> Vec<[f32; 4]> {
+        self.lueur.debug_rays(gpu, p)
+    }
+
+    /// Phase 70 : RT matériel utilisable par Lueur sur ce GPU.
+    #[must_use]
+    pub fn lueur_hardware_available(&self) -> bool {
+        self.lueur.hardware_available()
     }
 
     /// Niveau de qualité conseillé pour le GPU courant (détection automatique).
@@ -1716,6 +1789,8 @@ impl Renderer3d {
                 }
             }
         }
+        // Phase 70 : champ de distance du modèle (scène simplifiée de Lueur).
+        self.lueur.add_model(id.0, model);
         self.models.push(GpuModel {
             meshes,
             morph_names,
@@ -2123,6 +2198,11 @@ impl Renderer3d {
             });
         }
         let empty = raw.is_empty();
+        // Phase 70 : Lueur remplace les sondes de la phase 20 (qui restent le repli).
+        let lueur_on = settings.lueur.enabled && !empty;
+        if lueur_on {
+            settings.gi.enabled = false;
+        }
         let view = frame.camera.view();
         let proj = frame.camera.projection(aspect);
         // TAA : décalage sous-pixel de la projection, différent à chaque image.
@@ -2202,12 +2282,62 @@ impl Renderer3d {
         self.gi_passes(gpu, encoder, frame, &groups, &plan);
         self.env_passes(gpu, encoder, frame, &groups, &plan);
 
-        // Phase 24 : TLAS de la scène pour les ombres ray tracées.
+        // Phase 24 : TLAS de la scène pour les ombres ray tracées (et Lueur en RT matériel).
         self.rt_used = false;
         let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
-        let rt_group = if frame.ray_traced_shadows && sun_shadows {
-            self.build_tlas(gpu, encoder, &order)
-                .and_then(|()| self.rt_scene_group(gpu))
+        let rt_shadows = frame.ray_traced_shadows && sun_shadows;
+        let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
+        let tlas_built =
+            (rt_shadows || lueur_hw) && self.build_tlas(gpu, encoder, &order).is_some();
+        // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
+        if lueur_on {
+            let lueur_light = LueurLight {
+                sun_dir: light.direction,
+                sun_color: light.color * light.intensity.max(0.0),
+                sun_on: light.intensity > 0.0,
+                sky: Vec3::new(
+                    plan.uniform.sky[0],
+                    plan.uniform.sky[1],
+                    plan.uniform.sky[2],
+                ),
+                points: frame
+                    .point_lights
+                    .iter()
+                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+                    .take(MAX_POINT_LIGHTS)
+                    .map(|p| (p.position, p.range, p.color * p.intensity))
+                    .collect(),
+            };
+            let tlas = if lueur_hw && tlas_built {
+                self.rt.as_ref().and_then(|rt| rt.tracer.tlas())
+            } else {
+                None
+            };
+            if self.lueur.prepare(
+                gpu,
+                encoder,
+                &settings.lueur,
+                frame.camera.position,
+                &lueur_light,
+                &order,
+                (frame.dt, frame.continuous),
+                tlas,
+            ) {
+                self.groups_dirty = true;
+            }
+        } else {
+            let reason = if settings.lueur.enabled {
+                "scène vide"
+            } else {
+                "désactivé (réglage « lueur » ; repli : sondes « gi » de la phase 20)"
+            };
+            self.lueur.disable(&gpu.queue, reason);
+        }
+        if self.groups_dirty {
+            self.rebuild_groups(&gpu.device);
+        }
+        let rt_group = if rt_shadows && tlas_built {
+            self.rt_scene_group(gpu)
         } else {
             None
         };
@@ -2272,7 +2402,9 @@ impl Renderer3d {
                     settings.contact_shadows.length,
                     settings.contact_shadows.intensity,
                 )),
-            gi_strength: if plan.gi_on {
+            gi_strength: if lueur_on {
+                settings.lueur.intensity
+            } else if plan.gi_on {
                 settings.gi.intensity
             } else {
                 0.0

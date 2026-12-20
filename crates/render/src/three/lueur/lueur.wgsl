@@ -1,0 +1,427 @@
+// Phase 70 — Lueur : passes de calcul de l'éclairage global dynamique.
+//
+// À chaque image (dans cet ordre) :
+//   1. `clear` + `splat` + `finalize` (seulement si la scène ou une cascade a bougé) :
+//      les champs de distance des modèles sont assemblés dans les volumes de la scène
+//      (clé atomique = distance quantifiée | couleur 565, le plus proche gagne) ;
+//   2. `light` : cache monde — chaque voxel de surface reçoit, pour ses 6 faces, le soleil
+//      (rayon d'ombre), les lumières ponctuelles et la lumière indirecte des sondes ;
+//   3. `relocate` : les sondes coincées dans un mur sont poussées dehors (ou éteintes) ;
+//   4. `trace` : chaque sonde lance ses rayons (champ de distance, ou RT matériel) et lit
+//      la lumière du cache monde au point touché (le ciel si le rayon se perd) ;
+//   5. `blend` : intégration des rayons en irradiance (octaèdre 6×6) et en distances
+//      moyennes (visibilité), mélangées à l'image précédente (cache de radiance).
+// Les rebonds multiples viennent de la boucle cache monde → sondes → cache monde.
+
+@group(0) @binding(0) var<uniform> lueur: LueurParams;
+@group(0) @binding(1) var<storage, read_write> keys: array<atomic<u32>>;
+@group(0) @binding(2) var<storage, read> mesh_fields: array<u32>;
+@group(0) @binding(3) var<storage, read> splats: array<Splat>;
+@group(0) @binding(5) var field_out: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(6) var lueur_field: texture_3d<f32>;
+@group(0) @binding(7) var lueur_sampler: sampler;
+@group(0) @binding(8) var lueur_irr: texture_2d<f32>;
+@group(0) @binding(9) var lueur_vis: texture_2d<f32>;
+@group(0) @binding(10) var<storage, read> lueur_probes: array<ProbeState>;
+@group(0) @binding(11) var<storage, read_write> probes_rw: array<ProbeState>;
+@group(0) @binding(12) var cache_out: texture_storage_3d<r32uint, write>;
+@group(0) @binding(13) var lueur_cache: texture_3d<u32>;
+@group(0) @binding(14) var<storage, read_write> rays_rw: array<vec4<f32>>;
+@group(0) @binding(15) var<storage, read> rays_ro: array<vec4<f32>>;
+@group(0) @binding(16) var irr_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(17) var vis_out: texture_storage_2d<rgba16float, write>;
+
+const VOXELS_PER_CASCADE: u32 = 131072u;
+const MAX_RAYS: u32 = 64u;
+const EMPTY_KEY: u32 = 0xFFFFFFFFu;
+
+struct Splat {
+    // Monde → coordonnées continues du champ du modèle (en voxels du champ).
+    inv: mat4x4<f32>,
+    // Champ du modèle (en voxels du champ) → monde, partie linéaire : distances hors du
+    // champ mesurées en mètres, même pour une instance étirée.
+    fwd: mat4x4<f32>,
+    // xyz : voxels du champ, w : premier mot dans `mesh_fields`.
+    dims: vec4<u32>,
+    // x : mètres par voxel du champ (échelle minimale de l'instance), yzw : teinte.
+    scale_tint: vec4<f32>,
+    // xyz : premier voxel de la boîte dans la cascade, w : cascade.
+    box_min: vec4<i32>,
+    // xyz : taille de la boîte en voxels, w : premier voxel de ce travail (somme préfixe).
+    box_size: vec4<i32>,
+};
+
+//#lueur_trace
+
+fn cascade_dirty(c: u32) -> bool {
+    return (lueur.frame.w & (1u << c)) != 0u;
+}
+
+// --- 1. Assemblage de la scène ------------------------------------------------------------
+
+@compute @workgroup_size(64)
+fn clear(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= VOXELS_PER_CASCADE * 3u || !cascade_dirty(i / VOXELS_PER_CASCADE) {
+        return;
+    }
+    atomicStore(&keys[i], EMPTY_KEY);
+}
+
+fn field_word(s: Splat, v: vec3<i32>) -> u32 {
+    let d = vec3<i32>(s.dims.xyz);
+    let c = clamp(v, vec3<i32>(0), d - vec3<i32>(1));
+    return mesh_fields[s.dims.w + u32(c.x + d.x * (c.y + d.y * c.z))];
+}
+
+fn field_dist(s: Splat, v: vec3<i32>) -> f32 {
+    return f32(field_word(s, v) >> 24u) * 0.25;
+}
+
+@compute @workgroup_size(64)
+fn splat(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) local: u32) {
+    let gi = (wg.y * lueur.jobs.z + wg.x) * 64u + local;
+    if gi >= lueur.jobs.y || lueur.jobs.x == 0u {
+        return;
+    }
+    // Travail qui contient ce voxel : dernière boîte dont le début est ≤ gi.
+    var lo = 0u;
+    var hi = lueur.jobs.x - 1u;
+    while lo < hi {
+        let mid = (lo + hi + 1u) / 2u;
+        if u32(splats[mid].box_size.w) <= gi {
+            lo = mid;
+        } else {
+            hi = mid - 1u;
+        }
+    }
+    let s = splats[lo];
+    let k = i32(gi) - s.box_size.w;
+    let size = s.box_size.xyz;
+    let local_v = vec3<i32>(k % size.x, (k / size.x) % size.y, k / (size.x * size.y));
+    let v = s.box_min.xyz + local_v;
+    let c = s.box_min.w;
+    if any(v < vec3<i32>(0)) || any(v >= vec3<i32>(FIELD_X, FIELD_Y, FIELD_Z)) {
+        return;
+    }
+    let voxel = lueur.cascades[c].w;
+    let p = lueur.cascades[c].xyz + (vec3<f32>(v) + vec3<f32>(0.5)) * voxel;
+    let fp = (s.inv * vec4<f32>(p, 1.0)).xyz - vec3<f32>(0.5);
+    let dims = vec3<f32>(s.dims.xyz) - vec3<f32>(1.0);
+    let g = clamp(fp, vec3<f32>(0.0), dims);
+    let outside = length((s.fwd * vec4<f32>(fp - g, 0.0)).xyz);
+    // Distance trilinéaire dans le champ du modèle.
+    let b = vec3<i32>(floor(g));
+    let f = g - vec3<f32>(b);
+    let d00 = mix(field_dist(s, b), field_dist(s, b + vec3<i32>(1, 0, 0)), f.x);
+    let d10 = mix(field_dist(s, b + vec3<i32>(0, 1, 0)), field_dist(s, b + vec3<i32>(1, 1, 0)), f.x);
+    let d01 = mix(field_dist(s, b + vec3<i32>(0, 0, 1)), field_dist(s, b + vec3<i32>(1, 0, 1)), f.x);
+    let d11 = mix(field_dist(s, b + vec3<i32>(0, 1, 1)), field_dist(s, b + vec3<i32>(1, 1, 1)), f.x);
+    let d_in = mix(mix(d00, d10, f.y), mix(d01, d11, f.y), f.z);
+    // Intérieur : échelle minimale (borne basse sûre) ; extérieur : vraie distance en mètres.
+    let world = max(outside, d_in * s.scale_tint.x - outside);
+    let stored = world / voxel - lueur.misc.x;
+    let enc = u32(clamp((stored + 4.0) * 16.0, 0.0, 65534.0));
+    let word = field_word(s, vec3<i32>(round(g)));
+    let rgb = vec3<f32>(f32(word & 255u), f32((word >> 8u) & 255u), f32((word >> 16u) & 255u)) / 255.0
+        * s.scale_tint.yzw;
+    let q = vec3<u32>(round(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * vec3<f32>(31.0, 63.0, 31.0)));
+    let key = (enc << 16u) | (q.x << 11u) | (q.y << 5u) | q.z;
+    let index = u32(c) * VOXELS_PER_CASCADE + u32(v.x + FIELD_X * (v.y + FIELD_Y * v.z));
+    atomicMin(&keys[index], key);
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn finalize(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= u32(FIELD_X) || id.y >= u32(FIELD_Y * MAX_LUEUR_CASCADES) || id.z >= u32(FIELD_Z) {
+        return;
+    }
+    let c = id.y / u32(FIELD_Y);
+    if !cascade_dirty(c) {
+        return;
+    }
+    let voxel = lueur.cascades[c].w;
+    let v = vec3<u32>(id.x, id.y % u32(FIELD_Y), id.z);
+    let key = atomicLoad(&keys[c * VOXELS_PER_CASCADE + v.x + u32(FIELD_X) * (v.y + u32(FIELD_Y) * v.z)]);
+    var out = vec4<f32>((lueur.misc.z - lueur.misc.x) * voxel, 0.0, 0.0, 0.0);
+    if key != EMPTY_KEY {
+        let d = (f32(key >> 16u) / 16.0 - 4.0) * voxel;
+        let rgb = vec3<f32>(f32((key >> 11u) & 31u) / 31.0, f32((key >> 5u) & 63u) / 63.0, f32(key & 31u) / 31.0);
+        out = vec4<f32>(d, rgb);
+    }
+    textureStore(field_out, vec3<i32>(id), out);
+}
+
+// --- 2. Cache monde -----------------------------------------------------------------------
+
+@compute @workgroup_size(4, 4, 4)
+fn light(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= u32(FIELD_X) || id.y >= u32(FIELD_Y * MAX_LUEUR_CASCADES) || id.z >= u32(FIELD_Z) {
+        return;
+    }
+    let c = i32(id.y) / FIELD_Y;
+    if c >= lueur_cascade_count() {
+        return;
+    }
+    let v = vec3<i32>(i32(id.x), i32(id.y) % FIELD_Y, i32(id.z));
+    let voxel = lueur_voxel(c);
+    let field = textureLoad(lueur_field, vec3<i32>(id), 0);
+    if field.r > voxel * 1.5 {
+        for (var face = 0; face < 6; face++) {
+            textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(0u));
+        }
+        return;
+    }
+    let albedo = min(field.gba, vec3<f32>(0.9));
+    let p = lueur.cascades[c].xyz + (vec3<f32>(v) + vec3<f32>(0.5)) * voxel;
+    let to_sun = -normalize(lueur.sun_dir.xyz);
+    let far = length(lueur_extent(lueur_cascade_count() - 1));
+    let steps = i32(lueur.misc.w);
+    for (var face = 0; face < 6; face++) {
+        let n = lueur_axis(face);
+        let start = p + n * voxel;
+        // Face enfouie (dans un mur, un sol) : personne ne la voit, et la lumière d'en
+        // face (de l'autre côté du mur) fuirait par elle. Marquée pour être ignorée.
+        if lueur_distance(start).x < -voxel * 0.25 {
+            textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(LUEUR_BURIED));
+            continue;
+        }
+        var e = vec3<f32>(0.0);
+        let ndl = dot(n, to_sun);
+        if lueur.sun_dir.w > 0.5 && ndl > 0.0 {
+            e += lueur.sun_color.rgb * ndl * lueur_shadow(start, to_sun, far, steps);
+        }
+        for (var i = 0u; i < lueur.frame.z; i++) {
+            let pos = lueur.points[i * 2u];
+            let l = pos.xyz - p;
+            let dist = length(l);
+            if dist >= pos.w || dist < 1e-3 {
+                continue;
+            }
+            let dir = l / dist;
+            let pdl = dot(n, dir);
+            if pdl <= 0.0 {
+                continue;
+            }
+            let ratio = dist / pos.w;
+            let window = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
+            let atten = window * window / (dist * dist + 1.0);
+            let vis = lueur_shadow(start, dir, max(dist - voxel, 0.0), 32);
+            e += lueur.points[i * 2u + 1u].rgb * atten * pdl * vis;
+        }
+        // Lumière indirecte (image précédente) : un rebond de plus à chaque image.
+        let irr = lueur_irradiance(p + n * voxel * 0.5, n, n, 0.0);
+        e += irr.rgb;
+        let radiance = albedo * e / LUEUR_PI;
+        textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(lueur_pack_rgb9e5(radiance)));
+    }
+}
+
+// --- 3. Sondes : sortie des murs ----------------------------------------------------------
+
+fn local_probe(l: i32) -> vec3<i32> {
+    return vec3<i32>(l % PROBE_X, (l / PROBE_X) % PROBE_Y, l / (PROBE_X * PROBE_Y));
+}
+
+@compute @workgroup_size(64)
+fn relocate(@builtin(global_invocation_id) id: vec3<u32>) {
+    let idx = i32(id.x);
+    let c = idx / PROBES_PER_CASCADE;
+    if c >= lueur_cascade_count() {
+        return;
+    }
+    let i = local_probe(idx % PROBES_PER_CASCADE);
+    let slot = lueur_probe_slot(c, i);
+    let index = lueur_probe_index(c, slot);
+    let coord = lueur.bases[c].xyz + i;
+    let old = probes_rw[index];
+    let reset = any(old.coord.xyz != coord) || (lueur.frame.y & 8u) != 0u;
+    let center = lueur_probe_center(c, i);
+    let spacing = lueur_spacing(c);
+    let voxel = lueur_voxel(c);
+    let want = 0.3 * spacing;
+    var pos = center;
+    for (var k = 0; k < 3; k++) {
+        let d = lueur_distance(pos).x;
+        if d >= want {
+            break;
+        }
+        let h = voxel;
+        let grad = vec3<f32>(
+            lueur_distance(pos + vec3<f32>(h, 0.0, 0.0)).x - lueur_distance(pos - vec3<f32>(h, 0.0, 0.0)).x,
+            lueur_distance(pos + vec3<f32>(0.0, h, 0.0)).x - lueur_distance(pos - vec3<f32>(0.0, h, 0.0)).x,
+            lueur_distance(pos + vec3<f32>(0.0, 0.0, h)).x - lueur_distance(pos - vec3<f32>(0.0, 0.0, h)).x,
+        );
+        if dot(grad, grad) < 1e-10 {
+            break;
+        }
+        pos += normalize(grad) * (want - d);
+        let off = pos - center;
+        let len = length(off);
+        if len > 0.45 * spacing {
+            pos = center + off / len * 0.45 * spacing;
+        }
+    }
+    let alive = lueur_distance(pos).x > voxel * lueur.misc.y * 2.0;
+    probes_rw[index] = ProbeState(
+        vec4<f32>(pos - center, select(0.0, 1.0, alive)),
+        vec4<i32>(coord, select(0, 1, reset)),
+    );
+}
+
+// --- 4. Rayons des sondes -----------------------------------------------------------------
+
+fn hash_u32(x: u32) -> u32 {
+    var h = x * 747796405u + 2891336453u;
+    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+    return (h >> 22u) ^ h;
+}
+
+fn rand01(x: u32) -> f32 {
+    return f32(hash_u32(x) & 0xFFFFFFu) / 16777216.0;
+}
+
+// Rotation aléatoire de l'image (même pour toutes les sondes) : quaternion uniforme.
+fn frame_rotation() -> mat3x3<f32> {
+    let f = lueur.frame.x;
+    let u1 = rand01(f * 3u + 1u);
+    let u2 = rand01(f * 3u + 2u) * 2.0 * LUEUR_PI;
+    let u3 = rand01(f * 3u + 3u) * 2.0 * LUEUR_PI;
+    let a = sqrt(1.0 - u1);
+    let b = sqrt(u1);
+    let q = vec4<f32>(a * sin(u2), a * cos(u2), b * sin(u3), b * cos(u3));
+    let x = q.x;
+    let y = q.y;
+    let z = q.z;
+    let w = q.w;
+    return mat3x3<f32>(
+        vec3<f32>(1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y)),
+        vec3<f32>(2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x)),
+        vec3<f32>(2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)),
+    );
+}
+
+// Spirale de Fibonacci sur la sphère.
+fn ray_direction(ray: u32, count: u32, rot: mat3x3<f32>) -> vec3<f32> {
+    let golden = 2.39996323;
+    let z = 1.0 - (2.0 * f32(ray) + 1.0) / f32(count);
+    let r = sqrt(max(1.0 - z * z, 0.0));
+    let phi = golden * f32(ray);
+    return rot * vec3<f32>(r * cos(phi), z, r * sin(phi));
+}
+
+@compute @workgroup_size(64)
+fn trace(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) ray: u32) {
+    let idx = i32(wg.x);
+    let c = idx / PROBES_PER_CASCADE;
+    let rays = u32(lueur.settings.y);
+    if c >= lueur_cascade_count() {
+        return;
+    }
+    let i = local_probe(idx % PROBES_PER_CASCADE);
+    let slot = lueur_probe_slot(c, i);
+    let index = lueur_probe_index(c, slot);
+    let state = lueur_probes[index];
+    if state.offset.w < 0.5 {
+        return;
+    }
+    let origin = lueur_probe_center(c, i) + state.offset.xyz;
+    // Tous les fils du groupe lancent un rayon (pas de divergence autour des requêtes de
+    // rayons) ; seuls les `rays` premiers écrivent.
+    let dir = ray_direction(ray % rays, rays, frame_rotation());
+    let far = length(lueur_extent(lueur_cascade_count() - 1));
+    let t = lueur_trace(origin, dir, far, i32(lueur.misc.w));
+    var out = vec4<f32>(lueur_sky(dir), 1e4);
+    if t >= 0.0 {
+        let hit = origin + dir * (t + lueur_voxel(c) * 0.5);
+        // Touché hors des volumes (RT matériel seulement) : pas de cache, ciel atténué.
+        var radiance = lueur_sky(dir) * 0.25;
+        if lueur_cascade_at(hit, 0.0) >= 0 {
+            radiance = lueur_cache_radiance(hit, dir);
+        }
+        out = vec4<f32>(radiance, t);
+    }
+    if ray < rays {
+        rays_rw[u32(index) * MAX_RAYS + ray] = out;
+    }
+}
+
+// --- 5. Intégration dans l'atlas (cache de radiance) --------------------------------------
+
+var<workgroup> shared_dir: array<vec3<f32>, 64>;
+var<workgroup> shared_ray: array<vec4<f32>, 64>;
+
+// Texel intérieur (coordonnées de tuile 1..6) que recopie un texel de bordure.
+fn border_source(t: vec2<i32>) -> vec2<i32> {
+    var s = t;
+    let edge_x = t.x == 0 || t.x == TILE - 1;
+    let edge_y = t.y == 0 || t.y == TILE - 1;
+    if edge_x && edge_y {
+        s = vec2<i32>(select(1, TILE - 2, t.x == 0), select(1, TILE - 2, t.y == 0));
+    } else if edge_y {
+        s = vec2<i32>(TILE - 1 - t.x, select(TILE - 2, 1, t.y == 0));
+    } else if edge_x {
+        s = vec2<i32>(select(TILE - 2, 1, t.x == 0), TILE - 1 - t.y);
+    }
+    return s;
+}
+
+@compute @workgroup_size(8, 8)
+fn blend(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+    let idx = i32(wg.x);
+    let c = idx / PROBES_PER_CASCADE;
+    if c >= lueur_cascade_count() {
+        return;
+    }
+    let i = local_probe(idx % PROBES_PER_CASCADE);
+    let slot = lueur_probe_slot(c, i);
+    let index = lueur_probe_index(c, slot);
+    let state = lueur_probes[index];
+    let rays = u32(lueur.settings.y);
+    let flat_id = lid.x + lid.y * 8u;
+    let rot = frame_rotation();
+    if flat_id < rays {
+        shared_dir[flat_id] = ray_direction(flat_id, rays, rot);
+        shared_ray[flat_id] = rays_ro[u32(index) * MAX_RAYS + flat_id];
+    }
+    workgroupBarrier();
+    let tile = vec2<i32>(slot.x + PROBE_X * slot.y, slot.z + PROBE_Z * c);
+    let texel = tile * TILE + vec2<i32>(lid.xy);
+    if state.offset.w < 0.5 {
+        textureStore(irr_out, texel, vec4<f32>(0.0));
+        textureStore(vis_out, texel, vec4<f32>(0.0));
+        return;
+    }
+    let src = border_source(vec2<i32>(lid.xy));
+    let oct = (vec2<f32>(src - vec2<i32>(1)) + vec2<f32>(0.5)) / TILE_IN * 2.0 - vec2<f32>(1.0);
+    let n = lueur_oct_decode(oct);
+    let max_d = lueur_spacing(c) * 1.5;
+    var irr = vec3<f32>(0.0);
+    var irr_w = 0.0;
+    var mom = vec2<f32>(0.0);
+    var mom_w = 0.0;
+    for (var r = 0u; r < rays; r++) {
+        let d = shared_dir[r];
+        let cosine = max(dot(n, d), 0.0);
+        let value = shared_ray[r];
+        irr += value.rgb * cosine;
+        irr_w += cosine;
+        let wm = pow(cosine, 40.0);
+        let dist = min(value.w, max_d);
+        mom += vec2<f32>(dist, dist * dist) * wm;
+        mom_w += wm;
+    }
+    let new_irr = irr / max(irr_w, 1e-4) * LUEUR_PI;
+    var new_mom = vec2<f32>(max_d, max_d * max_d);
+    if mom_w > 1e-5 {
+        new_mom = mom / mom_w;
+    }
+    var k = lueur.settings.z;
+    if state.coord.w == 1 {
+        k = 1.0;
+    }
+    let old_irr = textureLoad(lueur_irr, texel, 0).rgb;
+    let old_mom = textureLoad(lueur_vis, texel, 0).rg;
+    textureStore(irr_out, texel, vec4<f32>(mix(old_irr, new_irr, k), 1.0));
+    textureStore(vis_out, texel, vec4<f32>(mix(old_mom, new_mom, k), 0.0, 1.0));
+}

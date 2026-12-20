@@ -842,11 +842,22 @@ fn prepare_post(
         detected_quality: detected.name().to_owned(),
         effective: serde_json::to_value(post.sanitized()).unwrap_or_default(),
         error,
+        lueur: three.lueur_stats().to_json(),
     };
     if world.get_resource::<RenderInfo>() != Some(&info) {
         world.insert_resource(info);
     }
     post
+}
+
+/// Met à jour l'état de Lueur dans [`RenderInfo`] après l'image (outil MCP `get_lueur`).
+fn publish_lueur(world: &mut World, three: &Renderer3d) {
+    let state = three.lueur_stats().to_json();
+    if let Some(mut info) = world.get_resource_mut::<RenderInfo>()
+        && info.lueur != state
+    {
+        info.lueur = state;
+    }
 }
 
 /// Charge un `.glb` dans le moteur 3D d'une fenêtre.
@@ -917,6 +928,7 @@ pub fn render_window(
         ..se_render::Frame3d::new(camera, &instances)
     };
     let status = renderer.render_3d(&frame)?;
+    publish_lueur(world, renderer.renderer_3d()?);
     if !agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
@@ -1061,6 +1073,7 @@ fn offscreen_frame<T>(
         ..se_render::Frame3d::new(camera, &instances)
     };
     let image = render(renderer, &frame)?;
+    publish_lueur(&mut engine.world, renderer.renderer_3d()?);
     if !agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         engine.world.insert_resource(stats);

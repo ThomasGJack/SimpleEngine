@@ -106,6 +106,8 @@ struct MorphInfo {
 @group(0) @binding(9) var gi_tex: texture_2d<f32>;
 @group(0) @binding(10) var env_cube: texture_cube<f32>;
 @group(0) @binding(11) var env_sampler: sampler;
+// Phase 70 : Lueur (cache de radiance, champ de la scène, cache monde), liaisons 13 à 19.
+//#lueur
 
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
@@ -649,7 +651,24 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     // Ambiante hémisphérique : un peu plus claire vers le haut.
     let sky = 0.75 + 0.25 * n.y;
     var ambient_diffuse = scene.ambient.rgb * sky * base.rgb * (1.0 - metallic);
-    if lights.ambient.w > 0.5 {
+    let lueur_on = (lueur.frame.y & 1u) != 0u && scene.camera_pos.w < 0.5;
+    if lueur_on {
+        // Lueur (phase 70) : irradiance du cache de radiance (reflets diffus), décalée vers
+        // la normale et la caméra contre les fuites de lumière.
+        let kd_amb = (vec3<f32>(1.0) - fresnel_schlick(n_dot_v, f0)) * (1.0 - metallic);
+        let li = lueur_irradiance(in.world_pos, n, normalize(n * 0.6 + v * 0.4), 0.75);
+        if li.a > 0.0 {
+            ambient_diffuse = (li.rgb * lueur.settings.w / PI + scene.ambient.rgb * 0.05) * base.rgb * kd_amb;
+        }
+        if (lueur.frame.y & 32u) != 0u {
+            // Vue de diagnostic (SE_LUEUR_DEBUG=2) : cache monde au point affiché.
+            return scene_out(lueur_cache_radiance(in.world_pos + n * 0.05, -n), 1.0, n, roughness);
+        }
+        if (lueur.frame.y & 16u) != 0u {
+            // Vue de diagnostic (SE_LUEUR_DEBUG=1) : irradiance indirecte seule.
+            return scene_out(li.rgb / PI, 1.0, n, roughness);
+        }
+    } else if lights.ambient.w > 0.5 {
         // GI par sondes (phase 20) : lumière rebondie, plus un peu d'ambiante.
         let kd_amb = (vec3<f32>(1.0) - fresnel_schlick(n_dot_v, f0)) * (1.0 - metallic);
         let e = gi_irradiance(in.world_pos, n) * lights.gi_origin.w;
@@ -663,6 +682,12 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         // Sonde de réflexion (phase 20) : mip choisi selon la rugosité.
         env = textureSampleLevel(env_cube, env_sampler, reflected, roughness * lights.probe.w).rgb
             * lights.sky.w;
+    }
+    if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 {
+        // Reflets brillants de Lueur : rayon dans le champ de la scène, lumière du cache
+        // monde au point touché (le SSR de l'écran passe par-dessus).
+        let hit = lueur_reflection(in.world_pos, n, reflected);
+        env = mix(env, hit.rgb, hit.a * (1.0 - roughness / 0.6));
     }
     let ambient_specular = env * fresnel_schlick(n_dot_v, f0) * (1.0 - 0.7 * roughness);
     if shading == 4u {
