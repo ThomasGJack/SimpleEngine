@@ -152,7 +152,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** traverser 16 km² sans écran de chargement ni saccade.
 - **Fait :** crate `se_world` + 7 outils MCP `world_*`. Validation : `crates/world/tests/traverse.rs` (release : aucune tuile manquante, fil principal max < 4 ms et p99 < 2 ms, mémoire bornée).
 
-### [ ] Phase 28 — Remplir le monde et navigation
+### [x] Phase 28 — Remplir le monde et navigation
 - **Livrables :** pinceau de végétation, placement procédural, villes procédurales, kits modulaires ; NavMesh auto et dynamique, flow fields pour les foules.
 - **Validé si :** une ville générée avec 500 PNJ qui s'y déplacent.
 
@@ -192,7 +192,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** voix de proximité, radio / téléphone, canaux ; chat proximité / global / guilde / privé, /me /do, bulles, filtre, traduction IA.
 - **Validé si :** 100 bots parlent en même temps, le son baisse avec la distance.
 
-### [ ] Phase 37 — Comptes, liste de serveurs, file d'attente
+### [x] Phase 37 — Comptes, liste de serveurs, file d'attente
 - **Livrables :** comptes Steam + Discord, liste de serveurs avec filtres, favoris, whitelist, file d'attente, Steam Datagram Relay.
 - **Validé si :** 1200 bots, 200 en file d'attente qui entrent dans l'ordre.
 

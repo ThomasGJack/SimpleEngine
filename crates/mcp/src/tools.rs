@@ -269,5 +269,6 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::assetpipe::assetpipe_tool_defs());
     // Phase 44 : voir la réflexion de l'IA.
     defs.extend(crate::flow_tools::defs());
+    defs.extend(crate::populate::defs());
     defs
 }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/terrain"]
+members = ["crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain"]
 
 [workspace.package]
 version = "0.1.0"
@@ -29,6 +29,7 @@ se_assets = { path = "crates/assets" }
 se_pixel = { path = "crates/pixel" }
 se_build = { path = "crates/build" }
 se_platform = { path = "crates/platform" }
+se_lobby = { path = "crates/lobby" }
 se_tilemap = { path = "crates/tilemap" }
 se_render2d = { path = "crates/render2d" }
 se_deploy = { path = "crates/deploy" }
@@ -38,6 +39,8 @@ se_agents = { path = "crates/agents" }
 se_gen = { path = "crates/gen" }
 se_gamegen = { path = "crates/gamegen" }
 se_world = { path = "crates/world" }
+se_nav = { path = "crates/nav" }
+se_populate = { path = "crates/populate" }
 se_terrain = { path = "crates/terrain" }
 
 # Phase 1 : fenêtre, rendu, maths, images
