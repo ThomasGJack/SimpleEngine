@@ -40,6 +40,7 @@ Dernière mise à jour : phase 25 (2D et 2.5D avancées), après les phases 59 e
 | `assetpipe` (paquet `se_assetpipe`) | Pipeline d'assets : inutilisés, atlas, KTX2/BC7, imports PSD/FBX/Aseprite | 60 | Phase 60 faite (jeu de démo −90 %) |
 | `agents` (paquet `se_agents`) | Agents IA spécialisés, branches de scène, sessions rejouables, coût en tokens, mode nuit, passerelle MCP de flotte (OAuth) | 45 | Phase 45 faite |
 | `gen` (paquet `se_gen`) | Génération de contenu : texte / image → 3D (retopologie, UV, LOD, squelette), textures, sons, musique, voix, guide de style | 46 | Phase 46 faite |
+| `gamegen` (paquet `se_gamegen`) | Un jeu en une conversation : modèles de projets (MMO, survie, RP, life, ferme), niveau, PNJ, quêtes, économie équilibrée, script serveur Luau généré | 47 | Phase 47 faite |
 
 ---
 
@@ -470,6 +471,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
 | `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
 | `tilemap_create`, `tilemap_paint` (tuile, terrain auto-tilé, gomme), `tilemap_import_tmx`, `tilemap_info`, `sprite_normal_map`, `sprite_bake_style` | `crates/mcp/src/twod.rs` | 25 (lumières, parallax, météo, `PixelStyle`, `Billboard` : composants via `create_entity`/`set_component`) |
+| `list_game_templates`, `create_game`, `list_games`, `get_game`, `generate_level`, `create_npc`, `create_quest`, `balance_game` | `crates/mcp/src/gamegen.rs` | 47 |
 
 ---
 
@@ -605,3 +607,17 @@ Tests : `crates/agents/tests/night.rs` (validation : 3 agents en parallèle + 1 
 
 Outils MCP (`crates/mcp/src/generation.rs`, groupe « génération ») : `generate_model`, `generate_model_from_image`, `generate_texture`, `generate_sound`, `generate_music`, `generate_voice`, `get_style_guide`, `set_style_guide` (fichiers dans `<assets>/generated/`, guide dans `<assets>/style.toml`, `confirm` pour remplacer).
 Tests : `crates/gen/tests/village.rs` (validation : 20 objets importés par le lecteur `.glb` du moteur, style cohérent, LOD, squelette), `crates/mcp/tests/gen_tools.rs`. Démo : `cargo run -p se_gen --example village -- <dossier>`.
+
+### gamegen (`se_gamegen`) — phase 47
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `spec` | `crates/gamegen/src/spec.rs` | `GameSpec` (`from_description`, `with_template`), `GameTemplate` (`ALL`, `parse`, `summary`, `default_roles`), `Setting` (`ALL`, `parse`, `as_str`), `ROLES`, `zone_of`, `base_wage`, `safe_slug` | Lecture d'une phrase : modèle, décor, métiers, nombre de joueurs, titre |
+| `level` | `crates/gamegen/src/level.rs` | `Level` (`zone`), `Zone`, `generate_level` | Niveau 2D : sol, routes, place, un bâtiment par lieu, décor selon le cadre |
+| `npc` | `crates/gamegen/src/npc.rs` | `Npc` (`entity`), `create_npc`, `NPC_VERSION` | PNJ employeur depuis une phrase (métier, prénom, dialogue, position devant son lieu) |
+| `quest` | `crates/gamegen/src/quest.rs` | `Quest`, `QuestStep` (`Talk`, `GoTo`), `create_quest`, `validate_quest`, `QUEST_VERSION` | Quête depuis une phrase (étapes dans l'ordre du texte), vérification lisible |
+| `economy` | `crates/gamegen/src/economy.rs` | `Economy` (`for_roles`, `median_wage`, `pay`), `BalanceReport`, `balance_game`, `ECONOMY_VERSION` | Salaires, prix, argent de départ, récompenses équilibrés |
+| `project` | `crates/gamegen/src/project.rs` | `GameProject` (`from_spec`, `regenerate_level`, `add_npc`, `add_quest`, `rebalance`, `sync_scene`, `issues`), `core_script`, `write_project`, `write_core_script`, `load_project`, `create_game`, `WrittenProject`, `PLAYER_SPRITE`, `TICK_RATE` | Projet complet sur disque (`.seproj`, scène, `.seserver`, ressource `.seres` + `server/coeur.luau`, `data/*.json` = source de vérité) |
+
+Outils MCP (`crates/mcp/src/gamegen.rs`, groupe « jeu complet ») : `list_game_templates`, `create_game`, `list_games`, `get_game`, `generate_level`, `create_npc`, `create_quest`, `balance_game` (jeux dans `<racine>/games/<nom>/`, `confirm` pour remplacer).
+Tests : `crates/gamegen/tests/rp_multijoueur.rs` (validation : une phrase → vrai serveur + 2 vrais clients UDP ; embauche, quête, paie décidées par le serveur), `crates/mcp/tests/game_tools.rs`. Démo : `cargo run -p se_gamegen --example rp -- <dossier>`.
