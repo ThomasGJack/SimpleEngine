@@ -34,7 +34,12 @@ struct Report {
     min_head_clearance: f32,
 }
 
-fn run(push: [f32; 3], ground: &dyn GroundQuery, start: Vec3, ticks: usize) -> (Report, ActiveRagdoll) {
+fn run(
+    push: [f32; 3],
+    ground: &dyn GroundQuery,
+    start: Vec3,
+    ticks: usize,
+) -> (Report, ActiveRagdoll) {
     let s = model();
     let clip = s.clip_index("repos").map(|i| s.clips[i].clone());
     let dt = 0.05;
@@ -46,12 +51,16 @@ fn run(push: [f32; 3], ground: &dyn GroundQuery, start: Vec3, ticks: usize) -> (
     };
     let head = s.node_index("tete").unwrap();
     let torso = s.node_index("torse").unwrap();
-    let hands = [s.node_index("main.G").unwrap(), s.node_index("main.D").unwrap()];
+    let hands = [
+        s.node_index("main.G").unwrap(),
+        s.node_index("main.D").unwrap(),
+    ];
     for tick in 0..ticks {
         let t = tick as f32 * dt;
-        let pose = clip
-            .as_ref()
-            .map_or_else(|| LocalPose::rest(&s), |c| LocalPose::sample(&s, c, t, true));
+        let pose = clip.as_ref().map_or_else(
+            || LocalPose::rest(&s),
+            |c| LocalPose::sample(&s, c, t, true),
+        );
         let targets = pose.globals(&s, Mat4::from_translation(root));
         if tick == 5 {
             rag.push = push;
@@ -102,8 +111,15 @@ fn strong_push_falls_protects_and_gets_up() {
     assert!(r.states.contains(&RagdollState::Down), "{r:?}");
     assert!(r.states.contains(&RagdollState::GettingUp), "{r:?}");
     assert_eq!(r.final_state, RagdollState::Standing, "{r:?}");
-    assert_eq!(r.hand_first, Some(true), "les mains doivent toucher le sol en premier : {r:?}");
-    assert!(r.final_root.z > 0.3, "relevé plus loin dans le sens de la poussée : {r:?}");
+    assert_eq!(
+        r.hand_first,
+        Some(true),
+        "les mains doivent toucher le sol en premier : {r:?}"
+    );
+    assert!(
+        r.final_root.z > 0.3,
+        "relevé plus loin dans le sens de la poussée : {r:?}"
+    );
     assert_eq!(rag.falls, 1);
 }
 
