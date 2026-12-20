@@ -3,6 +3,7 @@
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
+use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::{Camera3d, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d};
 use crate::error::format_ids;
 use crate::{GpuContext, ImageData, RenderError};
@@ -196,6 +197,7 @@ pub struct Renderer3d {
     instances: wgpu::Buffer,
     instance_capacity: usize,
     models: Vec<GpuModel>,
+    massive: MassiveRenderer,
 }
 
 fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
@@ -684,6 +686,7 @@ impl Renderer3d {
             instances,
             instance_capacity,
             models: Vec::new(),
+            massive: MassiveRenderer::new(gpu, target_format),
         })
     }
 
@@ -949,6 +952,31 @@ impl Renderer3d {
         if let Some(model) = self.models.get_mut(id.0 as usize) {
             model.bounds = bounds;
         }
+    }
+
+    /// Géométrie massive (phase 21) : champs d'occurrences dessinés à chaque image.
+    #[must_use]
+    pub fn massive(&self) -> &MassiveRenderer {
+        &self.massive
+    }
+
+    /// Géométrie massive, modifiable (retirer un champ…).
+    pub fn massive_mut(&mut self) -> &mut MassiveRenderer {
+        &mut self.massive
+    }
+
+    /// Ajoute un champ d'occurrences massif (forêt, rochers…), dessiné à chaque image.
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] si le modèle est vide.
+    pub fn add_field(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        instances: Vec<ScatterInstance>,
+        settings: FieldSettings,
+    ) -> Result<FieldId, RenderError> {
+        self.massive.add_field(gpu, model, instances, settings)
     }
 
     /// Nombre de modèles chargés.
@@ -1225,6 +1253,9 @@ impl Renderer3d {
             }
         }
 
+        self.massive
+            .prepare(gpu, encoder, &frame.camera, aspect, &frame.light);
+
         let Some(depth) = self.depth.as_ref() else {
             return Ok(());
         };
@@ -1252,6 +1283,7 @@ impl Renderer3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        self.massive.draw(&mut pass);
         if raw.is_empty() {
             return Ok(());
         }
