@@ -65,3 +65,49 @@ l'inventaire, stats…). `admin_player_history` montre les états et ce qui a ch
 
 Version 5 : message client `admin`, message serveur `notice` (annonce, kick, ban, mute,
 réponse admin, info), refus `banned`.
+
+## Anti-triche, modération et RGPD (phase 41)
+
+### Anti-triche
+
+Le serveur observe chaque joueur et bot (`se_admin::guard`) et reconnaît 12 types de triche :
+vitesse, téléportation, sortie du monde (`bounds`), or ou objets gagnés trop vite, vie ou
+inventaire impossibles, actions trop rapides (`stats.actions`), rafales de paquets d'entrées,
+paquets illisibles ou falsifiés, spam et insultes dans le chat, jetons d'admin faux. Chaque
+détection lève une alerte (Discord si configuré) ; après `ban_after` avertissements
+(3 par défaut, en 10 min) le joueur est banni automatiquement (`auto_ban_seconds`).
+
+```toml
+[anticheat]
+bounds = [-600.0, -600.0, 600.0, 600.0]
+gold_path = "inventaire.or"      # chemins dans le composant Data
+gold_per_minute = 5000.0
+ban_after = 3
+```
+
+L'IA lit les détections avec `anticheat_reports` (filtres `player`, `kind`).
+
+### Chat et modération
+
+Les messages du chat passent par le serveur : muet ? trop de messages ? insulte, menace ou
+lien ? Les messages refusés ou douteux vont dans une file que l'IA lit (`moderation_queue`)
+et tranche (`moderation_decide` : ignore, warn, mute, ban). Les joueurs peuvent signaler
+quelqu'un (`NetClient::send_report`) ; l'IA les voit avec `list_reports` et les clôt avec
+`resolve_report`.
+
+### Chiffrement
+
+Avec `secure = true` dans le `.seserver`, netcode chiffre et authentifie chaque paquet et
+n'accepte que les clients porteurs d'un jeton de connexion signé par la clé du serveur
+(`SE_NET_KEY`, créée avec `server --new-net-key`). Le jeton est émis par
+`NetServer::issue_connect_token` et remis au client par un canal sûr (service de connexion,
+Steam) ; le client le passe dans `ClientOptions::connect_token`.
+
+### RGPD
+
+- `gdpr_export_player` : tout ce que le serveur garde sur un joueur (compte, état, sanctions,
+  historique, messages, signalements, détections), écrit aussi dans `<save-dir>/admin/exports/`.
+- `gdpr_delete_player` (`confirm: true`) : supprime le compte en base, la session,
+  l'historique, les messages et les détections, et déconnecte le joueur. Les bans en cours
+  restent sous un pseudonyme (intérêt légitime : empêcher le retour d'un tricheur). Un joueur
+  hors ligne s'efface avec son `token`. Réservé au rôle `owner` (permission `privacy`).

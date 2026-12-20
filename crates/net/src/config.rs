@@ -29,6 +29,9 @@
 //! restart_warning = 300               # durée du compte à rebours annoncé (s)
 //! backup_every = 60                   # sauvegarde toutes les N minutes (0 = jamais)
 //! backup_keep = 10                    # archives gardées (local + S3)
+//! # Phase 41 : chiffrement netcode avec de vrais jetons de connexion (clé dans SE_NET_KEY,
+//! # 64 caractères hexadécimaux, jamais dans le fichier).
+//! secure = true
 //! ```
 
 use std::net::IpAddr;
@@ -137,6 +140,11 @@ pub struct ServerConfig {
     /// Nombre d'archives de sauvegarde gardées (local et S3).
     #[serde(default = "ServerConfig::default_backup_keep")]
     pub backup_keep: usize,
+    /// Phase 41 : mode sécurisé de netcode — paquets chiffrés et authentifiés
+    /// (ChaCha20-Poly1305) avec des jetons de connexion signés par la clé du serveur
+    /// (variable [`crate::NET_KEY_ENV`]). Sans jeton valide, un client ne peut pas entrer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secure: bool,
 }
 
 impl Default for ServerConfig {
@@ -166,6 +174,7 @@ impl Default for ServerConfig {
             restart_warning: Self::default_restart_warning(),
             backup_every: 0,
             backup_keep: Self::default_backup_keep(),
+            secure: false,
         }
     }
 }

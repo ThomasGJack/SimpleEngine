@@ -52,7 +52,8 @@ pub use protocol::{
 };
 pub use replication::{LOCAL_FIELDS, ReplicationRegistry, TRANSFORM3D};
 pub use server::{
-    Admission, Bot, FireRequest, JoinFilter, JoinReport, LobbyEvent, NetServer, PlayerSession,
-    QueueMember, QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats,
+    Admission, Bot, CONNECT_TOKEN_SECONDS, FireRequest, JoinFilter, JoinReport, LobbyEvent,
+    NET_KEY_BYTES, NET_KEY_ENV, NetServer, PlayerSession, QueueMember, QueueRow, ServerEvent,
+    SessionLoader, SessionToken, ViewerInfo, ViewerStats, new_net_key, parse_net_key,
 };
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

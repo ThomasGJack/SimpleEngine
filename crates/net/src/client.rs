@@ -77,6 +77,9 @@ pub struct ClientOptions {
     /// Reconnexion automatique après une coupure : durée maximale des essais
     /// ([`RECONNECT_WINDOW`] par défaut ; zéro = désactivée).
     pub reconnect_for: Duration,
+    /// Jeton de connexion du mode sécurisé (phase 41), émis par
+    /// `NetServer::issue_connect_token` ; `None` = serveur non sécurisé.
+    pub connect_token: Option<Vec<u8>>,
     /// Phase 37 : preuve de compte (Steam, Discord, dev) jointe au `hello`.
     pub account: Option<se_lobby::AccountProof>,
     /// Phase 37 : mot de passe du serveur.
@@ -95,6 +98,7 @@ impl ClientOptions {
             lag: LagSettings::default(),
             interpolation_delay: DEFAULT_INTERPOLATION_DELAY,
             reconnect_for: RECONNECT_WINDOW,
+            connect_token: None,
             account: None,
             password: None,
         }
@@ -261,6 +265,7 @@ pub struct NetClient {
     queue: Option<QueueStatus>,
     /// Messages du serveur reçus (les 20 derniers).
     notices: VecDeque<ServerNotice>,
+    chat: VecDeque<(String, String)>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -295,6 +300,49 @@ impl NetClient {
         };
         self.client
             .send_message(CHANNEL_RELIABLE, encode_json(&message));
+        true
+    }
+
+    /// Envoie un message du chat (phase 41) ; le serveur le filtre avant de le diffuser.
+    /// Renvoie `false` hors jeu.
+    pub fn send_chat(&mut self, text: &str) -> bool {
+        self.send_reliable_message(&ClientMessage::Chat {
+            text: text.to_owned(),
+        })
+    }
+
+    /// Signale un joueur (phase 41). Renvoie `false` hors jeu.
+    pub fn send_report(&mut self, target: &str, reason: &str) -> bool {
+        self.send_reliable_message(&ClientMessage::Report {
+            target: target.to_owned(),
+            reason: reason.to_owned(),
+        })
+    }
+
+    /// Messages du chat reçus (auteur, texte), les 50 derniers.
+    #[must_use]
+    pub fn chat(&self) -> &VecDeque<(String, String)> {
+        &self.chat
+    }
+
+    /// Envoie des octets bruts, sans vérification : sert uniquement aux tests de
+    /// l'anti-triche (simuler un client modifié qui inonde ou falsifie ses paquets).
+    #[doc(hidden)]
+    pub fn send_raw(&mut self, reliable: bool, bytes: Vec<u8>) {
+        let channel = if reliable {
+            CHANNEL_RELIABLE
+        } else {
+            CHANNEL_UNRELIABLE
+        };
+        self.client.send_message(channel, bytes);
+    }
+
+    fn send_reliable_message(&mut self, message: &ClientMessage) -> bool {
+        if self.state != ClientState::Connected {
+            return false;
+        }
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(message));
         true
     }
 
@@ -344,6 +392,7 @@ impl NetClient {
             combat: Vec::new(),
             queue: None,
             notices: VecDeque::new(),
+            chat: VecDeque::new(),
         })
     }
 
@@ -439,14 +488,23 @@ fn open_transport(options: &ClientOptions) -> Result<NetcodeClientTransport, Net
             reason: e.to_string(),
         })?;
         let socket = LaggySocket::new(socket, options.lag).map_err(NetError::transport)?;
-        let client_id = u64::from_le_bytes(generate_random_bytes::<8>());
-        let authentication = ClientAuthentication::Unsecure {
-            socket_id: 0,
-            server_addr: options.server,
-            client_id,
-            user_data: None,
-            protocol_id: NETCODE_PROTOCOL_ID,
-        };
+        let authentication =
+            if let Some(bytes) = &options.connect_token {
+                let connect_token = renet2_netcode::ConnectToken::read(&mut bytes.as_slice())
+                    .map_err(|e| NetError::Decode {
+                        what: "jeton de connexion",
+                        reason: format!("{e:?}"),
+                    })?;
+                ClientAuthentication::Secure { connect_token }
+            } else {
+                ClientAuthentication::Unsecure {
+                    socket_id: 0,
+                    server_addr: options.server,
+                    client_id: u64::from_le_bytes(generate_random_bytes::<8>()),
+                    user_data: None,
+                    protocol_id: NETCODE_PROTOCOL_ID,
+                }
+            };
         NetcodeClientTransport::new(now_since_epoch(), authentication, socket)
             .map_err(NetError::transport)
     }
@@ -759,6 +817,12 @@ impl NetClient {
                 });
                 while self.notices.len() > 20 {
                     self.notices.pop_front();
+                }
+            }
+            ServerMessage::Chat { from, text } => {
+                self.chat.push_back((from, text));
+                while self.chat.len() > 50 {
+                    self.chat.pop_front();
                 }
             }
             ServerMessage::Restarting { message } => {
