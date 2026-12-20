@@ -17,6 +17,10 @@
 //! - **quantification** : positions sur 16 bits autour du centre de la cellule ;
 //! - **priorité par distance** : budget d'octets par instantané, les plus proches d'abord ;
 //! - **tick lointain réduit** : au-delà d'une cellule, 10 Hz au lieu de 20.
+//!
+//! 3D (phase 18) : une entité à `Transform3d` est vue par l'AOI et la prédiction dans son
+//! plan au sol (X, −Z) ; sa hauteur et son lacet voyagent dans des instantanés de dimension
+//! 3. Avec `player_model` dans la configuration, joueurs et bots sont des modèles animés.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -31,16 +35,22 @@ use renet2_netcode::{
     BoxedSocket, NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig,
     generate_random_bytes,
 };
-use se_ecs::{ComponentRegistry, Name, SerializedComponents, Sprite, Transform};
+use se_ecs::{
+    ComponentRegistry, Model3d, Name, SerializedComponents, Sprite, Transform, Transform3d,
+};
 
 use crate::aoi::{AoiGrid, Cell, ENTER_RADIUS, LEAVE_RADIUS};
 use crate::bots::BotBrain;
 use crate::config::RespawnMode;
-use crate::movement::{MoveInput, NetId, Player, Replicated, apply_input, player_color};
+use crate::movement::{
+    MoveInput, NetId, Player, Replicated, apply_input, apply_input_facing, from_plane, plane_of,
+    player_color,
+};
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, InputFrame, NETCODE_PROTOCOL_ID,
-    POSITION_STEP, PROTOCOL_VERSION, RejectReason, SNAPSHOT_HEADER_BYTES, ServerMessage, Snapshot,
-    SnapshotEntity, connection_config, decode_json, encode_json, entry_size, quantize_angle,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame,
+    NETCODE_PROTOCOL_ID, POSITION_STEP, PROTOCOL_VERSION, RejectReason, SNAPSHOT_DIMENSION_2D,
+    SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES_3D, ServerMessage, Snapshot, SnapshotEntity,
+    connection_config, decode_json, encode_json, entry_size_for, quantize_angle,
 };
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
@@ -67,6 +77,8 @@ const REFRESH_TICKS: u32 = 40;
 /// `COMPONENT_CHECK_TICKS` (étalé selon l'identifiant) : une couleur changée arrive en
 /// 200 ms au plus, sans sérialiser 1000 entités à chaque tick.
 const COMPONENT_CHECK_TICKS: u32 = 4;
+/// Ticks sans déplacement avant qu'un avatar 3D passe « immobile » (200 ms à 20 Hz).
+const MOVING_HOLD_TICKS: u8 = 4;
 /// Surcoût estimé par paquet (UDP + IP + `netcode` + `renet2`), pour les mesures de débit.
 pub const PACKET_OVERHEAD: usize = 28 + 40;
 
@@ -194,8 +206,14 @@ struct Tracked {
     components: SerializedComponents,
     position: Vec2,
     rotation: f32,
+    /// Hauteur (Y) d'une entité 3D, 0 en 2D.
+    height: f32,
+    /// Drapeaux 3D (avatar, en mouvement).
+    flags: u8,
+    /// Ticks consécutifs sans déplacement.
+    still_ticks: u8,
     /// État quantifié absolu (comparaison pour le delta).
-    key: (i32, i32, u8),
+    key: StateKey,
     /// Cellule de la grille AOI.
     cell: Cell,
 }
@@ -203,7 +221,7 @@ struct Tracked {
 /// Ce qu'un spectateur sait d'une entité.
 #[derive(Debug, Clone, Copy)]
 struct Known {
-    sent: Option<(i32, i32, u8)>,
+    sent: Option<StateKey>,
     redundant: u8,
 }
 
@@ -265,6 +283,8 @@ pub struct NetServer {
     tick: u32,
     events: Vec<ServerEvent>,
     bytes_sent_last_tick: usize,
+    /// Dimension des instantanés de ce tick (3 dès qu'une entité répliquée est en 3D).
+    dimension: u8,
     session_loader: Option<SessionLoader>,
     departed: Vec<PlayerSession>,
     /// Phase 37 : file d'attente, liste blanche, comptes.
@@ -292,12 +312,36 @@ fn spawn_point(spawn: Vec2, index: u64) -> Vec2 {
     spawn + Vec2::new((index % 5) as f32 * 1.5, (index / 5 % 5) as f32 * -1.5)
 }
 
-fn key_of(position: Vec2, rotation: f32) -> (i32, i32, u8) {
+/// État quantifié absolu : X, Y du plan, hauteur, rotation, drapeaux.
+type StateKey = (i32, i32, i32, u8, u8);
+
+fn key_of(position: Vec2, height: f32, rotation: f32, flags: u8) -> StateKey {
     (
         (position.x / POSITION_STEP).round() as i32,
         (position.y / POSITION_STEP).round() as i32,
+        (height / POSITION_STEP).round() as i32,
         quantize_angle(rotation),
+        flags,
     )
+}
+
+/// Pose d'une entité dans le plan de jeu : (`Transform` du plan, hauteur). Une entité à
+/// `Transform3d` est projetée au sol (voir [`plane_of`]) ; sinon son `Transform` 2D.
+fn plane_pose(world: &World, entity: Entity) -> Option<(Transform, f32)> {
+    if let Some(t3) = world.get::<Transform3d>(entity) {
+        return Some(plane_of(t3));
+    }
+    world.get::<Transform>(entity).map(|t| (*t, 0.0))
+}
+
+/// Écrit la pose du plan dans l'entité (`Transform3d` si elle en a un, sinon `Transform`).
+fn set_plane_pose(world: &mut World, entity: Entity, plane: Transform) {
+    if let Some(mut t3) = world.get_mut::<Transform3d>(entity) {
+        let height = t3.translation.y;
+        *t3 = from_plane(&t3, &plane, height);
+    } else if let Some(mut t) = world.get_mut::<Transform>(entity) {
+        *t = plane;
+    }
 }
 
 impl NetServer {
@@ -389,6 +433,11 @@ impl NetServer {
             tick: 0,
             events: Vec::new(),
             bytes_sent_last_tick: 0,
+            dimension: if config.is_3d() {
+                SNAPSHOT_DIMENSION_3D
+            } else {
+                SNAPSHOT_DIMENSION_2D
+            },
             session_loader: None,
             departed: Vec::new(),
             lobby,
@@ -432,8 +481,8 @@ impl NetServer {
                 let position = self
                     .viewers
                     .get(net_id)
-                    .and_then(|v| world.get::<Transform>(v.entity))
-                    .map_or(session.position, |t| t.translation);
+                    .and_then(|v| plane_pose(world, v.entity))
+                    .map_or(session.position, |(t, _)| t.translation);
                 Some(PlayerSession {
                     token: token.clone(),
                     name: session.name.clone(),
@@ -503,9 +552,8 @@ impl NetServer {
                     net_id: *net_id,
                     bot: client_id.is_none(),
                     client_id,
-                    position: world
-                        .get::<Transform>(v.entity)
-                        .map_or(Vec2::ZERO, |t| t.translation),
+                    position: plane_pose(world, v.entity)
+                        .map_or(Vec2::ZERO, |(t, _)| t.translation),
                     bytes_per_sec: v.bytes_per_sec(),
                     measured_bytes_per_sec: client_id.map(|id| self.server.bytes_sent_per_sec(id)),
                     rtt_ms: client_id.map(|id| self.server.rtt(id) * 1000.0),
@@ -609,7 +657,7 @@ impl NetServer {
             && let Some(viewer) = self.viewers.remove(&net_id)
         {
             if let Some(session) = self.sessions.get_mut(&token) {
-                if let Some(t) = world.get::<Transform>(viewer.entity) {
+                if let Some((t, _)) = plane_pose(world, viewer.entity) {
                     session.position = t.translation;
                 }
                 session.connected = false;
@@ -759,22 +807,33 @@ impl NetServer {
         color: [f32; 4],
         client_id: u64,
     ) -> (u32, Entity) {
-        let mut sprite = Sprite::new(self.config.player_sprite.clone());
-        sprite.color = color;
         let net_id = self.alloc_net_id();
-        let entity = world
-            .spawn((
-                Transform::from_xy(position.x, position.y),
-                sprite,
-                Name::new(name),
-                Player {
-                    client_id,
-                    name: name.to_owned(),
-                },
-                Replicated,
-                NetId(net_id),
-            ))
-            .id();
+        let common = (
+            Name::new(name),
+            Player {
+                client_id,
+                name: name.to_owned(),
+            },
+            Replicated,
+            NetId(net_id),
+        );
+        let entity = match &self.config.player_model {
+            // 3D : modèle posé au sol, teinté de la couleur du joueur. Son animation (marche /
+            // repos) est choisie par chaque client d'après le drapeau `FLAG_MOVING`.
+            Some(model) => {
+                let mut model = Model3d::new(model.clone());
+                model.tint = color;
+                let plane = Transform::from_xy(position.x, position.y);
+                let transform = from_plane(&Transform3d::IDENTITY, &plane, 0.0);
+                world.spawn((transform, model, common)).id()
+            }
+            None => {
+                let mut sprite = Sprite::new(self.config.player_sprite.clone());
+                sprite.color = color;
+                let transform = Transform::from_xy(position.x, position.y);
+                world.spawn((transform, sprite, common)).id()
+            }
+        };
         (net_id, entity)
     }
 
@@ -861,6 +920,8 @@ impl NetServer {
             tick_rate: self.config.tick_rate,
             player_speed: self.config.player_speed,
             resumed,
+            walk_clip: self.config.is_3d().then(|| self.config.walk_clip.clone()),
+            idle_clip: self.config.is_3d().then(|| self.config.idle_clip.clone()),
         };
         self.send_reliable(client_id, &welcome);
         self.events.push(ServerEvent::PlayerJoined {
@@ -931,6 +992,53 @@ impl NetServer {
         ids
     }
 
+    /// Phase 43 : donne un but à un bot (piloté par une IA via MCP), ou le rend à la marche au
+    /// hasard avec `None`. Renvoie le nom du bot.
+    ///
+    /// # Errors
+    /// Message lisible si `net_id` n'est pas un bot, avec les bots existants.
+    pub fn set_bot_goal(&mut self, net_id: u32, goal: Option<Vec2>) -> Result<String, String> {
+        match self.viewers.get_mut(&net_id) {
+            Some(Viewer {
+                kind: ViewerKind::Bot { brain },
+                name,
+                ..
+            }) => {
+                brain.set_goal(goal);
+                Ok(name.clone())
+            }
+            _ => {
+                let mut bots: Vec<u32> = self
+                    .viewers
+                    .iter()
+                    .filter(|(_, v)| matches!(v.kind, ViewerKind::Bot { .. }))
+                    .map(|(id, _)| *id)
+                    .collect();
+                bots.sort_unstable();
+                let shown: Vec<String> = bots.iter().take(20).map(u32::to_string).collect();
+                Err(format!(
+                    "bot {net_id} introuvable ; bots existants ({}) : {}{}",
+                    bots.len(),
+                    if shown.is_empty() {
+                        "aucun (spawn_bots d'abord)".to_owned()
+                    } else {
+                        shown.join(", ")
+                    },
+                    if bots.len() > 20 { "…" } else { "" }
+                ))
+            }
+        }
+    }
+
+    /// But actuel d'un bot (`None` : marche au hasard ou pas un bot).
+    #[must_use]
+    pub fn bot_goal(&self, net_id: u32) -> Option<Vec2> {
+        match self.viewers.get(&net_id).map(|v| &v.kind) {
+            Some(ViewerKind::Bot { brain }) => brain.goal(),
+            _ => None,
+        }
+    }
+
     /// Retire `count` bots (les plus récents), ou tous si `None`. Renvoie le nombre retiré.
     pub fn kick_bots(&mut self, world: &mut World, count: Option<usize>) -> usize {
         let mut bots: Vec<u32> = self
@@ -956,10 +1064,17 @@ impl NetServer {
     /// dans la suite) est sautée dès qu'une plus récente est disponible.
     pub fn apply_inputs(&mut self, world: &mut World, dt: f32) {
         let speed = self.config.player_speed;
+        let three_d = self.config.is_3d();
+        let step = if three_d {
+            apply_input_facing
+        } else {
+            apply_input
+        };
         for viewer in self.viewers.values_mut() {
-            let Some(mut transform) = world.get_mut::<Transform>(viewer.entity) else {
+            let Some((start, _)) = plane_pose(world, viewer.entity) else {
                 continue;
             };
+            let mut transform = start;
             match &mut viewer.kind {
                 ViewerKind::Remote { .. } => {
                     let count = if viewer.inputs.len() > INPUT_BACKLOG {
@@ -972,13 +1087,16 @@ impl NetServer {
                             break;
                         };
                         viewer.last_applied = seq;
-                        *transform = apply_input(*transform, input, dt, speed);
+                        transform = step(transform, input, dt, speed);
                     }
                 }
                 ViewerKind::Bot { brain } => {
                     let input = brain.next_input(transform.translation);
-                    *transform = apply_input(*transform, input, dt, speed);
+                    transform = step(transform, input, dt, speed);
                 }
+            }
+            if transform != start {
+                set_plane_pose(world, viewer.entity, transform);
             }
         }
     }
@@ -1031,7 +1149,9 @@ impl NetServer {
         let Some(me) = self.tracked.get(&viewer_id) else {
             return 0;
         };
-        let (my_position, my_rotation) = (me.position, me.rotation);
+        let (my_position, my_rotation, my_height, my_flags) =
+            (me.position, me.rotation, me.height, me.flags);
+        let dimension = self.dimension;
         let cell = self.grid.cell_of(my_position);
         let origin = self.grid.cell_center(cell);
         let mut reliable: Vec<Vec<u8>> = Vec::new();
@@ -1134,7 +1254,7 @@ impl NetServer {
         }
         // Seuls les plus proches tiennent dans le budget : sélection partielle (O(n)) puis tri
         // de ceux-là seulement, au lieu de trier toute la foule.
-        let fits = SNAPSHOT_BUDGET / entry_size(1) + 1;
+        let fits = SNAPSHOT_BUDGET / entry_size_for(1, dimension) + 1;
         let by_distance = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
         if candidates.len() > fits {
             candidates.select_nth_unstable_by(fits, by_distance);
@@ -1144,7 +1264,7 @@ impl NetServer {
         let mut budget = SNAPSHOT_BUDGET;
         let mut entities = Vec::with_capacity(candidates.len());
         for (_, net_id) in candidates {
-            let size = entry_size(net_id);
+            let size = entry_size_for(net_id, dimension);
             if size > budget {
                 break; // les plus lointains attendent le tick suivant
             }
@@ -1163,9 +1283,12 @@ impl NetServer {
                 net_id,
                 position: t.position,
                 rotation: t.rotation,
+                height: t.height,
+                flags: t.flags,
             });
         }
         let snapshot = Snapshot {
+            dimension,
             tick,
             ack_input: viewer.last_applied,
             origin,
@@ -1173,11 +1296,13 @@ impl NetServer {
                 net_id: viewer_id,
                 position: my_position,
                 rotation: my_rotation,
+                height: my_height,
+                flags: my_flags,
             }),
             entities,
         }
         .encode();
-        debug_assert!(snapshot.len() <= SNAPSHOT_HEADER_BYTES + SNAPSHOT_BUDGET);
+        debug_assert!(snapshot.len() <= SNAPSHOT_HEADER_BYTES_3D + SNAPSHOT_BUDGET);
         let mut bytes = snapshot.len() + PACKET_OVERHEAD;
         bytes += reliable.iter().map(Vec::len).sum::<usize>();
         if let ViewerKind::Remote { client_id } = viewer.kind {
@@ -1193,14 +1318,36 @@ impl NetServer {
 
     /// Attribue les `NetId`, relève positions, cellules, disparitions et composants modifiés.
     fn track_entities(&mut self, world: &mut World, registry: &ComponentRegistry) -> Changes {
-        let mut query = world.query::<(Entity, &Replicated, Option<&NetId>, Option<&Transform>)>();
-        let found: Vec<(Entity, Option<NetId>, Transform)> = query
+        let mut query = world.query::<(
+            Entity,
+            &Replicated,
+            Option<&NetId>,
+            Option<&Transform>,
+            Option<&Transform3d>,
+            bevy_ecs::query::Has<Player>,
+        )>();
+        let mut any_3d = self.config.is_3d();
+        let found: Vec<(Entity, Option<NetId>, Transform, f32, bool)> = query
             .iter(world)
-            .map(|(e, _, id, t)| (e, id.copied(), t.copied().unwrap_or_default()))
+            .map(|(e, _, id, t, t3, player)| {
+                let (plane, height) = match t3 {
+                    Some(t3) => {
+                        any_3d = true;
+                        plane_of(t3)
+                    }
+                    None => (t.copied().unwrap_or_default(), 0.0),
+                };
+                (e, id.copied(), plane, height, player && t3.is_some())
+            })
             .collect();
+        self.dimension = if any_3d {
+            SNAPSHOT_DIMENSION_3D
+        } else {
+            SNAPSHOT_DIMENSION_2D
+        };
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
-        for (entity, id, transform) in found {
+        for (entity, id, transform, height, avatar) in found {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -1211,19 +1358,39 @@ impl NetServer {
             };
             alive.insert(net_id);
             let cell = self.grid.cell_of(transform.translation);
-            let key = key_of(transform.translation, transform.rotation);
+            let avatar_flag = if avatar { FLAG_AVATAR } else { 0 };
             match self.tracked.get_mut(&net_id) {
                 Some(entry) => {
+                    let moved_now =
+                        entry.position != transform.translation || entry.height != height;
+                    entry.still_ticks = if moved_now {
+                        0
+                    } else {
+                        entry.still_ticks.saturating_add(1)
+                    };
+                    // Hystérésis : une entrée en retard d'un tick ne fait pas basculer
+                    // l'animation sur « repos » le temps d'une image.
+                    let moving = entry.still_ticks < MOVING_HOLD_TICKS;
+                    let flags = avatar_flag | if moving { FLAG_MOVING } else { 0 };
+                    let key = key_of(transform.translation, height, transform.rotation, flags);
                     if entry.cell != cell {
                         moved.push((net_id, cell));
                     }
                     entry.entity = entity;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
+                    entry.height = height;
+                    entry.flags = flags;
                     entry.key = key;
                     entry.cell = cell;
                 }
                 None => {
+                    let key = key_of(
+                        transform.translation,
+                        height,
+                        transform.rotation,
+                        avatar_flag,
+                    );
                     moved.push((net_id, cell));
                     self.tracked.insert(
                         net_id,
@@ -1232,6 +1399,9 @@ impl NetServer {
                             components: SerializedComponents::new(),
                             position: transform.translation,
                             rotation: transform.rotation,
+                            height,
+                            flags: avatar_flag,
+                            still_ticks: MOVING_HOLD_TICKS,
                             key,
                             cell,
                         },

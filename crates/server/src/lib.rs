@@ -15,10 +15,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use bevy_ecs::entity::Entity;
+use bevy_ecs::query::{With, Without};
+use bevy_ecs::world::World;
 use se_core::Engine;
+use se_ecs::Transform3d;
 use se_net::{
-    NetServer, Replicated, ReplicationRegistry, ServerConfig, ServerEvent, WORLD_SAVE_FILE,
-    load_world_snapshot,
+    NetServer, Player, Replicated, ReplicationRegistry, ServerConfig, ServerEvent, WORLD_SAVE_FILE,
+    load_world_snapshot, save_world_snapshot,
 };
 use se_resources::ResourceManager;
 
@@ -87,6 +91,8 @@ impl GameServer {
         let mut engine = Engine::new(config.tick_rate)?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
+        // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
+        se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);
@@ -132,6 +138,7 @@ impl GameServer {
         let begin = Instant::now();
         let step = self.engine.step().as_secs_f32();
         self.net.apply_inputs(&mut self.engine.world, step);
+        equip_3d_avatars(&mut self.engine.world);
         self.engine.tick();
         self.net.send(&mut self.engine.world, &self.engine.registry);
         lobby::refresh_registration(self);
@@ -198,6 +205,33 @@ impl GameServer {
         Ok(sessions.len())
     }
 
+    /// Fin du compte à rebours d'une mise à jour du cœur (phase 13) : sauvegarde des joueurs
+    /// (positions, phase 10), message « redémarrage » à tous, instantané du monde dans
+    /// `save_dir`, puis fermeture des connexions et du port UDP. Le serveur est consommé :
+    /// l'appelant relance ensuite le binaire avec `--restore` (ou un nouveau
+    /// [`GameServer`] avec [`ServerSetup::restore`]). Les clients se reconnectent seuls
+    /// avec leur jeton.
+    ///
+    /// # Errors
+    /// Instantané du monde impossible à écrire. Un échec de la sauvegarde des joueurs
+    /// n'arrête pas la mise à jour : il est rapporté dans [`UpdateShutdown::players`].
+    pub fn shutdown_for_update(mut self, message: &str, save_dir: &Path) -> Result<UpdateShutdown> {
+        let players = self.save_players().map_err(|e| format!("{e:#}"));
+        let notified = self.net.announce_restart(message);
+        let entities =
+            save_world_snapshot(&mut self.engine.world, &self.engine.registry, save_dir)?;
+        // Laisse partir le message avant de fermer les connexions.
+        std::thread::sleep(Duration::from_millis(100));
+        self.net.shutdown();
+        Ok(UpdateShutdown {
+            players,
+            notified,
+            entities,
+            snapshot: save_dir.join(WORLD_SAVE_FILE),
+        })
+        // `self` est libéré ici : le port UDP est rendu pour le serveur suivant.
+    }
+
     /// Exécute une ligne de la console des ressources (`restart <ressource>`, `list`…).
     pub fn console_line(&mut self, line: &str) -> String {
         let Some(mut manager) = self.engine.world.remove_non_send::<ResourceManager>() else {
@@ -219,6 +253,39 @@ impl GameServer {
     pub fn metrics(&self) -> ServerMetrics {
         ServerMetrics::collect(self)
     }
+}
+
+/// Donne un corps `rapier3d` aux avatars 3D (joueurs et bots) qui n'en ont pas encore :
+/// cinématique (déplacé par les entrées, pousse les objets dynamiques) et capsule de 1,8 m.
+pub fn equip_3d_avatars(world: &mut World) {
+    let mut query = world.query_filtered::<Entity, (
+        With<Player>,
+        With<Transform3d>,
+        Without<se_physics::RigidBody3d>,
+    )>();
+    let new: Vec<Entity> = query.iter(world).collect();
+    for entity in new {
+        world.entity_mut(entity).insert((
+            se_physics::RigidBody3d::new(se_physics::BodyKind::Kinematic),
+            se_physics::Collider3d::new(se_physics::ColliderShape3d::Capsule {
+                half_height: 0.6,
+                radius: 0.3,
+            }),
+        ));
+    }
+}
+
+/// Bilan de [`GameServer::shutdown_for_update`].
+#[derive(Debug)]
+pub struct UpdateShutdown {
+    /// Joueurs sauvegardés (0 sans persistance), ou l'erreur de la base.
+    pub players: std::result::Result<usize, String>,
+    /// Joueurs prévenus du redémarrage.
+    pub notified: usize,
+    /// Entités écrites dans l'instantané du monde (joueurs exclus).
+    pub entities: usize,
+    /// Chemin de l'instantané.
+    pub snapshot: std::path::PathBuf,
 }
 
 /// Charge `scene` et marque toutes ses entités comme répliquées.

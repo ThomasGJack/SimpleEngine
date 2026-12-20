@@ -19,8 +19,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::BuildError;
-use crate::pak::{PakReport, write_pak};
+use crate::pak::{PakCompression, PakReport, write_pak, write_pak_with};
 use crate::project::{ProjectFile, SteamSettings};
+use se_assetpipe::{PipelineReport, TextureMode};
 
 /// Nom de l'archive dans le dossier du jeu (cherchée par le runtime à côté de l'exécutable).
 pub const DIST_PAK_NAME: &str = "data.sepak";
@@ -44,6 +45,10 @@ pub struct BuildOptions {
     pub runtime: Option<PathBuf>,
     /// Racine du workspace Cargo (pour compiler le runtime).
     pub workspace: PathBuf,
+    /// Applique le pipeline d'assets (phase 60) : assets inutilisés exclus, atlas, textures
+    /// KTX2, JSON compactés, archive en zstd. `false` : archive de tous les assets en
+    /// deflate (comportement de la phase 16).
+    pub optimize: bool,
 }
 
 /// Bilan d'un build.
@@ -59,6 +64,8 @@ pub struct BuildReport {
     pub pak: PakReport,
     /// Fichiers Steam générés (`steam/…`), vide sans section `[steam]`.
     pub steam_files: Vec<PathBuf>,
+    /// Bilan du pipeline d'assets (`None` si désactivé).
+    pub pipeline: Option<PipelineReport>,
 }
 
 impl BuildReport {
@@ -81,6 +88,15 @@ impl BuildReport {
             self.pak.pak_bytes.div_ceil(1024),
             self.pak.hash
         );
+        if let Some(p) = &self.pipeline {
+            let _ = writeln!(s, "pipeline : {}", p.summary());
+            for step in &p.steps {
+                let _ = writeln!(s, "  - {step}");
+            }
+            for (file, reference) in &p.missing {
+                let _ = writeln!(s, "  ! référence cassée dans {file} : « {reference} »");
+            }
+        }
         if self.steam_files.is_empty() {
             let _ = writeln!(s, "Steam : aucune section [steam] dans le projet");
         } else {
@@ -142,7 +158,20 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
     let executable = game_dir.join(format!("{}{exe_ext}", project.executable_name()));
     copy(&runtime, &executable)?;
 
-    let pak = write_pak(&project, &assets_dir, &game_dir.join(DIST_PAK_NAME))?;
+    let pak_path = game_dir.join(DIST_PAK_NAME);
+    let (pak, pipeline) = if options.optimize {
+        let staging = options.out.join(PIPELINE_STAGING);
+        let result = run_pipeline(&project, &assets_dir, &staging)
+            .and_then(|report| Ok((write_pak(&project, &staging, &pak_path)?, report)));
+        let _ = std::fs::remove_dir_all(&staging);
+        let (pak, report) = result?;
+        (pak, Some(report))
+    } else {
+        (
+            write_pak_with(&project, &assets_dir, &pak_path, PakCompression::Deflate)?,
+            None,
+        )
+    };
 
     if options.steam {
         copy_steam_runtime_lib(&runtime, &game_dir)?;
@@ -158,10 +187,43 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         executable,
         pak,
         steam_files,
+        pipeline,
     };
     let report_path = options.out.join("build_report.txt");
     std::fs::write(&report_path, report.summary()).map_err(|e| BuildError::io(&report_path, &e))?;
     Ok(report)
+}
+
+/// Dossier temporaire (dans la sortie) où le pipeline écrit la copie optimisée des assets.
+pub const PIPELINE_STAGING: &str = ".assets-optimises";
+
+/// Applique le pipeline d'assets du projet sur une copie de `assets_dir` écrite dans `staging`.
+///
+/// # Errors
+/// Erreur du pipeline (racine introuvable, image illisible, référence cassée…).
+pub fn run_pipeline(
+    project: &ProjectFile,
+    assets_dir: &Path,
+    staging: &Path,
+) -> Result<PipelineReport, BuildError> {
+    let settings = &project.pipeline;
+    let mut roots = vec![project.start_scene.clone()];
+    roots.extend(settings.keep.iter().cloned());
+    let options = se_assetpipe::PipelineOptions {
+        roots,
+        strip_unused: settings.strip_unused,
+        atlas: settings.atlas,
+        textures: TextureMode::parse(&settings.textures).map_err(|e| BuildError::Project {
+            path: project.name.clone(),
+            reason: e.to_string(),
+        })?,
+        linear_filter: project.filter == "linear",
+        minify_json: settings.minify_json,
+    };
+    se_assetpipe::optimize(assets_dir, staging, &options).map_err(|e| BuildError::Pak {
+        path: staging.display().to_string(),
+        reason: format!("pipeline d'assets : {e}"),
+    })
 }
 
 /// Compile le runtime en release, sans éditeur ni MCP (`--no-default-features`).

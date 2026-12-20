@@ -21,6 +21,7 @@ fn distributed_folder_runs_on_its_own() {
         target: None,
         runtime: Some(PathBuf::from(env!("CARGO_BIN_EXE_client"))),
         workspace,
+        optimize: true,
     })
     .unwrap();
     assert_eq!(report.project.name, "SimpleEngine Démo");

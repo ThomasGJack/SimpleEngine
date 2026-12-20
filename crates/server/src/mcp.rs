@@ -50,6 +50,18 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
             schema: object(json!({ "n": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Run,
         },
+        ToolDef {
+            name: "bot_goto",
+            description: "Bot piloté par une IA (bot LLM) : envoie le bot `id` (ID donné par list_players) vers `target` [x, y] en mètres ; il y marche comme un joueur (même vitesse, même réplication) puis s'arrête. `target: null` le rend à la marche au hasard. Relire list_players pour voir où il en est.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "target": { "type": ["array", "null"], "items": { "type": "number" } }
+                }),
+                &["id"],
+            ),
+            permission: Permission::Run,
+        },
     ]
     .into_iter()
     .chain(crate::lobby::tool_defs())
@@ -74,6 +86,12 @@ impl ServerMcp {
     /// Traite les appels en attente. Renvoie leur nombre.
     pub fn pump(&mut self, game: &mut GameServer) -> usize {
         let mut handled = 0;
+        // Phase 42 : `find_tools` voit aussi les outils du serveur.
+        if !game.engine.world.contains_resource::<se_mcp::AppTools>() {
+            game.engine
+                .world
+                .insert_resource(se_mcp::AppTools(server_tool_defs()));
+        }
         while let Ok(request) = self.server.requests.try_recv() {
             let line = format!("[mcp] {} → {}", request.client, request.tool);
             if server_tool_defs().iter().any(|d| d.name == request.tool) {
@@ -138,6 +156,32 @@ fn arg_count(args: &Map<String, Value>, required: bool) -> Result<Option<u64>, S
 /// Message lisible : outil inconnu, argument manquant ou invalide.
 pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out {
     match tool {
+        "bot_goto" => {
+            let id = args
+                .get("id")
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or("argument « id » manquant : ID du bot (list_players)")?;
+            #[allow(clippy::cast_possible_truncation)]
+            let target = match args.get("target") {
+                None | Some(Value::Null) => None,
+                Some(Value::Array(a)) if a.len() == 2 => Some(glam::Vec2::new(
+                    a[0].as_f64().ok_or("target[0] doit être un nombre")? as f32,
+                    a[1].as_f64().ok_or("target[1] doit être un nombre")? as f32,
+                )),
+                Some(_) => return Err("« target » doit être [x, y] (mètres) ou null".into()),
+            };
+            let name = game.net.set_bot_goal(id, target)?;
+            let summary = match target {
+                Some(t) => format!(
+                    "{name} (bot {id}) va vers [{}, {}]",
+                    round1(t.x),
+                    round1(t.y)
+                ),
+                None => format!("{name} (bot {id}) rendu à la marche au hasard"),
+            };
+            Ok((vec![ToolContent::Text(summary.clone())], summary))
+        }
         "list_players" => {
             let with_bots = args.get("bots").and_then(Value::as_bool).unwrap_or(true);
             let stats = game.net.viewer_stats(&game.engine.world);
@@ -157,6 +201,7 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
                         "measured_bytes_per_sec": s.measured_bytes_per_sec.map(|b| b.round()),
                         "visible": s.visible,
                         "rtt_ms": s.rtt_ms.map(round1),
+                        "goal": game.net.bot_goal(s.net_id).map(|g| [round1(g.x), round1(g.y)]),
                     })
                 })
                 .collect();
