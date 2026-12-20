@@ -141,6 +141,10 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
         ));
     }
     let steam = args.get("steam").and_then(Value::as_bool).unwrap_or(false);
+    let optimize = args
+        .get("optimize")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
 
     let jobs = world.get_resource_or_init::<BuildJobs>().clone();
     if let JobState::Running { project, started } = jobs.get() {
@@ -161,6 +165,7 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
         target: None,
         runtime: None,
         workspace: se_build::default_workspace(),
+        optimize,
     };
     let thread_jobs = jobs.clone();
     let thread_name = name.clone();
