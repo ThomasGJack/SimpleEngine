@@ -187,7 +187,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 *(Ajoutée le 20 décembre 2026 à la demande de Thomas : chutes façon GTA 4.)*
 - **Livrables :** ragdoll actif (corps rigides rapier3d par os, articulations avec limites et moteurs qui suivent l'animation), mélange animation ↔ physique, réactions : se rattraper, bras en avant pour se protéger, rester debout sous une poussée légère, chute puis relevé animé ; poussées et chocs, PNJ et joueurs ; décision au serveur et répliqué ; outils MCP (`ragdoll_push`, `ragdoll_trip`, `ragdoll_settings`…) et Luau.
 - **Validé si :** un personnage poussé dans un escalier se rattrape avec les bras, tombe, puis se relève, de façon identique sur deux clients en réseau, et l'IA déclenche la scène par MCP.
-- *Validé le 20 décembre 2026 (`crates/server/tests/ragdoll_net.rs`). Réalisé avec des points Verlet et des muscles plutôt que des corps rigides rapier3d : voir `docs/decisions.md`.*
+- *Validé le 20 décembre 2026 (`crates/server/tests/ragdoll_net.rs`). Révisé le même jour : corps rigides rapier3d par os et articulations anatomiques (voir `docs/decisions.md`).*
 
 ## Bloc J — Réseau au-delà de 1000
 
@@ -274,10 +274,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [x] Phase 51 — RP
 - **Validé si :** un serveur RP de démo avec police, médecin, téléphone et propriétés tourne avec 200 bots.
 
-### [ ] Phase 52 — Life sim
+### [x] Phase 52 — Life sim
 - **Validé si :** 50 personnages avec besoins, humeurs et relations vivent une semaine de jeu.
 
-### [ ] Phase 53 — MMO
+### [x] Phase 53 — MMO
 - **Validé si :** un raid de 20 bots termine un donjon instancié, et l'hôtel des ventes fonctionne.
 
 ### [ ] Phase 54 — PNJ et directeur IA

@@ -14,11 +14,12 @@ fn model() -> se_anim::Skeleton {
     load_skeleton_glb(&path).unwrap()
 }
 
-/// Escalier qui descend vers +Z : marches de 15 cm tous les 30 cm à partir de z = 0.5.
+/// Escalier qui descend vers −Z (devant le personnage, qui regarde vers −Z) : marches de
+/// 15 cm tous les 30 cm à partir de z = −0.5.
 struct Stairs;
 impl GroundQuery for Stairs {
     fn ground_height(&self, _x: f32, z: f32, from_y: f32) -> Option<f32> {
-        let steps = ((z - 0.5) / 0.3).floor().clamp(0.0, 10.0);
+        let steps = ((-z - 0.5) / 0.3).floor().clamp(0.0, 10.0);
         let h = -0.15 * steps;
         (h <= from_y).then_some(h)
     }
@@ -45,6 +46,7 @@ fn run(
     let dt = 0.05;
     let mut root = start;
     let mut rag = ActiveRagdoll::default();
+    let mut sim = None;
     let mut report = Report {
         min_head_clearance: f32::MAX,
         ..Report::default()
@@ -65,7 +67,7 @@ fn run(
         if tick == 5 {
             rag.push = push;
         }
-        let out = step(&mut rag, &s, &targets, ground, dt);
+        let out = step(&mut rag, &mut sim, &s, &targets, ground, dt);
         if let Some(r) = out.new_root {
             root = r;
         }
@@ -96,7 +98,7 @@ fn run(
 
 #[test]
 fn light_push_recovers_without_falling() {
-    let (r, _) = run([0.0, 0.0, 0.6], &FlatGround(0.0), Vec3::ZERO, 120);
+    let (r, _) = run([0.0, 0.0, -0.6], &FlatGround(0.0), Vec3::ZERO, 120);
     println!("{r:?}");
     assert!(!r.max_state_fall, "{r:?}");
     assert!(r.states.contains(&RagdollState::Stumbling), "{r:?}");
@@ -105,7 +107,7 @@ fn light_push_recovers_without_falling() {
 
 #[test]
 fn strong_push_falls_protects_and_gets_up() {
-    let (r, rag) = run([0.0, 0.0, 3.0], &FlatGround(0.0), Vec3::ZERO, 240);
+    let (r, rag) = run([0.0, 0.0, -3.0], &FlatGround(0.0), Vec3::ZERO, 240);
     println!("{r:?}");
     assert!(r.max_state_fall, "{r:?}");
     assert!(r.states.contains(&RagdollState::Down), "{r:?}");
@@ -117,7 +119,7 @@ fn strong_push_falls_protects_and_gets_up() {
         "les mains doivent toucher le sol en premier : {r:?}"
     );
     assert!(
-        r.final_root.z > 0.3,
+        r.final_root.z < -0.3,
         "relevé plus loin dans le sens de la poussée : {r:?}"
     );
     assert_eq!(rag.falls, 1);
@@ -125,7 +127,7 @@ fn strong_push_falls_protects_and_gets_up() {
 
 #[test]
 fn pushed_down_the_stairs_catches_with_arms_and_gets_up() {
-    let (r, _) = run([0.0, 0.0, 2.5], &Stairs, Vec3::new(0.0, 0.0, 0.3), 300);
+    let (r, _) = run([0.0, 0.0, -2.5], &Stairs, Vec3::new(0.0, 0.0, -0.3), 300);
     println!("{r:?}");
     assert!(r.max_state_fall, "{r:?}");
     assert_eq!(r.hand_first, Some(true), "{r:?}");
@@ -137,7 +139,7 @@ fn pushed_down_the_stairs_catches_with_arms_and_gets_up() {
 
 #[test]
 fn deterministic() {
-    let a = run([0.4, 0.0, 3.0], &Stairs, Vec3::new(0.0, 0.0, 0.3), 150).1;
-    let b = run([0.4, 0.0, 3.0], &Stairs, Vec3::new(0.0, 0.0, 0.3), 150).1;
+    let a = run([0.4, 0.0, -3.0], &Stairs, Vec3::new(0.0, 0.0, -0.3), 150).1;
+    let b = run([0.4, 0.0, -3.0], &Stairs, Vec3::new(0.0, 0.0, -0.3), 150).1;
     assert_eq!(a, b);
 }

@@ -4505,6 +4505,7 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "gltf",
+ "rapier3d",
  "se_command",
  "se_core",
  "se_ecs",

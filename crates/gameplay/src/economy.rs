@@ -284,7 +284,7 @@ fn hold_inventories(world: &mut World, items: &mut BTreeMap<String, i64>, coins:
 /// Tous les endroits où des objets peuvent se trouver.
 #[must_use]
 pub fn holders() -> Vec<Holder> {
-    vec![hold_inventories]
+    vec![hold_inventories, crate::mmo::hold_auctions]
 }
 
 /// Vérifie la conservation des objets et des pièces dans tout le monde.
