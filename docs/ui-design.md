@@ -3,8 +3,6 @@
 Référence visuelle de **toute** l'interface : éditeur (egui) et UI en jeu (`se_ui`).
 Couvre les phases 56 (UI en jeu complète) et 57 (ergonomie de l'éditeur) de `ROADMAP.md`.
 
-- Maquettes interactives (canevas, 3 pages : Composants, UI en jeu, Éditeur) : https://claude.ai/artifact/HAv4EZm2d8c8EURnvNm6jX
-- Maquettes d'origine du thème : https://claude.ai/artifact/5ketGbC8wF1kDGa7SgaKnn
 - Captures des maquettes : `docs/ui/maquettes/*.png`
 
 ## 1. Jetons de design

@@ -1,6 +1,6 @@
 # Décisions techniques — SimpleEngine
 
-Toutes les décisions ci-dessous sont **validées**. Ne pas les modifier sans l'accord de Thomas.
+Toutes les décisions ci-dessous sont **validées**. Ne pas les modifier sans l'accord du mainteneur.
 Version détaillée (options écartées, avantages/inconvénients) : guide « Moteur de jeu IA – Choix techniques à faire ».
 
 ## Identité
@@ -128,7 +128,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Versions | `bevy_ecs` 0.20 (sans fonctions par défaut, `std` seul), `serde` 1, `serde_json` 1 ; MSRV du workspace relevée de 1.85 à **1.95** | Exigence de `bevy_ecs` 0.20 ; la toolchain `stable` suffit |
+| Versions | `bevy_ecs` 0.20 (sans fonctions par défaut, `std` seul), `serde` 1, `serde_json` 1 ; MSRV du workspace relevée de 1.85 à 1.95, puis alignée sur **1.100** (2026-12-20) | Exigence de `bevy_ecs` 0.20, puis demande du mainteneur : tout le monde sur la dernière version de Rust ; `rust-toolchain.toml` épingle `1.100` pour que la CI et les contributeurs voient les mêmes lints |
 | Exécution des systèmes | Un seul fil (`SingleThreadedExecutor`, feature `multi_threaded` désactivée), ordre d'ajout | Logique déterministe (règle d'or n° 4) ; le parallélisme pourra revenir plus tard sur des systèmes isolés |
 | Crates | `se_ecs` = composants + registre (sans GPU) ; `se_core` = `Engine`, pas fixe, scènes, headless ; binaire `client` créé dès la phase 2 comme runtime du jeu | Le serveur headless n'embarque pas wgpu ; le client recevra le réseau en phase 8 |
 | Composants de base | `Transform` 2D (`translation` Vec2, `rotation` en radians anti-horaire, `scale`), `Sprite` (`image` relatif au dossier `assets/`, `size` en mètres, `color`, `filter` optionnel), `Name` | 2D d'abord ; la rotation est appliquée au rendu (ajout de `rotation` à `se_render::Sprite`) |
@@ -188,7 +188,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sujet | Décision | Raison |
 |---|---|---|
 | Versions | `egui` / `egui-wgpu` (sans fonctionnalités par défaut) / `egui-winit` 0.38, `egui_dock` 0.23 ; **`wgpu` ramené de 31 à 30** | `egui-wgpu` 0.38 dépend de `wgpu` 30 ; deux versions de `wgpu` dans le même binaire sont incompatibles |
-| Thème | « Forge Doux » choisi par Thomas : fond #18191c, panneaux #232428, accent #f08a3c, rayons 10/6 px ; polices Manrope (UI) et JetBrains Mono (valeurs), licence OFL, embarquées | Maquettes validées |
+| Thème | « Forge Doux » choisi par le mainteneur : fond #18191c, panneaux #232428, accent #f08a3c, rayons 10/6 px ; polices Manrope (UI) et JetBrains Mono (valeurs), licence OFL, embarquées | Maquettes validées |
 | Viewport | Scène rendue par `SpriteRenderer` dans une texture sRGB, lue par egui via une vue `Rgba8Unorm` | Pas de double conversion gamma (surface egui non sRGB) |
 | Lecture | Play prend un instantané de la scène (IDs compris) ; Stop le restaure ; Step = pause + N ticks ; un `run` MCP passe aussi l'éditeur en lecture | Les écritures des scripts ne sont pas annulables (phase 4) |
 | Inspecteur | Transform en champs numériques avec aperçu en direct, une seule commande annulable au relâchement ; autres composants en JSON (« Appliquer ») | Undo propre, pas une entrée par pixel glissé |
@@ -307,7 +307,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Lancement | Sans argument, l'exe cherche `data.sepak` à côté de lui, l'extrait une fois dans `<données joueur>/cache/data/<empreinte>` puis réutilise ce cache ; les anciennes versions sont purgées | Garde tout le code existant basé sur des fichiers ; extraction ~instantanée (assets déjà compressés stockés tels quels) |
 | `.sepak` | `project.seproj` + `assets/…`, ordre trié, dates fixes, fichiers cachés exclus (`.simpleengine/` contient le jeton MCP) ; empreinte FNV-1a 64 bits | Build reproductible ; aucun secret distribué |
 | Windows sans Rust | Cible MSVC avec `+crt-static` (dans `target/dist` pour ne pas invalider le cache de dev) ; `check-dist.ps1` refuse tout `vcruntime`/`msvcp`/`ucrtbase` et lance l'exe | Pas de « Visual C++ Redistributable » à installer |
-| Steam | App ID **480** (Spacewar) pour tous les tests : SimpleEngine est un moteur, pas un jeu (Thomas). `require_steam` (relance via Steam) désactivé par défaut. Steam absent → mode local, jamais de plantage | Tests possibles sans compte Steamworks |
+| Steam | App ID **480** (Spacewar) pour tous les tests : SimpleEngine est un moteur, pas un jeu. `require_steam` (relance via Steam) désactivé par défaut. Steam absent → mode local, jamais de plantage | Tests possibles sans compte Steamworks |
 | Steam Cloud | `settings.toml` (filtre, vsync) écrit en local **et** dans Steam Cloud ; lu depuis Steam Cloud d'abord | Réglages suivis d'un PC à l'autre |
 | Envoi | `steam/app_build_<app>.vdf`, `depot_build_<dépôt>.vdf` (exclut `*.pdb`, `steam_appid.txt`) et `upload.ps1` (`steamcmd +run_app_build`) ; jamais de mise en ligne automatique | Mettre en ligne reste une action humaine |
 | IA | Outils MCP `build_game` (build en arrière-plan, `confirm` pour remplacer un build) et `build_status` ; bouton « Build » de l'éditeur : même chemin (`se_mcp::start_build`), fin annoncée dans la console | Le build release dure plusieurs minutes : pas de blocage du moteur ni du délai MCP de 30 s |
@@ -454,7 +454,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sujet | Décision | Raison |
 |---|---|---|
 | Crate | `se_agents` (`crates/agents`), aucune nouvelle dépendance (réutilise `rmcp`, `axum`, `ureq`, `sha2`, `tokio` du workspace) | |
-| Modèles | Interface `LlmProvider` ; seul le faux fournisseur `ScriptedProvider` est livré. Aucun appel à une API payante sans l'accord de Thomas | Le chat IA intégré reste hors périmètre (décision « client MCP externe ») |
+| Modèles | Interface `LlmProvider` ; seul le faux fournisseur `ScriptedProvider` est livré. Aucun appel à une API payante sans l'accord du mainteneur | Le chat IA intégré reste hors périmètre (décision « client MCP externe ») |
 | Rôles | 6 rôles (level design, script, art, QA, économie, traduction), chacun limité à une liste d'outils MCP ; QA ne modifie rien | Un agent ne sort pas de son métier |
 | Exécution | Les agents appellent les mêmes outils que le serveur MCP (`se_mcp::handle_request`) : `Command`, undo, journal IA (client `agent:<nom>`) | Règle d'or 2 |
 | Sessions | JSON versionné (`.simpleengine/sessions/*.json`) ; rejeu sans modèle, résultat par résultat | Gratuit et reproductible |
@@ -467,14 +467,14 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sujet | Décision | Raison |
 |---|---|---|
 | Crate | `se_gen` (`crates/gen`), dépendances déjà présentes (`image`, `serde`, `toml`) | |
-| Fournisseurs | Traits `ModelProvider`, `TextureProvider`, `AudioProvider` ; seul le générateur intégré (local, gratuit, déterministe) est livré. Un service payant (texte → 3D, musique, voix) ne se branche qu'avec l'accord de Thomas | Pas de clé API sans accord |
+| Fournisseurs | Traits `ModelProvider`, `TextureProvider`, `AudioProvider` ; seul le générateur intégré (local, gratuit, déterministe) est livré. Un service payant (texte → 3D, musique, voix) ne se branche qu'avec l'accord du mainteneur | Pas de clé API sans accord |
 | Texte → 3D | Recettes de formes low poly reconnues par mots-clés (26 objets), variées par la graine ; un objet inconnu donne une erreur qui liste les objets connus | Résultat immédiat et reproductible |
 | Image → 3D | Extrusion de la silhouette (alpha ou fond = pixel du coin), 48 px au plus, couleurs ramenées à la palette | |
 | Pipeline | Soudure des sommets (normales gardées : arêtes vives), UV triplanaires (1 m = 1 tuile), LOD par grille chaînés (25 m, 60 m), squelette humanoïde 7 os, peau rigide | |
 | Format | `.glb` écrit à la main (glTF 2.0, `skin` compris) ; LOD dans des fichiers `<nom>_lodN.glb` ; manifeste `generated.json` versionné | Lisible par Blender et par `se_render` |
 | Style | `style.toml` : palette par rôle de matériau (bois, feuillage, pierre, toit…), rugosité, variation, budget de triangles, côtés des formes rondes, références (palette tirée par k-moyennes) ; note de cohérence (écart de couleur + budget) | « Style cohérent » mesurable |
 | Audio | WAV PCM 16 bits 44,1 kHz (lu par `kira`) : bruitages synthétisés, musique selon l'humeur, voix « babillage » | Pas de dépendance de synthèse vocale |
-| Blender (2026-12-20, demande de Thomas) | `BlenderProvider` : l'IA écrit un script Python `bpy`, exécuté sans fenêtre (`blender --background` ou module `bpy`), export `.glb` relu par `read_glb` puis même chaîne (LOD, manifeste, note de style). Sans script : finition du modèle intégré. Outils MCP `blender_status`, `blender_model` (permission `scripts`, car Python sans bac à sable), `generate_model` `provider: "blender"`. Blender reste facultatif : tests sautés s'il manque. Dépendance `gltf` (déjà au workspace) ajoutée à `se_gen` | Blender est gratuit et libre ; marche en serveur/CI. Le MCP officiel de Blender (Blender Lab, Blender 5.1+) sert au travail interactif dans l'interface (voir `docs/blender.md`) |
+| Blender (2026-12-20, demande du mainteneur) | `BlenderProvider` : l'IA écrit un script Python `bpy`, exécuté sans fenêtre (`blender --background` ou module `bpy`), export `.glb` relu par `read_glb` puis même chaîne (LOD, manifeste, note de style). Sans script : finition du modèle intégré. Outils MCP `blender_status`, `blender_model` (permission `scripts`, car Python sans bac à sable), `generate_model` `provider: "blender"`. Blender reste facultatif : tests sautés s'il manque. Dépendance `gltf` (déjà au workspace) ajoutée à `se_gen` | Blender est gratuit et libre ; marche en serveur/CI. Le MCP officiel de Blender (Blender Lab, Blender 5.1+) sert au travail interactif dans l'interface (voir `docs/blender.md`) |
 
 ## Un jeu en une conversation (phase 47)
 
@@ -494,7 +494,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Crate | `se_brain` (`crates/brain`), **aucune nouvelle dépendance** (réutilise `sha2`, `toml`, `serde`, `glam`, `bevy_ecs`) | Choix de Thomas : tout le bloc Q en maison |
+| Crate | `se_brain` (`crates/brain`), **aucune nouvelle dépendance** (réutilise `sha2`, `toml`, `serde`, `glam`, `bevy_ecs`) | Choix du mainteneur : tout le bloc Q en maison |
 | Réseaux | MLP et GRU écrits en Rust pur ; poids `f32` (référence, entraînement) ou `i8` quantifiés par ligne (défaut) | Petits, rapides, sur tous les CPU |
 | Calcul `i8` | Fichier en `i8`, calcul en `i16` (lignes complétées à 16) : l'instruction SSE2 `pmaddwd`, 2× plus rapide que `i8 × i8` sans SSE4 | Les vieux PC n'ont pas toujours SSE4 / AVX ; aucun `target-cpu` imposé |
 | Déterminisme | `tanh` (Padé 7/6), sinus, partie entière et arrondi faits à la main (pas de `libm`), produits scalaires en ordre fixe, entiers exacts en `i8` ; décisions lues au début du tick et appliquées dans l'ordre des `EntityId` | Mêmes décisions sur toutes les machines et d'une exécution à l'autre ; plusieurs fils sans changer un bit |
@@ -508,7 +508,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 
 ## Ragdoll actif (phase 33 bis) — 2026-12-20, révisé le même jour
 
-- **Corps rigides `rapier3d` par os, articulations anatomiques.** Première version (points Verlet + muscles) refusée par Thomas : les membres se tordaient comme sans os. Version actuelle : un solide par os (capsules, boîtes, volume qui touche le sol), articulations `rapier3d` limitées dans le repère de repos du personnage — genoux (0 à 145°) et coudes (0 à 145°) en charnière à un seul sens ; hanches, épaules, chevilles, poignets, colonne et cou en rotule avec amplitudes de flexion, d'écartement et de torsion humaines. Monde `rapier3d` privé par ragdoll (`enhanced-determinism`), sol = terrain échantillonné autour du corps depuis `GroundQuery` (le crate ne dépend pas de `se_physics`).
+- **Corps rigides `rapier3d` par os, articulations anatomiques.** Première version (points Verlet + muscles) refusée par le mainteneur : les membres se tordaient comme sans os. Version actuelle : un solide par os (capsules, boîtes, volume qui touche le sol), articulations `rapier3d` limitées dans le repère de repos du personnage — genoux (0 à 145°) et coudes (0 à 145°) en charnière à un seul sens ; hanches, épaules, chevilles, poignets, colonne et cou en rotule avec amplitudes de flexion, d'écartement et de torsion humaines. Monde `rapier3d` privé par ragdoll (`enhanced-determinism`), sol = terrain échantillonné autour du corps depuis `GroundQuery` (le crate ne dépend pas de `se_physics`).
 - **Muscles = moteurs d'articulation** réglés en accélération (ressorts amortis implicites, stables à 120 Hz internes) qui visent l'angle de l'animation ; tonus par état et par groupe (jambes, tronc, cou, bras) × `strength`.
 - **Équilibre assisté pendant la titubation** : bassin ramené à hauteur et droit, élan freiné par les appuis, pieds qui font des pas sous le corps (sur les vitesses, pas de forces explicites raides).
 - **Décision au serveur, pose répliquée.** Seul le serveur simule (`RagdollSims`, ressource non répliquée) ; le composant `ActiveRagdoll` porte position + rotation de chaque os, le client affiche la pose reçue mélangée à l'animation (`physics_weight`). Si la simulation est perdue (composant réécrit), elle renaît depuis les os.

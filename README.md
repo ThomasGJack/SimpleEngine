@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="Licence : GPL v3 + exception jeux" src="https://img.shields.io/badge/licence-GPL%20v3%20%2B%20exception%20jeux-orange?style=flat-square"></a>
-  <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-b7410e?style=flat-square&logo=rust">
+  <img alt="Rust 1.100" src="https://img.shields.io/badge/Rust-1.100-b7410e?style=flat-square&logo=rust">
   <img alt="wgpu 30" src="https://img.shields.io/badge/rendu-wgpu%2030-4b6bfb?style=flat-square">
   <img alt="Vulkan · DirectX 12" src="https://img.shields.io/badge/GPU-Vulkan%20%C2%B7%20DirectX%2012-555?style=flat-square">
   <img alt="Scripts Luau" src="https://img.shields.io/badge/scripts-Luau-00a2ff?style=flat-square">
@@ -232,7 +232,7 @@ Chaque phase du moteur se termine par un critère chiffré, vérifié par un tes
 
 | Domaine | Technologies |
 |---|---|
-| Langage | **Rust** stable (1.95+), workspace Cargo de 47 crates |
+| Langage | **Rust** 1.100 (version épinglée), workspace Cargo de 47 crates |
 | Rendu | `wgpu`, `naga` (WGSL), `glam`, `gltf`, `image` |
 | ECS | `bevy_ecs` (seul, sans Bevy complet) |
 | Scripting | **Luau** via `mlua`, sandbox activée, hot reload avec `notify` |
@@ -285,7 +285,7 @@ Tous lisibles et versionnés, avec un champ `"version"`.
 
 ### Pré-requis
 
-- [`rustup`](https://rustup.rs) avec Rust stable (installé automatiquement grâce à `rust-toolchain.toml`).
+- [`rustup`](https://rustup.rs) avec Rust 1.100 (installé automatiquement grâce à `rust-toolchain.toml`).
 - **Windows** : Visual Studio Build Tools (C++), nécessaires pour compiler Luau via `mlua`.
 - **Linux** : `libasound2-dev`, `libudev-dev` et `libxkbcommon-x11-0`.
 - Un GPU compatible Vulkan ou DirectX 12.
