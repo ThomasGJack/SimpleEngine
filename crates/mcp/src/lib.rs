@@ -22,6 +22,7 @@ mod catalog;
 mod character;
 mod cine;
 mod config;
+mod crowd;
 mod deploy;
 mod dispatch;
 mod editing;

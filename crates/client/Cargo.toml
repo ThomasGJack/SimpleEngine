@@ -58,6 +58,10 @@ name = "scene3d"
 required-features = ["mcp"]
 
 [[test]]
+name = "crowd"
+required-features = ["mcp"]
+
+[[test]]
 name = "cine_video"
 required-features = ["mcp"]
 

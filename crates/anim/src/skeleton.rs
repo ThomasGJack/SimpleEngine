@@ -87,7 +87,19 @@ pub struct Skeleton {
     pub clips: Vec<AnimationClip>,
 }
 
+thread_local! {
+    /// Poses calculées sur le CPU par ce fil (phase 33 : prouve que la foule n'en calcule pas).
+    static POSE_SAMPLES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 impl Skeleton {
+    /// Nombre de poses calculées sur le CPU ([`Self::sample_pose`]) par le fil courant depuis
+    /// son démarrage.
+    #[must_use]
+    pub fn cpu_pose_samples() -> u64 {
+        POSE_SAMPLES.with(std::cell::Cell::get)
+    }
+
     /// Nombre total d'os (toutes peaux confondues) : taille de la pose.
     #[must_use]
     pub fn joint_count(&self) -> usize {
@@ -122,6 +134,7 @@ impl Skeleton {
     /// secondes, toutes peaux à la suite. Sans clip : pose de repos.
     /// `time` est ramené dans la durée du clip (en boucle si `looping`, sinon bloqué à la fin).
     pub fn sample_pose(&self, clip: Option<usize>, time: f32, looping: bool, out: &mut Vec<Mat4>) {
+        POSE_SAMPLES.with(|c| c.set(c.get() + 1));
         let mut local: Vec<(Vec3, Quat, Vec3)> = self
             .nodes
             .iter()

@@ -242,6 +242,24 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 - Avatars 3D côté serveur : capsule `rapier3d` cinématique (déplacée par les entrées, pousse les objets dynamiques). La caméra 3D reste locale à chaque client (elle suit son joueur).
 - Validation : 200 bots 3D + 2 vrais clients, tick moyen 5,2 ms (max 6,8 ms) à 20 Hz en release, mesuré par `server_metrics`.
 
+## Foules (phase 33)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dépendances | Aucune nouvelle (`toml` ajouté à `se_ecs`, déjà dans le workspace) | — |
+| Animation sur GPU | Au chargement, chaque clip est échantillonné à 30 images/s (`BAKE_FPS`) dans une texture d'os (`BakedAnimation`) ; le vertex shader lit et mélange deux images. Par personnage, le CPU ne calcule que distance, test de champ et indices d'image. Compteur `Skeleton::cpu_pose_samples` (doit rester à 0) | 1000 poses CPU par image = goulot sur iGPU ; pré-calcul indépendant du nombre de personnages |
+| Chemin classique conservé | Une instance avec `ModelInstance::joints` (mélanges, IK, ragdoll des phases 31-32) ou un modèle sans squelette reste sur le chemin classique | Le chemin foule ne sait jouer que des clips pré-calculés |
+| LOD | 3 maillages + imposteur ; distances exprimées pour 1,8 m vu à 50° puis converties en taille à l'écran ; hystérésis relative (10 %) ; fondu tramé maillage ↔ imposteur ; `x_lod0.glb` → `x_lod1.glb`, `x_lod2.glb` s'ils existent, sinon simplification au chargement (`ModelData::simplified`) | Zoom et résolution changent le niveau correctement ; pas de clignotement |
+| Animation moins fréquente au loin | `anim_rates` (Hz) par niveau, temps quantifié avec un décalage par personnage (`quantize_time`) | Les lointains ne bougent pas tous en même temps |
+| Imposteurs | Atlas 8 angles × 8 images par clip (cases 48×96) rendu par le moteur lui-même au chargement (même shader), billboards orientés vers la caméra | Pas d'outil externe ; toujours fidèle au modèle |
+| Équipements | `ModelData::merge_parts` : pièces `.glb` riggées sur le même squelette (os reliés par nom) fusionnées en un maillage par niveau ; matériaux dans un tableau de textures | Un appel de dessin par niveau quel que soit l'équipement |
+| Appels de dessin | Un appel instancié par (modèle, niveau) + passes d'ombre des maillages : 1000 personnages = 7 appels (test) | Le CPU et le pilote ne grossissent pas avec la foule |
+| Amis | Composant `CrowdPriority` (ami / groupe) : LOD 0 et animation pleine fréquence à toute distance visible, hors `detailed_budget` (100 par défaut) ; au-delà du budget, rétrogradation au LOD 1 des plus lointains | « Priorité aux amis » ; coût borné |
+| Réglages | `assets/crowd.toml` (version 1), relu à chaud ; outils MCP `crowd_settings_get` / `crowd_settings_set` (`Command::WriteFile`, annulable) | Tout en texte, pilotable par l'IA |
+| MCP | `crowd_stats`, `crowd_spawn_test` (lot de `CreateEntity`, annulable d'un bloc), `crowd_set_friends` ; module `crates/mcp/src/crowd.rs`, 2 lignes dans `tools.rs` / `dispatch.rs` | Un outil = une action ; branchement minimal pour limiter les conflits entre phases |
+| Mesure | Exemple `crowd --bench N` : temps moyen CPU (jusqu'à la soumission) et CPU+GPU (`GpuContext::wait_idle` après chaque image, vsync coupé), écrit `crowd_bench.json` ; en fenêtre, l'acquisition de la surface compte dans le temps CPU | Le critère « 60 FPS sur GPU moyen » ne se mesure pas sur lavapipe : le bench est lancé sur le PC Windows AMD |
+| Mesuré (lavapipe, CPU 4 cœurs) | 1000 personnages : préparation du chemin foule ≈ 0,2-1 ms, image complète CPU ≈ 1,6 ms, rendu logiciel ≈ 84 ms ; 0 pose CPU, 7 appels de dessin | Le CPU n'est pas le goulot ; reste à confirmer le GPU réel |
+
 ## Réseau client / serveur (phase 8)
 
 | Sujet | Décision | Raison |
@@ -460,6 +478,13 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Fréquence | `rate_hz` par cerveau (défaut 20), décalé par `EntityId` ; `lod` ralentit les PNJ loin de toute entité `BrainFocus` | Lisse la charge, coûte peu loin des joueurs |
 | Performance | Critère tenu : 1000 PNJ × 4 871 paramètres = 1,85 ms par tick sur un cœur (conteneur de test) | Test `--release`, ignoré en mode debug |
 | Outils MCP | 7 outils `brain_*` ; changer les sens ou les actions refait les poids, donc `confirm: true` | Confirmation avant écrasement |
+
+## Ragdoll actif (phase 33 bis) — 2026-12-20
+
+- **Points Verlet + muscles, pas de corps rigides rapier3d par os.** Le ragdoll actif réutilise le Verlet déterministe de la phase 31 (un point par os, longueurs d'os en contraintes) et ajoute des « muscles » : chaque point est rappelé vers la pose animée déplacée avec le corps. Raisons : déterminisme exact (même résultat serveur/test, sans dépendre du solveur rapier), coût faible (un PNJ = ~20 points), état entièrement sérialisable dans le composant répliqué. Passage à rapier3d possible plus tard si on veut des collisions corps-décor plus riches (murs, meubles) : à valider avec Thomas.
+- **Décision au serveur, pose répliquée.** Seul le serveur fait `step` ; le composant `ActiveRagdoll` (état + points) est répliqué et le client affiche la pose reçue mélangée à l'animation (`physics_weight`). Aucune décision côté client.
+- **Règle de chute lisible.** Le personnage tombe si sa vitesse horizontale dépasse 1,1 m/s × tonus (des pas ne suffisent plus), s'il penche plus que `fall_lean`, ou après 2 s de titubation ; un croc-en-jambe fait toujours tomber. Les mains visent un point du sol fixé au début de la chute (0,9 m devant le bassin) puis se relâchent au contact.
+- **Relevé = mélange de 1,2 s** de la pose au sol vers l'animation, à l'endroit où le bassin s'est arrêté (pas encore de clip de relevé dédié).
 
 ## Mini IA locales — apprentissage (phase 67)
 

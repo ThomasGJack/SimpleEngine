@@ -213,3 +213,39 @@ fn ai_drives_advanced_animation_through_mcp() {
     assert!(map["pairs"].as_array().unwrap().len() >= 15, "{map}");
     let _ = std::fs::remove_dir_all(&h.assets);
 }
+
+/// Phase 33 bis : ragdoll actif piloté par MCP (réglages, croc-en-jambe, état), annulable.
+#[test]
+fn ai_drives_active_ragdoll_through_mcp() {
+    let mut h = Harness::new();
+    let out = h.ok(
+        "create_entity",
+        json!({"components": {
+            "Model3d": {"model": "models/personnage.glb"},
+            "Transform3d": {"translation": [0.0, 0.0, 0.0]}}}),
+    );
+    let id = out["id"].as_u64().unwrap();
+    let err = h.err("ragdoll_state", json!({"id": id}));
+    assert!(err.contains("ragdoll_settings"), "{err}");
+    h.ok(
+        "ragdoll_settings",
+        json!({"id": id, "strength": 0.5, "down_time": 0.8}),
+    );
+    let rag = h.get::<se_anim::ActiveRagdoll>(id).unwrap();
+    assert_eq!((rag.strength, rag.down_time), (0.5, 0.8));
+    let err = h.err("ragdoll_push", json!({"id": id, "velocity": [1.0]}));
+    assert!(err.contains("[x, y, z]"), "{err}");
+    h.ok(
+        "ragdoll_trip",
+        json!({"id": id, "direction": [0.0, 0.0, 2.0]}),
+    );
+    h.run = RunState { paused: false };
+    for _ in 0..20 {
+        h.engine.tick();
+    }
+    let state = h.ok("ragdoll_state", json!({"id": id}));
+    assert_eq!(state["falls"], 1, "{state}");
+    assert_ne!(state["state"], "standing", "{state}");
+    // Annulable : création + réglages + croc-en-jambe dans l'historique.
+    assert!(h.history.undo_len() >= 3, "{}", h.history.undo_len());
+}
