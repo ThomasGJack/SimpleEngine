@@ -88,6 +88,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.sedemo` | Démonstrations enregistrées pour l'imitation d'une mini IA | JSON |
 | `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin` : tokeniseur et poids) | TOML |
 | `.seflow` | Déroulé expliqué d'un script, à côté du `.luau` | JSON |
+| `.seproc` | Graphe de génération procédurale Semis (nœuds, graine) | JSON |
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 

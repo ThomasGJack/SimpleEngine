@@ -493,6 +493,13 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Emplacement | Outils MCP : jeux dans `<racine du projet>/games/<nom>/` ; `create_game` et `generate_level` demandent `confirm` avant de remplacer | Confirmation avant écrasement |
 | Modèles MMO, survie, life, ferme | Même socle (lieux, PNJ, métiers, quêtes, économie) avec des métiers par défaut propres ; leurs mécaniques propres (combat, faim, besoins, cultures) viennent avec les phases 48 à 54 | Une phase à la fois |
 
+## Instinct : nom de marque des mini IA (bloc Q)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Nom | **Instinct** désigne la technologie de mini IA locales (cerveaux, apprentissage, dialogues maison) dans les docs, l'éditeur (panneau « Instinct ») et le MCP (groupe « Instinct » de `find_tools`) | Choix du mainteneur le 20 décembre 2026, dans l'esprit des noms Lueur et Semis |
+| Code | Les identifiants restent en anglais : crate `se_brain`, outils `brain_*` et `talk_*`, fichiers `.sebrain` / `.setalk` | Règle du projet : le nom de marque ne change pas le code |
+
 ## Mini IA locales — cerveaux (phase 66)
 
 | Sujet | Décision | Raison |

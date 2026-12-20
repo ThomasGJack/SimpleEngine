@@ -326,7 +326,9 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** le jeu est sur Steam (App ID réel) avec un serveur public ouvert.
 
 
-## Bloc Q — Mini IA locales entraînables
+## Bloc Q — Instinct : mini IA locales entraînables
+
+*(Nom de marque **Instinct** choisi par le mainteneur le 20 décembre 2026 : il sert dans les docs, l'éditeur et le MCP ; dans le code, les identifiants restent en anglais : `se_brain`, `brain_*`, `talk_*`.)*
 
 But : chaque développeur crée dans l'éditeur de **petites IA qui apprennent** (comportements, déplacements, rapidité d'exécution, dialogues non écrits à l'avance) et les **livre dans son jeu buildé**. Elles tournent sur CPU, sans GPU, sans Internet et sans API payante, même sur un vieux PC (cible minimale : 2 cœurs, 4 Go de RAM, pas de carte graphique dédiée).
 
@@ -418,7 +420,7 @@ Principes communs au bloc :
 
 ## Bloc T — Technologies maison : monde procédural
 
-### [ ] Phase 82 — Semis (génération procédurale)
+### [x] Phase 82 — Semis (génération procédurale)
 - **Livrables :** graphes de nœuds procéduraux (éditeur visuel), exécution déterministe au serveur, graphes écrits par l'IA ; outils MCP dédiés, un par contenu : `proc_terrain` (montagnes, îles, canyons, plaines), `proc_forest` (essences, densité, clairières, lisières), `proc_maze` (labyrinthe 2D ou 3D, taille, difficulté, sorties), `proc_dungeon` (salles, couloirs, étages, portes et clés), `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d` (tilemaps), et `proc_graph_run` pour enchaîner un graphe complet ; graine pour retrouver le même résultat, capture d'aperçu, tout passe par `Command` (annulable). S'appuie sur la phase 26 (terrain) et la phase 28 (végétation, villes).
 - **Validé si :** depuis un seul texte (« île avec forêt, un labyrinthe et un donjon sous la montagne »), l'IA génère la zone par MCP et la vérifie par capture ; la même graine redonne le même monde.
 

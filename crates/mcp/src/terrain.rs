@@ -217,7 +217,10 @@ fn falloff_arg(args: &Map<String, Value>) -> Result<Falloff, String> {
 }
 
 /// Fichiers (chemin absolu, contenu) d'un terrain sauvegardé dans `path`.
-fn terrain_files(terrain: &Terrain, path: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
+pub(crate) fn terrain_files(
+    terrain: &Terrain,
+    path: &Path,
+) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
     let stem = stem_of(path).map_err(|e| e.to_string())?;
     let dir = path.parent().unwrap_or(Path::new(""));
     Ok(terrain
@@ -228,7 +231,7 @@ fn terrain_files(terrain: &Terrain, path: &Path) -> Result<Vec<(PathBuf, Vec<u8>
         .collect())
 }
 
-fn preview_png(terrain: &Terrain, side: u32) -> Result<Vec<u8>, String> {
+pub(crate) fn preview_png(terrain: &Terrain, side: u32) -> Result<Vec<u8>, String> {
     let o = terrain.heights.origin();
     let size = terrain.heights.size();
     let h = ((side as f32 * size.y / size.x.max(1.0)) as u32).max(1);
@@ -268,7 +271,7 @@ impl ToolContext<'_> {
     }
 
     /// Terrain du fichier `path` (cache si le JSON sur disque n'a pas changé).
-    fn load_terrain(&mut self, rel: &str, path: &Path) -> Result<Terrain, String> {
+    pub(crate) fn load_terrain(&mut self, rel: &str, path: &Path) -> Result<Terrain, String> {
         let json = std::fs::read_to_string(path).map_err(|e| {
             format!(
                 "terrain « {rel} » introuvable ({e}) ; créez-le avec terrain_create. Terrains existants : {}",
@@ -535,20 +538,7 @@ impl ToolContext<'_> {
         let out = bake(&terrain, &out_dir, &options).map_err(|e| e.to_string())?;
 
         let prefix = format!("terrain {stem}");
-        let old: Vec<u64> = {
-            let world: &mut World = &mut self.engine.world;
-            let mut ids = Vec::new();
-            for e in world.iter_entities() {
-                if let Some(name) = e.get::<Name>()
-                    && (name.0 == prefix || name.0.starts_with(&format!("{prefix} /")))
-                    && let Some(id) = id_of(world, e.id())
-                {
-                    ids.push(id.0);
-                }
-            }
-            ids.sort_unstable();
-            ids
-        };
+        let old = baked_entities(&mut self.engine.world, &prefix);
         let already = out
             .files
             .iter()
@@ -561,60 +551,7 @@ impl ToolContext<'_> {
             ));
         }
         register_terrain_components(&mut self.engine.registry).map_err(|e| e.to_string())?;
-
-        let mut commands: Vec<Command> = old
-            .iter()
-            .map(|id| Command::DeleteEntity {
-                id: se_command::EntityId(*id),
-            })
-            .collect();
-        for (p, bytes) in &out.files {
-            commands.push(Command::WriteFile {
-                path: self.assets_root.join(p).to_string_lossy().into_owned(),
-                contents: Some(bytes.clone()),
-            });
-        }
-        let entity = |name: String, model: &str, at: [f32; 3]| {
-            let mut c = SerializedComponents::new();
-            c.insert("Name".to_owned(), json!(name));
-            c.insert("Transform3d".to_owned(), json!({ "translation": at }));
-            c.insert("Model3d".to_owned(), json!({ "model": model }));
-            Command::CreateEntity {
-                id: None,
-                components: c,
-                scene_order: None,
-            }
-        };
-        let mut root = SerializedComponents::new();
-        root.insert("Name".to_owned(), json!(prefix));
-        root.insert(
-            TERRAIN_COMPONENT.to_owned(),
-            json!({ "path": rel, "chunk_size": options.chunk_size, "lod": lod }),
-        );
-        commands.push(Command::CreateEntity {
-            id: None,
-            components: root,
-            scene_order: None,
-        });
-        for c in &out.chunks {
-            let model = c
-                .lods
-                .get(lod)
-                .or(c.lods.last())
-                .cloned()
-                .unwrap_or_default();
-            commands.push(entity(
-                format!("{prefix} / morceau {},{}", c.coord.x, c.coord.z),
-                &model,
-                c.origin,
-            ));
-        }
-        if let Some(w) = &out.water {
-            commands.push(entity(format!("{prefix} / eau"), w, [0.0; 3]));
-        }
-        for (k, cave) in out.caves.iter().enumerate() {
-            commands.push(entity(format!("{prefix} / grotte {k}"), cave, [0.0; 3]));
-        }
+        let commands = bake_commands(self.assets_root, &rel, &prefix, &out, &options, lod, &old);
         let bytes: usize = out.files.iter().map(|(_, b)| b.len()).sum();
         let triangles: usize = out.chunks.iter().map(|c| c.triangles).sum();
         self.execute(
@@ -674,6 +611,89 @@ impl ToolContext<'_> {
             summary,
         ))
     }
+}
+
+/// Commandes d'une cuisson : suppression des entités `old`, écriture des fichiers cuits,
+/// entité racine (composant `Terrain`) et une entité `Model3d` par morceau, eau et grotte.
+pub(crate) fn bake_commands(
+    assets_root: &Path,
+    rel: &str,
+    prefix: &str,
+    out: &se_terrain::BakeOutput,
+    options: &BakeOptions,
+    lod: usize,
+    old: &[u64],
+) -> Vec<Command> {
+    let mut commands: Vec<Command> = old
+        .iter()
+        .map(|id| Command::DeleteEntity {
+            id: se_command::EntityId(*id),
+        })
+        .collect();
+    for (p, bytes) in &out.files {
+        commands.push(Command::WriteFile {
+            path: assets_root.join(p).to_string_lossy().into_owned(),
+            contents: Some(bytes.clone()),
+        });
+    }
+    let entity = |name: String, model: &str, at: [f32; 3]| {
+        let mut c = SerializedComponents::new();
+        c.insert("Name".to_owned(), json!(name));
+        c.insert("Transform3d".to_owned(), json!({ "translation": at }));
+        c.insert("Model3d".to_owned(), json!({ "model": model }));
+        Command::CreateEntity {
+            id: None,
+            components: c,
+            scene_order: None,
+        }
+    };
+    let mut root = SerializedComponents::new();
+    root.insert("Name".to_owned(), json!(prefix));
+    root.insert(
+        TERRAIN_COMPONENT.to_owned(),
+        json!({ "path": rel, "chunk_size": options.chunk_size, "lod": lod }),
+    );
+    commands.push(Command::CreateEntity {
+        id: None,
+        components: root,
+        scene_order: None,
+    });
+    for c in &out.chunks {
+        let model = c
+            .lods
+            .get(lod)
+            .or(c.lods.last())
+            .cloned()
+            .unwrap_or_default();
+        commands.push(entity(
+            format!("{prefix} / morceau {},{}", c.coord.x, c.coord.z),
+            &model,
+            c.origin,
+        ));
+    }
+    if let Some(w) = &out.water {
+        commands.push(entity(format!("{prefix} / eau"), w, [0.0; 3]));
+    }
+    for (k, cave) in out.caves.iter().enumerate() {
+        commands.push(entity(format!("{prefix} / grotte {k}"), cave, [0.0; 3]));
+    }
+    commands
+}
+
+/// Identifiants des entités d'une cuisson (nom `prefix` ou `prefix / …`), triés.
+pub(crate) fn baked_entities(world: &mut World, prefix: &str) -> Vec<u64> {
+    let mut ids = Vec::new();
+    let sub = format!("{prefix} /");
+    for e in world.iter_entities() {
+        if let Some(name) = e.get::<Name>()
+            && (name.0 == prefix || name.0.starts_with(&sub))
+            && let Some(id) = id_of(world, e.id())
+        {
+            ids.push(id.0);
+        }
+    }
+    ids.sort_unstable();
+    ids
 }
 
 fn sculpt(t: &mut Terrain, args: &Map<String, Value>) -> Result<(String, Value), String> {

@@ -65,7 +65,7 @@ Genres visés : les jeux à rythme lent comme le MMO, la survie, le RP et la sim
       Pipeline <b>HDR</b> sur <code>wgpu</code>, PBR, géométrie massive (un million d'arbres à plus de 60 FPS sur un GPU intégré), ciel dynamique, météo, eau, styles toon, peint ou PS1.
     </td>
     <td width="33%" valign="top">
-      <h3>🧠 Mini IA locales</h3>
+      <h3>🧠 Instinct : mini IA locales</h3>
       Des cerveaux de quelques milliers de paramètres (<code>.sebrain</code>) pour les PNJ, déterministes au bit près, qui tournent sur le CPU du serveur sans aucun service en ligne.
     </td>
     <td width="33%" valign="top">
@@ -157,7 +157,7 @@ Genres visés : les jeux à rythme lent comme le MMO, la survie, le RP et la sim
     <td width="50%"><img src="docs/images/reseau_shards.jpg" alt="Carte des shards"><br><sub><b>Sharding</b> : 3000 bots répartis sur 3 serveurs, frontières traversées sans coupure.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/ia_pietons.jpg" alt="Piétons IA"><br><sub><b>Mini IA</b> : des piétons guidés par un seul petit cerveau entraîné, sans comportement scripté.</sub></td>
+    <td width="50%"><img src="docs/images/ia_pietons.jpg" alt="Piétons IA"><br><sub><b>Instinct</b> : des piétons guidés par un seul petit cerveau entraîné, sans comportement scripté.</sub></td>
     <td width="50%"><img src="docs/images/launcher.jpg" alt="Launcher"><br><sub><b>Launcher</b> : actualités, liste de serveurs, mises à jour (en cours).</sub></td>
   </tr>
   <tr>
@@ -176,7 +176,7 @@ Genres visés : les jeux à rythme lent comme le MMO, la survie, le RP et la sim
 - **L'IA voit et joue** : elle lit l'UI, observe la scène, appuie sur les actions, filme une vidéo et écrit un rapport de playtest.
 - **Réflexion IA** (`.seflow`) : le déroulé expliqué de chaque script, lisible sans lire le code.
 - **Agents autonomes** qui travaillent en parallèle, génération de contenu et « un jeu en une conversation ».
-- **Mini IA locales** (`se_brain`) : réseaux MLP / GRU en entiers, 1000 PNJ en moins de 2 ms par tick sur un seul cœur.
+- **Instinct, les mini IA locales** (`se_brain`) : réseaux MLP / GRU en entiers, 1000 PNJ en moins de 2 ms par tick sur un seul cœur.
 </details>
 
 <details>
@@ -361,7 +361,7 @@ Le moteur avance par **phases**, chacune validée par un critère mesurable. **5
 | M | Gameplay prêt à l'emploi (inventaire, quêtes, survie, RP ; life sim, MMO, PNJ à venir) | 🟡 en cours |
 | N et O | Éditeur pro, plateformes, langues, accessibilité | 🟡 en cours |
 | P | Premier jeu de démo public | ⏳ à venir |
-| Q | Mini IA locales entraînables | 🟡 en cours |
+| Q | Instinct : mini IA locales entraînables | ✅ terminé |
 
 Le détail de chaque phase et de son critère de validation est dans [`ROADMAP.md`](ROADMAP.md).
 

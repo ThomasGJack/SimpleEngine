@@ -42,7 +42,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "brain_create",
-            description: "Crée une mini IA (cerveau) : fichier `path` .sebrain (TOML lisible) + poids .sebrain.bin à côté, poids aléatoires reproductibles (`seed`). `senses` (entrées) et `actions` (sorties) obligatoires ; `hidden` tailles des couches cachées (défaut [32]), `kind` mlp|gru (gru = mémoire courte), `activation` tanh|relu, `precision` i8 (défaut, 4× plus petit) | f32, `rate_hz` décisions par seconde (défaut 20), `lod` {distance, rate_hz} pour ralentir loin des joueurs. `confirm: true` pour écraser. Renvoie le nombre d'entrées, de sorties et de paramètres. Annulable.",
+            description: "Crée une mini IA Instinct (cerveau) : fichier `path` .sebrain (TOML lisible) + poids .sebrain.bin à côté, poids aléatoires reproductibles (`seed`). `senses` (entrées) et `actions` (sorties) obligatoires ; `hidden` tailles des couches cachées (défaut [32]), `kind` mlp|gru (gru = mémoire courte), `activation` tanh|relu, `precision` i8 (défaut, 4× plus petit) | f32, `rate_hz` décisions par seconde (défaut 20), `lod` {distance, rate_hz} pour ralentir loin des joueurs. `confirm: true` pour écraser. Renvoie le nombre d'entrées, de sorties et de paramètres. Annulable.",
             schema: object(
                 json!({
                     "path": { "type": "string", "description": "ex. brains/porteur.sebrain" },
@@ -110,7 +110,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "brain_status",
-            description: "État des mini IA : cerveaux actifs, décisions au dernier tick, en attente (fréquence, niveau de détail), durée du dernier pas (ms), erreurs (cerveau refusé, cible introuvable), cerveaux chargés. Lecture seule.",
+            description: "État des mini IA Instinct : cerveaux actifs, décisions au dernier tick, en attente (fréquence, niveau de détail), durée du dernier pas (ms), erreurs (cerveau refusé, cible introuvable), cerveaux chargés. Lecture seule.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
         },
