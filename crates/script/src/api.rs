@@ -453,7 +453,47 @@ pub(crate) fn with_api<R>(
         }
         log.set_readonly(true);
 
+        // Extensions (gameplay, IA…) : une table par espace de noms.
+        let extensions = ctx
+            .world
+            .borrow()
+            .get_resource::<crate::ScriptExtensions>()
+            .map(|e| e.entries().to_vec())
+            .unwrap_or_default();
+        let mut namespaces: std::collections::BTreeMap<String, Table> =
+            std::collections::BTreeMap::new();
+        for ext in extensions {
+            let table = match namespaces.get(&ext.namespace) {
+                Some(t) => t.clone(),
+                None => {
+                    let t = lua.create_table()?;
+                    namespaces.insert(ext.namespace.clone(), t.clone());
+                    t
+                }
+            };
+            let call = ext.call.clone();
+            let full = format!("{}.{}", ext.namespace, ext.function);
+            table.set(
+                ext.function.as_str(),
+                scope.create_function(move |lua, args: Option<LuaValue>| {
+                    let args = match args {
+                        Some(v) => lua_to_json(&v, 0)?,
+                        None => serde_json::Value::Object(serde_json::Map::new()),
+                    };
+                    let mut world = ctx.world.borrow_mut();
+                    match call(&mut world, ctx.registry, args) {
+                        Ok(v) => json_to_lua(lua, &v),
+                        Err(e) => Err(runtime(format!("{full} : {e}"))),
+                    }
+                })?,
+            )?;
+        }
+
         api.set_readonly(false);
+        for (name, table) in namespaces {
+            table.set_readonly(true);
+            api.raw_set(name, table)?;
+        }
         api.raw_set("entity", entity)?;
         api.raw_set("world", world_t)?;
         api.raw_set("log", log)?;

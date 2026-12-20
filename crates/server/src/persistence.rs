@@ -84,6 +84,14 @@ impl Persistence {
         self.saver.save_now(record_of(session));
     }
 
+    /// Supprime un joueur de la base (RGPD, phase 41). Renvoie `true` s'il existait.
+    ///
+    /// # Errors
+    /// Base injoignable.
+    pub fn delete(&self, token: &str) -> Result<bool> {
+        Ok(self.saver.delete(token)?)
+    }
+
     /// Écrit tout ce qui est en attente et attend la fin (arrêt du serveur).
     ///
     /// # Errors

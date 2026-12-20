@@ -24,8 +24,13 @@ use crate::movement::MoveInput;
 
 /// Version du protocole de jeu. À incrémenter à chaque changement incompatible des messages.
 /// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`) ; 3 = phase 13
-/// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés).
-pub const PROTOCOL_VERSION: u32 = 4;
+/// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés) ;
+/// 5 = phase 39 (`notice`, `admin`, refus `banned`) ; 6 = phase 37 (`hello.account`,
+/// `hello.password`, message `queued`, refus serveur plein / liste blanche / compte / mot de
+/// passe) ; 7 = phase 41 (`chat`, `report`) ; 8 = phase 35 (instantanés compacts, lots zstd,
+/// `fire` / `combat`) ; 9 = phase 30 (boutons dans
+/// les entrées, état de l'entité pilotée dans l'instantané).
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -76,7 +81,92 @@ pub enum ClientMessage {
         /// Jeton de session reçu lors d'une connexion précédente (reprise), sinon `None`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_token: Option<String>,
+        /// Phase 37 : preuve de compte (Steam, Discord, dev), vérifiée par le serveur.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<se_lobby::AccountProof>,
+        /// Phase 37 : mot de passe du serveur, s'il en demande un.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<String>,
     },
+    /// Phase 35 : le joueur tire vers `aim` (point visé, en m) en voyant le monde au tick
+    /// `render_tick` (tick fractionnaire affiché par l'interpolation). Le serveur rembobine
+    /// les cibles à ce tick (compensation de lag) et valide tout lui-même.
+    Fire {
+        /// Numéro du tir chez le client (renvoyé dans le résultat).
+        seq: u32,
+        /// Point visé (m).
+        aim: [f32; 2],
+        /// Tick serveur affiché par le client au moment du tir.
+        render_tick: f64,
+    },
+    /// Commande du panneau d'admin en jeu (phase 39), ex. `/ban bot_0003 2h triche`.
+    /// Le serveur vérifie le jeton d'administrateur (`admin.toml`) et le rôle.
+    Admin {
+        /// Jeton d'administrateur (jamais stocké côté serveur, seulement son empreinte).
+        token: String,
+        /// Ligne de commande.
+        command: String,
+    },
+    /// Message du chat (phase 41) : filtré et limité par le serveur avant diffusion.
+    Chat {
+        /// Texte.
+        text: String,
+    },
+    /// Signalement d'un joueur (phase 41), examiné par l'IA ou un modérateur.
+    Report {
+        /// Nom du joueur signalé.
+        target: String,
+        /// Raison donnée par le joueur.
+        reason: String,
+    },
+}
+
+/// Résultat d'un tir, décidé par le serveur (phase 35) : envoyé au tireur et aux joueurs
+/// qui voient la cible.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CombatEvent {
+    /// Entité du tireur.
+    pub shooter: u32,
+    /// Numéro du tir chez le tireur.
+    pub seq: u32,
+    /// Entité touchée.
+    #[serde(default)]
+    pub target: Option<u32>,
+    /// `true` si une cible a été touchée.
+    pub hit: bool,
+    /// Dégâts infligés.
+    #[serde(default)]
+    pub damage: f32,
+    /// Santé restante de la cible.
+    #[serde(default)]
+    pub health_left: Option<f32>,
+    /// La cible est morte.
+    #[serde(default)]
+    pub killed: bool,
+    /// Rembobinage appliqué (ms).
+    #[serde(default)]
+    pub rewind_ms: f32,
+    /// Raison d'un échec ou d'un refus (lisible).
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Type d'un message [`ServerMessage::Notice`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeKind {
+    /// Annonce d'un administrateur à tous les joueurs.
+    Announce,
+    /// Le joueur est expulsé (la connexion va être coupée).
+    Kick,
+    /// Le joueur est banni (la connexion va être coupée).
+    Ban,
+    /// Le joueur est rendu muet / retrouve la parole.
+    Mute,
+    /// Réponse à une commande du panneau d'admin.
+    Admin,
+    /// Information du serveur (rollback appliqué…).
+    Info,
 }
 
 /// Raison d'un refus de connexion.
@@ -102,6 +192,30 @@ pub enum RejectReason {
         /// Détail.
         detail: String,
     },
+    /// Joueur banni (phase 39).
+    Banned {
+        /// Texte de la sanction (durée restante, raison).
+        message: String,
+    },
+    /// Phase 37 : toutes les places et toute la file d'attente sont prises.
+    ServerFull {
+        /// Places de jeu.
+        slots: u32,
+        /// Places en file d'attente.
+        queue: u32,
+    },
+    /// Phase 37 : liste blanche active et compte absent (ou aucun compte présenté).
+    NotWhitelisted {
+        /// Compte présenté.
+        account: Option<String>,
+    },
+    /// Phase 37 : preuve de compte refusée par le fournisseur.
+    AuthFailed {
+        /// Détail.
+        detail: String,
+    },
+    /// Phase 37 : mot de passe absent ou faux.
+    WrongPassword,
 }
 
 impl RejectReason {
@@ -118,6 +232,16 @@ impl RejectReason {
             Self::InvalidHello { detail } => {
                 format!("Connexion refusée par le serveur : premier message invalide ({detail}).")
             }
+            Self::Banned { message } => message.clone(),
+            Self::ServerFull { slots, queue } => format!(
+                "Serveur complet : {slots} places et {queue} places de file d'attente occupées. Réessaie plus tard ou choisis un autre serveur."
+            ),
+            Self::NotWhitelisted { account: None } => "Ce serveur est sur liste blanche : connecte-toi avec un compte (Steam, Discord) puis demande ton ajout à un administrateur.".to_owned(),
+            Self::NotWhitelisted { account: Some(a) } => format!(
+                "Ton compte {a} n'est pas sur la liste blanche de ce serveur. Demande ton ajout à un administrateur."
+            ),
+            Self::AuthFailed { detail } => format!("Connexion à ton compte impossible : {detail}"),
+            Self::WrongPassword => "Mot de passe du serveur absent ou incorrect.".to_owned(),
         }
     }
 }
@@ -196,6 +320,33 @@ pub enum ServerMessage {
         /// Message affiché aux joueurs.
         message: String,
     },
+    /// Phase 35 : résultat d'un tir validé (ou refusé) par le serveur.
+    Combat(CombatEvent),
+    /// Message du serveur affiché au joueur (phase 39) : annonce, expulsion, ban, mute,
+    /// réponse du panneau d'admin.
+    Notice {
+        /// Type.
+        kind: NoticeKind,
+        /// Texte.
+        message: String,
+    },
+    /// Message du chat accepté par la modération (phase 41).
+    Chat {
+        /// Auteur.
+        from: String,
+        /// Texte.
+        text: String,
+    },
+    /// Phase 37 : le serveur est plein, le client attend dans la file. Renvoyé à chaque
+    /// changement de position ; `welcome` suit quand une place se libère.
+    Queued {
+        /// Position (1 = prochain à entrer).
+        position: u32,
+        /// Personnes en file.
+        total: u32,
+        /// Places de jeu du serveur.
+        slots: u32,
+    },
 }
 
 /// Encode un message fiable en JSON.
@@ -230,17 +381,18 @@ pub struct InputFrame {
 }
 
 impl InputFrame {
-    /// Encode en binaire : `1, first_seq u32, n u8, n × (x i8, y i8)`.
+    /// Encode en binaire : `1, first_seq u32, n u8, n × (x i8, y i8, boutons u8)`.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let count = self.inputs.len().min(255);
-        let mut w = ByteWriter::with_capacity(6 + 2 * count);
+        let mut w = ByteWriter::with_capacity(6 + 3 * count);
         w.u8(KIND_INPUT);
         w.u32(self.first_seq);
         w.u8(count as u8);
         for input in &self.inputs[..count] {
             w.i8(input.x);
             w.i8(input.y);
+            w.u8(input.buttons);
         }
         w.finish()
     }
@@ -264,7 +416,8 @@ impl InputFrame {
         for _ in 0..count {
             let x = r.i8()?;
             let y = r.i8()?;
-            inputs.push(MoveInput::new(x, y));
+            let buttons = r.u8()?;
+            inputs.push(MoveInput::new(x, y).with_buttons(buttons));
         }
         Ok(Self { first_seq, inputs })
     }
@@ -337,6 +490,21 @@ pub const FLAG_AVATAR: u8 = 1;
 /// renvoyer le composant `Animator` en JSON à chaque arrêt / départ de 200 avatars.
 pub const FLAG_MOVING: u8 = 2;
 
+/// État complet de l'entité que pilote le client en plus de son avatar (phase 30 : son
+/// véhicule ou sa monture), joint à **son** instantané pour la prédiction. Le contenu est
+/// opaque pour le réseau : c'est le module de gameplay (ex. `se_vehicle`) qui l'encode et
+/// le relit, en pleine précision, pour rejouer les entrées pas encore confirmées.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlState {
+    /// Identifiant réseau de l'entité pilotée.
+    pub net_id: u32,
+    /// État encodé (au plus 255 octets).
+    pub data: Vec<u8>,
+}
+
+/// Taille maximale de [`ControlState::data`].
+pub const CONTROL_STATE_MAX: usize = 255;
+
 /// Instantané envoyé à un client à chaque tick : seulement les entités de sa zone
 /// d'intérêt **qui ont changé** (delta), positions quantifiées sur 16 bits autour de
 /// `origin` ; le joueur local voyage en pleine précision (prédiction exacte).
@@ -354,6 +522,8 @@ pub struct Snapshot {
     pub own: Option<SnapshotEntity>,
     /// Autres entités (quantifiées).
     pub entities: Vec<SnapshotEntity>,
+    /// Entité pilotée par ce client (véhicule…), en pleine précision (phase 30).
+    pub control: Option<ControlState>,
 }
 
 fn write_varint(w: &mut ByteWriter, mut v: u32) {
@@ -407,7 +577,7 @@ pub fn entry_size_for(net_id: u32, dimension: u8) -> usize {
 }
 
 /// Octets fixes d'un instantané sans entité (en-tête + joueur local).
-pub const SNAPSHOT_HEADER_BYTES: usize = 1 + 1 + 4 + 4 + 8 + 1 + 4 + 12 + 2;
+pub const SNAPSHOT_HEADER_BYTES: usize = 1 + 1 + 4 + 4 + 8 + 1 + 4 + 12 + 2 + 1;
 
 /// Octets en plus en 3D sans entité (hauteur f32 et drapeaux du joueur local).
 pub const SNAPSHOT_HEADER_BYTES_3D: usize = SNAPSHOT_HEADER_BYTES + 5;
@@ -422,7 +592,7 @@ pub const SNAPSHOT_DIMENSION_3D: u8 = 3;
 impl Snapshot {
     /// Encode : `3, dimension u8, tick u32, ack u32, origine 2×f32, a_joueur u8, [id u32, x f32, y f32,
     /// rot f32, (3D) hauteur f32 + drapeaux u8], n u16, n × (id varint, x i16, y i16, rot u8,
-    /// (3D) hauteur i16 + drapeaux u8)`.
+    /// (3D) hauteur i16 + drapeaux u8), a_contrôle u8, [id u32, taille u8, données]`.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let count = self.entities.len().min(usize::from(u16::MAX));
@@ -463,6 +633,18 @@ impl Snapshot {
                 w.u8(e.flags);
             }
         }
+        match &self.control {
+            Some(control) => {
+                let len = control.data.len().min(CONTROL_STATE_MAX);
+                w.u8(1);
+                w.u32(control.net_id);
+                w.u8(len as u8);
+                for byte in &control.data[..len] {
+                    w.u8(*byte);
+                }
+            }
+            None => w.u8(0),
+        }
         w.finish()
     }
 
@@ -471,6 +653,10 @@ impl Snapshot {
     /// # Errors
     /// [`NetError::Decode`] si le paquet est tronqué ou d'un autre type.
     pub fn decode(bytes: &[u8]) -> Result<Self, NetError> {
+        // Phase 35 : instantané compact (bit à bit).
+        if bytes.first() == Some(&crate::packed::KIND_SNAPSHOT_PACKED) {
+            return crate::packed::decode_packed(bytes);
+        }
         let mut r = ByteReader::new(bytes, "instantané");
         let kind = r.u8()?;
         if kind != KIND_SNAPSHOT {
@@ -531,6 +717,17 @@ impl Snapshot {
                 flags,
             });
         }
+        let control = if r.u8()? == 1 {
+            let net_id = r.u32()?;
+            let len = r.u8()?;
+            let mut data = Vec::with_capacity(usize::from(len));
+            for _ in 0..len {
+                data.push(r.u8()?);
+            }
+            Some(ControlState { net_id, data })
+        } else {
+            None
+        };
         Ok(Self {
             dimension,
             tick,
@@ -538,6 +735,7 @@ impl Snapshot {
             origin,
             own,
             entities,
+            control,
         })
     }
 }
@@ -552,6 +750,8 @@ mod tests {
             protocol_version: 1,
             name: "Alice".into(),
             session_token: None,
+            account: None,
+            password: None,
         };
         let text = String::from_utf8(encode_json(&hello)).unwrap();
         assert_eq!(text, r#"{"hello":{"protocol_version":1,"name":"Alice"}}"#);
@@ -580,7 +780,10 @@ mod tests {
     fn binary_round_trips() {
         let frame = InputFrame {
             first_seq: 41,
-            inputs: vec![MoveInput::new(1, 0), MoveInput::new(-1, 1)],
+            inputs: vec![
+                MoveInput::new(1, 0),
+                MoveInput::new(-1, 1).with_buttons(0b101),
+            ],
         };
         assert_eq!(InputFrame::decode(&frame.encode()).unwrap(), frame);
         let own = SnapshotEntity {
@@ -612,6 +815,7 @@ mod tests {
                     flags: 0,
                 },
             ],
+            control: None,
         };
         let bytes = snap.encode();
         assert_eq!(
@@ -649,5 +853,13 @@ mod tests {
         assert!((back.entities[0].height - 12.3).abs() < POSITION_STEP);
         assert!((back.entities[1].height + 4.0).abs() < POSITION_STEP);
         assert_eq!(back.entities[1].flags, FLAG_AVATAR | FLAG_MOVING);
+
+        // Phase 30 : état de l'entité pilotée, recopié à l'octet près.
+        snap3.control = Some(ControlState {
+            net_id: 77,
+            data: (0..90).collect(),
+        });
+        let back = Snapshot::decode(&snap3.encode()).unwrap();
+        assert_eq!(back.control, snap3.control);
     }
 }
