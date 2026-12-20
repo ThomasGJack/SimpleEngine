@@ -20,6 +20,7 @@ mod net;
 mod script;
 mod spec;
 mod system;
+pub mod talk;
 mod train;
 
 pub use arena::{

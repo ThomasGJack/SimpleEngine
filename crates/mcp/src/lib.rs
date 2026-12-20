@@ -42,6 +42,7 @@ mod populate;
 mod quality;
 mod render;
 mod server;
+mod talk;
 mod terrain;
 mod tools;
 mod twod;
