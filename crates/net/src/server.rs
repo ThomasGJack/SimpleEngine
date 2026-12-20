@@ -160,7 +160,7 @@ pub enum ServerEvent {
         command: String,
     },
     /// Message du chat d'un joueur (phase 41) : **pas encore diffusé**, le serveur de jeu
-    /// le modère puis appelle [`NetServer::broadcast_chat`].
+    /// le modère puis le confie à `se_chat` ([`NetServer::queue_chat`], phase 36).
     Chat {
         /// Connexion.
         client_id: u64,
@@ -466,6 +466,15 @@ pub struct NetServer {
     public_addresses: Vec<SocketAddr>,
     /// Dernier environnement envoyé et ticks depuis (phase 22).
     environment_sent: Option<(se_ecs::Environment, u32)>,
+    /// Phase 36 : chat et voix reçus des joueurs, lus par `se_chat` / `se_voice`.
+    social: SocialInbox,
+}
+
+/// Phase 36 : lignes de chat et trames de voix reçues, par entité du joueur.
+#[derive(Debug, Default)]
+struct SocialInbox {
+    chat: Vec<(u32, String)>,
+    voice: Vec<(u32, Vec<u8>)>,
 }
 
 /// Variable d'environnement de la clé du mode sécurisé (phase 41).
@@ -713,6 +722,7 @@ impl NetServer {
             legacy: false,
             compress_snapshots: true,
             fire_requests: Vec::new(),
+            social: SocialInbox::default(),
             lobby,
             join_filter: None,
             input_counts: HashMap::new(),
@@ -905,7 +915,11 @@ impl NetServer {
                 self.on_reliable(client_id, &bytes, world);
             }
             while let Some(bytes) = self.server.receive_message(client_id, CHANNEL_UNRELIABLE) {
-                if let Ok(frame) = InputFrame::decode(&bytes) {
+                if bytes.first() == Some(&crate::protocol::KIND_VOICE_UP) {
+                    if let Some(net_id) = self.playing_net_id(client_id) {
+                        self.social.voice.push((net_id, bytes[1..].to_vec()));
+                    }
+                } else if let Ok(frame) = InputFrame::decode(&bytes) {
                     self.on_inputs(client_id, &frame);
                 } else if let Some(SlotState::Playing { net_id, .. }) =
                     self.clients.get(&client_id).map(|s| &s.state)
@@ -979,6 +993,49 @@ impl NetServer {
             name,
             reason: reason.to_owned(),
         });
+    }
+
+    fn playing_net_id(&self, client_id: u64) -> Option<u32> {
+        match self.clients.get(&client_id).map(|s| &s.state) {
+            Some(SlotState::Playing { net_id, .. }) => Some(*net_id),
+            _ => None,
+        }
+    }
+
+    /// Phase 36 : lignes de chat reçues depuis le dernier appel (entité du joueur, texte).
+    pub fn drain_chat(&mut self) -> Vec<(u32, String)> {
+        std::mem::take(&mut self.social.chat)
+    }
+
+    /// Phase 36 : trames de voix reçues depuis le dernier appel (entité du joueur, charge
+    /// utile `se_voice` sans l'octet de type).
+    pub fn drain_voice(&mut self) -> Vec<(u32, Vec<u8>)> {
+        std::mem::take(&mut self.social.voice)
+    }
+
+    /// Phase 36 : envoie un message de chat (JSON `se_chat`) à une connexion.
+    pub fn send_chat(&mut self, client_id: u64, message: &serde_json::Value) {
+        self.send_reliable(
+            client_id,
+            &ServerMessage::ChatMessage {
+                message: message.clone(),
+            },
+        );
+    }
+
+    /// Phase 36 : confie à `se_chat` une ligne de chat acceptée par la modération (phase
+    /// 41). Elle est lue au tick suivant par [`NetServer::drain_chat`].
+    pub fn queue_chat(&mut self, net_id: u32, text: &str) {
+        self.social.chat.push((net_id, text.to_owned()));
+    }
+
+    /// Phase 36 : envoie une trame de voix (canal non fiable) à une connexion.
+    pub fn send_voice(&mut self, client_id: u64, payload: &[u8]) {
+        let mut bytes = Vec::with_capacity(payload.len() + 1);
+        bytes.push(crate::protocol::KIND_VOICE_DOWN);
+        bytes.extend_from_slice(payload);
+        self.server
+            .send_message(client_id, CHANNEL_UNRELIABLE, bytes);
     }
 
     /// Envoie un paquet de ressource (JSON d'un `se_resources::ResourceBundle`) à un joueur.

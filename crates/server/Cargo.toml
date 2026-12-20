@@ -30,6 +30,8 @@ se_command.workspace = true
 se_deploy.workspace = true
 serde.workspace = true
 anyhow.workspace = true
+se_chat.workspace = true
+se_voice.workspace = true
 glam.workspace = true
 
 [dev-dependencies]
