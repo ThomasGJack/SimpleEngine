@@ -102,14 +102,16 @@ fn json_of(content: &[ToolContent]) -> Value {
 
 fn different_pixels(a: &ImageData, b: &ImageData) -> usize {
     a.rgba()
-        .chunks_exact(4)
-        .zip(b.rgba().chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.rgba().as_chunks::<4>().0.iter())
         .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 6))
         .count()
 }
 
 fn mean_saturation(image: &ImageData) -> f32 {
-    let px = image.rgba().chunks_exact(4);
+    let px = image.rgba().as_chunks::<4>().0.iter();
     let n = px.len().max(1) as f32;
     px.map(|p| {
         let max = p[0].max(p[1]).max(p[2]) as f32;

@@ -115,7 +115,7 @@ impl LodMesh {
             .collect();
         let mut indices = Vec::with_capacity(self.indices.len() / 2);
         let mut seen = std::collections::HashSet::new();
-        for tri in self.indices.chunks_exact(3) {
+        for tri in self.indices.as_chunks::<3>().0 {
             let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| remap[i as usize]);
             if a == b || b == c || a == c {
                 continue;
@@ -167,7 +167,7 @@ fn average_linear(rgba: &[u8]) -> [f32; 3] {
     };
     let mut sum = [0.0f64; 3];
     let mut n = 0u64;
-    for px in rgba.chunks_exact(4).step_by(7) {
+    for px in rgba.as_chunks::<4>().0.iter().step_by(7) {
         if px[3] < 128 {
             continue;
         }

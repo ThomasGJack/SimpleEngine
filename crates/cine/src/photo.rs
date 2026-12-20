@@ -72,7 +72,7 @@ impl PhotoFilters {
         let gain = 2f32.powf(f.exposure);
         let (w, h) = (width as f32, height as f32);
         let max_r = (0.5f32 * 0.5 + 0.5 * 0.5).sqrt();
-        for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+        for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let x = (i as u32 % width) as f32;
             let y = (i as u32 / width) as f32;
             let mut c = [

@@ -1,0 +1,39 @@
+# Fabrique l'installeur SimpleEngine pour Windows (SimpleEngine Setup, made by SimpleGames).
+# Compile éditeur, client, serveur et installeur en release (CRT statique : aucun
+# « Visual C++ Redistributable » à installer), assemble le dossier de distribution puis
+# colle la charge utile au bout de l'installeur.
+# Usage : .\scripts\package-installer.ps1 [-Version 0.1.0] [-Out dist]
+param(
+    [string]$Version = "",
+    [string]$Out = "dist"
+)
+$ErrorActionPreference = "Stop"
+Set-Location (Join-Path $PSScriptRoot "..")
+
+if ($Version -eq "") {
+    $Version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
+}
+$target = "windows-x64"
+Write-Host "==> SimpleEngine $Version ($target)"
+
+$env:RUSTFLAGS = "-C target-feature=+crt-static"
+cargo build --release --locked -p editor -p client -p server -p installer
+if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build" -ForegroundColor Red; exit $LASTEXITCODE }
+
+$stage = Join-Path $Out "SimpleEngine-$Version-$target"
+if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "bin") | Out-Null
+foreach ($b in @("editor", "client", "server")) {
+    Copy-Item "target\release\$b.exe" (Join-Path $stage "bin\$b.exe")
+}
+Copy-Item -Recurse assets (Join-Path $stage "assets")
+Copy-Item -Recurse examples (Join-Path $stage "examples")
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "tools") | Out-Null
+Copy-Item -Recurse tools\blender (Join-Path $stage "tools\blender")
+foreach ($f in @("LICENSE", "EXCEPTION-JEUX.md", "TRADEMARK.md", "README.md", "CHANGELOG.md", "demo.seproj")) {
+    Copy-Item $f $stage
+}
+
+& target\release\simpleengine-setup.exe --pack $stage --version $Version --target $target --out $Out
+if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : empaquetage" -ForegroundColor Red; exit $LASTEXITCODE }
+Write-Host "Installeur prêt : $Out\SimpleEngine-Setup-$Version-$target.exe" -ForegroundColor Green

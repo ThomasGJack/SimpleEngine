@@ -319,7 +319,9 @@ fn ai_generates_and_saves_50_distinct_characters() {
             let background = tile.pixel(0, 0).unwrap();
             let covered = tile
                 .rgba()
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|p| p.iter().zip(background).any(|(a, b)| a.abs_diff(b) > 12))
                 .count();
             assert!(

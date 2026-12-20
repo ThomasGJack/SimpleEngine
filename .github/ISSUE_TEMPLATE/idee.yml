@@ -1,0 +1,21 @@
+name: Proposer une idée
+description: Une fonctionnalité, une amélioration, un outil MCP…
+labels: ["idée"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Le besoin
+      description: Quel jeu, quel usage, quel problème ? Explique le besoin avant la solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: L'idée
+      description: Comment tu imagines la solution.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Autres pistes
+      description: Ce que tu fais aujourd'hui à la place, ou d'autres solutions envisagées.

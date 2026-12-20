@@ -122,7 +122,9 @@ fn thousand_animated_characters_without_cpu_poses() {
     // Des personnages sont visibles : beaucoup de pixels ni ciel ni sol.
     let rgba = image.rgba();
     let busy = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| {
             let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
             !(b > r + 30 && b > g) && !(g > r + 25 && g > b)

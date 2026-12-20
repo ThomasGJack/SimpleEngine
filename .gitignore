@@ -17,3 +17,4 @@ Thumbs.db
 
 # Builds de distribution (sebuild)
 /dist/
+__pycache__/
