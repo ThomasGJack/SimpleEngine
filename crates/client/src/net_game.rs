@@ -308,6 +308,9 @@ pub struct NetSession {
     pub chat: ChatOverlay,
     /// Caméra 3D locale qui suit le joueur (monde 3D seulement).
     camera3d: Option<Entity>,
+    /// Véhicule conduit (phase 30) : prédiction et réconciliation lissée, habillage des
+    /// véhicules distants.
+    pub vehicles: se_vehicle::VehicleClient,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -338,6 +341,7 @@ impl NetSession {
         );
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
+        se_vehicle::register_vehicle_components(&mut engine.registry)?;
         let cache = options.resource_cache.clone().unwrap_or_else(|| {
             let safe: String = options
                 .name
@@ -358,6 +362,7 @@ impl NetSession {
             last_state: ClientState::Connecting,
             last_notice: None,
             camera3d: None,
+            vehicles: se_vehicle::VehicleClient::new(),
         })
     }
 
@@ -368,8 +373,18 @@ impl NetSession {
             bot => bot.input(self.started.elapsed().as_secs_f32()),
         };
         self.net.update(dt, input);
+        // Sol partagé avec le serveur (plat par défaut ; le terrain s'y branche).
+        let ground = se_vehicle::world_ground(&self.engine.world);
+        self.vehicles
+            .update(&self.net, ground.0.as_ref(), dt.as_secs_f32());
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
+        self.vehicles.sync_world(
+            &self.net,
+            &mut self.engine.world,
+            ground.0.as_ref(),
+            dt.as_secs_f32(),
+        );
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.chat.receive(&mut self.net, dt.as_secs_f64());
@@ -440,6 +455,10 @@ impl NetSession {
     /// Position 3D affichée du joueur local (`None` en 2D ou avant le premier instantané).
     #[must_use]
     pub fn player_position_3d(&self) -> Option<Vec3> {
+        // Au volant : la caméra suit le véhicule prédit.
+        if let Some(shown) = self.vehicles.display_transform(&self.net) {
+            return Some(shown.translation);
+        }
         let id = self.net.player()?;
         let remote = self.net.entities().get(&id)?;
         if !remote.components.contains_key(se_net::TRANSFORM3D) {
@@ -591,7 +610,28 @@ impl NetApp {
             - i8::from(held(&[KeyCode::KeyA, KeyCode::ArrowLeft]));
         let y = i8::from(held(&[KeyCode::KeyW, KeyCode::ArrowUp]))
             - i8::from(held(&[KeyCode::KeyS, KeyCode::ArrowDown]));
-        MoveInput::new(x, y)
+        // Phase 30 : F monte / descend, Espace saute ou frein à main, Maj galope ou met
+        // les gaz (avion), Ctrl va au pas ou réduit les gaz, Q / E palonnier.
+        let mut buttons = 0;
+        for (codes, bit) in [
+            (&[KeyCode::KeyF][..], se_vehicle::controls::BUTTON_USE),
+            (&[KeyCode::Space][..], se_vehicle::controls::BUTTON_JUMP),
+            (
+                &[KeyCode::ShiftLeft, KeyCode::ShiftRight][..],
+                se_vehicle::controls::BUTTON_SPRINT,
+            ),
+            (
+                &[KeyCode::ControlLeft, KeyCode::ControlRight][..],
+                se_vehicle::controls::BUTTON_SLOW,
+            ),
+            (&[KeyCode::KeyQ][..], se_vehicle::controls::BUTTON_YAW_LEFT),
+            (&[KeyCode::KeyE][..], se_vehicle::controls::BUTTON_YAW_RIGHT),
+        ] {
+            if held(codes) {
+                buttons |= bit;
+            }
+        }
+        MoveInput::new(x, y).with_buttons(buttons)
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
