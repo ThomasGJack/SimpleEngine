@@ -255,6 +255,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::editing::defs());
     // Phase 43 : l'IA voit et joue.
     defs.extend(crate::play::defs());
+    // Phase 40 : déploiement et sauvegardes.
+    defs.extend(crate::deploy::defs());
     // Phase 59 : cinématiques, mode photo, replays.
     defs.extend(crate::cine::cine_tool_defs());
     // Phase 60 : pipeline d'assets et prefabs.

@@ -19,6 +19,12 @@
 //! walk_clip = "marche"
 //! idle_clip = "repos"
 //! respawn_mode = "last_position"      # ou "spawn" : où réapparaît un joueur qui revient
+//! # Phase 40 (facultatifs, lus par `se_deploy`) :
+//! restart_schedule = ["04:00"]        # redémarrages quotidiens (HH:MM, UTC par défaut)
+//! restart_utc_offset = "+01:00"       # écart fixe appliqué aux horaires (défaut : UTC)
+//! restart_warning = 300               # durée du compte à rebours annoncé (s)
+//! backup_every = 60                   # sauvegarde toutes les N minutes (0 = jamais)
+//! backup_keep = 10                    # archives gardées (local + S3)
 //! ```
 
 use std::net::IpAddr;
@@ -103,6 +109,22 @@ pub struct ServerConfig {
     /// Où réapparaît un joueur qui revient : `"last_position"` (défaut) ou `"spawn"`.
     #[serde(default)]
     pub respawn_mode: RespawnMode,
+    /// Phase 40 : redémarrages quotidiens planifiés (`"HH:MM"`, UTC sauf
+    /// `restart_utc_offset`), validés au démarrage par `se_deploy::RestartSchedule`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restart_schedule: Vec<String>,
+    /// Écart UTC fixe des horaires (`"+01:00"`, vide = UTC).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub restart_utc_offset: String,
+    /// Durée du compte à rebours avant un redémarrage planifié (s).
+    #[serde(default = "ServerConfig::default_restart_warning")]
+    pub restart_warning: u32,
+    /// Sauvegarde automatique toutes les N minutes (0 = désactivée).
+    #[serde(default)]
+    pub backup_every: u32,
+    /// Nombre d'archives de sauvegarde gardées (local et S3).
+    #[serde(default = "ServerConfig::default_backup_keep")]
+    pub backup_keep: usize,
 }
 
 impl Default for ServerConfig {
@@ -125,6 +147,11 @@ impl Default for ServerConfig {
             walk_clip: Self::default_walk_clip(),
             idle_clip: Self::default_idle_clip(),
             respawn_mode: RespawnMode::default(),
+            restart_schedule: Vec::new(),
+            restart_utc_offset: String::new(),
+            restart_warning: Self::default_restart_warning(),
+            backup_every: 0,
+            backup_keep: Self::default_backup_keep(),
         }
     }
 }
@@ -169,6 +196,12 @@ impl ServerConfig {
     pub fn is_3d(&self) -> bool {
         self.player_model.is_some()
     }
+    fn default_restart_warning() -> u32 {
+        300
+    }
+    fn default_backup_keep() -> usize {
+        10
+    }
 
     /// Lit et valide un texte `.seserver`.
     ///
@@ -198,6 +231,15 @@ impl ServerConfig {
                 "aoi_cell_size = {} hors limites (1 à 10 000 m)",
                 config.aoi_cell_size
             )));
+        }
+        if config.restart_warning > 3600 {
+            return Err(err(format!(
+                "restart_warning = {} hors limites (0 à 3600 s)",
+                config.restart_warning
+            )));
+        }
+        if config.backup_keep == 0 {
+            return Err(err("backup_keep = 0 : garder au moins 1 archive".to_owned()));
         }
         if config.slots == 0 || config.slots > 4096 {
             return Err(err(format!(
@@ -250,6 +292,31 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("prot"), "{err}");
+    }
+
+    #[test]
+    fn phase40_fields() {
+        let config = ServerConfig::from_toml("version = 1", "a.seserver").unwrap();
+        assert!(config.restart_schedule.is_empty());
+        assert_eq!(
+            (
+                config.restart_warning,
+                config.backup_every,
+                config.backup_keep
+            ),
+            (300, 0, 10)
+        );
+        let config = ServerConfig::from_toml(
+            "version = 1\nrestart_schedule = [\"04:00\", \"16:00\"]\nrestart_utc_offset = \"+01:00\"\nbackup_every = 60",
+            "a.seserver",
+        )
+        .unwrap();
+        assert_eq!(config.restart_schedule, ["04:00", "16:00"]);
+        assert_eq!(config.backup_every, 60);
+        let err = ServerConfig::from_toml("version = 1\nbackup_keep = 0", "a.seserver")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("backup_keep"), "{err}");
     }
 
     #[test]

@@ -31,6 +31,7 @@ Dernière mise à jour : phases 59 et 60, après les phases 6 à 18
 | `assets` (paquet `se_assets`) | Cache, hash, streaming, .sepak | 12 | Phase 12 faite (`.semanifest`, hash SHA-256, serveur HTTP, streaming par zone, purge du cache) ; `.sepak` en phase 16 |
 | `pixel` (paquet `se_pixel`) | Pixel art : formats, outils, animation | 14 | Phase 14 faite (`.sesprite`/`.seanim`/`.sepalette`, outils, `SpriteAnimation`, import Aseprite, `PixelEditor`) |
 | `platform` (paquet `se_platform`) | Succès, réglages Steam Cloud, overlay ; Steam derrière la feature `steam` | 16 | Phase 16 faite (mode local sans Steam) |
+| `deploy` (paquet `se_deploy`) | Déploiement en un clic : cibles `.sedeploy`, Docker / SSH+systemd, sauvegardes S3, redémarrages planifiés | 40 | Phase 40 faite |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
 | `cine` (paquet `se_cine`) | Cinématiques `.secine`, mode photo, replays `.sereplay`, vidéo AVI MJPEG | 59 | Phase 59 faite (pistes de clés et courbes, caméra de capture, événements, filtres photo, replays par deltas, export vidéo + .mp4 via ffmpeg si présent) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16, 60 | Phase 16 faite ; phase 60 : pipeline d'assets appliqué au build (section `[pipeline]`, archive zstd) |
@@ -69,6 +70,11 @@ Format : une section par crate, un tableau par module.
 | `demo.seproj` | Projet de démo (scène 1000 sprites, Steam App 480 = test Valve) |
 | `tools/blender/village.py` | Génère la scène de test 3D avec Blender (`blender --background --python …` ou module `bpy`) |
 | `tools/blender/personnage.py`, `tools/blender/sol.py` | Phase 18 : personnage rigué (9 os, clips « marche » et « repos ») et sol herbeux de 120 m → `assets/models/personnage.glb`, `sol.glb` |
+| `Dockerfile` / `.dockerignore` / `docker-compose.yml` | Image du serveur (phase 40) : build release du seul `server`, Debian slim, non-root, volume `/data`, `HEALTHCHECK` ; compose serveur + PostgreSQL |
+| `scripts/deploy-linux.sh` | Installation Linux + unité systemd (idempotent, `--dry-run`, `--prefix`, `--systemd-dir`) |
+| `scripts/install-service.ps1` | Windows : tâche planifiée au démarrage (SYSTEM, relance auto), pare-feu UDP, `-Uninstall`, `-DryRun` |
+| `scripts/test-deploy-local.sh` | Validation phase 40 en local (Docker) |
+| `docs/deploiement.md` | Guide du déploiement (cibles, mesures, S3, redémarrages planifiés) |
 | `docs/nedo.md` | Étude NVIDIA NeDO (tissus appris) et plan d'intégration en calcul wgpu |
 | `docs/ui-design.md` + `docs/ui/maquettes/` | Design complet de l'UI (thème Forge Doux) : jetons, composants, 14 écrans de jeu, 7 écrans d'éditeur, outils MCP `ui_*` prévus (phases 56-57) |
 
@@ -370,6 +376,8 @@ Test de validation phase 8 : `crates/net/tests/two_clients.rs` (2 clients, 100 m
 | `resources` | `crates/server/src/resources.rs` | `start_resources`, `console_line`, `broadcast_bundles`, `send_all_bundles` | Ressources de la phase 11 côté serveur |
 | `main` | `crates/server/src/main.rs` | `main()` | `cargo run -p server -- --headless` ; options `--config F.seserver` (défaut `assets/server.seserver`), `--port`, `--bind`, `--scene`, `--tick-rate`, `--bots N`, `--mcp`, `--mcp-config F`, `--mcp-port N` (défaut : port de la config MCP + 1), `--mcp-stdio NOM` (phase 9), `--ticks`, `--seconds`, `--resources D` (phase 11 : scripts `server/`+`shared/` ici, paquets `client/`+`shared/` envoyés à chaque joueur à son arrivée et diffusés après `restart`), `--save-dir D`, `--restore`, `--update-exit` (phase 13), `--database URL` / `SE_DATABASE_URL`, `--no-database` (phase 10 ; joueurs sauvegardés à l'arrêt et avant une mise à jour). Console stdin : commandes de ressources et `update <secondes> [message]` (compte à rebours annoncé chaque seconde, puis `Restarting`, instantané du monde, arrêt et relance du binaire avec `--restore`, ou code 75 avec `--update-exit`). Physique installée, entités de la scène marquées `Replicated`, bilan toutes les 10 s |
 
+| `ops` | `crates/server/src/main.rs` (module privé `ops.rs`) | `check_health`, `HealthFile`, `restart_tracker`, `Backups` | Phase 40 : options `--health-file F`, `--check-health F` (HEALTHCHECK), `--backup-every MIN` ; console `backup` ; `restart_schedule` du `.seserver` déclenche le compte à rebours de `update` |
+
 Test de validation phase 13 : `crates/server/tests/core_update.rs` (10 clients UDP : annonce → `shutdown_for_update` → nouveau serveur avec `restore` → tous reconnectés par jeton et repositionnés en ~1,3 s, critère < 30 s).
 
 Test de validation phase 10 : `crates/server/tests/reconnect.rs` (vrai processus `server` + PostgreSQL tué par SIGKILL puis relancé : 3 clients UDP revenus seuls en ~4 s à leur position ; `respawn_mode` `last_position` / `spawn` avec `MemoryStore`). `SE_TEST_DATABASE_URL=$(./scripts/dev-postgres.sh url) cargo test -p server --test reconnect -- --nocapture`.
@@ -447,6 +455,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
 | `audio/music.toml` (musique dynamique) | `se_audio::MusicConfig::load` | `MusicConfig::save` | `crates/audio/src/music.rs` |
 | `.seserver` | `se_net::ServerConfig::load` | (à la main) | `crates/net/src/config.rs` |
+| `.sedeploy` | `se_deploy::DeployTarget::load` | `DeployTarget::to_toml` (outil MCP `set_deploy_target`) | `crates/deploy/src/target.rs` |
 | `.seres` | `se_resources::ResourceManifest::load` | `ResourceManifest::to_toml` | `crates/resources/src/manifest.rs` |
 | `.semanifest` | `se_assets::AssetManifest::load` | `se_assets::AssetManifest::save` | `crates/assets/src/manifest.rs` |
 | `.sesprite` | `se_pixel::SpriteDoc::from_json` | `SpriteDoc::to_json` (pixels en texte, une ligne par rangée) | `crates/pixel/src/sprite.rs` |
@@ -490,6 +499,22 @@ Tests : unitaires du crate, `crates/mcp/tests/assetpipe_tools.rs` (l'IA pilote t
 |---|---|---|---|
 | racine | `crates/platform/src/lib.rs` | `Platform` (`init`, `is_steam`, `status`, `local_dir`, `run_callbacks`, `overlay_enabled`, `unlock_achievement`, `unlocked_achievements`, `read_settings`, `write_settings`), `PlatformConfig`, `Startup`, `PlatformError` | Même API avec ou sans Steam ; repli local si Steam absent |
 | `paths` | `crates/platform/src/paths.rs` | `user_data_dir`, `cache_dir` | `%LOCALAPPDATA%/SimpleEngine/<jeu>` (Windows), `~/.local/share/simpleengine/<jeu>` (Linux) |
+
+### deploy (`se_deploy`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `target` | `crates/deploy/src/target.rs` | `DeployTarget` (`local_docker`, `from_toml`, `load`, `to_toml`, `game_port`, `probe_host`), `TargetKind` (`Docker`, `Ssh`), `DockerSettings`, `SshSettings`, `list_targets`, `DEPLOY_TARGET_VERSION`, `DEPLOY_TARGET_EXTENSION` | Fichier `.sedeploy` (TOML versionné, sans secret) |
+| `job` | `crates/deploy/src/job.rs` | `plan`, `DeployJob` (`start`, `status`, `running`), `DeployStatus` (`summary`), `DeployPhase`, `StepState`, `StepStatus`, `CommandSpec`, `run_command` | Déploiement en arrière-plan : étapes, journal, durée ; simulation (`dry_run`) |
+| `probe` | `crates/deploy/src/probe.rs` | `probe_server`, `resolve`, `ProbeReport` | Vrai handshake UDP `se_net` = « en ligne » |
+| `schedule` | `crates/deploy/src/schedule.rs` | `RestartSchedule`, `RestartTracker` (`poll`, `next`), `DailyTime`, `DueRestart`, `parse_utc_offset` | Redémarrages planifiés (logique pure, heure injectée) |
+| `backup` | `crates/deploy/src/backup.rs` | `run_backup`, `run_backup_at`, `create_archive`, `list_backups`, `BackupOptions`, `BackupReport`, `BackupEntry`, `DatabaseDump`, `DEFAULT_KEEP` | Archive zip + `pg_dump` facultatif, copie locale, envoi S3, rétention |
+| `s3` / `sigv4` | `crates/deploy/src/s3.rs`, `sigv4.rs` | `S3Config` (`from_env`, `from_lookup`), `S3Client` (`ensure_bucket`, `put_object`, `get_object`, `delete_object`, `list_objects`), `S3Object`, `Signer`, `hmac_sha256` | Client S3 minimal signé AWS SigV4 (`sha2` + `ureq`, aucune dépendance ajoutée) |
+| `clock` | `crates/deploy/src/clock.rs` | `now_unix`, `Civil` | Date UTC sans dépendance |
+
+Outils MCP (`crates/mcp/src/deploy.rs`) : `set_deploy_target` (`run`, `confirm` pour écraser), `deploy_server` (`run`), `deploy_status` (`read`), `backup_now` (`run`), `list_backups` (`read`). Éditeur : bouton « Déployer » + fenêtre `crates/editor/src/panels/deploy.rs` (`DeployWindow`), `EditorState::deploy` / `deploy_status`.
+
+Tests : `crates/deploy/tests/s3_backup.rs` (faux S3 ; vrai service si `SE_TEST_S3_*`), validation `crates/editor/tests/deploy_docker.rs` (ignoré sans Docker : `./scripts/test-deploy-local.sh`).
 
 ### mcp — build (phase 16)
 

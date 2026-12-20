@@ -29,7 +29,14 @@
 //!   --restore             relit l'instantané au démarrage (ajouté seul après une mise à jour)
 //!   --update-exit         après `update`, quitte avec le code 75 au lieu de se relancer
 //!                         (serveur surveillé par systemd, Docker…)
+//!   --health-file F       réécrit F toutes les 5 s (HEALTHCHECK Docker, phase 40)
+//!   --check-health F      vérifie que F a moins de 30 s (code 0) puis quitte
+//!   --backup-every MIN    sauvegarde zip (+ S3 si SE_S3_*) toutes les MIN minutes
+//!                         (remplace `backup_every` du .seserver ; 0 = désactivée)
 //! ```
+//!
+//! Phase 40 : `restart_schedule = ["04:00"]` dans le `.seserver` lance le même compte à
+//! rebours que `update` à heure fixe ; la commande console `backup` sauvegarde tout de suite.
 //!
 //! Console (entrée standard) : `update <secondes> [message]` annonce une mise à jour du
 //! cœur (phase 13) : compte à rebours chez les joueurs, puis sauvegarde du monde, message
@@ -43,13 +50,15 @@ use anyhow::{Context, Result, bail};
 use se_command::CommandHistory;
 use se_core::{ENGINE_NAME, ENGINE_VERSION};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
-use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent};
+use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent, save_world_snapshot};
 use server::{GameServer, Persistence, ServerMcp, ServerSetup, server_tool_defs};
+
+mod ops;
 
 const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
                             --seconds, --mcp, --mcp-config, --mcp-port, --mcp-stdio, --headless, \
                             --resources, --save-dir, --restore, --update-exit, --database, \
-                            --no-database";
+                            --no-database, --health-file, --check-health, --backup-every";
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
@@ -68,6 +77,8 @@ struct Options {
     restore: bool,
     update_exit: bool,
     database: Option<String>,
+    health_file: Option<PathBuf>,
+    backup_every: Option<u32>,
 }
 
 fn parse_value<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -113,6 +124,8 @@ impl Options {
             save_dir: PathBuf::from(".simpleengine/save"),
             restore: false,
             update_exit: false,
+            health_file: None,
+            backup_every: None,
             database: std::env::var(se_persist::DATABASE_URL_ENV)
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
@@ -152,6 +165,13 @@ impl Options {
                 }
                 "--no-database" => options.database = None,
                 "--update-exit" => options.update_exit = true,
+                "--health-file" => {
+                    options.health_file =
+                        Some(it.next().context("--health-file attend un fichier")?.into());
+                }
+                "--backup-every" => {
+                    options.backup_every = Some(parse_value("--backup-every", it.next())?);
+                }
                 "--resources" => {
                     options.resources =
                         Some(it.next().context("--resources attend un dossier")?.into());
@@ -273,6 +293,24 @@ fn restart_for_update(options: &Options, game: GameServer, message: &str) -> Res
     Ok(())
 }
 
+/// Instantané du monde (fil du jeu, rapide) puis archive + envoi S3 (fil à part).
+fn start_backup(
+    options: &Options,
+    game: &mut GameServer,
+    backups: &mut ops::Backups,
+) -> Result<()> {
+    if let Err(e) = game.save_players() {
+        eprintln!("sauvegarde : joueurs non enregistrés en base : {e}");
+    }
+    let saved = save_world_snapshot(
+        &mut game.engine.world,
+        &game.engine.registry,
+        &options.save_dir,
+    )?;
+    println!("sauvegarde : monde écrit ({saved} entités), archive en cours…");
+    backups.start()
+}
+
 /// Connexion à PostgreSQL si une URL est donnée (option ou `SE_DATABASE_URL`).
 fn start_persistence(options: &Options) -> Result<Option<Persistence>> {
     let Some(url) = &options.database else {
@@ -342,6 +380,13 @@ fn start_mcp(options: &Options) -> Result<Option<ServerMcp>> {
 }
 
 fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--check-health") {
+        let file = args
+            .get(i + 1)
+            .context("--check-health attend le fichier écrit par --health-file")?;
+        std::process::exit(ops::check_health(std::path::Path::new(file)));
+    }
     let options = Options::parse()?;
     let config = &options.config;
     let restore = options.restore.then_some(options.save_dir.as_path());
@@ -368,6 +413,14 @@ fn main() -> Result<()> {
         config.name, config.tick_rate, config.slots, options.bots
     );
     let mut update: Option<RunningUpdate> = None;
+    let mut restarts = ops::restart_tracker(config)?;
+    let mut health = options.health_file.clone().map(ops::HealthFile::new);
+    let mut backups = ops::Backups::new(
+        &options.save_dir,
+        config,
+        options.backup_every.unwrap_or(config.backup_every),
+        options.database.clone(),
+    )?;
     let started = Instant::now();
     let mut report = Instant::now();
     loop {
@@ -382,12 +435,45 @@ fn main() -> Result<()> {
                 }
                 Some(Err(e)) => println!("{e}"),
                 None if line.trim().is_empty() => {}
+                None if line.trim() == "backup" => {
+                    if let Err(e) = start_backup(&options, &mut game, &mut backups) {
+                        println!("sauvegarde impossible : {e:#}");
+                    }
+                }
                 None if game.resources => println!("{}", game.console_line(&line)),
                 None => println!(
                     "commande inconnue ; commandes : update <secondes> [message] \
                      (et ressources avec --resources)"
                 ),
             }
+        }
+        if update.is_none()
+            && let Some(due) = restarts
+                .as_mut()
+                .and_then(|r| r.poll(se_deploy::now_unix()))
+        {
+            println!(
+                "{} : redémarrage dans {:.0} s",
+                due.message, due.seconds_left
+            );
+            update = Some(
+                UpdatePlan {
+                    seconds: due.seconds_left,
+                    message: due.message,
+                }
+                .start(),
+            );
+        }
+        if backups.due()
+            && let Err(e) = start_backup(&options, &mut game, &mut backups)
+        {
+            eprintln!("sauvegarde automatique impossible : {e:#}");
+        }
+        if let Some(line) = backups.poll() {
+            println!("{line}");
+        }
+        if let Some(h) = health.as_mut() {
+            h.beat(game.ticks.total(), game.net.player_count());
         }
         if let Some(running) = update.as_mut() {
             if running.due() {

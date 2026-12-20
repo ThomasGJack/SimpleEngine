@@ -129,6 +129,8 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("bot", "serveur"),
     ("player", "serveur"),
     ("build", "build"),
+    ("deploy", "déploiement"),
+    ("backup", "déploiement"),
     ("play", "playtest"),
     ("video", "exécution"),
     ("view", "exécution"),
