@@ -25,6 +25,7 @@ pub mod mesh;
 pub mod noise;
 pub mod recipe;
 pub mod spline;
+pub mod stream;
 pub mod terrain;
 
 pub use bake::{BakeOptions, BakeOutput, BakedChunk, bake, bake_color};
@@ -40,4 +41,5 @@ pub use layers::{LayerDef, Layers, PaintRules, default_layers};
 pub use mesh::{TerrainMesh, chunk_mesh, chunk_mesh_skirted, water_mesh};
 pub use recipe::{Feature, RECIPE_VERSION, Side, TerrainRecipe};
 pub use spline::{SplineKind, TerrainSpline};
+pub use stream::TerrainTileLoader;
 pub use terrain::{ChunkCoord, SurfaceSample, Terrain};
