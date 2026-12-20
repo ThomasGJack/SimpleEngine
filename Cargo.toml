@@ -6,7 +6,7 @@ members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
-license = "LicenseRef-Proprietary"
+license = "PolyForm-Noncommercial-1.0.0"
 publish = false
 
 [workspace.dependencies]
