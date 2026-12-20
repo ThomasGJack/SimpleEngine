@@ -33,9 +33,13 @@ pub struct TalkConfig {
 impl TalkConfig {
     /// Vérifie la cohérence ; message lisible sinon.
     pub fn check(&self) -> Result<(), String> {
-        if self.vocab < 300 || self.dim == 0 || self.layers == 0 || self.hidden == 0 {
+        if self.vocab < super::tokenizer::BYTE_BASE as usize + 256
+            || self.dim == 0
+            || self.layers == 0
+            || self.hidden == 0
+        {
             return Err(format!(
-                "architecture invalide : vocab {} (≥ 300), dim {}, layers {}, hidden {} (> 0)",
+                "architecture invalide : vocab {} (≥ 268 : spéciaux + octets), dim {}, layers {}, hidden {} (> 0)",
                 self.vocab, self.dim, self.layers, self.hidden
             ));
         }

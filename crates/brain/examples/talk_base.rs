@@ -4,11 +4,12 @@
 
 use se_brain::talk::data::{Split, corpus, generic_dataset};
 use se_brain::talk::eval::{evaluate, lexicon, sequences};
+use se_brain::talk::file::{TalkSpec, TalkVersion, save_talk};
 use se_brain::talk::infer::Talker;
 use se_brain::talk::model::{TalkConfig, TalkModel};
 use se_brain::talk::tokenizer::Tokenizer;
 use se_brain::talk::train::{AdamState, TalkTrainOptions, train_model};
-use se_brain::talk::world::TalkWorld;
+use se_brain::talk::world::{Persona, TalkWorld};
 
 fn env(name: &str, default: usize) -> usize {
     std::env::var(name)
@@ -95,5 +96,33 @@ fn main() -> Result<(), String> {
             i.topic, i.question, i.answer, i.intent, i.score
         );
     }
+    // Enregistre le modèle de base du moteur.
+    let root = std::env::var("OUT_ROOT").unwrap_or_else(|_| "assets".into());
+    let mut spec = TalkSpec {
+        version: 1,
+        name: "base".into(),
+        base: String::new(),
+        precision: se_brain::Precision::I8,
+        weights: String::new(),
+        weights_sha256: String::new(),
+        config: talker.model.config,
+        persona: Persona::default(),
+        world: TalkWorld::default(),
+        history: vec![TalkVersion {
+            version: 1,
+            score: ev.score,
+            examples: n,
+            steps: o.steps,
+            focus: vec!["générique".into()],
+        }],
+    };
+    save_talk(
+        std::path::Path::new(&root),
+        "talk/base.setalk",
+        &mut spec,
+        &talker,
+    )
+    .map_err(|e| e.to_string())?;
+    println!("enregistré : {root}/talk/base.setalk");
     Ok(())
 }

@@ -355,6 +355,52 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Mini IA",
         mcp: tools(&["brain_eval"]),
     },
+    // Mini IA — Dialogue (phase 68)
+    EditorAction {
+        label: "Cerveaux",
+        place: "Mini IA",
+        mcp: tools(&["brain_get"]),
+    },
+    EditorAction {
+        label: "Dialogue",
+        place: "Mini IA",
+        mcp: tools(&["talk_status"]),
+    },
+    EditorAction {
+        label: "(liste) choisir un modèle de dialogue",
+        place: "Mini IA",
+        mcp: tools(&["talk_status"]),
+    },
+    EditorAction {
+        label: "Affiner (3 itérations)",
+        place: "Mini IA",
+        mcp: tools(&["talk_train"]),
+    },
+    EditorAction {
+        label: "Arrêter l'affinage",
+        place: "Mini IA",
+        mcp: tools(&["talk_status"]),
+    },
+    EditorAction {
+        label: "Enregistrer la meilleure version",
+        place: "Mini IA",
+        mcp: tools(&["talk_save"]),
+    },
+    EditorAction {
+        label: "Évaluer",
+        place: "Mini IA",
+        mcp: tools(&["talk_eval"]),
+    },
+    EditorAction {
+        label: "Envoyer",
+        place: "Mini IA",
+        mcp: tools(&["talk_test"]),
+    },
+    EditorAction {
+        label: "(liste) parler à un PNJ",
+        place: "Mini IA",
+        mcp: tools(&["talk_set_persona", "talk_test"]),
+    },
 ];
 
 /// Normalise un libellé de bouton : sans le raccourci (« Enregistrer   Ctrl+S »).

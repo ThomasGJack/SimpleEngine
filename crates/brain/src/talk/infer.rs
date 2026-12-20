@@ -117,8 +117,12 @@ impl Talker {
                 }
                 out.push(next);
                 let text = self.tokenizer.decode(&out);
-                if attempt == 0 {
-                    on_text(&text[shown.min(text.len())..]);
+                // Texte complet seulement (pas de caractère UTF-8 coupé en deux).
+                if attempt == 0
+                    && !text.ends_with('\u{FFFD}')
+                    && let Some(new) = text.get(shown..)
+                {
+                    on_text(new);
                     shown = text.len();
                 }
                 if first_sentence.is_none() && text.trim_end().ends_with(['.', '!', '?']) {

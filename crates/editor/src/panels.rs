@@ -19,10 +19,12 @@ mod cine;
 mod deploy;
 mod particles;
 mod pixel;
+mod talk;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use deploy::DeployWindow;
 pub use particles::ParticlesPanel;
+pub use talk::TalkPanel;
 mod reflection;
 pub use pixel::PixelPanel;
 pub use reflection::{ReflectionPanel, load_flow};
@@ -177,6 +179,10 @@ pub struct EditorUi {
     pub particles: ParticlesPanel,
     /// Panneau « Mini IA » (phase 67).
     pub brain: BrainPanel,
+    /// Onglet « Dialogue » du panneau Mini IA (phase 68).
+    pub talk: TalkPanel,
+    /// Mini IA : vue dialogue (sinon cerveaux).
+    pub brain_dialogue: bool,
 }
 
 impl Default for EditorUi {
@@ -205,6 +211,8 @@ impl Default for EditorUi {
             reflection: ReflectionPanel::default(),
             particles: ParticlesPanel::default(),
             brain: BrainPanel::default(),
+            talk: TalkPanel::default(),
+            brain_dialogue: false,
         }
     }
 }
@@ -715,7 +723,27 @@ impl TabViewer for Viewer<'_> {
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
-            Tab::Brains => self.brain_ui(ui),
+            Tab::Brains => {
+                ui.horizontal(|ui| {
+                    if ui
+                        .selectable_label(!self.ui_state.brain_dialogue, "Cerveaux")
+                        .clicked()
+                    {
+                        self.ui_state.brain_dialogue = false;
+                    }
+                    if ui
+                        .selectable_label(self.ui_state.brain_dialogue, "Dialogue")
+                        .clicked()
+                    {
+                        self.ui_state.brain_dialogue = true;
+                    }
+                });
+                if self.ui_state.brain_dialogue {
+                    self.talk_ui(ui);
+                } else {
+                    self.brain_ui(ui);
+                }
+            }
         }
     }
 

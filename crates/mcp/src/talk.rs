@@ -22,10 +22,13 @@ use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path
 use crate::tools::object;
 use crate::{Permission, ToolDef};
 
+type TrainEntry = (String, Persona, se_brain::talk::world::TalkWorld, TalkJob);
+
 /// Affinages en cours ou terminés, par modèle.
 #[derive(Resource, Default)]
 pub(crate) struct TalkTrainer {
-    jobs: BTreeMap<String, (String, TalkJob)>,
+    /// Modèle → (modèle de départ, fiche, monde, affinage).
+    jobs: BTreeMap<String, TrainEntry>,
 }
 
 fn model_prop() -> Value {
@@ -363,7 +366,7 @@ impl ToolContext<'_> {
     fn talk_train(&mut self, args: &Map<String, Value>) -> Out {
         let rel = arg_str(args, "model")?.to_owned();
         safe_path(self.assets_root, &rel, "setalk")?;
-        if let Some((_, job)) = self.talk_trainer().jobs.get(&rel)
+        if let Some((_, _, _, job)) = self.talk_trainer().jobs.get(&rel)
             && !job.is_finished()
         {
             return Err(format!(
@@ -432,10 +435,10 @@ impl ToolContext<'_> {
         } else {
             from.clone()
         };
-        let job = TalkJob::start(talker, persona.clone(), world, extra, o.clone());
+        let job = TalkJob::start(talker, persona.clone(), world.clone(), extra, o.clone());
         self.talk_trainer()
             .jobs
-            .insert(rel.clone(), (base_name, job));
+            .insert(rel.clone(), (base_name, persona.clone(), world, job));
         let out = json!({
             "model": rel,
             "from": from,
@@ -473,7 +476,7 @@ impl ToolContext<'_> {
             ));
         }
         let mut out = Vec::new();
-        for (name, (_, job)) in &trainer.jobs {
+        for (name, (_, _, _, job)) in &trainer.jobs {
             if only.as_ref().is_some_and(|m| m != name) {
                 continue;
             }
@@ -507,9 +510,9 @@ impl ToolContext<'_> {
                 "talk_save écrase « {rel} » : ajoutez « confirm: true »"
             ));
         }
-        let (base, result) = {
+        let (base, persona, world, result, versions) = {
             let mut trainer = self.talk_trainer();
-            let Some((base, job)) = trainer.jobs.get_mut(&rel) else {
+            let Some((base, persona, world, job)) = trainer.jobs.get_mut(&rel) else {
                 return Err(format!("aucun affinage pour « {rel} » : lancez talk_train"));
             };
             if !job.is_finished() {
@@ -517,49 +520,40 @@ impl ToolContext<'_> {
                     "l'affinage de « {rel} » tourne encore : attendez ou talk_status {{stop: true}}"
                 ));
             }
-            let base = base.clone();
-            (
-                base,
-                job.result()
-                    .cloned()
-                    .ok_or("l'affinage a échoué (fil interrompu)")?,
-            )
+            let (base, persona, world) = (base.clone(), persona.clone(), world.clone());
+            let versions = job.progress().versions;
+            let result = job
+                .result()
+                .cloned()
+                .ok_or("l'affinage a échoué (fil interrompu)")?;
+            (base, persona, world, result, versions)
         };
-        // Fiche et monde : ceux de l'affinage (repris du modèle de départ si absent).
         let from = if path.exists() {
             rel.clone()
         } else {
             base.clone()
         };
         let old = read_talk_spec(self.assets_root, &from).map_err(|e| e.to_string())?;
-        let job_persona = self
-            .talk_trainer()
-            .jobs
-            .get(&rel)
-            .map(|(_, j)| j.progress())
-            .map(|p| p.versions.clone())
-            .unwrap_or_default();
         let name = std::path::Path::new(&rel)
             .file_stem()
             .map_or_else(|| "modele".to_owned(), |s| s.to_string_lossy().into_owned());
+        let mut history = if path.exists() {
+            old.history.clone()
+        } else {
+            Vec::new()
+        };
+        let start = history.last().map_or(0, |v| v.version);
+        history.extend(versions.into_iter().filter(|v| v.version > 0).map(|mut v| {
+            v.version += start;
+            v
+        }));
         let mut spec = TalkSpec {
             name,
             base,
             weights: String::new(),
-            history: {
-                let mut h = old.history.clone();
-                let start = h.last().map_or(0, |v| v.version);
-                h.extend(
-                    job_persona
-                        .into_iter()
-                        .filter(|v| v.version > 0)
-                        .map(|mut v| {
-                            v.version += start;
-                            v
-                        }),
-                );
-                h
-            },
+            persona,
+            world,
+            history,
             ..old
         };
         if let Some(p) = args.get("persona") {

@@ -529,3 +529,19 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Fichiers | `[training]` dans le `.sebrain` ; poids gelés par `brain_freeze` (`Command::WriteFile`, `confirm`) ; démonstrations `.sedemo` (JSON versionné) | Tout en texte, annulable |
 | Dépendances | `mlua` ajouté à `se_brain` (déjà dans le workspace) ; `se_populate` et `image` en dépendances de développement (démo) | Aucune dépendance externe nouvelle |
 | Personnalités | Un seul cerveau, traits en entrée (`var`), récompense qui dépend des traits ; gestes de haut niveau exécutés par le jeu | Variété sans script par cas ; validé par la démo piétons |
+
+## Dialogues IA maison (phase 68)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Modèle | Petit transformeur décodeur écrit de zéro en Rust pur dans `se_brain::talk` (plongements appris, RMSNorm, attention causale multi-têtes, GELU, tête liée aux plongements) ; rétropropagation maison vérifiée par différences finies | Choix de Thomas : notre propre modèle, aucune dépendance ni modèle existant au départ |
+| Taille | Modèle de base de ≈ 4,5 M de paramètres (dim 256, 6 blocs, contexte 256), poids `i8` par blocs de 64 (≈ 4,8 Mo) | Tient sur un vieux PC : < 200 Mo de RAM, des centaines de mots par seconde sur un cœur |
+| Tokeniseur | BPE sur octets maison (2048 jetons), pré-découpage par mots, jetons spéciaux de structure (`<fiche>`, `<lore>`, `<quete>`, `<memoire>`, `<joueur>`, `<pnj>`, `<intention>`) | Tout texte s'encode, même un nom inventé ; structure explicite pour l'ancrage |
+| Ancrage | Les faits du lore utiles à la question (mots partagés), la fiche du PNJ, ses quêtes et sa mémoire courte sont placés dans le contexte à chaque réponse, lus dans l'ECS (`TalkNpc`, `TalkMemory`, ressource `TalkLore`) | Le modèle recopie ce qui est vrai au lieu d'inventer ; le lore peut changer sans réentraîner |
+| Intentions | Le modèle note seulement les intentions permises (`aucune`, `refuser`, `donner_quete <id>` des quêtes du PNJ, `vendre <objet>` de sa boutique) ; `validate_intent` côté serveur décide | Sortie toujours valide ; le serveur reste autoritaire |
+| Jeu de données | Générateur maison sans modèle extérieur : mondes inventés (noms, lieux, faits, quêtes, boutiques), 9 catégories de questions ; 1 tournure sur 4 gardée pour l'évaluation ; l'IA du développeur ajoute ses propres échanges par MCP | Aucune API payante ; « jamais vu » garanti |
+| Boucle d'itérations | Générer → entraîner → évaluer (intention, ancrage, cohérence, français) → renforcer les catégories ratées → recommencer ; chaque version notée, la meilleure gardée | Demande de Thomas (itérations internes, mode nuit possible) |
+| Base et affinage | Un modèle de base du moteur pré-entraîné une fois sur des mondes génériques (`assets/talk/base.setalk`), affiné par jeu sur sa fiche et son lore en quelques minutes | Chaque jeu part d'un modèle qui sait déjà parler et recopier |
+| Repli | Dialogues écrits (phase 49) si les dialogues IA sont désactivés, le modèle absent ou la machine plus lente que `min_words_per_s` (15 par défaut, mesuré une fois) | Marche partout |
+| Outils MCP | Préfixe `talk_` (`dialogue_` appartient déjà aux dialogues écrits de la phase 49) | Pas de conflit de noms |
+| Format | `.setalk` (TOML : architecture, fiche, lore, historique des versions notées) + `.setalk.bin` (tokeniseur + poids), empreinte SHA-256 | Tout en texte sauf les poids, vérifiés |
