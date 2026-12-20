@@ -281,7 +281,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
 - **Validé si :** un point d'arrêt arrête un script serveur et deux éditeurs modifient la même scène.
 
-### [ ] Phase 59 — Cinématiques, mode photo, replays
+### [x] Phase 59 — Cinématiques, mode photo, replays
 - **Validé si :** une cinématique de 30 s créée par l'IA et exportée en vidéo.
 
 ### [ ] Phase 60 — Pipeline d'assets

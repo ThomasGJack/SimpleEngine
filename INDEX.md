@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 25 (2D et 2.5D avancées)
+Dernière mise à jour : phase 25 (2D et 2.5D avancées), après la phase 59
 
 ---
 
@@ -34,6 +34,7 @@ Dernière mise à jour : phase 25 (2D et 2.5D avancées)
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
 | `tilemap` (paquet `se_tilemap`) | Tilemaps carré / iso / hexagonales, auto-tiling, import Tiled `.tmx` | 25 | Phase 25 faite (CPU, sans dépendance graphique) |
 | `render2d` (paquet `se_render2d`) | Rendu 2D éclairé : lumières 2D, ombres, normal maps, parallax, météo ; sprites 2.5D | 25 | Phase 25 faite |
+| `cine` (paquet `se_cine`) | Cinématiques `.secine`, mode photo, replays `.sereplay`, vidéo AVI MJPEG | 59 | Phase 59 faite (pistes de clés et courbes, caméra de capture, événements, filtres photo, replays par deltas, export vidéo + .mp4 via ffmpeg si présent) |
 
 ---
 
@@ -140,7 +141,7 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
 
-Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`).
+Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`). Phase 59 (`crates/mcp/src/cine.rs`) : `cine_create`, `cine_add_key`, `cine_list`, `cine_preview`, `cine_export_video`, `photo_capture`, `photo_save`, `replay_record`, `replay_stop`, `replay_play` ; délai moteur étendu à 900 s pour `cine_export_video` et `replay_record` (`server.rs`, `engine_timeout`).
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
 Test phase 11 : `crates/mcp/tests/resource_tools.rs` (l'IA crée, écrit, redémarre et arrête une ressource uniquement par MCP).
 Test : `crates/mcp/tests/http_tools.rs` (vrai serveur HTTP, 3 entités, capture, permissions, undo moteur).
@@ -263,6 +264,7 @@ Tests, outils et données :
 | `assets/scenes/script_demo.sescene` + `assets/scripts/orbit.luau` | Démo phase 4 : sprite piloté par un script rechargé à chaud |
 | `assets/scenes/village3d.sescene` | Démo phase 17 : `cargo run -p client -- assets/scenes/village3d.sescene` (caméra, soleil, village Blender) |
 | `assets/models/village.glb`, `assets/models/tonneau.glb` | Modèles exportés de Blender par `tools/blender/village.py` |
+| `crates/client/tests/cine_video.rs` | **Validation phase 59** : une IA, uniquement par MCP sur un vrai serveur HTTP, charge le village 3D, crée une cinématique de 30 s (survol de la caméra, soleil, fov, 3 événements), vérifie un aperçu puis l'exporte : AVI MJPEG de 360 images 320×180 à 12 i/s (+ .mp4 si ffmpeg) ; monde restauré. `SE_SHOT_DIR=d` copie vidéo, aperçu, photo et images |
 | `crates/client/tests/scene3d.rs` | Validation phase 17 : modèles Blender lus ; l'IA charge la scène, ajoute/déplace un tonneau, change de vue, capture et annule via les outils MCP (GPU réel) |
 | `assets/scenes/bots3d.sescene` + `assets/scripts/bot_marche.luau` | Phase 18 : 200 personnages animés qui marchent en cercle (script Luau, corps cinématiques rapier3d), village et sol |
 | `crates/client/examples/generate_bots3d.rs` | `cargo run -p client --example generate_bots3d -- [sortie] [N]` : régénère la scène des bots 3D |
@@ -422,9 +424,10 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `main` | `crates/editor/src/main.rs` | `main()` | `cargo run -p editor [-- --project D] [--scene F] [--seconds N]` ; config MCP dans `<projet>/.simpleengine/mcp.toml` ; clavier → jeu pendant la lecture quand la souris est sur le viewport |
-| `state` | `crates/editor/src/state.rs` | `EditorState` (`new`, `mode`, `execute`, `undo`, `redo`, `create_entity`, `delete_selected`, `open_scene`, `save_scene`, `play`, `pause`, `step`, `stop`, `update`, `start_mcp`, `stop_mcp`, `save_mcp_config`, `mcp_url`), `PlayMode` | État de l'éditeur sans UI : moteur, historique, MCP, console ; Stop restaure la scène (IDs compris) |
+| `state` | `crates/editor/src/state.rs` | `EditorState` (`new`, `mode`, `execute`, `undo`, `redo`, `create_entity`, `delete_selected`, `open_scene`, `save_scene`, `play`, `pause`, `step`, `stop`, `update`, `start_mcp`, `stop_mcp`, `save_mcp_config`, `mcp_url`, `run_tool` / `run_tool_quiet` : un panneau appelle un outil MCP comme l'IA, client « editeur »), `PlayMode` | État de l'éditeur sans UI : moteur, historique, MCP, console ; Stop restaure la scène (IDs compris) |
 | `panels` | `crates/editor/src/panels.rs` | `EditorUi`, `Tab`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
 | `panels::pixel` | `crates/editor/src/panels/pixel.rs` | `PixelPanel` | Panneau Pixel art : outils (raccourcis B E L R C G I), symétrie, pelure d'oignon, palette, calques, frames, durées, aperçu animé ; double-clic sur un `.sesprite` dans Assets ; chaque trait = commande annulable ; suit les modifications de l'IA |
+| `panels::cine` | `crates/editor/src/panels/cine.rs` | `CinePanel` | Panneau Cinématique (phase 59) : choix du `.secine`, timeline (pistes, clés, événements, tête de lecture cliquable), lecture, aperçu rendu à l'instant courant, export vidéo, photo, enregistrement et saut dans un replay ; passe par les outils MCP (`run_tool`) ; suit les modifications de l'IA |
 | `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
 | `gfx` | `crates/editor/src/gfx.rs` | `Gfx` | Fenêtre, surface wgpu, egui-winit + egui-wgpu |
 | `actions` | `crates/editor/src/actions.rs` | `EDITOR_ACTIONS`, `EditorAction`, `Mcp` (`Tools`, `UiOnly`), `action_for`, `normalize_label` | Phase 42 : chaque action de l'éditeur et son outil MCP ; **ajouter un bouton = ajouter sa ligne ici** |
@@ -495,3 +498,23 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `build` | `crates/mcp/src/build.rs` | `BuildJobs` (ressource du monde), `start_build`, `last_build`, `build_running` | Outils `build_game` (permission `run`, build en arrière-plan, `confirm` pour remplacer) et `build_status` (`read`) ; bouton « Build » de l'éditeur (`EditorState::build`, `build_running`, fin annoncée dans la console) |
+
+### cine (`se_cine`) — phase 59
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/cine/src/lib.rs` | ré-exports ci-dessous | Sans GPU : le rendu est fourni par l'application (fonction de capture) |
+| `timeline` | `crates/cine/src/timeline.rs` | `Cinematic` (`new`, `from_json`, `to_json`, `frame_count`, `add_key`, `add_camera_key`, `add_event`, `camera_at`, `events_between`, `sample_tracks`, `commands_at`), `Track`, `Key`, `Ease` (`linear`, `ease_in`, `ease_out`, `ease_in_out`, `smoothstep`, `constant`), `Target` (ID ou nom), `CineEvent`, `CameraPose`, `apply_at`, `restore`, `CINE_VERSION`, `CINE_EXTENSION`, `CAMERA_FIELDS` | Évaluation déterministe → `Command::SetComponent` (plusieurs pistes d'un même composant fusionnées) ; champ pointé `translation`, `color.3`… |
+| `photo` | `crates/cine/src/photo.rs` | `PhotoFilters` (`apply`, `clamped`, `is_neutral`) | Mode photo : exposition (IL), contraste, saturation, vignette, grain déterministe, noir et blanc |
+| `replay` | `crates/cine/src/replay.rs` | `Replay` (`new`, `from_json`, `to_json`, `duration`, `tick_at`, `state_at`), `ReplayFrame`, `ReplayRecorder` (ressource : `new`, `capture`, `capture_at`, `recorded_ticks`, `replay`, `finish`), `record_replay_system`, `install_replay_system`, `state_commands`, `WorldState`, `REPLAY_VERSION`, `REPLAY_EXTENSION` | Enregistrement par tick (1er état complet puis deltas), saut à n'importe quel tick par un lot de commandes |
+| `avi` | `crates/cine/src/avi.rs` | `AviWriter` (`new`, `push_jpeg`, `finish`), `encode_jpeg`, `inspect_avi`, `AviInfo` | Vidéo AVI MJPEG écrite à la main (RIFF, `avih`/`strh`/`strf`, `movi`, index `idx1`) |
+| `video` | `crates/cine/src/video.rs` | `export_frames`, `VideoOptions` (`for_cinematic`), `RenderFn`, `find_ffmpeg`, `transcode_mp4` | Rendu image par image (cinématique + replay éventuel), filtres, JPEG ; monde restauré à la fin, même en cas d'erreur |
+
+Formats :
+
+| Extension | Contenu | Format |
+|---|---|---|
+| `.secine` | Cinématique : `version`, `name`, `duration` (s), `fps`, `tracks` [{`target` (nom ou ID), `component`, `field`, `keys` [{`t`, `value`, `ease`}]}], `camera` {`eye`/`look_at`/`center`/`view_height` → clés}, `events` [{`t`, `text`}] | JSON |
+| `.sereplay` | Replay : `version`, `tick_rate`, `start_tick`, `end_tick`, `frames` [{`tick`, `set` {id → composants}, `removed` {id → noms}, `despawned` [id]}] | JSON compact |
+
+Tests : unitaires dans chaque module ; `crates/mcp/tests/cine_tools.rs` (outils sans GPU : clés, erreurs lisibles, aperçu sans effet durable, export annulable, photo noir et blanc, replay continu puis saut + undo) ; validation `crates/client/tests/cine_video.rs`. Dépendance : feature `jpeg` du crate `image` (déjà utilisé).

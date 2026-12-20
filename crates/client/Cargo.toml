@@ -48,7 +48,13 @@ steam = ["se_platform/steam"]
 name = "scene3d"
 required-features = ["mcp"]
 
+[[test]]
+name = "cine_video"
+required-features = ["mcp"]
+
 [lints]
 workspace = true
 
 [dev-dependencies]
+se_cine.workspace = true
+base64.workspace = true
