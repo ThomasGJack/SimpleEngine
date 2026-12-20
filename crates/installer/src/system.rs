@@ -303,16 +303,33 @@ pub fn open_url(url: &str) -> Result<()> {
 
 /// Supprime le dossier d'installation après la fermeture de ce programme (Windows ne
 /// permet pas à un exécutable de se supprimer lui-même pendant qu'il tourne).
+#[cfg(not(windows))]
 pub fn schedule_self_delete(root: &Path) -> Result<()> {
-    if !cfg!(windows) {
-        let _ = std::fs::remove_dir_all(root);
-        return Ok(());
-    }
-    let line = format!(
-        "ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{}\"",
+    let _ = std::fs::remove_dir_all(root);
+    Ok(())
+}
+
+/// Ligne de commande `cmd.exe` de la suppression différée. Elle est passée telle quelle
+/// (`raw_arg`) : avec `args`, Rust échappe les guillemets en `\"`, que `cmd.exe` ne comprend
+/// pas, et `rmdir` échouait en laissant le dossier sur le disque.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn self_delete_line(root: &Path) -> String {
+    format!(
+        "/D /C \"ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{}\"\"",
         root.display()
-    );
-    quiet(Command::new("cmd.exe").args(["/C", &line]))
+    )
+}
+
+/// Supprime `root` (dossier d'installation, contenant ce programme) quelques secondes après
+/// la fin du processus.
+#[cfg(windows)]
+pub fn schedule_self_delete(root: &Path) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = Command::new("cmd.exe");
+    cmd.raw_arg(self_delete_line(root));
+    // Le dossier courant ne doit pas être dans `root`, sinon Windows refuse de le supprimer.
+    cmd.current_dir(std::env::temp_dir());
+    quiet(&mut cmd)
         .spawn()
         .map(|_| ())
         .map_err(|e| SetupError::System(format!("suppression différée impossible : {e}")))
@@ -373,5 +390,25 @@ pub fn project_dir_for(path: &Path) -> PathBuf {
         path.parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn self_delete_line_quotes_path_for_cmd() {
+        let line = self_delete_line(Path::new(
+            r"C:\Users\Jo Doe\AppData\Local\Programs\SimpleEngine",
+        ));
+        assert_eq!(
+            line,
+            r#"/D /C "ping 127.0.0.1 -n 3 > nul & rmdir /s /q "C:\Users\Jo Doe\AppData\Local\Programs\SimpleEngine"""#
+        );
+        assert!(
+            !line.contains("\\\""),
+            "aucun guillemet échappé façon C : {line}"
+        );
     }
 }

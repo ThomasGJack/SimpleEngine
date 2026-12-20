@@ -6,15 +6,15 @@ Ce guide explique comment le dépôt GitHub est organisé, qui peut fusionner, e
 
 | Branche | Rôle | Qui écrit dessus |
 |---|---|---|
-| `main` | La version stable du moteur. Chaque commit de `main` compile et passe les tests. | **Personne directement** : uniquement par pull request fusionnée par Thomas |
+| `main` | La version stable du moteur. Chaque commit de `main` compile et passe les tests. | **Personne directement** : uniquement par pull request fusionnée par le mainteneur |
 | `feat/<sujet>` | Une nouvelle fonctionnalité | Contributeurs |
 | `fix/<sujet>` | Un correctif | Contributeurs |
 | `docs/<sujet>` | Documentation, wiki | Contributeurs |
-| `claude/<sujet>` | Travail préparé par Claude (une branche par piste) | Claude, puis PR relue par Thomas |
+| `phase-<n>-<sujet>` | Travail d'une phase de la roadmap, préparé avec un assistant IA | Le mainteneur et son assistant IA |
 
 Un contributeur extérieur n'a pas le droit d'écrire dans le dépôt : il fait un **fork**, pousse sa branche dans son fork et ouvre une pull request vers `main`.
 
-## Protéger `main` : seul Thomas fusionne
+## Protéger `main`
 
 Ces réglages se font une fois, sur github.com, par le propriétaire du dépôt.
 

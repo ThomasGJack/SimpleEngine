@@ -77,7 +77,7 @@ fn main() {
     let out = args
         .first()
         .cloned()
-        .unwrap_or_else(|| "/mnt/project-files/phase34/shard_map.png".to_owned());
+        .unwrap_or_else(|| "shard_map.png".to_owned());
     let ticks: usize = args.get(1).and_then(|t| t.parse().ok()).unwrap_or(900);
     let mut map = ClusterMap::strips(3, 600.0, 1500.0).expect("carte");
     map.ghost_margin = 20.0;

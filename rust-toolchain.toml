@@ -1,3 +1,5 @@
+# Toolchain épinglée : tout le monde (CI, contributeurs, sessions IA) compile avec la même
+# version de Rust, donc les mêmes lints clippy. rustup l'installe automatiquement.
 [toolchain]
-channel = "stable"
+channel = "1.100"
 components = ["rustfmt", "clippy"]
