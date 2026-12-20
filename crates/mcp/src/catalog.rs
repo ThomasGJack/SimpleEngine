@@ -179,6 +179,7 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("environnement", crate::environment::TOOLS),
+    ("matériaux et effets", crate::materials::TOOLS),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.

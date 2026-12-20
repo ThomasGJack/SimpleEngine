@@ -16,9 +16,11 @@ use crate::viewport::Viewport;
 
 mod cine;
 mod deploy;
+mod particles;
 mod pixel;
 pub use cine::CinePanel;
 pub use deploy::DeployWindow;
+pub use particles::ParticlesPanel;
 mod reflection;
 pub use pixel::PixelPanel;
 pub use reflection::{ReflectionPanel, load_flow};
@@ -44,6 +46,8 @@ pub enum Tab {
     Cinematic,
     /// Phase 44 : déroulé des scripts écrits par l'IA.
     Reflection,
+    /// Phase 23 : réglage des émetteurs de particules.
+    Particles,
 }
 
 impl Tab {
@@ -58,6 +62,7 @@ impl Tab {
             Self::PixelArt => "Pixel art",
             Self::Cinematic => "Cinématique",
             Self::Reflection => "Réflexion IA",
+            Self::Particles => "Particules",
         }
     }
 }
@@ -71,6 +76,7 @@ pub fn default_layout() -> DockState<Tab> {
         Tab::PixelArt,
         Tab::Cinematic,
         Tab::Reflection,
+        Tab::Particles,
     ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
@@ -161,6 +167,8 @@ pub struct EditorUi {
     pub cine: CinePanel,
     /// Panneau « Réflexion IA » (phase 44).
     pub reflection: ReflectionPanel,
+    /// Panneau « Particules » (phase 23).
+    pub particles: ParticlesPanel,
 }
 
 impl Default for EditorUi {
@@ -187,6 +195,7 @@ impl Default for EditorUi {
             deploy: DeployWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
+            particles: ParticlesPanel::default(),
         }
     }
 }
@@ -696,6 +705,7 @@ impl TabViewer for Viewer<'_> {
             Tab::PixelArt => self.pixel_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
+            Tab::Particles => self.particles_ui(ui),
         }
     }
 

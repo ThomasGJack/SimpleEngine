@@ -773,6 +773,7 @@ dependencies = [
  "se_render2d",
  "se_resources",
  "se_script",
+ "se_shader",
  "se_terrain",
  "se_tilemap",
  "se_ui",
@@ -4730,6 +4731,7 @@ dependencies = [
  "se_render",
  "se_resources",
  "se_script",
+ "se_shader",
  "se_terrain",
  "se_tilemap",
  "se_vehicle",
@@ -4853,8 +4855,10 @@ dependencies = [
  "glam 0.34.3",
  "gltf",
  "image 0.25.9",
+ "naga",
  "pollster",
  "se_anim",
+ "se_shader",
  "serde_json",
  "thiserror 2.0.21",
  "wgpu",
@@ -4904,6 +4908,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_shader"
+version = "0.1.0"
+dependencies = [
+ "naga",
 ]
 
 [[package]]
