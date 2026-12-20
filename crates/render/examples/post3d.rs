@@ -248,8 +248,39 @@ fn bench(width: u32, height: u32, frames: u32, model: &str) -> Result<()> {
         position: camera.target + Vec3::Y * 1.5,
         ..PointLight::default()
     }];
-    for q in Quality::ALL {
-        let post = PostSettings::preset(q);
+    let mut runs: Vec<(String, PostSettings, bool)> = Quality::ALL
+        .into_iter()
+        .map(|q| (q.name().to_owned(), PostSettings::preset(q), true))
+        .collect();
+    // Décomposition du coût du préréglage « moyen » (un effet retiré à la fois).
+    let medium = PostSettings::preset(Quality::Medium);
+    let without = |f: &dyn Fn(&mut PostSettings)| {
+        let mut s = medium.clone();
+        f(&mut s);
+        s
+    };
+    runs.push(("moyen sans ciel".into(), medium.clone(), false));
+    runs.push((
+        "moyen sans ombres".into(),
+        without(&|s| s.shadows.enabled = false),
+        true,
+    ));
+    runs.push((
+        "moyen sans GI".into(),
+        without(&|s| s.gi.enabled = false),
+        true,
+    ));
+    runs.push((
+        "moyen sans reflets".into(),
+        without(&|s| s.reflections.enabled = false),
+        true,
+    ));
+    runs.push((
+        "moyen sans SSAO".into(),
+        without(&|s| s.ssao.enabled = false),
+        true,
+    ));
+    for (name, post, with_sky) in runs {
         let mut times = Vec::with_capacity(frames as usize);
         for i in 0..frames + 5 {
             let orbit = Mat4::from_rotation_y(i as f32 * 0.01);
@@ -264,7 +295,7 @@ fn bench(width: u32, height: u32, frames: u32, model: &str) -> Result<()> {
                 post: post.clone(),
                 continuous: i > 0,
                 light: sky.light(),
-                sky: Some(sky),
+                sky: with_sky.then_some(sky),
                 point_lights: if night { &torch } else { &[] },
                 ..Frame3d::new(cam, &instances)
             };
@@ -278,8 +309,7 @@ fn bench(width: u32, height: u32, frames: u32, model: &str) -> Result<()> {
         let avg = times.iter().sum::<f64>() / times.len().max(1) as f64;
         let p95 = times[(times.len() * 95 / 100).min(times.len() - 1)];
         println!(
-            "{:<7} moyenne {avg:6.2} ms ({:5.0} FPS), 95e centile {p95:6.2} ms",
-            q.name(),
+            "{name:<20} moyenne {avg:6.2} ms ({:5.0} FPS), 95e centile {p95:6.2} ms",
             1000.0 / avg
         );
     }
