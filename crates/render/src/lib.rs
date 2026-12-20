@@ -16,6 +16,9 @@
 //!
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]) — culling GPU, instancing, LOD auto,
 //! imposteurs, streaming par cellules. Accessible par [`Renderer3d::massive_mut`].
+//!
+//! Phase 22 : ciel physique, nuages volumétriques, brouillard, pluie / neige, eau, herbe dense,
+//! vent, neige accumulée, saisons : [`Frame3d::sky`], [`Frame3d::water`], [`Frame3d::grass`].
 
 mod camera;
 mod error;
@@ -38,10 +41,11 @@ pub use texture::{ImageData, TextureId};
 pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
     Camera3d, ColorGrading, DepthOfField, DirectionalLight, EFFECT_NAMES, Exposure, FieldId,
-    FieldSettings, Frame3d, Interpolation, LodChain, LodMesh, LodVertex, MassiveRenderer,
-    MassiveStats, MaterialData, MeshData, ModelData, ModelId, ModelInstance, MotionBlur, NodeData,
-    PostSettings, Quality, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings,
-    SimpleEffect, Skeleton, SkinData, SkinVertex, Ssao, Ssr, Tonemap, Vertex3d, Vignette,
+    FieldSettings, FoliageParams, Frame3d, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
+    MassiveRenderer, MassiveStats, MaterialData, MeshData, ModelData, ModelId, ModelInstance,
+    MotionBlur, NatureRenderer, NodeData, PostSettings, Quality, Renderer3d, SHADOW_MAP_SIZE,
+    ScatterInstance, ScatterSettings, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr,
+    Tonemap, Vertex3d, Vignette, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use window::{FrameStatus, WindowRenderer};
 

@@ -4,6 +4,7 @@ use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
+use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
 use super::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
     taa_jitter,
@@ -72,7 +73,7 @@ pub struct Frame3d<'a> {
     pub light: DirectionalLight,
     /// Objets à dessiner.
     pub instances: &'a [ModelInstance],
-    /// Couleur du fond (ciel), RGBA linéaire.
+    /// Couleur du fond (ciel), RGBA linéaire. Ignorée si `sky` est donné.
     pub clear_color: [f64; 4],
     /// Réglages HDR et post-traitement (phase 19).
     pub post: PostSettings,
@@ -86,6 +87,12 @@ pub struct Frame3d<'a> {
     /// Matrices d'os calculées hors du moteur de rendu, désignées par
     /// [`ModelInstance::joints`].
     pub joint_palette: &'a [Mat4],
+    /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
+    pub sky: Option<Sky>,
+    /// Étendues d'eau (dessinées seulement avec un `sky`).
+    pub water: &'a [WaterSurface],
+    /// Zones d'herbe dense (dessinées seulement avec un `sky`).
+    pub grass: &'a [GrassPatch],
 }
 
 impl<'a> Frame3d<'a> {
@@ -102,6 +109,9 @@ impl<'a> Frame3d<'a> {
             time: 0.0,
             continuous: false,
             joint_palette: &[],
+            sky: None,
+            water: &[],
+            grass: &[],
         }
     }
 }
@@ -198,6 +208,7 @@ pub struct Renderer3d {
     instance_capacity: usize,
     models: Vec<GpuModel>,
     massive: MassiveRenderer,
+    nature: NatureRenderer,
 }
 
 fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
@@ -599,6 +610,7 @@ impl Renderer3d {
             instance_capacity,
             models: Vec::new(),
             massive: MassiveRenderer::new(gpu),
+            nature: NatureRenderer::new(gpu),
         })
     }
 
@@ -1060,7 +1072,12 @@ impl Renderer3d {
                 .to_array(),
             light_color: (light.color * light.intensity).extend(1.0).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
-            shadow: [1.0 / SHADOW_MAP_SIZE as f32, 0.0, 0.0, 0.0],
+            shadow: [
+                1.0 / SHADOW_MAP_SIZE as f32,
+                frame.sky.map_or(0.0, |s| s.snow_cover),
+                0.0,
+                0.0,
+            ],
         };
         gpu.queue
             .write_buffer(&self.scene_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -1112,10 +1129,24 @@ impl Renderer3d {
         }
 
         // Géométrie massive (phase 21) : culling GPU, puis dessin dans la passe HDR.
+        let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.massive.ensure_samples(&gpu.device, settings.msaa);
         self.massive
-            .prepare(gpu, encoder, &frame.camera, aspect, &frame.light);
+            .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
+        // Ciel, eau, herbe (phase 22), dessinés eux aussi dans la passe HDR.
+        if let Some(sky) = &frame.sky {
+            self.nature.ensure_samples(&gpu.device, settings.msaa);
+            self.nature
+                .prepare(gpu, sky, &frame.camera, aspect, frame.water, frame.grass);
+        }
         self.draw_scene(encoder, frame, &groups, raw.is_empty(), settings.msaa);
+        // Brouillard et pluie relisent la profondeur de la scène (copiée en R32Float si MSAA).
+        if frame.sky.is_some() {
+            self.post.copy_depth(&gpu.device, encoder);
+            if let Some((depth, hdr)) = self.post.scene_views() {
+                self.nature.draw_post(gpu, encoder, hdr, depth);
+            }
+        }
 
         let post_frame = PostFrame {
             view,
@@ -1207,30 +1238,39 @@ impl Renderer3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        self.massive.draw(&mut pass, msaa);
-        if empty {
-            return;
+        if frame.sky.is_some() {
+            self.nature.draw_sky(&mut pass, msaa);
         }
-        pass.set_bind_group(0, &self.scene_group, &[]);
-        pass.set_vertex_buffer(1, self.instances.slice(..));
-        for (model, range) in groups {
-            if let Some(model) = self.models.get(model.0 as usize) {
-                for mesh in &model.meshes {
-                    match &mesh.skin {
-                        Some(skin) => {
-                            pass.set_pipeline(skinned_pipeline);
-                            pass.set_vertex_buffer(2, skin.slice(..));
+        self.massive.draw(&mut pass, msaa);
+        if !empty {
+            pass.set_bind_group(0, &self.scene_group, &[]);
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+            for (model, range) in groups {
+                if let Some(model) = self.models.get(model.0 as usize) {
+                    for mesh in &model.meshes {
+                        match &mesh.skin {
+                            Some(skin) => {
+                                pass.set_pipeline(skinned_pipeline);
+                                pass.set_vertex_buffer(2, skin.slice(..));
+                            }
+                            None => pass.set_pipeline(pipeline),
                         }
-                        None => pass.set_pipeline(pipeline),
-                    }
-                    if let Some(material) = model.materials.get(mesh.material) {
-                        pass.set_bind_group(1, material, &[]);
-                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..mesh.index_count, 0, range.clone());
+                        if let Some(material) = model.materials.get(mesh.material) {
+                            pass.set_bind_group(1, material, &[]);
+                            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                            pass.set_index_buffer(
+                                mesh.indices.slice(..),
+                                wgpu::IndexFormat::Uint32,
+                            );
+                            pass.draw_indexed(0..mesh.index_count, 0, range.clone());
+                        }
                     }
                 }
             }
+        }
+        if frame.sky.is_some() {
+            self.nature
+                .draw_surfaces(&mut pass, frame.water, frame.grass, msaa);
         }
     }
 }

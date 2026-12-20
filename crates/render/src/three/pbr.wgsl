@@ -11,7 +11,7 @@ struct Scene {
     // rgb × intensité.
     light_color: vec4<f32>,
     ambient: vec4<f32>,
-    // x : 1 / taille de la carte d'ombre.
+    // x : 1 / taille de la carte d'ombre ; y : neige accumulée (phase 22).
     shadow: vec4<f32>,
 };
 
@@ -156,6 +156,9 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         // Faces arrière (plans à une seule face) : on éclaire le côté visible.
         n = -n;
     }
+    // Neige accumulée (phase 22) : les surfaces tournées vers le ciel blanchissent.
+    let snow = scene.shadow.y * smoothstep(0.55, 0.9, n.y);
+    base = vec4<f32>(mix(base.rgb, vec3<f32>(0.92, 0.94, 0.97), snow), base.a);
     let v = normalize(scene.camera_pos.xyz - in.world_pos);
     let l = normalize(-scene.light_dir.xyz);
     let h = normalize(v + l);

@@ -61,6 +61,8 @@ struct SceneUniform {
     light_dir: [f32; 4],
     light_color: [f32; 4],
     ambient: [f32; 4],
+    nature: [f32; 4],
+    tint: [f32; 4],
 }
 
 #[repr(C)]
@@ -802,6 +804,7 @@ impl MassiveRenderer {
         camera: &Camera3d,
         aspect: f32,
         light: &DirectionalLight,
+        foliage: Option<crate::FoliageParams>,
     ) {
         if self.fields.is_empty() {
             return;
@@ -817,6 +820,8 @@ impl MassiveRenderer {
                 .to_array(),
             light_color: (light.color * light.intensity).extend(1.0).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
+            nature: foliage.map_or([0.0; 4], |f| [f.wind.x, f.wind.y, f.time, f.snow]),
+            tint: foliage.map_or([1.0; 4], |f| f.tint.extend(1.0).to_array()),
         };
         gpu.queue
             .write_buffer(&self.scene_buffer, 0, bytemuck::bytes_of(&scene));
@@ -998,7 +1003,7 @@ mod tests {
     #[test]
     fn uniform_sizes_match_wgsl() {
         assert_eq!(std::mem::size_of::<CullUniform>(), 160);
-        assert_eq!(std::mem::size_of::<SceneUniform>(), 128);
+        assert_eq!(std::mem::size_of::<SceneUniform>(), 160);
         assert_eq!(std::mem::size_of::<FieldUniform>(), 48);
         assert_eq!(std::mem::size_of::<GpuInstance>(), 16);
         assert_eq!(std::mem::size_of::<LodVertex>(), 28);

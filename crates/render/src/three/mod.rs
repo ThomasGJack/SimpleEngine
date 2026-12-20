@@ -3,6 +3,7 @@
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
 //!
 //! Phase 19 : pipeline HDR et post-traitement ([`PostSettings`], préréglages [`Quality`]).
+//! Phase 22 : ciel, nuages, brouillard, pluie / neige, eau, herbe ([`Sky`]).
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
 
 mod animation;
@@ -11,6 +12,7 @@ mod camera;
 mod light;
 mod massive;
 mod model;
+mod nature;
 mod post;
 mod renderer;
 
@@ -25,6 +27,10 @@ pub use massive::{
     ScatterInstance, ScatterSettings,
 };
 pub use model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
+pub use nature::{
+    FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
+    sun_transmittance,
+};
 pub use post::{
     AntiAliasing, Bloom, ColorGrading, DepthOfField, EFFECT_NAMES, Exposure, MotionBlur,
     PostSettings, Quality, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,

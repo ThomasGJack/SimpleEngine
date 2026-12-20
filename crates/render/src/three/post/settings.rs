@@ -97,7 +97,7 @@ pub struct Exposure {
     pub auto: bool,
     /// Correction en EV (+1 = deux fois plus clair).
     pub compensation: f32,
-    /// EV minimale de l'exposition auto (scènes sombres).
+    /// EV minimale de l'exposition auto (scènes sombres) ; -1 (×2 au plus) garde les nuits sombres.
     pub min_ev: f32,
     /// EV maximale de l'exposition auto (scènes très claires).
     pub max_ev: f32,
@@ -110,7 +110,7 @@ impl Default for Exposure {
         Self {
             auto: true,
             compensation: 0.0,
-            min_ev: -3.0,
+            min_ev: -1.0,
             max_ev: 3.0,
             speed: 2.0,
         }

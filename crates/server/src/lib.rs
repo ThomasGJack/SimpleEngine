@@ -14,6 +14,7 @@ pub mod metrics;
 pub mod persistence;
 pub mod resources;
 pub mod shard_tools;
+pub mod social;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -74,6 +75,8 @@ pub struct GameServer {
     pub restored: bool,
     /// Sauvegarde des joueurs (phase 10), si elle est branchée.
     pub persistence: Option<Persistence>,
+    /// Chat et voix (phase 36).
+    pub social: social::Social,
     /// Phase 34 : sharding (zone ou instance d'un cluster), s'il est branché.
     pub shard: Option<se_shard::ShardNode>,
     /// Phase 34 : durée de travail du tick en cours (logique puis réplication).
@@ -186,6 +189,7 @@ impl GameServer {
             resources,
             restored,
             persistence,
+            social: social::Social::new(config.tick_rate),
             shard: None,
             tick_work: Duration::ZERO,
             combat: Combat::new(CombatConfig::new(config.tick_rate)),
@@ -228,7 +232,11 @@ impl GameServer {
             shard.incoming(&mut self.net, &mut self.engine.world, &self.engine.registry);
         }
         self.combat.equip_players(&mut self.engine.world);
+        let step = self.engine.step().as_secs_f32();
+        self.social.tick(&mut self.net, &self.engine.world, step);
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        let step = self.engine.step().as_secs_f32();
+        self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.
         self.combat.record(self.net.tick(), &mut self.engine.world);
         lobby::refresh_registration(self);
@@ -265,6 +273,12 @@ impl GameServer {
         admin::maintain(self);
         admin::pump_web(self);
         self.building.queue_due(&mut self.engine);
+        for event in &events {
+            if let ServerEvent::PlayerJoined { client_id, .. } = event {
+                self.net
+                    .send_environment(*client_id, &mut self.engine.world);
+            }
+        }
         if let Some(p) = self.persistence.as_mut() {
             for session in self.net.drain_departed() {
                 p.save_now(&session);

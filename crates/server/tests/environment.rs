@@ -1,0 +1,159 @@
+//! Validation de la phase 22 : une IA change l'heure, la météo et la saison par MCP (HTTP)
+//! sur un serveur où 100 vrais clients UDP sont connectés ; les 100 clients voient la même
+//! météo et la même heure que le serveur.
+
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::Ai;
+use se_command::CommandHistory;
+use se_ecs::{Environment, Season, Weather};
+use se_mcp::{McpConfig, McpLog, McpServer, RunState};
+use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
+use serde_json::{Value, json};
+use server::{GameServer, ServerMcp, server_tool_defs};
+
+const CLIENTS: usize = 100;
+
+/// Étape demandée par l'IA : l'environnement attendu, puis le fil principal vérifie.
+enum Step {
+    Expect(Environment, mpsc::Sender<()>),
+    Done,
+}
+
+fn server_environment(game: &mut GameServer) -> Option<Environment> {
+    let world = &mut game.engine.world;
+    let mut query = world.query::<&Environment>();
+    query.iter(world).next().copied()
+}
+
+#[test]
+fn hundred_clients_share_weather_and_time() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut config = ServerConfig::load(assets.join("server.seserver")).unwrap();
+    config.bind = [127, 0, 0, 1].into();
+    config.port = 0;
+    config.slots = 128;
+    let mut game = GameServer::new(&config).unwrap();
+    let mut mcp_config = McpConfig::with_client("claude-code");
+    mcp_config.port = 0;
+    let token = mcp_config.clients[0].token.clone();
+    let server = McpServer::start_http_with_tools(mcp_config, server_tool_defs()).unwrap();
+    let mcp_addr = server.addr().unwrap();
+    game.mcp = Some(ServerMcp {
+        server,
+        history: CommandHistory::default(),
+        run: RunState::default(),
+        log: McpLog::default(),
+        assets_root: assets,
+    });
+    let udp = game.net.local_addr().unwrap();
+    let mut clients: Vec<NetClient> = (0..CLIENTS)
+        .map(|i| NetClient::connect(ClientOptions::new(udp, format!("joueur{i}"))).unwrap())
+        .collect();
+
+    let (tx, rx) = mpsc::channel::<Step>();
+    let ai = thread::spawn(move || {
+        let mut ai = Ai::new(mcp_addr, token);
+        let start = Instant::now();
+        while ai.call("list_players", json!({}))["total"] != CLIENTS {
+            assert!(start.elapsed() < Duration::from_secs(30), "clients absents");
+            thread::sleep(Duration::from_millis(100));
+        }
+        // Pas encore d'environnement : l'outil le dit sans erreur.
+        let none = ai.call_text("get_environment", json!({}));
+        assert!(none.contains("aucune entité"), "{none}");
+
+        let check = |ai: &mut Ai, tx: &mpsc::Sender<Step>| -> Value {
+            let env: Value = ai.call("get_environment", json!({}));
+            let expected = Environment {
+                time_of_day: env["time_of_day"].as_f64().unwrap() as f32,
+                day_length: env["day_length"].as_f64().unwrap() as f32,
+                weather: Weather::parse(env["weather"].as_str().unwrap()).unwrap(),
+                season: Season::parse(env["season"].as_str().unwrap()).unwrap(),
+                wind: [
+                    env["wind"][0].as_f64().unwrap() as f32,
+                    env["wind"][1].as_f64().unwrap() as f32,
+                ],
+                snow: 0.0,
+            };
+            let (done_tx, done_rx) = mpsc::channel();
+            tx.send(Step::Expect(expected, done_tx)).unwrap();
+            done_rx.recv_timeout(Duration::from_secs(20)).unwrap();
+            env
+        };
+
+        // Heure figée à 18 h 30, puis chaque météo.
+        let r = ai.call("set_time_of_day", json!({"hour": 18.5, "day_length": 0}));
+        assert_eq!(r["time_of_day"], 18.5);
+        for weather in ["rain", "storm", "fog", "snow", "cloudy", "clear"] {
+            let r = ai.call("set_weather", json!({ "weather": weather }));
+            assert_eq!(r["weather"], weather);
+            let env = check(&mut ai, &tx);
+            assert_eq!(env["weather"], weather);
+        }
+        ai.call("set_season", json!({"season": "autumn"}));
+        ai.call("set_wind", json!({"x": 6.0, "z": -2.0}));
+        ai.call("set_time_of_day", json!({"hour": 7.25}));
+        let env = check(&mut ai, &tx);
+        assert_eq!(env["season"], "autumn");
+        // Erreur lisible : météo inconnue → liste des météos possibles.
+        let err = ai.call_error("set_weather", json!({"weather": "grêle"}));
+        assert!(err.contains("clear") && err.contains("snow"), "{err}");
+        // L'heure qui avance (journée de 2 min) reste synchronisée.
+        ai.call("set_time_of_day", json!({"hour": 12.0, "day_length": 120}));
+        check(&mut ai, &tx);
+        tx.send(Step::Done).unwrap();
+    });
+
+    let mut last = Instant::now();
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut pending: Option<(Environment, mpsc::Sender<()>)> = None;
+    let mut checks = 0;
+    loop {
+        game.poll();
+        let now = Instant::now();
+        let dt = now - last;
+        last = now;
+        for c in &mut clients {
+            c.update(dt, MoveInput::default());
+        }
+        match rx.try_recv() {
+            Ok(Step::Expect(env, done)) => pending = Some((env, done)),
+            Ok(Step::Done) => break,
+            Err(_) => {}
+        }
+        if let Some((expected, _)) = &pending {
+            let server_env = server_environment(&mut game).unwrap();
+            assert_eq!(server_env.weather, expected.weather);
+            let agree = clients.iter().all(|c| {
+                c.environment().is_some_and(|e| {
+                    e.weather == expected.weather
+                        && e.season == expected.season
+                        && e.wind == expected.wind
+                        && e.day_length == expected.day_length
+                        // Au plus une seconde de jeu d'écart avec l'heure du serveur.
+                        && (e.time_of_day - server_env.time_of_day).abs() < 0.5
+                })
+            });
+            if agree {
+                let (_, done) = pending.take().unwrap();
+                done.send(()).unwrap();
+                checks += 1;
+            }
+        }
+        assert!(Instant::now() < deadline, "test trop long");
+        thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
+    }
+    ai.join().unwrap();
+    assert_eq!(checks, 8);
+    for c in &clients {
+        assert_eq!(c.state(), &ClientState::Connected);
+    }
+    println!("{CLIENTS} clients : même météo, même heure, même saison ({checks} vérifications)");
+}

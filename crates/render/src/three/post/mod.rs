@@ -761,6 +761,32 @@ impl PostProcessor {
         }
     }
 
+    /// Copie la profondeur MSAA de la scène en R32Float (no-op sans MSAA).
+    pub(crate) fn copy_depth(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
+        let Some(targets) = self.targets.as_ref() else {
+            return;
+        };
+        if targets.msaa > 1
+            && let Some(copy) = targets.depth_copy.as_ref()
+        {
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.depth_copy_group"),
+                layout: &self.depth_copy_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&targets.depth),
+                }],
+            });
+            Self::pass(encoder, &self.depth_copy, copy, &group, false);
+        }
+    }
+
+    /// Profondeur de la scène lisible comme flottant (copie R32Float en MSAA) et image HDR
+    /// résolue, pour les passes qui se dessinent par-dessus la scène (brouillard, pluie).
+    pub(crate) fn scene_views(&self) -> Option<(&wgpu::TextureView, &wgpu::TextureView)> {
+        self.targets.as_ref().map(|t| (t.post_depth(), &t.hdr[0]))
+    }
+
     /// Enregistre toute la chaîne, de l'image HDR de la scène jusqu'à `target`.
     pub fn run(
         &mut self,
@@ -780,19 +806,7 @@ impl PostProcessor {
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
 
-        if targets.msaa > 1
-            && let Some(copy) = targets.depth_copy.as_ref()
-        {
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("se_render.depth_copy_group"),
-                layout: &self.depth_copy_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&targets.depth),
-                }],
-            });
-            Self::pass(encoder, &self.depth_copy, copy, &group, false);
-        }
+        self.copy_depth(device, encoder);
 
         let mut history_cur = self.history_cur;
         let mut exposure_cur = self.exposure_cur;

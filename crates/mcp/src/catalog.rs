@@ -164,6 +164,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "anim_retarget",
         ],
     ),
+    ("environnement", crate::environment::TOOLS),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.

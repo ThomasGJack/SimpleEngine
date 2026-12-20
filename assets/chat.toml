@@ -1,0 +1,9 @@
+# Réglages du chat (phase 36), lus par le serveur au démarrage (`se_chat::ChatConfig`).
+version = 1
+proximity_radius = 20.0   # portée du chat de proximité, /me et /do (m)
+bubble_seconds = 6.0      # durée d'une bulle au-dessus de la tête (s)
+max_length = 256          # caractères par message
+rate_burst = 5            # messages autorisés d'affilée…
+rate_per_second = 1.0     # …puis 1 par seconde
+history_limit = 500       # messages gardés pour l'outil MCP chat_history
+default_language = "fr"   # langue des joueurs par défaut (/lang en pour changer)

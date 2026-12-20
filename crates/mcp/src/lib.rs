@@ -22,6 +22,7 @@ mod config;
 mod deploy;
 mod dispatch;
 mod editing;
+mod environment;
 mod flow_tools;
 mod game_data;
 mod gamegen;

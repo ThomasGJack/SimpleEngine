@@ -127,6 +127,10 @@ struct Scene {
     light_dir: vec4<f32>,
     light_color: vec4<f32>,
     ambient: vec4<f32>,
+    // Phase 22 — xy : vent (X, Z) en m/s ; z : temps ; w : neige accumulée.
+    nature: vec4<f32>,
+    // rgb : teinte saisonnière du feuillage.
+    tint: vec4<f32>,
 };
 
 struct Field {
@@ -147,7 +151,26 @@ struct Field {
 @group(2) @binding(1) var atlas_normal: texture_2d<f32>;
 @group(2) @binding(2) var atlas_sampler: sampler;
 
-fn shade(albedo: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+// Saison (feuillage seulement : couleurs où le vert domine) et neige sur le dessus.
+fn nature_albedo(albedo: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var c = albedo;
+    if c.g > c.r && c.g > c.b {
+        c = clamp(c * scene.tint.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    let snow = scene.nature.w * smoothstep(0.25, 0.8, n.y);
+    return mix(c, vec3<f32>(0.92, 0.94, 0.97), snow);
+}
+
+// Balancement dû au vent, croissant avec la hauteur (le pied ne bouge pas).
+fn wind_offset(base: vec3<f32>, height: f32) -> vec3<f32> {
+    let wind = scene.nature.xy;
+    let phase = dot(base.xz, vec2<f32>(0.11, 0.07)) - scene.nature.z * 1.6;
+    let sway = (0.6 + 0.4 * sin(phase)) * height * height * 0.004;
+    return vec3<f32>(wind.x, 0.0, wind.y) * sway;
+}
+
+fn shade(albedo_in: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let albedo = nature_albedo(albedo_in, n);
     let l = normalize(-scene.light_dir.xyz);
     let n_dot_l = max(dot(n, l), 0.0);
     let direct = albedo / PI * scene.light_color.rgb * n_dot_l;
@@ -172,7 +195,8 @@ struct MeshOut {
 fn vs_mesh(in: MeshIn, @builtin(instance_index) ii: u32) -> MeshOut {
     let inst = instances[visible[field.info.x + ii]];
     let yaw = inst_yaw(inst);
-    let world = inst.position + rotate_y(in.position, yaw) * inst_scale(inst);
+    let local = rotate_y(in.position, yaw) * inst_scale(inst);
+    let world = inst.position + local + wind_offset(inst.position, max(local.y, 0.0));
     var out: MeshOut;
     out.clip = scene.view_proj * vec4<f32>(world, 1.0);
     out.normal = rotate_y(in.normal, yaw);
@@ -216,8 +240,9 @@ fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
     let u = f32(vi & 1u);
     let v = f32((vi >> 1u) & 1u);
     let height = mix(field.extent.y, field.extent.z, v);
-    let world = axis + right * (u * 2.0 - 1.0) * field.extent.x * scale
+    var world = axis + right * (u * 2.0 - 1.0) * field.extent.x * scale
         + vec3<f32>(0.0, height * scale, 0.0);
+    world += wind_offset(inst.position, max(height * scale, 0.0));
 
     // Angle pré-rendu le plus proche de la direction de vue, dans le repère du modèle.
     let local = rotate_y(to_cam, -yaw);
