@@ -696,6 +696,8 @@ struct App {
     renderer: Option<WindowRenderer>,
     camera: Camera2d,
     camera_fitted: bool,
+    /// Phase 43 : textes `UiLabel` par-dessus la scène.
+    hud: client::hud::Hud,
     last_frame: Instant,
     started: Instant,
     fps_window: Instant,
@@ -774,6 +776,7 @@ impl App {
             textures,
             models: SceneModels::new(asset_root.clone()),
             lit2d: None,
+            hud: client::hud::Hud::new(asset_root.clone()),
             window: None,
             renderer: None,
             camera: Camera2d::default(),
@@ -1008,7 +1011,7 @@ impl App {
             let size = (img.width(), img.height());
             renderer.load_texture(&img).map(|id| (id, size))
         };
-        let sprites = collect_sprites(
+        let mut sprites = collect_sprites(
             &mut self.engine.world,
             &self.engine.registry,
             alpha,
@@ -1027,6 +1030,9 @@ impl App {
             }
             self.camera_fitted = true;
         }
+        let labels = client::hud::visible_labels(&mut self.engine);
+        let size = renderer.size();
+        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
         Ok(renderer.render(&self.camera, &sprites)?)
     }
 

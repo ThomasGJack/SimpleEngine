@@ -24,6 +24,7 @@ mod game_data;
 mod journal;
 mod model_info;
 mod pixel;
+mod play;
 mod server;
 mod tools;
 mod twod;
@@ -37,5 +38,6 @@ pub use config::{
 pub use deploy::{DEFAULT_SAVE_DIR, DeployJobs, deploy_status, start_deploy};
 pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
 pub use journal::{McpLog, McpLogEntry};
+pub use play::{MAX_PLAY_TICKS, MAX_VIDEO_FRAMES};
 pub use server::{McpServer, client_config_snippet};
 pub use tools::{ToolDef, tool_defs};

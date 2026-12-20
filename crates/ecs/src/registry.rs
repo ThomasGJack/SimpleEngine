@@ -91,6 +91,7 @@ impl ComponentRegistry {
         let _ = registry.register::<PixelStyle>("PixelStyle");
         let _ = registry.register::<Tilemap>("Tilemap");
         let _ = registry.register::<Billboard>("Billboard");
+        let _ = registry.register::<crate::UiLabel>("UiLabel");
         registry
     }
 

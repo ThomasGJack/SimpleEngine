@@ -90,6 +90,18 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
     ("catalogue", &["find_tools", "tool_coverage"]),
+    (
+        "jouer",
+        &[
+            "view_from",
+            "record_video",
+            "read_ui",
+            "observe",
+            "press_action",
+            "playtest_report",
+            "bot_goto",
+        ],
+    ),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.
