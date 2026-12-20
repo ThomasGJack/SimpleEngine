@@ -1,0 +1,13 @@
+# Prometheus : lit les métriques du serveur SimpleEngine (console web d'admin, phase 39).
+# La console n'écoute que sur 127.0.0.1 : Prometheus tourne sur la même machine (ou via un
+# tunnel SSH). Le jeton est celui d'un administrateur d'admin.toml (rôle support suffit).
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: simpleengine
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/simpleengine_admin_token
+    static_configs:
+      - targets: ["127.0.0.1:7900"]

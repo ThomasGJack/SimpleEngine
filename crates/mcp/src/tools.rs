@@ -250,13 +250,24 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 7 : actions d'entrée, traductions, sons.
     defs.extend(crate::game_data::defs());
     defs.extend(crate::pixel::pixel_tool_defs());
+    // Phase 25 : 2D avancée.
+    defs.extend(crate::twod::defs());
     defs.extend(crate::audio::audio_tool_defs());
+    defs.extend(crate::generation::defs());
+    defs.extend(crate::gamegen::defs());
+    defs.extend(crate::world::world_tool_defs());
     defs.extend(crate::building::defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
+    // Phase 43 : l'IA voit et joue.
+    defs.extend(crate::play::defs());
+    // Phase 40 : déploiement et sauvegardes.
+    defs.extend(crate::deploy::defs());
     // Phase 59 : cinématiques, mode photo, replays.
     defs.extend(crate::cine::cine_tool_defs());
     // Phase 60 : pipeline d'assets et prefabs.
     defs.extend(crate::assetpipe::assetpipe_tool_defs());
+    // Phase 44 : voir la réflexion de l'IA.
+    defs.extend(crate::flow_tools::defs());
     defs
 }

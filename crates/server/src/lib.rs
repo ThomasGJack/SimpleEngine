@@ -5,6 +5,7 @@
 //! avec les outils propres au serveur (`list_players`, `server_metrics`, `spawn_bots`,
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
+pub mod admin;
 pub mod building;
 pub mod mcp;
 pub mod metrics;
@@ -26,6 +27,7 @@ use se_net::{
 };
 use se_resources::ResourceManager;
 
+pub use admin::{AdminSetup, ServerAdmin};
 pub use building::{BuildingMetrics, BuildingState, WorldPersistence};
 pub use mcp::{ServerMcp, server_tool_defs};
 pub use metrics::{ServerMetrics, TickMetrics};
@@ -43,6 +45,8 @@ pub struct ServerSetup<'a> {
     /// Sauvegarde des joueurs (phase 10) : positions écrites par lots et à la
     /// déconnexion, relues quand un client revient avec son jeton.
     pub persistence: Option<Persistence>,
+    /// Administration (phase 39) : `admin.toml`, sanctions, console web.
+    pub admin: AdminSetup,
     /// Sauvegarde du monde modifiable (phase 29) : constructions, meubles, sol, plantes,
     /// arbres, propriétés écrits par lots et à l'arrêt, rechargés au démarrage.
     pub world_persistence: Option<WorldPersistence>,
@@ -66,6 +70,8 @@ pub struct GameServer {
     pub restored: bool,
     /// Sauvegarde des joueurs (phase 10), si elle est branchée.
     pub persistence: Option<Persistence>,
+    /// Administration (phase 39) : rôles, sanctions, historique, alertes, console web.
+    pub admin: ServerAdmin,
     /// Monde modifiable par les joueurs (phase 29) : sauvegarde et bots bâtisseurs.
     pub building: BuildingState,
     next_tick: Instant,
@@ -91,6 +97,7 @@ impl GameServer {
             resources,
             restore,
             persistence,
+            admin,
             world_persistence,
         } = setup;
         let mut engine = Engine::new(config.tick_rate)?;
@@ -120,9 +127,16 @@ impl GameServer {
             let count = load_replicated_scene(&mut engine, scene)?;
             println!("scène « {} » : {count} entités répliquées", scene.display());
         }
+        // `Data` porte l'inventaire et l'état de jeu des scripts : l'administration
+        // (rollback) et l'anti-triche le lisent même sans ressources.
+        if !engine.registry.contains("Data") {
+            se_script::register_script_component(&mut engine.registry)?;
+        }
+        let admin = ServerAdmin::start(&admin, &config.name)?;
         // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
         let building = BuildingState::start(&mut engine, world_persistence)?;
         let mut net = NetServer::bind(config, ReplicationRegistry::base())?;
+        net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
         if let Some(p) = &persistence {
             net.set_session_loader(p.loader());
@@ -136,6 +150,7 @@ impl GameServer {
             resources,
             restored,
             persistence,
+            admin,
             building,
             next_tick: now,
             last_receive: now,
@@ -177,6 +192,9 @@ impl GameServer {
             }
         }
         let events = self.net.drain_events();
+        admin::on_events(self, &events);
+        admin::maintain(self);
+        admin::pump_web(self);
         self.building.queue_due(&mut self.engine);
         if let Some(p) = self.persistence.as_mut() {
             for session in self.net.drain_departed() {
