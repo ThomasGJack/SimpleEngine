@@ -5,7 +5,7 @@
 
 Dernière mise à jour : phase 32 (créateur de personnage), après les phases 25, 31, 34, 59 et 60
 
-Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTION-JEUX.md` (exception « Jeux libres » : jeux vendables sans redevance, attribution obligatoire), `TRADEMARK.md` (nom et logo réservés au projet officiel), `CONTRIBUTING.md` (issues, PR, licence des contributions).
+Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTION-JEUX.md` (exception « Jeux libres » : jeux vendables sans redevance, attribution obligatoire), `TRADEMARK.md` (nom et logo réservés au projet officiel ; fichiers du logo dans `assets/branding/`), `CONTRIBUTING.md` (issues, PR, licence des contributions).
 
 ---
 
@@ -98,6 +98,7 @@ Format : une section par crate, un tableau par module.
 | `tools/blender/personnage.py`, `tools/blender/sol.py` | Phase 18 : personnage rigué et sol herbeux de 120 m → `assets/models/personnage.glb`, `sol.glb`. Phase 31 : 15 os (ajout `avant-bras/main/pied.G/D`, aucun renommé), clips calculés `repos`, `marche` (1,1 m/s), `course` (2,3 m/s), `recul`, `salut`, `poignee_de_main` ; regarde −Z |
 | `tools/blender/escalier.py` | Phase 31 : escalier de 8 marches (15 × 30 cm) + palier → `assets/models/escalier.glb` ; `--scene` écrit `assets/scenes/anim31.sescene` (colliders par marche, marcheur avec `FootIk`) |
 | `tools/blender/mixamo_to_glb.py` | Phase 31 : FBX Mixamo → `.glb` (module `bpy`, `--clip nom`) ; `--demo` → `assets/models/mixamo_demo.glb` (squelette de test « mixamorig:* », clip `salut_mixamo`) |
+| `tools/branding/generer_kit.py`, `icon_glyph.py`, `rendre_png.js`, `icones.py` | Kit logo : dessin vectoriel du monogramme SE, logos texte (police Chakra Petch), bannières, puis rendu PNG (Playwright) et `.ico`/`.icns`/favicon → `assets/branding/` |
 | `Dockerfile` / `.dockerignore` / `docker-compose.yml` | Image du serveur (phase 40) : build release du seul `server`, Debian slim, non-root, volume `/data`, `HEALTHCHECK` ; compose serveur + PostgreSQL |
 | `scripts/deploy-linux.sh` | Installation Linux + unité systemd (idempotent, `--dry-run`, `--prefix`, `--systemd-dir`) |
 | `scripts/install-service.ps1` | Windows : tâche planifiée au démarrage (SYSTEM, relance auto), pare-feu UDP, `-Uninstall`, `-DryRun` |
@@ -384,6 +385,7 @@ Tests, outils et données :
 | `assets/scenes/empty.sescene` | Scène vide (point de départ pour l'IA) |
 | `assets/scenes/script_demo.sescene` + `assets/scripts/orbit.luau` | Démo phase 4 : sprite piloté par un script rechargé à chaud |
 | `assets/scenes/village3d.sescene` | Démo phase 17 : `cargo run -p client -- assets/scenes/village3d.sescene` (caméra, soleil, village Blender) |
+| `assets/branding/` | Kit logo officiel (SVG, PNG, `windows/simpleengine.ico`, `macos/simpleengine.icns`, favicon, bannières réseaux et Steam). Guide d'usage : `assets/branding/README.md` |
 | `assets/models/village.glb`, `assets/models/tonneau.glb` | Modèles exportés de Blender par `tools/blender/village.py` |
 | `crates/client/tests/massive.rs` | Validation phase 21 : l'IA plante un million d'arbres par MCP (`create_entity` + `ScatterField`), capture, change la graine, supprime, annule ; erreur lisible |
 | `crates/client/tests/cine_video.rs` | **Validation phase 59** : une IA, uniquement par MCP sur un vrai serveur HTTP, charge le village 3D, crée une cinématique de 30 s (survol de la caméra, soleil, fov, 3 événements), vérifie un aperçu puis l'exporte : AVI MJPEG de 360 images 320×180 à 12 i/s (+ .mp4 si ffmpeg) ; monde restauré. `SE_SHOT_DIR=d` copie vidéo, aperçu, photo et images |
