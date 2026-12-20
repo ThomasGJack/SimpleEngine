@@ -67,6 +67,11 @@ impl PlayerStore for MemoryStore {
         let records = self.records.lock().map_err(|_| Self::poisoned())?;
         Ok(records.len() as u64)
     }
+
+    fn delete(&mut self, token: &str) -> Result<bool, PersistError> {
+        let mut records = self.records.lock().map_err(|_| Self::poisoned())?;
+        Ok(records.remove(token).is_some())
+    }
 }
 
 #[cfg(test)]

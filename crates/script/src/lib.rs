@@ -25,6 +25,7 @@ mod component;
 mod convert;
 mod error;
 mod extension;
+mod flow;
 mod game;
 mod host;
 mod log;
@@ -33,6 +34,10 @@ mod watch;
 pub use component::{Data, Script, register_script_component};
 pub use error::ScriptError;
 pub use extension::{RESERVED_NAMESPACES, ScriptExtension, ScriptExtensions, ScriptFn};
+pub use flow::{
+    FLOW_EXTENSION, FLOW_VERSION, FlowAuthor, FlowStep, ScriptFlow, StepKind, auto_flow,
+    flow_path_for,
+};
 pub use game::{AUDIO_BUSES, AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
 pub use host::{DEFAULT_TICK_BUDGET, LoadFilter, ScriptHost, run_scripts};
 pub use log::{LogLevel, ScriptLog, ScriptLogs};

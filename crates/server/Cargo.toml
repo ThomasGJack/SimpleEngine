@@ -12,6 +12,7 @@ se_gameplay.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true
 se_net.workspace = true
+se_lobby.workspace = true
 se_physics.workspace = true
 se_persist.workspace = true
 se_resources.workspace = true
@@ -19,12 +20,18 @@ se_script.workspace = true
 serde_json.workspace = true
 bevy_ecs.workspace = true
 se_mcp.workspace = true
+se_admin.workspace = true
 se_command.workspace = true
+se_deploy.workspace = true
 serde.workspace = true
 anyhow.workspace = true
+glam.workspace = true
 
 [dev-dependencies]
+image.workspace = true
+ab_glyph.workspace = true
 glam.workspace = true
+se_admin.workspace = true
 
 [lints]
 workspace = true

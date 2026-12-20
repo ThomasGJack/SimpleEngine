@@ -26,6 +26,9 @@ toml.workspace = true
 se_net.workspace = true
 se_assets.workspace = true
 se_pixel.workspace = true
+se_render2d.workspace = true
+se_tilemap.workspace = true
+image.workspace = true
 se_resources.workspace = true
 bevy_ecs.workspace = true
 serde_json.workspace = true
@@ -46,7 +49,13 @@ steam = ["se_platform/steam"]
 name = "scene3d"
 required-features = ["mcp"]
 
+[[test]]
+name = "cine_video"
+required-features = ["mcp"]
+
 [lints]
 workspace = true
 
 [dev-dependencies]
+se_cine.workspace = true
+base64.workspace = true
