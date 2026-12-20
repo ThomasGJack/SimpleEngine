@@ -311,6 +311,22 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Configuration | URL dans `--database` ou `SE_DATABASE_URL` ; mot de passe masqué dans tous les messages (`redact_url`) | Pas de secret dans les fichiers versionnés ni les journaux |
 | Tests | Tests PostgreSQL ignorés sans `SE_TEST_DATABASE_URL`, obligatoires avec `SE_REQUIRE_DB=1` ; `scripts/dev-postgres.sh` lance une base jetable | Même logique que les tests GPU (`SE_REQUIRE_GPU`) |
 
+## Comptes, liste de serveurs, file d'attente (phase 37, 2026-12-19)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_lobby` (+ binaire `semaster`) ; le branchement sur les connexions vit dans `crates/net/src/server/lobby.rs` | Logique testable seule ; modifications de `server.rs` minimes (3 autres phases y travaillent) |
+| Dépendances | Aucune nouvelle dépendance obligatoire : `axum`, `tokio`, `ureq`, `steamworks`, `renet2_netcode` déjà présents. Feature optionnelle `https` de `se_lobby` = `ureq/rustls` (ajoute `rustls`, `ring`/`aws-lc-rs`, `webpki-roots` au `Cargo.lock`, compilés seulement si la feature est activée) | Discord et l'API Web Steam sont en HTTPS ; sans la feature, seuls les tests (faux HTTP) et le serveur maître local en `http://` marchent |
+| Protocole | `PROTOCOL_VERSION` 4 → 5 : `hello` porte `account` et `password` (optionnels), message `queued { position, total, slots }` ajouté **en fin** de `ServerMessage`, refus `server_full`, `not_whitelisted`, `auth_failed`, `wrong_password` | Ancien client → « Mets à jour via Steam » comme avant |
+| File d'attente | Places `netcode` = `slots + queue_size` (défaut 256) ; les connexions en file restent connectées et reçoivent leur position à chaque changement ; entrée à chaque tick dans l'ordre : comptes `priority` d'abord, puis numéro d'arrivée ; file pleine → refus `server_full` | Entrée strictement dans l'ordre, sans reconnexion ; validé par 1200 arrivées / 1000 places |
+| Comptes | Identifiant `fournisseur:id` (`steam:…`, `discord:…`, `dev:…`) ; preuve vérifiée sur un fil dédié (`Authenticator`), jamais dans le tick ; un compte vérifié a la clé de session `account:<id>` (sauvegarde PostgreSQL par compte) ; même compte deux fois → refus | Le compte est lié au jeton de session ; un appel HTTP lent ne bloque pas les 20 Hz |
+| Steam | App ID **480** pour tous les tests ; vérification par l'API Web (`SE_STEAM_WEB_API_KEY`) ou par le SDK (feature `steam`, `SteamworksProvider`) | Décision de la phase 16 |
+| Discord | OAuth2 (code d'autorisation → jeton → `/users/@me`) via un `HttpClient` injectable ; testé avec un faux serveur | Pas de réseau ni de secret dans les tests |
+| Serveur maître | HTTP axum (`/v1/heartbeat`, `/v1/unregister`, `/v1/servers?filtres`), entrée expirée après 30 s sans battement (défaut ; battement toutes les 10 s), adresse = IP source de la requête (une adresse annoncée doit avoir la même IP) | Simple, sans base ; un serveur ne peut pas en annoncer un autre. C'est un service public (bind `0.0.0.0` possible), distinct du MCP qui reste sur 127.0.0.1 |
+| Favoris | `favorites.json` versionné dans `se_platform::user_data_dir(<jeu>)` | Côté joueur, même dossier que les réglages |
+| Liste blanche | Fichier TOML versionné (`[lobby] whitelist`), modifié par MCP (`whitelist_add/remove`) ; refus clair avec le compte présenté | Pilotable par l'IA |
+| Steam Datagram Relay | `SdrServerSocket` / `SdrClientSocket` (feature `steam`) = sockets `renet2_netcode` au-dessus de `ISteamNetworkingMessages`, pairs adressés par une IPv6 privée dérivée du SteamID ; `[lobby] transport = "udp" \| "steam_relay" \| "both"` ; compilé et vérifié par clippy, **non testé en réel** (il faut deux clients Steam connectés) | Même protocole `netcode` au-dessus des deux transports |
+
 ## Agents IA et autonomie (phase 45)
 
 | Sujet | Décision | Raison |

@@ -19,6 +19,9 @@
 //! walk_clip = "marche"
 //! idle_clip = "repos"
 //! respawn_mode = "last_position"      # ou "spawn" : où réapparaît un joueur qui revient
+//!
+//! [lobby]                             # phase 37 : file d'attente, comptes, liste blanche…
+//! queue_size = 256                    # (voir `se_lobby::LobbyConfig`)
 //! # Phase 40 (facultatifs, lus par `se_deploy`) :
 //! restart_schedule = ["04:00"]        # redémarrages quotidiens (HH:MM, UTC par défaut)
 //! restart_utc_offset = "+01:00"       # écart fixe appliqué aux horaires (défaut : UTC)
@@ -112,6 +115,10 @@ pub struct ServerConfig {
     /// Où réapparaît un joueur qui revient : `"last_position"` (défaut) ou `"spawn"`.
     #[serde(default)]
     pub respawn_mode: RespawnMode,
+    /// Phase 37 : file d'attente, comptes, liste blanche, mot de passe, serveur maître,
+    /// transport (section `[lobby]`).
+    #[serde(default)]
+    pub lobby: se_lobby::LobbyConfig,
     /// Phase 40 : redémarrages quotidiens planifiés (`"HH:MM"`, UTC sauf
     /// `restart_utc_offset`), validés au démarrage par `se_deploy::RestartSchedule`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -155,6 +162,7 @@ impl Default for ServerConfig {
             walk_clip: Self::default_walk_clip(),
             idle_clip: Self::default_idle_clip(),
             respawn_mode: RespawnMode::default(),
+            lobby: se_lobby::LobbyConfig::default(),
             restart_schedule: Vec::new(),
             restart_utc_offset: String::new(),
             restart_warning: Self::default_restart_warning(),
@@ -256,6 +264,7 @@ impl ServerConfig {
                 config.slots
             )));
         }
+        config.lobby.validate().map_err(|e| err(e.to_string()))?;
         Ok(config)
     }
 
@@ -275,6 +284,11 @@ impl ServerConfig {
             && scene.is_relative()
         {
             config.scene = Some(dir.join(scene));
+        }
+        if let (Some(list), Some(dir)) = (&config.lobby.whitelist, path.parent())
+            && list.is_relative()
+        {
+            config.lobby.whitelist = Some(dir.join(list));
         }
         Ok(config)
     }
