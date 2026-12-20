@@ -1,4 +1,4 @@
-//! Panneau « Mini IA » (phase 67) : cerveaux du projet, sens et actions, entraînement en
+//! Panneau « Instinct » (mini IA) (phase 67) : cerveaux du projet, sens et actions, entraînement en
 //! arrière-plan (Entraîner / Arrêter / Geler), courbe d'apprentissage, comparaison
 //! avant / après et vue fantôme d'un essai sur une carte jamais vue.
 //!

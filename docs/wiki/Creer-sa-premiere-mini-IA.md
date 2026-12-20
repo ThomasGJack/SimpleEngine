@@ -1,5 +1,7 @@
 # Créer sa première mini IA en 10 minutes
 
+**Instinct** est le nom de la technologie de mini IA de SimpleEngine (crate `se_brain`, outils MCP `brain_*` et `talk_*`).
+
 Une **mini IA** est un tout petit cerveau (quelques centaines de paramètres) qui décide
 à la place d'un PNJ. Elle tourne sur le PC du joueur ou sur le serveur, sans Internet ni
 carte graphique, et apprend ce que tu veux améliorer : un comportement, une routine, une
@@ -42,7 +44,7 @@ cargo run --release -p se_brain --example mini_vie_train
 En une trentaine de secondes, le cerveau imite d'abord une règle simple (« va combler le
 besoin le plus urgent et reste jusqu'à être comblé »), puis la dépasse par essais et
 récompenses : la satisfaction du village passe d'environ 0,79 à 0,87. Tu peux aussi le faire
-depuis ton IA, par les outils MCP `brain_*`, ou dans l'éditeur (onglet **Mini IA**).
+depuis ton IA, par les outils MCP `brain_*`, ou dans l'éditeur (onglet **Instinct**).
 
 ## 4. Le pousser dans une partie en cours (1 minute)
 

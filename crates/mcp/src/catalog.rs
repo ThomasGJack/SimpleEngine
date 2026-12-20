@@ -231,9 +231,9 @@ const GROUPS: &[(&str, &[&str])] = &[
 
 /// Mots du nom → groupe, pour les outils absents de la table.
 const KEYWORDS: &[(&str, &str)] = &[
-    // Phase 66 : mini IA locales.
-    ("brain_", "mini IA"),
-    ("talk_", "mini IA"),
+    // Phase 66 : Instinct, les mini IA locales.
+    ("brain_", "Instinct"),
+    ("talk_", "Instinct"),
     // Phases 48+ : services de se_gameplay (préfixe = espace de noms Luau).
     ("inventory_", "gameplay"),
     ("wallet_", "gameplay"),

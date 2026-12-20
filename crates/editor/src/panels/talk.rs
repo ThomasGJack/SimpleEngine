@@ -1,4 +1,4 @@
-//! Onglet « Dialogue » du panneau Mini IA (phase 68) : modèles de dialogue maison du
+//! Onglet « Dialogue » du panneau Instinct (phase 68) : modèles de dialogue maison du
 //! projet, affinage itératif (courbe d'apprentissage, note de chaque version), évaluation
 //! et conversation de test avec un PNJ.
 //!

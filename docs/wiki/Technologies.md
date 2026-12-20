@@ -40,7 +40,7 @@ SimpleEngine assemble des bibliothèques libres reconnues, chacune choisie pour 
 |---|---|---|
 | [MCP](https://modelcontextprotocol.io) via [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) | Expose plus de 200 outils à un assistant IA | Protocole ouvert, compris par Claude et les autres assistants |
 | [`tokio`](https://tokio.rs) + [`axum`](https://github.com/tokio-rs/axum) | Serveur HTTP asynchrone du MCP et de l'administration web | Uniquement dans les fils réseau : la logique du jeu reste à pas fixe |
-| `se_brain` (maison) | Mini réseaux de neurones MLP / GRU pour les PNJ | Tourne sur le CPU, sans service en ligne, déterministe |
+| **Instinct** (`se_brain`, maison) | Mini réseaux de neurones MLP / GRU pour les PNJ | Tourne sur le CPU, sans service en ligne, déterministe |
 | [Blender](https://www.blender.org) (`bpy`) | Génère des modèles 3D par script | L'IA peut créer des maisons, des personnages, des meubles |
 
 ## Réseau et serveur
