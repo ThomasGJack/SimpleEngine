@@ -28,6 +28,10 @@ pub struct ModelInstance {
     pub tint: [f32; 4],
     /// Pose d'animation (modèles à squelette) ; `None` = pose de repos.
     pub pose: Option<AnimationPose>,
+    /// Matrices d'os déjà calculées (mélanges, IK, ragdoll… phase 31) : `[début, nombre]`
+    /// dans [`Frame3d::joint_palette`]. Prioritaires sur [`Self::pose`] quand le nombre égale
+    /// [`Skeleton::joint_count`].
+    pub joints: Option<[u32; 2]>,
 }
 
 impl ModelInstance {
@@ -39,6 +43,7 @@ impl ModelInstance {
             transform,
             tint: [1.0; 4],
             pose: None,
+            joints: None,
         }
     }
 }
@@ -65,6 +70,9 @@ pub struct Frame3d<'a> {
     pub instances: &'a [ModelInstance],
     /// Couleur du fond (ciel), RGBA linéaire.
     pub clear_color: [f64; 4],
+    /// Matrices d'os calculées hors du moteur de rendu, désignées par
+    /// [`ModelInstance::joints`].
+    pub joint_palette: &'a [Mat4],
 }
 
 impl<'a> Frame3d<'a> {
@@ -76,6 +84,7 @@ impl<'a> Frame3d<'a> {
             light: DirectionalLight::default(),
             instances,
             clear_color: [0.32, 0.45, 0.62, 1.0],
+            joint_palette: &[],
         }
     }
 }
@@ -761,6 +770,12 @@ impl Renderer3d {
         self.models.len()
     }
 
+    /// Squelette (nœuds, peaux, clips) du modèle `id`, s'il en a un.
+    #[must_use]
+    pub fn skeleton(&self, id: ModelId) -> Option<&Skeleton> {
+        self.models.get(id.0 as usize)?.skeleton.as_ref()
+    }
+
     /// Indice du clip d'animation `name` du modèle `id`.
     ///
     /// # Errors
@@ -865,6 +880,19 @@ impl Renderer3d {
                 .and_then(|m| m.skeleton.as_ref())
             {
                 r.joints[0] = pose.len() as u32;
+                if let Some(joints) = instance
+                    .joints
+                    .filter(|[_, n]| *n as usize == skeleton.joint_count())
+                    .and_then(|[start, n]| {
+                        frame
+                            .joint_palette
+                            .get(start as usize..(start as usize + n as usize))
+                    })
+                {
+                    pose.extend_from_slice(joints);
+                    raw.push(r);
+                    continue;
+                }
                 let p = instance.pose.unwrap_or(AnimationPose {
                     clip: None,
                     time: 0.0,

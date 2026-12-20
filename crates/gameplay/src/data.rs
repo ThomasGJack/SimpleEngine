@@ -28,6 +28,7 @@ use crate::economy::ShopEntry;
 use crate::inventory::ItemStack;
 use crate::progression::{JobDef, SkillDef, SkillReq};
 use crate::quests::QuestDef;
+use crate::survival::{ConsumableDef, CreatureDef, CropDef, ResourceNodeDef};
 use crate::{GameResult, GameplayError};
 
 /// Version du format des fichiers de données.
@@ -136,6 +137,18 @@ pub struct DataFile {
     /// Métiers (phase 49).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub jobs: Vec<JobDef>,
+    /// Consommables (phase 50).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consumables: Vec<ConsumableDef>,
+    /// Ressources récoltables (phase 50).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<ResourceNodeDef>,
+    /// Cultures (phase 50).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub crops: Vec<CropDef>,
+    /// Créatures (phase 50).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub creatures: Vec<CreatureDef>,
 }
 
 /// Toutes les définitions chargées (ressource ECS).
@@ -157,6 +170,14 @@ pub struct GameData {
     pub skills: Arc<BTreeMap<String, SkillDef>>,
     /// Métiers par identifiant.
     pub jobs: Arc<BTreeMap<String, JobDef>>,
+    /// Consommables par objet.
+    pub consumables: Arc<BTreeMap<String, ConsumableDef>>,
+    /// Ressources récoltables par identifiant.
+    pub nodes: Arc<BTreeMap<String, ResourceNodeDef>>,
+    /// Cultures par identifiant.
+    pub crops: Arc<BTreeMap<String, CropDef>>,
+    /// Créatures par identifiant.
+    pub creatures: Arc<BTreeMap<String, CreatureDef>>,
     /// Fichiers chargés (chemins relatifs à `root`).
     pub sources: Vec<String>,
 }
@@ -276,7 +297,10 @@ impl GameData {
             .chain(file.quests.iter().map(|x| x.id.as_str()))
             .chain(file.dialogues.iter().map(|x| x.id.as_str()))
             .chain(file.skills.iter().map(|x| x.id.as_str()))
-            .chain(file.jobs.iter().map(|x| x.id.as_str()));
+            .chain(file.jobs.iter().map(|x| x.id.as_str()))
+            .chain(file.nodes.iter().map(|x| x.id.as_str()))
+            .chain(file.crops.iter().map(|x| x.id.as_str()))
+            .chain(file.creatures.iter().map(|x| x.id.as_str()));
         for id in ids {
             check(id)?;
         }
@@ -310,6 +334,18 @@ impl GameData {
         for j in file.jobs {
             Arc::make_mut(&mut self.jobs).insert(j.id.clone(), j);
         }
+        for c in file.consumables {
+            Arc::make_mut(&mut self.consumables).insert(c.item.clone(), c);
+        }
+        for n in file.nodes {
+            Arc::make_mut(&mut self.nodes).insert(n.id.clone(), n);
+        }
+        for c in file.crops {
+            Arc::make_mut(&mut self.crops).insert(c.id.clone(), c);
+        }
+        for c in file.creatures {
+            Arc::make_mut(&mut self.creatures).insert(c.id.clone(), c);
+        }
         if !self.sources.iter().any(|s| s == source) {
             self.sources.push(source.to_owned());
         }
@@ -329,7 +365,7 @@ impl GameData {
         let file: DataFile = serde_json::from_str(&text).map_err(|e| GameplayError::Data {
             path: rel.to_owned(),
             message: format!(
-                "JSON invalide : {e} (sections connues : version, items, recipes, shops, quests, dialogues, skills, jobs)"
+                "JSON invalide : {e} (sections connues : version, items, recipes, shops, quests, dialogues, skills, jobs, consumables, nodes, crops, creatures)"
             ),
         })?;
         self.merge(file, rel)
