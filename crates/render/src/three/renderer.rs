@@ -37,6 +37,9 @@ pub struct ModelInstance {
     /// dans [`Frame3d::joint_palette`]. Prioritaires sur [`Self::pose`] quand le nombre égale
     /// [`Skeleton::joint_count`].
     pub joints: Option<[u32; 2]>,
+    /// Poids des blend shapes (phase 32) : `[début, nombre]` dans [`Frame3d::morph_weights`],
+    /// dans l'ordre de [`Renderer3d::morph_names`] ; ignoré si le nombre diffère. `None` = 0.
+    pub morph_weights: Option<[u32; 2]>,
 }
 
 impl ModelInstance {
@@ -49,6 +52,7 @@ impl ModelInstance {
             tint: [1.0; 4],
             pose: None,
             joints: None,
+            morph_weights: None,
         }
     }
 }
@@ -87,6 +91,8 @@ pub struct Frame3d<'a> {
     /// Matrices d'os calculées hors du moteur de rendu, désignées par
     /// [`ModelInstance::joints`].
     pub joint_palette: &'a [Mat4],
+    /// Poids de blend shapes désignés par [`ModelInstance::morph_weights`].
+    pub morph_weights: &'a [f32],
     /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
     pub sky: Option<Sky>,
     /// Étendues d'eau (dessinées seulement avec un `sky`).
@@ -109,6 +115,7 @@ impl<'a> Frame3d<'a> {
             time: 0.0,
             continuous: false,
             joint_palette: &[],
+            morph_weights: &[],
             sky: None,
             water: &[],
             grass: &[],
@@ -142,7 +149,7 @@ struct InstanceRaw {
     model: [[f32; 4]; 4],
     normal: [[f32; 4]; 3],
     tint: [f32; 4],
-    /// x : premier os de l'instance dans le tampon des os.
+    /// x : premier os de l'instance dans le tampon des os ; y : premier poids de blend shape.
     joints: [u32; 4],
 }
 
@@ -170,10 +177,13 @@ struct GpuMesh {
     index_count: u32,
     material: usize,
     skin: Option<wgpu::Buffer>,
+    /// Blend shapes du maillage (groupe de liaison 2 des pipelines « morph »).
+    morph: Option<wgpu::BindGroup>,
 }
 
 struct GpuModel {
     meshes: Vec<GpuMesh>,
+    morph_names: Vec<String>,
     materials: Vec<wgpu::BindGroup>,
     bounds: (Vec3, Vec3),
     skeleton: Option<Skeleton>,
@@ -184,12 +194,16 @@ struct GpuModel {
 pub struct Renderer3d {
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
-    /// Pipelines PBR (statique, avec squelette) par nombre d'échantillons MSAA.
-    pipelines: Vec<(u32, wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    morph_pipeline_layout: wgpu::PipelineLayout,
+    /// Pipelines PBR par nombre d'échantillons MSAA.
+    pipelines: Vec<(u32, PbrPipelines)>,
     post: PostProcessor,
     detected: Quality,
     shadow_pipeline: wgpu::RenderPipeline,
     skinned_shadow_pipeline: wgpu::RenderPipeline,
+    morph_layout: wgpu::BindGroupLayout,
+    morph_weights: wgpu::Buffer,
+    morph_weight_capacity: usize,
     scene_layout: wgpu::BindGroupLayout,
     shadow_layout: wgpu::BindGroupLayout,
     shadow_sampler: wgpu::Sampler,
@@ -253,6 +267,27 @@ fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+/// Nombre maximal de blend shapes par modèle.
+pub const MAX_MORPH_TARGETS: usize = 64;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct MorphInfo {
+    /// x : nombre de sommets ; y : nombre de blend shapes du maillage.
+    counts: [u32; 4],
+    /// Indice, dans les poids du modèle, de chaque blend shape du maillage.
+    map: [[u32; 4]; MAX_MORPH_TARGETS / 4],
+}
+
+fn weight_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.morph_weights"),
+        size: (capacity.max(1) * 4) as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 fn joint_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("se_render.joints"),
@@ -263,6 +298,72 @@ fn joint_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
 }
 
 /// Pipeline PBR ou d'ombre, statique ou « skinned » (os).
+/// Pipelines PBR pour un nombre d'échantillons MSAA donné (cibles HDR + normales).
+struct PbrPipelines {
+    plain: wgpu::RenderPipeline,
+    skinned: wgpu::RenderPipeline,
+    morph: wgpu::RenderPipeline,
+    morph_skinned: wgpu::RenderPipeline,
+}
+
+impl PbrPipelines {
+    fn new(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        (layout, morph_layout): (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
+        samples: u32,
+    ) -> Self {
+        let targets = [
+            Some(wgpu::ColorTargetState {
+                format: HDR_FORMAT,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+            Some(wgpu::ColorTargetState {
+                format: NORMAL_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+        ];
+        let fragment = || {
+            Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &targets,
+            })
+        };
+        let no_bias = wgpu::DepthBiasState::default();
+        let make = |label: &str, layout: &wgpu::PipelineLayout, vs: &str, skinned: bool| {
+            make_pipeline(
+                device,
+                label,
+                layout,
+                (shader, vs),
+                (skinned, samples),
+                fragment(),
+                no_bias,
+            )
+        };
+        Self {
+            plain: make("se_render.pbr_pipeline", layout, "vs_main", false),
+            skinned: make("se_render.pbr_skinned_pipeline", layout, "vs_skinned", true),
+            morph: make(
+                "se_render.pbr_morph_pipeline",
+                morph_layout,
+                "vs_morph",
+                false,
+            ),
+            morph_skinned: make(
+                "se_render.pbr_morph_skinned_pipeline",
+                morph_layout,
+                "vs_morph_skinned",
+                true,
+            ),
+        }
+    }
+}
+
 fn make_pipeline(
     device: &wgpu::Device,
     label: &str,
@@ -386,7 +487,12 @@ pub(crate) fn upload_rgba_format(
 fn make_groups(
     device: &wgpu::Device,
     (scene_layout, shadow_layout): (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
-    (scene_buffer, shadow_buffer, joints): (&wgpu::Buffer, &wgpu::Buffer, &wgpu::Buffer),
+    (scene_buffer, shadow_buffer, joints, morph_weights): (
+        &wgpu::Buffer,
+        &wgpu::Buffer,
+        &wgpu::Buffer,
+        &wgpu::Buffer,
+    ),
     (shadow_view, shadow_sampler): (&wgpu::TextureView, &wgpu::Sampler),
 ) -> (wgpu::BindGroup, wgpu::BindGroup) {
     let scene = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -408,6 +514,10 @@ fn make_groups(
             wgpu::BindGroupEntry {
                 binding: 3,
                 resource: joints.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: morph_weights.as_entire_binding(),
             },
         ],
     });
@@ -466,6 +576,7 @@ impl Renderer3d {
                     count: None,
                 },
                 storage_entry(3),
+                storage_entry(4),
             ],
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -490,6 +601,13 @@ impl Renderer3d {
                 },
             ],
         });
+        let morph_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.morph_layout"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX),
+                storage_entry(1),
+            ],
+        });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.shadow_layout"),
             entries: &[
@@ -503,6 +621,16 @@ impl Renderer3d {
             bind_group_layouts: &[Some(&scene_layout), Some(&material_layout)],
             immediate_size: 0,
         });
+        let morph_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.pbr_morph_pipeline_layout"),
+                bind_group_layouts: &[
+                    Some(&scene_layout),
+                    Some(&material_layout),
+                    Some(&morph_layout),
+                ],
+                immediate_size: 0,
+            });
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_render.shadow_pipeline_layout"),
@@ -560,10 +688,12 @@ impl Renderer3d {
         });
         let joint_capacity = 256;
         let joints = joint_buffer(device, joint_capacity);
+        let morph_weight_capacity = 1024;
+        let morph_weights = weight_buffer(device, morph_weight_capacity);
         let (scene_group, shadow_group) = make_groups(
             device,
             (&scene_layout, &shadow_layout),
-            (&scene_buffer, &shadow_buffer, &joints),
+            (&scene_buffer, &shadow_buffer, &joints, &morph_weights),
             (&shadow_view, &shadow_sampler),
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -582,16 +712,25 @@ impl Renderer3d {
         let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let instance_capacity = 64;
         let instances = Self::create_instance_buffer(device, instance_capacity);
-        let pipeline = Self::create_pbr_pipeline(device, &shader, &pipeline_layout, 1);
+        let pipelines = PbrPipelines::new(
+            device,
+            &shader,
+            (&pipeline_layout, &morph_pipeline_layout),
+            1,
+        );
         let post = PostProcessor::new(gpu, target_format)?;
         Ok(Self {
             shader,
             pipeline_layout,
-            pipelines: vec![(1, pipeline.0, pipeline.1)],
+            morph_pipeline_layout,
+            pipelines: vec![(1, pipelines)],
             post,
             detected: Quality::detect(&gpu.adapter.get_info()),
             shadow_pipeline,
             skinned_shadow_pipeline,
+            morph_layout,
+            morph_weights,
+            morph_weight_capacity,
             scene_layout,
             shadow_layout,
             shadow_sampler,
@@ -612,55 +751,6 @@ impl Renderer3d {
             massive: MassiveRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
         })
-    }
-
-    fn create_pbr_pipeline(
-        device: &wgpu::Device,
-        shader: &wgpu::ShaderModule,
-        layout: &wgpu::PipelineLayout,
-        samples: u32,
-    ) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
-        let targets = [
-            Some(wgpu::ColorTargetState {
-                format: HDR_FORMAT,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
-            Some(wgpu::ColorTargetState {
-                format: NORMAL_FORMAT,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
-        ];
-        let fragment = || {
-            Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &targets,
-            })
-        };
-        let no_bias = wgpu::DepthBiasState::default();
-        (
-            make_pipeline(
-                device,
-                "se_render.pbr_pipeline",
-                layout,
-                (shader, "vs_main"),
-                (false, samples),
-                fragment(),
-                no_bias,
-            ),
-            make_pipeline(
-                device,
-                "se_render.pbr_skinned_pipeline",
-                layout,
-                (shader, "vs_skinned"),
-                (true, samples),
-                fragment(),
-                no_bias,
-            ),
-        )
     }
 
     /// Niveau de qualité conseillé pour le GPU courant (détection automatique).
@@ -784,11 +874,69 @@ impl Renderer3d {
                 ],
             }));
         }
+        let morph_names = model.morph_names();
+        if morph_names.len() > MAX_MORPH_TARGETS {
+            return Err(RenderError::Model {
+                origin: model.origin.clone(),
+                message: format!(
+                    "{} blend shapes ; {MAX_MORPH_TARGETS} au plus par modèle",
+                    morph_names.len()
+                ),
+            });
+        }
         let mut meshes = Vec::with_capacity(model.meshes.len());
         for mesh in &model.meshes {
             if mesh.indices.is_empty() {
                 continue;
             }
+            let morph = (!mesh.morph_targets.is_empty()).then(|| {
+                let mut info = MorphInfo {
+                    counts: [
+                        mesh.vertices.len() as u32,
+                        mesh.morph_targets.len() as u32,
+                        0,
+                        0,
+                    ],
+                    map: [[0; 4]; MAX_MORPH_TARGETS / 4],
+                };
+                let mut deltas: Vec<[f32; 4]> =
+                    Vec::with_capacity(mesh.morph_targets.len() * mesh.vertices.len() * 2);
+                for (t, target) in mesh.morph_targets.iter().enumerate() {
+                    let global = morph_names
+                        .iter()
+                        .position(|n| *n == target.name)
+                        .unwrap_or_default();
+                    info.map[t / 4][t % 4] = global as u32;
+                    for (p, n) in target.positions.iter().zip(&target.normals) {
+                        deltas.push([p[0], p[1], p[2], 0.0]);
+                        deltas.push([n[0], n[1], n[2], 0.0]);
+                    }
+                }
+                let info_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.morph_info"),
+                    contents: bytemuck::bytes_of(&info),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let delta_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.morph_deltas"),
+                    contents: bytemuck::cast_slice(&deltas),
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("se_render.morph_group"),
+                    layout: &self.morph_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: info_buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: delta_buffer.as_entire_binding(),
+                        },
+                    ],
+                })
+            });
             if mesh.material >= materials.len() {
                 return Err(RenderError::Model {
                     origin: model.origin.clone(),
@@ -804,7 +952,11 @@ impl Renderer3d {
                 vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("se_render.mesh_vertices"),
                     contents: bytemuck::cast_slice(&mesh.vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
+                    // STORAGE + COPY_DST : maillages déformés hors du moteur de rendu (tissu
+                    // simulé en calcul GPU, phase 32).
+                    usage: wgpu::BufferUsages::VERTEX
+                        | wgpu::BufferUsages::STORAGE
+                        | wgpu::BufferUsages::COPY_DST,
                 }),
                 indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("se_render.mesh_indices"),
@@ -820,17 +972,82 @@ impl Renderer3d {
                         usage: wgpu::BufferUsages::VERTEX,
                     })
                 }),
+                morph,
             });
         }
         let id = ModelId(self.models.len() as u32);
         self.models.push(GpuModel {
             meshes,
+            morph_names,
             materials,
             bounds: model.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO)),
             skeleton: model.is_skinned().then(|| model.skeleton.clone()),
             _textures: textures,
         });
         Ok(id)
+    }
+
+    /// Noms des blend shapes du modèle `id` (ordre des poids de
+    /// [`ModelInstance::morph_weights`]) ; vide si le modèle n'en a pas ou n'existe pas.
+    #[must_use]
+    pub fn morph_names(&self, id: ModelId) -> &[String] {
+        self.models
+            .get(id.0 as usize)
+            .map_or(&[], |m| m.morph_names.as_slice())
+    }
+
+    /// Tampon de sommets ([`Vertex3d`], usages `VERTEX | STORAGE | COPY_DST`) du maillage
+    /// `mesh` du modèle `id` : un shader de calcul peut y écrire directement (tissu simulé).
+    #[must_use]
+    pub fn mesh_vertex_buffer(&self, id: ModelId, mesh: usize) -> Option<&wgpu::Buffer> {
+        Some(&self.models.get(id.0 as usize)?.meshes.get(mesh)?.vertices)
+    }
+
+    /// Remplace les sommets du maillage `mesh` du modèle `id` (même nombre de sommets).
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] si le modèle ou le maillage n'existe pas ou si le nombre de
+    /// sommets diffère.
+    pub fn update_mesh_vertices(
+        &self,
+        gpu: &GpuContext,
+        id: ModelId,
+        mesh: usize,
+        vertices: &[Vertex3d],
+    ) -> Result<(), RenderError> {
+        let fail = |message: String| RenderError::Model {
+            origin: format!("modèle {}", id.0),
+            message,
+        };
+        let model = self.models.get(id.0 as usize).ok_or_else(|| {
+            fail(format!(
+                "introuvable ; modèles chargés : {}",
+                format_ids(0..self.models.len() as u32)
+            ))
+        })?;
+        let gpu_mesh = model.meshes.get(mesh).ok_or_else(|| {
+            fail(format!(
+                "maillage {mesh} introuvable ; maillages : {}",
+                format_ids(0..model.meshes.len() as u32)
+            ))
+        })?;
+        let expected = gpu_mesh.vertices.size() as usize / std::mem::size_of::<Vertex3d>();
+        if vertices.len() != expected {
+            return Err(fail(format!(
+                "{} sommets fournis pour le maillage {mesh} qui en a {expected}",
+                vertices.len()
+            )));
+        }
+        gpu.queue
+            .write_buffer(&gpu_mesh.vertices, 0, bytemuck::cast_slice(vertices));
+        Ok(())
+    }
+
+    /// Remplace la boîte englobante d'un modèle (maillage déformé : cadrage, ombres).
+    pub fn set_model_bounds(&mut self, id: ModelId, bounds: (Vec3, Vec3)) {
+        if let Some(model) = self.models.get_mut(id.0 as usize) {
+            model.bounds = bounds;
+        }
     }
 
     /// Géométrie massive (phase 21) : champs d'occurrences dessinés à chaque image.
@@ -962,14 +1179,14 @@ impl Renderer3d {
         );
         self.post
             .ensure_targets(&gpu.device, size, settings.msaa, settings.bloom.levels);
-        if !self.pipelines.iter().any(|(n, _, _)| *n == settings.msaa) {
-            let pipeline = Self::create_pbr_pipeline(
+        if !self.pipelines.iter().any(|(n, _)| *n == settings.msaa) {
+            let pipelines = PbrPipelines::new(
                 &gpu.device,
                 &self.shader,
-                &self.pipeline_layout,
+                (&self.pipeline_layout, &self.morph_pipeline_layout),
                 settings.msaa,
             );
-            self.pipelines.push((settings.msaa, pipeline.0, pipeline.1));
+            self.pipelines.push((settings.msaa, pipelines));
         }
 
         // Instances regroupées par modèle : un appel de dessin par (modèle, maillage).
@@ -978,8 +1195,21 @@ impl Renderer3d {
         // Poses des modèles animés : matrices d'os à la suite, l'instance garde son décalage.
         let mut pose: Vec<Mat4> = vec![Mat4::IDENTITY];
         let mut raw: Vec<InstanceRaw> = Vec::with_capacity(order.len());
+        // Poids de blend shapes : un bloc de zéros (instances sans poids) puis ceux de l'image.
+        let mut weights: Vec<f32> = vec![0.0; MAX_MORPH_TARGETS];
+        weights.extend_from_slice(frame.morph_weights);
         for instance in &order {
             let mut r = InstanceRaw::from_instance(instance);
+            let morph_count = self
+                .models
+                .get(instance.model.0 as usize)
+                .map_or(0, |m| m.morph_names.len());
+            if let Some([start, n]) = instance.morph_weights
+                && n as usize == morph_count
+                && (start + n) as usize <= frame.morph_weights.len()
+            {
+                r.joints[1] = MAX_MORPH_TARGETS as u32 + start;
+            }
             if let Some(skeleton) = self
                 .models
                 .get(instance.model.0 as usize)
@@ -1014,10 +1244,32 @@ impl Renderer3d {
             (self.scene_group, self.shadow_group) = make_groups(
                 &gpu.device,
                 (&self.scene_layout, &self.shadow_layout),
-                (&self.scene_buffer, &self.shadow_buffer, &self.joints),
+                (
+                    &self.scene_buffer,
+                    &self.shadow_buffer,
+                    &self.joints,
+                    &self.morph_weights,
+                ),
                 (&self.shadow_view, &self.shadow_sampler),
             );
         }
+        if weights.len() > self.morph_weight_capacity {
+            self.morph_weight_capacity = weights.len().next_power_of_two();
+            self.morph_weights = weight_buffer(&gpu.device, self.morph_weight_capacity);
+            (self.scene_group, self.shadow_group) = make_groups(
+                &gpu.device,
+                (&self.scene_layout, &self.shadow_layout),
+                (
+                    &self.scene_buffer,
+                    &self.shadow_buffer,
+                    &self.joints,
+                    &self.morph_weights,
+                ),
+                (&self.shadow_view, &self.shadow_sampler),
+            );
+        }
+        gpu.queue
+            .write_buffer(&self.morph_weights, 0, bytemuck::cast_slice(&weights));
         let pose_cols: Vec<[[f32; 4]; 4]> = pose.iter().map(Mat4::to_cols_array_2d).collect();
         gpu.queue
             .write_buffer(&self.joints, 0, bytemuck::cast_slice(&pose_cols));
@@ -1180,9 +1432,7 @@ impl Renderer3d {
         let Some(targets) = self.post.targets.as_ref() else {
             return;
         };
-        let Some((_, pipeline, skinned_pipeline)) =
-            self.pipelines.iter().find(|(n, _, _)| *n == msaa)
-        else {
+        let Some((_, pipelines)) = self.pipelines.iter().find(|(n, _)| *n == msaa) else {
             return;
         };
         let [r, g, b, a] = frame.clear_color;
@@ -1248,12 +1498,21 @@ impl Renderer3d {
             for (model, range) in groups {
                 if let Some(model) = self.models.get(model.0 as usize) {
                     for mesh in &model.meshes {
-                        match &mesh.skin {
-                            Some(skin) => {
-                                pass.set_pipeline(skinned_pipeline);
+                        match (&mesh.skin, &mesh.morph) {
+                            (Some(skin), Some(morph)) => {
+                                pass.set_pipeline(&pipelines.morph_skinned);
+                                pass.set_vertex_buffer(2, skin.slice(..));
+                                pass.set_bind_group(2, morph, &[]);
+                            }
+                            (Some(skin), None) => {
+                                pass.set_pipeline(&pipelines.skinned);
                                 pass.set_vertex_buffer(2, skin.slice(..));
                             }
-                            None => pass.set_pipeline(pipeline),
+                            (None, Some(morph)) => {
+                                pass.set_pipeline(&pipelines.morph);
+                                pass.set_bind_group(2, morph, &[]);
+                            }
+                            (None, None) => pass.set_pipeline(&pipelines.plain),
                         }
                         if let Some(material) = model.materials.get(mesh.material) {
                             pass.set_bind_group(1, material, &[]);
@@ -1286,5 +1545,6 @@ mod tests {
         assert_eq!(std::mem::size_of::<SkinVertex>(), 32);
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
         assert_eq!(std::mem::size_of::<MaterialUniform>(), 48);
+        assert_eq!(std::mem::size_of::<MorphInfo>(), 272);
     }
 }

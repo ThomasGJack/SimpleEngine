@@ -24,6 +24,8 @@ use se_render2d::{Facing, billboard_matrix};
 pub struct SceneModels {
     asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
+    /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
+    catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
     fields: HashMap<Entity, (String, FieldId)>,
 }
@@ -148,8 +150,22 @@ impl SceneModels {
         Self {
             asset_root: asset_root.into(),
             by_path: HashMap::new(),
+            catalog: None,
             fields: HashMap::new(),
         }
+    }
+
+    /// Catalogue des pièces de personnage (`characters/catalog.json`), lu une fois.
+    ///
+    /// # Errors
+    /// Catalogue absent ou invalide.
+    pub fn catalog(&mut self) -> Result<&se_character::Catalog> {
+        if self.catalog.is_none() {
+            self.catalog = Some(se_character::Catalog::load(&self.asset_root)?);
+        }
+        self.catalog
+            .as_ref()
+            .context("catalogue des personnages indisponible")
     }
 
     /// Nombre de modèles chargés.
@@ -207,9 +223,12 @@ pub struct Scene3d {
     pub settings: Option<RenderSettings>,
     /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
     pub animations: Vec<(usize, String, f32, bool)>,
-    /// Phase 31 : matrices d'os calculées sur le CPU (graphes, émotes, IK, ragdoll,
-    /// interactions), désignées par `ModelInstance::joints`.
-    pub palette: Vec<glam::Mat4>,
+    /// Personnages modulaires (phase 32) : instances à relier à leur palette d'os.
+    pub characters: Vec<crate::character_view::CharacterSlot>,
+    /// Palette d'os partagée par les pièces d'un même personnage (`Frame3d::joint_palette`).
+    pub joint_palette: Vec<glam::Mat4>,
+    /// Poids de blend shapes (`Frame3d::morph_weights`).
+    pub morph_weights: Vec<f32>,
     /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
     pub billboards: Vec<BillboardItem>,
     /// Ciel et météo (phase 22), si la scène a un `Environment`.
@@ -316,11 +335,47 @@ impl Scene3d {
                 Err(err) => errors.push(err.to_string()),
             }
         }
+        // La palette garde les poses CPU de la phase 31 ; les personnages s'ajoutent après.
+        self.morph_weights.clear();
+        errors.extend(crate::character_view::resolve_characters(
+            renderer,
+            &self.characters,
+            &mut self.instances,
+            &mut self.joint_palette,
+            &mut self.morph_weights,
+        ));
         if errors.is_empty() {
             Ok(())
         } else {
             anyhow::bail!("Animator : {}", errors.join(" ; "))
         }
+    }
+
+    /// Vêtements simulés (phase 32) : si le monde a une ressource non-`Send`
+    /// [`crate::cloth_view::ClothSystem`], avance le tissu des personnages qui ont un `Cloth`
+    /// (temps réel écoulé depuis l'appel précédent, borné à 1/30 s).
+    pub fn simulate_cloth(
+        &mut self,
+        world: &mut World,
+        gpu: &se_render::GpuContext,
+        renderer: &mut Renderer3d,
+    ) {
+        if self.characters.iter().all(|c| c.cloth.is_none()) {
+            return;
+        }
+        let Some(mut system) = world.remove_non_send::<crate::cloth_view::ClothSystem>() else {
+            return;
+        };
+        let dt = system.tick();
+        system.simulate(
+            gpu,
+            renderer,
+            &self.characters,
+            &mut self.instances,
+            &self.joint_palette,
+            dt,
+        );
+        world.insert_non_send(system);
     }
 
     /// Caméra de la scène, ou caméra qui cadre toutes les instances.
@@ -346,11 +401,13 @@ impl Scene3d {
             tint: b.tint,
             pose: None,
             joints: None,
+            morph_weights: None,
         }));
         out
     }
 }
 
+/// `true` si la scène contient au moins un `Model3d`, une `Camera3d` ou un `Billboard` ou un `Character` :
 /// `true` si la scène contient au moins un `Model3d`, une `Camera3d` un `Billboard` ou un `ScatterField` :
 /// elle s'affiche en 3D.
 #[must_use]
@@ -359,6 +416,7 @@ pub fn has_3d(world: &mut World) -> bool {
         .query_filtered::<(), bevy_ecs::query::Or<(
             bevy_ecs::query::With<Model3d>,
             bevy_ecs::query::With<se_ecs::Camera3d>,
+            bevy_ecs::query::With<se_character::Character>,
             bevy_ecs::query::With<ScatterField>,
             bevy_ecs::query::With<Billboard>,
             bevy_ecs::query::With<se_ecs::Environment>,
@@ -391,7 +449,9 @@ where
         settings: None,
         billboards: Vec::new(),
         animations: Vec::new(),
-        palette: Vec::new(),
+        characters: Vec::new(),
+        joint_palette: Vec::new(),
+        morph_weights: Vec::new(),
         sky: None,
         water: Vec::new(),
         grass: Vec::new(),
@@ -417,9 +477,9 @@ where
                 se_anim::entity_palette(world, entity, extra, Some(transform.matrix()))
                     .filter(|p| !p.is_empty())
                     .and_then(|p| {
-                        let start = u32::try_from(scene.palette.len()).ok()?;
+                        let start = u32::try_from(scene.joint_palette.len()).ok()?;
                         let count = u32::try_from(p.len()).ok()?;
-                        scene.palette.extend(p);
+                        scene.joint_palette.extend(p);
                         Some([start, count])
                     })
             } else {
@@ -431,6 +491,7 @@ where
                 tint: model.tint,
                 pose: None,
                 joints,
+                morph_weights: None,
             });
             // Sans palette CPU, le GPU échantillonne l'`Animator`.
             if joints.is_none()
@@ -445,6 +506,25 @@ where
                     animator.looping,
                 ));
             }
+        }
+        if let Some(character) = entity_ref.get::<se_character::Character>() {
+            let catalog = models.catalog()?.clone();
+            let mut load_part = |path: &str| models.get_or_load(path, load);
+            let mut slot = crate::character_view::push_character(
+                &mut scene.instances,
+                &catalog,
+                character,
+                transform.matrix(),
+                entity_ref.get::<se_character::LipSync>(),
+                &mut load_part,
+            )?;
+            slot.clip = entity_ref.get::<Animator>().map(|a| {
+                let time = a.time + alpha.clamp(0.0, 1.0) * step * a.speed;
+                (a.clip.clone(), time, a.looping)
+            });
+            slot.entity = Some(entity);
+            slot.cloth = entity_ref.get::<se_character::Cloth>().cloned();
+            scene.characters.push(slot);
         }
         if let Some(b) = entity_ref.get::<Billboard>()
             && !b.image.is_empty()
@@ -644,6 +724,8 @@ pub fn render_window(
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
+    let (gpu, three) = renderer.gpu_and_3d()?;
+    scene.simulate_cloth(world, gpu, three);
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
@@ -662,7 +744,8 @@ pub fn render_window(
         dt,
         time,
         continuous: true,
-        joint_palette: &scene.palette,
+        joint_palette: &scene.joint_palette,
+        morph_weights: &scene.morph_weights,
         sky: scene.sky,
         water: &scene.water,
         grass: &scene.grass,
@@ -697,6 +780,8 @@ pub fn render_offscreen(
         &mut load,
     )?;
     scene.apply_animations(renderer.renderer_3d()?)?;
+    let (gpu, three) = renderer.gpu_and_3d()?;
+    scene.simulate_cloth(&mut engine.world, gpu, three);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     let post = prepare_post(
@@ -723,7 +808,8 @@ pub fn render_offscreen(
     let frame = se_render::Frame3d {
         light: scene.light,
         post,
-        joint_palette: &scene.palette,
+        joint_palette: &scene.joint_palette,
+        morph_weights: &scene.morph_weights,
         sky: scene.sky,
         water: &scene.water,
         grass: &scene.grass,

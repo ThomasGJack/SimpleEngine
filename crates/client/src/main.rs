@@ -385,6 +385,12 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_anim::register_anim_components(&mut engine.registry)?;
     // Pixel art : animations de spritesheets (.seanim relus à chaud).
     register_pixel_components(&mut engine.registry)?;
+    // Personnages modulaires (phase 32) : composants, lip sync, aperçu GPU paresseux (MCP).
+    se_character::install_character(&mut engine)?;
+    client::character_view::install_preview(&mut engine.world, asset_root(options));
+    engine
+        .world
+        .insert_non_send(client::cloth_view::ClothSystem::new(asset_root(options)));
     se_audio::register_audio_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
     se_mcp::install_populate(&mut engine)?;

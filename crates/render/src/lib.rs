@@ -42,10 +42,11 @@ pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
     Camera3d, ColorGrading, DepthOfField, DirectionalLight, EFFECT_NAMES, Exposure, FieldId,
     FieldSettings, FoliageParams, Frame3d, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
-    MassiveRenderer, MassiveStats, MaterialData, MeshData, ModelData, ModelId, ModelInstance,
-    MotionBlur, NatureRenderer, NodeData, PostSettings, Quality, Renderer3d, SHADOW_MAP_SIZE,
-    ScatterInstance, ScatterSettings, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr,
-    Tonemap, Vertex3d, Vignette, WaterSurface, sky_radiance_cpu, sun_transmittance,
+    MAX_MORPH_TARGETS, MassiveRenderer, MassiveStats, MaterialData, MeshData, ModelData, ModelId,
+    ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, PostSettings, Quality,
+    Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, SimpleEffect, Skeleton,
+    SkinData, SkinVertex, Sky, Ssao, Ssr, Tonemap, Vertex3d, Vignette, WaterSurface,
+    sky_radiance_cpu, sun_transmittance,
 };
 pub use window::{FrameStatus, WindowRenderer};
 

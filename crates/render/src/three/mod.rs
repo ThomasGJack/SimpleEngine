@@ -26,7 +26,7 @@ pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
 };
-pub use model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
+pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
     sun_transmittance,
@@ -35,4 +35,6 @@ pub use post::{
     AntiAliasing, Bloom, ColorGrading, DepthOfField, EFFECT_NAMES, Exposure, MotionBlur,
     PostSettings, Quality, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
 };
-pub use renderer::{AnimationPose, Frame3d, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE};
+pub use renderer::{
+    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
+};
