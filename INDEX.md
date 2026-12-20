@@ -42,6 +42,7 @@ Dernière mise à jour : phase 25 (2D et 2.5D avancées), après les phases 59 e
 | `agents` (paquet `se_agents`) | Agents IA spécialisés, branches de scène, sessions rejouables, coût en tokens, mode nuit, passerelle MCP de flotte (OAuth) | 45 | Phase 45 faite |
 | `gen` (paquet `se_gen`) | Génération de contenu : texte / image → 3D (retopologie, UV, LOD, squelette), textures, sons, musique, voix, guide de style | 46 | Phase 46 faite |
 | `gamegen` (paquet `se_gamegen`) | Un jeu en une conversation : modèles de projets (MMO, survie, RP, life, ferme), niveau, PNJ, quêtes, économie équilibrée, script serveur Luau généré | 47 | Phase 47 faite |
+| `world` (paquet `se_world`) | Streaming de monde (World Partition) : tuiles, chargement asynchrone, intérieurs, instances, plusieurs cartes | 27 | Phase 27 faite (`.seworld`, `WorldStreamer`, traversée de 16 km² validée) |
 
 ---
 
@@ -159,6 +160,7 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `play` | `crates/mcp/src/play.rs` | `MAX_PLAY_TICKS`, `MAX_VIDEO_FRAMES` ; (interne) `defs`, `call_play` | Phase 43 : l'IA voit et joue — `view_from` (vues `top` / `character`, 2D et 3D), `record_video` (GIF + planche PNG), `read_ui` (composants `UiLabel`), `observe` (entités autour, distance, direction), `press_action` (tient des actions d'`input.toml` N ticks), `playtest_report` (rapport Markdown + erreurs relevées automatiquement) |
 | `flow_tools` | `crates/mcp/src/flow_tools.rs` | (interne) `defs`, `call_flow` | Phase 44 : `explain_script` (l'IA écrit le déroulé d'un script en français, validé contre le code, lié au journal IA, annulable) et `get_script_flow` (déroulé + étapes en cours pendant le jeu) |
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
+| `world` | `crates/mcp/src/world.rs` | `world_tool_defs`, (interne) `call_world` | Phase 27 : outils `world_*` (streamer créé au premier besoin + système `stream_world` au pas fixe ; fichiers via `Command::WriteFile`, sources et instances = entités, donc annulables) |
 
 Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`). Phase 59 (`crates/mcp/src/cine.rs`) : `cine_create`, `cine_add_key`, `cine_list`, `cine_preview`, `cine_export_video`, `photo_capture`, `photo_save`, `replay_record`, `replay_stop`, `replay_play` ; délai moteur étendu à 900 s pour `cine_export_video` et `replay_record` (`server.rs`, `engine_timeout`).
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
@@ -194,6 +196,20 @@ Phase 42 : `crates/mcp/tests/catalog.rs` — chaque outil déclaré est réellem
 
 Fonctionnalité `device` (cpal, carte son) : activée par le client, pas par le serveur ni `se_mcp`. Test : `crates/audio/tests/buses.rs`. Sons de démo (générés) : `assets/audio/*.ogg`.
 Phase 55 — validation : `crates/audio/tests/house.rs` (scène `assets/scenes/maison_audio.sescene` : occlusion, réverbération par pièce, musique de combat ; `SE_AUDIO_MAP_OUT=<dossier>` écrit la carte du son). Musiques de démo `music_exploration.ogg`, `music_combat.ogg`, son `radio.ogg` (générés avec ffmpeg). Luau : `audio.music_state(nom, durée?)`, `audio.release_music_state(nom)`.
+
+### world (`se_world`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `format` | `crates/world/src/format.rs` | `WorldFile` (`from_json`, `load`, `to_json`, `tile`, `interior`, `size_m`), `TileCoord` (`containing`, `bounds`, `center`, `distance_to`, `file_name`), `TileExtent`, `TileEntry`, `InteriorDef`, `InstanceTemplate`, `parse_tile_scene`, `tile_scene_text`, `WORLD_EXTENSION`, `WORLD_VERSION` | Format `.seworld` (JSON versionné : grille, plage de `WorldId`, intérieurs, modèles d'instance) + un `.sescene` par tuile (`tiles/x_z.sescene`) |
+| `partition` | `crates/world/src/partition.rs` | `partition_scene`, `PartitionOptions`, `Partition` (`write`, `world_file_name`), `GLOBAL_SCENE_FILE` | Découpe une grande scène en tuiles ; `WorldId` stables attribués ; entités sans position → `global.sescene` |
+| `streamer` | `crates/world/src/streamer.rs` | `WorldStreamer` (ressource : `new`, `open_map`, `update`, `flush`, `set_source`, `remove_source`, `enter_interior`, `exit_interior`, `create_instance`, `destroy_instance`, `enter_instance`, `exit_instance`, `sync_instances`, `status`, `cell_state`, `write_back`, `add_loader`, `map_id`, `map_file`, `map_path`, `reload_map_file`, `instances`, `holes`…), `StreamingConfig`, `CellState`, `Source`, `FrameStats`, `WorldStatus`, `MapSummary`, `SpaceSummary`, `stream_world` (système du pas fixe) | Lecture en fils d'arrière-plan (sondage, jamais réveillés par le fil moteur), application avec budget de temps par image, priorité distance + sens du déplacement, hystérésis charger/décharger, sources multiples (`StreamingSource` ou par nom), plafond d'entités, état modifié gardé au déchargement |
+| `loader` | `crates/world/src/loader.rs` | `TileContentLoader` (trait), `TileLoadRequest`, `TilePiece`, `CustomPiece`, `CellKey` | Point d'extension : contenu supplémentaire d'une tuile généré en arrière-plan (chunks de terrain phase 26, végétation…) |
+| `components` | `crates/world/src/components.rs` | `MapId`, `InstanceId`, `InteriorId`, `WorldId`, `StreamingSource`, `WorldInstance`, `Dormant`, `TileMember`, `Space` (`of`, `sees`), `entities_in_space`, `ground_position`, `register_world_components` | Espace d'une entité (carte + instance + intérieur) ; `Space::sees` = filtre à brancher dans l'AOI réseau et le rendu ; `WorldInstance` = poignée d'instance pilotée par `Command` |
+| `preview` | `crates/world/src/preview.rs` | `render_preview`, `state_color` | Vue de dessus PNG : tuiles chargées / en lecture / en création / en déchargement / déchargées, sources, trajectoire |
+| `error` | `crates/world/src/error.rs` | `WorldError` | Erreurs qui disent ce qui manque et ce qui existe (cartes, intérieurs, modèles, instances, sources) |
+
+Tests : `crates/world/tests/traverse.rs` (validation : 4 km × 4 km, 307 200 entités, source à 30 m/s à 60 i/s, temps réel ×4 ; `cargo test --release -p se_world --test traverse -- --nocapture`), `interior_instance.rs`, `state.rs`. Pilotage IA : `crates/mcp/tests/world_tools.rs`.
 
 ### ui (`se_ui`)
 
@@ -474,6 +490,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` | `crates/mcp/src/dispatch.rs` | 5 (servis aussi par l'éditeur en phase 6) |
 | `sprite_create` (dont import Aseprite), `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` | `crates/mcp/src/pixel.rs` | 14 |
 | `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` | `crates/mcp/src/audio.rs` | 55 |
+| `world_partition`, `world_open_map`, `world_status` (aperçu PNG), `world_set_source`, `world_add_interior`, `world_create_instance`, `world_list_maps` | `crates/mcp/src/world.rs` | 27 |
 | `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
 | `view_from`, `record_video`, `read_ui`, `observe`, `press_action`, `playtest_report` | `crates/mcp/src/play.rs` | 43 |
 | `explain_script`, `get_script_flow` | `crates/mcp/src/flow_tools.rs` | 44 |
@@ -498,6 +515,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
 | réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
 | `audio/music.toml` (musique dynamique) | `se_audio::MusicConfig::load` | `MusicConfig::save` | `crates/audio/src/music.rs` |
+| `.seworld` (+ tuiles `.sescene`) | `se_world::WorldFile::load` | `WorldFile::to_json`, `Partition::write`, `WorldStreamer::write_back` | `crates/world/src/format.rs` |
 | `.seserver` | `se_net::ServerConfig::load` | (à la main) | `crates/net/src/config.rs` |
 | `.sedeploy` | `se_deploy::DeployTarget::load` | `DeployTarget::to_toml` (outil MCP `set_deploy_target`) | `crates/deploy/src/target.rs` |
 | `.seres` | `se_resources::ResourceManifest::load` | `ResourceManifest::to_toml` | `crates/resources/src/manifest.rs` |
