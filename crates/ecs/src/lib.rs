@@ -6,6 +6,8 @@
 //!
 //! Phase 17 : composants 3D [`Transform3d`], [`Model3d`], [`Camera3d`], [`DirectionalLight`].
 //!
+//! Phase 21 : [`ScatterField`] (champ d'occurrences massif : forêt d'un million d'arbres
+//! en un seul composant).
 //! Phase 25 : composants 2D avancés ([`Light2d`], [`Occluder2d`], [`Tilemap`],
 //! [`ParallaxLayer`], [`Weather2d`], [`PixelStyle`], [`Billboard`]…).
 //!
@@ -16,6 +18,7 @@ mod components2d;
 mod components3d;
 mod error;
 mod registry;
+mod scatter;
 mod ui_label;
 
 pub use bevy_ecs;
@@ -28,4 +31,5 @@ pub use components2d::{
 pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
 pub use error::EcsError;
 pub use registry::{ComponentRegistry, SerializedComponents};
+pub use scatter::ScatterField;
 pub use ui_label::UiLabel;
