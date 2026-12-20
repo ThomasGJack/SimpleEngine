@@ -97,6 +97,8 @@ pub struct CollabSession {
     me: u32,
     peers: Vec<PeerInfo>,
     own_next: Option<u64>,
+    /// `before_local` a posé notre allocateur d'IDs (et `after_local` doit le relire).
+    local_open: bool,
     pending_snapshot: Option<Snapshot>,
     /// (Invité) pour chacune de nos commandes pas encore relayées : nombre de commandes
     /// étrangères appliquées au moment de l'envoi.
@@ -176,6 +178,7 @@ impl CollabSession {
                 edits: 0,
             }],
             own_next: None,
+            local_open: false,
             pending_snapshot: None,
             own_unacked: VecDeque::new(),
             foreign_count: 0,
@@ -241,6 +244,7 @@ impl CollabSession {
                         me: peer,
                         peers,
                         own_next: Some(u64::from(peer) * ID_RANGE + 1),
+                        local_open: false,
                         pending_snapshot: Some(snapshot),
                         own_unacked: VecDeque::new(),
                         foreign_count: 0,
@@ -326,13 +330,18 @@ impl CollabSession {
                 + 1
         });
         world.insert_resource(IdAllocator::starting_at(next));
+        self.local_open = true;
     }
 
     /// À appeler après les modifications locales : envoie les commandes appliquées par
     /// `history` (enregistrement activé ici au besoin).
     pub fn after_local(&mut self, world: &mut World, history: &mut CommandHistory) {
         history.set_record_applied(true);
-        if let Some(alloc) = world.get_resource::<IdAllocator>() {
+        // Sans `before_local` avant (premier appel, juste après `join`), l'allocateur du
+        // monde est celui de la scène locale : ne pas le prendre pour le nôtre.
+        if std::mem::take(&mut self.local_open)
+            && let Some(alloc) = world.get_resource::<IdAllocator>()
+        {
             self.own_next = Some(alloc.peek());
         }
         let commands: Vec<Command> = history

@@ -142,6 +142,10 @@ fn two_editors_and_an_ai_edit_the_same_scene() {
         .collab_join(&address, &token, "Alice", se_collab::PeerKind::Human)
         .unwrap();
     let (mut ia, d3) = editor("ia");
+    // L'IA avait déjà une scène ouverte : elle est remplacée par celle de l'hôte, et ses
+    // créations partent quand même dans sa propre plage d'IDs.
+    ia.create_entity("brouillon", [0.0, 0.0]);
+    ia.create_entity("brouillon2", [1.0, 0.0]);
     tool(
         &mut ia,
         "collab_join",
