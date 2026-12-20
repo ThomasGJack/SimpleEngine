@@ -286,7 +286,7 @@ impl GameComponent for CreatureSpawner {
     const NAME: &'static str = "CreatureSpawner";
 }
 
-fn near(tx: &mut Tx<'_>, a: EntityId, b: EntityId, what: &str) -> GameResult<()> {
+pub(crate) fn near(tx: &mut Tx<'_>, a: EntityId, b: EntityId, what: &str) -> GameResult<()> {
     if let (Some(ta), Some(tb)) = (tx.get::<Transform>(a)?, tx.get::<Transform>(b)?) {
         let d = ta.translation.distance(tb.translation);
         if d > REACH {
@@ -298,7 +298,7 @@ fn near(tx: &mut Tx<'_>, a: EntityId, b: EntityId, what: &str) -> GameResult<()>
     Ok(())
 }
 
-fn alive(tx: &mut Tx<'_>, id: EntityId) -> GameResult<()> {
+pub(crate) fn alive(tx: &mut Tx<'_>, id: EntityId) -> GameResult<()> {
     if tx.get::<Vitals>(id)?.is_some_and(|v| v.dead) {
         return Err(GameplayError::refused(format!(
             "l'entité {id} est morte (survival.revive)"

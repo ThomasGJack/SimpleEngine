@@ -35,7 +35,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     let mut defs = vec![
         ToolDef {
             name: "create_entity",
-            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Animer un modèle à squelette : {\"Animator\": {\"clip\": \"marche\", \"speed\": 1}} (clips listés par inspect_model). Renvoie l'ID. Annulable.",
+            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Lumière ponctuelle (torche, lampe ; position du Transform3d) : {\"PointLight\": {\"color\": [1, 0.8, 0.55], \"intensity\": 8, \"range\": 8, \"shadows\": true}} ; sonde de réflexion : {\"ReflectionProbe\": {}} ; cycle jour / nuit : outil set_time_of_day. Animer un modèle à squelette : {\"Animator\": {\"clip\": \"marche\", \"speed\": 1}} (clips listés par inspect_model). Renvoie l'ID. Annulable.",
             schema: object(
                 json!({ "components": { "type": "object", "description": "Composants par nom" } }),
                 &["components"],
@@ -250,6 +250,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 7 : actions d'entrée, traductions, sons.
     defs.extend(crate::game_data::defs());
     defs.extend(crate::pixel::pixel_tool_defs());
+    defs.extend(crate::render::render_tool_defs());
     defs.extend(crate::crowd::defs());
     defs.extend(crate::character::defs());
     defs.extend(crate::anim::anim_tool_defs());

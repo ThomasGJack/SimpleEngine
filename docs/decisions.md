@@ -9,7 +9,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 |---|---|
 | Nom | SimpleEngine, par SimpleGames |
 | Extensions | Préfixe `.se` |
-| Licence | Privé pour le moment (réévaluer après le MVP) |
+| Licence | Logiciel libre, modèle Blender (2026-12-20) : GNU GPL v3 ou ultérieure (`LICENSE`) + exception « Jeux libres » 1.0 (`EXCEPTION-JEUX.md`). Jeux et contenus créés : à leurs auteurs, vendables sans redevance, Steam/consoles autorisés ; modifications du moteur distribuées : publiées sous la même licence. Forks permis mais attribution « Basé sur SimpleEngine » obligatoire et nom/logo réservés (`TRADEMARK.md`). Thomas garde le droit de relicencier (voir `CONTRIBUTING.md`) |
 | Vision | Moteur assisté par IA pour créer facilement des jeux multijoueur massifs, 2D et 3D, optimisés et jolis |
 | Cible | 1000 joueurs par serveur |
 | Genres | Rythme lent : MMO, survie, RP, Life, type Sims |
@@ -329,6 +329,33 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Configuration | URL dans `--database` ou `SE_DATABASE_URL` ; mot de passe masqué dans tous les messages (`redact_url`) | Pas de secret dans les fichiers versionnés ni les journaux |
 | Tests | Tests PostgreSQL ignorés sans `SE_TEST_DATABASE_URL`, obligatoires avec `SE_REQUIRE_DB=1` ; `scripts/dev-postgres.sh` lance une base jetable | Même logique que les tests GPU (`SE_REQUIRE_GPU`) |
 
+## Pipeline HDR et post-traitement (phase 19)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Tampons | Scène en `Rgba16Float` + tampon normales monde / rugosité (`Rgba16Float`) à la résolution interne (`render_scale`) ; profondeur relue telle quelle (copie `R32Float` seulement avec MSAA) | HDR réel pour bloom / exposition ; SSAO et SSR sans G-buffer complet |
+| Passes | Passes plein écran en fragment (pas de compute) partageant une seule disposition de groupe (`common.wgsl`) | Marche avec les limites `downlevel_defaults` (iGPU AMD, Vulkan / DX12) ; code court |
+| Ordre | SSAO → éclairage écran (AO, SSR) → TAA → profondeur de champ → flou de mouvement → exposition auto → bloom → composition (tone mapping, étalonnage, LUT, vignette, grain, aberration) → FXAA / SMAA → mise à l'échelle | Effets physiques en HDR, effets « pellicule » après le tone mapping |
+| SMAA | Version simplifiée : contours par luminance, recherche de longueur (16 px), poids triangulaires, mélange ; sans les textures de surface précalculées du SMAA officiel | Pas de grosses tables binaires dans le dépôt ; qualité proche pour un coût similaire |
+| Exposition auto | Moyenne log de la luminance sur une grille 16×16, adaptation exponentielle, valeur dans une texture 1×1 ; luminance visée 0,45 | Sans compute ni lecture CPU ; une scène de jour garde son aspect |
+| Réglages | Composant ECS `RenderSettings` = préréglage (`auto`/`low`/`medium`/`high`/`ultra`) + surcharges optionnelles champ par champ ; valeurs des préréglages dans `se_render::PostSettings::preset` | Sauvé avec la scène, annulable par `Command`, l'IA ne change que ce qu'elle veut |
+| Détection | `auto` : iGPU et rendu logiciel → `low`, GPU dédié → `high`, autres → `medium` (type d'adaptateur wgpu) | Simple et sûr ; le joueur / l'IA peut forcer un préréglage |
+| Captures | Une capture MCP est une image isolée (`continuous: false`) : exposition calculée sur l'image, pas d'historique TAA ni de flou de mouvement | Captures reproductibles, `undo` redonne exactement la même image |
+| LUT | PNG en bande de N tuiles N×N (ex. 256×16), relatif aux assets, mélange réglable | Format standard des outils d'étalonnage |
+
+## Ombres et éclairage global (phase 20)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Soleil | Ombres en cascades (1 à 4, tableau de profondeur), découpage logarithmique / linéaire, projection calée sur le texel (pas de scintillement) ; filtre PCF (disque de Poisson 16 points, tourné par pixel) ou PCSS (recherche des bloqueurs puis pénombre) | Qualité réglable d'un préréglage à l'autre, sans compute |
+| Lumières ponctuelles | 8 au plus par image, les 4 premières avec `shadows` ont une cubemap d'ombre (6 couches d'un tableau de profondeur) | Budget fixe, un seul uniforme |
+| Passes | Un tampon d'emplacements à décalage dynamique (256 o) : une vue par passe (caméra, faces des sondes) et une matrice par passe d'ombre | Un seul groupe de liaison pour toutes les passes |
+| GI | « DDGI » simplifié : grille de sondes ajustée à la scène (256 au plus), chaque sonde capture la scène en 6 faces 16×16, projetée en harmoniques sphériques L1 (texture 256×3), quelques sondes par image avec hystérésis ; sans tracé de rayons | Marche sur iGPU (Vulkan / DX12) sans RT ni compute ; lumière rebondie qui suit le soleil |
+| Reflets | Une sonde de réflexion (cubemap HDR + mips filtrés en boîte), une face mise à jour par image ; captures sans la sonde elle-même | Métaux et verre crédibles à faible coût |
+| Ombres de contact | Pas de rayon court dans le tampon de profondeur, dans la passe d'éclairage écran du post-traitement | Détails fins que les cascades ratent |
+| Cycle jour / nuit | Pas de composant propre : l'heure est celle d'`Environment` (phase 22, outil MCP `set_time_of_day`) ; soleil, ambiante et fond viennent de `Sky::light()` / `fog_color()` ; les sondes voient la couleur du ciel physique | Une seule source de vérité pour l'heure, synchronisée par le serveur |
+| Déterminisme | Une capture MCP (image isolée) remet les sondes à zéro et les recalcule toutes | `undo` redonne exactement la même image |
+
 ## Créateur de personnage (phase 32)
 
 | Sujet | Décision | Raison |
@@ -479,12 +506,14 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Performance | Critère tenu : 1000 PNJ × 4 871 paramètres = 1,85 ms par tick sur un cœur (conteneur de test) | Test `--release`, ignoré en mode debug |
 | Outils MCP | 7 outils `brain_*` ; changer les sens ou les actions refait les poids, donc `confirm: true` | Confirmation avant écrasement |
 
-## Ragdoll actif (phase 33 bis) — 2026-12-20
+## Ragdoll actif (phase 33 bis) — 2026-12-20, révisé le même jour
 
-- **Points Verlet + muscles, pas de corps rigides rapier3d par os.** Le ragdoll actif réutilise le Verlet déterministe de la phase 31 (un point par os, longueurs d'os en contraintes) et ajoute des « muscles » : chaque point est rappelé vers la pose animée déplacée avec le corps. Raisons : déterminisme exact (même résultat serveur/test, sans dépendre du solveur rapier), coût faible (un PNJ = ~20 points), état entièrement sérialisable dans le composant répliqué. Passage à rapier3d possible plus tard si on veut des collisions corps-décor plus riches (murs, meubles) : à valider avec Thomas.
-- **Décision au serveur, pose répliquée.** Seul le serveur fait `step` ; le composant `ActiveRagdoll` (état + points) est répliqué et le client affiche la pose reçue mélangée à l'animation (`physics_weight`). Aucune décision côté client.
-- **Règle de chute lisible.** Le personnage tombe si sa vitesse horizontale dépasse 1,1 m/s × tonus (des pas ne suffisent plus), s'il penche plus que `fall_lean`, ou après 2 s de titubation ; un croc-en-jambe fait toujours tomber. Les mains visent un point du sol fixé au début de la chute (0,9 m devant le bassin) puis se relâchent au contact.
-- **Relevé = mélange de 1,2 s** de la pose au sol vers l'animation, à l'endroit où le bassin s'est arrêté (pas encore de clip de relevé dédié).
+- **Corps rigides `rapier3d` par os, articulations anatomiques.** Première version (points Verlet + muscles) refusée par Thomas : les membres se tordaient comme sans os. Version actuelle : un solide par os (capsules, boîtes, volume qui touche le sol), articulations `rapier3d` limitées dans le repère de repos du personnage — genoux (0 à 145°) et coudes (0 à 145°) en charnière à un seul sens ; hanches, épaules, chevilles, poignets, colonne et cou en rotule avec amplitudes de flexion, d'écartement et de torsion humaines. Monde `rapier3d` privé par ragdoll (`enhanced-determinism`), sol = terrain échantillonné autour du corps depuis `GroundQuery` (le crate ne dépend pas de `se_physics`).
+- **Muscles = moteurs d'articulation** réglés en accélération (ressorts amortis implicites, stables à 120 Hz internes) qui visent l'angle de l'animation ; tonus par état et par groupe (jambes, tronc, cou, bras) × `strength`.
+- **Équilibre assisté pendant la titubation** : bassin ramené à hauteur et droit, élan freiné par les appuis, pieds qui font des pas sous le corps (sur les vitesses, pas de forces explicites raides).
+- **Décision au serveur, pose répliquée.** Seul le serveur simule (`RagdollSims`, ressource non répliquée) ; le composant `ActiveRagdoll` porte position + rotation de chaque os, le client affiche la pose reçue mélangée à l'animation (`physics_weight`). Si la simulation est perdue (composant réécrit), elle renaît depuis les os.
+- **Règle de chute lisible.** Chute si la vitesse horizontale dépasse 1,1 m/s × tonus, si le haut du corps penche plus que `fall_lean`, ou après 2 s de titubation ; un croc-en-jambe fait toujours tomber. En chute, les bras se tendent vers le sol dans le sens de la chute et la tête rentre.
+- **Relevé = fondu de 1,2 s** de la pose au sol vers l'animation (pas encore de clip de relevé dédié).
 
 ## Mini IA locales — apprentissage (phase 67)
 
@@ -500,4 +529,3 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Fichiers | `[training]` dans le `.sebrain` ; poids gelés par `brain_freeze` (`Command::WriteFile`, `confirm`) ; démonstrations `.sedemo` (JSON versionné) | Tout en texte, annulable |
 | Dépendances | `mlua` ajouté à `se_brain` (déjà dans le workspace) ; `se_populate` et `image` en dépendances de développement (démo) | Aucune dépendance externe nouvelle |
 | Personnalités | Un seul cerveau, traits en entrée (`var`), récompense qui dépend des traits ; gestes de haut niveau exécutés par le jeu | Variété sans script par cas ; validé par la démo piétons |
-

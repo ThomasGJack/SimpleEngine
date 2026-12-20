@@ -288,8 +288,8 @@ impl App {
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let now = Instant::now();
-        self.engine
-            .advance((now - self.last_frame).min(Duration::from_millis(250)));
+        let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
+        self.engine.advance(elapsed);
         self.last_frame = now;
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
@@ -302,6 +302,7 @@ impl App {
             &self.engine.registry,
             alpha,
             &mut self.models,
+            elapsed.as_secs_f32(),
         )?;
         let cpu = begin.elapsed();
         if let Some(frames) = self.options.bench {

@@ -6,6 +6,8 @@
 //!
 //! Phase 17 : composants 3D [`Transform3d`], [`Model3d`], [`Camera3d`], [`DirectionalLight`].
 //!
+//! Phase 19 : [`RenderSettings`] (préréglage de qualité + surcharges des effets) et
+//! [`RenderInfo`] (réglages effectifs, écrits par le rendu).
 //! Phase 33 : foules ([`CrowdSettings`], [`CrowdPriority`], [`CrowdOutfit`], [`CrowdStats`]).
 //! Phase 21 : [`ScatterField`] (champ d'occurrences massif : forêt d'un million d'arbres
 //! en un seul composant).
@@ -17,6 +19,9 @@
 //! Phase 23 : [`Material3d`] (peau, tissu, cheveux, verre, motifs, toon, shader WGSL),
 //! [`Decal3d`], [`ParticleEmitter`], [`RenderStyle`].
 //!
+//! Phase 20 : [`PointLight`], [`ReflectionProbe`] et les surcharges ombres / GI / reflets de
+//! [`RenderSettings`].
+//!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
 mod components;
@@ -25,9 +30,11 @@ mod components3d;
 mod crowd;
 mod environment;
 mod error;
+mod lights;
 mod material;
 mod material_text;
 mod registry;
+mod render_settings;
 mod scatter;
 mod ui_label;
 
@@ -45,11 +52,18 @@ pub use crowd::{
 };
 pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
+pub use lights::{PointLight, ReflectionProbe};
 pub use material::{
     Decal3d, DecalShape, EmitterShape, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter,
     Pattern, RenderStyle, Shading, Style,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use registry::{ComponentRegistry, SerializedComponents};
+pub use render_settings::{
+    AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride,
+    DepthOfFieldOverride, ExposureOverride, GiOverride, MotionBlurOverride, ReflectionsOverride,
+    RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode, ShadowsOverride,
+    SimpleEffectOverride, SsaoOverride, SsrOverride, TonemapMode, VignetteOverride,
+};
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;

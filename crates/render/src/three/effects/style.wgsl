@@ -11,7 +11,7 @@ struct Style {
 
 @group(0) @binding(0) var<uniform> style: Style;
 @group(0) @binding(1) var color_tex: texture_2d<f32>;
-@group(0) @binding(2) var depth_tex: texture_depth_2d;
+@group(0) @binding(2) var depth_tex: texture_2d<f32>;
 
 @vertex
 fn vs_style(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
@@ -25,8 +25,10 @@ fn texel(p: vec2<i32>) -> vec3<f32> {
 }
 
 fn linear_depth(p: vec2<i32>) -> f32 {
-    let size = vec2<i32>(style.viewport.xy);
-    let d = textureLoad(depth_tex, clamp(p, vec2<i32>(0), size - 1), 0);
+    // La profondeur peut être à la résolution interne (render_scale) : on la remet à l'échelle.
+    let dsize = vec2<i32>(textureDimensions(depth_tex));
+    let q = vec2<i32>(vec2<f32>(p) * vec2<f32>(dsize) / style.viewport.xy);
+    let d = textureLoad(depth_tex, clamp(q, vec2<i32>(0), dsize - 1), 0).r;
     let near = style.viewport.z;
     let far = style.viewport.w;
     return near * far / (far - d * (far - near));

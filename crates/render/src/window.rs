@@ -223,6 +223,20 @@ impl WindowRenderer {
             .ok_or_else(|| RenderError::SurfaceLost("moteur 3D indisponible".to_owned()))
     }
 
+    /// Contexte GPU et moteur 3D (créé à la première demande), empruntés ensemble.
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::new`].
+    pub fn gpu_and_renderer_3d(&mut self) -> Result<(&GpuContext, &mut Renderer3d), RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => Ok((&self.gpu, three)),
+            None => Err(RenderError::SurfaceLost(
+                "moteur 3D indisponible".to_owned(),
+            )),
+        }
+    }
+
     /// Ajoute un champ d'occurrences massif (phase 21).
     ///
     /// # Errors

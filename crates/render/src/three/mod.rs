@@ -2,10 +2,15 @@
 //! matériaux PBR simples et ombres.
 //! Phase 33 : foules (animation sur GPU, LOD, imposteurs, fusion des équipements).
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
+//!
+//! Phase 19 : pipeline HDR et post-traitement ([`PostSettings`], préréglages [`Quality`]).
 //! Phase 22 : ciel, nuages, brouillard, pluie / neige, eau, herbe ([`Sky`]).
 //! Phase 23 : matériaux étendus ([`MaterialOverride`]), shaders WGSL personnalisés,
 //! particules GPU, décals, styles d'image ([`EffectsRenderer`]).
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
+//!
+//! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
+//! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
 
 mod animation;
 mod builtin;
@@ -14,10 +19,13 @@ mod crowd;
 mod crowd_gpu;
 mod effects;
 mod light;
+mod lighting;
+mod lights_gpu;
 mod massive;
 mod material;
 mod model;
 mod nature;
+mod post;
 mod renderer;
 
 pub use animation::{
@@ -37,6 +45,10 @@ pub use effects::{
     StyleMode, StyleSettings,
 };
 pub use light::DirectionalLight;
+pub use lighting::{
+    MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
+    ProbeGrid, ReflectionProbe,
+};
 pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
@@ -46,6 +58,11 @@ pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vert
 pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
     sun_transmittance,
+};
+pub use post::{
+    AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
+    MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
+    Tonemap, Vignette,
 };
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
