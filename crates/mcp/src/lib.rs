@@ -28,6 +28,7 @@ mod pixel;
 mod play;
 mod server;
 mod tools;
+mod twod;
 
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{BuildJobs, build_running, last_build, start_build};

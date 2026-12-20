@@ -112,6 +112,7 @@ const GROUPS: &[(&str, &[&str])] = &[
 
 /// Mots du nom → groupe, pour les outils absents de la table.
 const KEYWORDS: &[(&str, &str)] = &[
+    ("tilemap_", "2d"),
     ("cine_", "cinématique"),
     ("photo_", "cinématique"),
     ("replay_", "cinématique"),

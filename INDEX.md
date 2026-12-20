@@ -3,7 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phases 59 et 60, après les phases 6 à 18
+Dernière mise à jour : phase 25 (2D et 2.5D avancées), après les phases 59 et 60
 
 ---
 
@@ -33,6 +33,8 @@ Dernière mise à jour : phases 59 et 60, après les phases 6 à 18
 | `platform` (paquet `se_platform`) | Succès, réglages Steam Cloud, overlay ; Steam derrière la feature `steam` | 16 | Phase 16 faite (mode local sans Steam) |
 | `deploy` (paquet `se_deploy`) | Déploiement en un clic : cibles `.sedeploy`, Docker / SSH+systemd, sauvegardes S3, redémarrages planifiés | 40 | Phase 40 faite |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
+| `tilemap` (paquet `se_tilemap`) | Tilemaps carré / iso / hexagonales, auto-tiling, import Tiled `.tmx` | 25 | Phase 25 faite (CPU, sans dépendance graphique) |
+| `render2d` (paquet `se_render2d`) | Rendu 2D éclairé : lumières 2D, ombres, normal maps, parallax, météo ; sprites 2.5D | 25 | Phase 25 faite |
 | `cine` (paquet `se_cine`) | Cinématiques `.secine`, mode photo, replays `.sereplay`, vidéo AVI MJPEG | 59 | Phase 59 faite (pistes de clés et courbes, caméra de capture, événements, filtres photo, replays par deltas, export vidéo + .mp4 via ffmpeg si présent) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16, 60 | Phase 16 faite ; phase 60 : pipeline d'assets appliqué au build (section `[pipeline]`, archive zstd) |
 | `assetpipe` (paquet `se_assetpipe`) | Pipeline d'assets : inutilisés, atlas, KTX2/BC7, imports PSD/FBX/Aseprite | 60 | Phase 60 faite (jeu de démo −90 %) |
@@ -101,6 +103,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | racine | `crates/ecs/src/lib.rs` | ré-export `bevy_ecs`, éléments ci-dessous | Point d'entrée, sans dépendance graphique |
 | `components` | `crates/ecs/src/components.rs` | `Transform` (`translation`, `rotation`, `scale`, `IDENTITY`, `from_xy`, `lerp`), `Sprite` (`image`, `size`, `color`, `filter`, `region` [x, y, l, h] = frame de spritesheet, `new`), `SpriteFilter`, `Name` | Composants de base sérialisables |
 | `components3d` | `crates/ecs/src/components3d.rs` | `Transform3d` (`translation`, `rotation` en degrés, `scale`, `IDENTITY`, `from_xyz`, `quat`, `matrix`, `forward`, `lerp`), `Model3d` (`model`, `tint`, `new`), `Camera3d` (`fov`, `near`, `far`, `target`), `DirectionalLight` (`direction`, `color`, `intensity`, `ambient`, `shadows`), `Animator` (`clip`, `time`, `speed`, `looping`, `new`) | Composants 3D (phases 17-18), enregistrés dans le registre de base |
+| `components2d` | `crates/ecs/src/components2d.rs` | `Lighting2d` (`ambient`, `enabled`, `shadows`), `Light2d` (`kind` point/spot, `color`, `intensity`, `radius`, `height`, `direction`/`angle` en degrés, `shadows`), `Light2dKind`, `Occluder2d` (`size`), `SpriteNormal` (`image`), `ParallaxLayer` (`factor`, `repeat_x`, `repeat_y`), `Weather2d` (`kind` clear/rain/snow/fog, `intensity`, `wind`, `seed`), `Weather2dKind`, `PixelStyle` (`rotsprite`, `palette_swap`, `outline`), `Tilemap` (`shape`, `width`, `height`, `cell_size`, `tileset`, `tile_px`, `columns`, `tiles` (0 = vide, n = tuile n−1, lignes de bas en haut, bits de retournement Tiled), `terrain`, `autotile`, `occludes_light`), `TileShape`, `AutoTileRule`, `TILE_FLIP_H/V/D`, `TILE_ID_MASK`, `Billboard` (`image`, `size`, `mode`, `color`), `BillboardMode` | Phase 25 : composants 2D avancés (tous les champs ont un défaut), enregistrés dans le registre de base |
 | `ui_label` | `crates/ecs/src/ui_label.rs` | `UiLabel` (`text`, `position` en px virtuels depuis le haut gauche, `size`, `color` sRGB, `role`, `visible`, `new`) | Phase 43 : texte d'interface (HUD) dans l'ECS, dessiné par le client et la capture, lu par `read_ui` ; registre de base |
 | `registry` | `crates/ecs/src/registry.rs` | `ComponentRegistry` (`with_base_components`, `register`, `names`, `contains`, `get`, `serialize_entity`, `insert`, `remove`, `has_any`), `SerializedComponents` | Nom de composant (fichiers, futur MCP) ↔ type Rust |
 | `error` | `crates/ecs/src/error.rs` | `EcsError` | « composant « Vie » inconnu ; composants enregistrés : Name, Sprite, Transform » |
@@ -240,7 +243,8 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 | `main` | `crates/client/src/main.rs` | `main()` | Physique installée après les scripts. `cargo run -p client [-- scène.sescene]` ; options `--headless`, `--ticks N`, `--fast`, `--tick-rate HZ`, `--save F`, `--demo-spin`, `--seconds N`, `--filter`, `--no-vsync`, `--assets D`, `--scripts D` (défaut `<assets>/scripts`), `--mcp`, `--mcp-config F`, `--mcp-port N`, `--mcp-stdio CLIENT`, `--paused`, `--serve-assets ADRESSE:PORT`, `--asset-server URL`, `--asset-cache D`, `--zones Z1,Z2\|all`, `--resources D` (ressources démarrées, console sur l'entrée standard) , `--pak F`, `--project F.seproj`, `--achievement ID` ; sans argument, lance `data.sepak` placé à côté de l'exe ; features `mcp` (défaut ; sans elle `--mcp` est refusé) et `steam` ; erreurs écrites dans `<données joueur>/last_error.txt` ; touches `Ctrl+Z`/`Ctrl+Y`, `Espace` |
 | `view` | `crates/client/src/view.rs` | `SceneTextures` (`new`, `get_or_load` → (id, taille), `reload_changed` (rechargement à chaud par date de fichier), `len`, `path_of`, `apply_sync` : textures rechargées en place après un streaming), `collect_sprites`, `find_asset_root`, `sprite_bounds`, `load_image`, `BUILTIN_WHITE` (`"@white"`, carré blanc intégré) | Monde ECS → sprites du rendu (interpolés), cache des textures par chemin |
 | `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`, `apply_sync`) | Capture PNG hors écran (outil `screenshot`), 2D ou 3D |
-| `view3d` | `crates/client/src/view3d.rs` | `SceneModels` (`new`, `get_or_load`, `len`), `Scene3d` (`camera_or_framing`, `apply_animations`), `has_3d`, `collect_3d`, `render_window`, `render_offscreen` | Monde ECS → image 3D (caméra de la scène ou cadrage auto, soleil, modèles interpolés) |
+| `view3d` | `crates/client/src/view3d.rs` | `SceneModels` (`new`, `get_or_load`, `len`), `Scene3d` (`camera_or_framing`, `apply_animations`, `all_instances`), `BillboardItem`, `load_model_data` (`.png` = sprite 2.5D, sinon `.glb`), `has_3d` (dont `Billboard`), `collect_3d`, `render_window`, `render_offscreen` | Monde ECS → image 3D (caméra de la scène ou cadrage auto, soleil, modèles interpolés) ; phase 25 : sprites 2.5D tournés vers la caméra |
+| `view2d` | `crates/client/src/view2d.rs` | `has_advanced_2d`, `Scene2d` (`new`, `collect`, `reload_changed`), `World2d` (`sprites`, `frame`, `bounds`, champs `lights`, `occluders`, `lighting`, `weather`, `time`), `fit_camera`, `render_offscreen`, `scene_time` | Phase 25 : monde ECS → `se_render2d` (tilemaps, lumières, occulteurs, normal maps, parallax, météo, `PixelStyle` mis en cache par angle) ; utilisé par la fenêtre et `screenshot` dès qu'un composant 2D avancé existe |
 | `mcp_runtime` | `crates/client/src/mcp_runtime.rs` | `McpRuntime` (`pump`, champs `server`, `history`, `run`, `log`, `capturer`, `asset_server`) | Branche le serveur MCP sur la boucle du client |
 | `keys` | `crates/client/src/keys.rs` | `key_name`, `apply_key`, `release_all` | Clavier winit → ressource `PressedKeys` (noms : `w`, `space`, `arrowup`…) |
 | `net_game` | `crates/client/src/net_game.rs` | `run`, `NetOptions` (`parse`, option `--resource-cache D`), `NetScripts` (champs `resources`, `host` : scripts client reçus, exécutés à 20 Hz sur le monde miroir), `NetSession` (champ `scripts`, `new`, `frame`, `status`, `screenshot`, `player_position`, `finished`), `BotPattern` | Mode multijoueur : `client --connect IP:PORT [--name, --latency-ms, --jitter-ms, --loss, --interp-ms, --bot carre, --protocol-version, --token, --seconds, --headless, --screenshot]` ; ZQSD/flèches — phase 18 : rendu 3D si le monde est en 3D, caméra locale qui suit le joueur (`FOLLOW_OFFSET`), `NetSession::player_position_3d` |
@@ -262,6 +266,8 @@ Tests, outils et données :
 | `crates/client/tests/update_screen.rs` | Phase 13 : rendu GPU du bandeau et de l'écran de redémarrage ; `SE_SHOT_DIR=d` écrit `phase13_ecran_mise_a_jour.png` |
 | `crates/client/tests/net_resources.rs` | **Validation phase 11** : 10 clients UDP réels ; script serveur + script client modifiés, `restart demo` → nouvelle logique des deux côtés, PNJ et compteur local conservés, mêmes connexions, aucune déconnexion |
 | `crates/client/tests/resources_demo.rs` | Phase 11 : `restart demo` dans la console après modification de la ressource → nouvelle couleur et nouveau rayon, angle conservé (GPU). `SE_SHOT_DIR=d` écrit `phase11_avant_apres.png` |
+| `crates/client/examples/capture.rs` | `cargo run -p client --example capture -- scène.sescene sortie.png [L H] [ticks]` : capture hors écran, même rendu que `screenshot` |
+| `assets/scenes/donjon_2d.sescene`, `exterieur_2d.sescene`, `tuiles_iso_hex.sescene`, `village_25d.sescene` | Démos phase 25 (lumières + ombres + normal maps + auto-tiling ; parallax + pluie + options pixel art ; iso + hex ; 2.5D). Régénérées par `python3 tools/assets2d/gen.py` (assets `assets/2d/`) |
 | `crates/client/tests/render_scene.rs` | Validation : la scène de 1000 sprites se charge et s'affiche (GPU réel) ; interpolation entre deux ticks |
 | `crates/client/tests/script_game_io.rs` | Luau : actions clavier/manette, sons, traductions, erreurs lisibles |
 | `crates/client/tests/pong_menu.rs` | Validation phase 7 : menu FR/EN, clavier, manette, volumes séparés, souris |
@@ -286,8 +292,8 @@ Tests, outils et données :
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/render/src/lib.rs` | ré-exports ci-dessous | Point d'entrée du crate |
-| `window` | `crates/render/src/window.rs` | `WindowRenderer` (`new`, `resize`, `render`, `render_3d`, `renderer_3d`, `load_model`, `set_vsync`, `load_png_file`, `load_texture`, `replace_texture`, `replace_png_file`, `sprites_mut`), `FrameStatus` | Surface wgpu d'une fenêtre `winit` ; minimisation (taille 0) et surface perdue gérées |
-| `offscreen` | `crates/render/src/offscreen.rs` | `OffscreenRenderer` (`new`, `load_texture`, `replace_texture`, `render` → `ImageData`, `render_3d`, `renderer_3d`, `load_model`) | Rendu sans fenêtre + relecture des pixels (tests, futur `screenshot`) |
+| `window` | `crates/render/src/window.rs` | `WindowRenderer` (`new`, `resize`, `render`, `render_3d`, `renderer_3d`, `load_model`, `set_vsync`, `load_png_file`, `load_texture`, `replace_texture`, `replace_png_file`, `sprites_mut`, phase 25 : `render_custom`, `format`), `FrameStatus`, `CustomDraw` (dessin fourni par un autre crate) | Surface wgpu d'une fenêtre `winit` ; minimisation (taille 0) et surface perdue gérées |
+| `offscreen` | `crates/render/src/offscreen.rs` | `OffscreenRenderer` (`new`, `load_texture`, `replace_texture`, `render` → `ImageData`, `render_3d`, `renderer_3d`, `load_model`, phase 25 : `render_custom`, `format`, `size`) | Rendu sans fenêtre + relecture des pixels (tests, futur `screenshot`) |
 | `sprite` | `crates/render/src/sprite.rs`, `sprite.wgsl` | `Sprite` (`texture`, `position`, `size`, `rotation`, `color`, `filter`, `uv`, `FULL_UV`, `uv_from_pixels`), `SpriteRenderer` (`load_texture`, `replace_texture`, `load_png_file`, `draw`, `set_default_filter`, `clear_color`) | Pipeline instancié, un appel de dessin par suite de sprites de même texture + filtrage |
 | `camera` | `crates/render/src/camera.rs` | `Camera2d` (`position`, `view_height`, `view_projection`, `visible_size`, `screen_to_world`) | Caméra orthographique, Y vers le haut, 1 unité = 1 m, hauteur visible fixe |
 | `filter` | `crates/render/src/filter.rs` | `TextureFilter` (`Nearest`, `Linear`, `toggled`, `FromStr` « nearest »/« linear ») | Filtrage par défaut du projet, surchargeable par sprite |
@@ -405,7 +411,31 @@ Phase 18 : `assets/server3d.seserver` + `assets/scenes/monde3d.sescene` (village
 | `aseprite` | `crates/pixel/src/aseprite.rs` | `import_aseprite` | Import `.ase`/`.aseprite` (calques, durées, tags → clips) via `asefile` |
 | `editor` | `crates/pixel/src/editor.rs` | `PixelEditor` (`open`, `new_sprite`, `pointer_down/move/up`, `commit`, `reload_if_changed`, `display`, `add_layer`, `add_frame`, `remove_frame`), `Tool`, `save_command`, `derived_paths` | État du panneau sans UI ; enregistrement = `Command::Batch` de `WriteFile` (`.sesprite` + `.png` + `.seanim`) |
 
+Phase 25 (`crates/pixel/src/effects.rs`) : `rotsprite` (Scale2x ×3 puis rotation au plus proche), `scale2x`, `palette_swap`, `outline`, `normal_map` (relief tiré de la luminosité), `parse_hex_color`, `apply_pixel_style` (palette → RotSprite → contour, pour le composant `PixelStyle`).
+
 Tests : `crates/pixel/tests/aseprite.rs` (fichier Aseprite écrit octet par octet). Validation : `crates/mcp/tests/pixel_tools.rs` (l'IA crée un objet 32×32 de 4 frames par MCP, il s'anime en jeu sans redémarrage, retouche dans le panneau relue à chaud, undo).
+
+### tilemap (`se_tilemap`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `geometry` | `crates/tilemap/src/geometry.rs` | `cell_center`, `world_to_cell` (exact pour les 4 formes), `map_bounds`, `neighbors`, `neighbors_in_map` | Repère : coin bas gauche, Y vers le haut, ligne 0 en bas |
+| `quads` | `crates/tilemap/src/quads.rs` | `TileQuad` (`center`, `size`, `uv`, `rotation`, `flip_h/v/d`, `tile`, `cell`), `tile_quads` (ordre arrière → avant), `occluder_rects` (tuiles carrées fusionnées par ligne) | Tuiles à dessiner, retournements Tiled appliqués |
+| `autotile` | `crates/tilemap/src/autotile.rs` | `AutoTileLayout` (`Simple16`, `Blob47` ; hexagones : 6 bits), `BLOB47_MASKS`, `blob_reduce`, `blob47_index`, `autotile_variant`, `apply_autotile`, `PaintValue` (`Tile`, `Terrain`, `Erase`), `paint`, `new_map`, `validate`, `validate_tileset` | Auto-tiling (valeur = `first_tile + variante + 1`) |
+| `tmx` | `crates/tilemap/src/tmx.rs`, `xml.rs` | `import_tmx`, `import_tmx_str`, `TmxOptions` (`pixels_per_meter`), `TmxImport` (`layers`, `warnings`), `DEFAULT_PIXELS_PER_METER` | Import Tiled : orthogonal, iso, hexagonal (stagger odd), CSV / base64 non compressé / XML, tileset intégré ou `.tsx` ; petit parseur XML maison |
+| `error` | `crates/tilemap/src/error.rs` | `TilemapError` | Erreurs lisibles |
+
+Tests : unitaires + `crates/tilemap/tests/data/village.tmx` / `.tsx`.
+
+### render2d (`se_render2d`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `renderer` | `crates/render2d/src/renderer.rs`, `lit.wgsl`, `occluder.wgsl` | `Renderer2d` (`new`, `load_texture`, `load_normal_map`, `replace_texture`, `texture_size`, `set_default_filter`, `draw`, `stats`, `WHITE`, `FLAT_NORMAL`), `Sprite2d` (dont `normal`, `lit`), `Light2d` (`point`, `cone`), `Occluder`, `Frame2d` (`unlit`), `DrawStats`, `MAX_LIGHTS` (128) | Sprites instanciés éclairés : normal maps tournées avec le sprite, lumières point/spot, ombres par marche de rayon dans un masque d'occulteurs ; 1 appel de dessin par suite (texture, normal map, filtrage) |
+| `effects` | `crates/render2d/src/effects.rs` | `parallax_sprites`, `weather_sprites` (déterministe : temps + graine), `Weather`, `WeatherKind`, `MAX_WEATHER_PARTICLES` | Parallax répété, pluie / neige / brouillard |
+| `billboard` | `crates/render2d/src/billboard.rs` | `billboard_model` (silhouette exacte des pixels opaques → ombre découpée sans test alpha), `billboard_matrix`, `Facing`, `ALPHA_CUTOFF` | Mode 2.5D : sprite dans le monde 3D éclairé par le soleil |
+
+Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_custom` (+ `format`, `size`) et le type `se_render::CustomDraw`. Tests : `crates/render2d/tests/lit.rs` (GPU : atténuation, ombre derrière un mur, normal map, cône du spot). Banc d'essai : `cargo run -p se_render2d --release --example bench2d -- --seconds 20 [--sprites N --lights N --no-lighting]`. Validation MCP : `crates/mcp/tests/twod_tools.rs`.
 
 ### editor (binaire)
 
@@ -442,6 +472,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `bot_goto` (serveur) | `crates/server/src/mcp.rs` | 43 |
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
 | `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
+| `tilemap_create`, `tilemap_paint` (tuile, terrain auto-tilé, gomme), `tilemap_import_tmx`, `tilemap_info`, `sprite_normal_map`, `sprite_bake_style` | `crates/mcp/src/twod.rs` | 25 (lumières, parallax, météo, `PixelStyle`, `Billboard` : composants via `create_entity`/`set_component`) |
 
 ---
 
