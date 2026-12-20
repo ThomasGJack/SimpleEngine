@@ -967,14 +967,17 @@ mod shader_tests {
     fn effect_and_pbr_shaders_validate() {
         let common = include_str!("particles_common.wgsl");
         let sources = [
-            ("sim", format!("{common}\n{}", include_str!("particles_sim.wgsl"))),
-            ("draw", format!("{common}\n{}", include_str!("particles_draw.wgsl"))),
+            (
+                "sim",
+                format!("{common}\n{}", include_str!("particles_sim.wgsl")),
+            ),
+            (
+                "draw",
+                format!("{common}\n{}", include_str!("particles_draw.wgsl")),
+            ),
             ("decal", include_str!("decal.wgsl").to_owned()),
             ("style", include_str!("style.wgsl").to_owned()),
-            (
-                "pbr",
-                se_shader::compose(include_str!("../pbr.wgsl"), None),
-            ),
+            ("pbr", se_shader::compose(include_str!("../pbr.wgsl"), None)),
             (
                 "pbr_lava",
                 se_shader::compose(include_str!("../pbr.wgsl"), Some(se_shader::EXAMPLE)),

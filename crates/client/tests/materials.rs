@@ -129,7 +129,11 @@ fn stage(s: &mut Session) {
     }));
 }
 
-fn region_stats(image: &ImageData, x: std::ops::Range<usize>, y: std::ops::Range<usize>) -> [f32; 3] {
+fn region_stats(
+    image: &ImageData,
+    x: std::ops::Range<usize>,
+    y: std::ops::Range<usize>,
+) -> [f32; 3] {
     let w = image.width() as usize;
     let mut sum = [0.0f64; 3];
     let mut n = 0.0;
@@ -161,7 +165,10 @@ fn ai_creates_rusty_metal_and_blue_magic_fire_through_mcp() {
         "Transform3d": {"translation": [-1.4, 0.75, 0], "scale": [1.5, 1.5, 1.5]}
     }));
     let reply = s
-        .call("material_from_text", json!({"id": cube, "text": "métal rouillé"}))
+        .call(
+            "material_from_text",
+            json!({"id": cube, "text": "métal rouillé"}),
+        )
         .unwrap();
     assert!(format!("{reply:?}").contains("rouille"));
     s.call(
@@ -170,14 +177,22 @@ fn ai_creates_rusty_metal_and_blue_magic_fire_through_mcp() {
     )
     .unwrap();
     // Mot inconnu : erreur lisible.
-    let err = s.call("effect_from_text", json!({"text": "licorne"})).unwrap_err();
+    let err = s
+        .call("effect_from_text", json!({"text": "licorne"}))
+        .unwrap_err();
     assert!(err.contains("aucun mot reconnu"), "{err}");
 
     // Shader de surface : erreur avec ligne, puis version valide écrite et utilisée.
     let bad = s
-        .call("check_shader", json!({"source": "fn surface(s: Surface) -> Surface {\n  return t;\n}"}))
+        .call(
+            "check_shader",
+            json!({"source": "fn surface(s: Surface) -> Surface {\n  return t;\n}"}),
+        )
         .unwrap();
-    assert!(format!("{reply:?}{bad:?}").contains("\\\"line\\\": 2"), "{bad:?}");
+    assert!(
+        format!("{reply:?}{bad:?}").contains("\\\"line\\\": 2"),
+        "{bad:?}"
+    );
     s.call(
         "write_shader",
         json!({"path": "shaders/lave.wgsl", "source": se_shader::EXAMPLE}),
@@ -199,7 +214,10 @@ fn ai_creates_rusty_metal_and_blue_magic_fire_through_mcp() {
     assert!(rust[0] > rust[2] + 15.0, "rouille pas orangée : {rust:?}");
     // Feu bleu : au-dessus de l'émetteur, bleu dominant et lumineux.
     let fire = region_stats(&image, 225..270, 100..160);
-    assert!(fire[2] > fire[0] && fire[2] > 150.0, "feu pas bleu : {fire:?}");
+    assert!(
+        fire[2] > fire[0] && fire[2] > 150.0,
+        "feu pas bleu : {fire:?}"
+    );
     // Lave : rouge/orange émissif.
     let hot = region_stats(&image, 300..340, 150..190);
     assert!(hot[0] > hot[2], "lave pas chaude : {hot:?}");
@@ -216,10 +234,14 @@ fn ai_creates_rusty_metal_and_blue_magic_fire_through_mcp() {
             .zip(image.rgba())
             .filter(|(a, b)| a.abs_diff(**b) > 24)
             .count();
-        assert!(px > 2000, "style {style} sans effet visible ({px} px, écart {d})");
+        assert!(
+            px > 2000,
+            "style {style} sans effet visible ({px} px, écart {d})"
+        );
         previous = m;
     }
-    s.call("set_render_style", json!({"style": "realistic"})).unwrap();
+    s.call("set_render_style", json!({"style": "realistic"}))
+        .unwrap();
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -263,10 +285,15 @@ fn materials_particles_decals_and_styles_render() {
     let env = s.create(json!({"Name": "style", "RenderStyle": {"style": "toon"}}));
     let toon = s.shot("style_toon").unwrap();
     for style in ["ps1", "painted"] {
-        s.call("set_component", json!({"id": env, "name": "RenderStyle", "value": {"style": style}}))
-            .unwrap();
+        s.call(
+            "set_component",
+            json!({"id": env, "name": "RenderStyle", "value": {"style": style}}),
+        )
+        .unwrap();
         s.shot(&format!("style_{style}")).unwrap();
     }
-    let d: f32 = (0..3).map(|k| (mean(&real)[k] - mean(&toon)[k]).abs()).sum();
+    let d: f32 = (0..3)
+        .map(|k| (mean(&real)[k] - mean(&toon)[k]).abs())
+        .sum();
     eprintln!("écart toon {d}");
 }

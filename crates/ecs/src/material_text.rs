@@ -37,8 +37,8 @@ fn words(text: &str) -> Vec<String> {
 
 /// Mots de liaison sans effet (ni reconnus ni signalés comme ignorés).
 const FILLERS: &[&str] = &[
-    "un", "une", "de", "du", "des", "le", "la", "les", "en", "et", "avec", "a", "an", "the",
-    "of", "with", "and", "in", "l", "d", "effet", "effect", "materiau", "material", "matiere",
+    "un", "une", "de", "du", "des", "le", "la", "les", "en", "et", "avec", "a", "an", "the", "of",
+    "with", "and", "in", "l", "d", "effet", "effect", "materiau", "material", "matiere",
 ];
 
 /// Couleur linéaire nommée (FR/EN, masculin/féminin/pluriel).
@@ -194,13 +194,11 @@ pub fn material_from_text(text: &str) -> Parsed<Material3d> {
                     m.pattern = Pattern::Checker;
                     true
                 }
-                "use" | "usee" | "abime" | "rayures" | "scratched" | "worn"
-                | "scratches" => {
+                "use" | "usee" | "abime" | "rayures" | "scratched" | "worn" | "scratches" => {
                     m.pattern = Pattern::Scratches;
                     true
                 }
-                "lumineux" | "lumineuse" | "emissif" | "glowing" | "glow"
-                | "neon" | "luminous" => {
+                "lumineux" | "lumineuse" | "emissif" | "glowing" | "glow" | "neon" | "luminous" => {
                     glow = true;
                     true
                 }
