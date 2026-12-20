@@ -637,6 +637,135 @@ impl RenderStyle {
     }
 }
 
+named_enum!(
+    /// Phase 24 : agrandissement de l'image rendue à résolution réduite.
+    Upscaler, "upscaler", {
+        /// Rendu à pleine résolution.
+        #[default]
+        Off = "off",
+        /// Agrandissement bilinéaire (comparaison).
+        Bilinear = "bilinear",
+        /// AMD FidelityFX Super Resolution 1 (EASU + RCAS).
+        Fsr = "fsr",
+    }
+);
+
+named_enum!(
+    /// Phase 24 : ray tracing matériel (GPU compatibles seulement ; coupé proprement ailleurs).
+    RayTracing, "mode de ray tracing", {
+        /// Ombres par carte d'ombre classique.
+        #[default]
+        Off = "off",
+        /// Ombres du soleil ray tracées.
+        Shadows = "shadows",
+    }
+);
+
+/// Phase 24 : qualité et performance du rendu (une seule entité en porte un).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderQuality {
+    /// Agrandissement (`off`, `bilinear`, `fsr`).
+    #[serde(default)]
+    pub upscaler: Upscaler,
+    /// Échelle de rendu par axe (0.25 à 1) ; 0.67 ≈ « qualité », 0.5 ≈ « performance ».
+    #[serde(default = "RenderQuality::default_scale")]
+    pub render_scale: f32,
+    /// Netteté de FSR (0 à 1).
+    #[serde(default = "RenderQuality::default_sharpness")]
+    pub sharpness: f32,
+    /// Résolution dynamique : FPS visés (0 = échelle fixe). Ajuste `render_scale` entre
+    /// `min_scale` et 1 à chaque image.
+    #[serde(default)]
+    pub target_fps: f32,
+    /// Échelle minimale de la résolution dynamique.
+    #[serde(default = "RenderQuality::default_min_scale")]
+    pub min_scale: f32,
+    /// Ray tracing matériel demandé.
+    #[serde(default)]
+    pub raytracing: RayTracing,
+}
+
+impl Default for RenderQuality {
+    fn default() -> Self {
+        Self {
+            upscaler: Upscaler::Off,
+            render_scale: Self::default_scale(),
+            sharpness: Self::default_sharpness(),
+            target_fps: 0.0,
+            min_scale: Self::default_min_scale(),
+            raytracing: RayTracing::Off,
+        }
+    }
+}
+
+impl RenderQuality {
+    fn default_scale() -> f32 {
+        0.67
+    }
+    fn default_sharpness() -> f32 {
+        0.8
+    }
+    fn default_min_scale() -> f32 {
+        0.5
+    }
+
+    /// Vérifie les valeurs.
+    ///
+    /// # Errors
+    /// Message qui dit quel champ est hors bornes.
+    pub fn validate(&self) -> Result<(), String> {
+        if !(0.25..=1.0).contains(&self.render_scale) {
+            return Err(format!(
+                "« render_scale » doit être entre 0.25 et 1 (reçu {})",
+                self.render_scale
+            ));
+        }
+        if !(0.25..=1.0).contains(&self.min_scale) {
+            return Err(format!(
+                "« min_scale » doit être entre 0.25 et 1 (reçu {})",
+                self.min_scale
+            ));
+        }
+        if !(0.0..=1.0).contains(&self.sharpness) {
+            return Err(format!(
+                "« sharpness » doit être entre 0 et 1 (reçu {})",
+                self.sharpness
+            ));
+        }
+        if !(0.0..=1000.0).contains(&self.target_fps) {
+            return Err(format!(
+                "« target_fps » doit être entre 0 (échelle fixe) et 1000 (reçu {})",
+                self.target_fps
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Phase 24 : ce que le GPU du rendu sait faire (ressource posée par le client au premier
+/// rendu ; lue par l'outil MCP `get_render_capabilities`).
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct GpuCapabilities {
+    /// Nom et backend de l'adaptateur.
+    pub adapter: String,
+    /// Ombres ray tracées possibles.
+    pub ray_query: bool,
+    /// Captures en path tracing possibles.
+    pub path_tracing: bool,
+    /// Explication lisible (actif, ou pourquoi pas).
+    pub reason: String,
+}
+
+/// Phase 24 : la prochaine capture doit être path tracée (ressource consommée par la capture).
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PathTraceRequest {
+    /// Échantillons par pixel.
+    pub samples: u32,
+    /// Rebonds de lumière.
+    pub bounces: u32,
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

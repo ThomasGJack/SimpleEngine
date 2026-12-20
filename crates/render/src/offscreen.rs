@@ -262,6 +262,37 @@ impl OffscreenRenderer {
         self.read_back(encoder)
     }
 
+    /// Phase 24 : rend une image 3D en path tracing (GPU à ray tracing matériel seulement).
+    ///
+    /// # Errors
+    /// [`RenderError::RayTracingUnavailable`] (avec la raison) sur un GPU sans ray tracing.
+    pub fn render_3d_path_traced(
+        &mut self,
+        frame: &Frame3d<'_>,
+        settings: crate::PathTraceSettings,
+    ) -> Result<ImageData, RenderError> {
+        self.renderer_3d()?;
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_path_trace"),
+            });
+        if let Some(three) = self.three.as_mut() {
+            three.path_trace(
+                &self.gpu,
+                &mut encoder,
+                (&view, (self.width, self.height)),
+                frame,
+                settings,
+            )?;
+        }
+        self.read_back(encoder)
+    }
+
     /// Rend une image 3D et la soumet au GPU sans relire les pixels (mesures de
     /// performance : `GpuContext::wait_idle` pour attendre la fin du rendu).
     ///

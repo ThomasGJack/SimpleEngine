@@ -11,6 +11,8 @@ use super::material::{MaterialOverride, OverrideGpu, ShaderId};
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
+use super::raytrace::{PathTraceSettings, PathTracer, RayTracer, TraceInstance, TraceView};
+use super::upscale::{Upscaler, Upscaling};
 use super::{
     Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
 };
@@ -108,6 +110,10 @@ pub struct Frame3d<'a> {
     pub decals: &'a [DecalInstance],
     /// Style de l'image (phase 23).
     pub style: StyleSettings,
+    /// Phase 24 : rendu à résolution réduite puis agrandi (FSR 1). Désactivé par défaut.
+    pub upscaling: Upscaling,
+    /// Phase 24 : ombres du soleil ray tracées (ignoré sur un GPU sans ray tracing).
+    pub ray_traced_shadows: bool,
 }
 
 impl<'a> Frame3d<'a> {
@@ -129,6 +135,8 @@ impl<'a> Frame3d<'a> {
             particles: &[],
             decals: &[],
             style: StyleSettings::default(),
+            upscaling: Upscaling::default(),
+            ray_traced_shadows: false,
         }
     }
 }
@@ -189,6 +197,8 @@ struct GpuMesh {
     skin: Option<wgpu::Buffer>,
     /// Blend shapes du maillage (groupe de liaison 2 des pipelines « morph »).
     morph: Option<wgpu::BindGroup>,
+    /// Couleur de base du matériau (path tracing, phase 24).
+    base_color: [f32; 4],
 }
 
 struct GpuModel {
@@ -249,6 +259,14 @@ struct DrawGroup {
     range: std::ops::Range<u32>,
 }
 
+/// Ray tracing matériel : structures d'accélération, pipelines PBR à ombres RT, path tracer.
+struct RtState {
+    tracer: RayTracer,
+    scene_layout: wgpu::BindGroupLayout,
+    pipelines: PbrSet,
+    path: Option<PathTracer>,
+}
+
 /// Rendu 3D : PBR étendu (phase 23), une lumière directionnelle avec ombre.
 pub struct Renderer3d {
     base: PbrSet,
@@ -261,6 +279,7 @@ pub struct Renderer3d {
     override_capacity: usize,
     effects: EffectsRenderer,
     style_target: Option<StyleTarget>,
+    upscaler: Upscaler,
     shadow_pipeline: wgpu::RenderPipeline,
     skinned_shadow_pipeline: wgpu::RenderPipeline,
     pbr_morph_layout: wgpu::PipelineLayout,
@@ -287,6 +306,10 @@ pub struct Renderer3d {
     models: Vec<GpuModel>,
     /// Chemin foule (phase 33), créé au premier modèle de foule.
     crowd: Option<CrowdRenderer>,
+    /// Phase 24 : ray tracing matériel (GPU compatibles seulement).
+    rt: Option<RtState>,
+    /// Ombres RT dans la dernière image.
+    rt_used: bool,
     massive: MassiveRenderer,
     nature: NatureRenderer,
 }
@@ -317,6 +340,32 @@ fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &SKIN,
         }),
+    ]
+}
+
+/// Liaisons du groupe 0 de la passe PBR (la variante RT ajoute la TLAS en liaison 6).
+fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
+    vec![
+        uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+        wgpu::BindGroupLayoutEntry {
+            binding: 1,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: 2,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+            count: None,
+        },
+        storage_entry(3),
+        storage_entry(4),
+        storage_entry_for(5, wgpu::ShaderStages::VERTEX_FRAGMENT),
     ]
 }
 
@@ -544,13 +593,29 @@ fn override_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
     })
 }
 
+/// Source WGSL du PBR : fonction `surface` donnée (ou celle par défaut), et ombres par
+/// requête de rayon si `ray_traced` (phase 24).
+pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
+    let composed = se_shader::compose(include_str!("pbr.wgsl"), surface);
+    if ray_traced {
+        format!(
+            "enable wgpu_ray_query;\n{}",
+            composed.replacen("//#raytrace", include_str!("raytrace/shadow_rt.wgsl"), 1)
+        )
+    } else {
+        composed.replacen(
+            "//#raytrace",
+            "fn rt_shadow(p: vec3<f32>, n_dot_l: f32) -> f32 {\n    return -1.0;\n}",
+            1,
+        )
+    }
+}
+
 /// Shader PBR du moteur avec la fonction `surface` donnée (ou celle par défaut).
 fn pbr_module(device: &wgpu::Device, label: &str, surface: Option<&str>) -> wgpu::ShaderModule {
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(
-            se_shader::compose(include_str!("pbr.wgsl"), surface).into(),
-        ),
+        source: wgpu::ShaderSource::Wgsl(pbr_source(surface, false).into()),
     })
 }
 
@@ -618,28 +683,7 @@ impl Renderer3d {
 
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.scene3d_layout"),
-            entries: &[
-                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-                    count: None,
-                },
-                storage_entry(3),
-                storage_entry(4),
-                storage_entry_for(5, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            ],
+            entries: &scene_entries(),
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.material_layout"),
@@ -795,6 +839,49 @@ impl Renderer3d {
             (&shadow_view, &shadow_sampler),
             &overrides,
         );
+        let rt = {
+            let support = gpu.ray_tracing();
+            support.ray_query.then(|| {
+                let mut entries = scene_entries();
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::AccelerationStructure {
+                        vertex_return: false,
+                    },
+                    count: None,
+                });
+                let rt_scene = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("se_render.scene3d_rt_layout"),
+                    entries: &entries,
+                });
+                let layout = |label: &str, morph: bool| {
+                    let mut groups = vec![Some(&rt_scene), Some(&material_layout)];
+                    if morph {
+                        groups.push(Some(&morph_layout));
+                    }
+                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some(label),
+                        bind_group_layouts: &groups,
+                        immediate_size: 0,
+                    })
+                };
+                let plain = layout("se_render.pbr_rt_layout", false);
+                let morph = layout("se_render.pbr_rt_morph_layout", true);
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("se_render.pbr_rt_shader"),
+                    source: wgpu::ShaderSource::Wgsl(pbr_source(None, true).into()),
+                });
+                RtState {
+                    tracer: RayTracer::new(support.vertex_return),
+                    pipelines: pbr_set(device, (&plain, &morph), &module, target_format),
+                    scene_layout: rt_scene,
+                    path: support
+                        .vertex_return
+                        .then(|| PathTracer::new(gpu, target_format)),
+                }
+            })
+        };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.material_sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -822,6 +909,7 @@ impl Renderer3d {
             override_capacity,
             effects: EffectsRenderer::new(gpu, target_format),
             style_target: None,
+            upscaler: Upscaler::new(gpu, target_format),
             shadow_pipeline,
             skinned_shadow_pipeline,
             pbr_morph_layout: morph_pipeline_layout,
@@ -847,6 +935,8 @@ impl Renderer3d {
             instance_capacity,
             models: Vec::new(),
             crowd: None,
+            rt,
+            rt_used: false,
             massive: MassiveRenderer::new(gpu, target_format),
             nature: NatureRenderer::new(gpu, target_format),
         })
@@ -872,6 +962,11 @@ impl Renderer3d {
         model: &ModelData,
     ) -> Result<ModelId, RenderError> {
         let device = &gpu.device;
+        let rt_usage = if self.rt.is_some() {
+            wgpu::BufferUsages::BLAS_INPUT
+        } else {
+            wgpu::BufferUsages::empty()
+        };
         let mut textures = Vec::with_capacity(model.images.len());
         for (i, image) in model.images.iter().enumerate() {
             textures.push(upload_rgba(
@@ -1020,14 +1115,16 @@ impl Renderer3d {
                     contents: bytemuck::cast_slice(&mesh.vertices),
                     // STORAGE + COPY_DST : maillages déformés hors du moteur de rendu (tissu
                     // simulé en calcul GPU, phase 32).
+                    // BLAS_INPUT : géométrie des structures d'accélération (phase 24).
                     usage: wgpu::BufferUsages::VERTEX
                         | wgpu::BufferUsages::STORAGE
-                        | wgpu::BufferUsages::COPY_DST,
+                        | wgpu::BufferUsages::COPY_DST
+                        | rt_usage,
                 }),
                 indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("se_render.mesh_indices"),
                     contents: bytemuck::cast_slice(&mesh.indices),
-                    usage: wgpu::BufferUsages::INDEX,
+                    usage: wgpu::BufferUsages::INDEX | rt_usage,
                 }),
                 index_count: mesh.indices.len() as u32,
                 material: mesh.material,
@@ -1039,9 +1136,27 @@ impl Renderer3d {
                     })
                 }),
                 morph,
+                base_color: model
+                    .materials
+                    .get(mesh.material)
+                    .map_or([0.8; 4], |m| m.base_color),
             });
         }
         let id = ModelId(self.models.len() as u32);
+        if let Some(rt) = &mut self.rt {
+            // Maillages statiques seulement : squelette et blend shapes gardent la carte d'ombre.
+            for (index, mesh) in model.meshes.iter().enumerate() {
+                if mesh.skin.is_empty() && mesh.morph_targets.is_empty() && !mesh.indices.is_empty()
+                {
+                    rt.tracer.add_mesh(
+                        device,
+                        (id.0, index),
+                        mesh.vertices.len() as u32,
+                        mesh.indices.len() as u32,
+                    );
+                }
+            }
+        }
         self.models.push(GpuModel {
             meshes,
             morph_names,
@@ -1269,7 +1384,10 @@ impl Renderer3d {
     ) -> Result<(), RenderError> {
         self.check_models(frame.instances)?;
         self.check_shaders(frame.instances)?;
-        let size = (target_size.0.max(1), target_size.1.max(1));
+        let output_size = (target_size.0.max(1), target_size.1.max(1));
+        // Phase 24 : la scène est dessinée à la taille de rendu, puis agrandie.
+        let size = frame.upscaling.render_size(output_size);
+        let scaled = frame.upscaling.is_active();
         if self.depth.as_ref().is_none_or(|d| d.size != size) {
             let texture = depth_texture(&gpu.device, "se_render.depth", size);
             self.depth = Some(DepthTarget {
@@ -1523,6 +1641,15 @@ impl Renderer3d {
             }
         }
 
+        // Phase 24 : TLAS de la scène pour les ombres ray tracées.
+        self.rt_used = false;
+        let rt_group = if frame.ray_traced_shadows && shadows {
+            self.build_tlas(gpu, encoder, &order)
+                .and_then(|()| self.rt_scene_group(gpu))
+        } else {
+            None
+        };
+        self.rt_used = rt_group.is_some();
         let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.massive
             .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
@@ -1539,12 +1666,20 @@ impl Renderer3d {
             frame.decals,
         );
 
+        if scaled {
+            self.upscaler.scene_target(gpu, size);
+        }
         let Some(depth) = self.depth.as_ref() else {
             return Ok(());
         };
+        // Sortie des passes de scène (avant le style) et sortie du style.
+        let after_scene = match (scaled, self.upscaler.scene_view()) {
+            (true, Some(view)) => view,
+            _ => final_target,
+        };
         let target = match (&self.style_target, styled) {
             (Some(t), true) => &t.view,
-            _ => final_target,
+            _ => after_scene,
         };
         let [r, g, b, a] = frame.clear_color;
         {
@@ -1580,7 +1715,7 @@ impl Renderer3d {
             }
             self.massive.draw(&mut pass);
             if !raw.is_empty() {
-                self.draw_groups(&mut pass, &groups, false);
+                self.draw_groups(&mut pass, &groups, false, rt_group.as_ref());
             }
             if frame.sky.is_some() {
                 self.nature
@@ -1612,7 +1747,7 @@ impl Renderer3d {
             });
             self.effects.draw_decals(gpu, &mut pass, &depth.view);
             if has_glass {
-                self.draw_groups(&mut pass, &groups, true);
+                self.draw_groups(&mut pass, &groups, true, rt_group.as_ref());
             }
             self.effects.draw_particles(&mut pass);
         }
@@ -1624,10 +1759,19 @@ impl Renderer3d {
                 gpu,
                 encoder,
                 (&source.view, &depth.view),
-                final_target,
+                after_scene,
                 size,
                 &frame.camera,
                 &frame.style,
+            );
+        }
+        if scaled {
+            self.upscaler.upscale(
+                gpu,
+                encoder,
+                final_target,
+                (size, output_size),
+                &frame.upscaling,
             );
         }
         Ok(())
@@ -1635,22 +1779,168 @@ impl Renderer3d {
 
     /// Dessine les groupes opaques (`transparent == false`) ou transparents, et les coques
     /// de contour des groupes opaques.
+    /// Construit les BLAS en attente et la TLAS des `instances` ; `None` sans ray tracing.
+    fn build_tlas(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        instances: &[&ModelInstance],
+    ) -> Option<()> {
+        let rt = self.rt.as_mut()?;
+        let models = &self.models;
+        let mut list = Vec::with_capacity(instances.len());
+        for instance in instances {
+            let Some(model) = models.get(instance.model.0 as usize) else {
+                continue;
+            };
+            for (index, mesh) in model.meshes.iter().enumerate() {
+                if !rt.tracer.has_mesh((instance.model.0, index)) {
+                    continue;
+                }
+                let base = instance
+                    .material
+                    .as_ref()
+                    .map_or(mesh.base_color, |m| m.base_color);
+                let t = instance.tint;
+                list.push(TraceInstance {
+                    model: instance.model.0,
+                    mesh: index,
+                    transform: instance.transform,
+                    color: [base[0] * t[0], base[1] * t[1], base[2] * t[2], 1.0],
+                });
+            }
+        }
+        rt.tracer.build(
+            &gpu.device,
+            encoder,
+            &list,
+            |m, i| {
+                let mesh = models.get(m as usize)?.meshes.get(i)?;
+                Some((&mesh.vertices, &mesh.indices))
+            },
+            std::mem::size_of::<Vertex3d>() as u64,
+        );
+        Some(())
+    }
+
+    /// Groupe 0 des pipelines à ombres RT (liaisons de la scène + TLAS).
+    fn rt_scene_group(&self, gpu: &GpuContext) -> Option<wgpu::BindGroup> {
+        let rt = self.rt.as_ref()?;
+        let tlas = rt.tracer.tlas()?;
+        Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.scene3d_rt_group"),
+            layout: &rt.scene_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.scene_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.shadow_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.shadow_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.joints.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: self.morph_weights.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.overrides.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::AccelerationStructure(tlas),
+                },
+            ],
+        }))
+    }
+
+    /// Phase 24 : vrai si la dernière image a utilisé les ombres ray tracées.
+    #[must_use]
+    pub fn ray_traced_last_frame(&self) -> bool {
+        self.rt_used
+    }
+
+    /// Phase 24 : rend `frame` en path tracing dans `target` (captures, cinématiques).
+    ///
+    /// # Errors
+    /// [`RenderError::RayTracingUnavailable`] si le GPU n'a pas le ray tracing matériel avec
+    /// lecture des sommets touchés ; erreurs de [`Self::draw`] sinon.
+    pub fn path_trace(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        (target, size): (&wgpu::TextureView, (u32, u32)),
+        frame: &Frame3d<'_>,
+        settings: PathTraceSettings,
+    ) -> Result<(), RenderError> {
+        if self.rt.as_ref().is_none_or(|rt| rt.path.is_none()) {
+            return Err(RenderError::RayTracingUnavailable(gpu.ray_tracing().reason));
+        }
+        self.check_models(frame.instances)?;
+        let order: Vec<&ModelInstance> = frame.instances.iter().collect();
+        self.build_tlas(gpu, encoder, &order);
+        let Some(rt) = self.rt.as_ref() else {
+            return Ok(());
+        };
+        let (Some(path), Some(tlas)) = (rt.path.as_ref(), rt.tracer.tlas()) else {
+            return Ok(());
+        };
+        let size = (size.0.max(1), size.1.max(1));
+        let aspect = size.0 as f32 / size.1 as f32;
+        let light = &frame.light;
+        let view = TraceView {
+            view_proj: frame.camera.view_projection(aspect),
+            camera: frame.camera.position,
+            sun_dir: light.direction.normalize_or(Vec3::NEG_Y),
+            sun_color: light.color * light.intensity,
+            sky: [0.35, 0.55, 0.9, (light.ambient.length() * 2.0).max(0.3)],
+        };
+        path.render(
+            gpu,
+            encoder,
+            (tlas, &rt.tracer.colors),
+            &view,
+            (target, size),
+            settings,
+        );
+        Ok(())
+    }
+
+    /// `rt_group` : groupe 0 avec la TLAS ; les groupes du shader du moteur utilisent alors
+    /// les pipelines à ombres ray tracées (phase 24).
     fn draw_groups(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         groups: &[DrawGroup],
         transparent: bool,
+        rt_group: Option<&wgpu::BindGroup>,
     ) {
-        pass.set_bind_group(0, &self.scene_group, &[]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         for g in groups.iter().filter(|g| g.transparent == transparent) {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
             };
-            let set = g
-                .shader
-                .and_then(|id| self.custom.get(&id))
-                .map_or(&self.base, |c| &c.pipelines);
+            let rt = match (rt_group, &self.rt, g.shader) {
+                (Some(group), Some(rt), None) => Some((group, &rt.pipelines)),
+                _ => None,
+            };
+            pass.set_bind_group(0, rt.map_or(&self.scene_group, |(group, _)| group), &[]);
+            let set = match rt {
+                Some((_, pipelines)) => pipelines,
+                None => g
+                    .shader
+                    .and_then(|id| self.custom.get(&id))
+                    .map_or(&self.base, |c| &c.pipelines),
+            };
             for mesh in &model.meshes {
                 let skinned = mesh.skin.is_some();
                 if let Some(skin) = &mesh.skin {
@@ -1674,12 +1964,18 @@ impl Renderer3d {
                 });
                 pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
                 if g.outline && !transparent {
+                    if rt.is_some() {
+                        pass.set_bind_group(0, &self.scene_group, &[]);
+                    }
                     pass.set_pipeline(if skinned {
                         &self.outline_skinned_pipeline
                     } else {
                         &self.outline_pipeline
                     });
                     pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+                    if let Some((group, _)) = rt {
+                        pass.set_bind_group(0, group, &[]);
+                    }
                 }
             }
         }

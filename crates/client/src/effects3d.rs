@@ -111,6 +111,21 @@ pub fn decal_instance(transform: Mat4, d: &se_ecs::Decal3d) -> DecalInstance {
     }
 }
 
+/// `RenderQuality` → réglage d'agrandissement ; `dynamic_scale` remplace l'échelle fixe.
+#[must_use]
+pub fn upscaling(q: &se_ecs::RenderQuality, dynamic_scale: Option<f32>) -> se_render::Upscaling {
+    let mode = match q.upscaler {
+        se_ecs::Upscaler::Off => se_render::UpscaleMode::Off,
+        se_ecs::Upscaler::Bilinear => se_render::UpscaleMode::Bilinear,
+        se_ecs::Upscaler::Fsr => se_render::UpscaleMode::Fsr1,
+    };
+    se_render::Upscaling {
+        mode,
+        scale: dynamic_scale.unwrap_or(q.render_scale),
+        sharpness: q.sharpness,
+    }
+}
+
 /// Style de l'image.
 #[must_use]
 pub fn style_settings(s: &se_ecs::RenderStyle) -> StyleSettings {

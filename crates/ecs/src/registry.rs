@@ -102,6 +102,7 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Decal3d>("Decal3d");
         let _ = registry.register::<crate::ParticleEmitter>("ParticleEmitter");
         let _ = registry.register::<crate::RenderStyle>("RenderStyle");
+        let _ = registry.register::<crate::RenderQuality>("RenderQuality");
         registry
     }
 

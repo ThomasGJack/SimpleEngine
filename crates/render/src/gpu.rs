@@ -65,17 +65,44 @@ impl GpuContext {
             .await
             .map_err(|e| RenderError::NoAdapter(e.to_string()))?;
 
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
+        // Phase 24 : ray tracing matériel demandé seulement si l'adaptateur le gère ; si le
+        // pilote refuse quand même, on recrée le périphérique sans (le RT se coupe proprement).
+        let rt = ray_tracing_request(&adapter);
+        let base_features = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+        let base_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let attempt = |rt: Option<&(wgpu::Features, wgpu::ExperimentalFeatures)>| {
+            let mut desc = wgpu::DeviceDescriptor {
                 label: Some("se_render.device"),
                 // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.
-                required_features: adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC,
-                required_limits: wgpu::Limits::downlevel_defaults()
-                    .using_resolution(adapter.limits()),
+                required_features: base_features,
+                required_limits: base_limits.clone(),
                 ..Default::default()
-            })
-            .await
-            .map_err(|e| RenderError::RequestDevice(e.to_string()))?;
+            };
+            if let Some((features, experimental)) = rt {
+                desc.required_features |= *features;
+                desc.required_limits = base_limits
+                    .clone()
+                    .using_acceleration_structure_values(adapter.limits());
+                desc.experimental_features = *experimental;
+            }
+            adapter.request_device(&desc)
+        };
+        let (device, queue) = match &rt {
+            Some(request) => match attempt(Some(request)).await {
+                Ok(pair) => pair,
+                Err(e) => {
+                    eprintln!(
+                        "[rendu] ray tracing matériel refusé par le pilote ({e}) : désactivé"
+                    );
+                    attempt(None)
+                        .await
+                        .map_err(|e| RenderError::RequestDevice(e.to_string()))?
+                }
+            },
+            None => attempt(None)
+                .await
+                .map_err(|e| RenderError::RequestDevice(e.to_string()))?,
+        };
 
         Ok(Self {
             instance,
@@ -103,9 +130,81 @@ impl GpuContext {
             .map_err(|e| RenderError::Readback(format!("attente du GPU impossible : {e}")))
     }
 
+    /// Phase 24 : ray tracing matériel disponible sur ce périphérique.
+    #[must_use]
+    pub fn ray_tracing(&self) -> RayTracingSupport {
+        let features = self.device.features();
+        let ray_query = features.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
+        let reason = if ray_query {
+            "ray tracing matériel actif".to_owned()
+        } else if ray_tracing_disabled_by_env() {
+            "désactivé par SE_RAYTRACING=off".to_owned()
+        } else if self
+            .adapter
+            .features()
+            .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
+        {
+            "le pilote a refusé le ray tracing matériel".to_owned()
+        } else {
+            format!(
+                "le GPU « {} » n'a pas de ray tracing matériel (requête de rayons) avec ce pilote",
+                self.adapter.get_info().name
+            )
+        };
+        RayTracingSupport {
+            ray_query,
+            vertex_return: ray_query
+                && features.contains(wgpu::Features::EXPERIMENTAL_RAY_HIT_VERTEX_RETURN),
+            reason,
+        }
+    }
+
     /// Taille maximale d'un côté de texture 2D sur ce périphérique.
     #[must_use]
     pub fn max_texture_size(&self) -> u32 {
         self.device.limits().max_texture_dimension_2d
     }
+}
+
+/// Phase 24 : ce que le GPU offre en ray tracing matériel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RayTracingSupport {
+    /// Requêtes de rayons dans les shaders (ombres RT).
+    pub ray_query: bool,
+    /// Sommets du triangle touché lisibles (path tracing des captures).
+    pub vertex_return: bool,
+    /// Explication lisible (actif, ou pourquoi pas).
+    pub reason: String,
+}
+
+fn ray_tracing_disabled_by_env() -> bool {
+    std::env::var("SE_RAYTRACING").is_ok_and(|v| matches!(v.as_str(), "off" | "0" | "false"))
+}
+
+/// Fonctionnalités de ray tracing à demander, si l'adaptateur les gère et que
+/// `SE_RAYTRACING=off` n'est pas défini.
+fn ray_tracing_request(
+    adapter: &wgpu::Adapter,
+) -> Option<(wgpu::Features, wgpu::ExperimentalFeatures)> {
+    let wanted =
+        wgpu::Features::EXPERIMENTAL_RAY_QUERY | wgpu::Features::EXPERIMENTAL_RAY_HIT_VERTEX_RETURN;
+    let available = adapter.features() & wanted;
+    if ray_tracing_disabled_by_env() || !available.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
+    {
+        return None;
+    }
+    Some((available, experimental_features()))
+}
+
+/// Seul bloc `unsafe` du moteur (accord de Thomas du 2026-12-20, phase 24).
+///
+/// wgpu 30 n'ouvre le ray tracing matériel (`EXPERIMENTAL_RAY_QUERY`) qu'après un jeton
+/// « fonctionnalités expérimentales » créé par une fonction `unsafe`.
+#[allow(unsafe_code)]
+fn experimental_features() -> wgpu::ExperimentalFeatures {
+    // SAFETY : le jeton accepte que les API expérimentales de wgpu puissent contenir des
+    // bogues. Il n'est demandé que si l'adaptateur annonce le ray tracing, n'est utilisé que
+    // par le module `three::raytrace` (structures d'accélération + requêtes de rayons
+    // validées par wgpu), et `SE_RAYTRACING=off` permet de s'en passer complètement.
+    unsafe { wgpu::ExperimentalFeatures::enabled() }
 }

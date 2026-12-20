@@ -1,0 +1,288 @@
+//! Phase 24 : outils MCP de qualité du rendu.
+//!
+//! - `get_render_capabilities` : GPU, ray tracing disponible ou pourquoi pas, réglage actuel ;
+//! - `set_upscaling` : FSR 1 / bilinéaire / aucun, échelle, netteté, résolution dynamique ;
+//! - `set_raytracing` : ombres ray tracées (coupées proprement sur un GPU sans RT) ;
+//! - `screenshot_path_traced` : capture en path tracing (GPU à RT matériel).
+//!
+//! Le réglage vit dans le composant `RenderQuality` d'une seule entité, modifié par
+//! `Command` (annulable, journal IA).
+
+use se_command::{Command, EntityId, assign_ids, id_of};
+use se_ecs::{GpuCapabilities, PathTraceRequest, RayTracing, RenderQuality, Upscaler};
+use serde_json::{Map, Value, json};
+
+use crate::dispatch::{Out, ToolContext, arg_str, json_text};
+use crate::tools::object;
+use crate::{Permission, ToolDef};
+
+/// Noms des outils de ce module (groupe « qualité du rendu » du catalogue).
+pub(crate) const TOOLS: &[&str] = &[
+    "get_render_capabilities",
+    "set_upscaling",
+    "set_raytracing",
+    "screenshot_path_traced",
+];
+
+pub(crate) fn defs() -> Vec<ToolDef> {
+    let upscalers: Vec<&str> = Upscaler::ALL.iter().map(|u| u.name()).collect();
+    let rt: Vec<&str> = RayTracing::ALL.iter().map(|r| r.name()).collect();
+    vec![
+        ToolDef {
+            name: "get_render_capabilities",
+            description: "Dit ce que le GPU sait faire : nom, ray tracing matériel (ombres RT, path tracing) ou la raison de son absence, agrandisseurs disponibles, et le réglage de qualité actuel (RenderQuality).",
+            schema: object(json!({}), &[]),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "set_upscaling",
+            description: "Règle l'agrandissement : `upscaler` fsr (AMD FSR 1), bilinear ou off ; `render_scale` 0.25-1 (0.67 qualité, 0.5 performance) ; `sharpness` 0-1 ; `target_fps` > 0 active la résolution dynamique (échelle ajustée entre `min_scale` et 1). Annulable.",
+            schema: object(
+                json!({
+                    "upscaler": { "type": "string", "enum": upscalers },
+                    "render_scale": { "type": "number", "minimum": 0.25, "maximum": 1 },
+                    "sharpness": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "target_fps": { "type": "number", "minimum": 0 },
+                    "min_scale": { "type": "number", "minimum": 0.25, "maximum": 1 }
+                }),
+                &["upscaler"],
+            ),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "set_raytracing",
+            description: "Active (`shadows`) ou coupe (`off`) les ombres ray tracées. Sur un GPU sans ray tracing matériel, le réglage est gardé mais le rendu reste en carte d'ombre ; la réponse le dit. Annulable.",
+            schema: object(
+                json!({ "mode": { "type": "string", "enum": rt } }),
+                &["mode"],
+            ),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "screenshot_path_traced",
+            description: "Capture PNG en path tracing (lumière indirecte, ombres du ciel) : mêmes paramètres que screenshot (`width`, `height`, `eye`, `look_at`) plus `samples` (1-4096, défaut 64) et `bounces` (0-8, défaut 2). Erreur explicite sur un GPU sans ray tracing matériel.",
+            schema: object(
+                json!({
+                    "width": { "type": "integer" },
+                    "height": { "type": "integer" },
+                    "eye": { "type": "array", "items": { "type": "number" } },
+                    "look_at": { "type": "array", "items": { "type": "number" } },
+                    "samples": { "type": "integer", "minimum": 1, "maximum": 4096 },
+                    "bounces": { "type": "integer", "minimum": 0, "maximum": 8 }
+                }),
+                &[],
+            ),
+            permission: Permission::Run,
+        },
+    ]
+}
+
+fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .filter(|n| n.is_finite())
+            .map(|n| Some(n as f32))
+            .ok_or_else(|| format!("argument « {key} » : nombre attendu, reçu {v}")),
+    }
+}
+
+impl ToolContext<'_> {
+    /// Entité qui porte `RenderQuality`, s'il y en a une.
+    fn render_quality(&mut self) -> Option<(EntityId, RenderQuality)> {
+        assign_ids(&mut self.engine.world, &self.engine.registry);
+        let world = &mut self.engine.world;
+        let mut query = world.query::<(bevy_ecs::entity::Entity, &RenderQuality)>();
+        let (entity, q) = query.iter(world).next().map(|(e, q)| (e, *q))?;
+        id_of(world, entity).map(|id| (id, q))
+    }
+
+    /// Capacités du GPU : posées par la capture ; une petite capture les obtient sinon.
+    fn gpu_capabilities(&mut self) -> Option<GpuCapabilities> {
+        if !self.engine.world.contains_resource::<GpuCapabilities>()
+            && let Some(capture) = self.screenshot.as_mut()
+        {
+            let request = crate::ScreenshotRequest {
+                width: 16,
+                height: 16,
+                center: None,
+                view_height: None,
+                eye: None,
+                look_at: None,
+            };
+            let _ = capture(self.engine, &request);
+        }
+        self.engine.world.get_resource::<GpuCapabilities>().cloned()
+    }
+
+    fn edit_quality(
+        &mut self,
+        client: &str,
+        tool: &str,
+        change: impl FnOnce(&mut RenderQuality),
+    ) -> Result<(Value, RenderQuality), String> {
+        let existing = self.render_quality();
+        let mut value = existing.map(|(_, q)| q).unwrap_or_default();
+        change(&mut value);
+        value.validate()?;
+        let json_value = serde_json::to_value(value).map_err(|e| e.to_string())?;
+        let command = match existing {
+            Some((id, _)) => Command::SetComponent {
+                id,
+                name: "RenderQuality".into(),
+                value: json_value.clone(),
+            },
+            None => Command::CreateEntity {
+                id: None,
+                components: [
+                    ("Name".to_owned(), json!("qualité du rendu")),
+                    ("RenderQuality".to_owned(), json_value.clone()),
+                ]
+                .into_iter()
+                .collect(),
+                scene_order: None,
+            },
+        };
+        let res = self.execute(client, tool, command)?;
+        let id = existing.map_or(res["id"].clone(), |(id, _)| json!(id.0));
+        Ok((json!({ "id": id, "render_quality": json_value }), value))
+    }
+
+    fn get_render_capabilities(&mut self) -> Out {
+        let caps = self.gpu_capabilities();
+        let quality = self.render_quality();
+        let value = json!({
+            "gpu": caps.as_ref().map(|c| c.adapter.clone()),
+            "ray_traced_shadows": caps.as_ref().is_some_and(|c| c.ray_query),
+            "path_tracing": caps.as_ref().is_some_and(|c| c.path_tracing),
+            "ray_tracing_status": caps.as_ref().map_or_else(
+                || "inconnu : ce moteur tourne sans rendu (pas de GPU)".to_owned(),
+                |c| c.reason.clone(),
+            ),
+            "upscalers": Upscaler::ALL.iter().map(|u| u.name()).collect::<Vec<_>>(),
+            "render_quality": quality.map(|(_, q)| serde_json::to_value(q).unwrap_or_default()),
+        });
+        let summary = match &caps {
+            Some(c) => format!("GPU {} ; ray tracing : {}", c.adapter, c.reason),
+            None => "capacités GPU inconnues (pas de rendu)".to_owned(),
+        };
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn set_upscaling(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let upscaler = Upscaler::parse(arg_str(args, "upscaler")?)?;
+        let scale = number(args, "render_scale")?;
+        let sharpness = number(args, "sharpness")?;
+        let fps = number(args, "target_fps")?;
+        let min_scale = number(args, "min_scale")?;
+        let (value, q) = self.edit_quality(client, "set_upscaling", |q| {
+            q.upscaler = upscaler;
+            if let Some(v) = scale {
+                q.render_scale = v;
+            }
+            if let Some(v) = sharpness {
+                q.sharpness = v;
+            }
+            if let Some(v) = fps {
+                q.target_fps = v;
+            }
+            if let Some(v) = min_scale {
+                q.min_scale = v;
+            }
+        })?;
+        let summary = if q.upscaler == Upscaler::Off {
+            "agrandissement coupé : rendu à pleine résolution".to_owned()
+        } else if q.target_fps > 0.0 {
+            format!(
+                "{} avec résolution dynamique visant {} FPS (échelle {} à 1)",
+                q.upscaler.name(),
+                q.target_fps,
+                q.min_scale
+            )
+        } else {
+            format!(
+                "{} à l'échelle {} (netteté {})",
+                q.upscaler.name(),
+                q.render_scale,
+                q.sharpness
+            )
+        };
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn set_raytracing(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let mode = RayTracing::parse(arg_str(args, "mode")?)?;
+        let caps = self.gpu_capabilities();
+        let (mut value, _) =
+            self.edit_quality(client, "set_raytracing", |q| q.raytracing = mode)?;
+        let active = mode == RayTracing::Shadows && caps.as_ref().is_some_and(|c| c.ray_query);
+        value["active"] = json!(active);
+        let summary = match (mode, &caps) {
+            (RayTracing::Off, _) => "ombres ray tracées coupées (carte d'ombre)".to_owned(),
+            (RayTracing::Shadows, Some(c)) if c.ray_query => {
+                format!("ombres ray tracées actives sur {}", c.adapter)
+            }
+            (RayTracing::Shadows, Some(c)) => format!(
+                "ombres ray tracées demandées mais coupées : {} ; le rendu garde la carte d'ombre",
+                c.reason
+            ),
+            (RayTracing::Shadows, None) => {
+                "ombres ray tracées demandées ; pas de GPU ici, elles s'activeront sur un GPU compatible"
+                    .to_owned()
+            }
+        };
+        value["status"] = json!(summary);
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn screenshot_path_traced(&mut self, args: &Map<String, Value>) -> Out {
+        let int = |key: &str, default: u32, max: u32| -> Result<u32, String> {
+            match args.get(key) {
+                None | Some(Value::Null) => Ok(default),
+                Some(v) => v
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .filter(|n| *n <= max)
+                    .ok_or_else(|| format!("« {key} » doit être un entier entre 0 et {max}")),
+            }
+        };
+        let samples = int("samples", 64, 4096)?.max(1);
+        let bounces = int("bounces", 2, 8)?;
+        if let Some(caps) = self.gpu_capabilities()
+            && !caps.path_tracing
+        {
+            return Err(format!(
+                "path tracing indisponible : {}. Utilisez screenshot (rendu classique)",
+                caps.reason
+            ));
+        }
+        self.engine
+            .world
+            .insert_resource(PathTraceRequest { samples, bounces });
+        let out = self.call_screenshot(args);
+        // Requête non consommée (scène 2D, erreur) : ne pas la laisser pour la capture suivante.
+        self.engine.world.remove_resource::<PathTraceRequest>();
+        let (content, summary) = out?;
+        Ok((
+            content,
+            format!("{summary} ; path tracing {samples} échantillons, {bounces} rebonds"),
+        ))
+    }
+
+    /// Outils de ce module ; `None` si `tool` n'en fait pas partie.
+    pub(crate) fn call_quality(
+        &mut self,
+        client: &str,
+        tool: &str,
+        args: &Map<String, Value>,
+    ) -> Option<Out> {
+        Some(match tool {
+            "get_render_capabilities" => self.get_render_capabilities(),
+            "set_upscaling" => self.set_upscaling(client, args),
+            "set_raytracing" => self.set_raytracing(client, args),
+            "screenshot_path_traced" => self.screenshot_path_traced(args),
+            _ => return None,
+        })
+    }
+}

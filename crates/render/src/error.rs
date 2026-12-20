@@ -42,6 +42,12 @@ pub enum RenderError {
         message: String,
     },
 
+    /// Ray tracing matériel demandé sur un GPU qui ne l'a pas (phase 24).
+    #[error(
+        "ray tracing indisponible : {0}. Le rendu classique (carte d'ombre, capture normale) reste utilisable"
+    )]
+    RayTracingUnavailable(String),
+
     /// Shader de matériau WGSL invalide (phase 23).
     #[error("shader de matériau « {name} » invalide : {message}")]
     Shader {

@@ -197,9 +197,16 @@ fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u
 
 const PI: f32 = 3.14159265;
 
+// Phase 24 : ombres ray tracées (variante RT) ou -1 = carte d'ombre.
+//#raytrace
+
 fn shadow_factor(world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
     if scene.light_dir.w < 0.5 {
         return 1.0;
+    }
+    let traced = rt_shadow(world_pos, n_dot_l);
+    if traced >= 0.0 {
+        return traced;
     }
     let p = scene.light_view_proj * vec4<f32>(world_pos, 1.0);
     let ndc = p.xyz / p.w;

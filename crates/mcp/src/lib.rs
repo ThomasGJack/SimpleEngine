@@ -38,6 +38,7 @@ mod nav;
 mod pixel;
 mod play;
 mod populate;
+mod quality;
 mod server;
 mod terrain;
 mod tools;

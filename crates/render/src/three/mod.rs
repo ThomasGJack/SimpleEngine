@@ -18,7 +18,9 @@ mod massive;
 mod material;
 mod model;
 mod nature;
+mod raytrace;
 mod renderer;
+mod upscale;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
@@ -47,6 +49,8 @@ pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
     sun_transmittance,
 };
+pub use raytrace::PathTraceSettings;
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
 };
+pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};

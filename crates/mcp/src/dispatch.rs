@@ -360,6 +360,11 @@ impl ToolContext<'_> {
         Ok((vec![ToolContent::Text(summary.clone())], summary))
     }
 
+    /// Capture (aussi utilisée par `screenshot_path_traced`, phase 24).
+    pub(crate) fn call_screenshot(&mut self, args: &Map<String, Value>) -> Out {
+        self.screenshot(args)
+    }
+
     fn screenshot(&mut self, args: &Map<String, Value>) -> Out {
         let dim = |name: &str, default: u32| -> Result<u32, String> {
             match args.get(name) {
@@ -711,6 +716,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
+            other if let Some(out) = self.call_quality(client, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
                 Err(format!(
                     "outil « {other} » inconnu ; outils : {}",

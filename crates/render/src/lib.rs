@@ -30,7 +30,7 @@ mod window;
 pub use camera::Camera2d;
 pub use error::RenderError;
 pub use filter::TextureFilter;
-pub use gpu::GpuContext;
+pub use gpu::{GpuContext, RayTracingSupport};
 pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
@@ -50,6 +50,7 @@ pub use three::{
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
     impostor_fade, joint_names, quantize_time, select_level,
 };
+pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use window::{FrameStatus, WindowRenderer};
 
 /// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,

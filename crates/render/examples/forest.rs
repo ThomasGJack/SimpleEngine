@@ -6,7 +6,11 @@
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre) ;
 //! - `--no-impostors` : imposteurs désactivés (comparaison) ;
 //! - `--no-thinning` : pas d'éclaircissement des imposteurs lointains (comparaison) ;
-//! - `--no-vsync`.
+//! - `--no-vsync` ;
+//! - `--fsr S` : rendu à l'échelle S (ex. 0.67) puis FSR 1 ; `--bilinear S` : agrandissement
+//!   bilinéaire (comparaison) ; `--dynamic FPS` : résolution dynamique (FSR 1) visant FPS ;
+//! - `--nature` : ciel physique, nuages volumétriques, brouillard et herbe dense (scène
+//!   limitée par les pixels, mesure de l'upscaling) ; `--size LxH` : taille de la fenêtre.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,8 +18,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec2, Vec3};
 use se_render::{
-    Camera3d, DirectionalLight, FieldSettings, Frame3d, FrameStatus, ModelData, ModelInstance,
-    OffscreenRenderer, ScatterSettings, WindowRenderer,
+    Camera3d, DirectionalLight, DynamicResolution, FieldSettings, Frame3d, FrameStatus, GrassPatch,
+    ModelData, ModelInstance, OffscreenRenderer, ScatterSettings, Sky, UpscaleMode, Upscaling,
+    WindowRenderer,
 };
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -29,6 +34,10 @@ struct Options {
     impostors: bool,
     thinning: bool,
     vsync: bool,
+    upscaling: Upscaling,
+    dynamic: Option<f32>,
+    nature: bool,
+    size: (u32, u32),
 }
 
 fn options() -> Result<Options> {
@@ -39,6 +48,10 @@ fn options() -> Result<Options> {
         impostors: true,
         thinning: true,
         vsync: true,
+        upscaling: Upscaling::default(),
+        dynamic: None,
+        nature: false,
+        size: (1280, 720),
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -49,9 +62,24 @@ fn options() -> Result<Options> {
             "--no-impostors" => o.impostors = false,
             "--no-thinning" => o.thinning = false,
             "--no-vsync" => o.vsync = false,
+            "--fsr" => o.upscaling = Upscaling::fsr(args.next().context("--fsr S")?.parse()?),
+            "--bilinear" => {
+                o.upscaling = Upscaling {
+                    mode: UpscaleMode::Bilinear,
+                    scale: args.next().context("--bilinear S")?.parse()?,
+                    sharpness: 0.0,
+                }
+            }
+            "--nature" => o.nature = true,
+            "--size" => {
+                let v = args.next().context("--size LxH")?;
+                let (w, h) = v.split_once('x').context("--size LxH, ex. 1920x1080")?;
+                o.size = (w.parse()?, h.parse()?);
+            }
+            "--dynamic" => o.dynamic = Some(args.next().context("--dynamic FPS")?.parse()?),
             other => anyhow::bail!(
                 "option inconnue « {other} » ; options : --count N, --seconds S, --png F, \
-                 --no-impostors, --no-thinning, --no-vsync"
+                 --no-impostors, --no-thinning, --no-vsync, --fsr S, --bilinear S, --dynamic FPS, --nature, --size LxH"
             ),
         }
     }
@@ -87,6 +115,29 @@ fn fields(o: &Options) -> Vec<(ModelData, Vec<se_render::ScatterInstance>, Field
 }
 
 /// Vol circulaire au-dessus de la forêt.
+/// Ciel nuageux et brumeux de `--nature`.
+fn nature_sky(t: f32) -> Sky {
+    Sky {
+        sun_direction: Vec3::new(-0.4, -0.6, -0.3).normalize(),
+        cloud_cover: 0.7,
+        fog_density: 0.4,
+        time: t,
+        ..Sky::default()
+    }
+}
+
+/// Herbe dense autour de la caméra de `--nature`.
+fn nature_grass(camera: &Camera3d) -> GrassPatch {
+    GrassPatch {
+        center: Vec3::new(camera.position.x, 0.0, camera.position.z),
+        area: Vec2::splat(400.0),
+        density: 60.0,
+        height: 0.5,
+        radius: 60.0,
+        color: Vec3::new(0.3, 0.5, 0.15),
+    }
+}
+
 fn camera_at(t: f32) -> Camera3d {
     let a = t * 0.15;
     let eye = Vec3::new(a.cos() * 700.0, 30.0, a.sin() * 700.0);
@@ -115,6 +166,8 @@ struct App {
     frames: u32,
     worst: Duration,
     last: Option<Instant>,
+    dynamic: Option<DynamicResolution>,
+    scale_sum: f32,
 }
 
 impl ApplicationHandler for App {
@@ -124,7 +177,7 @@ impl ApplicationHandler for App {
         }
         let attrs = Window::default_attributes()
             .with_title("SimpleEngine — forêt d'un million d'arbres")
-            .with_inner_size(winit::dpi::PhysicalSize::new(1280, 720));
+            .with_inner_size(winit::dpi::PhysicalSize::new(self.o.size.0, self.o.size.1));
         let result = (|| -> Result<()> {
             let window = Arc::new(el.create_window(attrs)?);
             let mut renderer = WindowRenderer::new(window.clone())?;
@@ -167,9 +220,25 @@ impl ApplicationHandler for App {
                 let start = *self.start.get_or_insert(now);
                 let t = now.duration_since(start).as_secs_f32();
                 let ground = [ModelInstance::new(ground, Mat4::IDENTITY)];
+                let mut upscaling = self.o.upscaling;
+                if let Some(dr) = &mut self.dynamic {
+                    if let Some(last) = self.last {
+                        dr.update((now - last).as_secs_f32() * 1000.0);
+                    }
+                    upscaling = Upscaling::fsr(dr.scale);
+                }
+                if t > 2.0 {
+                    self.scale_sum += upscaling.render_size((1000, 1000)).0 as f32 / 1000.0;
+                }
+                let camera = camera_at(t);
+                let grass = [nature_grass(&camera)];
+                let sky = nature_sky(t);
                 let frame = Frame3d {
-                    light: light(),
-                    ..Frame3d::new(camera_at(t), &ground)
+                    light: if self.o.nature { sky.light() } else { light() },
+                    sky: self.o.nature.then_some(sky),
+                    grass: if self.o.nature { &grass } else { &[] },
+                    upscaling,
+                    ..Frame3d::new(camera, &ground)
                 };
                 match r.render_3d(&frame) {
                     Ok(FrameStatus::Presented) => {
@@ -201,10 +270,11 @@ impl ApplicationHandler for App {
                     let fps = self.frames as f32 / (t - 2.0);
                     let stats = r.renderer_3d().map(|t| t.massive().stats());
                     println!(
-                        "{} arbres : {fps:.1} FPS en moyenne sur {:.0} s, pire image {:.1} ms",
+                        "{} arbres : {fps:.1} FPS en moyenne sur {:.0} s, pire image {:.1} ms, échelle de rendu moyenne {:.2}",
                         self.o.count,
                         t - 2.0,
-                        self.worst.as_secs_f64() * 1000.0
+                        self.worst.as_secs_f64() * 1000.0,
+                        self.scale_sum / self.frames.max(1) as f32
                     );
                     if let Ok(s) = stats {
                         println!("{s:?}");
@@ -229,16 +299,22 @@ impl ApplicationHandler for App {
 fn main() -> Result<()> {
     let o = options()?;
     if let Some(png) = &o.png {
-        let mut r = OffscreenRenderer::new(1280, 720)?;
+        let mut r = OffscreenRenderer::new(o.size.0, o.size.1)?;
         println!("GPU : {}", r.gpu().adapter_summary());
         for (model, instances, settings) in fields(&o) {
             r.add_field(&model, instances, settings)?;
         }
         let ground = r.load_model(&ModelData::plane(4000.0, [0.35, 0.42, 0.22, 1.0]))?;
         let ground = [ModelInstance::new(ground, Mat4::IDENTITY)];
+        let camera = camera_at(0.0);
+        let grass = [nature_grass(&camera)];
+        let sky = nature_sky(0.0);
         let frame = Frame3d {
-            light: light(),
-            ..Frame3d::new(camera_at(0.0), &ground)
+            light: if o.nature { sky.light() } else { light() },
+            sky: o.nature.then_some(sky),
+            grass: if o.nature { &grass } else { &[] },
+            upscaling: o.upscaling,
+            ..Frame3d::new(camera, &ground)
         };
         // Quelques images d'abord : le streaming envoie les cellules par lots.
         for _ in 0..4 {
@@ -255,8 +331,11 @@ fn main() -> Result<()> {
     }
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
+    let dynamic = o.dynamic.map(DynamicResolution::for_fps);
     let mut app = App {
         o,
+        dynamic,
+        scale_sum: 0.0,
         window: None,
         renderer: None,
         ground: None,
