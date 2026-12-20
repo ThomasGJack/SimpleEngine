@@ -60,6 +60,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `nav` (paquet `se_nav`) | Navigation des PNJ : sol (`Ground`), navmesh auto et dynamique, A* + entonnoir, flow fields, foule à 20 Hz | 28 | Phase 28 faite |
 | `brain` (paquet `se_brain`) | **Instinct**, les mini IA locales : cerveaux `.sebrain` (MLP / GRU, poids `f32` ou `i8`), sens, actions, système à 20 Hz, niveau de détail, `brain.decide` en Luau ; dialogues IA maison `talk` (transformeur et tokeniseur écrits de zéro, `.setalk`) | 66-69 | Phases 66-69 faites (1000 PNJ en 1,85 ms par tick ; porteur d'eau 100 % sur 100 cartes jamais vues ; dialogues maison ; mini vies livrées : 200 PNJ en 0,26 ms par tick, jeu buildé à 190 i/s sur 2 cœurs sans GPU) |
 | `populate` (paquet `se_populate`) | Remplir le monde : kits modulaires `.sekit` (+ `.glb` générés), végétation (Poisson disk, pinceau), villes procédurales | 28 | Phase 28 faite |
+| `proc` (paquet `se_proc`) | **Semis** : génération procédurale par graphes `.seproc` (terrain, forêt, labyrinthe 2D/3D, donjon à clés, grottes, rivières et routes, village, niveaux 2D), déterministe, texte → graphe, aperçu de dessus | 82 | Phase 82 faite (île + forêt + labyrinthe + donjon depuis une phrase, même graine = même monde) |
 | `cine` (paquet `se_cine`) | Cinématiques `.secine`, mode photo, replays `.sereplay`, vidéo AVI MJPEG | 59 | Phase 59 faite (pistes de clés et courbes, caméra de capture, événements, filtres photo, replays par deltas, export vidéo + .mp4 via ffmpeg si présent) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16, 60 | Phase 16 faite ; phase 60 : pipeline d'assets appliqué au build (section `[pipeline]`, archive zstd) |
 | `assetpipe` (paquet `se_assetpipe`) | Pipeline d'assets : inutilisés, atlas, KTX2/BC7, imports PSD/FBX/Aseprite | 60 | Phase 60 faite (jeu de démo −90 %) |
@@ -732,6 +733,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `bot_goto` (serveur) | `crates/server/src/mcp.rs` | 43 |
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
 | `city_generate`, `vegetation_scatter`, `vegetation_brush` | `crates/mcp/src/populate.rs` | 28 |
+| `proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d`, `proc_graph_run` (groupe « génération procédurale » ; graphe de zone `semis/<zone>.seproc` rejoué à chaque appel, un undo, aperçu PNG, points de vue suggérés) | `crates/mcp/src/proc.rs` | 82 |
 | `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` | `crates/mcp/src/nav.rs` | 28 |
 | `get_environment`, `set_weather`, `set_time_of_day`, `set_season`, `set_wind` | `crates/mcp/src/environment.rs` | 22 |
 | `ui_list`, `ui_get`, `ui_set`, `ui_click`, `ui_input`, `ui_open`, `ui_get_screen`, `ui_write_screen`, `ui_list_templates`, `ui_import_template` (groupe « interface ») | `crates/mcp/src/ui.rs` | 56 |
@@ -779,6 +781,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `characters/catalog.json` (`version` 1) | `se_character::Catalog::load` | `tools/blender/personnage_pieces.py` | `crates/character/src/catalog.rs` |
 | `.senedo` (poids NeDO : en-tête JSON versionné + f32) | `se_cloth::NedoWeights::from_file` | `tools/nedo/convert.py` | `crates/cloth/src/nedo.rs` |
 | `.sekit` (kit modulaire, JSON, `version`) | `se_populate::Kit::from_json` | `Kit::to_json` (+ `default_kit_models` pour les `.glb`) | `crates/populate/src/kit.rs` |
+| `.seproc` (graphe Semis, JSON, `version`) | `se_proc::ProcGraph::from_json` | `ProcGraph::to_json` (outils `proc_*`, panneau Semis) | `crates/proc/src/graph.rs` |
 | `.seinstances` (instances de végétation, JSON, `version`) | `se_populate::InstancesFile::from_json` | `InstancesFile::to_json` | `crates/populate/src/vegetation.rs` |
 
 ### build (`se_build`, binaire `sebuild`)
@@ -1129,6 +1132,24 @@ Ressource officielle `assets/resources/mini-vie` (script `server/main.luau`, cer
 | `city` | `crates/populate/src/city.rs` | `City` (`generate`, `entities`, `obstacles`, `building_footprints`, `street_point`, `summary`), `CityParams`, `CityPiece`, `Landmark` (composants), `Block`, `BlockKind`, `Road`, `Prop`, `Rect`, `SIDEWALK_HEIGHT`, `city_ground`, `placement_components` | Rues / avenues, îlots, parcelles, bâtiments du kit, places, parcs, décor, lieux remarquables |
 | racine | `crates/populate/src/lib.rs` | `register_populate_components`, `PopulateError` | Composants `CityPiece`, `Landmark`, `Vegetation` (+ navigation) |
 Tests : `crates/populate/tests/city_crowd.rs` (**validation phase 28** : ville 600 m, navmesh, 500 PNJ, 2000 ticks ; seuils de temps en release) ; `crates/client/tests/city_crowd_mcp.rs` (tout par MCP : ville, végétation, navmesh, obstacle dynamique + undo, 500 PNJ, captures).
+### proc (`se_proc`) — phase 82 (Semis)
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `graph` | `crates/proc/src/graph.rs` | `ProcGraph` (`from_json`, `to_json`, `validate`, `order`), `ProcNode`, `ProcOp` (`tool`, `ALL`), `run_graph`, `ProcWorld` (`fingerprint`, `marker`), `Structure`, `StructurePlan`, `Marker`, `VillageOut`, `LevelOut`, `NodeReport`, `highest_point`, `GRAPH_VERSION`, `GRAPH_EXTENSION` | Graphe `.seproc`, exécution déterministe (graine par nœud), repères nommés, zones interdites, tunnel d'accès des donjons |
+| `text` | `crates/proc/src/text.rs` | `graph_from_text`, `TextGraph` | Texte libre FR/EN → graphe |
+| `shape` | `crates/proc/src/shape.rs` | `TerrainShapeParams`, `TerrainKind`, `shape_recipe` | Île, montagnes, canyon, plaines → recette `se_terrain` |
+| `forest` | `crates/proc/src/forest.rs` | `ForestParams`, `Essence`, `Forest`, `generate_forest`, `forest_species` | Essences, densité, clairières, lisières |
+| `maze` | `crates/proc/src/maze.rs` | `MazeParams`, `Maze` (`solve`, `distances`, `wall_grid`, `fully_connected`), `generate_maze`, `Cell`, `OPEN_*` | Labyrinthes 2D/3D (growing tree + boucles), sorties, solution |
+| `dungeon` | `crates/proc/src/dungeon.rs` | `DungeonParams`, `Dungeon` (`solve`, `unreachable_rooms`, `distances`), `generate_dungeon`, `Room`, `RoomKind`, `Tile`, `KeyItem`, `LockedDoor` | Salles BSP, couloirs, étages, portes verrouillées sur passages obligés, clés en amont |
+| `caves` | `crates/proc/src/caves.rs` | `CaveNetworkParams`, `cave_network`, `CaveMapParams`, `cave_map` | Réseau de tunnels 3D (`se_terrain::Cave`), carte 2D (automate) |
+| `rivers` | `crates/proc/src/rivers.rs` | `RiversRoadsParams`, `river_sources`, `river_path`, `road_path` (A*), `river_spline`, `road_spline` | Rivières par la pente, routes évitant eau et pentes |
+| `village` | `crates/proc/src/village.rs` | `VillageParams`, `village_city_params` | Village = petite ville `se_populate` sur terrain aplani |
+| `level2d` | `crates/proc/src/level2d.rs` | `Level2dParams`, `Level2dKind`, `Level2d` (`tilemap`), `Tile2d`, `generate_level2d`, `tileset_png`, `tile_color` | Niveaux 2D (plateforme, donjon, labyrinthe, grottes) → `Tilemap` |
+| `mesh` | `crates/proc/src/mesh.rs` | `maze_glb`, `dungeon_glb`, `MazeDims`, `DungeonDims`, `MazeStyle`, `KEY_COLORS` | Modèles `.glb` (haies / pierre, sols, murs, plafond, portes, clés, escaliers) |
+| `preview` | `crates/proc/src/preview.rs` | `preview_png`, `level_png` | Aperçu de dessus sans GPU |
+| `rng`, `grid` | `crates/proc/src/rng.rs`, `grid.rs` | `ProcRng`, `sub_seed`, `Grid`, `DIRS4` | Hasard déterministe (SplitMix64), grilles |
+| racine | `crates/proc/src/lib.rs` | `ProcError` + ré-exports | |
+Tests : unitaires (labyrinthes connexes et solubles, donjons solubles avec portes vraiment bloquantes, grottes en une région, lecture du texte), `crates/proc/tests/semis.rs` (graphe depuis la phrase de validation, déterminisme, aperçu), `crates/mcp/tests/proc_tools.rs` (MCP sans GPU : même graine dans un moteur neuf, outils un par un, repères, confirmation, undo), `crates/client/tests/semis82.rs` (**validation phase 82** : captures GPU vue aérienne, labyrinthe, intérieur du donjon). Éditeur : panneau « Semis » (`crates/editor/src/panels/semis.rs`).
 ### building (`se_building`) — phase 29
 | racine | `crates/building/src/lib.rs` | `install`, `install_engine` (ajoute `tick` à la boucle à pas fixe), `is_installed`, `tick`, `BUILDING_DATA_VERSION` + ré-exports | Point d'entrée ; installé automatiquement par le serveur et les outils MCP |
 | `components` | `crates/building/src/components.rs` | `WorldObject` (uid stable), `BuildPiece`, `PieceKind`, `Door`, `Furniture`, `GroundEdit`, `Plant`, `PlantStage`, `Tree`, `TreeState`, `Property`, `Roommate`, `Rights`, `Key`, `Ledger` ; ressources `BuildClock`, `BuildRules` ; `register_building_components`, `COMPONENT_NAMES` | Composants ECS (registre : scènes, `get_component`/`set_component`, persistance) |

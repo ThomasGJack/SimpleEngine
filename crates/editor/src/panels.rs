@@ -35,6 +35,8 @@ pub use pixel::PixelPanel;
 pub use reflection::{ReflectionPanel, load_flow};
 mod ui_editor;
 pub use ui_editor::UiEditorPanel;
+mod semis;
+pub use semis::SemisPanel;
 
 /// Panneaux ancrables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +69,8 @@ pub enum Tab {
     Git,
     /// Éditeur visuel des écrans d'UI en jeu (`.seui`).
     UiEditor,
+    /// Phase 82 : graphes de génération procédurale (Semis).
+    Semis,
 }
 
 impl Tab {
@@ -86,6 +90,7 @@ impl Tab {
             Self::Code => "Code",
             Self::Git => "Git",
             Self::UiEditor => "Éditeur d'UI",
+            Self::Semis => "Semis",
         }
     }
 }
@@ -103,6 +108,7 @@ pub fn default_layout() -> DockState<Tab> {
         Tab::Brains,
         Tab::Code,
         Tab::UiEditor,
+        Tab::Semis,
     ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
@@ -213,6 +219,8 @@ pub struct EditorUi {
     pub brain_dialogue: bool,
     /// Éditeur d'UI (écrans `.seui`).
     pub ui_editor: UiEditorPanel,
+    /// Panneau « Semis » (phase 82).
+    pub semis: SemisPanel,
     /// Palette de commandes (Ctrl+K).
     pub palette: CommandPalette,
     /// Outil de transformation du viewport (Q / W / E / R).
@@ -267,6 +275,7 @@ impl Default for EditorUi {
             talk: TalkPanel::default(),
             brain_dialogue: false,
             ui_editor: UiEditorPanel::default(),
+            semis: SemisPanel::default(),
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
@@ -1108,6 +1117,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Code => self.code_ui(ui),
             Tab::Git => self.git_ui(ui),
             Tab::UiEditor => self.ui_editor_ui(ui),
+            Tab::Semis => self.semis_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
                     if ui

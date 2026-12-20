@@ -495,6 +495,40 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Instinct",
         mcp: tools(&["brain_eval"]),
     },
+    EditorAction {
+        label: "Charger",
+        place: "Semis",
+        mcp: tools(&["proc_graph_run"]),
+    },
+    EditorAction {
+        label: "Depuis le texte",
+        place: "Semis",
+        mcp: tools(&["proc_graph_run"]),
+    },
+    EditorAction {
+        label: "Ajouter un nœud",
+        place: "Semis",
+        mcp: tools(&[
+            "proc_terrain",
+            "proc_forest",
+            "proc_maze",
+            "proc_dungeon",
+            "proc_caves",
+            "proc_rivers_roads",
+            "proc_village",
+            "proc_level_2d",
+        ]),
+    },
+    EditorAction {
+        label: "Supprimer le nœud",
+        place: "Semis",
+        mcp: tools(&["proc_graph_run"]),
+    },
+    EditorAction {
+        label: "Exécuter",
+        place: "Semis",
+        mcp: tools(&["proc_graph_run"]),
+    },
     // Instinct — mini vies livrées (phase 69)
     EditorAction {
         label: "Banc d'essai",
