@@ -7,6 +7,7 @@
 //!   --steam           runtime compilé avec Steamworks (+ steam_api64.dll)
 //!   --target CIBLE    cible Rust (ex. x86_64-pc-windows-msvc)
 //!   --runtime FICHIER runtime déjà compilé (saute cargo build)
+//!   --no-optimize     sans pipeline d'assets (tous les assets, archive deflate)
 //! ```
 
 use std::path::PathBuf;
@@ -15,7 +16,7 @@ use anyhow::{Context, Result, bail};
 use se_build::{BuildOptions, ProjectFile, build};
 
 const USAGE: &str = "usage : sebuild <projet.seproj> [--out DOSSIER] [--steam] \
-                     [--target CIBLE] [--runtime FICHIER]";
+                     [--target CIBLE] [--runtime FICHIER] [--no-optimize]";
 
 fn main() -> Result<()> {
     let workspace = se_build::default_workspace();
@@ -24,6 +25,7 @@ fn main() -> Result<()> {
     let mut steam = false;
     let mut target = None;
     let mut runtime = None;
+    let mut optimize = true;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -33,6 +35,7 @@ fn main() -> Result<()> {
                 ))
             }
             "--steam" => steam = true,
+            "--no-optimize" => optimize = false,
             "--target" => target = Some(args.next().context("--target attend une cible")?),
             "--runtime" => {
                 runtime = Some(PathBuf::from(
@@ -66,6 +69,7 @@ fn main() -> Result<()> {
         target,
         runtime,
         workspace,
+        optimize,
     })?;
     print!("{}", report.summary());
     Ok(())
