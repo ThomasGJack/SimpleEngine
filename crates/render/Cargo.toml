@@ -17,6 +17,7 @@ pollster.workspace = true
 thiserror.workspace = true
 se_anim.workspace = true
 zstd.workspace = true
+se_shader.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true

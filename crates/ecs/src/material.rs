@@ -1,0 +1,676 @@
+//! Phase 23 : matériaux étendus, décals, particules et style de rendu.
+//!
+//! - [`Material3d`] remplace le matériau d'un `Model3d` (peau, tissu, cheveux, verre,
+//!   motifs procéduraux comme la rouille, toon + contour, shader WGSL personnalisé) ;
+//! - [`Decal3d`] projette une marque (tache, fissure, brûlure) sur ce qui est dessous ;
+//! - [`ParticleEmitter`] décrit un effet de particules simulé sur le GPU (feu, fumée, magie) ;
+//! - [`RenderStyle`] change le style de toute l'image (réaliste, toon, PS1, peint).
+//!
+//! Tout est en données sérialisables : l'IA les écrit comme n'importe quel composant.
+
+use bevy_ecs::component::Component;
+use serde::{Deserialize, Serialize};
+
+/// Déclare une énumération de noms (`snake_case`) avec `ALL`, `name` et `parse` (erreur
+/// lisible qui liste les noms possibles).
+macro_rules! named_enum {
+    ($(#[$meta:meta])* $name:ident, $what:literal, { $($(#[$vmeta:meta])* $variant:ident = $text:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name {
+            $($(#[$vmeta])* $variant),+
+        }
+
+        impl $name {
+            /// Toutes les valeurs, dans l'ordre de déclaration.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            /// Nom écrit dans les fichiers.
+            #[must_use]
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text),+
+                }
+            }
+
+            /// Valeur depuis son nom.
+            ///
+            /// # Errors
+            /// Nom inconnu : le message liste les noms possibles.
+            pub fn parse(name: &str) -> Result<Self, String> {
+                Self::ALL.iter().copied().find(|v| v.name() == name).ok_or_else(|| {
+                    format!(
+                        concat!($what, " « {} » inconnu(e) ; possibles : {}"),
+                        name,
+                        Self::ALL.iter().map(|v| v.name()).collect::<Vec<_>>().join(", ")
+                    )
+                })
+            }
+        }
+    };
+}
+
+named_enum!(
+    /// Modèle d'éclairage d'un matériau.
+    Shading, "éclairage", {
+        /// PBR métal / rugosité.
+        #[default]
+        Standard = "standard",
+        /// Diffusion sous la surface (peau, cire, feuilles, jade).
+        Subsurface = "subsurface",
+        /// Tissu : reflet velouté sur les bords (sheen).
+        Cloth = "cloth",
+        /// Cheveux, fourrure : reflet anisotrope en bande.
+        Hair = "hair",
+        /// Verre : transparent, reflet de Fresnel, réfraction approchée.
+        Glass = "glass",
+        /// Sans éclairage : couleur pure (panneaux, hologrammes).
+        Unlit = "unlit",
+    }
+);
+
+named_enum!(
+    /// Motif procédural mélangé à la couleur (aucune texture nécessaire).
+    Pattern, "motif", {
+        /// Aucun motif.
+        #[default]
+        None = "none",
+        /// Rouille : taches orangées rugueuses et non métalliques.
+        Rust = "rust",
+        /// Bruit doux (salissure, variation).
+        Noise = "noise",
+        /// Rayures fines (métal usé).
+        Scratches = "scratches",
+        /// Bandes.
+        Stripes = "stripes",
+        /// Damier.
+        Checker = "checker",
+        /// Veines de bois.
+        Wood = "wood",
+        /// Marbre veiné.
+        Marble = "marble",
+    }
+);
+
+named_enum!(
+    /// Style d'un matériau.
+    MaterialStyle, "style de matériau", {
+        /// Éclairage physique.
+        #[default]
+        Pbr = "pbr",
+        /// Éclairage en aplats (dessin animé).
+        Toon = "toon",
+    }
+);
+
+named_enum!(
+    /// Forme d'un décal.
+    DecalShape, "forme de décal", {
+        /// Rectangle plein.
+        #[default]
+        Square = "square",
+        /// Disque aux bords doux.
+        Circle = "circle",
+        /// Éclaboussure irrégulière (tache, peinture, sang).
+        Splat = "splat",
+        /// Fissures.
+        Cracks = "cracks",
+        /// Brûlure : centre sombre, bord diffus.
+        Scorch = "scorch",
+    }
+);
+
+named_enum!(
+    /// Forme de la zone d'émission des particules.
+    EmitterShape, "forme d'émetteur", {
+        /// Un point.
+        #[default]
+        Point = "point",
+        /// Boule de rayon `radius`.
+        Sphere = "sphere",
+        /// Disque horizontal de rayon `radius`.
+        Disk = "disk",
+    }
+);
+
+named_enum!(
+    /// Mélange des particules avec l'image.
+    ParticleBlend, "mélange", {
+        /// Additif : lumineux (feu, magie, étincelles).
+        #[default]
+        Additive = "additive",
+        /// Transparence classique (fumée, poussière).
+        Alpha = "alpha",
+    }
+);
+
+named_enum!(
+    /// Style de toute l'image.
+    Style, "style", {
+        /// Rendu physique.
+        #[default]
+        Realistic = "realistic",
+        /// Dessin animé : couleurs en aplats et contours.
+        Toon = "toon",
+        /// Rétro 32 bits : basse résolution, couleurs réduites, tramage.
+        Ps1 = "ps1",
+        /// Peinture : touches de pinceau (filtre de Kuwahara).
+        Painted = "painted",
+    }
+);
+
+fn check_unit(name: &str, v: f32) -> Result<(), String> {
+    if (0.0..=1.0).contains(&v) {
+        Ok(())
+    } else {
+        Err(format!("« {name} » doit être entre 0 et 1 (reçu {v})"))
+    }
+}
+
+fn check_finite(name: &str, values: &[f32]) -> Result<(), String> {
+    if values.iter().all(|v| v.is_finite()) {
+        Ok(())
+    } else {
+        Err(format!("« {name} » contient une valeur non finie : {values:?}"))
+    }
+}
+
+/// Matériau d'un `Model3d` : remplace les matériaux du modèle (la teinte du `Model3d`
+/// s'applique toujours).
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Material3d {
+    /// Modèle d'éclairage.
+    #[serde(default)]
+    pub shading: Shading,
+    /// Couleur de base RGBA linéaire.
+    #[serde(default = "Material3d::default_base_color")]
+    pub base_color: [f32; 4],
+    /// 0 = diélectrique, 1 = métal.
+    #[serde(default)]
+    pub metallic: f32,
+    /// 0 = miroir, 1 = mat.
+    #[serde(default = "Material3d::default_roughness")]
+    pub roughness: f32,
+    /// Émission RGB linéaire (peut dépasser 1 : lumière).
+    #[serde(default)]
+    pub emissive: [f32; 3],
+    /// Couleur diffusée sous la surface (`subsurface`) ou du reflet (`cloth`, `hair`).
+    #[serde(default = "Material3d::default_subsurface_color")]
+    pub subsurface_color: [f32; 3],
+    /// Force de la diffusion (`subsurface`), du velouté (`cloth`), du reflet (`hair`), 0 à 1.
+    #[serde(default = "Material3d::default_subsurface")]
+    pub subsurface: f32,
+    /// Opacité (`glass`), 0 = invisible, 1 = opaque.
+    #[serde(default = "Material3d::default_opacity")]
+    pub opacity: f32,
+    /// Indice de réfraction (`glass`), 1 à 3.
+    #[serde(default = "Material3d::default_ior")]
+    pub ior: f32,
+    /// Motif procédural.
+    #[serde(default)]
+    pub pattern: Pattern,
+    /// Couleur du motif (RGB linéaire).
+    #[serde(default = "Material3d::default_pattern_color")]
+    pub pattern_color: [f32; 3],
+    /// Taille du motif : répétitions par mètre.
+    #[serde(default = "Material3d::default_pattern_scale")]
+    pub pattern_scale: f32,
+    /// Part du motif (0 à 1).
+    #[serde(default = "Material3d::default_pattern_amount")]
+    pub pattern_amount: f32,
+    /// Style du matériau.
+    #[serde(default)]
+    pub style: MaterialStyle,
+    /// Épaisseur du contour en mètres (0 = aucun).
+    #[serde(default)]
+    pub outline: f32,
+    /// Couleur du contour (RGB linéaire).
+    #[serde(default)]
+    pub outline_color: [f32; 3],
+    /// Shader WGSL personnalisé (`.wgsl` relatif aux assets) : sa fonction
+    /// `surface(s: Surface) -> Surface` modifie la surface avant l'éclairage. Rechargé à chaud.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shader: Option<String>,
+}
+
+impl Default for Material3d {
+    fn default() -> Self {
+        Self {
+            shading: Shading::Standard,
+            base_color: Self::default_base_color(),
+            metallic: 0.0,
+            roughness: Self::default_roughness(),
+            emissive: [0.0; 3],
+            subsurface_color: Self::default_subsurface_color(),
+            subsurface: Self::default_subsurface(),
+            opacity: Self::default_opacity(),
+            ior: Self::default_ior(),
+            pattern: Pattern::None,
+            pattern_color: Self::default_pattern_color(),
+            pattern_scale: Self::default_pattern_scale(),
+            pattern_amount: Self::default_pattern_amount(),
+            style: MaterialStyle::Pbr,
+            outline: 0.0,
+            outline_color: [0.0; 3],
+            shader: None,
+        }
+    }
+}
+
+impl Material3d {
+    fn default_base_color() -> [f32; 4] {
+        [0.8, 0.8, 0.8, 1.0]
+    }
+    fn default_roughness() -> f32 {
+        0.5
+    }
+    fn default_subsurface_color() -> [f32; 3] {
+        [1.0, 0.35, 0.25]
+    }
+    fn default_subsurface() -> f32 {
+        0.5
+    }
+    fn default_opacity() -> f32 {
+        1.0
+    }
+    fn default_ior() -> f32 {
+        1.5
+    }
+    fn default_pattern_color() -> [f32; 3] {
+        [0.35, 0.12, 0.04]
+    }
+    fn default_pattern_scale() -> f32 {
+        2.0
+    }
+    fn default_pattern_amount() -> f32 {
+        0.5
+    }
+
+    /// Vérifie les valeurs.
+    ///
+    /// # Errors
+    /// Message qui dit quel champ est hors bornes.
+    pub fn validate(&self) -> Result<(), String> {
+        check_finite("base_color", &self.base_color)?;
+        check_finite("emissive", &self.emissive)?;
+        check_unit("metallic", self.metallic)?;
+        check_unit("roughness", self.roughness)?;
+        check_unit("subsurface", self.subsurface)?;
+        check_unit("opacity", self.opacity)?;
+        check_unit("pattern_amount", self.pattern_amount)?;
+        if !(1.0..=3.0).contains(&self.ior) {
+            return Err(format!("« ior » doit être entre 1 et 3 (reçu {})", self.ior));
+        }
+        if !(self.pattern_scale > 0.0 && self.pattern_scale <= 1000.0) {
+            return Err(format!(
+                "« pattern_scale » doit être entre 0 (exclu) et 1000 (reçu {})",
+                self.pattern_scale
+            ));
+        }
+        if !(0.0..=1.0).contains(&self.outline) {
+            return Err(format!(
+                "« outline » (mètres) doit être entre 0 et 1 (reçu {})",
+                self.outline
+            ));
+        }
+        if let Some(shader) = &self.shader
+            && !shader.ends_with(".wgsl")
+        {
+            return Err(format!(
+                "« shader » doit être un fichier .wgsl relatif aux assets (reçu « {shader} »)"
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Décal : projette une marque vers le bas (−Y local) dans la boîte de taille `size`
+/// centrée sur le `Transform3d` (rotation et échelle comprises).
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decal3d {
+    /// Taille de la boîte de projection (X, Y = profondeur, Z) en mètres.
+    #[serde(default = "Decal3d::default_size")]
+    pub size: [f32; 3],
+    /// Couleur RGBA linéaire (A = opacité).
+    #[serde(default = "Decal3d::default_color")]
+    pub color: [f32; 4],
+    /// Forme.
+    #[serde(default)]
+    pub shape: DecalShape,
+    /// Graine des formes irrégulières.
+    #[serde(default)]
+    pub seed: u32,
+}
+
+impl Decal3d {
+    fn default_size() -> [f32; 3] {
+        [1.0, 1.0, 1.0]
+    }
+    fn default_color() -> [f32; 4] {
+        [0.1, 0.08, 0.06, 0.85]
+    }
+
+    /// Vérifie les valeurs.
+    ///
+    /// # Errors
+    /// Taille nulle ou négative, opacité hors bornes.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.size.iter().any(|s| !(*s > 0.0 && *s < 10_000.0)) {
+            return Err(format!(
+                "« size » : trois tailles > 0 attendues (reçu {:?})",
+                self.size
+            ));
+        }
+        check_finite("color", &self.color)?;
+        check_unit("color[3] (opacité)", self.color[3])
+    }
+}
+
+/// Émetteur de particules simulées sur le GPU, placé par le `Transform3d` de l'entité.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParticleEmitter {
+    /// Émet des particules (les vivantes finissent leur vie si `false`).
+    #[serde(default = "ParticleEmitter::default_enabled")]
+    pub enabled: bool,
+    /// Nombre maximal de particules vivantes.
+    #[serde(default = "ParticleEmitter::default_max")]
+    pub max_particles: u32,
+    /// Particules émises par seconde.
+    #[serde(default = "ParticleEmitter::default_rate")]
+    pub rate: f32,
+    /// Durée de vie (min, max) en secondes.
+    #[serde(default = "ParticleEmitter::default_lifetime")]
+    pub lifetime: [f32; 2],
+    /// Vitesse initiale (min, max) en m/s.
+    #[serde(default = "ParticleEmitter::default_speed")]
+    pub speed: [f32; 2],
+    /// Direction d'émission (repère de l'entité).
+    #[serde(default = "ParticleEmitter::default_direction")]
+    pub direction: [f32; 3],
+    /// Ouverture du cône d'émission en degrés (0 = droit, 180 = toutes directions).
+    #[serde(default = "ParticleEmitter::default_spread")]
+    pub spread: f32,
+    /// Accélération constante (m/s², repère du monde) : gravité ou poussée du feu.
+    #[serde(default)]
+    pub gravity: [f32; 3],
+    /// Freinage par l'air (par seconde).
+    #[serde(default)]
+    pub drag: f32,
+    /// Tourbillons (m/s²).
+    #[serde(default)]
+    pub turbulence: f32,
+    /// Zone d'émission.
+    #[serde(default)]
+    pub shape: EmitterShape,
+    /// Rayon de la zone d'émission en mètres.
+    #[serde(default = "ParticleEmitter::default_radius")]
+    pub radius: f32,
+    /// Taille (début, fin de vie) en mètres.
+    #[serde(default = "ParticleEmitter::default_size")]
+    pub size: [f32; 2],
+    /// Couleur RGBA linéaire au début de la vie.
+    #[serde(default = "ParticleEmitter::default_color_start")]
+    pub color_start: [f32; 4],
+    /// Couleur RGBA linéaire en fin de vie.
+    #[serde(default = "ParticleEmitter::default_color_end")]
+    pub color_end: [f32; 4],
+    /// Intensité lumineuse (multiplie la couleur, peut dépasser 1).
+    #[serde(default = "ParticleEmitter::default_intensity")]
+    pub intensity: f32,
+    /// Mélange avec l'image.
+    #[serde(default)]
+    pub blend: ParticleBlend,
+    /// Graine du hasard.
+    #[serde(default)]
+    pub seed: u32,
+}
+
+impl Default for ParticleEmitter {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_particles: Self::default_max(),
+            rate: Self::default_rate(),
+            lifetime: Self::default_lifetime(),
+            speed: Self::default_speed(),
+            direction: Self::default_direction(),
+            spread: Self::default_spread(),
+            gravity: [0.0; 3],
+            drag: 0.0,
+            turbulence: 0.0,
+            shape: EmitterShape::Point,
+            radius: Self::default_radius(),
+            size: Self::default_size(),
+            color_start: Self::default_color_start(),
+            color_end: Self::default_color_end(),
+            intensity: Self::default_intensity(),
+            blend: ParticleBlend::Additive,
+            seed: 0,
+        }
+    }
+}
+
+impl ParticleEmitter {
+    /// Plafond de `max_particles` par émetteur.
+    pub const MAX_PARTICLES: u32 = 262_144;
+
+    fn default_enabled() -> bool {
+        true
+    }
+    fn default_max() -> u32 {
+        2000
+    }
+    fn default_rate() -> f32 {
+        200.0
+    }
+    fn default_lifetime() -> [f32; 2] {
+        [0.8, 1.6]
+    }
+    fn default_speed() -> [f32; 2] {
+        [0.5, 1.5]
+    }
+    fn default_direction() -> [f32; 3] {
+        [0.0, 1.0, 0.0]
+    }
+    fn default_spread() -> f32 {
+        25.0
+    }
+    fn default_radius() -> f32 {
+        0.2
+    }
+    fn default_size() -> [f32; 2] {
+        [0.25, 0.05]
+    }
+    fn default_color_start() -> [f32; 4] {
+        [1.0, 0.8, 0.4, 1.0]
+    }
+    fn default_color_end() -> [f32; 4] {
+        [0.8, 0.1, 0.0, 0.0]
+    }
+    fn default_intensity() -> f32 {
+        1.0
+    }
+
+    /// Vérifie les valeurs.
+    ///
+    /// # Errors
+    /// Message qui dit quel champ est hors bornes.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.max_particles == 0 || self.max_particles > Self::MAX_PARTICLES {
+            return Err(format!(
+                "« max_particles » doit être entre 1 et {} (reçu {})",
+                Self::MAX_PARTICLES,
+                self.max_particles
+            ));
+        }
+        if !(self.rate >= 0.0 && self.rate <= 1_000_000.0) {
+            return Err(format!(
+                "« rate » doit être entre 0 et 1 000 000 par seconde (reçu {})",
+                self.rate
+            ));
+        }
+        let [l0, l1] = self.lifetime;
+        if !(l0 > 0.0 && l1 >= l0 && l1 <= 600.0) {
+            return Err(format!(
+                "« lifetime » : [min, max] avec 0 < min ≤ max ≤ 600 s (reçu {:?})",
+                self.lifetime
+            ));
+        }
+        let [s0, s1] = self.speed;
+        if !(s0 >= 0.0 && s1 >= s0) {
+            return Err(format!(
+                "« speed » : [min, max] avec 0 ≤ min ≤ max (reçu {:?})",
+                self.speed
+            ));
+        }
+        if !(0.0..=180.0).contains(&self.spread) {
+            return Err(format!(
+                "« spread » doit être entre 0 et 180 degrés (reçu {})",
+                self.spread
+            ));
+        }
+        check_finite("direction", &self.direction)?;
+        check_finite("gravity", &self.gravity)?;
+        check_finite("size", &self.size)?;
+        check_finite("color_start", &self.color_start)?;
+        check_finite("color_end", &self.color_end)?;
+        if self.size.iter().any(|s| *s < 0.0) || self.radius < 0.0 || self.drag < 0.0 {
+            return Err("« size », « radius » et « drag » doivent être positifs".into());
+        }
+        if !(self.intensity >= 0.0 && self.intensity <= 1000.0) {
+            return Err(format!(
+                "« intensity » doit être entre 0 et 1000 (reçu {})",
+                self.intensity
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Style de toute l'image (une seule entité en porte un).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderStyle {
+    /// Style.
+    #[serde(default)]
+    pub style: Style,
+    /// Épaisseur des contours en pixels (0 = aucun ; détectés sur la profondeur).
+    #[serde(default)]
+    pub outline: f32,
+    /// Couleur des contours (RGB linéaire).
+    #[serde(default)]
+    pub outline_color: [f32; 3],
+    /// Taille d'un « gros pixel » (style `ps1`).
+    #[serde(default = "RenderStyle::default_pixel_size")]
+    pub pixel_size: u32,
+    /// Niveaux par couleur (`ps1`, `toon`).
+    #[serde(default = "RenderStyle::default_color_levels")]
+    pub color_levels: u32,
+    /// Rayon du pinceau en pixels (`painted`).
+    #[serde(default = "RenderStyle::default_brush")]
+    pub brush: u32,
+}
+
+impl Default for RenderStyle {
+    fn default() -> Self {
+        Self {
+            style: Style::Realistic,
+            outline: 0.0,
+            outline_color: [0.0; 3],
+            pixel_size: Self::default_pixel_size(),
+            color_levels: Self::default_color_levels(),
+            brush: Self::default_brush(),
+        }
+    }
+}
+
+impl RenderStyle {
+    fn default_pixel_size() -> u32 {
+        3
+    }
+    fn default_color_levels() -> u32 {
+        24
+    }
+    fn default_brush() -> u32 {
+        4
+    }
+
+    /// Vérifie les valeurs.
+    ///
+    /// # Errors
+    /// Message qui dit quel champ est hors bornes.
+    pub fn validate(&self) -> Result<(), String> {
+        if !(0.0..=8.0).contains(&self.outline) {
+            return Err(format!(
+                "« outline » doit être entre 0 et 8 pixels (reçu {})",
+                self.outline
+            ));
+        }
+        if !(1..=16).contains(&self.pixel_size) {
+            return Err(format!(
+                "« pixel_size » doit être entre 1 et 16 (reçu {})",
+                self.pixel_size
+            ));
+        }
+        if !(2..=256).contains(&self.color_levels) {
+            return Err(format!(
+                "« color_levels » doit être entre 2 et 256 (reçu {})",
+                self.color_levels
+            ));
+        }
+        if !(1..=12).contains(&self.brush) {
+            return Err(format!(
+                "« brush » doit être entre 1 et 12 pixels (reçu {})",
+                self.brush
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid_and_round_trip() {
+        let m = Material3d::default();
+        m.validate().unwrap();
+        let json = serde_json::to_value(&m).unwrap();
+        assert_eq!(serde_json::from_value::<Material3d>(json).unwrap(), m);
+        ParticleEmitter::default().validate().unwrap();
+        RenderStyle::default().validate().unwrap();
+        let d: Decal3d = serde_json::from_str("{}").unwrap();
+        d.validate().unwrap();
+    }
+
+    #[test]
+    fn names_parse_with_readable_errors() {
+        for s in Shading::ALL {
+            assert_eq!(Shading::parse(s.name()), Ok(*s));
+        }
+        let err = Pattern::parse("rouille").unwrap_err();
+        assert!(err.contains("rust") && err.contains("marble"), "{err}");
+        let m: Material3d = serde_json::from_str(r#"{"shading": "glass", "opacity": 0.3}"#).unwrap();
+        assert_eq!(m.shading, Shading::Glass);
+    }
+
+    #[test]
+    fn validation_names_the_field() {
+        let m = Material3d {
+            roughness: 2.0,
+            ..Material3d::default()
+        };
+        assert!(m.validate().unwrap_err().contains("roughness"));
+        let p = ParticleEmitter {
+            lifetime: [2.0, 1.0],
+            ..ParticleEmitter::default()
+        };
+        assert!(p.validate().unwrap_err().contains("lifetime"));
+    }
+}
