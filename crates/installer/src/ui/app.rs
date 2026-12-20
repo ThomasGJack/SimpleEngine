@@ -1,0 +1,696 @@
+//! La fenêtre : `winit` (événements) + `softbuffer` (affichage de l'image logicielle).
+//! Les opérations longues (installation, téléchargement, liste des releases) tournent
+//! dans des fils séparés et renvoient leurs messages par [`EventLoopProxy`].
+
+use std::num::NonZeroU32;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::window::{Icon, Window, WindowId};
+
+use super::model::{Action, Confirm, Fetch, Model, Screen, SysToggle, Work};
+use super::paint::{Fonts, Painter, R};
+use super::screens::{self, Frame, Pointer, Slides};
+use super::{HEIGHT, WIDTH};
+use crate::error::{Result, SetupError};
+use crate::install::{self, InstallRequest, Progress};
+use crate::payload::Payload;
+use crate::releases::{self, Release};
+use crate::state::InstallState;
+use crate::system;
+
+/// Messages des tâches de fond.
+#[derive(Debug)]
+pub enum Msg {
+    Progress(Progress),
+    Download { done: u64, total: u64 },
+    WorkDone(std::result::Result<(InstallState, String), String>),
+    Releases(std::result::Result<Vec<Release>, String>),
+    Picked(Option<PathBuf>),
+    Notice(String, Option<InstallState>),
+}
+
+struct App {
+    model: Model,
+    fonts: Fonts,
+    slides: Slides,
+    /// Exécutable courant (porte la charge utile embarquée, s'il y en a une).
+    exe: PathBuf,
+    window: Option<Rc<Window>>,
+    surface: Option<softbuffer::Surface<Rc<Window>, Rc<Window>>>,
+    pointer: Pointer,
+    hits: Vec<R>,
+    modifiers: ModifiersState,
+    proxy: EventLoopProxy<Msg>,
+    cancel: Arc<AtomicBool>,
+    busy: bool,
+    close_when_idle: bool,
+    started: Instant,
+    error: Option<String>,
+}
+
+/// Ouvre la fenêtre de SimpleEngine Setup et rend la main à la fermeture.
+pub fn run(exe: PathBuf, root: Option<PathBuf>, ask_uninstall: bool) -> Result<()> {
+    let payload = Payload::from_exe(&exe).ok().map(|p| p.manifest);
+    let root = root.unwrap_or_else(crate::state::detect_root);
+    let state = InstallState::load(&root)?;
+    let mut model = Model::new(payload, root, state);
+    if ask_uninstall && model.state.is_some() {
+        model.screen = Screen::Hub;
+        model.confirm = Some(uninstall_confirm());
+    }
+    let event_loop = EventLoop::<Msg>::with_user_event()
+        .build()
+        .map_err(|e| SetupError::System(format!("fenêtre impossible à créer : {e}")))?;
+    let mut app = App {
+        model,
+        fonts: Fonts::load()?,
+        slides: Slides::load()?,
+        exe,
+        window: None,
+        surface: None,
+        pointer: Pointer::default(),
+        hits: Vec::new(),
+        modifiers: ModifiersState::empty(),
+        proxy: event_loop.create_proxy(),
+        cancel: Arc::new(AtomicBool::new(false)),
+        busy: false,
+        close_when_idle: false,
+        started: Instant::now(),
+        error: None,
+    };
+    if app.model.screen == Screen::Hub {
+        app.fetch_releases();
+    }
+    event_loop
+        .run_app(&mut app)
+        .map_err(|e| SetupError::System(format!("boucle de la fenêtre : {e}")))?;
+    match app.error {
+        Some(e) => Err(SetupError::System(e)),
+        None => Ok(()),
+    }
+}
+
+fn window_icon(fonts: &Fonts) -> Option<Icon> {
+    let mut p = Painter::new(64.0, 64.0, 1.0, fonts).ok()?;
+    screens::draw_logo(&mut p, 0.0, 0.0, 64.0);
+    Icon::from_rgba(p.to_rgba(), 64, 64).ok()
+}
+
+impl App {
+    fn fetch_releases(&mut self) {
+        self.model.releases = Fetch::Loading;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let r = releases::fetch_releases().map_err(|e| e.to_string());
+            let _ = proxy.send_event(Msg::Releases(r));
+        });
+    }
+
+    fn redraw(&self) {
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
+    }
+
+    fn paint(&mut self) -> Result<Vec<Action>> {
+        let (Some(window), Some(surface)) = (&self.window, &mut self.surface) else {
+            return Ok(Vec::new());
+        };
+        let size = window.inner_size();
+        let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
+            return Ok(Vec::new());
+        };
+        self.model.time = self.started.elapsed().as_secs_f32();
+        let scale = size.width as f32 / WIDTH;
+        let mut painter = Painter::new(WIDTH, HEIGHT, scale, &self.fonts)?;
+        let (actions, hits) = {
+            let mut f = Frame::new(&mut painter, self.pointer);
+            screens::draw(&mut f, &self.model, &self.slides);
+            (std::mem::take(&mut f.actions), std::mem::take(&mut f.hits))
+        };
+        self.hits = hits;
+        self.pointer.clicked = false;
+        surface
+            .resize(w, h)
+            .map_err(|e| SetupError::System(format!("affichage : {e}")))?;
+        let mut buf = surface
+            .buffer_mut()
+            .map_err(|e| SetupError::System(format!("affichage : {e}")))?;
+        let pw = painter.pixmap.width() as usize;
+        let ph = painter.pixmap.height() as usize;
+        let src = painter.pixmap.pixels();
+        let (bw, bh) = (w.get() as usize, h.get() as usize);
+        for y in 0..bh.min(ph) {
+            for x in 0..bw.min(pw) {
+                let p = src[y * pw + x];
+                buf[y * bw + x] =
+                    (u32::from(p.red()) << 16) | (u32::from(p.green()) << 8) | u32::from(p.blue());
+            }
+        }
+        buf.present()
+            .map_err(|e| SetupError::System(format!("affichage : {e}")))?;
+        Ok(actions)
+    }
+
+    fn components_for_update(&self) -> Vec<String> {
+        self.model
+            .state
+            .as_ref()
+            .and_then(|s| s.current_version())
+            .map(|v| v.components.clone())
+            .unwrap_or_default()
+    }
+
+    fn start_install(&mut self) {
+        let Some(manifest) = self.model.payload.clone() else {
+            return;
+        };
+        let root = PathBuf::from(self.model.root_text.trim());
+        self.model.root = root.clone();
+        self.model.back_to = Screen::Braise;
+        self.model.screen = Screen::Atelier;
+        self.model.work = Work::new("Installation en cours", manifest.engine_version.clone());
+        let req = InstallRequest {
+            root: root.clone(),
+            components: self.model.selected.clone(),
+            make_current: true,
+        };
+        let exe = self.exe.clone();
+        let system = self.model.system.clone();
+        self.spawn_work(move |proxy, cancel| {
+            let mut payload = Payload::from_exe(&exe)?;
+            let mut send = |p| {
+                let _ = proxy.send_event(Msg::Progress(p));
+            };
+            let report = install::install(&mut payload, &req, &mut send, cancel)?;
+            finish_install(&exe, &root, report.state, system, true)
+                .map(|s| (s, format!("SimpleEngine {} est installé", report.version)))
+        });
+    }
+
+    fn start_download(&mut self, version: String, make_current: bool) {
+        let Fetch::Ready(list) = &self.model.releases else {
+            return;
+        };
+        let Some(release) = list.iter().find(|r| r.version() == version).cloned() else {
+            return;
+        };
+        let root = self.model.root.clone();
+        self.model.back_to = Screen::Hub;
+        self.model.screen = Screen::Atelier;
+        self.model.work = Work::new(format!("Téléchargement de {version}"), version.clone());
+        let components = self.components_for_update();
+        let exe = self.exe.clone();
+        let system = self
+            .model
+            .state
+            .as_ref()
+            .map(|s| s.system.clone())
+            .unwrap_or_default();
+        self.spawn_work(move |proxy, cancel| {
+            let tmp = std::env::temp_dir().join("simpleengine-setup");
+            let zip = releases::download_portable(
+                &release,
+                crate::current_target(),
+                &tmp,
+                &mut |done, total| {
+                    let _ = proxy.send_event(Msg::Download { done, total });
+                },
+                cancel,
+            )?;
+            let mut payload = Payload::from_zip(&zip)?;
+            let comps = if components.is_empty() {
+                payload.manifest.default_components()
+            } else {
+                components
+                    .into_iter()
+                    .filter(|c| payload.manifest.components.iter().any(|k| &k.id == c))
+                    .collect()
+            };
+            let req = InstallRequest {
+                root: root.clone(),
+                components: comps,
+                make_current,
+            };
+            let mut send = |p| {
+                let _ = proxy.send_event(Msg::Progress(p));
+            };
+            let report = install::install(&mut payload, &req, &mut send, cancel);
+            let _ = std::fs::remove_file(&zip);
+            let report = report?;
+            let verb = if make_current {
+                "installée et utilisée"
+            } else {
+                "installée à côté"
+            };
+            finish_install(&exe, &root, report.state, system, make_current)
+                .map(|s| (s, format!("Version {} {verb}", report.version)))
+        });
+    }
+
+    fn spawn_work<F>(&mut self, job: F)
+    where
+        F: FnOnce(&EventLoopProxy<Msg>, &AtomicBool) -> Result<(InstallState, String)>
+            + Send
+            + 'static,
+    {
+        self.busy = true;
+        self.cancel.store(false, Ordering::Relaxed);
+        let proxy = self.proxy.clone();
+        let cancel = self.cancel.clone();
+        std::thread::spawn(move || {
+            let r = job(&proxy, &cancel).map_err(|e| e.to_string());
+            let _ = proxy.send_event(Msg::WorkDone(r));
+        });
+    }
+
+    fn repair(&mut self) {
+        let root = self.model.root.clone();
+        let Some(cur) = self.model.state.as_ref().and_then(|s| s.current.clone()) else {
+            return;
+        };
+        let exe = self.exe.clone();
+        let release = match &self.model.releases {
+            Fetch::Ready(list) => list.iter().find(|r| r.version() == cur).cloned(),
+            _ => None,
+        };
+        self.model.notice = Some(format!("Vérification de {cur}…"));
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let msg = (|| -> Result<String> {
+                let bad = install::verify(&root, &cur)?;
+                if bad.is_empty() {
+                    return Ok(format!(
+                        "Tout est intact : {cur} vérifiée fichier par fichier"
+                    ));
+                }
+                let mut payload = match Payload::from_exe(&exe) {
+                    Ok(p) if p.manifest.engine_version == cur => p,
+                    _ => {
+                        let release = release.ok_or_else(|| {
+                            SetupError::System(format!(
+                                "{} fichier(s) abîmé(s) et aucune source pour {cur} : \
+                                 reconnecte-toi à Internet puis réessaie",
+                                bad.len()
+                            ))
+                        })?;
+                        let tmp = std::env::temp_dir().join("simpleengine-setup");
+                        let never = AtomicBool::new(false);
+                        let zip = releases::download_portable(
+                            &release,
+                            crate::current_target(),
+                            &tmp,
+                            &mut |_, _| {},
+                            &never,
+                        )?;
+                        Payload::from_zip(&zip)?
+                    }
+                };
+                let fixed = install::repair(&root, &cur, &mut payload)?;
+                Ok(format!(
+                    "Réparation terminée : {} fichier(s) réécrit(s)",
+                    fixed.len()
+                ))
+            })();
+            let text = msg.unwrap_or_else(|e| format!("Réparation impossible : {e}"));
+            let _ = proxy.send_event(Msg::Notice(text, None));
+        });
+    }
+
+    fn act(&mut self, event_loop: &ActiveEventLoop, action: Action) {
+        let m = &mut self.model;
+        match action {
+            Action::Close => {
+                if self.busy {
+                    self.cancel.store(true, Ordering::Relaxed);
+                    m.work.cancelling = true;
+                    self.close_when_idle = true;
+                } else {
+                    event_loop.exit();
+                }
+            }
+            Action::Minimize => {
+                if let Some(w) = &self.window {
+                    w.set_minimized(true);
+                }
+            }
+            Action::Drag => {
+                if let Some(w) = &self.window {
+                    let _ = w.drag_window();
+                }
+            }
+            Action::Install => {
+                m.show_options = false;
+                m.path_focused = false;
+                self.start_install();
+            }
+            Action::ToggleOptions => {
+                m.show_options = !m.show_options;
+                m.path_focused = false;
+            }
+            Action::BrowseFolder => {
+                let start = PathBuf::from(&m.root_text);
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let picked = system::pick_folder(&start).ok().flatten();
+                    let _ = proxy.send_event(Msg::Picked(picked));
+                });
+            }
+            Action::FocusPath => m.path_focused = true,
+            Action::ToggleComponent(id) => {
+                if let Some(i) = m.selected.iter().position(|c| c == &id) {
+                    m.selected.remove(i);
+                } else {
+                    m.selected.push(id);
+                }
+            }
+            Action::ToggleSys(t) => {
+                let s = &mut m.system;
+                match t {
+                    SysToggle::Desktop => s.desktop_shortcut = !s.desktop_shortcut,
+                    SysToggle::StartMenu => s.start_menu = !s.start_menu,
+                    SysToggle::FileAssociation => s.file_association = !s.file_association,
+                }
+            }
+            Action::ToggleLicense => m.license_ok = !m.license_ok,
+            Action::OpenUrl(url) => {
+                if let Err(e) = system::open_url(&url) {
+                    m.notice = Some(e.to_string());
+                }
+            }
+            Action::CancelWork => {
+                self.cancel.store(true, Ordering::Relaxed);
+                m.work.cancelling = true;
+            }
+            Action::Back => {
+                m.screen = m.back_to;
+                m.work.error = None;
+            }
+            Action::Launch => {
+                if let Some(state) = &m.state {
+                    match system::launch(&m.root, state, &[]) {
+                        Ok(()) => event_loop.exit(),
+                        Err(e) => m.notice = Some(e.to_string()),
+                    }
+                }
+            }
+            Action::Repair => self.repair(),
+            Action::Update(v) => self.start_download(v, true),
+            Action::InstallSide(v) => self.start_download(v, false),
+            Action::UseVersion(v) => {
+                if let Some(state) = &mut m.state {
+                    state.current = Some(v.clone());
+                    let r = state
+                        .save(&m.root)
+                        .and_then(|_| system::integrate(&m.root, state));
+                    m.notice = Some(match r {
+                        Ok(()) => format!("SimpleEngine {v} est maintenant la version utilisée"),
+                        Err(e) => e.to_string(),
+                    });
+                }
+            }
+            Action::RemoveVersion(v) => match install::remove_version(&m.root, &v) {
+                Ok(s) => {
+                    m.state = Some(s);
+                    m.notice = Some(format!("Version {v} retirée"));
+                }
+                Err(e) => m.notice = Some(e.to_string()),
+            },
+            Action::AskUninstall => m.confirm = Some(uninstall_confirm()),
+            Action::CancelConfirm => m.confirm = None,
+            Action::ConfirmUninstall => {
+                m.confirm = None;
+                match uninstall_everything(&m.root, &self.exe) {
+                    Ok(()) => event_loop.exit(),
+                    Err(e) => m.notice = Some(e.to_string()),
+                }
+            }
+            Action::SetChannel(ch) => {
+                m.channel = ch;
+                if let Some(state) = &mut m.state {
+                    state.channel = ch;
+                    let _ = state.save(&m.root);
+                }
+            }
+            Action::RetryFetch => self.fetch_releases(),
+        }
+    }
+}
+
+/// La boîte « Désinstaller SimpleEngine ? ».
+pub fn uninstall_confirm() -> Confirm {
+    Confirm {
+        title: "Désinstaller SimpleEngine ?".into(),
+        body: "Toutes les versions installées, les raccourcis et l'entrée du panneau \
+               de configuration seront supprimés. Tes projets ne sont pas touchés."
+            .into(),
+        confirm_label: "Désinstaller".into(),
+    }
+}
+
+/// Après une installation : copie le hub dans le dossier, enregistre les options système
+/// et crée raccourcis / entrée de désinstallation.
+fn finish_install(
+    exe: &Path,
+    root: &Path,
+    mut state: InstallState,
+    system_opts: crate::state::SystemOptions,
+    integrate: bool,
+) -> Result<InstallState> {
+    crate::pack::copy_program(exe, &root.join(crate::setup_exe_name()))?;
+    state.system = system_opts;
+    state.save(root)?;
+    if integrate {
+        system::integrate(root, &state)?;
+    }
+    Ok(state)
+}
+
+/// Désinstallation complète (raccourcis, registre, fichiers, puis le dossier lui-même).
+pub fn uninstall_everything(root: &Path, exe: &Path) -> Result<()> {
+    system::unintegrate()?;
+    install::remove_all_files(root)?;
+    let inside = exe
+        .canonicalize()
+        .ok()
+        .zip(root.canonicalize().ok())
+        .is_some_and(|(e, r)| e.starts_with(r));
+    if inside {
+        system::schedule_self_delete(root)?;
+    }
+    Ok(())
+}
+
+impl ApplicationHandler<Msg> for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title("SimpleEngine Setup")
+            .with_inner_size(LogicalSize::new(WIDTH as f64, HEIGHT as f64))
+            .with_resizable(false)
+            .with_decorations(false)
+            .with_window_icon(window_icon(&self.fonts));
+        let window = match event_loop.create_window(attrs) {
+            Ok(w) => Rc::new(w),
+            Err(e) => {
+                self.error = Some(format!("fenêtre impossible à créer : {e}"));
+                event_loop.exit();
+                return;
+            }
+        };
+        let surface = softbuffer::Context::new(window.clone())
+            .and_then(|ctx| softbuffer::Surface::new(&ctx, window.clone()));
+        match surface {
+            Ok(s) => self.surface = Some(s),
+            Err(e) => {
+                self.error = Some(format!("affichage logiciel impossible : {e}"));
+                event_loop.exit();
+                return;
+            }
+        }
+        self.window = Some(window);
+        self.redraw();
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, msg: Msg) {
+        let m = &mut self.model;
+        match msg {
+            Msg::Progress(p) => {
+                let comps = match &m.payload {
+                    Some(pl) => pl.components.clone(),
+                    None => crate::pack::standard_components(),
+                };
+                if let Progress::Start { .. } = p {
+                    m.work.title = if m.back_to == Screen::Hub {
+                        format!("Installation de {}", m.work.version)
+                    } else {
+                        "Installation en cours".into()
+                    };
+                    m.work.elapsed = 0.0;
+                }
+                m.work.apply(&p, &comps);
+            }
+            Msg::Download { done, total } => {
+                m.work.done = done;
+                m.work.total = total;
+            }
+            Msg::WorkDone(r) => {
+                self.busy = false;
+                match r {
+                    Ok((state, notice)) => {
+                        m.state = Some(state);
+                        m.notice = Some(notice);
+                        m.screen = Screen::Hub;
+                        if !matches!(m.releases, Fetch::Ready(_)) {
+                            self.fetch_releases();
+                        }
+                    }
+                    Err(e) if m.work.cancelling => {
+                        let _ = e;
+                        m.screen = m.back_to;
+                    }
+                    Err(e) => m.work.error = Some(e),
+                }
+                if self.close_when_idle {
+                    event_loop.exit();
+                }
+            }
+            Msg::Releases(r) => {
+                m.releases = match r {
+                    Ok(list) => Fetch::Ready(list),
+                    Err(e) => Fetch::Failed(e),
+                };
+            }
+            Msg::Picked(p) => {
+                if let Some(p) = p {
+                    // Si l'utilisateur choisit un dossier parent, on y ajoute « SimpleEngine ».
+                    let p = if p.file_name().is_some_and(|n| n == crate::PRODUCT) {
+                        p
+                    } else {
+                        p.join(crate::PRODUCT)
+                    };
+                    m.root_text = p.display().to_string();
+                }
+            }
+            Msg::Notice(text, state) => {
+                m.notice = Some(text);
+                if state.is_some() {
+                    m.state = state;
+                }
+            }
+        }
+        self.redraw();
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => self.act(event_loop, Action::Close),
+            WindowEvent::RedrawRequested => {
+                let dt_work = self.model.screen == Screen::Atelier;
+                match self.paint() {
+                    Ok(actions) => {
+                        for a in actions {
+                            self.act(event_loop, a);
+                        }
+                    }
+                    Err(e) => {
+                        self.error = Some(e.to_string());
+                        event_loop.exit();
+                    }
+                }
+                if dt_work && self.busy {
+                    self.model.work.elapsed += 1.0 / 30.0;
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                if let Some(w) = &self.window {
+                    let s = w.inner_size().width as f32 / WIDTH;
+                    self.pointer.pos = Some((position.x as f32 / s, position.y as f32 / s));
+                }
+                self.redraw();
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.pointer.pos = None;
+                self.redraw();
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => match state {
+                ElementState::Pressed => {
+                    if let Some(pos) = self.pointer.pos {
+                        if screens::is_drag_zone(&self.hits, pos) {
+                            self.act(event_loop, Action::Drag);
+                        }
+                        self.model.path_focused = false;
+                    }
+                }
+                ElementState::Released => {
+                    self.pointer.clicked = true;
+                    self.redraw();
+                }
+            },
+            WindowEvent::ModifiersChanged(mods) => self.modifiers = mods.state(),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let m = &mut self.model;
+                if m.path_focused {
+                    match &event.logical_key {
+                        Key::Named(NamedKey::Backspace) => {
+                            m.root_text.pop();
+                        }
+                        Key::Named(NamedKey::Enter | NamedKey::Escape) => m.path_focused = false,
+                        Key::Character(c) if self.modifiers.control_key() => {
+                            if c.as_str().eq_ignore_ascii_case("v")
+                                && let Some(t) = system::clipboard_text()
+                            {
+                                m.root_text = t;
+                            }
+                        }
+                        _ => {
+                            if let Some(t) = &event.text {
+                                m.root_text.extend(t.chars().filter(|c| !c.is_control()));
+                            }
+                        }
+                    }
+                } else if event.logical_key == Key::Named(NamedKey::Escape) {
+                    if m.confirm.is_some() {
+                        m.confirm = None;
+                    } else if m.show_options {
+                        m.show_options = false;
+                    }
+                } else if event.logical_key == Key::Named(NamedKey::Enter)
+                    && m.screen == Screen::Braise
+                    && !m.show_options
+                    && m.license_ok
+                {
+                    self.act(event_loop, Action::Install);
+                }
+                self.redraw();
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.model.animating() || self.model.path_focused {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                Instant::now() + Duration::from_millis(33),
+            ));
+            self.redraw();
+        } else {
+            event_loop.set_control_flow(ControlFlow::Wait);
+        }
+    }
+}

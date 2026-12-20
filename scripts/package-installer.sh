@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Fabrique l'installeur SimpleEngine pour Linux (même pipeline que package-installer.ps1).
+# Usage : ./scripts/package-installer.sh [version] [dossier_de_sortie]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version="${1:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}"
+out="${2:-dist}"
+case "$(uname -m)" in
+  aarch64|arm64) target="linux-arm64" ;;
+  *) target="linux-x64" ;;
+esac
+echo "==> SimpleEngine $version ($target)"
+cargo build --release --locked -p editor -p client -p server -p installer
+
+stage="$out/SimpleEngine-$version-$target"
+rm -rf "$stage"
+mkdir -p "$stage/bin" "$stage/tools"
+for b in editor client server; do cp "target/release/$b" "$stage/bin/$b"; done
+cp -r assets examples "$stage/"
+cp -r tools/blender "$stage/tools/blender"
+cp LICENSE EXCEPTION-JEUX.md TRADEMARK.md README.md CHANGELOG.md demo.seproj "$stage/"
+
+target/release/simpleengine-setup --pack "$stage" --version "$version" --target "$target" --out "$out"
+echo "Installeur prêt : $out/SimpleEngine-Setup-$version-$target"

@@ -3,6 +3,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/ThomasGJack/SimpleEngine/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/ThomasGJack/SimpleEngine?include_prereleases&style=flat-square&color=f08a3c&label=version"></a>
+  <a href="https://github.com/ThomasGJack/SimpleEngine/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ThomasGJack/SimpleEngine/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="LICENSE"><img alt="Licence : GPL v3 + exception jeux" src="https://img.shields.io/badge/licence-GPL%20v3%20%2B%20exception%20jeux-orange?style=flat-square"></a>
   <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-b7410e?style=flat-square&logo=rust">
   <img alt="wgpu 30" src="https://img.shields.io/badge/rendu-wgpu%2030-4b6bfb?style=flat-square">
@@ -18,6 +20,7 @@
   <a href="#-fonctionnalités">Fonctionnalités</a> ·
   <a href="#-performances-mesurées">Performances</a> ·
   <a href="#-technologies">Technologies</a> ·
+  <a href="#-installer">Installer</a> ·
   <a href="#-démarrer">Démarrer</a> ·
   <a href="#-feuille-de-route">Feuille de route</a> ·
   <a href="#-licence">Licence</a>
@@ -281,7 +284,17 @@ Tous lisibles et versionnés, avec un champ `"version"`.
 | `.seserver` | Config serveur (TOML) | | `.seflow` | Réflexion IA d'un script (JSON) |
 | `.semanifest` | Assets + hash (JSON) | | `.sepak` | Archive de distribution (Zip) |
 
+## 📦 Installer
+
+Télécharge **`SimpleEngine-Setup-<version>-windows-x64.exe`** depuis la [dernière release](https://github.com/ThomasGJack/SimpleEngine/releases/latest) et lance-le : un clic sur **Installer**, sans droits administrateur. L'installeur **SimpleEngine Setup** (made by SimpleGames) crée les raccourcis, s'ajoute aux applications de Windows et sert ensuite de hub pour **mettre à jour**, **réparer** ou **désinstaller** le moteur.
+
+<p align="center"><img src="docs/images/installeur.jpg" alt="SimpleEngine Setup : installation en un clic, vitrine pendant la copie, hub des versions" width="100%"></p>
+
+Chaque release contient aussi la version portable (`.zip`), une version Linux, le **code source de la version** (`SimpleEngine-<version>-sources.zip`) et les empreintes `SHA256SUMS.txt`. Détails : [`docs/installeur.md`](docs/installeur.md).
+
 ## 🚀 Démarrer
+
+Pour compiler le moteur depuis les sources.
 
 ### Pré-requis
 
@@ -356,10 +369,14 @@ Le détail de chaque phase et de son critère de validation est dans [`ROADMAP.m
 | [`docs/deploiement.md`](docs/deploiement.md) | Déployer un serveur |
 | [`docs/blender.md`](docs/blender.md) | Générer des modèles 3D avec Blender |
 | [`docs/ui-design.md`](docs/ui-design.md) | Le design de l'interface |
+| [`docs/installeur.md`](docs/installeur.md) | L'installeur SimpleEngine Setup |
+| [Wiki](https://github.com/ThomasGJack/SimpleEngine/wiki) ([`docs/wiki/`](docs/wiki/Home.md)) | Guides, tutoriels, technologies du moteur |
+| [`docs/depot.md`](docs/depot.md) | Branches, protection de `main`, sortir une version |
+| [`CHANGELOG.md`](CHANGELOG.md) | Le journal des versions |
 
 ## 🤝 Contribuer
 
-Les issues (bugs, idées, questions) et les pull requests sont les bienvenues. Lis [`CONTRIBUTING.md`](CONTRIBUTING.md) avant de proposer une PR.
+Les issues (bugs, idées, questions) et les pull requests sont les bienvenues. Lis [`CONTRIBUTING.md`](CONTRIBUTING.md) avant de proposer une PR et respecte le [code de conduite](CODE_OF_CONDUCT.md). Une faille de sécurité se signale en privé : voir [`SECURITY.md`](SECURITY.md).
 
 ## 📜 Licence
 

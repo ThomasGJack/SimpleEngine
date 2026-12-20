@@ -1,0 +1,33 @@
+[package]
+name = "installer"
+description = "SimpleEngine Setup : installeur, mises à jour et désinstallation de SimpleEngine (made by SimpleGames)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "simpleengine-setup"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip.workspace = true
+ureq = { workspace = true, features = ["rustls"] }
+winit.workspace = true
+softbuffer.workspace = true
+tiny-skia.workspace = true
+ab_glyph.workspace = true
+image = { workspace = true, features = ["jpeg", "png"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
+[lints]
+workspace = true

@@ -1,0 +1,136 @@
+# Publication d'une version : pousser un tag « vX.Y.Z » (ou « vX.Y.Z-beta.1 » pour une
+# préversion) crée la release GitHub avec :
+#   - SimpleEngine-Setup-X.Y.Z-windows-x64.exe  l'installeur (made by SimpleGames)
+#   - SimpleEngine-X.Y.Z-windows-x64.zip        la version portable (sert aussi aux mises à jour du hub)
+#   - SimpleEngine-X.Y.Z-linux-x64(.zip)         les mêmes pour Linux
+#   - SimpleEngine-X.Y.Z-sources.zip             le code source de la version
+#   - SHA256SUMS.txt                             les empreintes, vérifiées par l'installeur
+# Les notes viennent de la section « [X.Y.Z] » de CHANGELOG.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag existant à (re)publier, ex. v0.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+  sources:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - name: Zip des sources
+        run: |
+          v="${{ needs.meta.outputs.version }}"
+          git archive --format=zip --prefix="SimpleEngine-$v/" -o "SimpleEngine-$v-sources.zip" HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources
+          path: SimpleEngine-*-sources.zip
+
+  windows:
+    needs: meta
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Installeur Windows
+        shell: pwsh
+        run: ./scripts/package-installer.ps1 -Version "${{ needs.meta.outputs.version }}" -Out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/SimpleEngine-Setup-*.exe
+            dist/SimpleEngine-*-windows-x64.zip
+
+  linux:
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - name: Dépendances système
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Installeur Linux
+        run: ./scripts/package-installer.sh "${{ needs.meta.outputs.version }}" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/SimpleEngine-Setup-*-linux-x64
+            dist/SimpleEngine-*-linux-x64.zip
+
+  publish:
+    needs: [meta, sources, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Empreintes et notes
+        run: |
+          v="${{ needs.meta.outputs.version }}"
+          cd files && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && cd ..
+          # Section « ## [v] » du CHANGELOG, jusqu'à la section suivante.
+          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "Version $v de SimpleEngine." > notes.md; fi
+          printf '\n---\n**Installer :** télécharge `SimpleEngine-Setup-%s-windows-x64.exe` et lance-le (aucun droit administrateur). Le code source est dans `SimpleEngine-%s-sources.zip`.\n' "$v" "$v" >> notes.md
+      - name: Créer la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ needs.meta.outputs.tag }}"; v="${{ needs.meta.outputs.version }}"
+          pre=""; case "$v" in *-*) pre="--prerelease" ;; esac
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" files/* --clobber
+          else
+            gh release create "$tag" files/* --title "SimpleEngine $v" --notes-file notes.md $pre
+          fi
