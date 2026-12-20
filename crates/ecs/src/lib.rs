@@ -6,6 +6,7 @@
 //!
 //! Phase 17 : composants 3D [`Transform3d`], [`Model3d`], [`Camera3d`], [`DirectionalLight`].
 //!
+//! Phase 33 : foules ([`CrowdSettings`], [`CrowdPriority`], [`CrowdOutfit`], [`CrowdStats`]).
 //! Phase 21 : [`ScatterField`] (champ d'occurrences massif : forêt d'un million d'arbres
 //! en un seul composant).
 //! Phase 25 : composants 2D avancés ([`Light2d`], [`Occluder2d`], [`Tilemap`],
@@ -21,6 +22,7 @@
 mod components;
 mod components2d;
 mod components3d;
+mod crowd;
 mod environment;
 mod error;
 mod material;
@@ -37,6 +39,10 @@ pub use components2d::{
     TileShape, Tilemap, Weather2d, Weather2dKind,
 };
 pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
+pub use crowd::{
+    CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdOutfit, CrowdPriority, CrowdPriorityLevel,
+    CrowdSettings, CrowdStats,
+};
 pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
 pub use material::{

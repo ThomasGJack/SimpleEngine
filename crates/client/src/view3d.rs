@@ -22,6 +22,8 @@ use se_render2d::{Facing, billboard_matrix};
 pub struct SceneModels {
     asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
+    /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
+    pub crowd: crate::crowd_view::CrowdView,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
@@ -149,6 +151,7 @@ impl SceneModels {
     pub fn new(asset_root: impl Into<PathBuf>) -> Self {
         let asset_root = asset_root.into();
         Self {
+            crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
@@ -223,6 +226,10 @@ pub struct Scene3d {
     pub instances: Vec<ModelInstance>,
     /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
     pub animations: Vec<(usize, String, f32, bool)>,
+    /// Entité de chaque instance (même ordre que `instances`).
+    pub entities: Vec<bevy_ecs::entity::Entity>,
+    /// Boîte englobante des personnages passés au chemin foule (cadrage automatique).
+    pub crowd_bounds: Option<(Vec3, Vec3)>,
     /// Personnages modulaires (phase 32) : instances à relier à leur palette d'os.
     pub characters: Vec<crate::character_view::CharacterSlot>,
     /// Palette d'os partagée par les pièces d'un même personnage (`Frame3d::joint_palette`).
@@ -361,6 +368,16 @@ impl Scene3d {
         }
     }
 
+    /// Boîte englobante des instances et des personnages de foule.
+    #[must_use]
+    pub fn bounds(&self, renderer: &Renderer3d) -> Option<(Vec3, Vec3)> {
+        let classic = renderer.scene_bounds(&self.all_instances(Vec3::new(0.0, 0.0, 1e6)));
+        match (classic, self.crowd_bounds) {
+            (Some((a, b)), Some((c, d))) => Some((a.min(c), b.max(d))),
+            (one, other) => one.or(other),
+        }
+    }
+
     /// Vêtements simulés (phase 32) : si le monde a une ressource non-`Send`
     /// [`crate::cloth_view::ClothSystem`], avance le tissu des personnages qui ont un `Cloth`
     /// (temps réel écoulé depuis l'appel précédent, borné à 1/30 s).
@@ -392,8 +409,8 @@ impl Scene3d {
     #[must_use]
     pub fn camera_or_framing(&self, renderer: &Renderer3d, aspect: f32) -> Camera3d {
         self.camera.unwrap_or_else(|| {
-            let (min, max) = renderer
-                .scene_bounds(&self.all_instances(Vec3::new(0.0, 0.0, 1e6)))
+            let (min, max) = self
+                .bounds(renderer)
                 .unwrap_or((Vec3::splat(-5.0), Vec3::splat(5.0)));
             Camera3d::framing(min, max, Vec3::new(0.9, 0.75, 1.3), aspect)
         })
@@ -489,6 +506,8 @@ where
         instances: Vec::new(),
         billboards: Vec::new(),
         animations: Vec::new(),
+        entities: Vec::new(),
+        crowd_bounds: None,
         characters: Vec::new(),
         joint_palette: Vec::new(),
         morph_weights: Vec::new(),
@@ -544,6 +563,7 @@ where
                 material: material.map(crate::effects3d::material_override),
                 morph_weights: None,
             });
+            scene.entities.push(entity);
             // Sans palette CPU, le GPU échantillonne l'`Animator`.
             if joints.is_none()
                 && let Some(animator) = entity_ref.get::<Animator>()
@@ -569,6 +589,8 @@ where
                 entity_ref.get::<se_character::LipSync>(),
                 &mut load_part,
             )?;
+            // Une entité par instance : le chemin foule (phase 33) les parcourt ensemble.
+            scene.entities.resize(scene.instances.len(), entity);
             slot.clip = entity_ref.get::<Animator>().map(|a| {
                 let time = a.time + alpha.clamp(0.0, 1.0) * step * a.speed;
                 (a.clip.clone(), time, a.looping)
@@ -691,6 +713,10 @@ pub fn render_window(
 ) -> Result<(FrameStatus, usize)> {
     sync_fields(world, models, renderer)?;
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
+    let agents = {
+        let (gpu, three) = renderer.gpu_and_3d()?;
+        models.crowd.extract(&mut scene, world, gpu, three)
+    };
     for error in resolve_shaders(&mut scene, models, renderer) {
         eprintln!("[rendu] {error}");
     }
@@ -709,13 +735,19 @@ pub fn render_window(
         sky: scene.sky,
         water: &scene.water,
         grass: &scene.grass,
+        crowd: &agents,
         time: scene.time,
         particles: &scene.particles,
         decals: &scene.decals,
         style: scene.style,
         ..se_render::Frame3d::new(camera, &instances)
     };
-    Ok((renderer.render_3d(&frame)?, instances.len()))
+    let status = renderer.render_3d(&frame)?;
+    if !agents.is_empty() {
+        let stats = models.crowd.stats(renderer.renderer_3d()?, None);
+        world.insert_resource(stats);
+    }
+    Ok((status, instances.len() + agents.len()))
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).
@@ -730,8 +762,38 @@ pub fn render_offscreen(
     size: (u32, u32),
     engine: &mut se_core::Engine,
     models: &mut SceneModels,
-    (eye, look_at): (Option<Vec3>, Option<Vec3>),
+    view: (Option<Vec3>, Option<Vec3>),
 ) -> Result<se_render::ImageData> {
+    offscreen_frame(renderer, size, engine, models, view, |r, f| r.render_3d(f))
+}
+
+/// Comme [`render_offscreen`], mais soumet l'image sans relire les pixels (mesures de
+/// performance, exemple `crowd --offscreen --bench`).
+///
+/// # Errors
+/// Modèle introuvable, erreur GPU.
+pub fn draw_offscreen(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+) -> Result<()> {
+    offscreen_frame(renderer, size, engine, models, (None, None), |r, f| {
+        r.draw_3d(f)
+    })
+}
+
+fn offscreen_frame<T>(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    (eye, look_at): (Option<Vec3>, Option<Vec3>),
+    render: impl FnOnce(
+        &mut OffscreenRenderer,
+        &se_render::Frame3d<'_>,
+    ) -> Result<T, se_render::RenderError>,
+) -> Result<T> {
     let alpha = engine.alpha();
     sync_fields(&mut engine.world, models, renderer)?;
     let mut load =
@@ -743,6 +805,10 @@ pub fn render_offscreen(
         models,
         &mut load,
     )?;
+    let agents = {
+        let (gpu, three) = renderer.gpu_and_3d()?;
+        models.crowd.extract(&mut scene, &engine.world, gpu, three)
+    };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);
     if !shader_errors.is_empty() {
         anyhow::bail!("{}", shader_errors.join(" ; "));
@@ -755,8 +821,8 @@ pub fn render_offscreen(
     let mut camera = scene.camera_or_framing(three, aspect);
     if let Some(eye) = eye {
         let target = look_at.unwrap_or_else(|| {
-            three
-                .scene_bounds(&scene.all_instances(eye))
+            scene
+                .bounds(three)
                 .map_or(Vec3::ZERO, |(min, max)| (min + max) * 0.5)
         });
         camera = Camera3d {
@@ -773,13 +839,19 @@ pub fn render_offscreen(
         sky: scene.sky,
         water: &scene.water,
         grass: &scene.grass,
+        crowd: &agents,
         time: scene.time,
         particles: &scene.particles,
         decals: &scene.decals,
         style: scene.style,
         ..se_render::Frame3d::new(camera, &instances)
     };
-    Ok(renderer.render_3d(&frame)?)
+    let image = render(renderer, &frame)?;
+    if !agents.is_empty() {
+        let stats = models.crowd.stats(renderer.renderer_3d()?, None);
+        engine.world.insert_resource(stats);
+    }
+    Ok(image)
 }
 
 #[cfg(test)]

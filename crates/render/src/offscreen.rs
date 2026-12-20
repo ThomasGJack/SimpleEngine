@@ -262,6 +262,35 @@ impl OffscreenRenderer {
         self.read_back(encoder)
     }
 
+    /// Rend une image 3D et la soumet au GPU sans relire les pixels (mesures de
+    /// performance : `GpuContext::wait_idle` pour attendre la fin du rendu).
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownModel`].
+    pub fn draw_3d(&mut self, frame: &Frame3d<'_>) -> Result<(), RenderError> {
+        self.renderer_3d()?;
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_encoder_3d"),
+            });
+        if let Some(three) = self.three.as_mut() {
+            three.draw(
+                &self.gpu,
+                &mut encoder,
+                &view,
+                (self.width, self.height),
+                frame,
+            )?;
+        }
+        self.gpu.queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
     /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels.
     fn read_back(&self, mut encoder: wgpu::CommandEncoder) -> Result<ImageData, RenderError> {
         // Les lignes copiées doivent être alignées sur 256 octets.

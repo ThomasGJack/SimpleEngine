@@ -44,6 +44,12 @@ pub use three::{
     ShadingModel, Skeleton, SkinData, SkinVertex, Sky, StyleMode, StyleSettings, SurfacePattern,
     Vertex3d, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
+pub use three::{
+    BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
+    CrowdModelId, CrowdPlanner, CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
+    IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
+    impostor_fade, joint_names, quantize_time, select_level,
+};
 pub use window::{FrameStatus, WindowRenderer};
 
 /// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,

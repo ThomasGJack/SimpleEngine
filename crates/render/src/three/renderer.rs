@@ -5,12 +5,15 @@ use std::collections::HashMap;
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
+use super::crowd_gpu::CrowdRenderer;
 use super::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
 use super::material::{MaterialOverride, OverrideGpu, ShaderId};
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
-use super::{Camera3d, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d};
+use super::{
+    Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
+};
 use crate::error::format_ids;
 use crate::{GpuContext, ImageData, RenderError};
 
@@ -86,6 +89,9 @@ pub struct Frame3d<'a> {
     /// Matrices d'os calculées hors du moteur de rendu, désignées par
     /// [`ModelInstance::joints`].
     pub joint_palette: &'a [Mat4],
+    /// Personnages de foule (phase 33) : animation sur GPU, LOD, imposteurs ; voir
+    /// [`Renderer3d::load_crowd_model`].
+    pub crowd: &'a [CrowdAgent],
     /// Poids de blend shapes désignés par [`ModelInstance::morph_weights`].
     pub morph_weights: &'a [f32],
     /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
@@ -114,6 +120,7 @@ impl<'a> Frame3d<'a> {
             instances,
             clear_color: [0.32, 0.45, 0.62, 1.0],
             joint_palette: &[],
+            crowd: &[],
             morph_weights: &[],
             sky: None,
             water: &[],
@@ -278,6 +285,8 @@ pub struct Renderer3d {
     instances: wgpu::Buffer,
     instance_capacity: usize,
     models: Vec<GpuModel>,
+    /// Chemin foule (phase 33), créé au premier modèle de foule.
+    crowd: Option<CrowdRenderer>,
     massive: MassiveRenderer,
     nature: NatureRenderer,
 }
@@ -837,6 +846,7 @@ impl Renderer3d {
             instances,
             instance_capacity,
             models: Vec::new(),
+            crowd: None,
             massive: MassiveRenderer::new(gpu, target_format),
             nature: NatureRenderer::new(gpu, target_format),
         })
@@ -1041,6 +1051,40 @@ impl Renderer3d {
             _textures: textures,
         });
         Ok(id)
+    }
+
+    /// Charge un personnage de foule (phase 33) : `lods[0]` complet (équipements fusionnés
+    /// par [`ModelData::merge_parts`]), puis jusqu'à 2 niveaux simplifiés (générés s'ils
+    /// manquent). Les instances se passent dans [`Frame3d::crowd`].
+    ///
+    /// # Errors
+    /// Voir [`CrowdRenderer::load_model`] (squelette absent ou différent entre niveaux…).
+    pub fn load_crowd_model(
+        &mut self,
+        gpu: &GpuContext,
+        name: &str,
+        lods: &[ModelData],
+    ) -> Result<CrowdModelId, RenderError> {
+        let crowd = self.crowd.get_or_insert_with(|| {
+            CrowdRenderer::new(
+                gpu,
+                self.target_format,
+                &self.scene_layout,
+                &self.shadow_layout,
+            )
+        });
+        crowd.load_model(gpu, name, lods)
+    }
+
+    /// Chemin foule (réglages, statistiques), s'il a été créé.
+    #[must_use]
+    pub fn crowd(&self) -> Option<&CrowdRenderer> {
+        self.crowd.as_ref()
+    }
+
+    /// Chemin foule modifiable (réglages), s'il a été créé.
+    pub fn crowd_mut(&mut self) -> Option<&mut CrowdRenderer> {
+        self.crowd.as_mut()
     }
 
     /// Noms des blend shapes du modèle `id` (ordre des poids de
@@ -1390,13 +1434,25 @@ impl Renderer3d {
 
         let aspect = size.0 as f32 / size.1 as f32;
         let light = &frame.light;
-        let (center, radius) = self
-            .scene_bounds(frame.instances)
-            .map_or((Vec3::ZERO, 10.0), |(min, max)| {
-                ((min + max) * 0.5, (max - min).length() * 0.5)
+        let mut bounds = self.scene_bounds(frame.instances);
+        let mut crowd_shadows = false;
+        if let Some(crowd) = self.crowd.as_mut() {
+            crowd.prepare(gpu, frame, aspect)?;
+            crowd_shadows = crowd.casts_shadows();
+            if let Some((lo, hi)) = crowd.bounds() {
+                bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+            }
+        } else if !frame.crowd.is_empty() {
+            return Err(RenderError::UnknownModel {
+                requested: frame.crowd[0].model.0,
+                existing: "aucun modèle de foule (Renderer3d::load_crowd_model)".to_owned(),
             });
+        }
+        let (center, radius) = bounds.map_or((Vec3::ZERO, 10.0), |(min, max)| {
+            ((min + max) * 0.5, (max - min).length() * 0.5)
+        });
         let light_vp = light.shadow_view_projection(center, radius);
-        let shadows = light.shadows && !raw.is_empty();
+        let shadows = light.shadows && (!raw.is_empty() || crowd_shadows);
         let uniform = SceneUniform {
             view_proj: frame.camera.view_projection(aspect).to_cols_array_2d(),
             light_view_proj: light_vp.to_cols_array_2d(),
@@ -1461,6 +1517,9 @@ impl Renderer3d {
                         }
                     }
                 }
+                if let Some(crowd) = &self.crowd {
+                    crowd.draw_shadow(&mut pass, &self.shadow_group);
+                }
             }
         }
 
@@ -1515,6 +1574,9 @@ impl Renderer3d {
             });
             if frame.sky.is_some() {
                 self.nature.draw_sky(&mut pass);
+            }
+            if let Some(crowd) = &self.crowd {
+                crowd.draw_main(&mut pass, &self.scene_group);
             }
             self.massive.draw(&mut pass);
             if !raw.is_empty() {
