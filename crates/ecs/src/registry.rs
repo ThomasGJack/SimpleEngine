@@ -12,7 +12,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::{Camera3d, DirectionalLight, EcsError, Model3d, Name, Sprite, Transform, Transform3d};
+use crate::{
+    Animator, Billboard, Camera3d, DirectionalLight, EcsError, Light2d, Lighting2d, Model3d, Name,
+    Occluder2d, ParallaxLayer, PixelStyle, Sprite, SpriteNormal, Tilemap, Transform, Transform3d,
+    Weather2d,
+};
 
 /// Composants d'une entité sous forme JSON, triés par nom (sortie déterministe).
 pub type SerializedComponents = BTreeMap<String, Value>;
@@ -76,6 +80,18 @@ impl ComponentRegistry {
         let _ = registry.register::<Model3d>("Model3d");
         let _ = registry.register::<Camera3d>("Camera3d");
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
+        let _ = registry.register::<Animator>("Animator");
+        // Phase 25 : 2D avancée.
+        let _ = registry.register::<Lighting2d>("Lighting2d");
+        let _ = registry.register::<Light2d>("Light2d");
+        let _ = registry.register::<Occluder2d>("Occluder2d");
+        let _ = registry.register::<SpriteNormal>("SpriteNormal");
+        let _ = registry.register::<ParallaxLayer>("ParallaxLayer");
+        let _ = registry.register::<Weather2d>("Weather2d");
+        let _ = registry.register::<PixelStyle>("PixelStyle");
+        let _ = registry.register::<Tilemap>("Tilemap");
+        let _ = registry.register::<Billboard>("Billboard");
+        let _ = registry.register::<crate::UiLabel>("UiLabel");
         registry
     }
 
@@ -249,7 +265,8 @@ mod tests {
             .to_string();
         assert!(
             err.starts_with("composant « Health » inconnu ; composants enregistrés : ")
-                && err.contains("Model3d, Name, Sprite, Transform, Transform3d"),
+                && err.contains("Model3d, Name, Occluder2d")
+                && err.contains("Sprite, SpriteNormal, Tilemap, Transform, Transform3d"),
             "{err}"
         );
     }

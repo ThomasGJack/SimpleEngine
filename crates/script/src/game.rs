@@ -117,6 +117,15 @@ pub enum AudioRequest {
     },
     /// Arrête la musique.
     StopMusic,
+    /// Demande un état de musique dynamique (`audio/music.toml`), ex. « combat ».
+    MusicState {
+        /// Nom de l'état.
+        state: String,
+        /// Durée en secondes ; `None` = jusqu'à `release`.
+        hold_secs: Option<f32>,
+        /// `true` : retire la demande au lieu de la poser.
+        release: bool,
+    },
     /// Change le volume d'un bus (0 à 1).
     Volume {
         /// Bus.

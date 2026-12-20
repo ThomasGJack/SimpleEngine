@@ -25,6 +25,15 @@ use crate::{McpConfig, McpRequest, Permission, ToolContent, ToolDef, tool_defs};
 
 /// Le moteur doit répondre en moins de ce délai (il traite les requêtes entre deux images).
 const ENGINE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Outils longs (rendu d'une vidéo image par image, simulation enregistrée) : délai étendu.
+const LONG_TOOL_TIMEOUT: Duration = Duration::from_secs(900);
+
+fn engine_timeout(tool: &str) -> Duration {
+    match tool {
+        "cine_export_video" | "replay_record" => LONG_TOOL_TIMEOUT,
+        _ => ENGINE_TIMEOUT,
+    }
+}
 
 const INSTRUCTIONS: &str = "SimpleEngine : moteur de jeu 2D. Repère Y vers le haut, 1 unité = 1 mètre. \
 Les entités ont un ID stable ; les composants de base sont Name (texte), Transform \
@@ -153,17 +162,18 @@ impl ServerHandler for EngineServer {
             ));
         }
         let args = Value::Object(request.arguments.unwrap_or_default());
+        let timeout = engine_timeout(&tool);
         let (message, reply) = McpRequest::new(client, tool, args);
         if self.requests.send(message).is_err() {
             return error("le moteur est arrêté".to_owned());
         }
-        match tokio::time::timeout(ENGINE_TIMEOUT, reply).await {
+        match tokio::time::timeout(timeout, reply).await {
             Ok(Ok(Ok(content))) => Ok(CallToolResult::success(to_blocks(content)).into()),
             Ok(Ok(Err(message))) => error(message),
             Ok(Err(_)) => error("le moteur a abandonné la requête".to_owned()),
             Err(_) => error(format!(
                 "le moteur n'a pas répondu en {} s (fenêtre figée ou en pause de débogage ?)",
-                ENGINE_TIMEOUT.as_secs()
+                timeout.as_secs()
             )),
         }
     }

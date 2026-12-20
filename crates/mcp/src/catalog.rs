@@ -1,0 +1,390 @@
+//! Phase 42 : catalogue des outils MCP.
+//!
+//! - [`tool_group`] range chaque outil dans un groupe, d'après une table puis d'après des
+//!   mots du nom : un outil ajouté par un autre module est classé sans rien déclarer.
+//! - [`AppTools`] : ressource du monde où une application (éditeur, serveur de jeu) dépose
+//!   ses outils propres, pour que `find_tools` et `tool_coverage` les voient aussi.
+//! - [`DOMAINS`] : les domaines que le MCP doit couvrir (`ROADMAP.md`, phase 42) ;
+//!   [`domain_coverage`] dit lesquels ont au moins un outil.
+
+use bevy_ecs::prelude::{Resource, World};
+use serde_json::{Map, Value, json};
+
+use crate::dispatch::{Out, json_text};
+use crate::tools::object;
+use crate::{Permission, ToolContent, ToolDef};
+
+/// Outils propres à l'application (éditeur, serveur), en plus de [`crate::tool_defs`].
+#[derive(Resource, Debug, Clone, Default)]
+pub struct AppTools(pub Vec<ToolDef>);
+
+/// Tous les outils servis : ceux de `se_mcp` puis ceux de l'application.
+#[must_use]
+pub fn all_tools(world: &World) -> Vec<ToolDef> {
+    let mut defs = crate::tool_defs();
+    if let Some(app) = world.get_resource::<AppTools>() {
+        for def in &app.0 {
+            if !defs.iter().any(|d| d.name == def.name) {
+                defs.push(def.clone());
+            }
+        }
+    }
+    defs
+}
+
+/// Groupes connus, dans l'ordre d'affichage.
+const GROUPS: &[(&str, &[&str])] = &[
+    (
+        "scène",
+        &[
+            "create_entity",
+            "delete_entity",
+            "set_component",
+            "get_component",
+            "remove_component",
+            "query_entities",
+            "load_scene",
+            "save_scene",
+            "new_scene",
+            "undo",
+            "redo",
+        ],
+    ),
+    (
+        "exécution",
+        &["run", "pause", "step", "stop", "screenshot", "get_logs"],
+    ),
+    (
+        "scripts",
+        &[
+            "write_script",
+            "reload_script",
+            "check_script",
+            "explain_script",
+            "get_script_flow",
+        ],
+    ),
+    ("ressources", &["list_resources", "push_assets"]),
+    ("build", &["build_game", "build_status"]),
+    (
+        "assets",
+        &[
+            "find_unused_assets",
+            "asset_report",
+            "build_atlas",
+            "compress_textures",
+            "import_asset",
+        ],
+    ),
+    (
+        "prefabs",
+        &["prefab_create", "prefab_variant", "prefab_instantiate"],
+    ),
+    (
+        "données de jeu",
+        &[
+            "list_input_actions",
+            "set_input_action",
+            "list_translations",
+            "set_translation",
+            "check_sound",
+        ],
+    ),
+    (
+        "serveur",
+        &["list_players", "server_metrics", "spawn_bots", "kick_bots"],
+    ),
+    ("éditeur", &["select_entity", "focus_view", "clear_console"]),
+    (
+        "génération",
+        &[
+            "generate_model",
+            "generate_model_from_image",
+            "generate_texture",
+            "generate_sound",
+            "generate_music",
+            "generate_voice",
+            "get_style_guide",
+            "set_style_guide",
+        ],
+    ),
+    (
+        "jeu complet",
+        &[
+            "list_game_templates",
+            "create_game",
+            "list_games",
+            "get_game",
+            "generate_level",
+            "create_npc",
+            "create_quest",
+            "balance_game",
+        ],
+    ),
+    ("catalogue", &["find_tools", "tool_coverage"]),
+    (
+        "jouer",
+        &[
+            "view_from",
+            "record_video",
+            "read_ui",
+            "observe",
+            "press_action",
+            "playtest_report",
+            "bot_goto",
+        ],
+    ),
+];
+
+/// Mots du nom → groupe, pour les outils absents de la table.
+const KEYWORDS: &[(&str, &str)] = &[
+    ("tilemap_", "2d"),
+    ("cine_", "cinématique"),
+    ("photo_", "cinématique"),
+    ("replay_", "cinématique"),
+    ("sprite_", "pixel art"),
+    ("anim_", "pixel art"),
+    ("_resource", "ressources"),
+    ("script", "scripts"),
+    ("material", "rendu"),
+    ("model", "rendu"),
+    ("light", "rendu"),
+    ("render", "rendu"),
+    ("camera", "rendu"),
+    ("terrain", "monde"),
+    ("vegetation", "monde"),
+    ("foliage", "monde"),
+    ("sound", "audio"),
+    ("audio", "audio"),
+    ("music", "audio"),
+    ("ui_", "interface"),
+    ("_ui", "interface"),
+    ("bot", "serveur"),
+    ("player", "serveur"),
+    ("build", "build"),
+    ("deploy", "déploiement"),
+    ("backup", "déploiement"),
+    ("play", "playtest"),
+    ("video", "exécution"),
+    ("view", "exécution"),
+];
+
+/// Groupe d'un outil (« autre » si rien ne correspond).
+#[must_use]
+pub fn tool_group(name: &str) -> &'static str {
+    for (group, names) in GROUPS {
+        if names.contains(&name) {
+            return group;
+        }
+    }
+    KEYWORDS
+        .iter()
+        .find(|(word, _)| name.contains(word))
+        .map_or("autre", |(_, group)| group)
+}
+
+/// Domaine que le MCP doit couvrir, reconnu par des mots dans le nom des outils.
+#[derive(Debug, Clone, Copy)]
+pub struct Domain {
+    /// Nom affiché.
+    pub name: &'static str,
+    /// Mots cherchés dans le nom des outils.
+    pub keywords: &'static [&'static str],
+}
+
+/// Domaines de la phase 42 (`ROADMAP.md`).
+pub const DOMAINS: &[Domain] = &[
+    Domain {
+        name: "rendu",
+        keywords: &["screenshot", "render", "camera", "video", "view"],
+    },
+    Domain {
+        name: "matériaux",
+        keywords: &["material"],
+    },
+    Domain {
+        name: "lumières",
+        keywords: &["light"],
+    },
+    Domain {
+        name: "terrain",
+        keywords: &["terrain"],
+    },
+    Domain {
+        name: "végétation",
+        keywords: &["vegetation", "foliage", "grass", "tree"],
+    },
+    Domain {
+        name: "animations",
+        keywords: &["anim"],
+    },
+    Domain {
+        name: "UI",
+        keywords: &["ui_", "_ui"],
+    },
+    Domain {
+        name: "audio",
+        keywords: &["sound", "audio", "music"],
+    },
+    Domain {
+        name: "build",
+        keywords: &["build"],
+    },
+];
+
+/// Pour chaque domaine, les outils qui le couvrent (liste vide = manque).
+#[must_use]
+pub fn domain_coverage(defs: &[ToolDef]) -> Vec<(&'static str, Vec<&'static str>)> {
+    DOMAINS
+        .iter()
+        .map(|d| {
+            let tools = defs
+                .iter()
+                .filter(|t| d.keywords.iter().any(|k| t.name.contains(k)))
+                .map(|t| t.name)
+                .collect();
+            (d.name, tools)
+        })
+        .collect()
+}
+
+fn permission_name(p: Permission) -> &'static str {
+    match p {
+        Permission::Read => "read",
+        Permission::Scenes => "scenes",
+        Permission::Scripts => "scripts",
+        Permission::Run => "run",
+    }
+}
+
+/// Première phrase d'une description.
+fn summary(description: &str) -> &str {
+    description
+        .find(". ")
+        .map_or(description, |i| &description[..=i])
+}
+
+pub(crate) fn defs() -> Vec<ToolDef> {
+    vec![
+        ToolDef {
+            name: "find_tools",
+            description: "Trouve les outils utiles : renvoie nom, groupe, permission et résumé de chaque outil, filtrés par `query` (mots du nom ou de la description, sans accents requis) et/ou `group` ; sans argument, liste les groupes et leur nombre d'outils. À appeler en premier quand on ne sait pas quel outil utiliser.",
+            schema: object(
+                json!({
+                    "query": { "type": "string" },
+                    "group": { "type": "string" }
+                }),
+                &[],
+            ),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "tool_coverage",
+            description: "Couverture du MCP : pour chaque domaine du moteur (rendu, matériaux, lumières, terrain, végétation, animations, UI, audio, build), les outils qui le couvrent et ceux qui manquent.",
+            schema: object(json!({}), &[]),
+            permission: Permission::Read,
+        },
+    ]
+}
+
+fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            other => other,
+        })
+        .collect()
+}
+
+pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
+    let defs = all_tools(world);
+    let query = args.get("query").and_then(Value::as_str).map(fold);
+    let group = args.get("group").and_then(Value::as_str).map(fold);
+    if query.is_none() && group.is_none() {
+        let mut groups: Vec<(&str, usize)> = Vec::new();
+        for def in &defs {
+            let g = tool_group(def.name);
+            match groups.iter_mut().find(|(n, _)| *n == g) {
+                Some((_, count)) => *count += 1,
+                None => groups.push((g, 1)),
+            }
+        }
+        let list: Vec<Value> = groups
+            .iter()
+            .map(|(g, n)| json!({ "group": g, "tools": n }))
+            .collect();
+        let s = format!("{} outils en {} groupes", defs.len(), groups.len());
+        return Ok((
+            vec![json_text(&json!({ "total": defs.len(), "groups": list }))],
+            s,
+        ));
+    }
+    let words: Vec<String> = query
+        .as_deref()
+        .map(|q| q.split_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let rows: Vec<Value> = defs
+        .iter()
+        .filter(|d| {
+            group
+                .as_deref()
+                .is_none_or(|g| fold(tool_group(d.name)) == g)
+        })
+        .filter(|d| {
+            let hay = fold(&format!("{} {}", d.name, d.description));
+            words.iter().all(|w| hay.contains(w.as_str()))
+        })
+        .map(|d| {
+            json!({
+                "name": d.name,
+                "group": tool_group(d.name),
+                "permission": permission_name(d.permission),
+                "summary": summary(d.description),
+            })
+        })
+        .collect();
+    if rows.is_empty() {
+        let mut groups: Vec<&str> = defs.iter().map(|d| tool_group(d.name)).collect();
+        groups.sort_unstable();
+        groups.dedup();
+        return Err(format!(
+            "aucun outil ne correspond ; groupes existants : {} (appelez find_tools sans argument pour la liste)",
+            groups.join(", ")
+        ));
+    }
+    let s = format!("{} outil(s) trouvé(s)", rows.len());
+    Ok((vec![json_text(&json!({ "tools": rows }))], s))
+}
+
+pub(crate) fn tool_coverage(world: &World) -> Out {
+    let defs = all_tools(world);
+    let coverage = domain_coverage(&defs);
+    let covered = coverage.iter().filter(|(_, t)| !t.is_empty()).count();
+    let rows: Vec<Value> = coverage
+        .iter()
+        .map(|(d, t)| json!({ "domain": d, "tools": t, "covered": !t.is_empty() }))
+        .collect();
+    let missing: Vec<&str> = coverage
+        .iter()
+        .filter(|(_, t)| t.is_empty())
+        .map(|(d, _)| *d)
+        .collect();
+    let s = format!("{covered}/{} domaines couverts", coverage.len());
+    Ok((
+        vec![
+            ToolContent::Text(if missing.is_empty() {
+                s.clone()
+            } else {
+                format!("{s} ; manquent : {}", missing.join(", "))
+            }),
+            json_text(&json!({ "total_tools": defs.len(), "domains": rows })),
+        ],
+        s,
+    ))
+}

@@ -129,6 +129,56 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
             ),
             permission: Scenes,
         },
+        ToolDef {
+            name: "sprite_add_layer",
+            description: "Ajoute un calque (`name`, défaut « calque N ») au-dessus des autres, transparent sur toutes les frames. Renvoie son indice. Annulable.",
+            schema: object(
+                json!({ "path": path_prop(), "name": { "type": "string" } }),
+                &["path"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "sprite_set_layer",
+            description: "Règle un calque (`layer`, indice) : `name` (renommer), `visible` (masquer/afficher), `opacity` (0 à 255). Annulable.",
+            schema: object(
+                json!({
+                    "path": path_prop(),
+                    "layer": { "type": "integer", "minimum": 0 },
+                    "name": { "type": "string" },
+                    "visible": { "type": "boolean" },
+                    "opacity": { "type": "integer", "minimum": 0, "maximum": 255 }
+                }),
+                &["path", "layer"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "sprite_remove_layer",
+            description: "Supprime le calque `layer` (indice) sur toutes les frames ; demande `confirm: true`. Le dernier calque ne peut pas être supprimé. Annulable.",
+            schema: object(
+                json!({
+                    "path": path_prop(),
+                    "layer": { "type": "integer", "minimum": 0 },
+                    "confirm": { "type": "boolean" }
+                }),
+                &["path", "layer"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "anim_remove_frame",
+            description: "Supprime la frame `frame` (indice) ; demande `confirm: true`. Les clips sont décalés. La dernière frame ne peut pas être supprimée. Annulable.",
+            schema: object(
+                json!({
+                    "path": path_prop(),
+                    "frame": { "type": "integer", "minimum": 0 },
+                    "confirm": { "type": "boolean" }
+                }),
+                &["path", "frame"],
+            ),
+            permission: Scenes,
+        },
     ]
 }
 
@@ -454,6 +504,80 @@ impl ToolContext<'_> {
         ))
     }
 
+    fn sprite_add_layer(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let rel = self.sprite_rel(args)?;
+        let mut doc = self.load_sprite(&rel)?;
+        let name = args
+            .get("name")
+            .and_then(Value::as_str)
+            .map_or_else(|| format!("calque {}", doc.layers.len() + 1), str::to_owned);
+        let index = doc.add_layer(name.clone());
+        self.save_sprite(client, "sprite_add_layer", &doc, &rel)?;
+        let summary = format!("calque {index} « {name} » ajouté à « {rel} »");
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn sprite_set_layer(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let rel = self.sprite_rel(args)?;
+        let mut doc = self.load_sprite(&rel)?;
+        let index = opt_usize(args, "layer")?.ok_or("argument « layer » manquant (indice)")?;
+        let count = doc.layers.len();
+        let layer = doc.layers.get_mut(index).ok_or_else(|| {
+            format!(
+                "calque {index} introuvable dans « {rel} » : {count} calque(s), indices 0 à {}",
+                count.saturating_sub(1)
+            )
+        })?;
+        if let Some(name) = args.get("name").and_then(Value::as_str) {
+            name.clone_into(&mut layer.name);
+        }
+        if let Some(visible) = args.get("visible").and_then(Value::as_bool) {
+            layer.visible = visible;
+        }
+        if let Some(opacity) = opt_u32(args, "opacity")? {
+            layer.opacity = u8::try_from(opacity.min(255)).unwrap_or(u8::MAX);
+        }
+        let summary = format!(
+            "calque {index} « {} » : visible {}, opacité {}",
+            layer.name, layer.visible, layer.opacity
+        );
+        self.save_sprite(client, "sprite_set_layer", &doc, &rel)?;
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn sprite_remove_layer(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let rel = self.sprite_rel(args)?;
+        let mut doc = self.load_sprite(&rel)?;
+        let layer = opt_usize(args, "layer")?.ok_or("argument « layer » manquant (indice)")?;
+        if !crate::dispatch::confirmed(args) {
+            return Err(format!(
+                "confirmation requise : supprimer le calque {layer} de « {rel} » ? Rappelez sprite_remove_layer avec \"confirm\": true"
+            ));
+        }
+        doc.remove_layer(layer).map_err(|e| e.to_string())?;
+        self.save_sprite(client, "sprite_remove_layer", &doc, &rel)?;
+        let summary = format!("calque {layer} supprimé de « {rel} »");
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn anim_remove_frame(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let rel = self.sprite_rel(args)?;
+        let mut doc = self.load_sprite(&rel)?;
+        let frame = opt_usize(args, "frame")?.ok_or("argument « frame » manquant (indice)")?;
+        if !crate::dispatch::confirmed(args) {
+            return Err(format!(
+                "confirmation requise : supprimer la frame {frame} de « {rel} » ? Rappelez anim_remove_frame avec \"confirm\": true"
+            ));
+        }
+        doc.remove_frame(frame).map_err(|e| e.to_string())?;
+        self.save_sprite(client, "anim_remove_frame", &doc, &rel)?;
+        let summary = format!(
+            "frame {frame} supprimée de « {rel} » ({} frames)",
+            doc.frames.len()
+        );
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
     /// Outils pixel art ; `None` si `tool` n'en fait pas partie.
     pub(crate) fn call_pixel(
         &mut self,
@@ -469,6 +593,10 @@ impl ToolContext<'_> {
             "anim_add_frame" => self.anim_add_frame(client, args),
             "anim_set_timing" => self.anim_set_timing(client, args),
             "anim_generate" => self.anim_generate(client, args),
+            "sprite_add_layer" => self.sprite_add_layer(client, args),
+            "sprite_set_layer" => self.sprite_set_layer(client, args),
+            "sprite_remove_layer" => self.sprite_remove_layer(client, args),
+            "anim_remove_frame" => self.anim_remove_frame(client, args),
             _ => return None,
         })
     }

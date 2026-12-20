@@ -22,6 +22,10 @@ pub const DEFAULT_TICK_BUDGET: Duration = Duration::from_millis(250);
 
 struct Loaded {
     source: String,
+    /// Fonction principale du fichier (couverture de lignes, phase 44).
+    main: Option<Function>,
+    /// Compteurs de couverture au dernier tick tracé, par ligne.
+    hits: BTreeMap<u32, i64>,
     on_tick: Option<Function>,
     /// `on_start()` des scripts globaux.
     on_start: Option<Function>,
@@ -63,6 +67,13 @@ pub struct ScriptHost {
     reloads: u64,
     /// Messages et erreurs des scripts (console, `get_logs`).
     pub logs: ScriptLogs,
+    /// Phase 44 : trace des lignes exécutées (couverture Luau ; désactivée par défaut).
+    tracing: bool,
+    /// Lignes vues pendant le dernier tick où le script a tourné, par script.
+    last_trace: BTreeMap<String, Vec<u32>>,
+    /// Numéro du dernier tick tracé, et tick où chaque ligne a tourné pour la dernière fois.
+    trace_tick: u64,
+    line_ticks: BTreeMap<String, BTreeMap<u32, u64>>,
 }
 
 fn readonly_hint(message: String) -> String {
@@ -122,6 +133,80 @@ impl ScriptHost {
             budget: DEFAULT_TICK_BUDGET,
             reloads: 0,
             logs: ScriptLogs::default(),
+            tracing: false,
+            last_trace: BTreeMap::new(),
+            trace_tick: 0,
+            line_ticks: BTreeMap::new(),
+        })
+    }
+
+    /// Phase 44 : active ou coupe la trace des lignes exécutées (panneau « Réflexion IA »,
+    /// outil `get_script_flow`). Coûte un peu de temps à chaque appel de fonction Luau.
+    ///
+    /// Les scripts chargés sont recompilés avec (ou sans) la couverture de lignes Luau.
+    pub fn set_tracing(&mut self, on: bool) {
+        if self.tracing == on {
+            return;
+        }
+        self.tracing = on;
+        self.last_trace.clear();
+        self.line_ticks.clear();
+        let loaded: Vec<(String, String)> = self
+            .scripts
+            .iter()
+            .map(|(n, l)| (n.clone(), l.source.clone()))
+            .collect();
+        for (name, source) in loaded {
+            if let Err(e) = self.compile(&name, source) {
+                self.logs.push_lua_error(&name, &e.to_string());
+            }
+        }
+    }
+
+    /// Vrai si la trace est active.
+    #[must_use]
+    pub fn tracing(&self) -> bool {
+        self.tracing
+    }
+
+    /// Compare les compteurs de couverture au tick précédent : lignes exécutées ce tick.
+    fn collect_trace(&mut self) {
+        self.trace_tick += 1;
+        for (name, loaded) in &mut self.scripts {
+            let Some(main) = &loaded.main else { continue };
+            let hits = coverage_hits(main);
+            let ran: Vec<u32> = hits
+                .iter()
+                .filter(|(line, count)| loaded.hits.get(line).is_none_or(|old| *count > old))
+                .map(|(line, _)| *line)
+                .collect();
+            loaded.hits = hits;
+            if !ran.is_empty() {
+                let ticks = self.line_ticks.entry(name.clone()).or_default();
+                for line in &ran {
+                    ticks.insert(*line, self.trace_tick);
+                }
+                self.last_trace.insert(name.clone(), ran);
+            }
+        }
+    }
+
+    /// Lignes de `name` vues pendant le dernier tick où il a tourné (trace active).
+    #[must_use]
+    pub fn traced_lines(&self, name: &str) -> &[u32] {
+        self.last_trace.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    /// Lignes de `name` exécutées pendant les `ticks` derniers ticks tracés, avec leur âge
+    /// en ticks (0 = dernier tick). Sert à garder allumée une branche qui n'a duré qu'un tick.
+    #[must_use]
+    pub fn recent_lines(&self, name: &str, ticks: u64) -> Vec<(u32, u64)> {
+        self.line_ticks.get(name).map_or_else(Vec::new, |lines| {
+            lines
+                .iter()
+                .map(|(line, at)| (*line, self.trace_tick.saturating_sub(*at)))
+                .filter(|(_, age)| *age < ticks)
+                .collect()
         })
     }
 
@@ -242,14 +327,18 @@ impl ScriptHost {
         meta.set("__index", self.api.clone())?;
         env.set_metatable(Some(meta))?;
         self.arm();
+        let compiler =
+            mlua::chunk::Compiler::new().set_coverage_level(if self.tracing { 2 } else { 0 });
         let result = self
             .lua
             .load(&source)
             .set_name(format!("={name}"))
             .set_environment(env.clone())
-            .exec();
+            .set_compiler(compiler)
+            .into_function()
+            .and_then(|f| f.call::<()>(()).map(|()| f));
         self.disarm();
-        result?;
+        let main = result?;
         let on_tick: Option<Function> = env.raw_get("on_tick")?;
         let on_start: Option<Function> = env.raw_get("on_start")?;
         env.set_readonly(true);
@@ -257,6 +346,14 @@ impl ScriptHost {
             name.to_owned(),
             Loaded {
                 source,
+                // Les lignes du chargement (définitions de fonctions) ne comptent pas
+                // comme « exécutées pendant un tick ».
+                hits: if self.tracing {
+                    coverage_hits(&main)
+                } else {
+                    BTreeMap::new()
+                },
+                main: self.tracing.then_some(main),
                 on_tick,
                 on_start,
                 last_error: None,
@@ -353,6 +450,9 @@ impl ScriptHost {
     /// d'appels réussis. Les erreurs vont dans [`Self::logs`] sans arrêter les autres scripts.
     pub fn run_tick(&mut self, world: &mut World, dt: f32) -> usize {
         let ok = self.run_tick_inner(world, dt);
+        if self.tracing {
+            self.collect_trace();
+        }
         // Les fronts d'actions (just_pressed…) ont été vus par ce tick.
         if let Some(mut actions) = world.get_resource_mut::<crate::ScriptActions>() {
             actions.end_tick();
@@ -479,4 +579,19 @@ pub fn run_scripts(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     host.run_tick(world, dt);
     world.insert_non_send(host);
+}
+
+/// Compteurs de passage par ligne (couverture Luau) de `main` et de ses fonctions.
+fn coverage_hits(main: &Function) -> BTreeMap<u32, i64> {
+    let mut hits: BTreeMap<u32, i64> = BTreeMap::new();
+    main.coverage(|info| {
+        for (line, count) in info.hits.iter().enumerate() {
+            if *count > 0
+                && let Ok(line) = u32::try_from(line)
+            {
+                *hits.entry(line).or_default() += i64::from(*count);
+            }
+        }
+    });
+    hits
 }
