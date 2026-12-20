@@ -172,7 +172,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** machine à états, blend trees, IK pieds et mains, ragdoll, retargeting, émotes, interactions à deux, import Mixamo.
 - **Validé si :** un personnage marche sur un escalier sans glisser, et deux joueurs se serrent la main en réseau.
 
-### [ ] Phase 32 — Créateur de personnage
+### [x] Phase 32 — Créateur de personnage
 - **Livrables :** personnages modulaires (corps, visage, coiffure, habits), blend shapes, lip sync, vêtements simulés (NeDO), créateur en jeu.
 - **Validé si :** 50 personnages différents générés par l'IA et sauvegardés.
 

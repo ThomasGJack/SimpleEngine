@@ -38,11 +38,11 @@ pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, BUILTIN_MODELS, Camera3d,
     DecalInstance, DecalKind, DirectionalLight, EffectsRenderer, EmitterKind, FieldId,
     FieldSettings, FoliageParams, Frame3d, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
-    MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData, ModelData, ModelId,
-    ModelInstance, NatureRenderer, NodeData, ParticleParams, ParticleSystem, Renderer3d,
-    SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId, ShadingModel, Skeleton, SkinData,
-    SkinVertex, Sky, StyleMode, StyleSettings, SurfacePattern, Vertex3d, WaterSurface,
-    sky_radiance_cpu, sun_transmittance,
+    MAX_MORPH_TARGETS, MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData,
+    ModelData, ModelId, ModelInstance, MorphTarget, NatureRenderer, NodeData, ParticleParams,
+    ParticleSystem, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId,
+    ShadingModel, Skeleton, SkinData, SkinVertex, Sky, StyleMode, StyleSettings, SurfacePattern,
+    Vertex3d, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use window::{FrameStatus, WindowRenderer};
 

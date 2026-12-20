@@ -43,3 +43,28 @@ pub fn sound_info(path: impl AsRef<Path>) -> Result<SoundInfo, AudioError> {
         rms: (sum / count).sqrt() as f32,
     })
 }
+
+/// Enveloppe d'amplitude (RMS par fenêtre) d'un son, à `rate` valeurs par seconde : sert au
+/// lip sync par amplitude (phase 32).
+///
+/// # Errors
+/// [`AudioError::Load`] si le fichier est absent ou illisible.
+pub fn sound_envelope(path: impl AsRef<Path>, rate: f32) -> Result<Vec<f32>, AudioError> {
+    let path = path.as_ref();
+    let data = StaticSoundData::from_file(path).map_err(|e| AudioError::Load {
+        path: path.to_path_buf(),
+        reason: e.to_string(),
+    })?;
+    let window = ((data.sample_rate as f32 / rate.max(1.0)) as usize).max(1);
+    Ok(data
+        .frames
+        .chunks(window)
+        .map(|chunk| {
+            let sum: f32 = chunk
+                .iter()
+                .map(|f| 0.5 * (f.left * f.left + f.right * f.right))
+                .sum();
+            (sum / chunk.len() as f32).sqrt()
+        })
+        .collect())
+}

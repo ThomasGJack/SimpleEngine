@@ -14,8 +14,11 @@
 
 pub mod admin_panel;
 pub mod capture;
+pub mod character_view;
 pub mod chat_overlay;
+pub mod cloth_view;
 pub mod console;
+pub mod creator;
 pub mod demo;
 pub mod effects3d;
 pub mod game;
