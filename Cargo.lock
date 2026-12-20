@@ -4460,6 +4460,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_brain"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_nav",
+ "se_script",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_build"
 version = "0.1.0"
 dependencies = [
@@ -4711,6 +4729,7 @@ dependencies = [
  "se_assetpipe",
  "se_assets",
  "se_audio",
+ "se_brain",
  "se_build",
  "se_building",
  "se_character",

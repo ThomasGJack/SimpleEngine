@@ -30,6 +30,7 @@ se_gen.workspace = true
 se_gamegen.workspace = true
 se_world.workspace = true
 se_nav.workspace = true
+se_brain.workspace = true
 se_populate.workspace = true
 se_terrain.workspace = true
 se_building.workspace = true
