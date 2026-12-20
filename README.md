@@ -30,15 +30,15 @@ Les issues (bugs, idées, questions) et les pull requests sont les bienvenues. L
 
 ## Licence
 
-SimpleEngine est **gratuit** et distribué sous la licence **[PolyForm Noncommercial 1.0.0](LICENSE.md)**.
+SimpleEngine est un **logiciel libre et gratuit**, sur le modèle de Blender : licence [GNU GPL v3](LICENSE) avec l'[exception « Jeux libres »](EXCEPTION-JEUX.md). En une phrase : **le moteur appartient à la communauté, tes jeux t'appartiennent.**
 
-En clair (ce résumé n'a pas de valeur juridique, seul le texte de [`LICENSE.md`](LICENSE.md) fait foi) :
+En clair (ce résumé n'a pas de valeur juridique, seuls [`LICENSE`](LICENSE) et [`EXCEPTION-JEUX.md`](EXCEPTION-JEUX.md) font foi) :
 
-- ✅ Tu peux lire le code, le télécharger, le compiler, l'utiliser et le modifier **pour un usage non commercial** : apprendre, tester, faire des projets personnels, contribuer au moteur.
-- ✅ Tu peux partager le moteur (modifié ou non) gratuitement, à condition de joindre la licence et la ligne `Required Notice:` qui se trouve en haut de `LICENSE.md`.
-- ❌ Tu ne peux **pas** le vendre, le revendre, le louer, ni t'en servir dans un produit ou un service commercial (y compris un jeu vendu ou monétisé), sans l'accord écrit du propriétaire.
-- 📩 Pour un usage commercial, ouvre une issue pour en discuter.
-
-Ce n'est donc pas une licence « open source » au sens de l'OSI : le code est public et ouvert aux contributions, mais l'usage commercial est réservé.
+- ✅ Tu peux créer des jeux et des mini-jeux avec SimpleEngine et **les vendre**, sur toutes les plateformes (Steam et consoles compris), de toutes les façons (achat, abonnement, achats en jeu, pub…), **sans redevance, sans royalties, sans rien à payer**. Que tu sois pro, amateur ou débutant.
+- ✅ Le code de ton jeu et tes contenus (scènes, scripts, assets, histoire…) t'appartiennent : tu n'as pas à les publier.
+- ✅ Tu peux lire, modifier et améliorer le moteur, le partager, en faire un fork, proposer des issues et des pull requests.
+- 🔁 Le moteur reste libre pour toujours : si tu distribues une version modifiée du moteur (seule ou dans ton jeu), tu publies le code source de **tes modifications du moteur** sous la même licence. Ton jeu, lui, reste fermé si tu veux.
+- 🔀 Les forks du moteur sont permis, mais ils gardent la mention « Basé sur SimpleEngine » et prennent un autre nom : le nom et le logo SimpleEngine sont réservés au projet officiel ([`TRADEMARK.md`](TRADEMARK.md)).
+- 📝 Dans un jeu : mettre dans les crédits ou un fichier de licences « Fait avec SimpleEngine », la ligne `Required Notice:` d'[`EXCEPTION-JEUX.md`](EXCEPTION-JEUX.md) et le lien vers le code source du moteur.
 
 Les éléments de tiers inclus dans le dépôt gardent leur propre licence (par exemple la police Manrope, sous licence OFL : [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)), tout comme les dépendances Rust.

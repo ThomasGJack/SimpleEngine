@@ -5,7 +5,7 @@
 
 Dernière mise à jour : phase 32 (créateur de personnage), après les phases 25, 31, 34, 59 et 60
 
-Fichiers racine : `README.md` (présentation), `LICENSE.md` (PolyForm Noncommercial 1.0.0), `CONTRIBUTING.md` (issues, PR, licence des contributions).
+Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTION-JEUX.md` (exception « Jeux libres » : jeux vendables sans redevance, attribution obligatoire), `TRADEMARK.md` (nom et logo réservés au projet officiel), `CONTRIBUTING.md` (issues, PR, licence des contributions).
 
 ---
 

@@ -37,12 +37,12 @@ Le propriétaire du projet relit chaque PR et décide de la fusion. Une PR peut 
 
 ## Licence des contributions
 
-SimpleEngine est distribué sous la licence [PolyForm Noncommercial 1.0.0](LICENSE.md) : gratuit, usage commercial interdit.
+SimpleEngine est un logiciel libre : [GNU GPL v3](LICENSE) (ou ultérieure) avec l'[exception « Jeux libres »](EXCEPTION-JEUX.md). Le moteur reste libre pour toujours, et les jeux créés avec peuvent être vendus sans redevance.
 
 En envoyant une contribution (code, docs, assets, etc.), tu acceptes que :
 
-1. **Ta contribution est publiée sous la même licence** que le projet (PolyForm Noncommercial 1.0.0).
-2. Tu donnes en plus au propriétaire du projet (Thomas G., SimpleGames) une **licence mondiale, gratuite, permanente et irrévocable** d'utiliser, modifier, distribuer et **relicencier** ta contribution, y compris sous d'autres conditions (par exemple une licence différente à l'avenir). Tu restes l'auteur de ton travail.
+1. **Ta contribution est publiée sous la même licence** que le projet (GPL v3 ou ultérieure, avec l'exception « Jeux libres »), donc tout le monde peut aussi s'en servir dans ses jeux, y compris des jeux vendus.
+2. Tu donnes en plus au propriétaire du projet (Thomas G., SimpleGames) une **licence mondiale, gratuite, permanente et irrévocable** d'utiliser, modifier, distribuer et **relicencier** ta contribution, y compris sous d'autres conditions (par exemple pour ajuster la licence ou l'exception à l'avenir). Tu restes l'auteur de ton travail.
 3. Tu as le droit de proposer cette contribution : c'est ton propre travail, ou tu as l'accord de son auteur, et elle ne contient pas de code copié sous une licence incompatible.
 
 Si tu n'es pas d'accord avec ces conditions, merci de ne pas envoyer de contribution, mais les issues restent bienvenues.
