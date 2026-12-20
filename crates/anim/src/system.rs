@@ -18,7 +18,7 @@ use se_command::EntityId;
 use se_core::{Engine, FixedStep, Tick};
 use se_ecs::{ComponentRegistry, EcsError, Model3d, Transform3d};
 
-use crate::active_ragdoll::{self, ActiveRagdoll};
+use crate::active_ragdoll::{self, ActiveRagdoll, RagdollSims};
 use crate::assets::AnimAssets;
 use crate::emote::Emote;
 use crate::eval::base_pose;
@@ -203,6 +203,9 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
     let mut feet: Vec<(Entity, FootIk)> = Vec::new();
     let mut rags: Vec<(Entity, Ragdoll)> = Vec::new();
     let mut actives: Vec<(Entity, ActiveRagdoll, Option<glam::Vec3>)> = Vec::new();
+    // Simulations physiques des ragdolls actifs (autorité) : sorties du monde le temps du pas.
+    let mut sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
+    let mut kept = RagdollSims::default();
     if let Some(assets) = world.get_resource::<AnimAssets>() {
         for &e in &entities {
             let Ok(entity) = world.get_entity(e) else {
@@ -250,7 +253,12 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
                 let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
                 let targets = pose.globals(&skeleton, root);
                 let mut next = rag.clone();
-                let outcome = active_ragdoll::step(&mut next, &skeleton, &targets, ground, dt);
+                let mut sim = sims.0.remove(&e);
+                let outcome =
+                    active_ragdoll::step(&mut next, &mut sim, &skeleton, &targets, ground, dt);
+                if let Some(sim) = sim {
+                    kept.0.insert(e, sim);
+                }
                 if next != *rag || outcome.new_root.is_some() {
                     actives.push((e, next.clone(), outcome.new_root));
                 }
@@ -268,6 +276,9 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
             }
         }
     }
+    // Les entités disparues ou revenues debout perdent leur simulation.
+    drop(sims);
+    world.insert_resource(kept);
     for (e, f) in feet {
         if let Ok(mut entity) = world.get_entity_mut(e) {
             entity.insert(f);
