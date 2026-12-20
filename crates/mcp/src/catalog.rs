@@ -100,6 +100,8 @@ const GROUPS: &[(&str, &[&str])] = &[
         &[
             "generate_model",
             "generate_model_from_image",
+            "blender_status",
+            "blender_model",
             "generate_texture",
             "generate_sound",
             "generate_music",

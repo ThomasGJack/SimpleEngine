@@ -3,13 +3,15 @@
 //! Tout est écrit sous `<assets>/generated/` et noté dans `generated/generated.json`.
 //! Le guide de style du projet est `<assets>/style.toml` (guide par défaut s'il manque).
 //! Le générateur intégré est local et gratuit ; aucun service payant n'est appelé.
+//! Blender (gratuit, libre) sert de fournisseur facultatif : `blender_model` exécute un
+//! script Python Blender sans fenêtre, `generate_model` accepte `"provider": "blender"`.
 
 use std::path::Path;
 
 use se_gen::{
-    AudioProvider, BuiltinGenerator, GeneratedFile, ModelRequest, StyleGuide, TextureProvider,
-    check_name, generate_model_files, generate_model_from_image, known_objects,
-    save_generated_file,
+    AudioProvider, BLENDER_INSTALL_HINT, BlenderProvider, BuiltinGenerator, GeneratedFile,
+    ModelProvider, ModelRequest, StyleGuide, TextureProvider, check_name, find_blender,
+    generate_model_files, generate_model_from_image, known_objects, save_generated_file,
 };
 use serde_json::{Map, Value, json};
 
@@ -25,7 +27,7 @@ pub const STYLE_FILE: &str = "style.toml";
 /// Définitions des outils de génération.
 #[must_use]
 pub fn defs() -> Vec<ToolDef> {
-    use Permission::{Read, Scenes};
+    use Permission::{Read, Scenes, Scripts};
     let name = json!({ "type": "string", "description": "Nom du fichier sans extension (lettres, chiffres, _ et -)" });
     let seed = json!({ "type": "integer", "minimum": 0, "description": "Graine : même graine = même résultat" });
     let confirm =
@@ -35,10 +37,25 @@ pub fn defs() -> Vec<ToolDef> {
             name: "generate_model",
             description: "Texte → modèle 3D .glb dans generated/ : retopologie, UV, LOD (_lod1, _lod2), squelette auto pour les personnages, couleurs du guide de style (style.toml). Renvoie fichier, triangles, taille en mètres et note de style. Placez-le ensuite avec create_entity {\"Model3d\": {\"model\": \"generated/<nom>.glb\"}, \"Transform3d\": …}.",
             schema: object(
-                json!({ "prompt": { "type": "string", "description": "Description, ex. « un vieux puits en pierre »" }, "name": name, "seed": seed, "lods": { "type": "boolean" }, "confirm": confirm }),
+                json!({ "prompt": { "type": "string", "description": "Description, ex. « un vieux puits en pierre »" }, "name": name, "seed": seed, "lods": { "type": "boolean" }, "provider": { "type": "string", "enum": ["integre", "blender"], "description": "« blender » : le modèle intégré passe dans Blender (biseau, ombrage lissé) ; défaut « integre »" }, "confirm": confirm }),
                 &["prompt", "name"],
             ),
             permission: Scenes,
+        },
+        ToolDef {
+            name: "blender_status",
+            description: "Dit si Blender est installé sur cette machine (chemin, version) et, sinon, comment l'installer. À appeler avant blender_model.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "blender_model",
+            description: "Modèle 3D construit par un script Python Blender (bpy), exécuté sans fenêtre, puis même chaîne que generate_model (retopologie, UV, LOD, manifeste, note de style) → generated/<nom>.glb. La scène part vide. Fournis : SE_NAME, SE_SEED, SE_PALETTE {rôle: (r,g,b)}, math, random (graine posée), se_material(rôle) (Principled BSDF aux couleurs du guide : bois, pierre, toit, metal, feuillage, tissu, peau, eau, terre, lumiere), se_assign(obj, rôle), se_smooth(obj). Unités en mètres ; Z vers le haut dans Blender (converti en Y vers le haut à l'export). Les print() du script sont renvoyés ; une erreur donne la ligne du script. Python complet, sans bac à sable : permission scripts.",
+            schema: object(
+                json!({ "script": { "type": "string", "description": "Code Python bpy, ex. bpy.ops.mesh.primitive_cylinder_add(radius=0.8, depth=0.9); se_assign(bpy.context.active_object, \"pierre\")" }, "name": name, "prompt": { "type": "string", "description": "Ce que représente le modèle (pour le manifeste ; « personnage » ajoute un squelette)" }, "seed": seed, "lods": { "type": "boolean" }, "timeout_s": { "type": "integer", "minimum": 5, "maximum": 600 }, "confirm": confirm }),
+                &["script", "name"],
+            ),
+            permission: Scripts,
         },
         ToolDef {
             name: "generate_model_from_image",
@@ -205,10 +222,80 @@ pub fn call(assets: &Path, tool: &str, args: &Map<String, Value>) -> Option<Out>
             check_name(&request.name).map_err(|e| e.to_string())?;
             let out_dir = assets.join(GENERATED_DIR);
             guard(&out_dir, &format!("{}.glb", request.name), args)?;
+            let mut provider: Box<dyn ModelProvider> = match args
+                .get("provider")
+                .and_then(Value::as_str)
+            {
+                None | Some("integre" | "intégré") => Box::new(BuiltinGenerator),
+                Some("blender") => Box::new(BlenderProvider::detect().map_err(|e| e.to_string())?),
+                Some(other) => {
+                    return Err(format!(
+                        "fournisseur « {other} » inconnu ; disponibles : integre, blender"
+                    ));
+                }
+            };
             let entry =
-                generate_model_files(&mut BuiltinGenerator, &request, &style(assets)?, &out_dir)
+                generate_model_files(provider.as_mut(), &request, &style(assets)?, &out_dir)
                     .map_err(|e| e.to_string())?;
             model_reply(&entry)
+        })(),
+        "blender_status" => Ok(match find_blender() {
+            Some(runner) => {
+                let version = runner.version();
+                let value = json!({
+                    "found": version.is_ok(),
+                    "runner": runner.describe(),
+                    "version": version.as_ref().ok(),
+                    "error": version.as_ref().err().map(ToString::to_string),
+                });
+                let summary = match &version {
+                    Ok(v) => format!("Blender {v} trouvé ({})", runner.describe()),
+                    Err(e) => format!("Blender trouvé mais ne répond pas : {e}"),
+                };
+                (vec![json_text(&value)], summary)
+            }
+            None => {
+                let summary = format!("Blender introuvable ; {BLENDER_INSTALL_HINT}");
+                (
+                    vec![json_text(
+                        &json!({ "found": false, "hint": BLENDER_INSTALL_HINT }),
+                    )],
+                    summary,
+                )
+            }
+        }),
+        "blender_model" => (|| {
+            let script = arg_str(args, "script")?;
+            let name = arg_str(args, "name")?;
+            let request = ModelRequest {
+                prompt: args
+                    .get("prompt")
+                    .and_then(Value::as_str)
+                    .unwrap_or(name)
+                    .to_owned(),
+                name: name.to_owned(),
+                seed: seed(args),
+                lods: args.get("lods").and_then(Value::as_bool).unwrap_or(true),
+            };
+            check_name(&request.name).map_err(|e| e.to_string())?;
+            let out_dir = assets.join(GENERATED_DIR);
+            guard(&out_dir, &format!("{}.glb", request.name), args)?;
+            let mut provider = BlenderProvider::detect()
+                .map_err(|e| e.to_string())?
+                .with_script(script);
+            if let Some(t) = args.get("timeout_s").and_then(Value::as_u64) {
+                provider = provider.with_timeout(std::time::Duration::from_secs(t.clamp(5, 600)));
+            }
+            let entry = generate_model_files(&mut provider, &request, &style(assets)?, &out_dir)
+                .map_err(|e| e.to_string())?;
+            let (mut content, summary) = model_reply(&entry)?;
+            if !provider.last_log.is_empty() {
+                content.push(ToolContent::Text(format!(
+                    "sortie du script :\n{}",
+                    provider.last_log
+                )));
+            }
+            Ok((content, summary))
         })(),
         "generate_model_from_image" => (|| {
             let image = safe_path(assets, arg_str(args, "image")?, "png")?;
