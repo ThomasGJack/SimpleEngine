@@ -483,7 +483,7 @@ impl MeshData {
         }
         if flips {
             // Une échelle négative retourne les triangles : on rétablit le sens anti-horaire.
-            for tri in self.indices.chunks_exact_mut(3) {
+            for tri in self.indices.as_chunks_mut::<3>().0 {
                 tri.swap(1, 2);
             }
         }
@@ -492,7 +492,7 @@ impl MeshData {
     /// Calcule des normales par face (maillages exportés sans normales).
     pub fn compute_flat_normals(&mut self) {
         let mut normals = vec![Vec3::ZERO; self.vertices.len()];
-        for tri in self.indices.chunks_exact(3) {
+        for tri in self.indices.as_chunks::<3>().0 {
             let [a, b, c] =
                 [tri[0], tri[1], tri[2]].map(|i| Vec3::from(self.vertices[i as usize].position));
             let n = (b - a).cross(c - a);
@@ -559,7 +559,7 @@ mod tests {
         let (min, max) = cube.bounds().unwrap();
         assert_eq!((min, max), (Vec3::splat(-1.0), Vec3::splat(1.0)));
         let mesh = &cube.meshes[0];
-        for tri in mesh.indices.chunks_exact(3) {
+        for tri in mesh.indices.as_chunks::<3>().0 {
             let [a, b, c] =
                 [tri[0], tri[1], tri[2]].map(|i| Vec3::from(mesh.vertices[i as usize].position));
             let face_normal = (b - a).cross(c - a).normalize();

@@ -1,0 +1,14 @@
+SimpleEngine Setup — made by SimpleGames
+
+  simpleengine-setup                       ouvre l'installeur (ou le hub si SimpleEngine est installé)
+  --silent [--dir D] [--components a,b] [--no-shortcuts]
+                                           installation sans fenêtre (déploiement)
+  --uninstall [--silent]                   désinstalle (fenêtre de confirmation, ou sans fenêtre)
+  --verify                                 vérifie le SHA-256 de chaque fichier installé
+  --info                                   affiche la charge utile et les versions installées
+  --open projet.seproj                     ouvre un projet dans l'éditeur installé
+  --pack DOSSIER --version V [--target T] [--out DIR]
+                                           fabrique l'installeur et l'archive portable d'une version
+  --screenshot ÉCRAN fichier.png [--scale 2]
+                                           capture d'un écran (braise, options, atelier, hub, confirm, erreur)
+  --dir D                                  dossier d'installation (défaut : %LOCALAPPDATA%\Programs\SimpleEngine)

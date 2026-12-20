@@ -38,7 +38,7 @@ pub fn retopologize(mesh: &mut Mesh, epsilon: f32) -> usize {
         });
         remap.push(id);
     }
-    for t in mesh.indices.chunks_exact(3) {
+    for t in mesh.indices.as_chunks::<3>().0 {
         let (a, b, c) = (
             remap[t[0] as usize],
             remap[t[1] as usize],
@@ -74,7 +74,7 @@ pub fn decimate(mesh: &Mesh, cell: f32) -> Mesh {
     }
     let mut out = Mesh::default();
     let mut seen = std::collections::HashSet::new();
-    for t in mesh.indices.chunks_exact(3) {
+    for t in mesh.indices.as_chunks::<3>().0 {
         let ks = [
             key(mesh.positions[t[0] as usize]),
             key(mesh.positions[t[1] as usize]),
@@ -109,7 +109,7 @@ pub fn decimate(mesh: &Mesh, cell: f32) -> Mesh {
 /// dupliqués.
 pub fn unwrap_uvs(mesh: &mut Mesh) {
     let mut out = Mesh::default();
-    for t in mesh.indices.chunks_exact(3) {
+    for t in mesh.indices.as_chunks::<3>().0 {
         let p: Vec<[f32; 3]> = t.iter().map(|&i| mesh.positions[i as usize]).collect();
         let n = face_normal(p[0], p[1], p[2]);
         let (ax, ay, az) = (n[0].abs(), n[1].abs(), n[2].abs());
@@ -311,7 +311,7 @@ mod tests {
                 (lo[1] + hi[1]) / 2.0,
                 (lo[2] + hi[2]) / 2.0,
             ];
-            for t in m.indices.chunks_exact(3) {
+            for t in m.indices.as_chunks::<3>().0 {
                 let p: Vec<[f32; 3]> = t.iter().map(|&i| m.positions[i as usize]).collect();
                 let n = face_normal(p[0], p[1], p[2]);
                 let mid = [

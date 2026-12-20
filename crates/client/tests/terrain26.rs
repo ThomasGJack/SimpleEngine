@@ -172,7 +172,9 @@ fn f(v: &Value) -> f32 {
 fn distinct_colors(image: &ImageData) -> usize {
     let mut colors: Vec<[u8; 3]> = image
         .rgba()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| [p[0] & 0xF0, p[1] & 0xF0, p[2] & 0xF0])
         .collect();
     colors.sort_unstable();
@@ -442,7 +444,7 @@ fn ai_creates_a_4km2_region_from_text_through_mcp() {
     if let (Some(shot), Some(top)) = (shot, top) {
         let img = ImageData::from_png_bytes(&shot, "vue").unwrap();
         let colors = distinct_colors(&img);
-        let px = img.rgba().chunks_exact(4);
+        let px = img.rgba().as_chunks::<4>().0.iter();
         let white = px
             .clone()
             .filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200)

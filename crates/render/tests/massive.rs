@@ -22,7 +22,9 @@ fn renderer(w: u32, h: u32) -> Option<OffscreenRenderer> {
 fn green_pixels(image: &ImageData) -> usize {
     image
         .rgba()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[1] > p[0] + 8 && p[1] > p[2])
         .count()
 }

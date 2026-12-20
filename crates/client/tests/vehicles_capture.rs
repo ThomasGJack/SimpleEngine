@@ -181,7 +181,9 @@ fn ai_spawns_vehicles_and_takes_a_screenshot() {
     let image = ImageData::from_png_bytes(&png, "vehicules").unwrap();
     let mut colors: Vec<[u8; 3]> = image
         .rgba()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| [p[0] & 0xF0, p[1] & 0xF0, p[2] & 0xF0])
         .collect();
     colors.sort_unstable();

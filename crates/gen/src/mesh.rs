@@ -155,7 +155,7 @@ impl Mesh {
     /// Recalcule des normales lisses (moyenne des faces).
     pub fn smooth_normals(&mut self) {
         let mut acc = vec![[0.0f32; 3]; self.positions.len()];
-        for t in self.indices.chunks_exact(3) {
+        for t in self.indices.as_chunks::<3>().0 {
             let n = face_normal(
                 self.positions[t[0] as usize],
                 self.positions[t[1] as usize],
