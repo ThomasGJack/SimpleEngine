@@ -12,9 +12,11 @@ mod components;
 mod components3d;
 mod error;
 mod registry;
+mod ui_label;
 
 pub use bevy_ecs;
 pub use components::{Name, Sprite, SpriteFilter, Transform};
 pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
 pub use error::EcsError;
 pub use registry::{ComponentRegistry, SerializedComponents};
+pub use ui_label::UiLabel;
