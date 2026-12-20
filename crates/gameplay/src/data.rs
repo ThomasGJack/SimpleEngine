@@ -23,8 +23,12 @@ use std::sync::Arc;
 use bevy_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
+use crate::dialogue::DialogueDef;
 use crate::economy::ShopEntry;
 use crate::inventory::ItemStack;
+use crate::progression::{JobDef, SkillDef, SkillReq};
+use crate::quests::QuestDef;
+use crate::survival::{ConsumableDef, CreatureDef, CropDef, ResourceNodeDef};
 use crate::{GameResult, GameplayError};
 
 /// Version du format des fichiers de données.
@@ -80,6 +84,17 @@ pub struct RecipeDef {
     /// Poste de travail nécessaire (composant `CraftingStation` de même `kind`, à 3 m au plus).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub station: Option<String>,
+    /// Niveau de compétence nécessaire (phase 49).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<SkillReq>,
+    /// Expérience gagnée dans la compétence de `skill` par exemplaire fabriqué.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub xp: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(v: &u32) -> bool {
+    *v == 0
 }
 
 /// Modèle de boutique.
@@ -110,6 +125,30 @@ pub struct DataFile {
     /// Boutiques.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shops: Vec<ShopDef>,
+    /// Quêtes (phase 49).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quests: Vec<QuestDef>,
+    /// Dialogues (phase 49).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dialogues: Vec<DialogueDef>,
+    /// Compétences (phase 49).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<SkillDef>,
+    /// Métiers (phase 49).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub jobs: Vec<JobDef>,
+    /// Consommables (phase 50).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consumables: Vec<ConsumableDef>,
+    /// Ressources récoltables (phase 50).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<ResourceNodeDef>,
+    /// Cultures (phase 50).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub crops: Vec<CropDef>,
+    /// Créatures (phase 50).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub creatures: Vec<CreatureDef>,
 }
 
 /// Toutes les définitions chargées (ressource ECS).
@@ -123,6 +162,22 @@ pub struct GameData {
     pub recipes: Arc<BTreeMap<String, RecipeDef>>,
     /// Boutiques par identifiant.
     pub shops: Arc<BTreeMap<String, ShopDef>>,
+    /// Quêtes par identifiant.
+    pub quests: Arc<BTreeMap<String, QuestDef>>,
+    /// Dialogues par identifiant.
+    pub dialogues: Arc<BTreeMap<String, DialogueDef>>,
+    /// Compétences par identifiant.
+    pub skills: Arc<BTreeMap<String, SkillDef>>,
+    /// Métiers par identifiant.
+    pub jobs: Arc<BTreeMap<String, JobDef>>,
+    /// Consommables par objet.
+    pub consumables: Arc<BTreeMap<String, ConsumableDef>>,
+    /// Ressources récoltables par identifiant.
+    pub nodes: Arc<BTreeMap<String, ResourceNodeDef>>,
+    /// Cultures par identifiant.
+    pub crops: Arc<BTreeMap<String, CropDef>>,
+    /// Créatures par identifiant.
+    pub creatures: Arc<BTreeMap<String, CreatureDef>>,
     /// Fichiers chargés (chemins relatifs à `root`).
     pub sources: Vec<String>,
 }
@@ -155,6 +210,46 @@ impl GameData {
         self.recipes
             .get(id)
             .ok_or_else(|| GameplayError::unknown("recette", id, self.recipes.keys()))
+    }
+
+    /// Définition d'une quête.
+    ///
+    /// # Errors
+    /// Quête inconnue.
+    pub fn quest(&self, id: &str) -> GameResult<&QuestDef> {
+        self.quests
+            .get(id)
+            .ok_or_else(|| GameplayError::unknown("quête", id, self.quests.keys()))
+    }
+
+    /// Définition d'un dialogue.
+    ///
+    /// # Errors
+    /// Dialogue inconnu.
+    pub fn dialogue(&self, id: &str) -> GameResult<&DialogueDef> {
+        self.dialogues
+            .get(id)
+            .ok_or_else(|| GameplayError::unknown("dialogue", id, self.dialogues.keys()))
+    }
+
+    /// Définition d'une compétence.
+    ///
+    /// # Errors
+    /// Compétence inconnue.
+    pub fn skill(&self, id: &str) -> GameResult<&SkillDef> {
+        self.skills
+            .get(id)
+            .ok_or_else(|| GameplayError::unknown("compétence", id, self.skills.keys()))
+    }
+
+    /// Définition d'un métier.
+    ///
+    /// # Errors
+    /// Métier inconnu.
+    pub fn job(&self, id: &str) -> GameResult<&JobDef> {
+        self.jobs
+            .get(id)
+            .ok_or_else(|| GameplayError::unknown("métier", id, self.jobs.keys()))
     }
 
     /// Taille maximale d'une pile de `id` (99 pour un objet inconnu).
@@ -195,8 +290,25 @@ impl GameData {
         for r in &file.recipes {
             check(&r.id)?;
         }
-        for s in &file.shops {
-            check(&s.id)?;
+        let ids = file
+            .shops
+            .iter()
+            .map(|x| x.id.as_str())
+            .chain(file.quests.iter().map(|x| x.id.as_str()))
+            .chain(file.dialogues.iter().map(|x| x.id.as_str()))
+            .chain(file.skills.iter().map(|x| x.id.as_str()))
+            .chain(file.jobs.iter().map(|x| x.id.as_str()))
+            .chain(file.nodes.iter().map(|x| x.id.as_str()))
+            .chain(file.crops.iter().map(|x| x.id.as_str()))
+            .chain(file.creatures.iter().map(|x| x.id.as_str()));
+        for id in ids {
+            check(id)?;
+        }
+        for d in &file.dialogues {
+            d.validate().map_err(|message| GameplayError::Data {
+                path: source.to_owned(),
+                message,
+            })?;
         }
         for mut i in file.items {
             if i.name.is_empty() {
@@ -209,6 +321,30 @@ impl GameData {
         }
         for s in file.shops {
             Arc::make_mut(&mut self.shops).insert(s.id.clone(), s);
+        }
+        for q in file.quests {
+            Arc::make_mut(&mut self.quests).insert(q.id.clone(), q);
+        }
+        for d in file.dialogues {
+            Arc::make_mut(&mut self.dialogues).insert(d.id.clone(), d);
+        }
+        for k in file.skills {
+            Arc::make_mut(&mut self.skills).insert(k.id.clone(), k);
+        }
+        for j in file.jobs {
+            Arc::make_mut(&mut self.jobs).insert(j.id.clone(), j);
+        }
+        for c in file.consumables {
+            Arc::make_mut(&mut self.consumables).insert(c.item.clone(), c);
+        }
+        for n in file.nodes {
+            Arc::make_mut(&mut self.nodes).insert(n.id.clone(), n);
+        }
+        for c in file.crops {
+            Arc::make_mut(&mut self.crops).insert(c.id.clone(), c);
+        }
+        for c in file.creatures {
+            Arc::make_mut(&mut self.creatures).insert(c.id.clone(), c);
         }
         if !self.sources.iter().any(|s| s == source) {
             self.sources.push(source.to_owned());
@@ -229,7 +365,7 @@ impl GameData {
         let file: DataFile = serde_json::from_str(&text).map_err(|e| GameplayError::Data {
             path: rel.to_owned(),
             message: format!(
-                "JSON invalide : {e} (sections connues : version, items, recipes, shops)"
+                "JSON invalide : {e} (sections connues : version, items, recipes, shops, quests, dialogues, skills, jobs, consumables, nodes, crops, creatures)"
             ),
         })?;
         self.merge(file, rel)

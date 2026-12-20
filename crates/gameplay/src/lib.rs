@@ -17,17 +17,24 @@
 mod craft;
 mod data;
 mod data_services;
+mod dialogue;
 mod economy;
 mod error;
 mod events;
 mod inventory;
+mod progression;
+mod quests;
 mod rng;
 mod service;
+mod survival;
 mod tx;
 
 pub use craft::{CraftJob, Crafting, CraftingStation, STATION_RANGE, craft_system, craftable};
 pub use data::{
     DATA_VERSION, DataFile, GameData, ItemDef, RecipeDef, ShopDef, is_valid_id, safe_data_path,
+};
+pub use dialogue::{
+    Action, ChoiceDef, Condition, DialogueDef, DialogueState, NodeDef, view as dialogue_view,
 };
 pub use economy::{
     AuditReport, EconomyLedger, Holder, Shop, ShopEntry, Wallet, add_coins, audit, exchange,
@@ -36,16 +43,29 @@ pub use economy::{
 pub use error::{GameResult, GameplayError};
 pub use events::{EVENT_CAPACITY, GameEvent, GameEvents};
 pub use inventory::{INVENTORY_HINT, Inventory, ItemStack, give, take, transfer};
+pub use progression::{
+    Job, JobDef, SkillDef, SkillProgress, SkillReq, Skills, add_xp, check_skill, job_system,
+    join_job,
+};
+pub use quests::{
+    ActiveQuest, ObjectiveDef, ObjectiveKind, QuestCursor, QuestDef, QuestLog, Reward, XpReward,
+    accept as accept_quest, check_available, complete as complete_quest, quest_system,
+};
 pub use rng::Rng;
 pub use service::{
     Args, Param, ServiceDef, ServiceKind, ServiceRun, call_direct, find_service,
     install_script_services, opt, req, run_direct, run_for_command, services,
+};
+pub use survival::{
+    ConsumableDef, Creature, CreatureDef, CreatureSpawner, Crop, CropDef, DayCycle, REACH,
+    ResourceNode, ResourceNodeDef, Vitals, survival_system,
 };
 pub use tx::{EntityIndex, GameComponent, Pending, Staged, Tx, find_entity, publish, staged};
 
 use std::path::PathBuf;
 
 use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use se_core::Engine;
 use se_ecs::{ComponentRegistry, EcsError};
 
@@ -86,6 +106,16 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<EconomyLedger>(registry)?;
     reg::<Crafting>(registry)?;
     reg::<CraftingStation>(registry)?;
+    reg::<Skills>(registry)?;
+    reg::<Job>(registry)?;
+    reg::<QuestLog>(registry)?;
+    reg::<DialogueState>(registry)?;
+    reg::<Vitals>(registry)?;
+    reg::<DayCycle>(registry)?;
+    reg::<ResourceNode>(registry)?;
+    reg::<Crop>(registry)?;
+    reg::<Creature>(registry)?;
+    reg::<CreatureSpawner>(registry)?;
     Ok(())
 }
 
@@ -107,6 +137,6 @@ pub fn install(
         .world
         .insert_resource(GameplayRegistry(engine.registry.clone()));
     install_script_services(&mut engine.world);
-    engine.add_fixed_systems(craft_system);
+    engine.add_fixed_systems((craft_system, job_system, survival_system, quest_system).chain());
     Ok(errors)
 }
