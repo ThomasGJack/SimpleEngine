@@ -218,3 +218,73 @@ fn without_ui_the_tools_explain_how_to_get_one() {
     assert!(err.contains("--ui"), "{err}");
     let _ = std::fs::remove_dir_all(&h.assets);
 }
+
+/// Demande de Thomas : un menu d'options complet s'importe en un appel, les touches viennent
+/// d'`input.toml`, le préréglage de qualité règle plusieurs options, un undo retire tout.
+#[test]
+fn ai_imports_a_ready_made_options_menu() {
+    let mut h = Harness::new("templates");
+    std::fs::write(
+        h.assets.join("input.toml"),
+        "version = 1\n[actions]\njump = [\"Key:Space\", \"Pad:South\"]\nfish = [\"Key:KeyF\", \"Pad:West\"]\nopen_map = [\"Key:KeyM\"]\n",
+    )
+    .unwrap();
+    let list = h.ok("ui_list_templates", json!({}));
+    let names: Vec<&str> = list["templates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(names.contains(&"options"), "{names:?}");
+
+    // Actions inconnues : erreur qui liste celles d'input.toml.
+    let err = h
+        .call(
+            "ui_import_template",
+            json!({"template": "options", "actions": ["voler"]}),
+        )
+        .unwrap_err();
+    assert!(err.contains("jump") && err.contains("fish"), "{err}");
+
+    let out = h.ok("ui_import_template", json!({"template": "options"}));
+    assert_eq!(out["files"].as_array().unwrap().len(), 4, "{out}");
+    assert_eq!(out["missing_links"], json!([]));
+    assert!(out["live"].as_bool().unwrap());
+    assert!(h.assets.join("ui/options.graphics.seui").exists());
+
+    // Écran des contrôles : une ligne par action, touche et bouton lisibles.
+    h.ok(
+        "ui_open",
+        json!({"screen": "options.controls", "mode": "reset"}),
+    );
+    let jump = h.ok("ui_get", json!({"key": "options.controls.key.jump"}));
+    assert_eq!(jump["value"], "Espace", "{jump}");
+    let fish = h.ok("ui_get", json!({"key": "options.controls.key.fish"}));
+    assert_eq!(fish["value"], "F", "{fish}");
+    assert!(
+        h.call("ui_get", json!({"key": "options.controls.key.forward"}))
+            .is_err()
+    );
+
+    // Préréglage de qualité : « Ultra » règle la distance d'affichage.
+    h.ok(
+        "ui_open",
+        json!({"screen": "options.graphics", "mode": "reset"}),
+    );
+    h.ok(
+        "ui_set",
+        json!({"key": "options.graphics.preset", "value": "Ultra"}),
+    );
+    let view = h.ok("ui_get", json!({"key": "options.graphics.view"}));
+    assert_eq!(view["value"], json!(1000.0), "{view}");
+
+    // Réimporter demande confirmation ; un undo retire les 4 écrans d'un coup.
+    let err = h
+        .call("ui_import_template", json!({"template": "options.audio"}))
+        .unwrap_err();
+    assert!(err.contains("confirm"), "{err}");
+    h.ok("undo", json!({}));
+    assert!(!h.assets.join("ui/options.graphics.seui").exists());
+    assert!(!h.assets.join("ui/options.controls.seui").exists());
+}

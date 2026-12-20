@@ -427,9 +427,11 @@ impl UiFlow {
         self.values.insert(key.to_owned(), v.clone());
         let event = FlowEvent::Changed {
             key: key.to_owned(),
-            value: v,
+            value: v.clone(),
         };
         self.pending.push(event.clone());
+        let preset = self.apply_preset(key, &v);
+        self.pending.extend(preset);
         Ok(event)
     }
 
@@ -452,10 +454,12 @@ impl UiFlow {
             // Interrupteur / choix : un clic change la valeur.
             let v = ui.value(id);
             self.values.insert(key.to_owned(), v.clone());
-            vec![FlowEvent::Changed {
+            let mut events = vec![FlowEvent::Changed {
                 key: key.to_owned(),
-                value: v,
-            }]
+                value: v.clone(),
+            }];
+            events.extend(self.apply_preset(key, &v));
+            events
         } else {
             Vec::new()
         };
@@ -591,6 +595,40 @@ impl UiFlow {
         Ok(out)
     }
 
+    /// Préréglage : si un écran ouvert déclare `presets[key][valeur]`, règle d'un coup les widgets
+    /// listés (valeurs mémorisées + widgets de l'écran au sommet) et renvoie leurs changements.
+    pub fn apply_preset(&mut self, key: &str, value: &UiValue) -> Vec<FlowEvent> {
+        let UiValue::Text(label) = value else {
+            return Vec::new();
+        };
+        let set = self.layers.iter().rev().find_map(|l| {
+            self.docs
+                .get(&l.name)
+                .and_then(|(doc, _)| doc.presets.get(key))
+                .and_then(|p| p.get(label))
+                .cloned()
+        });
+        let Some(set) = set else {
+            return Vec::new();
+        };
+        let mut events = Vec::new();
+        for (k, v) in set {
+            let mut stored = v.clone();
+            if let Some(ui) = self.top_mut()
+                && let Some(id) = ui.find(&k)
+                && ui.set_value(id, v).is_ok()
+            {
+                stored = ui.value(id);
+            }
+            self.values.insert(k.clone(), stored.clone());
+            events.push(FlowEvent::Changed {
+                key: k,
+                value: stored,
+            });
+        }
+        events
+    }
+
     /// Une image : mise en page à la taille virtuelle, entrées sur l'écran au sommet, actions.
     ///
     /// # Errors
@@ -613,7 +651,11 @@ impl UiFlow {
         {
             let v = layer.ui.value(id);
             self.values.insert(key.clone(), v.clone());
-            events.push(FlowEvent::Changed { key, value: v });
+            events.push(FlowEvent::Changed {
+                key: key.clone(),
+                value: v.clone(),
+            });
+            events.extend(self.apply_preset(&key, &v));
         }
         let layer = self
             .layers

@@ -27,6 +27,7 @@ mod font;
 #[cfg(feature = "render")]
 mod render;
 mod seui;
+pub mod templates;
 mod theme;
 mod tree;
 

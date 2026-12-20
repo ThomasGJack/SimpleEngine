@@ -2,6 +2,30 @@
   "version": 1,
   "name": "options.graphics",
   "focus": "options.graphics.mode",
+  "presets": {
+    "options.graphics.preset": {
+      "Bas": {
+        "options.graphics.shadows": "Désactivées",
+        "options.graphics.scale": 70,
+        "options.graphics.view": 150
+      },
+      "Moyen": {
+        "options.graphics.shadows": "Moyennes",
+        "options.graphics.scale": 100,
+        "options.graphics.view": 300
+      },
+      "Élevé": {
+        "options.graphics.shadows": "Hautes",
+        "options.graphics.scale": 100,
+        "options.graphics.view": 600
+      },
+      "Ultra": {
+        "options.graphics.shadows": "Hautes",
+        "options.graphics.scale": 150,
+        "options.graphics.view": 1000
+      }
+    }
+  },
   "root": {
     "type": "panel",
     "align": "center",
@@ -203,9 +227,9 @@
                   "type": "choice",
                   "id": "options.graphics.resolution",
                   "options": [
+                    "1280 × 720",
                     "1920 × 1080",
-                    "2560 × 1440",
-                    "1280 × 720"
+                    "2560 × 1440"
                   ],
                   "value": "1920 × 1080"
                 }
@@ -253,8 +277,8 @@
                   "type": "choice",
                   "id": "options.graphics.preset",
                   "options": [
-                    "Moyen",
                     "Bas",
+                    "Moyen",
                     "Élevé",
                     "Ultra"
                   ],
@@ -281,9 +305,9 @@
                   "type": "choice",
                   "id": "options.graphics.shadows",
                   "options": [
-                    "Moyennes",
                     "Désactivées",
                     "Basses",
+                    "Moyennes",
                     "Hautes"
                   ],
                   "value": "Moyennes"

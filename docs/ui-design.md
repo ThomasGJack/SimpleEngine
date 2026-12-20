@@ -97,6 +97,8 @@ Outils MCP implémentés (`crates/mcp/src/ui.rs`, un outil = une action, chaque 
 | `ui_input` | Envoie des entrées comme une manette : `up`, `down`, `left`, `right`, `accept`, `back` | `run` |
 | `ui_open` | Ouvre un écran (modes `open`, `replace`, `reset`, `back`) | `run` |
 | `ui_get_screen` | Renvoie le JSON `.seui` d'un écran | `read` |
+| `ui_list_templates` | Liste les modèles d'écrans livrés avec le moteur | `read` |
+| `ui_import_template` | Importe un modèle en un appel (ex. `options` = 4 écrans reliés), touches générées depuis `input.toml` ; annulable | `scenes` |
 | `ui_write_screen` | Crée ou remplace un écran `.seui` (validé, annulable, `confirm` pour écraser), visible tout de suite | `scenes` |
 
 Erreur type : « widget `options.audio.mast` introuvable ; widgets de l'écran `options.audio` : master, music, sfx, ui, voice ».
@@ -120,6 +122,18 @@ Un écran = un fichier JSON dans `assets/ui/<nom>.seui` :
 - Actions : `back`, `open:<écran>` (sous-menu), `replace:<écran>`, `reset:<écran>`, `none`, sinon événement `action` envoyé au jeu (ex. `quit`).
 - Liaisons : `"bind": "Joueur.Data.health"` lit la valeur dans l'ECS à chaque image (le HUD suit le jeu, l'état reste dans l'ECS).
 - `overlay: true` : l'écran se dessine par-dessus le précédent (pause sur le HUD, inventaire…).
+
+### Modèles prêts à l'emploi
+
+Le moteur livre des écrans tout faits (`crates/ui/templates/`) que l'IA importe au lieu de tout recréer :
+
+- `options` : menu d'options complet (graphismes, audio, contrôles, accessibilité), onglets reliés.
+- `options.graphics` : préréglage de qualité Bas / Moyen / Élevé / Ultra qui règle d'un coup ombres, échelle de rendu et distance d'affichage (champ `presets` du `.seui`).
+- `options.controls` : une ligne par action d'`input.toml` (touche clavier + bouton manette, réassignation), au plus 9 ; l'IA peut choisir les actions et leurs libellés.
+
+Exemple : `ui_import_template {"template": "options", "actions": [{"action": "jump", "label": "Sauter"}]}`, puis `ui_get_screen` / `ui_write_screen` pour adapter les textes.
+
+Préréglages dans un `.seui` : `"presets": {"options.graphics.preset": {"Bas": {"options.graphics.shadows": "Désactivées", "options.graphics.view": 150}}}`.
 
 ### Où le voir
 

@@ -6,6 +6,8 @@
 //! ce que l'IA vérifie est ce que vit le joueur.
 
 use se_command::Command;
+use se_input::{Binding, InputMap};
+use se_ui::templates::{self, ControlRow, MAX_CONTROL_ROWS, TEMPLATES};
 use se_ui::{FlowEvent, SEUI_EXTENSION, ScreenDoc, UiFlow, UiInput, UiValue};
 use serde_json::{Map, Value, json};
 
@@ -85,7 +87,115 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             ),
             permission: Scenes,
         },
+        ToolDef {
+            name: "ui_list_templates",
+            description: "Modèles d'écrans prêts à l'emploi livrés avec le moteur (menu d'options complet, graphismes avec préréglages de qualité, audio, contrôles, accessibilité) : nom, contenu, écrans créés, widgets. À importer avec ui_import_template plutôt que de tout recréer.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "ui_import_template",
+            description: "Importe un modèle d'écrans dans assets/ui/ en un appel (ex. « options » = 4 écrans d'options reliés par onglets). L'écran des contrôles reçoit une ligne par action d'input.toml (touche + bouton manette), ou seulement les actions listées dans « actions » (chaîne ou {\"action\", \"label\"}), au plus 9. Ensuite, adaptez avec ui_get_screen / ui_write_screen. Remplacer des écrans existants demande `confirm: true`. Annulable en un undo ; rechargé à chaud dans le jeu.",
+            schema: object(
+                json!({
+                    "template": { "type": "string", "description": "options, options.graphics, options.audio, options.controls, options.accessibility" },
+                    "actions": { "type": "array", "description": "Actions d'input.toml à montrer dans l'écran des contrôles, dans l'ordre (défaut : toutes)", "items": {} },
+                    "confirm": { "type": "boolean" }
+                }),
+                &["template"],
+            ),
+            permission: Scenes,
+        },
     ]
+}
+
+/// Libellé lisible d'une action d'`input.toml` (`move_left` → « Move left »).
+fn action_label(action: &str) -> String {
+    let text = action.replace(['_', '-'], " ");
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |c| {
+        c.to_uppercase().collect::<String>() + chars.as_str()
+    })
+}
+
+/// Touche lisible (`Key:KeyW` → « W », `Key:ArrowUp` → « ↑ »).
+fn key_label(key: &str) -> String {
+    if let Some(k) = key.strip_prefix("Key").filter(|k| k.len() == 1) {
+        return k.to_owned();
+    }
+    if let Some(d) = key.strip_prefix("Digit") {
+        return d.to_owned();
+    }
+    match key {
+        "ArrowUp" => "↑".into(),
+        "ArrowDown" => "↓".into(),
+        "ArrowLeft" => "←".into(),
+        "ArrowRight" => "→".into(),
+        "Space" => "Espace".into(),
+        "Enter" => "Entrée".into(),
+        "Escape" => "Échap".into(),
+        "ShiftLeft" | "ShiftRight" => "Maj".into(),
+        "ControlLeft" | "ControlRight" => "Ctrl".into(),
+        "Tab" => "Tab".into(),
+        other => other.to_owned(),
+    }
+}
+
+/// Bouton de manette lisible (disposition Xbox : `South` → « A »).
+fn pad_label(binding: &Binding) -> Option<String> {
+    let text = binding.to_string();
+    let name = text.split_once(':').map_or(text.as_str(), |(_, n)| n);
+    let label = match name {
+        "South" => "A",
+        "East" => "B",
+        "West" => "X",
+        "North" => "Y",
+        "LeftTrigger" => "LB",
+        "RightTrigger" => "RB",
+        "LeftTrigger2" => "LT",
+        "RightTrigger2" => "RT",
+        "Start" => "Menu",
+        "Select" => "Vue",
+        "LeftThumb" => "LS",
+        "RightThumb" => "RS",
+        "DPadUp" => "Croix ↑",
+        "DPadDown" => "Croix ↓",
+        "DPadLeft" => "Croix ←",
+        "DPadRight" => "Croix →",
+        "LeftStickY+" => "LS ↑",
+        "LeftStickY-" => "LS ↓",
+        "LeftStickX-" => "LS ←",
+        "LeftStickX+" => "LS →",
+        "RightStickY+" => "RS ↑",
+        "RightStickY-" => "RS ↓",
+        "RightStickX-" => "RS ←",
+        "RightStickX+" => "RS →",
+        other => other,
+    };
+    Some(label.to_owned())
+}
+
+/// Ligne de contrôle d'une action : première touche clavier et premier bouton de manette.
+fn control_row(map: &InputMap, action: &str, label: Option<&str>) -> ControlRow {
+    let bindings = map.bindings(action);
+    let key = bindings
+        .iter()
+        .find_map(|b| match b {
+            Binding::Key(k) => Some(key_label(k)),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let pad = bindings
+        .iter()
+        .filter(|b| !matches!(b, Binding::Key(_)))
+        .find_map(pad_label)
+        .unwrap_or_default();
+    ControlRow {
+        action: action.to_owned(),
+        label: label.map_or_else(|| action_label(action), str::to_owned),
+        key,
+        pad,
+    }
 }
 
 fn parse_value(v: &Value) -> Result<UiValue, String> {
@@ -207,6 +317,155 @@ impl ToolContext<'_> {
         ))
     }
 
+    fn ui_list_templates() -> Out {
+        let list: Vec<Value> = TEMPLATES
+            .iter()
+            .map(|t| {
+                let ids: Vec<String> = templates::instantiate(t.name, None)
+                    .map(|docs| docs.iter().flat_map(ScreenDoc::ids).collect())
+                    .unwrap_or_default();
+                json!({ "name": t.name, "description": t.description, "screens": t.screens, "ids": ids })
+            })
+            .collect();
+        let summary = format!("{} modèle(s) d'écrans", list.len());
+        Ok((vec![json_text(&json!({ "templates": list }))], summary))
+    }
+
+    /// Lignes de l'écran des contrôles : actions demandées, sinon toutes celles d'`input.toml`.
+    fn control_rows(&self, args: &Map<String, Value>) -> Result<Option<Vec<ControlRow>>, String> {
+        let path = self.assets_root.join("input.toml");
+        let map = if path.exists() {
+            InputMap::load(&path).map_err(|e| e.to_string())?
+        } else {
+            InputMap::new()
+        };
+        let rows = match args.get("actions").and_then(Value::as_array) {
+            Some(list) => {
+                let mut rows = Vec::new();
+                for item in list {
+                    let (action, label) = match item {
+                        Value::String(a) => (a.as_str(), None),
+                        Value::Object(o) => (
+                            o.get("action").and_then(Value::as_str).ok_or(
+                                "chaque action est une chaîne ou {\"action\": \"…\", \"label\": \"…\"}",
+                            )?,
+                            o.get("label").and_then(Value::as_str),
+                        ),
+                        other => return Err(format!("action {other} illisible : chaîne ou {{\"action\", \"label\"}}")),
+                    };
+                    if !map.contains(action) && path.exists() {
+                        return Err(format!(
+                            "action « {action} » absente d'input.toml ; actions : {}",
+                            map.actions().collect::<Vec<_>>().join(", ")
+                        ));
+                    }
+                    rows.push(control_row(&map, action, label));
+                }
+                rows
+            }
+            None if map.actions().next().is_some() => {
+                let actions: Vec<&str> = map.actions().collect();
+                if actions.len() > MAX_CONTROL_ROWS {
+                    return Err(format!(
+                        "input.toml a {} actions, l'écran en montre au plus {MAX_CONTROL_ROWS} : passez « actions » avec celles à afficher ({})",
+                        actions.len(),
+                        actions.join(", ")
+                    ));
+                }
+                actions.iter().map(|a| control_row(&map, a, None)).collect()
+            }
+            // Pas d'input.toml : on garde les lignes d'exemple du modèle.
+            None => return Ok(None),
+        };
+        Ok(Some(rows))
+    }
+
+    fn ui_import_template(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let name = arg_str(args, "template")?;
+        let template = templates::template(name).map_err(|e| e.to_string())?;
+        let rows = if template.screens.contains(&"options.controls") {
+            self.control_rows(args)?
+        } else {
+            None
+        };
+        let docs = templates::instantiate(name, rows.as_deref()).map_err(|e| e.to_string())?;
+        let mut existing = Vec::new();
+        let mut commands = Vec::new();
+        let mut files = Vec::new();
+        for doc in &docs {
+            let rel = format!("{UI_DIR}/{}.{SEUI_EXTENSION}", doc.name);
+            let path = self.assets_root.join(&rel);
+            if path.exists() {
+                existing.push(rel.clone());
+            }
+            let text = serde_json::to_string_pretty(doc).map_err(|e| e.to_string())?;
+            commands.push(Command::WriteFile {
+                path: path.to_string_lossy().into_owned(),
+                contents: Some(format!("{text}\n").into_bytes()),
+            });
+            files.push(rel);
+        }
+        if !existing.is_empty() && !confirmed(args) {
+            return Err(format!(
+                "confirmation requise : {} existe(nt) déjà. Rappelez ui_import_template avec \"confirm\": true pour les remplacer",
+                existing.join(", ")
+            ));
+        }
+        std::fs::create_dir_all(self.assets_root.join(UI_DIR)).map_err(|e| e.to_string())?;
+        self.execute(
+            client,
+            "ui_import_template",
+            Command::Batch {
+                label: format!("modèle d'UI « {name} »"),
+                commands,
+            },
+        )?;
+        // Onglets qui pointent vers des écrans absents (modèle importé seul).
+        let mut missing = Vec::new();
+        for doc in &docs {
+            let text = serde_json::to_string(doc).map_err(|e| e.to_string())?;
+            for target in text
+                .split("\"replace:")
+                .skip(1)
+                .filter_map(|t| t.split('"').next())
+            {
+                let rel = format!("{UI_DIR}/{target}.{SEUI_EXTENSION}");
+                if !self.assets_root.join(&rel).exists() && !missing.contains(&target.to_owned()) {
+                    missing.push(target.to_owned());
+                }
+            }
+        }
+        let live = self
+            .engine
+            .world
+            .get_non_send_mut::<UiFlow>()
+            .map(|mut flow| -> Result<(), String> {
+                for doc in &docs {
+                    flow.insert(doc.clone()).map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            })
+            .transpose()?
+            .is_some();
+        let controls: Vec<String> = rows
+            .unwrap_or_default()
+            .iter()
+            .map(|r| format!("options.controls.key.{}", r.action))
+            .collect();
+        let summary = format!("modèle « {name} » importé : {}", files.join(", "));
+        Ok((
+            vec![json_text(&json!({
+                "files": files,
+                "replaced": existing,
+                "live": live,
+                "control_buttons": controls,
+                "missing_links": missing,
+                "next": "adaptez les textes et options avec ui_get_screen puis ui_write_screen ; ouvrez avec ui_open"
+            }))],
+            summary,
+        ))
+    }
+
     pub(crate) fn call_ui(
         &mut self,
         client: &str,
@@ -296,6 +555,8 @@ impl ToolContext<'_> {
             }),
             "ui_get_screen" => self.ui_get_screen(args),
             "ui_write_screen" => self.ui_write_screen(client, args),
+            "ui_list_templates" => Self::ui_list_templates(),
+            "ui_import_template" => self.ui_import_template(client, args),
             _ => return None,
         })
     }
