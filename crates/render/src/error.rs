@@ -124,6 +124,17 @@ pub enum RenderError {
         existing: String,
     },
 
+    /// LUT d'étalonnage aux mauvaises dimensions.
+    #[error(
+        "LUT invalide : {width}×{height} px ; attendu une bande de N tuiles N×N (largeur = hauteur², ex. 256×16 ou 1024×32)"
+    )]
+    InvalidLut {
+        /// Largeur reçue.
+        width: u32,
+        /// Hauteur reçue.
+        height: u32,
+    },
+
     /// Un champ d'occurrences massif (phase 21) n'existe pas.
     #[error("champ d'occurrences {requested} introuvable ; champs chargés : {existing}")]
     UnknownField {

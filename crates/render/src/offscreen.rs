@@ -177,6 +177,20 @@ impl OffscreenRenderer {
             .ok_or_else(|| RenderError::Readback("moteur 3D indisponible".to_owned()))
     }
 
+    /// Contexte GPU et moteur 3D (créé à la première demande), empruntés ensemble.
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::new`].
+    pub fn gpu_and_renderer_3d(&mut self) -> Result<(&GpuContext, &mut Renderer3d), RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => Ok((&self.gpu, three)),
+            None => Err(RenderError::SurfaceLost(
+                "moteur 3D indisponible".to_owned(),
+            )),
+        }
+    }
+
     /// Ajoute un champ d'occurrences massif (phase 21).
     ///
     /// # Errors
@@ -320,6 +334,16 @@ impl OffscreenRenderer {
         }
         self.gpu.queue.submit([encoder.finish()]);
         Ok(())
+    }
+
+    /// Rend une image 3D sans relire les pixels et attend la fin du GPU (mesure de
+    /// performance : le temps de cet appel ≈ temps GPU d'une image).
+    ///
+    /// # Errors
+    /// Voir [`Self::render_3d`].
+    pub fn render_3d_wait(&mut self, frame: &Frame3d<'_>) -> Result<(), RenderError> {
+        self.draw_3d(frame)?;
+        self.gpu.wait_idle()
     }
 
     /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels.

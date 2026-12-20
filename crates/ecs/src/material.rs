@@ -664,29 +664,29 @@ named_enum!(
 /// Phase 24 : qualité et performance du rendu (une seule entité en porte un).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RenderQuality {
+pub struct AdvancedRendering {
     /// Agrandissement (`off`, `bilinear`, `fsr`).
     #[serde(default)]
     pub upscaler: Upscaler,
     /// Échelle de rendu par axe (0.25 à 1) ; 0.67 ≈ « qualité », 0.5 ≈ « performance ».
-    #[serde(default = "RenderQuality::default_scale")]
+    #[serde(default = "AdvancedRendering::default_scale")]
     pub render_scale: f32,
     /// Netteté de FSR (0 à 1).
-    #[serde(default = "RenderQuality::default_sharpness")]
+    #[serde(default = "AdvancedRendering::default_sharpness")]
     pub sharpness: f32,
     /// Résolution dynamique : FPS visés (0 = échelle fixe). Ajuste `render_scale` entre
     /// `min_scale` et 1 à chaque image.
     #[serde(default)]
     pub target_fps: f32,
     /// Échelle minimale de la résolution dynamique.
-    #[serde(default = "RenderQuality::default_min_scale")]
+    #[serde(default = "AdvancedRendering::default_min_scale")]
     pub min_scale: f32,
     /// Ray tracing matériel demandé.
     #[serde(default)]
     pub raytracing: RayTracing,
 }
 
-impl Default for RenderQuality {
+impl Default for AdvancedRendering {
     fn default() -> Self {
         Self {
             upscaler: Upscaler::Off,
@@ -699,7 +699,7 @@ impl Default for RenderQuality {
     }
 }
 
-impl RenderQuality {
+impl AdvancedRendering {
     fn default_scale() -> f32 {
         0.67
     }

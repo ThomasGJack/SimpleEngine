@@ -5,11 +5,11 @@
 //! - `set_raytracing` : ombres ray tracées (coupées proprement sur un GPU sans RT) ;
 //! - `screenshot_path_traced` : capture en path tracing (GPU à RT matériel).
 //!
-//! Le réglage vit dans le composant `RenderQuality` d'une seule entité, modifié par
+//! Le réglage vit dans le composant `AdvancedRendering` d'une seule entité, modifié par
 //! `Command` (annulable, journal IA).
 
 use se_command::{Command, EntityId, assign_ids, id_of};
-use se_ecs::{GpuCapabilities, PathTraceRequest, RayTracing, RenderQuality, Upscaler};
+use se_ecs::{AdvancedRendering, GpuCapabilities, PathTraceRequest, RayTracing, Upscaler};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
@@ -30,7 +30,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "get_render_capabilities",
-            description: "Dit ce que le GPU sait faire : nom, ray tracing matériel (ombres RT, path tracing) ou la raison de son absence, agrandisseurs disponibles, et le réglage de qualité actuel (RenderQuality).",
+            description: "Dit ce que le GPU sait faire : nom, ray tracing matériel (ombres RT, path tracing) ou la raison de son absence, agrandisseurs disponibles, et le réglage de qualité actuel (AdvancedRendering).",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
         },
@@ -89,11 +89,11 @@ fn number(args: &Map<String, Value>, key: &str) -> Result<Option<f32>, String> {
 }
 
 impl ToolContext<'_> {
-    /// Entité qui porte `RenderQuality`, s'il y en a une.
-    fn render_quality(&mut self) -> Option<(EntityId, RenderQuality)> {
+    /// Entité qui porte `AdvancedRendering`, s'il y en a une.
+    fn render_quality(&mut self) -> Option<(EntityId, AdvancedRendering)> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let world = &mut self.engine.world;
-        let mut query = world.query::<(bevy_ecs::entity::Entity, &RenderQuality)>();
+        let mut query = world.query::<(bevy_ecs::entity::Entity, &AdvancedRendering)>();
         let (entity, q) = query.iter(world).next().map(|(e, q)| (e, *q))?;
         id_of(world, entity).map(|id| (id, q))
     }
@@ -120,8 +120,8 @@ impl ToolContext<'_> {
         &mut self,
         client: &str,
         tool: &str,
-        change: impl FnOnce(&mut RenderQuality),
-    ) -> Result<(Value, RenderQuality), String> {
+        change: impl FnOnce(&mut AdvancedRendering),
+    ) -> Result<(Value, AdvancedRendering), String> {
         let existing = self.render_quality();
         let mut value = existing.map(|(_, q)| q).unwrap_or_default();
         change(&mut value);
@@ -130,14 +130,14 @@ impl ToolContext<'_> {
         let command = match existing {
             Some((id, _)) => Command::SetComponent {
                 id,
-                name: "RenderQuality".into(),
+                name: "AdvancedRendering".into(),
                 value: json_value.clone(),
             },
             None => Command::CreateEntity {
                 id: None,
                 components: [
                     ("Name".to_owned(), json!("qualité du rendu")),
-                    ("RenderQuality".to_owned(), json_value.clone()),
+                    ("AdvancedRendering".to_owned(), json_value.clone()),
                 ]
                 .into_iter()
                 .collect(),

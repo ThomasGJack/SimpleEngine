@@ -2,6 +2,8 @@
 //! matériaux PBR simples et ombres.
 //! Phase 33 : foules (animation sur GPU, LOD, imposteurs, fusion des équipements).
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
+//!
+//! Phase 19 : pipeline HDR et post-traitement ([`PostSettings`], préréglages [`Quality`]).
 //! Phase 22 : ciel, nuages, brouillard, pluie / neige, eau, herbe ([`Sky`]).
 //! Phase 23 : matériaux étendus ([`MaterialOverride`]), shaders WGSL personnalisés,
 //! particules GPU, décals, styles d'image ([`EffectsRenderer`]).
@@ -18,6 +20,7 @@ mod massive;
 mod material;
 mod model;
 mod nature;
+mod post;
 mod raytrace;
 mod renderer;
 mod upscale;
@@ -48,6 +51,10 @@ pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vert
 pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
     sun_transmittance,
+};
+pub use post::{
+    AntiAliasing, Bloom, ColorGrading, DepthOfField, EFFECT_NAMES, Exposure, MotionBlur,
+    PostSettings, Quality, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
 };
 pub use raytrace::PathTraceSettings;
 pub use renderer::{

@@ -6,6 +6,8 @@
 //!
 //! Phase 17 : composants 3D [`Transform3d`], [`Model3d`], [`Camera3d`], [`DirectionalLight`].
 //!
+//! Phase 19 : [`RenderSettings`] (préréglage de qualité + surcharges des effets) et
+//! [`RenderInfo`] (réglages effectifs, écrits par le rendu).
 //! Phase 33 : foules ([`CrowdSettings`], [`CrowdPriority`], [`CrowdOutfit`], [`CrowdStats`]).
 //! Phase 21 : [`ScatterField`] (champ d'occurrences massif : forêt d'un million d'arbres
 //! en un seul composant).
@@ -28,6 +30,7 @@ mod error;
 mod material;
 mod material_text;
 mod registry;
+mod render_settings;
 mod scatter;
 mod ui_label;
 
@@ -46,11 +49,16 @@ pub use crowd::{
 pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
 pub use material::{
-    Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d, MaterialStyle, ParticleBlend,
-    ParticleEmitter, PathTraceRequest, Pattern, RayTracing, RenderQuality, RenderStyle, Shading,
-    Style, Upscaler,
+    AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d,
+    MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, RayTracing,
+    RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use registry::{ComponentRegistry, SerializedComponents};
+pub use render_settings::{
+    AntiAliasingMode, BloomOverride, ColorGradingOverride, DepthOfFieldOverride, ExposureOverride,
+    MotionBlurOverride, RenderInfo, RenderQuality, RenderSettings, SimpleEffectOverride,
+    SsaoOverride, SsrOverride, TonemapMode, VignetteOverride,
+};
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;

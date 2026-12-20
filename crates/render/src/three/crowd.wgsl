@@ -85,17 +85,14 @@ fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
     return f0 + (vec3<f32>(1.0) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
 }
 
-fn tonemap(x: vec3<f32>) -> vec3<f32> {
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
-}
+struct CrowdOut {
+    @location(0) color: vec4<f32>,
+    // xyz : normale monde, w : rugosité (SSAO / SSR, phase 19).
+    @location(1) normal: vec4<f32>,
+};
 
 @fragment
-fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> CrowdOut {
     // Fondu tramé vers l'imposteur : le maillage garde les pixels au-dessus du seuil.
     if in.fade > 0.0 && dither_threshold(in.clip.xy) < in.fade {
         discard;
@@ -137,7 +134,11 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec
     let env = scene.ambient.rgb * (2.0 + 4.0 * max(reflected.y, 0.0));
     let ambient_specular = env * fresnel_schlick(n_dot_v, f0) * (1.0 - 0.7 * roughness);
     let color = direct + ambient_diffuse + ambient_specular + material.emissive.rgb;
-    return vec4<f32>(tonemap(color), base.a);
+    // Couleur linéaire HDR : le tone mapping est fait par le post-traitement.
+    var out: CrowdOut;
+    out.color = vec4<f32>(color, base.a);
+    out.normal = vec4<f32>(n, roughness);
+    return out;
 }
 
 struct ImpostorOut {

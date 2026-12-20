@@ -10,6 +10,10 @@
 //! ([`Camera3d`]), lumière directionnelle avec ombre ([`DirectionalLight`]), PBR simple.
 //! [`WindowRenderer::render_3d`] et [`OffscreenRenderer::render_3d`] le branchent.
 //!
+//! Phase 19 : la scène 3D est rendue en HDR puis post-traitée (bloom, exposition auto, SSAO,
+//! SSR, TAA / FXAA / SMAA / MSAA, profondeur de champ, flou de mouvement, LUT…) selon
+//! [`PostSettings`] ; préréglages [`Quality`] bas → ultra et détection automatique du GPU.
+//!
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]) — culling GPU, instancing, LOD auto,
 //! imposteurs, streaming par cellules. Accessible par [`Renderer3d::massive_mut`].
 //!
@@ -35,14 +39,16 @@ pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
-    AnimChannel, AnimProperty, AnimationClip, AnimationPose, BUILTIN_MODELS, Camera3d,
-    DecalInstance, DecalKind, DirectionalLight, EffectsRenderer, EmitterKind, FieldId,
-    FieldSettings, FoliageParams, Frame3d, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
-    MAX_MORPH_TARGETS, MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData,
-    ModelData, ModelId, ModelInstance, MorphTarget, NatureRenderer, NodeData, ParticleParams,
-    ParticleSystem, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId,
-    ShadingModel, Skeleton, SkinData, SkinVertex, Sky, StyleMode, StyleSettings, SurfacePattern,
-    Vertex3d, WaterSurface, sky_radiance_cpu, sun_transmittance,
+    AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
+    Camera3d, ColorGrading, DecalInstance, DecalKind, DepthOfField, DirectionalLight, EFFECT_NAMES,
+    EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings, FoliageParams, Frame3d,
+    GrassPatch, Interpolation, LodChain, LodMesh, LodVertex, MAX_MORPH_TARGETS, MassiveRenderer,
+    MassiveStats, MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance,
+    MorphTarget, MotionBlur, NatureRenderer, NodeData, ParticleParams, ParticleSystem,
+    PostSettings, Quality, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId,
+    ShadingModel, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode,
+    StyleSettings, SurfacePattern, Tonemap, Vertex3d, Vignette, WaterSurface, sky_radiance_cpu,
+    sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,

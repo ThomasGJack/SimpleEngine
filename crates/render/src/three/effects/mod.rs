@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use glam::{Mat4, Vec3};
 
 use super::camera::Camera3d;
+use super::post::{HDR_FORMAT, NORMAL_FORMAT};
 use crate::GpuContext;
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -253,15 +254,18 @@ struct GpuEmitter {
 /// Rendu des particules, des décals et du style.
 pub struct EffectsRenderer {
     sim_pipeline: wgpu::ComputePipeline,
-    additive_pipeline: wgpu::RenderPipeline,
-    alpha_pipeline: wgpu::RenderPipeline,
+    /// Pipelines de la passe tardive (particules, décals) par nombre d'échantillons MSAA.
+    late: Vec<(u32, LatePipelines)>,
+    draw_module: wgpu::ShaderModule,
+    decal_module: wgpu::ShaderModule,
+    draw_pipeline_layout: wgpu::PipelineLayout,
+    decal_pipeline_layout: wgpu::PipelineLayout,
     sim_layout: wgpu::BindGroupLayout,
     draw_layout: wgpu::BindGroupLayout,
     camera_buffer: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
     emitters: HashMap<u64, GpuEmitter>,
     order: Vec<u64>,
-    decal_pipeline: wgpu::RenderPipeline,
     decal_layout: wgpu::BindGroupLayout,
     decal_scene: wgpu::Buffer,
     decal_buffer: wgpu::Buffer,
@@ -303,7 +307,8 @@ fn storage(read_only: bool) -> wgpu::BindingType {
 
 fn depth_binding() -> wgpu::BindingType {
     wgpu::BindingType::Texture {
-        sample_type: wgpu::TextureSampleType::Depth,
+        // Flottant non filtrable : la profondeur de la scène ou sa copie R32Float (MSAA).
+        sample_type: wgpu::TextureSampleType::Float { filterable: false },
         view_dimension: wgpu::TextureViewDimension::D2,
         multisampled: false,
     }
@@ -321,6 +326,144 @@ fn buffer(
         usage: usage | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
+}
+
+/// Pipelines dessinés dans les cibles HDR + normales de la scène (phase 19).
+struct LatePipelines {
+    additive: wgpu::RenderPipeline,
+    alpha: wgpu::RenderPipeline,
+    decal: wgpu::RenderPipeline,
+}
+
+fn read_depth(compare: wgpu::CompareFunction) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        depth_write_enabled: Some(false),
+        depth_compare: Some(compare),
+        stencil: wgpu::StencilState::default(),
+        bias: wgpu::DepthBiasState::default(),
+    }
+}
+
+/// Pipeline plein écran ou d'effet ; `scene = Some(n)` : cibles HDR + normales (normales
+/// non écrites) à `n` échantillons, sinon une seule cible `format`.
+#[allow(clippy::too_many_arguments)]
+fn effect_pipeline(
+    device: &wgpu::Device,
+    (label, layout): (&str, &wgpu::PipelineLayout),
+    (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
+    depth: Option<wgpu::DepthStencilState>,
+    blend: Option<wgpu::BlendState>,
+    cull: Option<wgpu::Face>,
+    format: wgpu::TextureFormat,
+    scene: Option<u32>,
+) -> wgpu::RenderPipeline {
+    let targets = match scene {
+        Some(_) => vec![
+            Some(wgpu::ColorTargetState {
+                format: HDR_FORMAT,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            }),
+            Some(wgpu::ColorTargetState {
+                format: NORMAL_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::empty(),
+            }),
+        ],
+        None => vec![Some(wgpu::ColorTargetState {
+            format,
+            blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        })],
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            cull_mode: cull,
+            ..Default::default()
+        },
+        depth_stencil: depth,
+        multisample: wgpu::MultisampleState {
+            count: scene.unwrap_or(1),
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fs),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &targets,
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+impl LatePipelines {
+    fn new(fx: &EffectsRenderer, device: &wgpu::Device, samples: u32) -> Self {
+        let additive = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        // Multiplicatif : résultat = destination × couleur du décal.
+        let multiply = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Dst,
+                dst_factor: wgpu::BlendFactor::Zero,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let particles = |label: &str, blend| {
+            effect_pipeline(
+                device,
+                (label, &fx.draw_pipeline_layout),
+                (&fx.draw_module, "vs_particle", "fs_particle"),
+                Some(read_depth(wgpu::CompareFunction::LessEqual)),
+                Some(blend),
+                None,
+                HDR_FORMAT,
+                Some(samples),
+            )
+        };
+        Self {
+            additive: particles("se_render.particles_additive", additive),
+            alpha: particles(
+                "se_render.particles_alpha",
+                wgpu::BlendState::ALPHA_BLENDING,
+            ),
+            decal: effect_pipeline(
+                device,
+                ("se_render.decal", &fx.decal_pipeline_layout),
+                (&fx.decal_module, "vs_decal", "fs_decal"),
+                Some(read_depth(wgpu::CompareFunction::Always)),
+                Some(multiply),
+                // Faces arrière : la boîte reste visible quand la caméra est dedans.
+                Some(wgpu::Face::Front),
+                HDR_FORMAT,
+                Some(samples),
+            ),
+        }
+    }
 }
 
 impl EffectsRenderer {
@@ -382,79 +525,6 @@ impl EffectsRenderer {
             bind_group_layouts: &[Some(&draw_layout), Some(&camera_layout)],
             immediate_size: 0,
         });
-        let read_depth = |compare| wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(compare),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        };
-        let render = |label: &str,
-                      layout: &wgpu::PipelineLayout,
-                      shader: &wgpu::ShaderModule,
-                      (vs, fs): (&str, &str),
-                      depth: Option<wgpu::DepthStencilState>,
-                      blend: Option<wgpu::BlendState>,
-                      cull: Option<wgpu::Face>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: shader,
-                    entry_point: Some(vs),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: cull,
-                    ..Default::default()
-                },
-                depth_stencil: depth,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: shader,
-                    entry_point: Some(fs),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: target_format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let additive = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
-        let additive_pipeline = render(
-            "se_render.particles_additive",
-            &draw_pipeline_layout,
-            &draw,
-            ("vs_particle", "fs_particle"),
-            Some(read_depth(wgpu::CompareFunction::LessEqual)),
-            Some(additive),
-            None,
-        );
-        let alpha_pipeline = render(
-            "se_render.particles_alpha",
-            &draw_pipeline_layout,
-            &draw,
-            ("vs_particle", "fs_particle"),
-            Some(read_depth(wgpu::CompareFunction::LessEqual)),
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-            None,
-        );
         let camera_buffer = buffer(
             device,
             "se_render.particles_camera",
@@ -484,29 +554,6 @@ impl EffectsRenderer {
                 bind_group_layouts: &[Some(&decal_layout)],
                 immediate_size: 0,
             });
-        // Multiplicatif : résultat = destination × couleur du décal.
-        let multiply = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Dst,
-                dst_factor: wgpu::BlendFactor::Zero,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
-        let decal_pipeline = render(
-            "se_render.decal",
-            &decal_pipeline_layout,
-            &decal,
-            ("vs_decal", "fs_decal"),
-            Some(read_depth(wgpu::CompareFunction::Always)),
-            Some(multiply),
-            // Faces arrière : la boîte reste visible quand la caméra est dedans.
-            Some(wgpu::Face::Front),
-        );
         let decal_scene = buffer(
             device,
             "se_render.decal_scene",
@@ -543,13 +590,14 @@ impl EffectsRenderer {
                 bind_group_layouts: &[Some(&style_layout)],
                 immediate_size: 0,
             });
-        let style_pipeline = render(
-            "se_render.style",
-            &style_pipeline_layout,
-            &style,
-            ("vs_style", "fs_style"),
+        let style_pipeline = effect_pipeline(
+            device,
+            ("se_render.style", &style_pipeline_layout),
+            (&style, "vs_style", "fs_style"),
             None,
             None,
+            None,
+            target_format,
             None,
         );
         let style_buffer = buffer(
@@ -558,17 +606,19 @@ impl EffectsRenderer {
             std::mem::size_of::<StyleUniform>() as u64,
             wgpu::BufferUsages::UNIFORM,
         );
-        Self {
+        let mut fx = Self {
             sim_pipeline,
-            additive_pipeline,
-            alpha_pipeline,
+            late: Vec::new(),
+            draw_module: draw,
+            decal_module: decal,
+            draw_pipeline_layout,
+            decal_pipeline_layout,
             sim_layout,
             draw_layout,
             camera_buffer,
             camera_group,
             emitters: HashMap::new(),
             order: Vec::new(),
-            decal_pipeline,
             decal_layout,
             decal_scene,
             decal_buffer,
@@ -577,7 +627,24 @@ impl EffectsRenderer {
             style_pipeline,
             style_layout,
             style_buffer,
+        };
+        fx.ensure_samples(device, 1);
+        fx
+    }
+
+    /// Crée au besoin les pipelines de particules et de décals pour `samples` échantillons.
+    pub fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        if !self.late.iter().any(|(n, _)| *n == samples) {
+            let pipelines = LatePipelines::new(self, device, samples);
+            self.late.push((samples, pipelines));
         }
+    }
+
+    fn late_pipelines(&self, samples: u32) -> Option<&LatePipelines> {
+        self.late
+            .iter()
+            .find(|(n, _)| *n == samples)
+            .map(|(_, p)| p)
     }
 
     /// Nombre d'émetteurs gardés sur le GPU.
@@ -814,7 +881,11 @@ impl EffectsRenderer {
         gpu: &GpuContext,
         pass: &mut wgpu::RenderPass<'_>,
         depth: &wgpu::TextureView,
+        samples: u32,
     ) {
+        let Some(late) = self.late_pipelines(samples) else {
+            return;
+        };
         if self.decal_count == 0 {
             return;
         }
@@ -836,21 +907,24 @@ impl EffectsRenderer {
                 },
             ],
         });
-        pass.set_pipeline(&self.decal_pipeline);
+        pass.set_pipeline(&late.decal);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..36, 0..self.decal_count);
     }
 
     /// Dessine les particules (après les objets opaques et transparents).
-    pub fn draw_particles(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub fn draw_particles(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
+        let Some(late) = self.late_pipelines(samples) else {
+            return;
+        };
         for key in &self.order {
             let Some(emitter) = self.emitters.get(key) else {
                 continue;
             };
             pass.set_pipeline(if emitter.params.additive {
-                &self.additive_pipeline
+                &late.additive
             } else {
-                &self.alpha_pipeline
+                &late.alpha
             });
             pass.set_bind_group(
                 0,

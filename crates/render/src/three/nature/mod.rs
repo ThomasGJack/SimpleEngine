@@ -12,6 +12,7 @@ use wgpu::util::DeviceExt;
 
 pub use atmosphere::{sky_radiance_cpu, sun_transmittance};
 
+use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
 use crate::{Camera3d, DirectionalLight, GpuContext};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -248,11 +249,114 @@ impl From<&Sky> for FoliageParams {
     }
 }
 
+/// Pipelines de la passe HDR de la scène pour un nombre d'échantillons.
+struct ScenePipelines {
+    sky: wgpu::RenderPipeline,
+    water: wgpu::RenderPipeline,
+    grass: wgpu::RenderPipeline,
+}
+
+impl ScenePipelines {
+    fn new(
+        device: &wgpu::Device,
+        [sky, water, grass]: &[wgpu::ShaderModule; 3],
+        [sky_layout, item_layout]: &[wgpu::PipelineLayout; 2],
+        samples: u32,
+    ) -> Self {
+        Self {
+            sky: nature_pipeline(
+                device,
+                ("se_render.sky", sky_layout),
+                (sky, "vs_sky", "fs_sky"),
+                (
+                    Some(depth_state(false, wgpu::CompareFunction::LessEqual)),
+                    None,
+                ),
+                (samples, true),
+            ),
+            water: nature_pipeline(
+                device,
+                ("se_render.water", item_layout),
+                (water, "vs_water", "fs_water"),
+                (
+                    Some(depth_state(true, wgpu::CompareFunction::Less)),
+                    Some(wgpu::BlendState::ALPHA_BLENDING),
+                ),
+                (samples, true),
+            ),
+            grass: nature_pipeline(
+                device,
+                ("se_render.grass", item_layout),
+                (grass, "vs_grass", "fs_grass"),
+                (Some(depth_state(true, wgpu::CompareFunction::Less)), None),
+                (samples, true),
+            ),
+        }
+    }
+}
+
+fn depth_state(write: bool, compare: wgpu::CompareFunction) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        depth_write_enabled: Some(write),
+        depth_compare: Some(compare),
+        stencil: wgpu::StencilState::default(),
+        bias: wgpu::DepthBiasState::default(),
+    }
+}
+
+/// Pipeline plein écran ou de surface. `scene` : cibles de la passe HDR de la scène
+/// (couleur + normales non écrites), sinon cible HDR seule.
+fn nature_pipeline(
+    device: &wgpu::Device,
+    (label, layout): (&str, &wgpu::PipelineLayout),
+    (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
+    (depth, blend): (Option<wgpu::DepthStencilState>, Option<wgpu::BlendState>),
+    (samples, scene): (u32, bool),
+) -> wgpu::RenderPipeline {
+    let color = Some(wgpu::ColorTargetState {
+        format: HDR_FORMAT,
+        blend,
+        write_mask: wgpu::ColorWrites::ALL,
+    });
+    let normals = Some(wgpu::ColorTargetState {
+        format: NORMAL_FORMAT,
+        blend: None,
+        write_mask: wgpu::ColorWrites::empty(),
+    });
+    let targets = [color, normals];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: depth,
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fs),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: if scene { &targets } else { &targets[..1] },
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 /// Dessine le ciel, l'eau, l'herbe et les effets d'après-rendu.
 pub struct NatureRenderer {
-    sky_pipeline: wgpu::RenderPipeline,
-    water_pipeline: wgpu::RenderPipeline,
-    grass_pipeline: wgpu::RenderPipeline,
+    /// Ciel, eau, herbe (passe HDR de la scène) par nombre d'échantillons MSAA.
+    scene_pipelines: Vec<(u32, ScenePipelines)>,
+    shaders: [wgpu::ShaderModule; 3],
+    layouts: [wgpu::PipelineLayout; 2],
     post_pipeline: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
@@ -266,9 +370,10 @@ fn source(main: &str) -> String {
 }
 
 impl NatureRenderer {
-    /// Crée les pipelines pour une cible `target_format` (profondeur `Depth32Float`).
+    /// Crée les pipelines. Tout est dessiné en couleur linéaire dans le tampon HDR de la scène
+    /// (phase 19) : le tone mapping est fait par le post-traitement.
     #[must_use]
-    pub fn new(gpu: &GpuContext, target_format: wgpu::TextureFormat) -> Self {
+    pub fn new(gpu: &GpuContext) -> Self {
         let device = &gpu.device;
         let module = |label: &str, main: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -304,94 +409,41 @@ impl NatureRenderer {
                 binding: 0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
+                    // Profondeur lue comme flottant (`Depth32Float` ou sa copie R32Float
+                    // quand la scène est en MSAA).
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
                 count: None,
             }],
         });
-        let pipeline = |label: &str,
-                        shader: &wgpu::ShaderModule,
-                        vs: &str,
-                        fs: &str,
-                        groups: &[Option<&wgpu::BindGroupLayout>],
-                        depth: Option<wgpu::DepthStencilState>,
-                        blend: Option<wgpu::BlendState>| {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: groups,
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: shader,
-                    entry_point: Some(vs),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: depth,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: shader,
-                    entry_point: Some(fs),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: target_format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let depth = |write: bool, compare| wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(write),
-            depth_compare: Some(compare),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        };
-        let sky_pipeline = pipeline(
-            "se_render.sky",
-            &sky,
-            "vs_sky",
-            "fs_sky",
-            &[Some(&layout)],
-            Some(depth(false, wgpu::CompareFunction::LessEqual)),
-            None,
+        let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.sky"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let item_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.nature_items"),
+            bind_group_layouts: &[Some(&layout), Some(&item_layout)],
+            immediate_size: 0,
+        });
+        let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.nature_post"),
+            bind_group_layouts: &[Some(&layout), Some(&depth_layout)],
+            immediate_size: 0,
+        });
+        // Brouillard et pluie : par-dessus l'image HDR résolue (pas de MSAA).
+        let post_pipeline = nature_pipeline(
+            device,
+            ("se_render.nature_post", &post_layout),
+            (&post, "vs_post", "fs_post"),
+            (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            (1, false),
         );
-        let water_pipeline = pipeline(
-            "se_render.water",
-            &water,
-            "vs_water",
-            "fs_water",
-            &[Some(&layout), Some(&item_layout)],
-            Some(depth(true, wgpu::CompareFunction::Less)),
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-        );
-        let grass_pipeline = pipeline(
-            "se_render.grass",
-            &grass,
-            "vs_grass",
-            "fs_grass",
-            &[Some(&layout), Some(&item_layout)],
-            Some(depth(true, wgpu::CompareFunction::Less)),
-            None,
-        );
-        let post_pipeline = pipeline(
-            "se_render.nature_post",
-            &post,
-            "vs_post",
-            "fs_post",
-            &[Some(&layout), Some(&depth_layout)],
-            None,
-            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-        );
+        let shaders = [sky, water, grass];
+        let layouts = [sky_layout, item_pipeline_layout];
+        let first = ScenePipelines::new(device, &shaders, &layouts, 1);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.nature_uniform"),
             size: std::mem::size_of::<NatureUniform>() as u64,
@@ -407,9 +459,9 @@ impl NatureRenderer {
             }],
         });
         Self {
-            sky_pipeline,
-            water_pipeline,
-            grass_pipeline,
+            scene_pipelines: vec![(1, first)],
+            shaders,
+            layouts,
             post_pipeline,
             uniform,
             group,
@@ -526,9 +578,27 @@ impl NatureRenderer {
         }
     }
 
-    /// Ciel : à dessiner en premier dans la passe principale.
-    pub fn draw_sky(&self, pass: &mut wgpu::RenderPass<'_>) {
-        pass.set_pipeline(&self.sky_pipeline);
+    /// Prépare les pipelines pour une passe à `samples` échantillons MSAA.
+    pub fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        if !self.scene_pipelines.iter().any(|(n, _)| *n == samples) {
+            let pipelines = ScenePipelines::new(device, &self.shaders, &self.layouts, samples);
+            self.scene_pipelines.push((samples, pipelines));
+        }
+    }
+
+    fn scene(&self, samples: u32) -> Option<&ScenePipelines> {
+        self.scene_pipelines
+            .iter()
+            .find(|(n, _)| *n == samples)
+            .map(|(_, p)| p)
+    }
+
+    /// Ciel : à dessiner en premier dans la passe principale (`samples` échantillons).
+    pub fn draw_sky(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
+        let Some(pipelines) = self.scene(samples) else {
+            return;
+        };
+        pass.set_pipeline(&pipelines.sky);
         pass.set_bind_group(0, &self.group, &[]);
         pass.draw(0..3, 0..1);
     }
@@ -539,9 +609,13 @@ impl NatureRenderer {
         pass: &mut wgpu::RenderPass<'_>,
         water: &[WaterSurface],
         grass: &[GrassPatch],
+        samples: u32,
     ) {
+        let Some(pipelines) = self.scene(samples) else {
+            return;
+        };
         pass.set_bind_group(0, &self.group, &[]);
-        pass.set_pipeline(&self.grass_pipeline);
+        pass.set_pipeline(&pipelines.grass);
         for (i, g) in grass.iter().enumerate() {
             if let Some((_, group)) = self.items.get(water.len() + i) {
                 let (_, side) = g.grid();
@@ -549,7 +623,7 @@ impl NatureRenderer {
                 pass.draw(0..15, 0..side * side);
             }
         }
-        pass.set_pipeline(&self.water_pipeline);
+        pass.set_pipeline(&pipelines.water);
         for (i, _) in water.iter().enumerate() {
             if let Some((_, group)) = self.items.get(i) {
                 pass.set_bind_group(1, group, &[]);

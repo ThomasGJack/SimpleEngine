@@ -1,0 +1,224 @@
+//! Démo et mesure de la phase 19 (pipeline HDR et post-traitement).
+//!
+//! Captures avant / après de chaque effet et de chaque préréglage :
+//! `cargo run -p se_render --release --example post3d -- shots [dossier] [modèle.glb]`
+//!
+//! Mesure du temps d'image par préréglage (sans relecture des pixels) :
+//! `cargo run -p se_render --release --example post3d -- bench [largeur hauteur images]`
+
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use anyhow::{Context, Result};
+use glam::{Mat4, Vec3};
+use se_render::{
+    AntiAliasing, Camera3d, Frame3d, ModelData, ModelInstance, OffscreenRenderer, PostSettings,
+    Quality, Tonemap,
+};
+
+fn scene(renderer: &mut OffscreenRenderer, path: &str) -> Result<(Vec<ModelInstance>, Camera3d)> {
+    let model = ModelData::from_glb_file(path)?;
+    let id = renderer.load_model(&model)?;
+    let (min, max) = model.bounds().context("modèle vide")?;
+    let center = (min + max) * 0.5;
+    let size = (max - min).length();
+    let camera = Camera3d {
+        far: size * 4.0,
+        ..Camera3d::look_at(
+            center + Vec3::new(0.32, 0.16, 0.42) * size,
+            center - Vec3::new(0.0, (max.y - min.y) * 0.2, 0.0),
+        )
+    };
+    Ok((vec![ModelInstance::new(id, Mat4::IDENTITY)], camera))
+}
+
+/// Variantes « une seule chose change » par rapport à la référence sans effet.
+fn variants() -> Vec<(&'static str, PostSettings)> {
+    let off = PostSettings::off();
+    let with = |f: &dyn Fn(&mut PostSettings)| {
+        let mut s = off.clone();
+        f(&mut s);
+        s
+    };
+    let mut out = vec![("00_sans_effet", off.clone())];
+    out.push((
+        "01_bloom",
+        with(&|s| {
+            s.bloom.enabled = true;
+            s.bloom.intensity = 0.25;
+            s.bloom.threshold = 0.8;
+        }),
+    ));
+    out.push(("02_exposition_auto", with(&|s| s.exposure.auto = true)));
+    out.push(("03_agx", with(&|s| s.tonemap = Tonemap::Agx)));
+    out.push((
+        "04_etalonnage_chaud",
+        with(&|s| {
+            s.color_grading.enabled = true;
+            s.color_grading.temperature = 0.8;
+            s.color_grading.saturation = 1.25;
+            s.color_grading.contrast = 1.1;
+        }),
+    ));
+    out.push((
+        "05_vignette",
+        with(&|s| {
+            s.vignette.enabled = true;
+            s.vignette.intensity = 0.6;
+        }),
+    ));
+    out.push((
+        "06_grain",
+        with(&|s| {
+            s.grain.enabled = true;
+            s.grain.intensity = 0.6;
+        }),
+    ));
+    out.push((
+        "07_aberration",
+        with(&|s| {
+            s.chromatic_aberration.enabled = true;
+            s.chromatic_aberration.intensity = 1.0;
+        }),
+    ));
+    out.push((
+        "08_profondeur_de_champ",
+        with(&|s| {
+            s.depth_of_field.enabled = true;
+            s.depth_of_field.focus_distance = 12.0;
+            s.depth_of_field.focus_range = 4.0;
+            s.depth_of_field.max_blur = 10.0;
+        }),
+    ));
+    out.push((
+        "09_ssao",
+        with(&|s| {
+            s.ssao.enabled = true;
+            s.ssao.intensity = 1.5;
+        }),
+    ));
+    out.push((
+        "10_ssr",
+        with(&|s| {
+            s.ssr.enabled = true;
+            s.ssr.intensity = 1.0;
+        }),
+    ));
+    out.push(("11_fxaa", with(&|s| s.anti_aliasing = AntiAliasing::Fxaa)));
+    out.push(("12_smaa", with(&|s| s.anti_aliasing = AntiAliasing::Smaa)));
+    out.push(("13_msaa4", with(&|s| s.msaa = 4)));
+    out.push((
+        "14_echelle_50",
+        with(&|s| {
+            s.render_scale = 0.5;
+            s.sharpen = 0.5;
+        }),
+    ));
+    for q in Quality::ALL {
+        let name: &'static str = match q {
+            Quality::Low => "20_prereglage_bas",
+            Quality::Medium => "21_prereglage_moyen",
+            Quality::High => "22_prereglage_haut",
+            Quality::Ultra => "23_prereglage_ultra",
+        };
+        out.push((name, PostSettings::preset(q)));
+    }
+    out
+}
+
+fn shots(dir: &Path, model: &str) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut renderer = OffscreenRenderer::new(960, 540)?;
+    println!("GPU : {}", renderer.gpu().adapter_summary());
+    let (instances, camera) = scene(&mut renderer, model)?;
+    for (name, post) in variants() {
+        // Plusieurs images continues : TAA et exposition auto convergent.
+        let frames = if post.anti_aliasing == AntiAliasing::Taa || post.motion_blur.enabled {
+            12
+        } else {
+            1
+        };
+        let mut image = None;
+        for i in 0..frames {
+            let frame = Frame3d {
+                post: post.clone(),
+                continuous: i > 0,
+                dt: 1.0 / 60.0,
+                time: i as f32 / 60.0,
+                ..Frame3d::new(camera, &instances)
+            };
+            image = Some(renderer.render_3d(&frame)?);
+        }
+        let path = dir.join(format!("{name}.png"));
+        if let Some(image) = image {
+            std::fs::write(&path, image.to_png()?)?;
+        }
+        println!("{}", path.display());
+    }
+    Ok(())
+}
+
+fn bench(width: u32, height: u32, frames: u32, model: &str) -> Result<()> {
+    let mut renderer = OffscreenRenderer::new(width, height)?;
+    println!(
+        "GPU : {} — {width}×{height}, {frames} images",
+        renderer.gpu().adapter_summary()
+    );
+    let detected = renderer.renderer_3d()?.detected_quality();
+    println!("préréglage détecté : {}", detected.name());
+    let (instances, camera) = scene(&mut renderer, model)?;
+    for q in Quality::ALL {
+        let post = PostSettings::preset(q);
+        let mut times = Vec::with_capacity(frames as usize);
+        for i in 0..frames + 5 {
+            let orbit = Mat4::from_rotation_y(i as f32 * 0.01);
+            let cam = Camera3d {
+                position: orbit.transform_point3(camera.position - camera.target) + camera.target,
+                ..camera
+            };
+            let frame = Frame3d {
+                post: post.clone(),
+                continuous: i > 0,
+                ..Frame3d::new(cam, &instances)
+            };
+            let start = Instant::now();
+            renderer.render_3d_wait(&frame)?;
+            if i >= 5 {
+                times.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        let avg = times.iter().sum::<f64>() / times.len().max(1) as f64;
+        let p95 = times[(times.len() * 95 / 100).min(times.len() - 1)];
+        println!(
+            "{:<7} moyenne {avg:6.2} ms ({:5.0} FPS), 95e centile {p95:6.2} ms",
+            q.name(),
+            1000.0 / avg
+        );
+    }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("bench") => {
+            let n = |i: usize, d: u32| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
+            bench(
+                n(1, 1920),
+                n(2, 1080),
+                n(3, 120),
+                "assets/models/village.glb",
+            )
+        }
+        _ => {
+            let dir = args
+                .get(1)
+                .map_or_else(|| PathBuf::from("post3d"), PathBuf::from);
+            let model = args
+                .get(2)
+                .map_or("assets/models/village.glb", String::as_str);
+            shots(&dir, model)
+        }
+    }
+}
