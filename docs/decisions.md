@@ -382,6 +382,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Format | `.glb` écrit à la main (glTF 2.0, `skin` compris) ; LOD dans des fichiers `<nom>_lodN.glb` ; manifeste `generated.json` versionné | Lisible par Blender et par `se_render` |
 | Style | `style.toml` : palette par rôle de matériau (bois, feuillage, pierre, toit…), rugosité, variation, budget de triangles, côtés des formes rondes, références (palette tirée par k-moyennes) ; note de cohérence (écart de couleur + budget) | « Style cohérent » mesurable |
 | Audio | WAV PCM 16 bits 44,1 kHz (lu par `kira`) : bruitages synthétisés, musique selon l'humeur, voix « babillage » | Pas de dépendance de synthèse vocale |
+| Blender (2026-12-20, demande de Thomas) | `BlenderProvider` : l'IA écrit un script Python `bpy`, exécuté sans fenêtre (`blender --background` ou module `bpy`), export `.glb` relu par `read_glb` puis même chaîne (LOD, manifeste, note de style). Sans script : finition du modèle intégré. Outils MCP `blender_status`, `blender_model` (permission `scripts`, car Python sans bac à sable), `generate_model` `provider: "blender"`. Blender reste facultatif : tests sautés s'il manque. Dépendance `gltf` (déjà au workspace) ajoutée à `se_gen` | Blender est gratuit et libre ; marche en serveur/CI. Le MCP officiel de Blender (Blender Lab, Blender 5.1+) sert au travail interactif dans l'interface (voir `docs/blender.md`) |
 
 ## Un jeu en une conversation (phase 47)
 

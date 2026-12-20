@@ -10,11 +10,15 @@
 //!   budget de triangles, références) ; [`StyleGuide::score`] vérifie un modèle,
 //!   [`apply_style`] impose la palette à un modèle importé.
 //!
+//! - Blender ([`BlenderProvider`]) : modèle construit par un script Python Blender sans
+//!   fenêtre (ou finition du modèle intégré), relu par [`read_glb`].
+//!
 //! Aucun service payant n'est appelé : un fournisseur externe s'ajoute en implémentant
 //! [`ModelProvider`], [`TextureProvider`] ou [`AudioProvider`], avec l'accord de Thomas.
 
 mod asset;
 mod audio;
+mod blender;
 mod error;
 mod generate;
 mod glb;
@@ -34,9 +38,13 @@ pub use audio::{
     Mood, SAMPLE_RATE, SoundKind, check_wav, encode_wav, generate_babble, generate_music,
     generate_sound,
 };
+pub use blender::{
+    BLENDER_INSTALL_HINT, BLENDER_PROVIDER, BLENDER_TIMEOUT, BlenderProvider, BlenderRunner,
+    find_blender,
+};
 pub use error::GenError;
 pub use generate::{Generated, apply_style, image_to_model, known_objects, text_to_model};
-pub use glb::write_glb;
+pub use glb::{read_glb, write_glb};
 pub use mesh::{Bone, Material, Mesh, Model, Part, Skeleton, shapes};
 pub use pipeline::{
     Lod, LodSettings, auto_rig_humanoid, decimate, generate_lods, retopologize, unwrap_uvs,
