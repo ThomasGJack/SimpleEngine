@@ -32,6 +32,12 @@ pub const GITHUB_REPO: &str = "ThomasGJack/SimpleEngine";
 /// Version de cet installeur (celle du workspace).
 pub const SETUP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Icône officielle (tuile arrondie SE, 256 px), kit `assets/branding/`.
+pub const ICON_PNG: &[u8] =
+    include_bytes!("../../../assets/branding/png/icone_tuile/icone_tuile_256.png");
+/// Icône officielle au format Windows (16 à 256 px).
+pub const ICON_ICO: &[u8] = include_bytes!("../../../assets/branding/windows/simpleengine.ico");
+
 /// Cible de la machine courante, telle qu'elle apparaît dans les noms d'archives
 /// (`SimpleEngine-0.1.0-windows-x64.zip`).
 pub fn current_target() -> &'static str {

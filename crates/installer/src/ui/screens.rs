@@ -299,31 +299,21 @@ pub fn draw_icon(p: &mut Painter<'_>, icon: Icon, cx: f32, cy: f32, s: f32, c: C
     }
 }
 
-/// Le « S » du logo SimpleEngine dans un carré arrondi orange (`size` = côté).
+/// L'icône officielle SimpleEngine (tuile SE du kit `assets/branding/`, `size` = côté).
 pub fn draw_logo(p: &mut Painter<'_>, x: f32, y: f32, size: f32) {
-    p.fill_rrect(R::new(x, y, size, size), size * 0.29, accent());
-    let k = size * 0.55 / 24.0;
-    let (ox, oy) = (x + size / 2.0 - 12.0 * k, y + size / 2.0 - 12.0 * k);
-    let q = 0.552_284_8 * 3.0;
-    let t = |px: f32, py: f32| (ox + px * k, oy + py * k);
-    let mut pb = PathBuilder::new();
-    // M17 7 H9 a3 3 0 0 0 0 6 h6 a3 3 0 0 1 0 6 H7
-    let m = |pb: &mut PathBuilder, a: (f32, f32)| pb.move_to(a.0, a.1);
-    let l = |pb: &mut PathBuilder, a: (f32, f32)| pb.line_to(a.0, a.1);
-    let cu = |pb: &mut PathBuilder, a: (f32, f32), b: (f32, f32), c: (f32, f32)| {
-        pb.cubic_to(a.0, a.1, b.0, b.1, c.0, c.1)
-    };
-    m(&mut pb, t(17.0, 7.0));
-    l(&mut pb, t(9.0, 7.0));
-    cu(&mut pb, t(9.0 - q, 7.0), t(6.0, 10.0 - q), t(6.0, 10.0));
-    cu(&mut pb, t(6.0, 10.0 + q), t(9.0 - q, 13.0), t(9.0, 13.0));
-    l(&mut pb, t(15.0, 13.0));
-    cu(&mut pb, t(15.0 + q, 13.0), t(18.0, 16.0 - q), t(18.0, 16.0));
-    cu(&mut pb, t(18.0, 16.0 + q), t(15.0 + q, 19.0), t(15.0, 19.0));
-    l(&mut pb, t(7.0, 19.0));
-    if let Some(path) = pb.finish() {
-        p.stroke_path(&path, 2.6 * k, on_accent());
-    }
+    p.logo(x, y, size);
+}
+
+/// Le logo texte : « Simple » en clair, « Engine » en orange (Chakra Petch Bold).
+/// Renvoie la largeur.
+pub fn draw_wordmark(p: &mut Painter<'_>, x: f32, y: f32, size: f32) -> f32 {
+    let w = p.text(x, y, "Simple", Weight::Brand, size, text());
+    w + p.text(x + w, y, "Engine", Weight::Brand, size, accent())
+}
+
+/// Largeur du logo texte à la taille `size`.
+pub fn wordmark_width(p: &Painter<'_>, size: f32) -> f32 {
+    p.measure("SimpleEngine", Weight::Brand, size)
 }
 
 fn draw_check(p: &mut Painter<'_>, x: f32, y: f32, on: bool, locked: bool, hov: bool) {
@@ -400,7 +390,8 @@ fn braise(f: &mut Frame<'_, '_>, m: &Model) {
     );
     draw_logo(f.p, cx - 42.0, y, 84.0);
     y += 84.0 + 22.0;
-    f.p.text_centered(cx, y, crate::PRODUCT, Weight::ExtraBold, 44.0, text());
+    let ww = wordmark_width(f.p, 44.0);
+    draw_wordmark(f.p, cx - ww / 2.0, y, 44.0);
     y += 58.0;
     f.p.text_centered(
         cx,
@@ -691,8 +682,8 @@ fn atelier(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
         rgba(0x15161a, 0.55),
         rgba(0x15161a, 0.0),
     );
-    f.p.fill_rrect(R::new(28.0, 28.0, 4.0, 28.0), 2.0, accent());
-    f.p.text(42.0, 28.5, crate::PRODUCT, Weight::ExtraBold, 22.0, white());
+    draw_logo(f.p, 28.0, 26.0, 30.0);
+    draw_wordmark(f.p, 66.0, 28.5, 22.0);
     let lines = ["Crée ton jeu.", "Vends-le.", "Sans redevance."];
     for (i, l) in lines.iter().enumerate() {
         f.p.text(
@@ -962,13 +953,14 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
     f.p.clear(bg());
     // Barre de titre.
     draw_logo(f.p, 18.0, 12.0, 24.0);
+    let ww = draw_wordmark(f.p, 52.0, 14.0, 16.0);
     f.p.text(
-        52.0,
+        52.0 + ww + 6.0,
         14.0,
-        "SimpleEngine Setup",
-        Weight::ExtraBold,
+        "Setup",
+        Weight::SemiBold,
         15.0,
-        text(),
+        muted(),
     );
     f.p.fill_rect(R::new(0.0, 47.0, WIDTH, 1.0), panel_header());
     // Canal Stable / Préversion.

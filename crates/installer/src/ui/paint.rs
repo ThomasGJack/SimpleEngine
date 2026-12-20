@@ -52,16 +52,24 @@ pub enum Weight {
     ExtraBold,
     /// JetBrains Mono (chemins, tailles, journal).
     Mono,
+    /// Chakra Petch Bold : la police du logo « SimpleEngine ».
+    Brand,
 }
 
 /// Les polices embarquées (Manrope variable + JetBrains Mono, licence OFL).
 pub struct Fonts {
     manrope: Vec<FontVec>,
     mono: FontVec,
+    brand: FontVec,
+    /// Icône officielle (tuile SE) en 256 et 64 px.
+    logo: [Pixmap; 2],
 }
 
 const MANROPE: &[u8] = include_bytes!("../../../../assets/fonts/Manrope.ttf");
 const MONO: &[u8] = include_bytes!("../../assets/JetBrainsMono-Regular.ttf");
+const BRAND: &[u8] = include_bytes!("../../../../assets/branding/police/ChakraPetch-Bold.ttf");
+const LOGO_64: &[u8] =
+    include_bytes!("../../../../assets/branding/png/icone_tuile/icone_tuile_64.png");
 
 impl Fonts {
     /// Charge les polices embarquées.
@@ -75,7 +83,15 @@ impl Fonts {
         }
         let mono = FontVec::try_from_vec(MONO.to_vec())
             .map_err(|e| SetupError::System(format!("police JetBrains Mono illisible : {e}")))?;
-        Ok(Self { manrope, mono })
+        let brand = FontVec::try_from_vec(BRAND.to_vec())
+            .map_err(|e| SetupError::System(format!("police Chakra Petch illisible : {e}")))?;
+        let logo = [decode_image(crate::ICON_PNG)?, decode_image(LOGO_64)?];
+        Ok(Self {
+            manrope,
+            mono,
+            brand,
+            logo,
+        })
     }
 
     fn get(&self, w: Weight) -> &FontVec {
@@ -86,6 +102,7 @@ impl Fonts {
             Weight::Bold => 3,
             Weight::ExtraBold => 4,
             Weight::Mono => return &self.mono,
+            Weight::Brand => return &self.brand,
         };
         &self.manrope[i]
     }
@@ -354,6 +371,13 @@ impl<'f> Painter<'f> {
             .draw_pixmap(0, 0, img.as_ref(), &paint, tf, None);
     }
 
+    /// Dessine l'icône officielle SimpleEngine dans le carré `(x, y, size)`.
+    pub fn logo(&mut self, x: f32, y: f32, size: f32) {
+        let i = usize::from(size * self.scale <= 96.0);
+        let img = self.fonts.logo[i].clone();
+        self.image(&img, R::new(x, y, size, size), 1.0);
+    }
+
     /// Largeur d'un texte en pixels logiques.
     pub fn measure(&self, text: &str, weight: Weight, size: f32) -> f32 {
         let font = self.fonts.get(weight);
@@ -496,7 +520,7 @@ impl<'f> Painter<'f> {
     }
 }
 
-/// Décode une image JPEG/PNG embarquée en `Pixmap` opaque.
+/// Décode une image JPEG/PNG embarquée en `Pixmap` (alpha prémultiplié).
 pub fn decode_image(bytes: &[u8]) -> Result<Pixmap> {
     let img = image::load_from_memory(bytes)
         .map_err(|e| SetupError::System(format!("image embarquée illisible : {e}")))?

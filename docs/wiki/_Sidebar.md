@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/assets/branding/png/logo/logo_horizontal_1304.png" alt="SimpleEngine" width="200"></p>
+
 ### [🏠 Accueil](Home)
 
 **Démarrer**

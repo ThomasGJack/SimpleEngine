@@ -8,5 +8,11 @@ rm -f "$tmp"/*.md
 cp docs/wiki/*.md "$tmp/"
 cd "$tmp"
 git add -A
-if git commit -m "Wiki : synchronisation depuis docs/wiki"; then git push; else echo "Wiki déjà à jour."; fi
+if git diff --cached --quiet; then
+  echo "Wiki déjà à jour."
+  exit 0
+fi
+# set -e arrête le script si le commit (identité git manquante) ou le push échoue.
+git commit -m "Wiki : synchronisation depuis docs/wiki"
+git push
 echo "Wiki publié : https://github.com/ThomasGJack/SimpleEngine/wiki"

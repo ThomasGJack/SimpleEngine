@@ -15,6 +15,11 @@
 </p>
 
 <p align="center">
+  <a href="docs/videos/intro_simpleengine.mp4"><img src="docs/images/intro.webp" alt="Intro SimpleEngine : le monogramme SE forgé au marteau" width="720"></a>
+  <br><sub>🎬 Intro officielle (10 s). <a href="docs/videos/intro_simpleengine.mp4">Voir la vidéo avec le son</a></sub>
+</p>
+
+<p align="center">
   <a href="#-pourquoi-simpleengine">Pourquoi</a> ·
   <a href="#-galerie">Galerie</a> ·
   <a href="#-fonctionnalités">Fonctionnalités</a> ·
@@ -388,7 +393,7 @@ En clair (ce résumé n'a pas de valeur juridique, seuls [`LICENSE`](LICENSE) et
 - ✅ Le code de ton jeu et tes contenus (scènes, scripts, assets, histoire…) t'appartiennent : tu n'as pas à les publier.
 - ✅ Tu peux lire, modifier et améliorer le moteur, le partager, en faire un fork, proposer des issues et des pull requests.
 - 🔁 Le moteur reste libre pour toujours : si tu distribues une version modifiée du moteur (seule ou dans ton jeu), tu publies le code source de **tes modifications du moteur** sous la même licence. Ton jeu, lui, reste fermé si tu veux.
-- 🔀 Les forks du moteur sont permis, mais ils gardent la mention « Basé sur SimpleEngine » et prennent un autre nom : le nom et le logo SimpleEngine sont réservés au projet officiel ([`TRADEMARK.md`](TRADEMARK.md)).
+- 🔀 Les forks du moteur sont permis, mais ils gardent la mention « Basé sur SimpleEngine » et prennent un autre nom : le nom et le logo SimpleEngine sont réservés au projet officiel ([`TRADEMARK.md`](TRADEMARK.md), kit logo dans [`assets/branding/`](assets/branding/)).
 - 📝 Dans un jeu : mettre dans les crédits ou un fichier de licences « Fait avec SimpleEngine », la ligne `Required Notice:` d'[`EXCEPTION-JEUX.md`](EXCEPTION-JEUX.md) et le lien vers le code source du moteur.
 
 Les éléments de tiers inclus dans le dépôt gardent leur propre licence (par exemple la police Manrope, sous licence OFL : [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)), tout comme les dépendances Rust.

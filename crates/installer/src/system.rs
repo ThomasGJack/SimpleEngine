@@ -66,7 +66,7 @@ $sh = New-Object -ComObject WScript.Shell
 function Lnk($path, $target, $arguments, $dir) {
   New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
   $s = $sh.CreateShortcut($path); $s.TargetPath = $target; $s.Arguments = $arguments
-  $s.WorkingDirectory = $dir; $s.IconLocation = "$target,0"; $s.Save()
+  $s.WorkingDirectory = $dir; $s.IconLocation = "$($env:SE_ICON),0"; $s.Save()
 }
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SimpleEngine'
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SimpleEngine.lnk'
@@ -80,7 +80,7 @@ if ($env:SE_DESK -eq '1') { Lnk $desk $env:SE_EXE '' $env:SE_EXEDIR }
 $k = 'HKCU:\' + $env:SE_KEY
 New-Item -Force -Path $k | Out-Null
 $v = @{ DisplayName='SimpleEngine'; DisplayVersion=$env:SE_VERSION; Publisher='SimpleGames';
-  DisplayIcon=$env:SE_EXE; InstallLocation=$env:SE_ROOT;
+  DisplayIcon=$env:SE_ICON; InstallLocation=$env:SE_ROOT;
   UninstallString=('"' + $env:SE_SETUP + '" --uninstall'); ModifyPath=('"' + $env:SE_SETUP + '"');
   URLInfoAbout='https://github.com/ThomasGJack/SimpleEngine'; HelpLink='https://github.com/ThomasGJack/SimpleEngine/wiki' }
 foreach ($n in $v.Keys) { New-ItemProperty -Force -Path $k -Name $n -Value $v[$n] -PropertyType String | Out-Null }
@@ -91,7 +91,7 @@ $c = 'HKCU:\Software\Classes'
 if ($env:SE_ASSOC -eq '1') {
   New-Item -Force -Path "$c\.seproj" -Value $env:SE_PROGID | Out-Null
   New-Item -Force -Path "$c\$($env:SE_PROGID)" -Value 'Projet SimpleEngine' | Out-Null
-  New-Item -Force -Path "$c\$($env:SE_PROGID)\DefaultIcon" -Value "$($env:SE_EXE),0" | Out-Null
+  New-Item -Force -Path "$c\$($env:SE_PROGID)\DefaultIcon" -Value "$($env:SE_ICON),0" | Out-Null
   New-Item -Force -Path "$c\$($env:SE_PROGID)\shell\open\command" -Value ('"' + $env:SE_SETUP + '" --open "%1"') | Out-Null
 } elseif (Test-Path "$c\$($env:SE_PROGID)") {
   Remove-Item -Recurse -Force "$c\$($env:SE_PROGID)"
@@ -136,13 +136,27 @@ fn applications_dir() -> Option<PathBuf> {
         .map(|d| d.join("applications"))
 }
 
-fn desktop_entry(name: &str, exec: &Path, workdir: &Path, comment: &str) -> String {
+fn desktop_entry(name: &str, exec: &Path, workdir: &Path, comment: &str, icon: &Path) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nVersion=1.0\nName={name}\nComment={comment}\n\
-         Exec=\"{}\"\nPath={}\nTerminal=false\nCategories=Development;Game;\n",
+         Exec=\"{}\"\nPath={}\nIcon={}\nTerminal=false\nCategories=Development;Game;\n",
         exec.display(),
-        workdir.display()
+        workdir.display(),
+        icon.display()
     )
+}
+
+/// Écrit l'icône officielle dans le dossier d'installation (`.ico` sous Windows, `.png`
+/// ailleurs) pour les raccourcis, et renvoie son chemin.
+fn write_icon(root: &Path) -> Result<PathBuf> {
+    let (name, bytes) = if cfg!(windows) {
+        ("simpleengine.ico", crate::ICON_ICO)
+    } else {
+        ("simpleengine.png", crate::ICON_PNG)
+    };
+    let path = root.join(name);
+    std::fs::write(&path, bytes).map_err(|e| SetupError::io(&path, e))?;
+    Ok(path)
 }
 
 /// Crée ou met à jour raccourcis, entrée de désinstallation et association de fichiers
@@ -158,6 +172,7 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
         .unwrap_or_else(|| root.to_path_buf());
     let setup = root.join(crate::setup_exe_name());
     let version = state.current.clone().unwrap_or_default();
+    let icon = write_icon(root)?;
     if cfg!(windows) {
         let b = |x: bool| if x { "1".to_string() } else { "0".to_string() };
         powershell(
@@ -166,6 +181,7 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
                 ("SE_EXE", exe.display().to_string()),
                 ("SE_EXEDIR", exe_dir.display().to_string()),
                 ("SE_SETUP", setup.display().to_string()),
+                ("SE_ICON", icon.display().to_string()),
                 ("SE_ROOT", root.display().to_string()),
                 ("SE_VERSION", version),
                 ("SE_KEY", UNINSTALL_KEY.to_string()),
@@ -189,6 +205,7 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
                 &exe,
                 &exe_dir,
                 "Le moteur de jeu piloté par l'IA",
+                &icon,
             );
             std::fs::write(&main, entry).map_err(|e| SetupError::io(&main, e))?;
             let entry = desktop_entry(
@@ -196,6 +213,7 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
                 &setup,
                 root,
                 "Mettre à jour ou désinstaller SimpleEngine",
+                &icon,
             );
             std::fs::write(&hub, entry).map_err(|e| SetupError::io(&hub, e))?;
         } else {
@@ -206,7 +224,7 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
     if let Some(desk) = desktop_dir() {
         let link = desk.join("simpleengine.desktop");
         if state.system.desktop_shortcut && desk.is_dir() {
-            let entry = desktop_entry(crate::PRODUCT, &exe, &exe_dir, "SimpleEngine");
+            let entry = desktop_entry(crate::PRODUCT, &exe, &exe_dir, "SimpleEngine", &icon);
             std::fs::write(&link, entry).map_err(|e| SetupError::io(&link, e))?;
         } else {
             let _ = std::fs::remove_file(&link);

@@ -101,7 +101,7 @@ pub fn run(exe: PathBuf, root: Option<PathBuf>, ask_uninstall: bool) -> Result<(
 
 fn window_icon(fonts: &Fonts) -> Option<Icon> {
     let mut p = Painter::new(64.0, 64.0, 1.0, fonts).ok()?;
-    screens::draw_logo(&mut p, 0.0, 0.0, 64.0);
+    p.logo(0.0, 0.0, 64.0);
     Icon::from_rgba(p.to_rgba(), 64, 64).ok()
 }
 

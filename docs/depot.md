@@ -35,6 +35,8 @@ Résultat :
 - une pull request ne peut être fusionnée que si la CI est verte **et** que tu l'as approuvée ;
 - toi seul (administrateur, dans la liste de contournement) peux cliquer **Merge pull request**, y compris sur tes propres PR.
 
+> **État (20/12/2026)** : le ruleset est actif (suppression et force-push bloqués, PR obligatoire avec 1 approbation et revue des Code Owners, contournement réservé à l'admin). Les checks de CI ne sont pas encore exigés : ajoute-les quand GitHub Actions tournera de nouveau.
+>
 > **Qui fusionne.** Seuls toi et Claude, que tu y autorises, fusionnez dans `main`. Les PR de Claude sont publiées sous ton compte GitHub : elles profitent donc du même contournement administrateur que toi. Une PR ouverte par quelqu'un d'autre ne peut être fusionnée qu'après ton approbation et une CI verte.
 
 Réglages conseillés dans **Settings → General → Pull Requests** : coche **Automatically delete head branches** (les branches fusionnées disparaissent) et garde **Allow merge commits**.
@@ -76,7 +78,13 @@ Fabriquer l'installeur à la main, sans GitHub : `.\scripts\package-installer.ps
 Les pages du [wiki](https://github.com/ThomasGJack/SimpleEngine/wiki) sont écrites dans le dépôt, dossier `docs/wiki/` : elles se relisent et se corrigent par pull request comme le code. Pour les publier :
 
 1. **La première fois seulement** : ouvre l'onglet **Wiki** du dépôt et clique **Create the first page** (n'importe quel contenu, il sera remplacé). Sur un dépôt privé, le wiki demande un compte payant : il devient gratuit dès que le dépôt est public.
-2. Lance `.\scripts\publish-wiki.ps1` (Windows) ou `./scripts/publish-wiki.sh` : les pages sont copiées dans le dépôt `SimpleEngine.wiki.git` et poussées.
+2. Une fois par PC, configure git pour pouvoir pousser sur le wiki :
+   ```
+   git config --global credential.helper manager
+   git config --global user.name "ThomasGJack"
+   git config --global user.email "229807672+ThomasGJack@users.noreply.github.com"
+   ```
+3. Lance `.\scripts\publish-wiki.ps1` (Windows) ou `./scripts/publish-wiki.sh` : les pages sont copiées dans le dépôt `SimpleEngine.wiki.git` et poussées. Le script s'arrête avec un message clair si le commit ou le push échoue.
 
 Conseil : dans **Settings → General → Features → Wikis**, garde **Restrict editing to collaborators only** coché. Ainsi personne ne modifie le wiki directement : les contributions passent par `docs/wiki/` et une pull request que tu relis.
 
