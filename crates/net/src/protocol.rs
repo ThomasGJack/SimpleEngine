@@ -353,6 +353,15 @@ pub enum ServerMessage {
         /// Places de jeu du serveur.
         slots: u32,
     },
+    /// Phase 34 : le joueur passe sur un autre serveur (frontière de zone, instance). Le
+    /// client se connecte à `addr` avec `session_token` en gardant son monde miroir et sa
+    /// prédiction : aucun écran de chargement, aucun saut.
+    Transfer {
+        /// Adresse UDP du nouveau serveur.
+        addr: std::net::SocketAddr,
+        /// Jeton à présenter au nouveau serveur (il l'attend déjà).
+        session_token: String,
+    },
     /// Phase 36 : message de chat routé par `se_chat` (canal, portée, langue…), un
     /// `se_chat::ChatMessage` en JSON gardé opaque ici pour que le réseau ne dépende pas du
     /// chat. Les lignes passent d'abord par la modération de la phase 41.
