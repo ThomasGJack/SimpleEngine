@@ -700,6 +700,7 @@ impl ToolContext<'_> {
                 out
             }
             other if let Some(out) = self.call_cine(client, other, args) => out,
+            other if let Some(out) = self.call_building(client, other, args) => out,
             other if let Some(out) = self.call_assetpipe(client, other, args) => out,
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,

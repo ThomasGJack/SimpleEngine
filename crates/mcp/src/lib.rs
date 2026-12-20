@@ -14,6 +14,7 @@ mod assetpipe;
 mod audio;
 mod bridge;
 mod build;
+mod building;
 mod catalog;
 mod cine;
 mod config;
