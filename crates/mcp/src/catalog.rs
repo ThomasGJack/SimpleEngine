@@ -273,6 +273,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("model", "rendu"),
     ("light", "rendu"),
     ("render", "rendu"),
+    ("lueur", "rendu"),
     ("camera", "rendu"),
     ("terrain", "monde"),
     ("vegetation", "monde"),
