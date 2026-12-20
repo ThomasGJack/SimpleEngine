@@ -172,6 +172,58 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Inspecteur, Viewport",
         mcp: tools(&["set_component"]),
     },
+    // Phase 57 : palette, raccourcis, outils du viewport
+    EditorAction {
+        label: "Dupliquer l'entité",
+        place: "Édition, palette (Ctrl+D)",
+        mcp: tools(&["get_component", "create_entity"]),
+    },
+    EditorAction {
+        label: "Palette de commandes",
+        place: "Aide (Ctrl+K)",
+        mcp: tools(&["find_tools"]),
+    },
+    EditorAction {
+        label: "Ctrl+K",
+        place: "Barre d'outils (palette de commandes)",
+        mcp: tools(&["find_tools"]),
+    },
+    EditorAction {
+        label: "Raccourcis clavier",
+        place: "Aide (F1)",
+        mcp: tools(&["find_tools"]),
+    },
+    EditorAction {
+        label: "(outils Q / W / E / R, flèches) déplacer, tourner, redimensionner",
+        place: "Barre d'outils, Viewport",
+        mcp: tools(&["set_component"]),
+    },
+    EditorAction {
+        label: "(menu Fenêtre) afficher ou détacher un panneau",
+        place: "Fenêtre (Ctrl+1 … Ctrl+7)",
+        mcp: Mcp::UiOnly("disposition personnelle des panneaux"),
+    },
+    // Éditeur d'UI (phase 56)
+    EditorAction {
+        label: "+ Écran",
+        place: "Éditeur d'UI",
+        mcp: tools(&["ui_write_screen"]),
+    },
+    EditorAction {
+        label: "Enregistrer l'écran",
+        place: "Éditeur d'UI",
+        mcp: tools(&["ui_write_screen"]),
+    },
+    EditorAction {
+        label: "Annuler les modifications",
+        place: "Éditeur d'UI",
+        mcp: tools(&["ui_get_screen"]),
+    },
+    EditorAction {
+        label: "(aperçu) clic, flèches, Entrée, Échap : sélectionner, essayer à la manette",
+        place: "Éditeur d'UI",
+        mcp: tools(&["ui_list", "ui_input", "ui_click"]),
+    },
     // Console, journal IA
     EditorAction {
         label: "Effacer",

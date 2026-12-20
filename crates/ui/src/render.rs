@@ -44,6 +44,7 @@ struct CachedText {
 /// jusqu'à la fermeture : acceptable pour des menus, à revoir avec un atlas plus tard).
 pub struct UiRenderer {
     white: Option<TextureId>,
+    disc: Option<TextureId>,
     texts: HashMap<(String, u32), CachedText>,
     images: HashMap<String, (TextureId, Vec2)>,
     asset_root: PathBuf,
@@ -55,6 +56,7 @@ impl UiRenderer {
     pub fn new(asset_root: impl Into<PathBuf>) -> Self {
         Self {
             white: None,
+            disc: None,
             texts: HashMap::new(),
             images: HashMap::new(),
             asset_root: asset_root.into(),
@@ -78,6 +80,40 @@ impl UiRenderer {
         camera: &Camera2d,
         screen_size: (u32, u32),
     ) -> Result<Vec<Sprite>, UiError> {
+        self.sprites_layers(loader, &[ui], camera, screen_size)
+    }
+
+    /// Comme [`UiRenderer::sprites`] pour plusieurs couches empilées (écran + superpositions),
+    /// dessinées dans l'ordre du tableau.
+    ///
+    /// # Errors
+    /// [`UiError`] si une image ou un texte ne peut pas être chargé.
+    pub fn sprites_layers(
+        &mut self,
+        loader: &mut dyn TextureLoader,
+        layers: &[&Ui],
+        camera: &Camera2d,
+        screen_size: (u32, u32),
+    ) -> Result<Vec<Sprite>, UiError> {
+        for cached in self.texts.values_mut() {
+            cached.used = false;
+        }
+        let mut sprites = Vec::new();
+        for ui in layers {
+            self.layer_sprites(loader, ui, camera, screen_size, &mut sprites)?;
+        }
+        self.texts.retain(|_, c| c.used);
+        Ok(sprites)
+    }
+
+    fn layer_sprites(
+        &mut self,
+        loader: &mut dyn TextureLoader,
+        ui: &Ui,
+        camera: &Camera2d,
+        screen_size: (u32, u32),
+        sprites: &mut Vec<Sprite>,
+    ) -> Result<(), UiError> {
         let screen = Vec2::new(screen_size.0.max(1) as f32, screen_size.1.max(1) as f32);
         let visible = camera.visible_size(screen.x / screen.y);
         let ui_size = ui.size();
@@ -93,10 +129,6 @@ impl UiRenderer {
                 )
         };
 
-        for cached in self.texts.values_mut() {
-            cached.used = false;
-        }
-        let mut sprites = Vec::new();
         for cmd in ui.draw_list() {
             match cmd {
                 DrawCmd::Rect { rect, color } => {
@@ -109,6 +141,29 @@ impl UiRenderer {
                     s.color = color;
                     s.filter = Some(TextureFilter::Nearest);
                     sprites.push(s);
+                }
+                DrawCmd::RoundRect {
+                    rect,
+                    color,
+                    radius,
+                } => {
+                    let white = self.white(loader)?;
+                    let disc = self.disc(loader)?;
+                    for (r, uv, round) in round_rect_parts(&rect, radius) {
+                        let mut s = Sprite::new(
+                            if round { disc } else { white },
+                            world_center(&r),
+                            Vec2::new(r.w, r.h) * to_world,
+                        );
+                        s.color = color;
+                        s.uv = uv;
+                        s.filter = Some(if round {
+                            TextureFilter::Linear
+                        } else {
+                            TextureFilter::Nearest
+                        });
+                        sprites.push(s);
+                    }
                 }
                 DrawCmd::Text {
                     rect,
@@ -140,8 +195,7 @@ impl UiRenderer {
                 }
             }
         }
-        self.texts.retain(|_, c| c.used);
-        Ok(sprites)
+        Ok(())
     }
 
     fn white(&mut self, loader: &mut dyn TextureLoader) -> Result<TextureId, UiError> {
@@ -150,6 +204,15 @@ impl UiRenderer {
         }
         let id = loader.load_texture(&ImageData::from_rgba(1, 1, vec![255; 4])?)?;
         self.white = Some(id);
+        Ok(id)
+    }
+
+    fn disc(&mut self, loader: &mut dyn TextureLoader) -> Result<TextureId, UiError> {
+        if let Some(id) = self.disc {
+            return Ok(id);
+        }
+        let id = loader.load_texture(&disc_image()?)?;
+        self.disc = Some(id);
         Ok(id)
     }
 
@@ -190,5 +253,129 @@ impl UiRenderer {
         );
         self.images.insert(path.to_owned(), entry);
         Ok(entry)
+    }
+}
+
+/// Taille (pixels) de la texture de disque utilisée pour les coins arrondis.
+const DISC_SIZE: u32 = 128;
+
+/// Disque blanc anticrénelé (l'alpha porte la couverture), dont on découpe les quarts.
+fn disc_image() -> Result<ImageData, UiError> {
+    let n = DISC_SIZE;
+    let c = n as f32 * 0.5;
+    let mut rgba = Vec::with_capacity((n * n * 4) as usize);
+    for y in 0..n {
+        for x in 0..n {
+            let dx = x as f32 + 0.5 - c;
+            let dy = y as f32 + 0.5 - c;
+            let d = (dx * dx + dy * dy).sqrt();
+            let a = (c - d + 0.5).clamp(0.0, 1.0);
+            rgba.extend_from_slice(&[255, 255, 255, (a * 255.0).round() as u8]);
+        }
+    }
+    Ok(ImageData::from_rgba(n, n, rgba)?)
+}
+
+/// Découpe un rectangle arrondi en morceaux : (zone, uv, coin arrondi ?).
+/// Les coins utilisent un quart du disque ; le reste, des rectangles pleins sans chevauchement.
+pub(crate) fn round_rect_parts(rect: &Rect, radius: f32) -> Vec<(Rect, [f32; 4], bool)> {
+    let r = radius.min(rect.w * 0.5).min(rect.h * 0.5).max(0.0);
+    if r < 0.5 {
+        return vec![(*rect, se_render::Sprite::FULL_UV, false)];
+    }
+    let full = se_render::Sprite::FULL_UV;
+    let mut parts = Vec::with_capacity(7);
+    let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
+    // Colonne centrale (pleine hauteur).
+    if w - 2.0 * r > 0.01 {
+        parts.push((
+            Rect {
+                x: x + r,
+                y,
+                w: w - 2.0 * r,
+                h,
+            },
+            full,
+            false,
+        ));
+    }
+    // Bandes gauche et droite entre les coins.
+    if h - 2.0 * r > 0.01 {
+        parts.push((
+            Rect {
+                x,
+                y: y + r,
+                w: r,
+                h: h - 2.0 * r,
+            },
+            full,
+            false,
+        ));
+        parts.push((
+            Rect {
+                x: x + w - r,
+                y: y + r,
+                w: r,
+                h: h - 2.0 * r,
+            },
+            full,
+            false,
+        ));
+    }
+    // Quatre coins.
+    parts.push((Rect { x, y, w: r, h: r }, [0.0, 0.0, 0.5, 0.5], true));
+    parts.push((
+        Rect {
+            x: x + w - r,
+            y,
+            w: r,
+            h: r,
+        },
+        [0.5, 0.0, 1.0, 0.5],
+        true,
+    ));
+    parts.push((
+        Rect {
+            x,
+            y: y + h - r,
+            w: r,
+            h: r,
+        },
+        [0.0, 0.5, 0.5, 1.0],
+        true,
+    ));
+    parts.push((
+        Rect {
+            x: x + w - r,
+            y: y + h - r,
+            w: r,
+            h: r,
+        },
+        [0.5, 0.5, 1.0, 1.0],
+        true,
+    ));
+    parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_rect_parts_cover_area_once() {
+        let rect = Rect {
+            x: 10.0,
+            y: 20.0,
+            w: 100.0,
+            h: 40.0,
+        };
+        let parts = round_rect_parts(&rect, 8.0);
+        let area: f32 = parts.iter().map(|(r, _, _)| r.w * r.h).sum();
+        assert!((area - 4000.0).abs() < 0.01, "{area}");
+        assert_eq!(parts.iter().filter(|p| p.2).count(), 4);
+        // Rayon plus grand que la moitié de la hauteur : pastille.
+        let pill = round_rect_parts(&rect, 99.0);
+        assert!(pill.iter().all(|(r, _, _)| r.h <= 40.0));
+        assert_eq!(round_rect_parts(&rect, 0.0).len(), 1);
     }
 }

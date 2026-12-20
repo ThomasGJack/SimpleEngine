@@ -18,6 +18,8 @@ pub struct Capturer {
     filter: TextureFilter,
     /// Dernière synchronisation du streaming (réappliquée si le contexte GPU change).
     last_sync: Option<SyncReport>,
+    /// Rendu de l'UI en jeu (écrans `.seui` ouverts), par-dessus la scène.
+    ui: se_ui::UiRenderer,
 }
 
 impl Capturer {
@@ -29,6 +31,7 @@ impl Capturer {
             renderer: None,
             textures: SceneTextures::new(asset_root.clone()),
             models: SceneModels::new(asset_root.clone()),
+            ui: se_ui::UiRenderer::new(asset_root.clone()),
             asset_root,
             filter,
             last_sync: None,
@@ -74,6 +77,7 @@ impl Capturer {
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
             self.models = SceneModels::new(self.asset_root.clone());
+            self.ui = se_ui::UiRenderer::new(self.asset_root.clone());
             if let Some(report) = &self.last_sync {
                 // Aucune texture chargée : seule la résolution vers le cache change.
                 let mut none = |_, _: &std::path::Path| Ok::<(), std::io::Error>(());
@@ -114,7 +118,7 @@ impl Capturer {
             renderer.load_texture(&img).map(|id| (id, size))
         };
         let alpha = engine.alpha();
-        let sprites = collect_sprites(
+        let mut sprites = collect_sprites(
             &mut engine.world,
             &engine.registry,
             alpha,
@@ -122,12 +126,13 @@ impl Capturer {
             &mut load,
         )
         .map_err(|e| format!("{e:#}"))?;
+        let scene_sprites = sprites.len();
         let aspect = size.0 as f32 / size.1 as f32;
         let camera = match (request.center, request.view_height) {
             (Some(c), Some(h)) => Camera2d::new(Vec2::from(c), h),
             _ => {
-                let (min, max) =
-                    sprite_bounds(&sprites).unwrap_or((Vec2::splat(-5.0), Vec2::splat(5.0)));
+                let (min, max) = sprite_bounds(&sprites[..scene_sprites])
+                    .unwrap_or((Vec2::splat(-5.0), Vec2::splat(5.0)));
                 let extent = (max - min).max(Vec2::splat(1.0));
                 let center = request.center.map_or((min + max) * 0.5, Vec2::from);
                 let height = request
@@ -136,6 +141,17 @@ impl Capturer {
                 Camera2d::new(center, height)
             }
         };
+        // L'UI en jeu ouverte (HUD, menus) apparaît aussi : l'IA voit ce que voit le joueur.
+        if let Some(flow) = engine.world.get_non_send::<se_ui::UiFlow>() {
+            let layers = flow.visible();
+            if !layers.is_empty() {
+                let ui = self
+                    .ui
+                    .sprites_layers(renderer, &layers, &camera, size)
+                    .map_err(|e| format!("capture de l'UI impossible : {e}"))?;
+                sprites.extend(ui);
+            }
+        }
         let image = renderer
             .render(&camera, &sprites)
             .map_err(|e| format!("capture impossible : {e}"))?;
