@@ -7,6 +7,7 @@
 
 pub mod admin;
 pub mod building;
+pub mod lobby;
 pub mod mcp;
 pub mod metrics;
 pub mod persistence;
@@ -70,6 +71,8 @@ pub struct GameServer {
     pub restored: bool,
     /// Sauvegarde des joueurs (phase 10), si elle est branchée.
     pub persistence: Option<Persistence>,
+    /// Phase 37 : battements de cœur vers le serveur maître (liste de serveurs).
+    pub registrar: Option<se_lobby::Registrar>,
     /// Administration (phase 39) : rôles, sanctions, historique, alertes, console web.
     pub admin: ServerAdmin,
     /// Monde modifiable par les joueurs (phase 29) : sauvegarde et bots bâtisseurs.
@@ -150,6 +153,7 @@ impl GameServer {
             resources,
             restored,
             persistence,
+            registrar: None,
             admin,
             building,
             next_tick: now,
@@ -168,6 +172,7 @@ impl GameServer {
         building::mark_replicated(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        lobby::refresh_registration(self);
         self.ticks.record(begin.elapsed());
     }
 

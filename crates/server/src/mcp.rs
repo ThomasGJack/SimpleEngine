@@ -74,6 +74,8 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     ];
     // Phase 39 : administration (kick, ban, mute, rollback, annonces…).
     defs.extend(se_admin::admin_tool_defs());
+    // Phase 37 : file d'attente, liste blanche, liste de serveurs.
+    defs.extend(crate::lobby::tool_defs());
     defs
 }
 
@@ -281,8 +283,14 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
             let value = json!({ "removed": removed, "bots": game.net.bot_count() });
             Ok((vec![ToolContent::Json(value)], summary))
         }
+        other if crate::lobby::is_tool(other) => crate::lobby::call(game, other, args),
         other => Err(format!(
-            "outil serveur « {other} » inconnu ; outils : list_players, server_metrics, spawn_bots, spawn_builders, kick_bots, bot_goto"
+            "outil serveur « {other} » inconnu ; outils : {}",
+            server_tool_defs()
+                .iter()
+                .map(|d| d.name)
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
     }
 }

@@ -34,6 +34,10 @@
 //!   --restore             relit l'instantané au démarrage (ajouté seul après une mise à jour)
 //!   --update-exit         après `update`, quitte avec le code 75 au lieu de se relancer
 //!                         (serveur surveillé par systemd, Docker…)
+//!   --master URL          phase 37 : s'enregistre auprès du serveur maître (liste de
+//!                         serveurs, défaut : `[lobby] master` du .seserver)
+//!   --public-address A    adresse ip:port annoncée au serveur maître (redirection de port)
+//!   --slots N             places de jeu (au-delà : file d'attente `[lobby] queue_size`)
 //!   --health-file F       réécrit F toutes les 5 s (HEALTHCHECK Docker, phase 40)
 //!   --check-health F      vérifie que F a moins de 30 s (code 0) puis quitte
 //!   --backup-every MIN    sauvegarde zip (+ S3 si SE_S3_*) toutes les MIN minutes
@@ -43,6 +47,7 @@
 //!   --admin-port N        port de la console web d'admin (127.0.0.1 ; défaut : admin.toml)
 //!   --no-admin-web        pas de console web
 //!   --hash-admin-token J  affiche l'empreinte SHA-256 du jeton J (pour admin.toml) et quitte
+//!   --new-net-key         affiche une nouvelle clé du mode sécurisé (SE_NET_KEY) et quitte
 //! ```
 //!
 //! Phase 40 : `restart_schedule = ["04:00"]` dans le `.seserver` lance le même compte à
@@ -72,9 +77,9 @@ mod ops;
 const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
                             --seconds, --mcp, --mcp-config, --mcp-port, --mcp-stdio, --headless, \
                             --resources, --save-dir, --restore, --update-exit, --database, \
-                            --no-database, --health-file, --check-health, --backup-every, \
-                            --admin-config, --admin-port, --no-admin-web, \
-                            --hash-admin-token, --builders";
+                            --no-database, --master, --public-address, --slots, --health-file, \
+                            --check-health, --backup-every, --admin-config, --admin-port, \
+                            --no-admin-web, --hash-admin-token, --new-net-key, --builders";
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
@@ -95,6 +100,8 @@ struct Options {
     restore: bool,
     update_exit: bool,
     database: Option<String>,
+    master: Option<String>,
+    public_address: Option<String>,
     health_file: Option<PathBuf>,
     backup_every: Option<u32>,
 }
@@ -156,6 +163,8 @@ impl Options {
             database: std::env::var(se_persist::DATABASE_URL_ENV)
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
+            master: None,
+            public_address: None,
         };
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
@@ -192,6 +201,12 @@ impl Options {
                     options.database = Some(it.next().context("--database attend une URL")?);
                 }
                 "--no-database" => options.database = None,
+                "--master" => options.master = Some(it.next().context("--master attend une URL")?),
+                "--public-address" => {
+                    options.public_address =
+                        Some(it.next().context("--public-address attend ip:port")?);
+                }
+                "--slots" => config.slots = parse_value("--slots", it.next())?,
                 "--update-exit" => options.update_exit = true,
                 "--health-file" => {
                     options.health_file =
@@ -219,6 +234,9 @@ impl Options {
                     bail!("option inconnue « {other} » ; options disponibles : {OPTIONS_LIST}")
                 }
             }
+        }
+        if options.master.is_none() {
+            options.master.clone_from(&config.lobby.master);
         }
         options.config = config;
         options.admin.data_dir = Some(server::admin::default_data_dir(&options.save_dir));
@@ -452,6 +470,11 @@ fn main() -> Result<()> {
             .context("--check-health attend le fichier écrit par --health-file")?;
         std::process::exit(ops::check_health(std::path::Path::new(file)));
     }
+    if args.iter().any(|a| a == "--new-net-key") {
+        // Phase 41 : clé du mode sécurisé (`secure = true`), à mettre dans SE_NET_KEY.
+        println!("{}", se_net::new_net_key());
+        return Ok(());
+    }
     if let Some(i) = args.iter().position(|a| a == "--hash-admin-token") {
         let token = args
             .get(i + 1)
@@ -481,6 +504,10 @@ fn main() -> Result<()> {
         );
     }
     game.mcp = start_mcp(&options)?;
+    if let Some(master) = &options.master {
+        server::lobby::start_registration(&mut game, master, options.public_address.clone())?;
+        println!("liste de serveurs : battements de cœur vers {master}");
+    }
     let console = spawn_console();
     if options.bots > 0 {
         game.net.spawn_bots(&mut game.engine.world, options.bots);
@@ -576,7 +603,21 @@ fn main() -> Result<()> {
                     .announce_update(running.seconds_left(), &running.message);
             }
         }
-        for event in game.poll() {
+        let events = game.poll();
+        for event in game.net.drain_lobby_events() {
+            match event {
+                se_net::LobbyEvent::Queued { name, position, .. } => {
+                    println!("… {name} en file d'attente (position {position})")
+                }
+                se_net::LobbyEvent::Admitted {
+                    name, waited_ticks, ..
+                } => println!("… {name} sort de la file après {waited_ticks} ticks"),
+                se_net::LobbyEvent::Authenticated { client_id, account } => {
+                    println!("… client {client_id} connecté avec le compte {account}");
+                }
+            }
+        }
+        for event in events {
             match event {
                 ServerEvent::PlayerJoined {
                     client_id,
@@ -594,6 +635,13 @@ fn main() -> Result<()> {
                 }
                 ServerEvent::Rejected { client_id, reason } => {
                     println!("refus du client {client_id} : {}", reason.message());
+                }
+                ServerEvent::Chat { name, text, .. } => println!("[chat] {name} : {text}"),
+                ServerEvent::Report { name, target, .. } => {
+                    println!("[signalement] {name} signale {target}");
+                }
+                ServerEvent::Suspicious { name, what, .. } => {
+                    println!("[anti-triche] {name} : {what}");
                 }
                 ServerEvent::Disconnected {
                     client_id,

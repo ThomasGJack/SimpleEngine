@@ -167,6 +167,10 @@ impl PostgresStore {
 }
 
 impl PlayerStore for PostgresStore {
+    fn delete(&mut self, token: &str) -> Result<bool, PersistError> {
+        PostgresStore::delete(self, token)
+    }
+
     fn load(&mut self, token: &str) -> Result<Option<PlayerRecord>, PersistError> {
         let row = self
             .runtime
