@@ -40,6 +40,7 @@ Dernière mise à jour : phase 25 (2D et 2.5D avancées), après les phases 59 e
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16, 60 | Phase 16 faite ; phase 60 : pipeline d'assets appliqué au build (section `[pipeline]`, archive zstd) |
 | `assetpipe` (paquet `se_assetpipe`) | Pipeline d'assets : inutilisés, atlas, KTX2/BC7, imports PSD/FBX/Aseprite | 60 | Phase 60 faite (jeu de démo −90 %) |
 | `agents` (paquet `se_agents`) | Agents IA spécialisés, branches de scène, sessions rejouables, coût en tokens, mode nuit, passerelle MCP de flotte (OAuth) | 45 | Phase 45 faite |
+| `gen` (paquet `se_gen`) | Génération de contenu : texte / image → 3D (retopologie, UV, LOD, squelette), textures, sons, musique, voix, guide de style | 46 | Phase 46 faite |
 
 ---
 
@@ -607,3 +608,19 @@ Tests : unitaires dans chaque module ; `crates/mcp/tests/cine_tools.rs` (outils 
 | `fleet` | `crates/agents/src/fleet.rs` | `FleetGateway` (`start`, `addr`, `url`, `token_url`, `issuer`, `stop`), `FleetConfig` (`fleet.toml`), `FleetServer`, `OAuthIssuer` (`issue`, `validate`, `revoke`), `OAuthClient`, `OAuthToken`, `hash_secret`, `McpHttpClient` (`connect`, `request`, `list_tools`, `call_tool`), `FLEET_CONFIG_VERSION` | Passerelle MCP de flotte (outils `<serveur>__<outil>` + `fleet_servers`), jetons OAuth 2 `client_credentials` à durée limitée, `/oauth/token`, `/.well-known/oauth-authorization-server`, toujours sur 127.0.0.1 |
 
 Tests : `crates/agents/tests/night.rs` (validation : 3 agents en parallèle + 1 fautif écarté, `main` vert, rejeu identique, budget), `crates/agents/tests/fleet.rs` (2 moteurs derrière la passerelle, OAuth, portée en lecture seule, révocation). Démo : `cargo run -p se_agents --example nuit -- <dossier>` (captures avant / après + rapport).
+### gen (`se_gen`) — phase 46
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `mesh` | `crates/gen/src/mesh.rs` | `Mesh` (`append`, `placed`, `rotated`, `bounds`, `smooth_normals`, `triangle_count`), `Material`, `Part`, `Model` (`add`, `bounds`, `triangle_count`), `Bone`, `Skeleton`, `shapes` (`cuboid`, `frustum`, `cylinder`, `sphere`, `gable`) | Modèle en mémoire et formes de base low poly |
+| `generate` | `crates/gen/src/generate.rs` | `text_to_model`, `image_to_model`, `apply_style`, `known_objects`, `Generated` | Générateur intégré : 26 recettes par mots-clés (FR/EN), graine déterministe ; extrusion d'image ; palette imposée à un modèle importé |
+| `pipeline` | `crates/gen/src/pipeline.rs` | `retopologize`, `decimate`, `unwrap_uvs`, `generate_lods`, `Lod`, `LodSettings`, `auto_rig_humanoid` | Soudure + nettoyage, simplification par grille, UV triplanaires, LOD chaînés, squelette humanoïde 7 os (peau rigide) |
+| `glb` | `crates/gen/src/glb.rs` | `write_glb` | Écriture glTF binaire (maillages, PBR, textures PNG, `skin`) |
+| `style` | `crates/gen/src/style.rs` | `StyleGuide` (`style.toml` : `load`, `save`, `from_toml_str`, `color`, `material`, `adopt_references`, `score`), `StyleScore`, `MATERIAL_ROLES`, `parse_hex`, `to_hex`, `srgb_to_linear`, `linear_to_srgb`, `STYLE_VERSION` | Guide de style : palette par rôle, rugosité, budget de triangles, références (k-moyennes) ; note de cohérence |
+| `texture` | `crates/gen/src/texture.rs` | `TextureKind`, `generate_texture` | 8 textures procédurales tuilables (PNG) teintées par la palette |
+| `audio` | `crates/gen/src/audio.rs` | `SoundKind`, `generate_sound`, `Mood`, `generate_music`, `generate_babble`, `encode_wav`, `check_wav`, `SAMPLE_RATE` | Bruitages, musique (mélodie, basse, accords), voix « babillage », en WAV |
+| `provider` | `crates/gen/src/provider.rs` | `ModelProvider`, `TextureProvider`, `AudioProvider`, `ProvidedModel`, `BuiltinGenerator` | Interfaces de fournisseur ; générateur intégré gratuit (aucun service payant) |
+| `asset` | `crates/gen/src/asset.rs` | `ModelRequest`, `generate_model_files`, `generate_model_from_image`, `save_generated_file`, `GeneratedManifest` (`generated.json`), `GeneratedModel`, `GeneratedFile`, `LodFile`, `check_name`, `MANIFEST_FILE`, `GENERATED_MANIFEST_VERSION` | Chaîne complète vers fichiers `.glb` / `_lodN.glb` et manifeste versionné |
+
+Outils MCP (`crates/mcp/src/generation.rs`, groupe « génération ») : `generate_model`, `generate_model_from_image`, `generate_texture`, `generate_sound`, `generate_music`, `generate_voice`, `get_style_guide`, `set_style_guide` (fichiers dans `<assets>/generated/`, guide dans `<assets>/style.toml`, `confirm` pour remplacer).
+Tests : `crates/gen/tests/village.rs` (validation : 20 objets importés par le lecteur `.glb` du moteur, style cohérent, LOD, squelette), `crates/mcp/tests/gen_tools.rs`. Démo : `cargo run -p se_gen --example village -- <dossier>`.

@@ -4411,6 +4411,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_gen"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "client",
+ "gltf",
+ "image 0.25.9",
+ "se_audio",
+ "se_core",
+ "se_mcp",
+ "se_render",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_i18n"
 version = "0.1.0"
 dependencies = [
@@ -4446,6 +4464,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_gen",
  "se_i18n",
  "se_input",
  "se_pixel",
