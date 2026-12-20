@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use super::file::load_talk;
 use super::infer::{GenOptions, Talker};
 use super::world::{Intent, Persona, TalkWorld, Turn};
+use crate::machine::{MachineProfile, TalkTier, choose_tier};
 
 /// PNJ qui parle avec un modèle de dialogue.
 #[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -33,6 +34,10 @@ pub struct TalkNpc {
     pub model: String,
     /// Fiche (nom, métier, caractère, boutique, quêtes proposées).
     pub persona: Persona,
+    /// Phase 69 : répliques écrites dites quand le modèle n'est pas utilisable (machine
+    /// trop lente, modèle absent, dialogues IA désactivés).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub written: Vec<String>,
 }
 
 /// Mémoire courte du PNJ, par joueur (derniers échanges). Vit dans l'ECS : un modèle
@@ -58,6 +63,12 @@ pub struct TalkSettings {
     pub min_words_per_s: f32,
     /// Échanges gardés par joueur.
     pub memory_turns: usize,
+    /// Phase 69 : modèle « micro » des petites machines (relatif à la racine ; vide :
+    /// aucun).
+    pub micro_model: String,
+    /// Phase 69 : niveau imposé (`None` : choisi automatiquement d'après la machine et la
+    /// vitesse mesurée, voir [`crate::machine::choose_tier`]).
+    pub tier: Option<TalkTier>,
 }
 
 impl Default for TalkSettings {
@@ -66,6 +77,8 @@ impl Default for TalkSettings {
             enabled: true,
             min_words_per_s: 15.0,
             memory_turns: 2,
+            micro_model: String::new(),
+            tier: None,
         }
     }
 }
@@ -77,6 +90,7 @@ pub struct TalkLibrary {
     pub root: PathBuf,
     models: BTreeMap<String, Arc<Talker>>,
     speed: BTreeMap<String, f32>,
+    tier: Option<TalkTier>,
 }
 
 impl TalkLibrary {
@@ -99,6 +113,42 @@ impl TalkLibrary {
     pub fn forget(&mut self, rel: &str) {
         self.models.remove(rel);
         self.speed.remove(rel);
+        self.tier = None;
+    }
+
+    /// Niveau de dialogue déjà choisi pour cette machine.
+    #[must_use]
+    pub fn tier(&self) -> Option<TalkTier> {
+        self.tier
+    }
+
+    /// Choisit (une fois) le niveau de dialogue de cette machine : profil, vitesse du petit
+    /// modèle `petit` et du micro `settings.micro_model` s'il existe.
+    pub fn decide_tier(&mut self, petit: &str, settings: &TalkSettings) -> TalkTier {
+        if let Some(t) = settings.tier {
+            return t;
+        }
+        if let Some(t) = self.tier {
+            return t;
+        }
+        let mut measure = |rel: &str| -> Option<f32> {
+            if rel.is_empty() {
+                return None;
+            }
+            let t = self.get(rel).ok()?;
+            Some(self.speed(rel, &t))
+        };
+        let petit_wps = measure(petit);
+        let micro = settings.micro_model.clone();
+        let micro_wps = measure(&micro);
+        let tier = choose_tier(
+            &MachineProfile::detect(),
+            petit_wps,
+            micro_wps,
+            settings.min_words_per_s,
+        );
+        self.tier = Some(tier);
+        tier
     }
 
     /// Modèles chargés.
@@ -168,6 +218,12 @@ pub struct TalkAnswer {
     pub first_sentence_s: f32,
     /// Mots par seconde.
     pub words_per_s: f32,
+    /// Modèle utilisé (vide pour les dialogues écrits).
+    #[serde(default)]
+    pub model: String,
+    /// Niveau de dialogue de cette machine (`ecrit`, `micro`, `petit`).
+    #[serde(default)]
+    pub tier: String,
 }
 
 /// Garde l'intention seulement si le monde la permet (décision du serveur).
@@ -234,14 +290,25 @@ pub fn talk_ask(
         .get_resource::<TalkSettings>()
         .cloned()
         .unwrap_or_default();
+    // Réplique écrite choisie par la question (même question → même réplique).
+    let line = if talk.written.is_empty() {
+        String::new()
+    } else {
+        let h = text
+            .bytes()
+            .fold(npc.0, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
+        talk.written[(h % talk.written.len() as u64) as usize].clone()
+    };
     let written = |reason: String| TalkAnswer {
         source: TalkSource::Ecrit,
-        text: String::new(),
+        text: line.clone(),
         proposed: Intent::Aucune,
         accepted: None,
         reason,
         first_sentence_s: 0.0,
         words_per_s: 0.0,
+        model: String::new(),
+        tier: TalkTier::Ecrit.as_str().to_owned(),
     };
     if !settings.enabled {
         return Ok(written(
@@ -260,21 +327,36 @@ pub fn talk_ask(
     let Some(mut lib) = world.remove_resource::<TalkLibrary>() else {
         return Ok(written("aucune TalkLibrary installée".into()));
     };
-    let talker = match lib.get(&talk.model) {
-        Ok(t) => t,
-        Err(e) => {
-            world.insert_resource(lib);
-            return Ok(written(format!("modèle indisponible : {e}")));
-        }
+    // Phase 69 : niveau choisi une fois pour cette machine (micro, petit ou écrit).
+    let tier = lib.decide_tier(&talk.model, &settings);
+    let model = match tier {
+        TalkTier::Petit => talk.model.clone(),
+        TalkTier::Micro => settings.micro_model.clone(),
+        TalkTier::Ecrit => String::new(),
     };
-    let speed = lib.speed(&talk.model, &talker);
+    let talker = if model.is_empty() {
+        None
+    } else {
+        lib.get(&model).ok()
+    };
+    // Modèles absents (avant de rendre la bibliothèque) : message lisible.
+    let missing: Vec<String> = [talk.model.as_str(), settings.micro_model.as_str()]
+        .into_iter()
+        .filter(|m| talker.is_none() && !m.is_empty() && lib.get(m).is_err())
+        .map(str::to_owned)
+        .collect();
     world.insert_resource(lib);
-    if speed < settings.min_words_per_s {
-        return Ok(written(format!(
-            "machine trop lente : {speed:.1} mots/s mesurés, {:.1} demandés",
-            settings.min_words_per_s
-        )));
-    }
+    let Some(talker) = talker else {
+        return Ok(written(if missing.is_empty() {
+            format!(
+                "machine trop lente pour les modèles de dialogue (minimum {:.1} mots/s) : \
+                 dialogues écrits",
+                settings.min_words_per_s
+            )
+        } else {
+            format!("modèle indisponible : {}", missing.join(", "))
+        }));
+    };
     // Même question, même tour → même réponse (graine tirée du contexte).
     let seed = npc.0.wrapping_mul(0x9E37_79B9).wrapping_add(player.0) ^ memory.len() as u64;
     let opts = GenOptions {
@@ -306,6 +388,8 @@ pub fn talk_ask(
         proposed: r.intent,
         accepted,
         reason,
+        model,
+        tier: tier.as_str().to_owned(),
     })
 }
 
@@ -359,6 +443,59 @@ pub fn install_talk(world: &mut World, root: &Path) {
         Ok(json!(a))
     });
     let _ = ext.add("talk", "ask", call);
+    // Phase 69 : `talk.reload({prefix = "ma-ressource/"})` relit les modèles changés.
+    let reload = Arc::new(|world: &mut World, _: &ComponentRegistry, args: Value| {
+        let prefix = args
+            .get("prefix")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let mut forgotten = Vec::new();
+        if let Some(mut lib) = world.get_resource_mut::<TalkLibrary>() {
+            for rel in lib.loaded() {
+                if rel.starts_with(&prefix) {
+                    lib.forget(&rel);
+                    forgotten.push(rel);
+                }
+            }
+        }
+        Ok(json!({ "reloaded": forgotten }))
+    });
+    let _ = ext.add("talk", "reload", reload);
+    // Phase 69 : `talk.configure({micro_model = "…", min_words_per_s = 15, tier = "auto"})`.
+    let configure = Arc::new(|world: &mut World, _: &ComponentRegistry, args: Value| {
+        let mut s = world
+            .get_resource::<TalkSettings>()
+            .cloned()
+            .unwrap_or_default();
+        if let Some(m) = args.get("micro_model").and_then(Value::as_str) {
+            s.micro_model = m.to_owned();
+        }
+        if let Some(w) = args.get("min_words_per_s").and_then(Value::as_f64) {
+            s.min_words_per_s = w as f32;
+        }
+        if let Some(e) = args.get("enabled").and_then(Value::as_bool) {
+            s.enabled = e;
+        }
+        match args.get("tier").and_then(Value::as_str) {
+            None | Some("auto") => {}
+            Some(t) => {
+                s.tier = Some(serde_json::from_value(json!(t)).map_err(|_| {
+                    format!(
+                        "talk.configure : tier « {t} » inconnu ; permis : auto, petit, micro, ecrit"
+                    )
+                })?);
+            }
+        }
+        let tier = s.tier.map_or("auto", TalkTier::as_str);
+        let out = json!({ "micro_model": s.micro_model, "tier": tier });
+        world.insert_resource(s);
+        if let Some(mut lib) = world.get_resource_mut::<TalkLibrary>() {
+            lib.tier = None;
+        }
+        Ok(out)
+    });
+    let _ = ext.add("talk", "configure", configure);
     world.insert_resource(ext);
 }
 

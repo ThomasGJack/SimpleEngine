@@ -39,7 +39,9 @@ pub use client::{
     ClientOptions, ClientState, ControlUpdate, NetClient, QueueStatus, RemoteEntity, UpdateNotice,
 };
 pub use compress::PacketCodec;
-pub use config::{RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, ServerConfig};
+pub use config::{
+    BrainLearningConfig, RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, ServerConfig,
+};
 pub use error::NetError;
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
 pub use lag::{LagSettings, LaggySocket};

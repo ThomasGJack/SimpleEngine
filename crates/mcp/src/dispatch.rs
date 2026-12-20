@@ -720,6 +720,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_populate(client, other, args) => out,
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
+            other if let Some(out) = self.call_brain_live(other, args) => out,
             other if let Some(out) = self.call_brain_train(client, other, args) => out,
             other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,

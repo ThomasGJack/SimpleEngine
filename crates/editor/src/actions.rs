@@ -529,6 +529,17 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Semis",
         mcp: tools(&["proc_graph_run"]),
     },
+    // Mini IA — mini vies livrées (phase 69)
+    EditorAction {
+        label: "Banc d'essai",
+        place: "Mini IA",
+        mcp: tools(&["brain_bench"]),
+    },
+    EditorAction {
+        label: "Revenir au cerveau gelé",
+        place: "Mini IA",
+        mcp: tools(&["brain_learning_reset"]),
+    },
     // Mini IA — Dialogue (phase 68)
     EditorAction {
         label: "Cerveaux",

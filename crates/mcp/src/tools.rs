@@ -287,6 +287,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::environment::defs());
     // Phase 66 : mini IA locales (cerveaux).
     defs.extend(crate::brain::defs());
+    defs.extend(crate::brain_live::defs());
     defs.extend(crate::brain_train::defs());
     // Phase 68 : dialogues IA maison.
     defs.extend(crate::talk::defs());
