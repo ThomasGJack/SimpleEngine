@@ -170,6 +170,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("photo_", "cinématique"),
     ("replay_", "cinématique"),
     ("sprite_", "pixel art"),
+    ("vehicle_", "véhicules"),
     ("anim_", "pixel art"),
     ("_resource", "ressources"),
     ("script", "scripts"),
