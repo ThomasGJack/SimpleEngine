@@ -1,6 +1,7 @@
 //! Rendu 3D (phase 17) : modèles `.glb`, caméra perspective, lumière directionnelle,
 //! matériaux PBR simples et ombres.
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
+//! Phase 22 : ciel, nuages, brouillard, pluie / neige, eau, herbe ([`Sky`]).
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
 
 mod animation;
@@ -9,6 +10,7 @@ mod camera;
 mod light;
 mod massive;
 mod model;
+mod nature;
 mod renderer;
 
 pub use animation::{
@@ -22,4 +24,8 @@ pub use massive::{
     ScatterInstance, ScatterSettings,
 };
 pub use model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
+pub use nature::{
+    FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
+    sun_transmittance,
+};
 pub use renderer::{AnimationPose, Frame3d, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE};

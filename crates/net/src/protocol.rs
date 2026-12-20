@@ -29,9 +29,10 @@ use crate::movement::MoveInput;
 /// `hello.password`, message `queued`, refus serveur plein / liste blanche / compte / mot de
 /// passe) ; 7 = phase 41 (`chat`, `report`) ; 8 = phase 35 (instantanés compacts, lots zstd,
 /// `fire` / `combat`) ; 9 = phase 30 (boutons dans les entrées, état de l'entité pilotée
-/// dans l'instantané) ; 10 = phase 34 (`transfer`) ; 11 = phase 36 (`chat_message` riche venu
-/// de `se_chat`, trames de voix binaires).
-pub const PROTOCOL_VERSION: u32 = 11;
+/// dans l'instantané) ; 10 = phase 34 (`transfer` : changement de shard invisible) ; 11 =
+/// phase 22 (`environment` : heure et météo du serveur) ; 12 = phase 36 (`chat_message` riche
+/// venu de `se_chat`, trames de voix binaires).
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -319,6 +320,13 @@ pub enum ServerMessage {
         seconds_left: f32,
         /// Message affiché aux joueurs.
         message: String,
+    },
+    /// Heure, météo, vent, saison et neige du serveur (phase 22) : envoyé à l'arrivée, à
+    /// chaque changement et toutes les 5 s pour recaler l'heure. Le client l'avance seul
+    /// entre deux messages : tous les joueurs voient la même météo à la même heure.
+    Environment {
+        /// État complet.
+        environment: se_ecs::Environment,
     },
     /// Le serveur sauvegarde le monde et redémarre maintenant : le client garde son jeton,
     /// affiche l'écran de mise à jour et se reconnecte seul.

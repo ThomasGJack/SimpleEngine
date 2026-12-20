@@ -464,6 +464,8 @@ pub struct NetServer {
     secure_key: Option<[u8; NET_KEY_BYTES]>,
     /// Adresses annoncées dans les jetons de connexion.
     public_addresses: Vec<SocketAddr>,
+    /// Dernier environnement envoyé et ticks depuis (phase 22).
+    environment_sent: Option<(se_ecs::Environment, u32)>,
     /// Phase 36 : chat et voix reçus des joueurs, lus par `se_chat` / `se_voice`.
     social: SocialInbox,
 }
@@ -519,6 +521,9 @@ pub fn new_net_key() -> String {
         .map(|b| format!("{b:02x}"))
         .collect()
 }
+
+/// Envoi régulier de l'environnement pour recaler l'heure (en ticks).
+pub const ENVIRONMENT_RESYNC_TICKS: u32 = 100;
 
 fn now_since_epoch() -> Duration {
     SystemTime::now()
@@ -723,6 +728,7 @@ impl NetServer {
             input_counts: HashMap::new(),
             secure_key: key,
             public_addresses: token_addresses,
+            environment_sent: None,
         })
     }
 
@@ -1046,6 +1052,59 @@ impl NetServer {
         self.broadcast(&ServerMessage::Resource {
             bundle: bundle.clone(),
         })
+    }
+
+    /// Envoie l'`Environment` du monde (heure, météo…) à tous les joueurs quand il a changé
+    /// (autre chose que l'heure et la neige qui avancent seules) ou toutes les
+    /// [`ENVIRONMENT_RESYNC_TICKS`] ticks. À appeler après chaque tick (`step` = durée d'un
+    /// tick en secondes). Renvoie `true` si un envoi a eu lieu.
+    pub fn sync_environment(&mut self, world: &mut World, step: f32) -> bool {
+        let Some(env) = world
+            .query::<&se_ecs::Environment>()
+            .iter(world)
+            .next()
+            .copied()
+        else {
+            self.environment_sent = None;
+            return false;
+        };
+        let due = match &mut self.environment_sent {
+            Some((last, ticks)) => {
+                *ticks += 1;
+                let changed = last.weather != env.weather
+                    || last.season != env.season
+                    || last.wind != env.wind
+                    || last.day_length != env.day_length
+                    || (last.snow - env.snow).abs() > 0.1
+                    // Heure changée à la main (pas seulement avancée).
+                    || {
+                        let expected = *ticks as f32 * step * 24.0
+                            / last.day_length.max(1e-3);
+                        let delta = (env.time_of_day - last.time_of_day - expected).rem_euclid(24.0);
+                        last.day_length > 0.0 && delta.min(24.0 - delta) > 0.05
+                            || last.day_length <= 0.0 && last.time_of_day != env.time_of_day
+                    };
+                changed || *ticks >= ENVIRONMENT_RESYNC_TICKS
+            }
+            None => true,
+        };
+        if due {
+            self.environment_sent = Some((env, 0));
+            self.broadcast(&ServerMessage::Environment { environment: env });
+        }
+        due
+    }
+
+    /// Envoie l'`Environment` actuel du monde à un joueur qui vient d'arriver.
+    pub fn send_environment(&mut self, client_id: u64, world: &mut World) {
+        if let Some(env) = world
+            .query::<&se_ecs::Environment>()
+            .iter(world)
+            .next()
+            .copied()
+        {
+            self.send_reliable(client_id, &ServerMessage::Environment { environment: env });
+        }
     }
 
     fn broadcast(&mut self, message: &ServerMessage) -> usize {

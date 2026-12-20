@@ -4,6 +4,7 @@ use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
+use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
 use super::{Camera3d, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d};
 use crate::error::format_ids;
 use crate::{GpuContext, ImageData, RenderError};
@@ -68,11 +69,17 @@ pub struct Frame3d<'a> {
     pub light: DirectionalLight,
     /// Objets à dessiner.
     pub instances: &'a [ModelInstance],
-    /// Couleur du fond (ciel), RGBA linéaire.
+    /// Couleur du fond (ciel), RGBA linéaire. Ignorée si `sky` est donné.
     pub clear_color: [f64; 4],
     /// Matrices d'os calculées hors du moteur de rendu, désignées par
     /// [`ModelInstance::joints`].
     pub joint_palette: &'a [Mat4],
+    /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
+    pub sky: Option<Sky>,
+    /// Étendues d'eau (dessinées seulement avec un `sky`).
+    pub water: &'a [WaterSurface],
+    /// Zones d'herbe dense (dessinées seulement avec un `sky`).
+    pub grass: &'a [GrassPatch],
 }
 
 impl<'a> Frame3d<'a> {
@@ -85,6 +92,9 @@ impl<'a> Frame3d<'a> {
             instances,
             clear_color: [0.32, 0.45, 0.62, 1.0],
             joint_palette: &[],
+            sky: None,
+            water: &[],
+            grass: &[],
         }
     }
 }
@@ -183,6 +193,7 @@ pub struct Renderer3d {
     instance_capacity: usize,
     models: Vec<GpuModel>,
     massive: MassiveRenderer,
+    nature: NatureRenderer,
 }
 
 fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
@@ -599,6 +610,7 @@ impl Renderer3d {
             instance_capacity,
             models: Vec::new(),
             massive: MassiveRenderer::new(gpu, target_format),
+            nature: NatureRenderer::new(gpu, target_format),
         })
     }
 
@@ -952,7 +964,12 @@ impl Renderer3d {
                 .to_array(),
             light_color: (light.color * light.intensity).extend(1.0).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
-            shadow: [1.0 / SHADOW_MAP_SIZE as f32, 0.0, 0.0, 0.0],
+            shadow: [
+                1.0 / SHADOW_MAP_SIZE as f32,
+                frame.sky.map_or(0.0, |s| s.snow_cover),
+                0.0,
+                0.0,
+            ],
         };
         gpu.queue
             .write_buffer(&self.scene_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -1003,60 +1020,84 @@ impl Renderer3d {
             }
         }
 
+        let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.massive
-            .prepare(gpu, encoder, &frame.camera, aspect, &frame.light);
+            .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
+        if let Some(sky) = &frame.sky {
+            self.nature
+                .prepare(gpu, sky, &frame.camera, aspect, frame.water, frame.grass);
+        }
 
         let Some(depth) = self.depth.as_ref() else {
             return Ok(());
         };
         let [r, g, b, a] = frame.clear_color;
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("se_render.pbr_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &depth.view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.pbr_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth.view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        // Le brouillard et la pluie (phase 22) relisent la profondeur.
+                        store: if frame.sky.is_some() {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
+                    }),
+                    stencil_ops: None,
                 }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        self.massive.draw(&mut pass);
-        if raw.is_empty() {
-            return Ok(());
-        }
-        pass.set_bind_group(0, &self.scene_group, &[]);
-        pass.set_vertex_buffer(1, self.instances.slice(..));
-        for (model, range) in &groups {
-            if let Some(model) = self.models.get(model.0 as usize) {
-                for mesh in &model.meshes {
-                    match &mesh.skin {
-                        Some(skin) => {
-                            pass.set_pipeline(&self.skinned_pipeline);
-                            pass.set_vertex_buffer(2, skin.slice(..));
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if frame.sky.is_some() {
+                self.nature.draw_sky(&mut pass);
+            }
+            self.massive.draw(&mut pass);
+            if !raw.is_empty() {
+                pass.set_bind_group(0, &self.scene_group, &[]);
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+                for (model, range) in &groups {
+                    if let Some(model) = self.models.get(model.0 as usize) {
+                        for mesh in &model.meshes {
+                            match &mesh.skin {
+                                Some(skin) => {
+                                    pass.set_pipeline(&self.skinned_pipeline);
+                                    pass.set_vertex_buffer(2, skin.slice(..));
+                                }
+                                None => pass.set_pipeline(&self.pipeline),
+                            }
+                            if let Some(material) = model.materials.get(mesh.material) {
+                                pass.set_bind_group(1, material, &[]);
+                                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                                pass.set_index_buffer(
+                                    mesh.indices.slice(..),
+                                    wgpu::IndexFormat::Uint32,
+                                );
+                                pass.draw_indexed(0..mesh.index_count, 0, range.clone());
+                            }
                         }
-                        None => pass.set_pipeline(&self.pipeline),
-                    }
-                    if let Some(material) = model.materials.get(mesh.material) {
-                        pass.set_bind_group(1, material, &[]);
-                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..mesh.index_count, 0, range.clone());
                     }
                 }
             }
+            if frame.sky.is_some() {
+                self.nature
+                    .draw_surfaces(&mut pass, frame.water, frame.grass);
+            }
+        }
+        if frame.sky.is_some() {
+            self.nature.draw_post(gpu, encoder, target, &depth.view);
         }
         Ok(())
     }

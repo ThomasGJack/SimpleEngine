@@ -114,4 +114,24 @@ impl Ai {
         let text = result["content"][0]["text"].as_str().unwrap_or_default();
         serde_json::from_str(text).unwrap()
     }
+
+    /// Appelle un outil et renvoie son premier texte (résultat non JSON).
+    pub fn call_text(&mut self, tool: &str, args: Value) -> String {
+        let result = self.request("tools/call", json!({"name": tool, "arguments": args}));
+        assert_eq!(result["isError"], json!(false), "{tool} : {result}");
+        result["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// Appelle un outil qui doit échouer et renvoie le message d'erreur.
+    pub fn call_error(&mut self, tool: &str, args: Value) -> String {
+        let result = self.request("tools/call", json!({"name": tool, "arguments": args}));
+        assert_eq!(result["isError"], json!(true), "{tool} : {result}");
+        result["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    }
 }
