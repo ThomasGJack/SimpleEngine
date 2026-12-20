@@ -217,6 +217,8 @@ impl CrowdView {
         let mut kept_instances: Vec<ModelInstance> = Vec::with_capacity(scene.instances.len());
         let mut kept_entities: Vec<Entity> = Vec::with_capacity(scene.entities.len());
         let mut kept_animations = Vec::new();
+        // Nouvel indice de chaque instance gardée (les pièces de personnage, phase 32).
+        let mut remap: Vec<Option<usize>> = vec![None; scene.instances.len()];
         for (index, (instance, entity)) in scene
             .instances
             .iter()
@@ -259,6 +261,9 @@ impl CrowdView {
                     if let Some((clip, time, looping)) = animated.get(&index) {
                         kept_animations.push((kept_instances.len(), clip.clone(), *time, *looping));
                     }
+                    if let Some(slot) = remap.get_mut(index) {
+                        *slot = Some(kept_instances.len());
+                    }
                     kept_instances.push(*instance);
                     kept_entities.push(*entity);
                 }
@@ -274,6 +279,11 @@ impl CrowdView {
                 (a.min(lo), b.max(hi))
             }))
         });
+        for character in &mut scene.characters {
+            if let Some(first) = remap.get(character.first).copied().flatten() {
+                character.first = first;
+            }
+        }
         scene.instances = kept_instances;
         scene.entities = kept_entities;
         scene.animations = kept_animations;

@@ -534,6 +534,8 @@ where
                 entity_ref.get::<se_character::LipSync>(),
                 &mut load_part,
             )?;
+            // Une entité par instance : le chemin foule (phase 33) les parcourt ensemble.
+            scene.entities.resize(scene.instances.len(), entity);
             slot.clip = entity_ref.get::<Animator>().map(|a| {
                 let time = a.time + alpha.clamp(0.0, 1.0) * step * a.speed;
                 (a.clip.clone(), time, a.looping)
