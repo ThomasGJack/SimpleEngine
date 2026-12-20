@@ -9,6 +9,8 @@
 //!
 //! `SE_BOTS_REPORT=fichier.json` écrit la courbe des audits (pour la capture d'écran).
 
+#![allow(clippy::unwrap_used)]
+
 use std::path::PathBuf;
 use std::time::Instant;
 

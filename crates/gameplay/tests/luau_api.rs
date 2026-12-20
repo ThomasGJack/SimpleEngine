@@ -1,6 +1,8 @@
 //! Phase 48 : les scripts Luau utilisent les mêmes actions que l'IA (`inventory.give`,
 //! `craft.start`, `trade.exchange`…) ; l'état reste dans l'ECS.
 
+#![allow(clippy::unwrap_used)]
+
 use se_command::Command;
 use se_core::Engine;
 use se_gameplay::{GameplayConfig, Inventory, Wallet, audit, find_entity, install};
