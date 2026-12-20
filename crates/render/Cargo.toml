@@ -20,6 +20,7 @@ zstd.workspace = true
 se_shader.workspace = true
 
 [dev-dependencies]
+naga.workspace = true
 anyhow.workspace = true
 
 [lints]

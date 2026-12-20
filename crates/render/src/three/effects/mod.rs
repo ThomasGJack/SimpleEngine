@@ -959,3 +959,36 @@ mod tests {
         assert_eq!(std::mem::size_of::<StyleUniform>(), 48);
     }
 }
+
+#[cfg(test)]
+mod shader_tests {
+    /// Tous les shaders de la phase 23 sont valides, sans GPU (naga hors ligne).
+    #[test]
+    fn effect_and_pbr_shaders_validate() {
+        let common = include_str!("particles_common.wgsl");
+        let sources = [
+            ("sim", format!("{common}\n{}", include_str!("particles_sim.wgsl"))),
+            ("draw", format!("{common}\n{}", include_str!("particles_draw.wgsl"))),
+            ("decal", include_str!("decal.wgsl").to_owned()),
+            ("style", include_str!("style.wgsl").to_owned()),
+            (
+                "pbr",
+                se_shader::compose(include_str!("../pbr.wgsl"), None),
+            ),
+            (
+                "pbr_lava",
+                se_shader::compose(include_str!("../pbr.wgsl"), Some(se_shader::EXAMPLE)),
+            ),
+        ];
+        for (name, src) in sources {
+            let module = naga::front::wgsl::parse_str(&src)
+                .unwrap_or_else(|e| panic!("{name} : {}", e.emit_to_string(&src)));
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::default(),
+            )
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{name} : {}", e.emit_to_string(&src)));
+        }
+    }
+}

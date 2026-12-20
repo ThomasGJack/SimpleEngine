@@ -24,6 +24,7 @@ mod components3d;
 mod environment;
 mod error;
 mod material;
+mod material_text;
 mod registry;
 mod scatter;
 mod ui_label;
@@ -42,6 +43,7 @@ pub use material::{
     Decal3d, DecalShape, EmitterShape, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter,
     Pattern, RenderStyle, Shading, Style,
 };
+pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use registry::{ComponentRegistry, SerializedComponents};
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;

@@ -65,5 +65,6 @@ required-features = ["mcp"]
 workspace = true
 
 [dev-dependencies]
+se_shader.workspace = true
 se_cine.workspace = true
 base64.workspace = true

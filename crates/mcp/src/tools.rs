@@ -277,5 +277,6 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::populate::defs());
     // Phase 22 : environnement (heure, météo, saison, vent).
     defs.extend(crate::environment::defs());
+    defs.extend(crate::materials::defs());
     defs
 }

@@ -6,7 +6,7 @@ struct Style {
     // rgb : couleur du contour ; w : rayon du pinceau.
     outline: vec4<f32>,
     // largeur, hauteur, near, far.
-    target: vec4<f32>,
+    viewport: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> style: Style;
@@ -20,15 +20,15 @@ fn vs_style(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
 }
 
 fn texel(p: vec2<i32>) -> vec3<f32> {
-    let size = vec2<i32>(style.target.xy);
+    let size = vec2<i32>(style.viewport.xy);
     return textureLoad(color_tex, clamp(p, vec2<i32>(0), size - 1), 0).rgb;
 }
 
 fn linear_depth(p: vec2<i32>) -> f32 {
-    let size = vec2<i32>(style.target.xy);
+    let size = vec2<i32>(style.viewport.xy);
     let d = textureLoad(depth_tex, clamp(p, vec2<i32>(0), size - 1), 0);
-    let near = style.target.z;
-    let far = style.target.w;
+    let near = style.viewport.z;
+    let far = style.viewport.w;
     return near * far / (far - d * (far - near));
 }
 
