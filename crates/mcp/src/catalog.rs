@@ -183,10 +183,13 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("environnement", crate::environment::TOOLS),
+    ("matériaux et effets", crate::materials::TOOLS),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.
 const KEYWORDS: &[(&str, &str)] = &[
+    // Phase 66 : mini IA locales.
+    ("brain_", "mini IA"),
     // Phases 48+ : services de se_gameplay (préfixe = espace de noms Luau).
     ("inventory_", "gameplay"),
     ("wallet_", "gameplay"),

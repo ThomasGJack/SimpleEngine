@@ -13,6 +13,7 @@
 mod anim;
 mod assetpipe;
 mod audio;
+mod brain;
 mod bridge;
 mod build;
 mod building;
@@ -31,6 +32,7 @@ mod gamegen;
 mod gameplay;
 mod generation;
 mod journal;
+mod materials;
 mod model_info;
 mod nav;
 mod pixel;

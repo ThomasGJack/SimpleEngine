@@ -3,6 +3,8 @@
 //! Phase 33 : foules (animation sur GPU, LOD, imposteurs, fusion des équipements).
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
 //! Phase 22 : ciel, nuages, brouillard, pluie / neige, eau, herbe ([`Sky`]).
+//! Phase 23 : matériaux étendus ([`MaterialOverride`]), shaders WGSL personnalisés,
+//! particules GPU, décals, styles d'image ([`EffectsRenderer`]).
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
 
 mod animation;
@@ -10,8 +12,10 @@ mod builtin;
 mod camera;
 mod crowd;
 mod crowd_gpu;
+mod effects;
 mod light;
 mod massive;
+mod material;
 mod model;
 mod nature;
 mod renderer;
@@ -28,11 +32,16 @@ pub use crowd::{
     quantize_time, select_level,
 };
 pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
+pub use effects::{
+    DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
+    StyleMode, StyleSettings,
+};
 pub use light::DirectionalLight;
 pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
 };
+pub use material::{MaterialOverride, ShaderId, ShadingModel, SurfacePattern};
 pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
