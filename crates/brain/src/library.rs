@@ -80,6 +80,12 @@ impl BrainLibrary {
         }
     }
 
+    /// Range un cerveau déjà en mémoire sous `path` (entraînement : candidat à essayer).
+    pub fn insert(&mut self, path: &str, brain: Arc<LoadedBrain>) {
+        self.failed.remove(path);
+        self.brains.insert(path.to_owned(), brain);
+    }
+
     /// Oublie `path` (il sera relu au prochain besoin).
     pub fn forget(&mut self, path: &str) {
         self.brains.remove(path);

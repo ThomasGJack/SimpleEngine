@@ -25,7 +25,7 @@ const MAX_RUN: usize = 50;
 fn senses_schema() -> Value {
     json!({
         "type": "array",
-        "description": "Sens (entrées), objets avec « kind » : target {target, scale} (3 entrées : direction x, z et distance), nav_distance {target, scale} (1, distance de marche sur le navmesh), rays {count, range} (count, espace libre autour), nearby {radius, of: npcs|players} (3), var {name, scale} (1, valeur du composant BrainVars), clock {period_s} (2), bias (1). Une cible est un nom d'entité (Name) ou un point [x, y, z].",
+        "description": "Sens (entrées), objets avec « kind » : target {target, scale} (3 entrées : direction x, z et distance), nav_distance {target, scale} (1, distance de marche sur le navmesh), nav_direction {target} (2, direction à suivre sur le navmesh), rays {count, range} (count, espace libre autour), nearby {radius, of: npcs|players} (3), var {name, scale} (1, valeur du composant BrainVars), clock {period_s} (2), bias (1). Une cible est un nom d'entité (Name) ou un point [x, y, z].",
         "items": { "type": "object", "properties": { "kind": { "type": "string", "enum": Sense::KINDS } }, "required": ["kind"] }
     })
 }
@@ -188,11 +188,11 @@ fn output_layout(spec: &BrainSpec) -> Vec<Value> {
 }
 
 impl ToolContext<'_> {
-    fn brain_install(&mut self) -> Result<(), String> {
+    pub(crate) fn brain_install(&mut self) -> Result<(), String> {
         install_brains(self.engine, self.assets_root.to_path_buf()).map_err(|e| e.to_string())
     }
 
-    fn forget_brain(&mut self, rel: &str) {
+    pub(crate) fn forget_brain(&mut self, rel: &str) {
         if let Some(mut lib) = self.engine.world.get_resource_mut::<BrainLibrary>() {
             lib.forget(rel);
         }
@@ -284,11 +284,12 @@ impl ToolContext<'_> {
             weights_sha256: String::new(),
             senses: senses_arg(args)?,
             actions: actions_arg(args)?,
+            training: None,
         };
         self.write_brain(client, "brain_create", &rel, spec, seed_arg(args))
     }
 
-    fn read_spec(&self, rel: &str) -> Result<BrainSpec, String> {
+    pub(crate) fn read_spec(&self, rel: &str) -> Result<BrainSpec, String> {
         let path = safe_path(self.assets_root, rel, "sebrain")?;
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("cerveau « {rel} » illisible : {e}"))?;

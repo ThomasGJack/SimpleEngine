@@ -460,3 +460,19 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Fréquence | `rate_hz` par cerveau (défaut 20), décalé par `EntityId` ; `lod` ralentit les PNJ loin de toute entité `BrainFocus` | Lisse la charge, coûte peu loin des joueurs |
 | Performance | Critère tenu : 1000 PNJ × 4 871 paramètres = 1,85 ms par tick sur un cœur (conteneur de test) | Test `--release`, ignoré en mode debug |
 | Outils MCP | 7 outils `brain_*` ; changer les sens ou les actions refait les poids, donc `confirm: true` | Confirmation avant écrasement |
+
+## Mini IA locales — apprentissage (phase 67)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Méthode par défaut | Stratégies d'évolution : paires antithétiques, utilités par rang, Adam, épisodes répartis sur tous les cœurs ; le meilleur cerveau évalué est gardé | Simple, parallèle, insensible à l'échelle des récompenses, reproductible par graine |
+| Autres méthodes | Imitation (démonstrations `.sedemo`), distillation d'un comportement coûteux, PPO léger (actions discrètes seulement) ; MLP seulement pour le gradient, GRU par ES | Rétropropagation maison, aucune dépendance |
+| Terrains | Le vrai moteur headless (`Engine`, navmesh, mêmes sens et actions qu'en jeu), cartes générées par graine ; l'évaluation utilise d'autres graines (`EVAL_SEED_OFFSET`) ; trait `Environment` pour un terrain écrit pour un jeu | Ce qui est appris marche en jeu ; « jamais vues » est garanti |
+| Flow fields des terrains | `flow_factor = 1` | La grille grossière est optimiste : un passage fermé y paraît ouvert |
+| Cible d'étape | `Target::Step { var, of }` (ex. `{ var = "but", of = ["Puits", "Village"] }`) pour les sens | Le cerveau sait où est l'étape en cours ; apprendre seul à choisir entre deux directions selon une variable coûtait 10× plus de générations |
+| Action `steer` | Déplacement direct (composant `BrainMotor`, système `brain_move`) : collisions contre le navmesh et les joueurs, glissement à ±30°, ±60°, ±90° | Évitement fin appris par le cerveau, sans bloquer dans les coins |
+| Récompense | Fonction Luau pure `reward(before, after)` en sandbox, ou récompense par défaut (progrès, bonus par but, pénalité de collision) | Règle d'or 1 : aucun état dans Luau |
+| Fichiers | `[training]` dans le `.sebrain` ; poids gelés par `brain_freeze` (`Command::WriteFile`, `confirm`) ; démonstrations `.sedemo` (JSON versionné) | Tout en texte, annulable |
+| Dépendances | `mlua` ajouté à `se_brain` (déjà dans le workspace) ; `se_populate` et `image` en dépendances de développement (démo) | Aucune dépendance externe nouvelle |
+| Personnalités | Un seul cerveau, traits en entrée (`var`), récompense qui dépend des traits ; gestes de haut niveau exécutés par le jeu | Variété sans script par cas ; validé par la démo piétons |
+

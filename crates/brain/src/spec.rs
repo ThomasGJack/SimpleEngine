@@ -78,6 +78,15 @@ pub enum Target {
     Named(String),
     /// Point du monde.
     Point([f32; 3]),
+    /// Cible qui dépend d'une étape : `{ var = "but", of = ["Puits", "Village"] }` vise
+    /// `of[but]` (valeur `BrainVars` arrondie, bornée). Pour les sens seulement : le
+    /// cerveau sait toujours où est l'étape en cours (quête, tournée, livraison).
+    Step {
+        /// Variable `BrainVars` qui donne l'index.
+        var: String,
+        /// Cibles possibles.
+        of: Vec<Target>,
+    },
 }
 
 impl Target {
@@ -87,6 +96,31 @@ impl Target {
         match self {
             Self::Named(n) => n.clone(),
             Self::Point(p) => format!("[{}, {}, {}]", p[0], p[1], p[2]),
+            Self::Step { var, of } => format!(
+                "{{ var = {var}, of = [{}] }}",
+                of.iter().map(Self::label).collect::<Vec<_>>().join(", ")
+            ),
+        }
+    }
+
+    /// Cible effective : pour `Step`, l'élément choisi par `value` (arrondi, borné).
+    #[must_use]
+    pub fn pick(&self, value: impl Fn(&str) -> f32) -> &Self {
+        match self {
+            Self::Step { var, of } if !of.is_empty() => {
+                let i = (value(var).max(0.0) + 0.5) as usize;
+                of[i.min(of.len() - 1)].pick(value)
+            }
+            other => other,
+        }
+    }
+
+    /// Cibles simples (nom ou point) que peut viser cette cible.
+    #[must_use]
+    pub fn leaves(&self) -> Vec<&Self> {
+        match self {
+            Self::Step { of, .. } => of.iter().flat_map(Self::leaves).collect(),
+            other => vec![other],
         }
     }
 }
@@ -133,6 +167,13 @@ pub enum Sense {
         #[serde(default = "default_scale")]
         scale: f32,
     },
+    /// Direction (x, z) à suivre sur le navmesh pour rejoindre une cible (flow field) :
+    /// 2 entrées (0, 0 si inaccessible ou sans navmesh). Le cerveau peut s'en écarter pour
+    /// éviter les joueurs ou couper au plus court.
+    NavDirection {
+        /// Cible.
+        target: Target,
+    },
     /// `count` rayons autour du PNJ : distance libre sur le navmesh / `range` (0 = mur collé,
     /// 1 = rien jusqu'à `range`) : `count` entrées.
     Rays {
@@ -173,6 +214,7 @@ impl Sense {
     pub const KINDS: &'static [&'static str] = &[
         "target",
         "nav_distance",
+        "nav_direction",
         "rays",
         "nearby",
         "var",
@@ -187,7 +229,7 @@ impl Sense {
             Self::Target { .. } | Self::Nearby { .. } => 3,
             Self::NavDistance { .. } | Self::Var { .. } | Self::Bias => 1,
             Self::Rays { count, .. } => *count,
-            Self::Clock { .. } => 2,
+            Self::Clock { .. } | Self::NavDirection { .. } => 2,
         }
     }
 
@@ -197,6 +239,7 @@ impl Sense {
         match self {
             Self::Target { .. } => "target",
             Self::NavDistance { .. } => "nav_distance",
+            Self::NavDirection { .. } => "nav_direction",
             Self::Rays { .. } => "rays",
             Self::Nearby { .. } => "nearby",
             Self::Var { .. } => "var",
@@ -209,7 +252,9 @@ impl Sense {
     #[must_use]
     pub fn target(&self) -> Option<&Target> {
         match self {
-            Self::Target { target, .. } | Self::NavDistance { target, .. } => Some(target),
+            Self::Target { target, .. }
+            | Self::NavDistance { target, .. }
+            | Self::NavDirection { target } => Some(target),
             _ => None,
         }
     }
@@ -245,6 +290,13 @@ pub enum Action {
         /// Nom.
         name: String,
     },
+    /// Déplacement appris directement (sans navmesh pour choisir le chemin) : direction
+    /// (x, z) × `speed` m/s, appliquée à chaque tick avec collisions contre le navmesh :
+    /// 2 sorties.
+    Steer {
+        /// Vitesse maximale (m/s).
+        speed: f32,
+    },
     /// Valeur continue nommée dans [min, max] : 1 sortie.
     Value {
         /// Nom.
@@ -258,7 +310,8 @@ pub enum Action {
 
 impl Action {
     /// Noms des actions (pour les messages d'erreur).
-    pub const KINDS: &'static [&'static str] = &["move_to", "speed", "choice", "flag", "value"];
+    pub const KINDS: &'static [&'static str] =
+        &["move_to", "speed", "choice", "flag", "value", "steer"];
 
     /// Nombre de sorties.
     #[must_use]
@@ -266,6 +319,7 @@ impl Action {
         match self {
             Self::MoveTo { targets } => targets.len(),
             Self::Choice { options, .. } => options.len(),
+            Self::Steer { .. } => 2,
             Self::Speed { .. } | Self::Flag { .. } | Self::Value { .. } => 1,
         }
     }
@@ -276,6 +330,7 @@ impl Action {
         match self {
             Self::MoveTo { .. } => "move_to",
             Self::Speed { .. } => "speed",
+            Self::Steer { .. } => "steer",
             Self::Choice { name, .. } | Self::Flag { name } | Self::Value { name, .. } => name,
         }
     }
@@ -337,6 +392,94 @@ pub struct BrainSpec {
     /// Actions (sorties), dans l'ordre.
     #[serde(default)]
     pub actions: Vec<Action>,
+    /// Réglages d'entraînement (phase 67), facultatifs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub training: Option<TrainingSpec>,
+}
+
+/// Méthode d'apprentissage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Algorithm {
+    /// Stratégies d'évolution (essais et récompenses, parallèle, reproductible).
+    #[default]
+    Es,
+    /// PPO léger (gradient de politique) — actions discrètes seulement.
+    Ppo,
+    /// Imitation de démonstrations enregistrées.
+    Imitation,
+}
+
+/// Terrain d'entraînement et réglages de l'apprentissage, rangés dans le `.sebrain`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TrainingSpec {
+    /// Méthode.
+    pub algorithm: Algorithm,
+    /// Buts à atteindre dans l'ordre (ex. Puits puis Village) ; l'index du but courant
+    /// est donné au cerveau par la variable `but` (`BrainVars`).
+    pub goals: Vec<Target>,
+    /// Distance à laquelle un but est atteint (m).
+    pub goal_radius: f32,
+    /// Taille des cartes générées [x, z] (m), centrées sur l'origine.
+    pub area: [f32; 2],
+    /// Nombre d'obstacles par carte [min, max].
+    pub obstacles: [u32; 2],
+    /// Demi-taille des obstacles [min, max] (m).
+    pub obstacle_size: [f32; 2],
+    /// Joueurs qui se promènent (entités `BrainFocus`) à éviter.
+    pub players: u32,
+    /// Durée d'un épisode (s de jeu).
+    pub episode_s: f32,
+    /// Cartes d'entraînement différentes (les cartes d'évaluation sont d'autres graines).
+    pub maps: u32,
+    /// Graine.
+    pub seed: u64,
+    /// Générations (ES, PPO) ou passes (imitation).
+    pub generations: u32,
+    /// Candidats par génération (ES) ou épisodes par mise à jour (PPO).
+    pub population: u32,
+    /// Épisodes joués par candidat (ES) : plus = moins de hasard, plus lent.
+    pub episodes: u32,
+    /// Bruit des stratégies d'évolution.
+    pub sigma: f32,
+    /// Pas d'apprentissage.
+    pub learning_rate: f32,
+    /// Durée maximale (minutes de calcul réel).
+    pub max_minutes: f32,
+    /// Fichier Luau de récompense (`reward(before, after) -> number`), vide = récompense
+    /// par défaut (progrès vers le but, bonus par but atteint, pénalité de collision).
+    pub reward: String,
+    /// Démonstrations `.sedemo` (imitation).
+    pub demos: Vec<String>,
+    /// Fils de calcul (0 = tous les cœurs).
+    pub threads: usize,
+}
+
+impl Default for TrainingSpec {
+    fn default() -> Self {
+        Self {
+            algorithm: Algorithm::Es,
+            goals: Vec::new(),
+            goal_radius: 1.5,
+            area: [50.0, 50.0],
+            obstacles: [4, 10],
+            obstacle_size: [0.8, 3.0],
+            players: 0,
+            episode_s: 40.0,
+            maps: 12,
+            seed: 1,
+            generations: 200,
+            population: 32,
+            episodes: 3,
+            sigma: 0.05,
+            learning_rate: 0.03,
+            max_minutes: 30.0,
+            reward: String::new(),
+            demos: Vec::new(),
+            threads: 0,
+        }
+    }
 }
 
 impl BrainSpec {
@@ -433,6 +576,14 @@ impl BrainSpec {
             return Err(self.invalid("lod : distance ≥ 0 et rate_hz > 0 attendus".to_owned()));
         }
         for sense in &self.senses {
+            if let Some(Target::Step { var, of }) = sense.target()
+                && (of.is_empty() || var.is_empty())
+            {
+                return Err(self.invalid(format!(
+                    "sens {} : une cible {{ var, of }} demande un nom de variable et au moins une cible",
+                    sense.kind()
+                )));
+            }
             match sense {
                 Sense::Rays { count, range } => {
                     if *count == 0 || *count > MAX_RAYS || *range <= 0.0 {
@@ -468,6 +619,13 @@ impl BrainSpec {
                     action.output_name()
                 )));
             }
+            if let Action::MoveTo { targets } = action
+                && targets.iter().any(|t| matches!(t, Target::Step { .. }))
+            {
+                return Err(self.invalid(
+                    "action move_to : une cible { var, of } sert aux sens ; listez les cibles possibles".to_owned(),
+                ));
+            }
             if let Action::Speed { min, max } | Action::Value { min, max, .. } = action
                 && min > max
             {
@@ -492,8 +650,10 @@ impl BrainSpec {
     pub fn named_targets(&self) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         let mut add = |t: &Target| {
-            if let Target::Named(n) = t {
-                out.insert(n.clone());
+            for leaf in t.leaves() {
+                if let Target::Named(n) = leaf {
+                    out.insert(n.clone());
+                }
             }
         };
         for s in &self.senses {

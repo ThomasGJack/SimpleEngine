@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
@@ -19,10 +20,12 @@ use se_ecs::{EcsError, Name, Transform3d};
 use se_nav::{FlowField, NavAgent, NavMesh, NavWorld};
 use serde::Serialize;
 
-use crate::component::{Brain, BrainFocus, BrainOutput, BrainVars, register_brain_components};
+use crate::component::{
+    Brain, BrainFocus, BrainMotor, BrainOutput, BrainVars, register_brain_components,
+};
 use crate::file::LoadedBrain;
 use crate::library::BrainLibrary;
-use crate::math::{floor_fast, sigmoid, sin_turn};
+use crate::math::{floor_fast, sigmoid, sin_turn, tanh};
 use crate::net::Scratch;
 use crate::spec::{Action, NearbyOf, Sense, Target};
 
@@ -83,7 +86,7 @@ impl BrainStats {
     }
 }
 
-/// Caches recalculables (flow fields des sens `nav_distance`).
+/// Caches recalculables (flow fields des sens `nav_distance` / `nav_direction`).
 #[derive(Resource, Default)]
 struct BrainRuntime {
     mesh_version: u64,
@@ -115,6 +118,8 @@ pub struct Decision {
     pub destination: Option<Vec3>,
     /// Vitesse à donner au `NavAgent`.
     pub speed: Option<f32>,
+    /// Déplacement direct (action `steer`), en m/s.
+    pub velocity: Option<Vec2>,
 }
 
 /// Installe les cerveaux : composants, ressources et système à pas fixe (après la
@@ -140,7 +145,7 @@ pub fn install_brains(
         engine.world.insert_resource(BrainInstalled);
         engine.world.init_resource::<BrainSettings>();
         engine.world.init_resource::<BrainStats>();
-        engine.add_fixed_systems(brain_step);
+        engine.add_fixed_systems((brain_step, brain_move).chain());
     }
     crate::script::install_script_api(&mut engine.world);
     Ok(())
@@ -279,6 +284,8 @@ fn resolve(target: &Target, named: &BTreeMap<String, Vec3>) -> Option<Vec3> {
     match target {
         Target::Point(p) => Some(Vec3::from_array(*p)),
         Target::Named(n) => named.get(n).copied(),
+        // Sans variables (action move_to) : la première étape.
+        Target::Step { of, .. } => of.first().and_then(|t| resolve(t, named)),
     }
 }
 
@@ -290,9 +297,15 @@ fn xz(v: Vec3) -> Vec2 {
 fn sense_inputs(brain: &LoadedBrain, row: &Row, ctx: &Ctx<'_>, out: &mut Vec<f32>) {
     out.clear();
     let here = xz(row.pos);
+    let vars = ctx.world.get::<BrainVars>(row.entity);
+    let value = |name: &str| {
+        vars.and_then(|v| v.values.get(name))
+            .copied()
+            .unwrap_or(0.0)
+    };
     for sense in &brain.spec.senses {
         match sense {
-            Sense::Target { target, scale } => match resolve(target, ctx.named) {
+            Sense::Target { target, scale } => match resolve(target.pick(value), ctx.named) {
                 Some(t) => {
                     let d = xz(t) - here;
                     let dist = d.length();
@@ -302,10 +315,17 @@ fn sense_inputs(brain: &LoadedBrain, row: &Row, ctx: &Ctx<'_>, out: &mut Vec<f32
                 None => out.extend([0.0, 0.0, 4.0]),
             },
             Sense::NavDistance { target, scale } => {
-                let d = resolve(target, ctx.named)
+                let d = resolve(target.pick(value), ctx.named)
                     .and_then(|t| ctx.flows.get(&flow_key(t)).cloned().flatten())
                     .and_then(|f| f.distance(here));
                 out.push(d.map_or(1.0, |d| (d / scale).clamp(0.0, 1.0)));
+            }
+            Sense::NavDirection { target } => {
+                let d = resolve(target.pick(value), ctx.named)
+                    .and_then(|t| ctx.flows.get(&flow_key(t)).cloned().flatten())
+                    .and_then(|f| f.direction(here));
+                let d = d.unwrap_or(Vec2::ZERO);
+                out.extend([d.x, d.y]);
             }
             Sense::Rays { count, range } => match ctx.nav {
                 None => out.extend(std::iter::repeat_n(1.0, *count)),
@@ -384,13 +404,20 @@ fn argmax(v: &[f32]) -> usize {
     best
 }
 
-/// Destination et vitesse décidées pour le `NavAgent`.
+/// Direction d'une action `steer` (longueur ≤ 1).
+fn steer_dir(o: &[f32]) -> Vec2 {
+    let d = Vec2::new(tanh(o[0]), tanh(o[1]));
+    let l = d.length();
+    if l > 1.0 { d / l } else { d }
+}
+
+/// Destination et vitesse décidées pour le `NavAgent`, et déplacement direct.
 fn decode_nav(
     brain: &LoadedBrain,
     outputs: &[f32],
     named: &BTreeMap<String, Vec3>,
-) -> (Option<Vec3>, Option<f32>) {
-    let (mut dest, mut speed) = (None, None);
+) -> (Option<Vec3>, Option<f32>, Option<Vec2>) {
+    let (mut dest, mut speed, mut vel) = (None, None, None);
     let mut at = 0;
     for action in &brain.spec.actions {
         let o = &outputs[at..at + action.width()];
@@ -398,10 +425,11 @@ fn decode_nav(
         match action {
             Action::MoveTo { targets } => dest = resolve(&targets[argmax(o)], named),
             Action::Speed { min, max } => speed = Some(min + (max - min) * sigmoid(o[0])),
+            Action::Steer { speed } => vel = Some(steer_dir(o) * *speed),
             _ => {}
         }
     }
-    (dest, speed)
+    (dest, speed, vel)
 }
 
 fn set_choice(map: &mut BTreeMap<String, String>, key: &str, value: &str) {
@@ -434,7 +462,7 @@ pub fn write_output(brain: &LoadedBrain, outputs: &[f32], out: &mut BrainOutput,
         match action {
             Action::MoveTo { targets } => match &targets[argmax(o)] {
                 Target::Named(n) => set_choice(&mut out.choices, "move_to", n),
-                t @ Target::Point(_) => set_choice(&mut out.choices, "move_to", &t.label()),
+                t => set_choice(&mut out.choices, "move_to", &t.label()),
             },
             Action::Speed { min, max } => {
                 set_value(&mut out.values, "speed", min + (max - min) * sigmoid(o[0]))
@@ -447,6 +475,11 @@ pub fn write_output(brain: &LoadedBrain, outputs: &[f32], out: &mut BrainOutput,
             }
             Action::Value { name, min, max } => {
                 set_value(&mut out.values, name, min + (max - min) * sigmoid(o[0]));
+            }
+            Action::Steer { speed } => {
+                let v = steer_dir(o) * *speed;
+                set_value(&mut out.values, "steer_x", v.x);
+                set_value(&mut out.values, "steer_z", v.y);
             }
         }
     }
@@ -483,7 +516,7 @@ fn run_job(
     brain
         .net
         .forward(&inputs, &mut memory, &mut scratch.net, &mut outputs);
-    let (destination, speed) = decode_nav(brain, &outputs, ctx.named);
+    let (destination, speed, velocity) = decode_nav(brain, &outputs, ctx.named);
     // Les entrées ne sont gardées que pour `decide_now` (débogage) : pas d'allocation au tick.
     let inputs = if ctx.keep_inputs {
         inputs
@@ -501,7 +534,36 @@ fn run_job(
         memory,
         destination,
         speed,
+        velocity,
     }
+}
+
+/// Position de chaque entité nommée voulue (la plus petite `EntityId` si plusieurs).
+fn named_positions(world: &mut World, wanted: &BTreeSet<String>) -> BTreeMap<String, Vec3> {
+    let mut best: BTreeMap<String, (u64, Vec3)> = BTreeMap::new();
+    let mut q = world.query::<(&Name, &Transform3d, Option<&EntityId>)>();
+    for (name, t, id) in q.iter(world) {
+        if !wanted.contains(&name.0) {
+            continue;
+        }
+        let id = id.map_or(u64::MAX, |i| i.0);
+        let e = best.entry(name.0.clone()).or_insert((id, t.translation));
+        if id < e.0 {
+            *e = (id, t.translation);
+        }
+    }
+    best.into_iter().map(|(k, (_, p))| (k, p)).collect()
+}
+
+/// Recalcule destination, vitesse et déplacement d'une décision après modification de
+/// ses sorties (exploration pendant l'entraînement, pilote écrit à la main).
+pub fn redecode(world: &mut World, decision: &mut Decision) {
+    let wanted: BTreeSet<String> = decision.brain.spec.named_targets().into_iter().collect();
+    let named = named_positions(world, &wanted);
+    let (destination, speed, velocity) = decode_nav(&decision.brain, &decision.outputs, &named);
+    decision.destination = destination;
+    decision.speed = speed;
+    decision.velocity = velocity;
 }
 
 /// Intervalle en ticks pour décider à `rate_hz` avec un tick de `dt` secondes.
@@ -527,7 +589,14 @@ fn decide_inner(
     let mut rows: Vec<Row> = {
         let mut q = world.query::<(Entity, &EntityId, &Brain, Option<&Transform3d>)>();
         q.iter(world)
-            .filter(|(_, id, b, _)| b.enabled && only.is_none_or(|o| o.contains(id)))
+            .filter(|(_, id, b, _)| {
+                // Un cerveau désactivé décide quand on le nomme explicitement (terrains
+                // d'entraînement, `brain.decide`) : seul le système automatique l'ignore.
+                match only {
+                    Some(o) => o.contains(id) && (b.enabled || force),
+                    None => b.enabled,
+                }
+            })
             .map(|(entity, id, b, t)| {
                 let path = paths.iter().position(|p| *p == b.brain).unwrap_or_else(|| {
                     paths.push(b.brain.clone());
@@ -614,19 +683,7 @@ fn decide_inner(
     };
     let mut named: BTreeMap<String, Vec3> = BTreeMap::new();
     if !wanted.is_empty() {
-        let mut best: BTreeMap<String, (u64, Vec3)> = BTreeMap::new();
-        let mut q = world.query::<(&Name, &Transform3d, Option<&EntityId>)>();
-        for (name, t, id) in q.iter(world) {
-            if !wanted.contains(&name.0) {
-                continue;
-            }
-            let id = id.map_or(u64::MAX, |i| i.0);
-            let e = best.entry(name.0.clone()).or_insert((id, t.translation));
-            if id < e.0 {
-                *e = (id, t.translation);
-            }
-        }
-        named = best.into_iter().map(|(k, (_, p))| (k, p)).collect();
+        named = named_positions(world, &wanted);
         for missing in wanted.iter().filter(|w| !named.contains_key(*w)) {
             errors.push(format!(
                 "cible « {missing} » introuvable : aucune entité Name + Transform3d de ce nom"
@@ -644,8 +701,13 @@ fn decide_inner(
         }
         for b in loaded.values() {
             for s in &b.spec.senses {
-                if let Sense::NavDistance { target, .. } = s
-                    && let Some(goal) = resolve(target, &named)
+                let (Sense::NavDistance { target, .. } | Sense::NavDirection { target }) = s else {
+                    continue;
+                };
+                for goal in target
+                    .leaves()
+                    .into_iter()
+                    .filter_map(|t| resolve(t, &named))
                 {
                     runtime
                         .flows
@@ -736,6 +798,17 @@ pub fn apply_decisions(world: &mut World, decisions: Vec<Decision>) {
                 e.insert(d.output());
             }
         }
+        if let Some(v) = d.velocity {
+            match e.get_mut::<BrainMotor>() {
+                Some(mut m) => m.velocity = v.to_array(),
+                None => {
+                    e.insert(BrainMotor {
+                        velocity: v.to_array(),
+                        blocked: 0,
+                    });
+                }
+            }
+        }
         if let Some(mut a) = e.get_mut::<NavAgent>() {
             if d.destination.is_some() && a.destination != d.destination {
                 a.destination = d.destination;
@@ -745,6 +818,77 @@ pub fn apply_decisions(world: &mut World, decisions: Vec<Decision>) {
             {
                 a.speed = s;
             }
+        }
+    }
+}
+
+/// Rayon de collision d'un PNJ contre les joueurs (m).
+pub const BODY_RADIUS: f32 = 0.4;
+
+/// Système : applique les déplacements `steer` (`BrainMotor`) à chaque tick, dans l'ordre
+/// des `EntityId`. Un pas qui entre dans une cellule non marchable du navmesh (ou trop près
+/// d'un joueur `BrainFocus`) glisse le long de l'axe libre, sinon il est bloqué.
+pub fn brain_move(world: &mut World) {
+    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    let mut movers: Vec<(EntityId, Entity, Vec3, Vec2)> = {
+        let mut q = world.query::<(Entity, &EntityId, &BrainMotor, &Transform3d)>();
+        q.iter(world)
+            .filter(|(_, _, m, _)| m.velocity != [0.0, 0.0])
+            .map(|(e, id, m, t)| (*id, e, t.translation, Vec2::from_array(m.velocity)))
+            .collect()
+    };
+    if movers.is_empty() {
+        return;
+    }
+    movers.sort_by_key(|m| m.0);
+    let players: Vec<Vec2> = {
+        let mut q = world.query::<(&BrainFocus, &Transform3d)>();
+        q.iter(world).map(|(_, t)| xz(t.translation)).collect()
+    };
+    let nav = world.get_resource::<NavWorld>().map(|n| &n.mesh);
+    let reach = (2.0 * BODY_RADIUS) * (2.0 * BODY_RADIUS);
+    let free = |p: Vec2| {
+        nav.is_none_or(|m| m.is_walkable(p))
+            && players.iter().all(|q| q.distance_squared(p) > reach)
+    };
+    let moves: Vec<(Entity, Vec3, bool)> = movers
+        .iter()
+        .map(|(_, e, pos, v)| {
+            let here = xz(*pos);
+            let step = *v * dt;
+            let full = here + step;
+            // Tout droit, sinon glisser le long de l'obstacle : composantes x / z, puis
+            // directions tournées de ±30°, ±60°, ±90° (ordre fixe : déterministe).
+            let turned =
+                |c: f32, s: f32| here + Vec2::new(step.x * c - step.y * s, step.x * s + step.y * c);
+            let next = [
+                full,
+                here + Vec2::new(step.x, 0.0),
+                here + Vec2::new(0.0, step.y),
+                turned(0.866_025_4, 0.5),
+                turned(0.866_025_4, -0.5),
+                turned(0.5, 0.866_025_4),
+                turned(0.5, -0.866_025_4),
+                turned(0.0, 1.0),
+                turned(0.0, -1.0),
+            ]
+            .into_iter()
+            .find(|p| free(*p) && p.distance_squared(here) > 1e-8);
+            match next {
+                Some(p) => (*e, Vec3::new(p.x, pos.y, p.y), p != full),
+                None => (*e, *pos, true),
+            }
+        })
+        .collect();
+    for (e, p, blocked) in moves {
+        let Ok(mut ent) = world.get_entity_mut(e) else {
+            continue;
+        };
+        if let Some(mut t) = ent.get_mut::<Transform3d>() {
+            t.translation = p;
+        }
+        if blocked && let Some(mut m) = ent.get_mut::<BrainMotor>() {
+            m.blocked += 1;
         }
     }
 }
