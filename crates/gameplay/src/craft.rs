@@ -183,7 +183,7 @@ pub fn craft_system(world: &mut World) {
                     ready.push(*id);
                 }
             }
-        } else if tick % 20 == 0 {
+        } else if tick.is_multiple_of(20) {
             ready.push(*id);
         }
     }
