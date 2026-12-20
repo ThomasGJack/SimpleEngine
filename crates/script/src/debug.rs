@@ -359,7 +359,10 @@ impl Scanner {
                 _ => {
                     // Opérateurs : on garde 1 ou 2 caractères (`..`, `==`, `+=`…).
                     let mut j = i + 1;
-                    if j < bytes.len() && b"=.<>~/".contains(&bytes[j]) && !bytes[j].is_ascii_alphanumeric() {
+                    if j < bytes.len()
+                        && b"=.<>~/".contains(&bytes[j])
+                        && !bytes[j].is_ascii_alphanumeric()
+                    {
                         j += 1;
                     }
                     let op = &line[i..j];
@@ -380,9 +383,35 @@ impl Scanner {
 fn continues(last: &str) -> bool {
     matches!(
         last,
-        "," | "=" | "+" | "-" | "*" | "/" | "//" | "%" | "^" | ".." | "==" | "~=" | "<"
-            | "<=" | ">" | ">=" | "and" | "or" | "not" | "." | ":" | "+=" | "-=" | "*="
-            | "/=" | "..=" | "local" | "return" | "in" | "#"
+        "," | "="
+            | "+"
+            | "-"
+            | "*"
+            | "/"
+            | "//"
+            | "%"
+            | "^"
+            | ".."
+            | "=="
+            | "~="
+            | "<"
+            | "<="
+            | ">"
+            | ">="
+            | "and"
+            | "or"
+            | "not"
+            | "."
+            | ":"
+            | "+="
+            | "-="
+            | "*="
+            | "/="
+            | "..="
+            | "local"
+            | "return"
+            | "in"
+            | "#"
     )
 }
 
@@ -411,8 +440,8 @@ pub(crate) fn instrument(source: &str, file: usize) -> Instrumented {
         if starts_statement {
             lines.insert(number);
             let call = format!("{DBG_FN}({file}, {number});");
-            let is_header = scan.opens_function_body
-                && (scan.first == "function" || scan.first == "local");
+            let is_header =
+                scan.opens_function_body && (scan.first == "function" || scan.first == "local");
             if is_header {
                 // Après les paramètres : déclenché à l'entrée de la fonction.
                 let (code, comment) = line.split_at(scan.code_end.min(line.len()));
@@ -496,14 +525,21 @@ texte
     fn nearest_lines_are_listed() {
         let lines = breakable_lines(SCRIPT);
         assert_eq!(nearest_lines(&lines, 7), "4, 9");
-        assert_eq!(nearest_lines(&BTreeSet::new(), 3), "aucune (pas d'instruction dans ce script)");
+        assert_eq!(
+            nearest_lines(&BTreeSet::new(), 3),
+            "aucune (pas d'instruction dans ce script)"
+        );
     }
 
     #[test]
     fn hit_logic() {
         let mut state = DebugState::default();
         let f = state.file_index("a.luau");
-        state.breakpoints.entry("a.luau".into()).or_default().insert(4);
+        state
+            .breakpoints
+            .entry("a.luau".into())
+            .or_default()
+            .insert(4);
         assert!(!state.hit(f, 3));
         assert!(state.hit(f, 4));
         assert_eq!(state.last_reason, "breakpoint");

@@ -65,7 +65,10 @@ fn breakpoint_stops_script_then_continue_and_step() {
     assert!(x0 > 0.0, "le script tourne avant le point d'arrêt");
 
     // Ligne 12 = entity.set : on s'arrête avant l'écriture.
-    assert_eq!(host(&mut engine).set_breakpoint("move.luau", 12).unwrap(), 12);
+    assert_eq!(
+        host(&mut engine).set_breakpoint("move.luau", 12).unwrap(),
+        12
+    );
     engine.tick();
     let pause = host(&mut engine).paused().cloned().expect("script arrêté");
     assert_eq!(pause.file, "move.luau");
@@ -85,10 +88,16 @@ fn breakpoint_stops_script_then_continue_and_step() {
     // Évaluation dans l'environnement du script (globales + API, `self` = entité arrêtée).
     let mut h = engine.world.remove_non_send::<ScriptHost>().unwrap();
     // Globales du script (les `local` ne sont pas visibles : limite de Luau).
-    let v = h.debug_eval(&mut engine.world, None, "type(on_tick)").unwrap();
+    let v = h
+        .debug_eval(&mut engine.world, None, "type(on_tick)")
+        .unwrap();
     assert_eq!(v, serde_json::json!("function"));
     let v = h
-        .debug_eval(&mut engine.world, None, "entity.get(self, \"Transform\").translation[1]")
+        .debug_eval(
+            &mut engine.world,
+            None,
+            "entity.get(self, \"Transform\").translation[1]",
+        )
         .unwrap();
     assert!((v.as_f64().unwrap() as f32 - x0).abs() < 1e-5);
     let err = h.debug_eval(&mut engine.world, None, "1 +").unwrap_err();
@@ -139,7 +148,9 @@ fn breakpoint_stops_script_then_continue_and_step() {
 #[test]
 fn invalid_line_lists_nearest_breakable_lines() {
     let (mut engine, _) = setup("lines");
-    let err = host(&mut engine).set_breakpoint("move.luau", 7).unwrap_err();
+    let err = host(&mut engine)
+        .set_breakpoint("move.luau", 7)
+        .unwrap_err();
     let text = err.to_string();
     assert!(text.contains("ligne 7"), "{text}");
     assert!(text.contains("6, 9"), "{text}");

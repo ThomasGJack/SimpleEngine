@@ -114,6 +114,15 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
     (
+        "collaboration",
+        &[
+            "collab_host",
+            "collab_join",
+            "collab_status",
+            "collab_leave",
+        ],
+    ),
+    (
         "génération",
         &[
             "generate_model",

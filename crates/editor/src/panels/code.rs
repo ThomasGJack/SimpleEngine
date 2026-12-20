@@ -241,7 +241,11 @@ impl Viewer<'_> {
         let Some(rel) = self.ui_state.code.open.clone() else {
             return;
         };
-        let Some(mut host) = self.state.engine.world.get_non_send_mut::<se_script::ScriptHost>()
+        let Some(mut host) = self
+            .state
+            .engine
+            .world
+            .get_non_send_mut::<se_script::ScriptHost>()
         else {
             return;
         };
@@ -253,7 +257,6 @@ impl Viewer<'_> {
                 .map(|l| format!("débogueur : point d'arrêt posé ({rel}:{l})"))
                 .map_err(|e| e.to_string())
         };
-        drop(host);
         match result {
             Ok(msg) => self.state.say(Severity::Info, msg),
             Err(e) => self.state.say(Severity::Warn, format!("débogueur : {e}")),
@@ -265,7 +268,11 @@ impl Viewer<'_> {
     /// (seule source de vérité : l'IA peut les changer par MCP).
     fn debug_refresh(&mut self) {
         let open = self.ui_state.code.open.clone();
-        let host = self.state.engine.world.get_non_send::<se_script::ScriptHost>();
+        let host = self
+            .state
+            .engine
+            .world
+            .get_non_send::<se_script::ScriptHost>();
         let p = &mut self.ui_state.code;
         p.marked_lines.clear();
         p.paused = None;
@@ -294,7 +301,11 @@ impl Viewer<'_> {
             .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    let why = if pause.reason == "step" { "pas à pas" } else { "point d'arrêt" };
+                    let why = if pause.reason == "step" {
+                        "pas à pas"
+                    } else {
+                        "point d'arrêt"
+                    };
                     ui.label(
                         RichText::new(format!("⏸ {}:{} ({why})", pause.file, pause.line))
                             .color(color::WARN),
@@ -319,7 +330,11 @@ impl Viewer<'_> {
                     .stack
                     .iter()
                     .map(|f| {
-                        let name = if f.function.is_empty() { "?" } else { f.function.as_str() };
+                        let name = if f.function.is_empty() {
+                            "?"
+                        } else {
+                            f.function.as_str()
+                        };
                         format!("{name} ({}:{})", f.source, f.line)
                     })
                     .collect();
@@ -330,8 +345,11 @@ impl Viewer<'_> {
                 );
             });
         if let Some(step) = action
-            && let Some(mut host) =
-                self.state.engine.world.get_non_send_mut::<se_script::ScriptHost>()
+            && let Some(mut host) = self
+                .state
+                .engine
+                .world
+                .get_non_send_mut::<se_script::ScriptHost>()
         {
             if step {
                 host.debug_step();
@@ -526,7 +544,8 @@ impl Viewer<'_> {
                         for line in 1..=line_count as u32 {
                             let marked = self.ui_state.code.marked_lines.contains(&line);
                             let here = self.ui_state.code.paused.as_ref().is_some_and(|p| {
-                                p.line == line && self.ui_state.code.open.as_deref() == Some(p.file.as_str())
+                                p.line == line
+                                    && self.ui_state.code.open.as_deref() == Some(p.file.as_str())
                             });
                             let text = if here {
                                 RichText::new(format!("▶ {line:>3}")).color(color::WARN)

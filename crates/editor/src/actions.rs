@@ -343,7 +343,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     EditorAction {
         label: "(clic dans la marge du Code) point d'arrêt",
         place: "Code",
-        mcp: tools(&["debug_set_breakpoint", "debug_clear_breakpoint", "debug_lines"]),
+        mcp: tools(&[
+            "debug_set_breakpoint",
+            "debug_clear_breakpoint",
+            "debug_lines",
+        ]),
     },
     EditorAction {
         label: "Continuer",
@@ -359,6 +363,32 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Ouvrir le script arrêté",
         place: "Code (débogueur)",
         mcp: tools(&["debug_state", "debug_eval"]),
+    },
+    // Collaboration (phase 58)
+    EditorAction {
+        label: "Collaboration…",
+        place: "Fichier",
+        mcp: tools(&["collab_status"]),
+    },
+    EditorAction {
+        label: "Héberger",
+        place: "Collaboration",
+        mcp: tools(&["collab_host"]),
+    },
+    EditorAction {
+        label: "Rejoindre",
+        place: "Collaboration",
+        mcp: tools(&["collab_join"]),
+    },
+    EditorAction {
+        label: "Quitter la session",
+        place: "Collaboration",
+        mcp: tools(&["collab_leave"]),
+    },
+    EditorAction {
+        label: "(case) Réseau local",
+        place: "Collaboration",
+        mcp: tools(&["collab_host"]),
     },
     // Git (phase 58)
     EditorAction {

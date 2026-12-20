@@ -298,7 +298,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [ ] Phase 57 — Ergonomie de l'éditeur
 - **Validé si :** gizmos, navigateur d'assets, palette de commandes et multi-écrans utilisables sans souris pour les raccourcis courants.
 
-### [ ] Phase 58 — Code Luau et collaboration
+### [x] Phase 58 — Code Luau et collaboration
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
 - **Validé si :** un point d'arrêt arrête un script serveur et deux éditeurs modifient la même scène.
 

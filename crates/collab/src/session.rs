@@ -148,9 +148,7 @@ impl CollabSession {
     /// [`CollabError::Io`] si l'adresse est prise ou invalide.
     pub fn host(addr: &str, token: &str, name: &str, kind: PeerKind) -> Result<Self, CollabError> {
         let listener = TcpListener::bind(addr).map_err(io_err(format!("écoute sur {addr}")))?;
-        let local = listener
-            .local_addr()
-            .map_err(io_err("adresse locale"))?;
+        let local = listener.local_addr().map_err(io_err("adresse locale"))?;
         listener
             .set_nonblocking(true)
             .map_err(io_err("écoute non bloquante"))?;
@@ -225,7 +223,14 @@ impl CollabSession {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match rx.recv_timeout(left) {
-                Ok(Incoming::Msg(_, Ok(Msg::Welcome { peer, snapshot, peers }))) => {
+                Ok(Incoming::Msg(
+                    _,
+                    Ok(Msg::Welcome {
+                        peer,
+                        snapshot,
+                        peers,
+                    }),
+                )) => {
                     return Ok(Self {
                         role: Role::Guest {
                             stream,
@@ -414,7 +419,12 @@ impl CollabSession {
                 {
                     let info = self.peers.remove(pos);
                     events.push(CollabEvent::PeerLeft(info));
-                    broadcast(conns, &Msg::Roster { peers: self.peers.clone() });
+                    broadcast(
+                        conns,
+                        &Msg::Roster {
+                            peers: self.peers.clone(),
+                        },
+                    );
                 }
             }
             Incoming::Msg(_, Err(e)) => events.push(CollabEvent::Error(e)),
@@ -442,7 +452,12 @@ impl CollabSession {
                             None
                         };
                         if let Some(reason) = refusal {
-                            let _ = send(&mut c.stream, &Msg::Refused { reason: reason.clone() });
+                            let _ = send(
+                                &mut c.stream,
+                                &Msg::Refused {
+                                    reason: reason.clone(),
+                                },
+                            );
                             let _ = c.stream.shutdown(Shutdown::Both);
                             events.push(CollabEvent::Error(format!("{name} refusé : {reason}")));
                             return;
@@ -465,7 +480,12 @@ impl CollabSession {
                         };
                         let _ = send(&mut c.stream, &welcome);
                         events.push(CollabEvent::PeerJoined(info));
-                        broadcast(conns, &Msg::Roster { peers: self.peers.clone() });
+                        broadcast(
+                            conns,
+                            &Msg::Roster {
+                                peers: self.peers.clone(),
+                            },
+                        );
                     }
                     (Msg::Commands { commands }, Some(peer)) => {
                         for command in commands {
@@ -504,7 +524,12 @@ impl CollabSession {
                         if let Some(p) = self.peers.iter_mut().find(|p| p.id == peer) {
                             p.selected = selected;
                         }
-                        broadcast(conns, &Msg::Roster { peers: self.peers.clone() });
+                        broadcast(
+                            conns,
+                            &Msg::Roster {
+                                peers: self.peers.clone(),
+                            },
+                        );
                     }
                     (other, _) => {
                         let _ = other;
@@ -546,7 +571,9 @@ impl CollabSession {
                 events.push(CollabEvent::Resynced { reason });
             }
             Incoming::Msg(_, Ok(Msg::Roster { peers })) => self.peers = peers,
-            Incoming::Msg(_, Ok(Msg::Refused { reason })) => events.push(CollabEvent::Error(reason)),
+            Incoming::Msg(_, Ok(Msg::Refused { reason })) => {
+                events.push(CollabEvent::Error(reason))
+            }
             Incoming::Msg(_, Ok(_)) | Incoming::Connected(..) => {}
             Incoming::Msg(_, Err(e)) => events.push(CollabEvent::Error(e)),
             Incoming::Closed(_) => {

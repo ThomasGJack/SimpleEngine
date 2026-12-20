@@ -6,6 +6,7 @@
 //! historique de commandes.
 
 pub mod actions;
+pub mod collab;
 pub mod gfx;
 pub mod mcp_tools;
 pub mod panels;

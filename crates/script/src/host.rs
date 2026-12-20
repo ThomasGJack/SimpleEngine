@@ -14,7 +14,9 @@ use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
 
 use crate::api::{ApiContext, with_api};
-use crate::debug::{DBG_FN, DBG_HELPER, DebugPause, DebugState, StackFrame, instrument, nearest_lines};
+use crate::debug::{
+    DBG_FN, DBG_HELPER, DebugPause, DebugState, StackFrame, instrument, nearest_lines,
+};
 use crate::log::clean_lua_error;
 use crate::watch::ScriptWatcher;
 use crate::{LogLevel, Script, ScriptError, ScriptLogs};
@@ -143,10 +145,11 @@ impl ScriptHost {
         })?;
         let coroutine: Table = lua.globals().get("coroutine")?;
         let debug_lib: Table = lua.globals().get("debug")?;
-        let dbg_fn: Function = lua
-            .load(DBG_HELPER)
-            .set_name("=debogueur")
-            .call((hit, coroutine.get::<Function>("yield")?, debug_lib.get::<Function>("info")?))?;
+        let dbg_fn: Function = lua.load(DBG_HELPER).set_name("=debogueur").call((
+            hit,
+            coroutine.get::<Function>("yield")?,
+            debug_lib.get::<Function>("info")?,
+        ))?;
         lua.globals().raw_remove("coroutine")?;
         lua.globals().raw_remove("debug")?;
         lua.sandbox(true)?;
@@ -534,7 +537,11 @@ impl ScriptHost {
                 self.paused = Some(paused);
                 return 0;
             }
-            let mut queue = vec![Pending::Resume(paused.kind, paused.info.file, paused.thread)];
+            let mut queue = vec![Pending::Resume(
+                paused.kind,
+                paused.info.file,
+                paused.thread,
+            )];
             queue.extend(paused.remaining);
             return self.execute(world, dt, queue);
         }
@@ -620,9 +627,7 @@ impl ScriptHost {
                                 let values = match kind {
                                     CallKind::Start => thread.resume::<MultiValue>(()),
                                     CallKind::Global => thread.resume::<MultiValue>(dt),
-                                    CallKind::Entity(id) => {
-                                        thread.resume::<MultiValue>((id.0, dt))
-                                    }
+                                    CallKind::Entity(id) => thread.resume::<MultiValue>((id.0, dt)),
                                 }?;
                                 Ok(yielded(thread, values))
                             });
@@ -877,22 +882,27 @@ impl ScriptHost {
             };
             let lua = &self.lua;
             self.arm();
-            let result = with_api(lua, &self.api, &ctx, || -> mlua::Result<serde_json::Value> {
-                // `self` = entité arrêtée, accessible dans l'expression.
-                let scope = lua.create_table()?;
-                let meta = lua.create_table()?;
-                meta.set("__index", env.clone())?;
-                scope.set_metatable(Some(meta))?;
-                if let Some(id) = self_id {
-                    scope.raw_set("self", id.0)?;
-                }
-                let value: mlua::Value = lua
-                    .load(format!("return {expression}"))
-                    .set_name("=evaluation")
-                    .set_environment(scope)
-                    .eval()?;
-                crate::convert::lua_to_json(&value, 0)
-            });
+            let result = with_api(
+                lua,
+                &self.api,
+                &ctx,
+                || -> mlua::Result<serde_json::Value> {
+                    // `self` = entité arrêtée, accessible dans l'expression.
+                    let scope = lua.create_table()?;
+                    let meta = lua.create_table()?;
+                    meta.set("__index", env.clone())?;
+                    scope.set_metatable(Some(meta))?;
+                    if let Some(id) = self_id {
+                        scope.raw_set("self", id.0)?;
+                    }
+                    let value: mlua::Value = lua
+                        .load(format!("return {expression}"))
+                        .set_name("=evaluation")
+                        .set_environment(scope)
+                        .eval()?;
+                    crate::convert::lua_to_json(&value, 0)
+                },
+            );
             self.disarm();
             result.and_then(|r| r)
         };

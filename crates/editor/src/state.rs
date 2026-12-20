@@ -93,6 +93,10 @@ pub struct EditorState {
     deploy_seen: u64,
     /// Actions (`input.toml`), audio et traductions des scripts (phase 7).
     pub game_io: client::game_io::GameIo,
+    /// Phase 58 : session d'édition à plusieurs (voir [`crate::collab`]).
+    pub collab: Option<se_collab::CollabSession>,
+    /// Jeton de la session hébergée (à donner aux invités).
+    pub collab_token: Option<String>,
 }
 
 const CONSOLE_LIMIT: usize = 2_000;
@@ -167,6 +171,8 @@ impl EditorState {
             mcp: None,
             mcp_error: None,
             mcp_log: McpLog::default(),
+            collab: None,
+            collab_token: None,
         };
         state.flush_game_messages();
         if let Some(e) = watch_error {
@@ -414,6 +420,9 @@ impl EditorState {
 
     /// Avance le temps réel : ticks dus si la simulation tourne, appels MCP, logs.
     pub fn update(&mut self, elapsed: Duration) {
+        // Collaboration : envoie les modifications locales de l'image précédente, applique
+        // celles des autres, puis rouvre la plage d'IDs de cet éditeur (UI + MCP).
+        self.collab_frame();
         self.pump_mcp();
         if !self.run.paused {
             if self.snapshot.is_none() {
@@ -606,6 +615,12 @@ impl EditorState {
         args: serde_json::Value,
     ) -> Result<Vec<se_mcp::ToolContent>, String> {
         let (request, mut reply) = se_mcp::McpRequest::new("editeur", tool, args);
+        // Outils propres à l'éditeur (sélection, collaboration…) d'abord.
+        let Some(request) = self.handle_editor_tool(request) else {
+            return reply
+                .try_recv()
+                .unwrap_or_else(|_| Err(format!("outil « {tool} » sans réponse")));
+        };
         let capturer = &mut self.capturer;
         let mut capture =
             |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);

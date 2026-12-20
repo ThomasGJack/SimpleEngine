@@ -1355,6 +1355,7 @@ dependencies = [
  "se_audio",
  "se_brain",
  "se_cine",
+ "se_collab",
  "se_command",
  "se_core",
  "se_deploy",

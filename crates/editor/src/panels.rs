@@ -16,12 +16,14 @@ use crate::viewport::Viewport;
 
 mod brain;
 mod cine;
+mod code;
+mod collab;
 mod deploy;
 mod particles;
-mod code;
 mod pixel;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
+pub use collab::CollabWindow;
 pub use deploy::DeployWindow;
 pub use particles::ParticlesPanel;
 mod reflection;
@@ -194,6 +196,8 @@ pub struct EditorUi {
     pub code: CodePanel,
     /// Panneau Git.
     pub git: GitPanel,
+    /// Fenêtre Collaboration (phase 58).
+    pub collab: CollabWindow,
 }
 
 impl Default for EditorUi {
@@ -224,6 +228,7 @@ impl Default for EditorUi {
             brain: BrainPanel::default(),
             code: CodePanel::default(),
             git: GitPanel::default(),
+            collab: CollabWindow::default(),
         }
     }
 }
@@ -309,6 +314,7 @@ impl EditorUi {
             self.settings_window(ui.ctx(), state);
         }
         self.deploy.show(ui.ctx(), state);
+        self.collab.show(ui.ctx(), state);
     }
 
     fn shortcuts(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
@@ -372,6 +378,10 @@ impl EditorUi {
                 }
                 if ui.button("Enregistrer          Ctrl+S").clicked() {
                     state.save_scene();
+                    ui.close();
+                }
+                if ui.button("Collaboration…").clicked() {
+                    self.collab.open = true;
                     ui.close();
                 }
                 ui.label(
@@ -962,14 +972,21 @@ impl Viewer<'_> {
                     } else {
                         name.as_str()
                     };
+                    // Présence (phase 58) : qui d'autre a sélectionné cette entité.
+                    let watchers = self.state.collab_watchers(id);
+                    let right = if watchers.is_empty() {
+                        RichText::new(format!("#{id}"))
+                            .monospace()
+                            .color(color::MUTED)
+                            .small()
+                    } else {
+                        RichText::new(format!("{} · #{id}", watchers.join(", ")))
+                            .color(color::ACCENT)
+                            .small()
+                    };
                     let r = ui.add(
                         egui::Button::selectable(selected, RichText::new(label))
-                            .right_text(
-                                RichText::new(format!("#{id}"))
-                                    .monospace()
-                                    .color(color::MUTED)
-                                    .small(),
-                            )
+                            .right_text(right)
                             .min_size(egui::vec2(ui.available_width(), 22.0)),
                     );
                     if r.clicked() {

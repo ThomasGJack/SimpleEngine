@@ -30,7 +30,12 @@ impl Editor {
         let mut out = None;
         self.edit(|engine, history| {
             out = history
-                .execute(&mut engine.world, &engine.registry, CommandSource::Editor, command)
+                .execute(
+                    &mut engine.world,
+                    &engine.registry,
+                    CommandSource::Editor,
+                    command,
+                )
                 .ok()
                 .and_then(|o| o.entity);
         });
@@ -38,7 +43,9 @@ impl Editor {
     }
 
     fn pump(&mut self) {
-        let events = self.session.pump(&mut self.engine.world, &self.engine.registry);
+        let events = self
+            .session
+            .pump(&mut self.engine.world, &self.engine.registry);
         self.events.extend(events);
     }
 
@@ -117,7 +124,7 @@ fn three_editors_converge_on_the_same_scene() {
     });
     assert!(refused.err().unwrap().to_string().contains("jeton"));
 
-    let mut join = |name: &str, kind: PeerKind, host: &mut Editor| -> Editor {
+    let join = |name: &str, kind: PeerKind, host: &mut Editor| -> Editor {
         let session = std::thread::scope(|s| {
             let h = s.spawn(|| CollabSession::join(&addr, "secret", name, kind));
             while !h.is_finished() {
@@ -198,12 +205,21 @@ fn three_editors_converge_on_the_same_scene() {
     // Présence : la sélection d'Alice est vue par Claude.
     alice.session.set_selected(Some(EntityId(3)));
     settle(&mut [&mut host, &mut alice, &mut claude]);
-    let seen = claude.session.peers().iter().find(|p| p.name == "Alice").unwrap();
+    let seen = claude
+        .session
+        .peers()
+        .iter()
+        .find(|p| p.name == "Alice")
+        .unwrap();
     assert_eq!(seen.selected, Some(EntityId(3)));
 
     // Départ : l'hôte le voit.
     drop(claude);
     settle(&mut [&mut host, &mut alice]);
     assert_eq!(host.session.peers().len(), 2);
-    assert!(host.events.iter().any(|e| matches!(e, CollabEvent::PeerLeft(p) if p.name == "Claude")));
+    assert!(
+        host.events
+            .iter()
+            .any(|e| matches!(e, CollabEvent::PeerLeft(p) if p.name == "Claude"))
+    );
 }

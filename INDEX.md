@@ -17,7 +17,8 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `ecs` (paquet `se_ecs`) | Composants de base, sérialisation | 2, 17 | Phase 2 faite (`Transform`, `Sprite`, `Name`, registre) ; phase 17 : `Transform3d`, `Model3d`, `Camera3d`, `DirectionalLight` |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
-| `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) |
+| `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4, 58 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) ; phase 58 : débogueur, auto-complétion, tests Luau |
+| `collab` (paquet `se_collab`) | Édition à plusieurs (humains + IA) | 58 | Phase 58 faite |
 | `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) ; phase 14 : 7 outils pixel art ; phase 16 : `build_game`, `build_status` |
 | `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
 | `editor` (paquet `editor`, binaire + bibliothèque) | Éditeur egui | 0, 6 | Phase 6 faite (egui_dock, 6 panneaux, Play/Pause/Step/Stop, Paramètres > IA, serveur MCP intégré) |
@@ -153,9 +154,9 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `command` | `crates/command/src/command.rs` | `Command` (`CreateEntity`, `DeleteEntity`, `SetComponent`, `RemoveComponent`, `WriteFile` (fichier annulable : texte ou base64), `Batch` ; `apply`, `kind`), `CommandOutput` | Modification du monde, JSON `{"type": "set_component", …}` ; `apply` renvoie l'inverse ; tout ou rien |
-| `history` | `crates/command/src/history.rs` | `CommandHistory` (`execute`, `undo`, `redo`, `undo_len`, `redo_len`, `next_undo_source`, `clear`, champ `journal`), `DEFAULT_HISTORY_LIMIT` | Exécution + piles undo/redo (1000 pas) |
+| `history` | `crates/command/src/history.rs` | `CommandHistory` (`execute`, `undo`, `redo`, `undo_len`, `redo_len`, `next_undo_source`, `clear`, champ `journal` ; phase 58 : `set_record_applied`, `take_applied` = commandes réellement appliquées, IDs résolus, pour la collaboration), `DEFAULT_HISTORY_LIMIT` | Exécution + piles undo/redo (1000 pas) |
 | `journal` | `crates/command/src/journal.rs` | `Journal` (`entries`, `since`, `len`), `JournalEntry`, `JournalAction`, `CommandSource` (`Editor`, `Mcp`, `Script`, `Engine`), `DEFAULT_JOURNAL_LIMIT` | Journal IA : source, commande, résultat |
-| `id` | `crates/command/src/id.rs` | `EntityId`, `IdAllocator`, `assign_ids`, `entity_by_id`, `id_of`, `existing_ids`, `world_snapshot` | IDs stables (jamais réutilisés, conservés par undo) |
+| `id` | `crates/command/src/id.rs` | `EntityId`, `IdAllocator` (phase 58 : `starting_at`, `peek`), `resolve_ids` (dans `command.rs`), `assign_ids`, `entity_by_id`, `id_of`, `existing_ids`, `world_snapshot` | IDs stables (jamais réutilisés, conservés par undo) |
 | `anim_api` | `crates/script/src/anim_api.rs` | (interne) `anim.set_param`, `anim.trigger`, `anim.play_emote`, `anim.ragdoll`, `anim.start_interaction`, `anim.push`, `anim.trip`, `anim.ragdoll_state` (phase 33 bis) | Phase 31 : raccourcis Luau vers les composants d'animation (via `Command`) ; test `crates/script/tests/anim_api.rs` |
 | `error` | `crates/command/src/error.rs` | `CommandError` | « entité 42 introuvable ; IDs existants : 1, 3 » |
 
@@ -175,9 +176,10 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 | `watch` | `crates/script/src/watch.rs` | (interne) `ScriptWatcher` | `notify` sur le dossier des scripts |
 | `completion` | `crates/script/src/completion.rs` | `complete(source, line, column, composants)`, `Completion`, `CompletionKind`, `API_DOCS` (table unique de l'API : module, nom, signature, doc FR), `GLOBAL_FUNCTIONS`, `KEYWORDS`, `modules`, `declared_names` | Phase 58 : auto-complétion Luau (mots-clés, API, champs après « module. », composants dans `entity.get/set`, locales du fichier) |
 | `testing` | `crates/script/src/testing.rs` | `run_tests(root, registre, fichier?, filtre?)`, `TestReport` (`summary`), `TestCase`, `list_test_files`, `TEST_SUFFIX`, `check_source`, `SyntaxError` | Phase 58 : tests Luau `*.test.luau` dans la sandbox, monde neuf par test : `test`, `expect(v).to_be/to_equal/to_be_truthy/to_be_near`, `expect_error`, `use_script("x.luau")` ; vérification de syntaxe sans hôte |
-| `error` | `crates/script/src/error.rs` | `ScriptError` (dont `Denied` : refusé par le filtre) | Erreurs lisibles |
+| `debug` | `crates/script/src/debug.rs` | `DebugPause` (fichier, ligne, raison, entité, pile), `StackFrame`, `breakable_lines` ; méthodes `ScriptHost::set_breakpoint` / `clear_breakpoint` / `clear_breakpoints` / `breakpoints` / `paused` / `debug_continue` / `debug_step` / `debug_eval` | Phase 58 : débogueur Luau. Instrumentation du source (`__se_dbg(fichier, ligne)` en début d'instruction, mêmes numéros de ligne), scripts en coroutines en mode débogage ; un arrêt fige le reste de la file d'appels du tick, le serveur continue ; ligne non arrêtable → lignes proches proposées |
+| `error` | `crates/script/src/error.rs` | `ScriptError` (dont `Denied` : refusé par le filtre, `Debug`) | Erreurs lisibles |
 
-Test de validation : `crates/script/tests/hot_reload.rs`. Phase 58 : `crates/script/tests/luau_tests.rs` (tests de `examples/pong/assets/scripts/ball.test.luau`, échecs avec ligne). Démo : `cargo run -p client -- assets/scenes/script_demo.sescene` puis modifier `assets/scripts/orbit.luau`.
+Test de validation : `crates/script/tests/hot_reload.rs`. Phase 58 : `crates/script/tests/luau_tests.rs` (tests de `examples/pong/assets/scripts/ball.test.luau`, échecs avec ligne). Phase 58 : `crates/script/tests/debugger.rs`, validation serveur `crates/server/tests/debugger.rs`. Démo : `cargo run -p client -- assets/scenes/script_demo.sescene` puis modifier `assets/scripts/orbit.luau`.
 
 ### mcp (`se_mcp`)
 
@@ -677,14 +679,18 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `panels::reflection` | `crates/editor/src/panels/reflection.rs` | `ReflectionPanel`, `load_flow` | Phase 44 : onglet « Réflexion IA » — déroulé d'un script en cartes sur un rail numéroté (pastille Début / Choix / Action / Fin, lignes du script, branches écrites en clair), résumé et liens vers le journal IA ; « Suivre l'exécution » marque « EN COURS » les étapes qui tournent (estompées sur 1,5 s) |
 | `panels::brain` | `crates/editor/src/panels/brain.rs` | `BrainPanel` | Phase 67 : onglet « Mini IA » — cerveaux du projet, sens et actions, Entraîner / Arrêter l'entraînement / Geler, courbe (réussite, récompense), Comparer avant / après, « Voir un essai » (vue fantôme d'un épisode sur une carte jamais vue) ; passe par les outils MCP `brain_*` |
 | `panels::particles` | `crates/editor/src/panels/particles.rs` | `ParticlesPanel` | Phase 23 : onglet « Particules » — préréglages, description libre (`effect_from_text`), curseurs de l'émetteur sélectionné ; via `Command::SetComponent` (validé au relâchement) |
-| `panels::code` | `crates/editor/src/panels/code.rs` | `CodePanel` (`open`, `buffer`, `marked_lines`), `GitPanel`, `highlight` | Phase 58 : onglet « Code » (scripts .luau, coloration Luau Forge Doux, gouttière + numéros de ligne, `gutter_click` = marque de ligne pour le débogueur, auto-complétion Ctrl+Espace / « . », syntaxe vérifiée en direct, Ctrl+S = `Command::WriteFile`, tests Luau) et onglet « Git » (statut, diff, commit, historique) |
+| `panels::code` | `crates/editor/src/panels/code.rs` | `CodePanel` (`open`, `buffer`, `marked_lines`), `GitPanel`, `highlight` | Phase 58 : onglet « Code » (scripts .luau, coloration Luau Forge Doux, gouttière + numéros de ligne, clic dans la gouttière = point d'arrêt (`ScriptHost::set_breakpoint`), barre du débogueur : ligne arrêtée ▶, Continuer, Pas à pas, pile, auto-complétion Ctrl+Espace / « . », syntaxe vérifiée en direct, Ctrl+S = `Command::WriteFile`, tests Luau) et onglet « Git » (statut, diff, commit, historique) |
+| `panels::collab` | `crates/editor/src/panels/collab.rs` | `CollabWindow` | Phase 58 : fenêtre Fichier > Collaboration… (héberger, rejoindre avec jeton, présents humain / IA, sélection, nombre de modifications) ; la hiérarchie affiche qui a sélectionné quoi |
+| `collab` | `crates/editor/src/collab.rs` | `EditorState::collab_host` / `collab_join` / `collab_leave` / `collab_status` / `collab_watchers`, `DEFAULT_PORT` | Phase 58 : édition à plusieurs (`se_collab`) branchée sur l'historique de l'éditeur ; une image = envoyer les commandes locales, appliquer celles des autres, présence |
 | `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
 | `gfx` | `crates/editor/src/gfx.rs` | `Gfx` | Fenêtre, surface wgpu, egui-winit + egui-wgpu |
 | `actions` | `crates/editor/src/actions.rs` | `EDITOR_ACTIONS`, `EditorAction`, `Mcp` (`Tools`, `UiOnly`), `action_for`, `normalize_label` | Phase 42 : chaque action de l'éditeur et son outil MCP ; **ajouter un bouton = ajouter sa ligne ici** |
-| `mcp_tools` | `crates/editor/src/mcp_tools.rs` | `editor_tool_defs` | Phase 42 : outils propres à l'éditeur `stop`, `select_entity`, `focus_view` (`EditorState::focus_request`), `clear_console` ; `run`/`step` par MCP mémorisent la scène comme Play |
+| `mcp_tools` | `crates/editor/src/mcp_tools.rs` | `editor_tool_defs` | Phase 42 : outils propres à l'éditeur `stop`, `select_entity`, `focus_view` (`EditorState::focus_request`), `clear_console`, phase 58 : `collab_host`, `collab_join` (`kind` human / ai), `collab_status`, `collab_leave` ; `run_tool` passe aussi par ces outils ; `run`/`step` par MCP mémorisent la scène comme Play |
 | `theme` | `crates/editor/src/theme.rs` | `color::*`, `apply`, `panel_frame`, `section`, `pill`, `accent_button` | Thème « Forge Doux » (polices Manrope + JetBrains Mono, `crates/editor/assets/fonts`, licence OFL) |
 
 Validation phase 42 : `crates/editor/tests/mcp_coverage.rs` — trouve tout seul les boutons du code de l'éditeur, exige une entrée dans `actions.rs` pour chacun et un outil MCP existant pour chaque action (100 % ; seules la sécurité MCP et la disposition des panneaux sont exemptées). `cargo test -p editor --test mcp_coverage -- --nocapture` affiche le tableau.
+
+Validation phase 58 : `crates/editor/tests/collab.rs` — un hôte, un humain et une IA (outils MCP) modifient la même scène en même temps ; scènes identiques, présence, annulation, mauvais jeton refusé, départ.
 
 Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong` (créée uniquement via MCP : `write_script`, `create_entity`, `set_component`, `save_scene`) se joue et Stop la restaure. Jouer : `cargo run -p editor -- --project examples/pong --scene examples/pong/assets/scenes/pong.sescene`, Play, souris sur le viewport, W/S et flèches.
 
@@ -845,6 +851,16 @@ Tests : `crates/deploy/tests/s3_backup.rs` (faux S3 ; vrai service si `SE_TEST_S
 | `moderation` | `crates/admin/src/moderation.rs` | `ChatModerator` (`check`, `classify`, `queue`, `decide`, `history`, `history_all`, `report`, `reports`, `resolve_report`, `export`, `forget`), `ChatVerdict`, `ChatRecord`, `Report`, `ModerationSettings` (`[moderation]`), `normalize` | Phase 41 : limite de messages, filtre (leet, accents), file d'examen pour l'IA, signalements, export/effacement RGPD |
 
 Outils MCP phase 41 (`crates/admin/src/tools.rs`, exécutés par `crates/server/src/admin.rs`) : `anticheat_reports`, `moderation_queue`, `moderation_decide`, `list_reports`, `resolve_report`, `gdpr_export_player`, `gdpr_delete_player` (`confirm`). `Sanctions::of_player`, `pseudonymize` ; `PlayerStore::delete`, `BatchSaver::delete`, `Persistence::delete`. Test de validation : `crates/server/tests/anticheat.rs` (12 types de triche simulés, tous détectés ; ban auto ; modération IA ; RGPD ; serveur sécurisé refuse un client sans jeton).
+### collab (`se_collab`) — phase 58
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/collab/src/lib.rs` | `CollabError`, `shareable` | Édition à plusieurs ; `WriteFile` non partagé (fichiers locaux) |
+| `wire` | `crates/collab/src/wire.rs` | `PROTOCOL_VERSION`, `PeerKind` (`Human`, `Ai`), `PeerInfo`, `Msg` | Protocole TCP, une ligne JSON par message (Hello / Welcome / Refused / Commands / Apply / Resync / Presence / Roster) ; jeton + version |
+| `session` | `crates/collab/src/session.rs` | `CollabSession` (`host`, `join`, `addr`, `is_host`, `peer_id`, `connected`, `peers`, `set_selected`, `before_local`, `after_local`, `pump`), `CollabEvent`, `DEFAULT_COLLAB_PORT` (7979), `ID_RANGE` | L'hôte ordonne : chaque éditeur applique ses commandes tout de suite et les envoie, l'hôte les applique et les relaie dans l'ordre ; plage d'IDs par éditeur (n × 2^40) ; refus de l'hôte → scène renvoyée (Resync) |
+
+Test de validation : `crates/collab/tests/two_editors.rs`.
+
 ### vcs (`se_vcs`)
 
 | Module | Fichier | Éléments publics | Rôle |

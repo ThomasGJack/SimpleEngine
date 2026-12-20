@@ -48,7 +48,10 @@ fn x_of(ai: &mut Ai, id: &Value) -> f64 {
 fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
     let start = Instant::now();
     while !f() {
-        assert!(start.elapsed() < Duration::from_secs(10), "attente trop longue : {what}");
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "attente trop longue : {what}"
+        );
         thread::sleep(Duration::from_millis(50));
     }
 }
@@ -106,7 +109,10 @@ fn breakpoint_stops_a_server_script() {
         );
         assert_eq!(refused["isError"], json!(true));
         let text = refused["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains("lignes possibles les plus proches : 8"), "{text}");
+        assert!(
+            text.contains("lignes possibles les plus proches : 8"),
+            "{text}"
+        );
         ai.call("debug_set_breakpoint", json!({"path": SCRIPT, "line": 8}));
 
         let mut state = Value::Null;
@@ -126,7 +132,10 @@ fn breakpoint_stops_a_server_script() {
         thread::sleep(Duration::from_millis(600));
         assert_eq!(x_of(&mut ai, &id), frozen, "le PNJ a bougé pendant l'arrêt");
         let ticks_after = ai.call("server_metrics", json!({}))["ticks"].clone();
-        assert_ne!(ticks_before, ticks_after, "le serveur doit continuer à tourner");
+        assert_ne!(
+            ticks_before, ticks_after,
+            "le serveur doit continuer à tourner"
+        );
 
         // Évaluation dans l'environnement du script serveur, avec l'API du moteur.
         let v = ai.call("debug_eval", json!({"expression": "type(on_tick)"}));
@@ -139,7 +148,9 @@ fn breakpoint_stops_a_server_script() {
 
         // Reprise : le tick se termine (le PNJ avance) puis on s'arrête de nouveau.
         ai.call("debug_continue", json!({}));
-        wait_until("le PNJ avance après reprise", || x_of(&mut ai, &id) > frozen);
+        wait_until("le PNJ avance après reprise", || {
+            x_of(&mut ai, &id) > frozen
+        });
         wait_until("nouvel arrêt", || {
             !ai.call("debug_state", json!({}))["paused"].is_null()
         });

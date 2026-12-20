@@ -91,7 +91,8 @@ pub(crate) fn read_loop(stream: TcpStream, mut on_msg: impl FnMut(Result<Msg, St
         if line.trim().is_empty() {
             continue;
         }
-        let msg = serde_json::from_str::<Msg>(&line).map_err(|e| format!("message illisible : {e}"));
+        let msg =
+            serde_json::from_str::<Msg>(&line).map_err(|e| format!("message illisible : {e}"));
         if !on_msg(msg) {
             break;
         }

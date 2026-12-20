@@ -15,7 +15,8 @@ use crate::{Permission, ToolDef};
 #[must_use]
 pub(crate) fn debugger_tool_defs() -> Vec<ToolDef> {
     use Permission::{Read, Run, Scripts};
-    let path = json!({ "type": "string", "description": "Script .luau relatif au dossier des scripts" });
+    let path =
+        json!({ "type": "string", "description": "Script .luau relatif au dossier des scripts" });
     vec![
         ToolDef {
             name: "debug_lines",
@@ -93,7 +94,10 @@ fn state_json(host: &ScriptHost) -> Value {
 }
 
 impl ToolContext<'_> {
-    fn debug_host<R>(&mut self, f: impl FnOnce(&mut ScriptHost) -> Result<R, String>) -> Result<R, String> {
+    fn debug_host<R>(
+        &mut self,
+        f: impl FnOnce(&mut ScriptHost) -> Result<R, String>,
+    ) -> Result<R, String> {
         let mut host = self
             .engine
             .world
@@ -120,9 +124,13 @@ impl ToolContext<'_> {
         Some(match tool {
             "debug_lines" => (|| {
                 let path = arg_str(args, "path")?.to_owned();
-                let lines = self.debug_host(|h| h.breakable_lines(&path).map_err(|e| e.to_string()))?;
+                let lines =
+                    self.debug_host(|h| h.breakable_lines(&path).map_err(|e| e.to_string()))?;
                 let summary = format!("« {path} » : {} lignes possibles", lines.len());
-                Ok((vec![json_text(&json!({ "path": path, "lines": lines }))], summary))
+                Ok((
+                    vec![json_text(&json!({ "path": path, "lines": lines }))],
+                    summary,
+                ))
             })(),
             "debug_set_breakpoint" => (|| {
                 let path = arg_str(args, "path")?.to_owned();
@@ -153,14 +161,22 @@ impl ToolContext<'_> {
             })(),
             "debug_state" => self.debug_host(|h| {
                 let summary = h.paused().map_or_else(
-                    || format!("aucun script arrêté ; {} point(s) d'arrêt", h.breakpoints().len()),
+                    || {
+                        format!(
+                            "aucun script arrêté ; {} point(s) d'arrêt",
+                            h.breakpoints().len()
+                        )
+                    },
                     |p| format!("arrêté à {}:{} ({})", p.file, p.line, p.reason),
                 );
                 Ok((vec![json_text(&state_json(h))], summary))
             }),
             "debug_continue" => self.debug_host(|h| {
                 if h.debug_continue() {
-                    Ok((vec![json_text(&state_json(h))], "reprise au prochain tick".to_owned()))
+                    Ok((
+                        vec![json_text(&state_json(h))],
+                        "reprise au prochain tick".to_owned(),
+                    ))
                 } else {
                     Err("aucun script arrêté (debug_state pour voir les points d'arrêt)".to_owned())
                 }
