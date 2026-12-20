@@ -15,10 +15,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use se_combat::{Combat, CombatConfig};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
+use se_combat::{Combat, CombatConfig};
 use se_core::Engine;
 use se_ecs::Transform3d;
 use se_net::{

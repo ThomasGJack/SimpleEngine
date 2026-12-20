@@ -56,7 +56,7 @@ use crate::protocol::{
     InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, POSITION_STEP, PROTOCOL_VERSION, RejectReason,
     SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES, SNAPSHOT_HEADER_BYTES_3D,
     ServerMessage, Snapshot, SnapshotEntity, connection_config, decode_json, encode_json,
-    entry_size, entry_size_for, quantize_angle, quantize_coord,
+    entry_size_for, quantize_angle, quantize_coord,
 };
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
@@ -92,7 +92,15 @@ const ZSTD_BACKOFF_TICKS: u8 = 20;
 
 /// Entité répliquée relevée à un tick : `(entité, NetId, Transform du plan, hauteur,
 /// avatar 3D ?, joueur ?, importance imposée)`.
-type FoundEntity = (Entity, Option<NetId>, Transform, f32, bool, bool, Option<f32>);
+type FoundEntity = (
+    Entity,
+    Option<NetId>,
+    Transform,
+    f32,
+    bool,
+    bool,
+    Option<f32>,
+);
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
 pub type SessionToken = String;
@@ -1610,6 +1618,8 @@ impl NetServer {
             .filter_map(|(_, id)| {
                 let t = self.tracked.get(id)?;
                 Some(SnapshotEntity {
+                    height: 0.0,
+                    flags: 0,
                     net_id: *id,
                     position: t.position,
                     rotation: t.rotation,
@@ -1644,10 +1654,13 @@ impl NetServer {
         }
         let count = entities.len();
         let raw = packed::encode_packed(&Snapshot {
+            dimension: crate::protocol::SNAPSHOT_DIMENSION_2D,
             tick,
             ack_input: viewer.last_applied,
             origin,
             own: Some(SnapshotEntity {
+                height: 0.0,
+                flags: 0,
                 net_id: viewer_id,
                 position: my_position,
                 rotation: my_rotation,

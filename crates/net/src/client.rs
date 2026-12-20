@@ -29,8 +29,8 @@ use crate::movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, apply_input, apply_input_facing, from_plane, plane_of,
 };
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, FLAG_AVATAR, FLAG_MOVING,
-    CombatEvent, INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, FLAG_AVATAR, FLAG_MOVING,
+    INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
     SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, connection_config, decode_json, encode_json,
 };
 use crate::replication::TRANSFORM;

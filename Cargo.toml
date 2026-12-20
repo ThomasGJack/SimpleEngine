@@ -97,13 +97,11 @@ renet2_netcode = { version = "1.0", default-features = false, features = ["nativ
 # Phase 10 : persistance PostgreSQL
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }
 
-# Phase 35 : compression des paquets réseau (zstd, dictionnaire intégré)
-zstd = { version = "0.14", default-features = false }
 
 # Phase 14 : pixel art (import Aseprite)
 asefile = "0.3"
 
-# Phase 60 : pipeline d'assets (supercompression KTX2 + archives, import PSD)
+# Phase 35 (paquets réseau) et 60 (pipeline d'assets : KTX2, archives, PSD) : zstd
 zstd = { version = "0.14", default-features = false }
 psd = "0.3"
 

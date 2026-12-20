@@ -160,6 +160,8 @@ pub fn decode_packed(bytes: &[u8]) -> Result<Snapshot, NetError> {
         let position = Vec2::new(r.f32()?, r.f32()?);
         let rotation = r.bits(16)? as f32 / 65536.0 * std::f32::consts::TAU;
         Some(SnapshotEntity {
+            height: 0.0,
+            flags: 0,
             net_id,
             position,
             rotation,
@@ -195,6 +197,8 @@ pub fn decode_packed(bytes: &[u8]) -> Result<Snapshot, NetError> {
                 0.0
             };
             entities.push(SnapshotEntity {
+                height: 0.0,
+                flags: 0,
                 net_id,
                 position: Vec2::new(
                     dequantize_coord(qx as i16, origin.x),
@@ -205,6 +209,7 @@ pub fn decode_packed(bytes: &[u8]) -> Result<Snapshot, NetError> {
         }
     }
     Ok(Snapshot {
+        dimension: crate::protocol::SNAPSHOT_DIMENSION_2D,
         tick,
         ack_input,
         origin,
@@ -221,6 +226,8 @@ mod tests {
     fn crowd(n: u32) -> Snapshot {
         let entities = (0..n)
             .map(|i| SnapshotEntity {
+                height: 0.0,
+                flags: 0,
                 net_id: 100 + i * 7,
                 position: Vec2::new(
                     -40.0 + (i * 37 % 80) as f32 + 0.3,
@@ -230,10 +237,13 @@ mod tests {
             })
             .collect();
         Snapshot {
+            dimension: crate::protocol::SNAPSHOT_DIMENSION_2D,
             tick: 123_456,
             ack_input: 77,
             origin: Vec2::new(25.0, 25.0),
             own: Some(SnapshotEntity {
+                height: 0.0,
+                flags: 0,
                 net_id: 99,
                 position: Vec2::new(10.123, -3.5),
                 rotation: 0.5,
@@ -278,6 +288,7 @@ mod tests {
     #[test]
     fn empty_and_errors() {
         let snap = Snapshot {
+            dimension: crate::protocol::SNAPSHOT_DIMENSION_2D,
             tick: 1,
             ack_input: 0,
             origin: Vec2::ZERO,
