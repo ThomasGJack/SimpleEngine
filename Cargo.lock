@@ -746,11 +746,14 @@ name = "client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "bevy_ecs",
  "glam 0.34.3",
+ "image 0.25.9",
  "se_assets",
  "se_audio",
  "se_build",
+ "se_cine",
  "se_command",
  "se_core",
  "se_ecs",
@@ -762,8 +765,10 @@ dependencies = [
  "se_pixel",
  "se_platform",
  "se_render",
+ "se_render2d",
  "se_resources",
  "se_script",
+ "se_tilemap",
  "se_ui",
  "serde",
  "serde_json",
@@ -1282,8 +1287,10 @@ dependencies = [
  "glam 0.34.3",
  "pollster",
  "se_audio",
+ "se_cine",
  "se_command",
  "se_core",
+ "se_deploy",
  "se_ecs",
  "se_mcp",
  "se_physics",
@@ -1759,6 +1766,16 @@ dependencies = [
  "r-efi",
  "rand_core 0.10.1",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "gif"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
+dependencies = [
+ "color_quant",
+ "weezl",
 ]
 
 [[package]]
@@ -2310,10 +2327,14 @@ checksum = "e6506c6c10786659413faa717ceebcb8f70731c0a60cbae39795fdf114519c1a"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "color_quant",
+ "gif",
  "moxcms",
  "num-traits",
  "png",
  "tiff",
+ "zune-core 0.5.5",
+ "zune-jpeg 0.5.17",
 ]
 
 [[package]]
@@ -3834,6 +3855,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "psd"
+version = "0.3.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a25f9b8cfffd65d911baf31a033239f7a0facb755faa2481575b70db5dc9195"
+dependencies = [
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4334,6 +4364,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_agents"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "client",
+ "rmcp",
+ "se_command",
+ "se_core",
+ "se_mcp",
+ "se_render",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "ureq",
+]
+
+[[package]]
+name = "se_assetpipe"
+version = "0.1.0"
+dependencies = [
+ "image 0.25.9",
+ "psd",
+ "se_core",
+ "se_ecs",
+ "se_pixel",
+ "se_render",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_assets"
 version = "0.1.0"
 dependencies = [
@@ -4368,10 +4436,27 @@ name = "se_build"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "se_assetpipe",
+ "se_render",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "toml",
  "zip",
+]
+
+[[package]]
+name = "se_cine"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "image 0.25.9",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4397,6 +4482,20 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_deploy"
+version = "0.1.0"
+dependencies = [
+ "se_net",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "toml",
+ "ureq",
+ "zip",
 ]
 
 [[package]]
@@ -4457,19 +4556,25 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "gltf",
+ "image 0.25.9",
  "rmcp",
+ "se_assetpipe",
  "se_assets",
  "se_audio",
  "se_build",
+ "se_cine",
  "se_command",
  "se_core",
+ "se_deploy",
  "se_ecs",
  "se_gen",
  "se_i18n",
  "se_input",
  "se_pixel",
+ "se_render",
  "se_resources",
  "se_script",
+ "se_tilemap",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4561,6 +4666,20 @@ dependencies = [
  "thiserror 2.0.21",
  "wgpu",
  "winit",
+ "zstd",
+]
+
+[[package]]
+name = "se_render2d"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "glam 0.34.3",
+ "se_render",
+ "thiserror 2.0.21",
+ "wgpu",
+ "winit",
 ]
 
 [[package]]
@@ -4588,6 +4707,18 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_tilemap"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "glam 0.34.3",
+ "se_ecs",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4721,6 +4852,7 @@ dependencies = [
  "se_admin",
  "se_command",
  "se_core",
+ "se_deploy",
  "se_ecs",
  "se_mcp",
  "se_net",
@@ -5348,7 +5480,7 @@ dependencies = [
  "half",
  "quick-error",
  "weezl",
- "zune-jpeg",
+ "zune-jpeg 0.4.21",
 ]
 
 [[package]]
@@ -6822,6 +6954,7 @@ dependencies = [
  "typed-path",
  "windows-sys 0.101.0",
  "zeroize",
+ "zstd",
 ]
 
 [[package]]
@@ -6837,10 +6970,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
+name = "zstd"
+version = "0.14.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "465cb081cac3a28a84ef547702dba1fe0f4a9f22e4e57a0b675ceee028c2af80"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "8.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b09bddd92c53b91833f4df03e0ea07e02d8367cfcd15a3b9acda94fc273f793"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.0+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
+dependencies = [
+ "cc",
+ "pkg-config",
+]
+
+[[package]]
 name = "zune-core"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f423a2c17029964870cfaabb1f13dfab7d092a62a29a89264f4d36990ca414a"
+
+[[package]]
+name = "zune-core"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3514e5fd6f1c692bc739bae3db0800e91556c305919b06c4d757f69be1da4453"
 
 [[package]]
 name = "zune-jpeg"
@@ -6848,5 +7015,14 @@ version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29ce2c8a9384ad323cf564b67da86e21d3cfdff87908bc1223ed5c99bc792713"
 dependencies = [
- "zune-core",
+ "zune-core 0.4.12",
+]
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6eb1cee40a2340f6da285a47e41ff72a40a3a62b23ded56a1612683014489165"
+dependencies = [
+ "zune-core 0.5.5",
 ]
