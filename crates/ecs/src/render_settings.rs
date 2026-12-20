@@ -217,6 +217,78 @@ overrides!(
     }
 );
 
+/// Filtrage des ombres du soleil (phase 20).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShadowFilterMode {
+    /// Bords adoucis de largeur constante (rapide).
+    Pcf,
+    /// Pénombre réaliste : plus floue loin de l'objet qui fait l'ombre (PCSS).
+    Pcss,
+}
+
+overrides!(
+    /// Ombres (phase 20) : soleil en cascades, lumières ponctuelles en cubemaps.
+    ShadowsOverride {
+        /// Actives.
+        enabled: bool,
+        /// Nombre de cascades du soleil (1 à 4).
+        cascades: u32,
+        /// Côté d'une carte de cascade, en pixels.
+        resolution: u32,
+        /// Distance couverte par les ombres du soleil, en mètres.
+        distance: f32,
+        /// Filtrage : `pcf` ou `pcss`.
+        filter: ShadowFilterMode,
+        /// Douceur des bords (0 à 1).
+        softness: f32,
+        /// Ombres des lumières ponctuelles.
+        point_shadows: bool,
+        /// Côté d'une face d'ombre ponctuelle, en pixels.
+        point_resolution: u32,
+    }
+);
+
+overrides!(
+    /// Ombres de contact (phase 20).
+    ContactShadowsOverride {
+        /// Actives.
+        enabled: bool,
+        /// Longueur du rayon, en mètres.
+        length: f32,
+        /// Force (0 à 1).
+        intensity: f32,
+    }
+);
+
+overrides!(
+    /// Éclairage global par sondes (phase 20).
+    GiOverride {
+        /// Actif.
+        enabled: bool,
+        /// Force de la lumière indirecte.
+        intensity: f32,
+        /// Écart visé entre deux sondes, en mètres.
+        probe_spacing: f32,
+        /// Sondes recapturées par image (fenêtre).
+        probes_per_frame: u32,
+        /// Inertie temporelle (0 = immédiat, 0,95 = très lent).
+        hysteresis: f32,
+    }
+);
+
+overrides!(
+    /// Sonde de réflexion (phase 20).
+    ReflectionsOverride {
+        /// Active.
+        enabled: bool,
+        /// Force des reflets.
+        intensity: f32,
+        /// Côté d'une face de la cubemap, en pixels.
+        resolution: u32,
+    }
+);
+
 overrides!(
     /// Composant `RenderSettings` : préréglage + surcharges par effet (voir le module).
     #[derive(Component)]
@@ -253,6 +325,14 @@ overrides!(
         ssao: SsaoOverride,
         /// SSR.
         ssr: SsrOverride,
+        /// Ombres (phase 20).
+        shadows: ShadowsOverride,
+        /// Ombres de contact (phase 20).
+        contact_shadows: ContactShadowsOverride,
+        /// GI par sondes (phase 20).
+        gi: GiOverride,
+        /// Sonde de réflexion (phase 20).
+        reflections: ReflectionsOverride,
     }
 );
 

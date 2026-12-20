@@ -870,13 +870,14 @@ impl CrowdRenderer {
     pub(crate) fn draw_shadow(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        shadow_group: &wgpu::BindGroup,
+        (shadow_group, offset): (&wgpu::BindGroup, u32),
     ) {
         if !self.shadows {
             return;
         }
         pass.set_pipeline(&self.shadow_pipeline);
-        pass.set_bind_group(0, shadow_group, &[]);
+        // Décalage dynamique : matrice de la cascade dessinée.
+        pass.set_bind_group(0, shadow_group, &[offset]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         for (model, level, range) in &self.draws {
             if *level >= IMPOSTOR_LEVEL {
@@ -910,7 +911,8 @@ impl CrowdRenderer {
         if self.draws.is_empty() {
             return;
         }
-        pass.set_bind_group(0, scene_group, &[]);
+        // Emplacement 0 : vue de la caméra principale.
+        pass.set_bind_group(0, scene_group, &[0]);
         for (model, level, range) in &self.draws {
             let Some(model) = self.models.get(*model) else {
                 continue;

@@ -343,6 +343,19 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Captures | Une capture MCP est une image isolée (`continuous: false`) : exposition calculée sur l'image, pas d'historique TAA ni de flou de mouvement | Captures reproductibles, `undo` redonne exactement la même image |
 | LUT | PNG en bande de N tuiles N×N (ex. 256×16), relatif aux assets, mélange réglable | Format standard des outils d'étalonnage |
 
+## Ombres et éclairage global (phase 20)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Soleil | Ombres en cascades (1 à 4, tableau de profondeur), découpage logarithmique / linéaire, projection calée sur le texel (pas de scintillement) ; filtre PCF (disque de Poisson 16 points, tourné par pixel) ou PCSS (recherche des bloqueurs puis pénombre) | Qualité réglable d'un préréglage à l'autre, sans compute |
+| Lumières ponctuelles | 8 au plus par image, les 4 premières avec `shadows` ont une cubemap d'ombre (6 couches d'un tableau de profondeur) | Budget fixe, un seul uniforme |
+| Passes | Un tampon d'emplacements à décalage dynamique (256 o) : une vue par passe (caméra, faces des sondes) et une matrice par passe d'ombre | Un seul groupe de liaison pour toutes les passes |
+| GI | « DDGI » simplifié : grille de sondes ajustée à la scène (256 au plus), chaque sonde capture la scène en 6 faces 16×16, projetée en harmoniques sphériques L1 (texture 256×3), quelques sondes par image avec hystérésis ; sans tracé de rayons | Marche sur iGPU (Vulkan / DX12) sans RT ni compute ; lumière rebondie qui suit le soleil |
+| Reflets | Une sonde de réflexion (cubemap HDR + mips filtrés en boîte), une face mise à jour par image ; captures sans la sonde elle-même | Métaux et verre crédibles à faible coût |
+| Ombres de contact | Pas de rayon court dans le tampon de profondeur, dans la passe d'éclairage écran du post-traitement | Détails fins que les cascades ratent |
+| Cycle jour / nuit | Pas de composant propre : l'heure est celle d'`Environment` (phase 22, outil MCP `set_time_of_day`) ; soleil, ambiante et fond viennent de `Sky::light()` / `fog_color()` ; les sondes voient la couleur du ciel physique | Une seule source de vérité pour l'heure, synchronisée par le serveur |
+| Déterminisme | Une capture MCP (image isolée) remet les sondes à zéro et les recalcule toutes | `undo` redonne exactement la même image |
+
 ## Créateur de personnage (phase 32)
 
 | Sujet | Décision | Raison |
