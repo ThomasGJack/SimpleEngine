@@ -70,8 +70,8 @@ pub fn load_flow(root: &Path, script: &str) -> Result<ScriptFlow, String> {
     }
 }
 
-const BOX_WIDTH: f32 = 380.0;
-const GAP: f32 = 34.0;
+/// Espace vertical entre deux cartes.
+const GAP: f32 = 14.0;
 
 impl Viewer<'_> {
     fn scripts_root(&self) -> PathBuf {
@@ -167,194 +167,362 @@ impl Viewer<'_> {
     }
 
     fn flow_header(&self, ui: &mut Ui, flow: &ScriptFlow) {
-        ui.label(
-            RichText::new(if flow.summary.is_empty() {
-                "(pas de résumé)"
-            } else {
-                &flow.summary
-            })
-            .size(16.0)
-            .color(color::TEXT),
-        );
-        let author = if flow.auto {
-            "Déroulé deviné depuis le code : l'IA n'a pas encore expliqué ce script (outil explain_script).".to_owned()
-        } else {
-            let mut t = format!("Expliqué par l'IA « {} »", flow.author.client);
-            if let Some(seq) = flow.author.script_entry {
-                t.push_str(&format!(" · script écrit à l'appel n° {seq} du journal IA"));
-            }
-            if let Some(seq) = flow.author.flow_entry {
-                t.push_str(&format!(" · explication : appel n° {seq}"));
-            }
-            t
-        };
-        ui.label(RichText::new(author).small().color(color::MUTED));
+        egui::Frame::new()
+            .fill(color::PANEL_HEADER)
+            .stroke(Stroke::new(1.0, color::BORDER))
+            .corner_radius(CornerRadius::same(theme::PANEL_RADIUS))
+            .inner_margin(egui::Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                theme::section(ui, "Ce que fait ce script");
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(if flow.summary.is_empty() {
+                        "(pas de résumé)"
+                    } else {
+                        &flow.summary
+                    })
+                    .size(15.0)
+                    .color(color::TEXT),
+                );
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if flow.auto {
+                        theme::pill(
+                            ui,
+                            "Deviné depuis le code : l'IA ne l'a pas encore expliqué",
+                            color::WARN,
+                        );
+                    } else {
+                        theme::pill(
+                            ui,
+                            &format!("Expliqué par l'IA « {} »", flow.author.client),
+                            color::OK,
+                        );
+                        if let Some(seq) = flow.author.script_entry {
+                            theme::pill(
+                                ui,
+                                &format!("Écrit à l'appel n° {seq} du journal IA"),
+                                color::MUTED,
+                            );
+                        }
+                        if let Some(seq) = flow.author.flow_entry {
+                            theme::pill(ui, &format!("Expliqué à l'appel n° {seq}"), color::MUTED);
+                        }
+                    }
+                });
+            });
     }
 }
 
-/// Dessine le schéma : une boîte par étape, de haut en bas, flèches vers les suivantes.
+/// Couleur et nom de la pastille d'un type d'étape.
+fn kind_chip(kind: StepKind) -> (&'static str, Color32) {
+    match kind {
+        StepKind::Start => ("DÉBUT", color::ACCENT),
+        StepKind::Decision => ("CHOIX", color::WARN),
+        StepKind::Action => ("ACTION", color::MUTED),
+        StepKind::End => ("FIN", color::OK),
+    }
+}
+
+/// Dessine le déroulé : un rail vertical numéroté à gauche, une carte par étape, et sous
+/// chaque choix ses branches écrites en clair (« oui → 2. … ») plutôt que des flèches
+/// qui se croisent.
 fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
+    const RAIL: f32 = 20.0;
+    const CARD_X: f32 = 52.0;
+    const PAD: f32 = 14.0;
+    const CHIP_H: f32 = 20.0;
+    const BRANCH_H: f32 = 24.0;
     let font_title = FontId::proportional(15.0);
     let font_detail = FontId::proportional(13.0);
-    let painter_width = BOX_WIDTH - 24.0;
-    // Le titre laisse la place au numéro de lignes en haut à droite.
-    let title_width = painter_width - 64.0;
-    // Mise en page : hauteur de chaque boîte selon son texte.
-    let galleys: Vec<_> = flow
+    let font_chip = theme::section_font();
+    let card_w = (ui.available_width() - CARD_X - 12.0).clamp(320.0, 720.0);
+    let inner_w = card_w - 2.0 * PAD;
+
+    struct Laid {
+        title: std::sync::Arc<egui::Galley>,
+        detail: std::sync::Arc<egui::Galley>,
+        branches: Vec<(String, String)>,
+        height: f32,
+    }
+    let laid: Vec<Laid> = flow
         .steps
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            // Pas de symboles Unicode : la police de l'éditeur ne les a pas.
-            let prefix = match s.kind {
-                StepKind::Decision => "Choix : ",
-                StepKind::Start => "Début : ",
-                StepKind::End => "Fin : ",
-                StepKind::Action => "",
+            let title =
+                ui.painter()
+                    .layout(s.title.clone(), font_title.clone(), color::TEXT, inner_w);
+            let detail =
+                ui.painter()
+                    .layout(s.detail.clone(), font_detail.clone(), color::MUTED, inner_w);
+            // Branches à afficher : toutes celles d'un choix, ou un saut qui ne va pas à
+            // l'étape suivante.
+            let succ = if flow.auto {
+                Vec::new()
+            } else {
+                flow.successors(i)
             };
-            let title = ui.painter().layout(
-                format!("{}. {prefix}{}", i + 1, s.title),
-                font_title.clone(),
-                color::TEXT,
-                title_width,
-            );
-            let detail = ui.painter().layout(
-                s.detail.clone(),
-                font_detail.clone(),
-                color::MUTED,
-                painter_width,
-            );
-            (title, detail)
+            let show = s.kind == StepKind::Decision
+                || succ.iter().any(|j| *j != i + 1)
+                || !s.labels.is_empty();
+            let branches: Vec<(String, String)> = if show {
+                succ.iter()
+                    .enumerate()
+                    .map(|(k, j)| {
+                        let label = s.labels.get(k).cloned().unwrap_or_default();
+                        let target = format!("{}. {}", j + 1, flow.steps[*j].title);
+                        (label, target)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let mut height = PAD + CHIP_H + 8.0 + title.size().y;
+            if !s.detail.is_empty() {
+                height += 4.0 + detail.size().y;
+            }
+            if !branches.is_empty() {
+                height += 10.0 + branches.len() as f32 * BRANCH_H;
+            }
+            height += PAD;
+            Laid {
+                title,
+                detail,
+                branches,
+                height,
+            }
         })
         .collect();
-    let heights: Vec<f32> = galleys
-        .iter()
-        .map(|(t, d)| 20.0 + t.size().y + 6.0 + d.size().y)
-        .collect();
-    let total = heights.iter().sum::<f32>() + GAP * heights.len() as f32 + 20.0;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(BOX_WIDTH + 260.0, total), Sense::hover());
-    let painter = ui.painter_at(rect);
-    let left = rect.left() + 20.0;
-    let mut boxes: Vec<Rect> = Vec::new();
-    let mut y = rect.top() + 10.0;
-    for h in &heights {
-        boxes.push(Rect::from_min_size(
-            Pos2::new(left, y),
-            Vec2::new(BOX_WIDTH, *h),
-        ));
-        y += h + GAP;
-    }
-    // Flèches d'abord (sous les boîtes).
-    let mut side = 0.0;
-    for i in 0..flow.steps.len() {
-        if flow.auto {
-            break;
-        }
-        let succ = flow.successors(i);
-        for (k, j) in succ.iter().enumerate() {
-            let label = flow.steps[i].labels.get(k).cloned().unwrap_or_default();
-            let (from, to) = (boxes[i], boxes[*j]);
-            let stroke = Stroke::new(1.6, color::BORDER.gamma_multiply(1.6));
-            if *j == i + 1 {
-                let a = Pos2::new(from.center().x, from.bottom());
-                let b = Pos2::new(to.center().x, to.top());
-                painter.line_segment([a, b], stroke);
-                arrow_head(&painter, b, Vec2::new(0.0, 1.0), stroke.color);
-                if !label.is_empty() {
-                    painter.text(
-                        Pos2::new(a.x + 8.0, (a.y + b.y) * 0.5),
-                        Align2::LEFT_CENTER,
-                        label,
-                        FontId::proportional(12.0),
-                        color::ACCENT,
-                    );
-                }
-            } else {
-                // Détour par la droite (retour en arrière ou saut).
-                side += 18.0;
-                let x = from.right() + 70.0 + side;
-                // Chaque branche part d'une hauteur différente pour ne pas se superposer.
-                let share = (k + 1) as f32 / (succ.len() + 1) as f32;
-                let a = Pos2::new(from.right(), from.top() + from.height() * share);
-                let b = Pos2::new(to.right(), to.center().y);
-                painter.line_segment([a, Pos2::new(x, a.y)], stroke);
-                painter.line_segment([Pos2::new(x, a.y), Pos2::new(x, b.y)], stroke);
-                painter.line_segment([Pos2::new(x, b.y), b], stroke);
-                arrow_head(&painter, b, Vec2::new(-1.0, 0.0), stroke.color);
-                if !label.is_empty() {
-                    painter.text(
-                        // Étiquette à l'arrivée : chaque branche a sa propre ligne.
-                        Pos2::new(to.right() + 6.0, b.y - 3.0),
-                        Align2::LEFT_BOTTOM,
-                        label,
-                        FontId::proportional(12.0),
-                        color::ACCENT,
-                    );
-                }
-            }
-        }
-    }
-    for (i, step) in flow.steps.iter().enumerate() {
-        let b = boxes[i];
-        let glow = active
+    let total: f32 = laid.iter().map(|l| l.height + GAP).sum::<f32>() + 8.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(CARD_X + card_w + 8.0, total), Sense::hover());
+    let painter = ui.painter_at(rect.expand(2.0));
+    let rail_x = rect.left() + RAIL;
+    let glow_of = |id: &str| {
+        active
             .iter()
-            .find(|(id, _)| *id == step.id)
-            .map_or(0.0, |(_, g)| *g);
+            .find(|(a, _)| a == id)
+            .map_or(0.0, |(_, g)| *g)
+    };
+
+    // Rail : une ligne continue derrière les numéros.
+    let mut tops = Vec::new();
+    let mut y = rect.top() + 4.0;
+    for l in &laid {
+        tops.push(y);
+        y += l.height + GAP;
+    }
+    if let (Some(first), Some(last)) = (tops.first(), tops.last()) {
+        painter.line_segment(
+            [
+                Pos2::new(rail_x, first + 24.0),
+                Pos2::new(rail_x, last + 24.0),
+            ],
+            Stroke::new(2.0, color::BORDER),
+        );
+    }
+
+    for (i, (step, l)) in flow.steps.iter().zip(&laid).enumerate() {
+        let top = tops[i];
+        let glow = glow_of(&step.id);
         let is_active = glow > 0.0;
-        let (fill, border) = match (is_active, step.kind) {
-            (true, _) => (
-                color::ACCENT.gamma_multiply(0.08 + 0.25 * glow),
-                color::ACCENT.gamma_multiply(0.4 + 0.6 * glow),
-            ),
-            (false, StepKind::Decision) => (color::PANEL_HEADER, color::WARN.gamma_multiply(0.8)),
-            (false, StepKind::Start | StepKind::End) => {
-                (color::PANEL_HEADER, color::ACCENT.gamma_multiply(0.6))
-            }
-            (false, StepKind::Action) => (color::PANEL_HEADER, color::BORDER),
-        };
-        let radius = if matches!(step.kind, StepKind::Start | StepKind::End) {
-            CornerRadius::same(18)
+        let (chip_text, kind_color) = kind_chip(step.kind);
+
+        // Numéro sur le rail.
+        let center = Pos2::new(rail_x, top + 24.0);
+        if is_active {
+            painter.circle_filled(
+                center,
+                14.0,
+                color::ACCENT.gamma_multiply(0.35 + 0.65 * glow),
+            );
         } else {
-            CornerRadius::same(theme::CONTROL_RADIUS)
+            painter.circle(
+                center,
+                14.0,
+                color::PANEL,
+                Stroke::new(1.5, kind_color.gamma_multiply(0.8)),
+            );
+        }
+        painter.text(
+            center,
+            Align2::CENTER_CENTER,
+            format!("{}", i + 1),
+            FontId::proportional(13.0),
+            if is_active {
+                color::ON_ACCENT
+            } else {
+                color::TEXT
+            },
+        );
+
+        // Carte : toutes les étapes ont la même forme.
+        let card = Rect::from_min_size(
+            Pos2::new(rect.left() + CARD_X, top),
+            Vec2::new(card_w, l.height),
+        );
+        let border = if is_active {
+            color::ACCENT.gamma_multiply(0.35 + 0.65 * glow)
+        } else {
+            color::BORDER
         };
         painter.rect(
-            b,
-            radius,
-            fill,
-            Stroke::new(if is_active { 2.5 } else { 1.2 }, border),
+            card,
+            CornerRadius::same(theme::PANEL_RADIUS),
+            color::PANEL_HEADER,
+            Stroke::new(1.0, border),
             egui::StrokeKind::Inside,
         );
-        let (title, detail) = &galleys[i];
-        let tpos = Pos2::new(b.left() + 12.0, b.top() + 10.0);
-        painter.galley(tpos, title.clone(), color::TEXT);
-        painter.galley(
-            Pos2::new(tpos.x, tpos.y + title.size().y + 6.0),
-            detail.clone(),
-            color::MUTED,
-        );
-        if let Some([a, z]) = step.lines {
-            painter.text(
-                Pos2::new(b.right() - 8.0, b.top() + 8.0),
-                Align2::RIGHT_TOP,
-                if a == z {
-                    format!("l. {a}")
-                } else {
-                    format!("l. {a}–{z}")
+        if is_active {
+            let bar = Rect::from_min_size(card.min, Vec2::new(4.0, card.height()));
+            painter.rect_filled(
+                bar,
+                CornerRadius {
+                    nw: theme::PANEL_RADIUS,
+                    sw: theme::PANEL_RADIUS,
+                    ne: 0,
+                    se: 0,
                 },
-                FontId::monospace(10.0),
+                color::ACCENT.gamma_multiply(0.35 + 0.65 * glow),
+            );
+        }
+
+        // Ligne du haut : type d'étape, « EN COURS », lignes du script.
+        let mut x = card.left() + PAD;
+        let chip_y = card.top() + PAD;
+        x += chip(
+            &painter,
+            Pos2::new(x, chip_y),
+            chip_text,
+            &font_chip,
+            kind_color,
+            kind_color.gamma_multiply(0.14),
+        ) + 6.0;
+        if is_active {
+            chip(
+                &painter,
+                Pos2::new(x, chip_y),
+                "EN COURS",
+                &font_chip,
+                color::ON_ACCENT,
+                color::ACCENT.gamma_multiply(0.35 + 0.65 * glow),
+            );
+        }
+        if let Some([a, z]) = step.lines {
+            let text = if a == z {
+                format!("ligne {a}")
+            } else {
+                format!("lignes {a}–{z}")
+            };
+            let g = painter.layout_no_wrap(text, FontId::monospace(11.0), color::MUTED);
+            let w = g.size().x + 14.0;
+            let r = Rect::from_min_size(
+                Pos2::new(card.right() - PAD - w, chip_y),
+                Vec2::new(w, CHIP_H),
+            );
+            painter.rect_filled(
+                r,
+                CornerRadius::same(theme::CONTROL_RADIUS),
+                color::VIEWPORT,
+            );
+            painter.galley(
+                Pos2::new(r.left() + 7.0, r.center().y - g.size().y / 2.0),
+                g,
                 color::MUTED,
             );
         }
-        if is_active {
-            // Flèche « en cours d'exécution » dessinée (pas de glyphe ▶ dans la police).
-            arrow_head(
-                &painter,
-                Pos2::new(b.left() - 4.0, b.center().y),
-                Vec2::new(1.0, 0.0),
-                color::ACCENT,
+
+        // Titre et explication.
+        let mut ty = chip_y + CHIP_H + 8.0;
+        painter.galley(
+            Pos2::new(card.left() + PAD, ty),
+            l.title.clone(),
+            color::TEXT,
+        );
+        ty += l.title.size().y;
+        if !step.detail.is_empty() {
+            ty += 4.0;
+            painter.galley(
+                Pos2::new(card.left() + PAD, ty),
+                l.detail.clone(),
+                color::MUTED,
             );
+            ty += l.detail.size().y;
+        }
+
+        // Branches en clair.
+        if !l.branches.is_empty() {
+            ty += 10.0;
+            for (label, target) in &l.branches {
+                let r = Rect::from_min_size(
+                    Pos2::new(card.left() + PAD, ty),
+                    Vec2::new(inner_w, BRANCH_H - 4.0),
+                );
+                painter.rect(
+                    r,
+                    CornerRadius::same(theme::CONTROL_RADIUS),
+                    color::PANEL,
+                    Stroke::new(1.0, color::BORDER),
+                    egui::StrokeKind::Inside,
+                );
+                let mut bx = r.left() + 8.0;
+                let name = if label.is_empty() {
+                    "ensuite".to_owned()
+                } else {
+                    label.clone()
+                };
+                let lg = painter.layout_no_wrap(name, FontId::proportional(12.0), kind_color);
+                let lw = lg.size().x;
+                painter.galley(
+                    Pos2::new(bx, r.center().y - lg.size().y / 2.0),
+                    lg,
+                    kind_color,
+                );
+                bx += lw + 8.0;
+                arrow_head(
+                    &painter,
+                    Pos2::new(bx + 6.0, r.center().y),
+                    Vec2::new(1.0, 0.0),
+                    color::MUTED,
+                );
+                bx += 14.0;
+                let tg = painter.layout(
+                    target.clone(),
+                    FontId::proportional(12.0),
+                    color::TEXT,
+                    (r.right() - bx - 8.0).max(40.0),
+                );
+                painter.galley(
+                    Pos2::new(bx, r.center().y - tg.size().y.min(16.0) / 2.0),
+                    tg,
+                    color::TEXT,
+                );
+                ty += BRANCH_H;
+            }
         }
     }
+}
+
+/// Pastille arrondie en majuscules ; renvoie sa largeur.
+fn chip(
+    painter: &egui::Painter,
+    at: Pos2,
+    text: &str,
+    font: &FontId,
+    fg: Color32,
+    bg: Color32,
+) -> f32 {
+    let g = painter.layout_no_wrap(text.to_owned(), font.clone(), fg);
+    let w = g.size().x + 14.0;
+    let r = Rect::from_min_size(at, Vec2::new(w, 20.0));
+    painter.rect_filled(r, CornerRadius::same(theme::CONTROL_RADIUS), bg);
+    painter.galley(
+        Pos2::new(r.left() + 7.0, r.center().y - g.size().y / 2.0),
+        g,
+        fg,
+    );
+    w
 }
 
 fn arrow_head(painter: &egui::Painter, tip: Pos2, dir: Vec2, color: Color32) {

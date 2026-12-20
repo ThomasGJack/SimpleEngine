@@ -4600,6 +4600,7 @@ dependencies = [
  "se_script",
  "se_terrain",
  "se_tilemap",
+ "se_world",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4772,6 +4773,21 @@ dependencies = [
  "glam 0.34.3",
  "se_render",
  "taffy",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_world"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "image 0.25.9",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

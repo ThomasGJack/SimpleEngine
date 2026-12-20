@@ -42,6 +42,8 @@ Dernière mise à jour : phase 25 (2D et 2.5D avancées), après les phases 59 e
 | `agents` (paquet `se_agents`) | Agents IA spécialisés, branches de scène, sessions rejouables, coût en tokens, mode nuit, passerelle MCP de flotte (OAuth) | 45 | Phase 45 faite |
 | `gen` (paquet `se_gen`) | Génération de contenu : texte / image → 3D (retopologie, UV, LOD, squelette), textures, sons, musique, voix, guide de style | 46 | Phase 46 faite |
 | `gamegen` (paquet `se_gamegen`) | Un jeu en une conversation : modèles de projets (MMO, survie, RP, life, ferme), niveau, PNJ, quêtes, économie équilibrée, script serveur Luau généré | 47 | Phase 47 faite |
+| `terrain` (paquet `se_terrain`) | Terrain : heightmap sculptable, couches peintes, bruit + érosion, recette ou texte → terrain, routes/rivières par splines, grottes, cuisson `.glb` | 26 | Phase 26 faite (`.seterrain`, région 2 km × 2 km créée par l'IA via MCP) |
+| `world` (paquet `se_world`) | Streaming de monde (World Partition) : tuiles, chargement asynchrone, intérieurs, instances, plusieurs cartes | 27 | Phase 27 faite (`.seworld`, `WorldStreamer`, traversée de 16 km² validée) |
 
 ---
 
@@ -159,6 +161,8 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `play` | `crates/mcp/src/play.rs` | `MAX_PLAY_TICKS`, `MAX_VIDEO_FRAMES` ; (interne) `defs`, `call_play` | Phase 43 : l'IA voit et joue — `view_from` (vues `top` / `character`, 2D et 3D), `record_video` (GIF + planche PNG), `read_ui` (composants `UiLabel`), `observe` (entités autour, distance, direction), `press_action` (tient des actions d'`input.toml` N ticks), `playtest_report` (rapport Markdown + erreurs relevées automatiquement) |
 | `flow_tools` | `crates/mcp/src/flow_tools.rs` | (interne) `defs`, `call_flow` | Phase 44 : `explain_script` (l'IA écrit le déroulé d'un script en français, validé contre le code, lié au journal IA, annulable) et `get_script_flow` (déroulé + étapes en cours pendant le jeu) |
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
+| `terrain` | `crates/mcp/src/terrain.rs` | `terrain_tool_defs`, `TerrainCache`, (interne) `call_terrain` | Phase 26 : outils `terrain_create` (texte `description` ou `recipe` JSON, `confirm` pour écraser ; renvoie la recette), `terrain_sculpt`, `terrain_paint`, `terrain_add_spline` (route / rivière), `terrain_add_cave`, `terrain_info`, `terrain_height_at`, `terrain_bake` (chunks `.glb` + entités `Model3d` par `Command`) |
+| `world` | `crates/mcp/src/world.rs` | `world_tool_defs`, (interne) `call_world` | Phase 27 : outils `world_*` (streamer créé au premier besoin + système `stream_world` au pas fixe ; fichiers via `Command::WriteFile`, sources et instances = entités, donc annulables) |
 
 Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`). Phase 59 (`crates/mcp/src/cine.rs`) : `cine_create`, `cine_add_key`, `cine_list`, `cine_preview`, `cine_export_video`, `photo_capture`, `photo_save`, `replay_record`, `replay_stop`, `replay_play` ; délai moteur étendu à 900 s pour `cine_export_video` et `replay_record` (`server.rs`, `engine_timeout`).
 Phase 17 : `screenshot` accepte `eye` / `look_at` (point de vue 3D libre) ; `ScreenshotRequest` a les champs `eye`, `look_at`.
@@ -194,6 +198,42 @@ Phase 42 : `crates/mcp/tests/catalog.rs` — chaque outil déclaré est réellem
 
 Fonctionnalité `device` (cpal, carte son) : activée par le client, pas par le serveur ni `se_mcp`. Test : `crates/audio/tests/buses.rs`. Sons de démo (générés) : `assets/audio/*.ogg`.
 Phase 55 — validation : `crates/audio/tests/house.rs` (scène `assets/scenes/maison_audio.sescene` : occlusion, réverbération par pièce, musique de combat ; `SE_AUDIO_MAP_OUT=<dossier>` écrit la carte du son). Musiques de démo `music_exploration.ogg`, `music_combat.ogg`, son `radio.ogg` (générés avec ffmpeg). Luau : `audio.music_state(nom, durée?)`, `audio.release_music_state(nom)`.
+
+### terrain (`se_terrain`)
+
+Pur CPU. Repère : x = est, z = sud (nord = −z), y = haut, 1 u = 1 m.
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `terrain` | `crates/terrain/src/terrain.rs` | `Terrain` (`height_at`, `normal_at`, `is_cave`, `ground_below`, `sample`, `apply_dig`, `chunk_grid`, `chunk_rect`, `chunk_at`), `ChunkCoord`, `SurfaceSample` | Terrain complet ; API pour streaming, navigation, construction |
+| `heightmap` | `crates/terrain/src/heightmap.rs` | `Heightmap` | Grille de hauteurs, échantillonnage bilinéaire, normales |
+| `brush` | `crates/terrain/src/brush.rs` | `Brush`, `BrushKind` (relever, abaisser, lisser, aplatir, bruit), `Falloff` | Sculpture |
+| `layers` | `crates/terrain/src/layers.rs` | `Layers`, `LayerDef`, `PaintRules`, `default_layers` | Couches peintes (herbe, roche, sable, terre, neige, route), règles pente/altitude |
+| `noise`, `erosion` | `crates/terrain/src/noise.rs`, `erosion.rs` | `ErosionSettings` | Bruit maison déterministe (fbm, ridged, domain warp), érosion |
+| `recipe` | `crates/terrain/src/recipe.rs` | `TerrainRecipe`, `Feature`, `Side`, `RECIPE_VERSION` | Recette JSON écrite par l'IA (reliefs positionnés) |
+| `describe` | `crates/terrain/src/describe.rs` | `recipe_from_text`, `Interpretation` | Texte libre FR/EN → recette (déterministe) |
+| `spline` | `crates/terrain/src/spline.rs` | `TerrainSpline`, `SplineKind` | Routes (aplanit + peint) et rivières (creuse), Catmull-Rom |
+| `cave` | `crates/terrain/src/cave.rs` | `Cave` | Tunnels spline + rayon, maillage tube, trou dans le terrain |
+| `file` | `crates/terrain/src/file.rs` | `TerrainFile`, `TERRAIN_VERSION`, `TERRAIN_EXTENSION`, `stem_of` | `.seterrain` (JSON) + PNG 16 bits (hauteurs) + PNG (poids) |
+| `mesh`, `bake`, `glb` | `crates/terrain/src/mesh.rs`, `bake.rs`, `glb.rs` | `TerrainMesh`, `chunk_mesh`, `chunk_mesh_skirted`, `water_mesh`, `bake`, `bake_color`, `BakeOptions`, `BakeOutput`, `BakedChunk` | Chunks `.glb` (écrivain maison, texture cuite, LOD), plan d'eau, lus par `se_render::ModelData` |
+| `component` | `crates/terrain/src/component.rs` | `TerrainComponent`, `TERRAIN_COMPONENT`, `register_terrain_components` | Composant « Terrain » (enregistré dans l'éditeur et le client) |
+| `error` | `crates/terrain/src/error.rs` | `TerrainError` | Erreurs lisibles |
+
+Validation : `crates/mcp/tests/terrain_tools.rs` (l'IA crée par MCP une région 2 km × 2 km depuis un texte, cuit, capture aérienne, vérifie reliefs, lac, route plate, grotte).
+
+### world (`se_world`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `format` | `crates/world/src/format.rs` | `WorldFile` (`from_json`, `load`, `to_json`, `tile`, `interior`, `size_m`), `TileCoord` (`containing`, `bounds`, `center`, `distance_to`, `file_name`), `TileExtent`, `TileEntry`, `InteriorDef`, `InstanceTemplate`, `parse_tile_scene`, `tile_scene_text`, `WORLD_EXTENSION`, `WORLD_VERSION` | Format `.seworld` (JSON versionné : grille, plage de `WorldId`, intérieurs, modèles d'instance) + un `.sescene` par tuile (`tiles/x_z.sescene`) |
+| `partition` | `crates/world/src/partition.rs` | `partition_scene`, `PartitionOptions`, `Partition` (`write`, `world_file_name`), `GLOBAL_SCENE_FILE` | Découpe une grande scène en tuiles ; `WorldId` stables attribués ; entités sans position → `global.sescene` |
+| `streamer` | `crates/world/src/streamer.rs` | `WorldStreamer` (ressource : `new`, `open_map`, `update`, `flush`, `set_source`, `remove_source`, `enter_interior`, `exit_interior`, `create_instance`, `destroy_instance`, `enter_instance`, `exit_instance`, `sync_instances`, `status`, `cell_state`, `write_back`, `add_loader`, `map_id`, `map_file`, `map_path`, `reload_map_file`, `instances`, `holes`…), `StreamingConfig`, `CellState`, `Source`, `FrameStats`, `WorldStatus`, `MapSummary`, `SpaceSummary`, `stream_world` (système du pas fixe) | Lecture en fils d'arrière-plan (sondage, jamais réveillés par le fil moteur), application avec budget de temps par image, priorité distance + sens du déplacement, hystérésis charger/décharger, sources multiples (`StreamingSource` ou par nom), plafond d'entités, état modifié gardé au déchargement |
+| `loader` | `crates/world/src/loader.rs` | `TileContentLoader` (trait), `TileLoadRequest`, `TilePiece`, `CustomPiece`, `CellKey` | Point d'extension : contenu supplémentaire d'une tuile généré en arrière-plan (chunks de terrain phase 26, végétation…) |
+| `components` | `crates/world/src/components.rs` | `MapId`, `InstanceId`, `InteriorId`, `WorldId`, `StreamingSource`, `WorldInstance`, `Dormant`, `TileMember`, `Space` (`of`, `sees`), `entities_in_space`, `ground_position`, `register_world_components` | Espace d'une entité (carte + instance + intérieur) ; `Space::sees` = filtre à brancher dans l'AOI réseau et le rendu ; `WorldInstance` = poignée d'instance pilotée par `Command` |
+| `preview` | `crates/world/src/preview.rs` | `render_preview`, `state_color` | Vue de dessus PNG : tuiles chargées / en lecture / en création / en déchargement / déchargées, sources, trajectoire |
+| `error` | `crates/world/src/error.rs` | `WorldError` | Erreurs qui disent ce qui manque et ce qui existe (cartes, intérieurs, modèles, instances, sources) |
+
+Tests : `crates/world/tests/traverse.rs` (validation : 4 km × 4 km, 307 200 entités, source à 30 m/s à 60 i/s, temps réel ×4 ; `cargo test --release -p se_world --test traverse -- --nocapture`), `interior_instance.rs`, `state.rs`. Pilotage IA : `crates/mcp/tests/world_tools.rs`.
 
 ### ui (`se_ui`)
 
@@ -454,7 +494,7 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `panels` | `crates/editor/src/panels.rs` | `EditorUi`, `Tab`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
 | `panels::pixel` | `crates/editor/src/panels/pixel.rs` | `PixelPanel` | Panneau Pixel art : outils (raccourcis B E L R C G I), symétrie, pelure d'oignon, palette, calques, frames, durées, aperçu animé ; double-clic sur un `.sesprite` dans Assets ; chaque trait = commande annulable ; suit les modifications de l'IA |
 | `panels::cine` | `crates/editor/src/panels/cine.rs` | `CinePanel` | Panneau Cinématique (phase 59) : choix du `.secine`, timeline (pistes, clés, événements, tête de lecture cliquable), lecture, aperçu rendu à l'instant courant, export vidéo, photo, enregistrement et saut dans un replay ; passe par les outils MCP (`run_tool`) ; suit les modifications de l'IA |
-| `panels::reflection` | `crates/editor/src/panels/reflection.rs` | `ReflectionPanel`, `load_flow` | Phase 44 : onglet « Réflexion IA » — schéma du déroulé d'un script (boîtes, flèches, branches étiquetées, lignes), résumé, lien vers le journal IA ; « Suivre l'exécution » allume les étapes qui tournent (estompées sur 1,5 s) |
+| `panels::reflection` | `crates/editor/src/panels/reflection.rs` | `ReflectionPanel`, `load_flow` | Phase 44 : onglet « Réflexion IA » — déroulé d'un script en cartes sur un rail numéroté (pastille Début / Choix / Action / Fin, lignes du script, branches écrites en clair), résumé et liens vers le journal IA ; « Suivre l'exécution » marque « EN COURS » les étapes qui tournent (estompées sur 1,5 s) |
 | `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
 | `gfx` | `crates/editor/src/gfx.rs` | `Gfx` | Fenêtre, surface wgpu, egui-winit + egui-wgpu |
 | `actions` | `crates/editor/src/actions.rs` | `EDITOR_ACTIONS`, `EditorAction`, `Mcp` (`Tools`, `UiOnly`), `action_for`, `normalize_label` | Phase 42 : chaque action de l'éditeur et son outil MCP ; **ajouter un bouton = ajouter sa ligne ici** |
@@ -474,6 +514,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` | `crates/mcp/src/dispatch.rs` | 5 (servis aussi par l'éditeur en phase 6) |
 | `sprite_create` (dont import Aseprite), `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` | `crates/mcp/src/pixel.rs` | 14 |
 | `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` | `crates/mcp/src/audio.rs` | 55 |
+| `world_partition`, `world_open_map`, `world_status` (aperçu PNG), `world_set_source`, `world_add_interior`, `world_create_instance`, `world_list_maps` | `crates/mcp/src/world.rs` | 27 |
 | `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
 | `view_from`, `record_video`, `read_ui`, `observe`, `press_action`, `playtest_report` | `crates/mcp/src/play.rs` | 43 |
 | `explain_script`, `get_script_flow` | `crates/mcp/src/flow_tools.rs` | 44 |
@@ -498,6 +539,8 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
 | réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
 | `audio/music.toml` (musique dynamique) | `se_audio::MusicConfig::load` | `MusicConfig::save` | `crates/audio/src/music.rs` |
+| `.seterrain` (+ PNG hauteurs / poids) | `se_terrain::TerrainFile` | `TerrainFile` | `crates/terrain/src/file.rs` |
+| `.seworld` (+ tuiles `.sescene`) | `se_world::WorldFile::load` | `WorldFile::to_json`, `Partition::write`, `WorldStreamer::write_back` | `crates/world/src/format.rs` |
 | `.seserver` | `se_net::ServerConfig::load` | (à la main) | `crates/net/src/config.rs` |
 | `.sedeploy` | `se_deploy::DeployTarget::load` | `DeployTarget::to_toml` (outil MCP `set_deploy_target`) | `crates/deploy/src/target.rs` |
 | `.seres` | `se_resources::ResourceManifest::load` | `ResourceManifest::to_toml` | `crates/resources/src/manifest.rs` |

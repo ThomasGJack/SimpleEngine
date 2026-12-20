@@ -154,6 +154,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("terrain", "monde"),
     ("vegetation", "monde"),
     ("foliage", "monde"),
+    ("world_", "monde"),
     ("sound", "audio"),
     ("audio", "audio"),
     ("music", "audio"),
