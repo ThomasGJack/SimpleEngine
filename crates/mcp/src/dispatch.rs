@@ -695,6 +695,8 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_character(client, other, args) => out,
             other if let Some(out) = self.call_anim(client, other, args) => out,
             other if let Some(out) = self.call_twod(client, other, args) => out,
+            other if let Some(out) = self.call_code(other, args) => out,
+            other if let Some(out) = self.call_debugger(other, args) => out,
             other if let Some(out) = self.call_audio(client, other, args) => out,
             other if let Some(out) = crate::generation::call(self.assets_root, other, args) => out,
             other if let Some(out) = crate::gamegen::call(self.assets_root, other, args) => out,
@@ -719,6 +721,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
             other if let Some(out) = self.call_brain_train(client, other, args) => out,
+            other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {

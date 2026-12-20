@@ -22,17 +22,25 @@
 
 mod anim_api;
 mod api;
+mod completion;
 mod component;
 mod convert;
+mod debug;
 mod error;
 mod extension;
 mod flow;
 mod game;
 mod host;
 mod log;
+mod testing;
 mod watch;
 
+pub use completion::{
+    API_DOCS, ApiDoc, Completion, CompletionKind, GLOBAL_FUNCTIONS, KEYWORDS, complete,
+    declared_names, modules,
+};
 pub use component::{Data, Script, register_script_component};
+pub use debug::{DebugPause, StackFrame, breakable_lines};
 pub use error::ScriptError;
 pub use extension::{RESERVED_NAMESPACES, ScriptExtension, ScriptExtensions, ScriptFn};
 pub use flow::{
@@ -42,3 +50,6 @@ pub use flow::{
 pub use game::{AUDIO_BUSES, AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
 pub use host::{DEFAULT_TICK_BUDGET, LoadFilter, ScriptHost, run_scripts};
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
+pub use testing::{
+    SyntaxError, TEST_SUFFIX, TestCase, TestReport, check_source, list_test_files, run_tests,
+};

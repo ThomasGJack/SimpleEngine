@@ -62,7 +62,25 @@ const GROUPS: &[(&str, &[&str])] = &[
             "check_script",
             "explain_script",
             "get_script_flow",
+            "complete_script",
+            "run_script_tests",
         ],
+    ),
+    (
+        "débogueur",
+        &[
+            "debug_lines",
+            "debug_set_breakpoint",
+            "debug_clear_breakpoint",
+            "debug_state",
+            "debug_continue",
+            "debug_step",
+            "debug_eval",
+        ],
+    ),
+    (
+        "versions (git)",
+        &["git_status", "git_diff", "git_log", "git_commit"],
     ),
     ("ressources", &["list_resources", "push_assets"]),
     ("build", &["build_game", "build_status"]),
@@ -110,6 +128,15 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
+    (
+        "collaboration",
+        &[
+            "collab_host",
+            "collab_join",
+            "collab_status",
+            "collab_leave",
+        ],
+    ),
     (
         "génération",
         &[
@@ -207,6 +234,7 @@ const GROUPS: &[(&str, &[&str])] = &[
 const KEYWORDS: &[(&str, &str)] = &[
     // Phase 66 : mini IA locales.
     ("brain_", "mini IA"),
+    ("talk_", "mini IA"),
     // Phases 48+ : services de se_gameplay (préfixe = espace de noms Luau).
     ("inventory_", "gameplay"),
     ("wallet_", "gameplay"),

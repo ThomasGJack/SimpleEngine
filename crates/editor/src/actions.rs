@@ -365,6 +365,94 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Cinématique (replay)",
         mcp: tools(&["replay_play"]),
     },
+    // Code (phase 58)
+    EditorAction {
+        label: "Enregistrer le script",
+        place: "Code",
+        mcp: tools(&["write_script"]),
+    },
+    EditorAction {
+        label: "Lancer les tests",
+        place: "Code",
+        mcp: tools(&["run_script_tests"]),
+    },
+    EditorAction {
+        label: "Nouveau script",
+        place: "Code",
+        mcp: tools(&["write_script"]),
+    },
+    EditorAction {
+        label: "(Ctrl+Espace, « . ») auto-complétion",
+        place: "Code",
+        mcp: tools(&["complete_script"]),
+    },
+    EditorAction {
+        label: "(en direct) vérification de syntaxe",
+        place: "Code",
+        mcp: tools(&["check_script"]),
+    },
+    // Débogueur Luau (phase 58)
+    EditorAction {
+        label: "(clic dans la marge du Code) point d'arrêt",
+        place: "Code",
+        mcp: tools(&[
+            "debug_set_breakpoint",
+            "debug_clear_breakpoint",
+            "debug_lines",
+        ]),
+    },
+    EditorAction {
+        label: "Continuer",
+        place: "Code (débogueur)",
+        mcp: tools(&["debug_continue", "debug_state"]),
+    },
+    EditorAction {
+        label: "Pas à pas",
+        place: "Code (débogueur)",
+        mcp: tools(&["debug_step", "debug_state"]),
+    },
+    EditorAction {
+        label: "Ouvrir le script arrêté",
+        place: "Code (débogueur)",
+        mcp: tools(&["debug_state", "debug_eval"]),
+    },
+    // Collaboration (phase 58)
+    EditorAction {
+        label: "Collaboration…",
+        place: "Fichier",
+        mcp: tools(&["collab_status"]),
+    },
+    EditorAction {
+        label: "Héberger",
+        place: "Collaboration",
+        mcp: tools(&["collab_host"]),
+    },
+    EditorAction {
+        label: "Rejoindre",
+        place: "Collaboration",
+        mcp: tools(&["collab_join"]),
+    },
+    EditorAction {
+        label: "Quitter la session",
+        place: "Collaboration",
+        mcp: tools(&["collab_leave"]),
+    },
+    EditorAction {
+        label: "(case) Réseau local",
+        place: "Collaboration",
+        mcp: tools(&["collab_host"]),
+    },
+    // Git (phase 58)
+    EditorAction {
+        label: "Actualiser Git",
+        place: "Git",
+        mcp: tools(&["git_status", "git_diff", "git_log"]),
+    },
+    EditorAction {
+        label: "Valider le commit",
+        place: "Git",
+        mcp: tools(&["git_commit"]),
+    },
     // Réflexion IA (phase 44)
     EditorAction {
         label: "(liste) choisir le script à expliquer",
@@ -440,6 +528,52 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Exécuter",
         place: "Semis",
         mcp: tools(&["proc_graph_run"]),
+    },
+    // Mini IA — Dialogue (phase 68)
+    EditorAction {
+        label: "Cerveaux",
+        place: "Mini IA",
+        mcp: tools(&["brain_get"]),
+    },
+    EditorAction {
+        label: "Dialogue",
+        place: "Mini IA",
+        mcp: tools(&["talk_status"]),
+    },
+    EditorAction {
+        label: "(liste) choisir un modèle de dialogue",
+        place: "Mini IA",
+        mcp: tools(&["talk_status"]),
+    },
+    EditorAction {
+        label: "Affiner (3 itérations)",
+        place: "Mini IA",
+        mcp: tools(&["talk_train"]),
+    },
+    EditorAction {
+        label: "Arrêter l'affinage",
+        place: "Mini IA",
+        mcp: tools(&["talk_status"]),
+    },
+    EditorAction {
+        label: "Enregistrer la meilleure version",
+        place: "Mini IA",
+        mcp: tools(&["talk_save"]),
+    },
+    EditorAction {
+        label: "Évaluer",
+        place: "Mini IA",
+        mcp: tools(&["talk_eval"]),
+    },
+    EditorAction {
+        label: "Envoyer",
+        place: "Mini IA",
+        mcp: tools(&["talk_test"]),
+    },
+    EditorAction {
+        label: "(liste) parler à un PNJ",
+        place: "Mini IA",
+        mcp: tools(&["talk_set_persona", "talk_test"]),
     },
 ];
 
