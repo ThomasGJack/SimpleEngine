@@ -199,11 +199,6 @@ fn ai_streams_a_world_through_mcp() {
         })
         .unwrap();
     assert!(png.starts_with(b"\x89PNG"));
-    let shared = std::path::Path::new("/mnt/project-files/phase27/");
-    if shared.exists() {
-        std::fs::write(shared.join("phase27_mcp_world_status.png"), &png).unwrap();
-        println!("capture MCP copiée dans /mnt/project-files/phase27/phase27_mcp_world_status.png");
-    }
     std::fs::write(
         std::env::temp_dir().join("phase27_mcp_world_status.png"),
         &png,

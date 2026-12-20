@@ -281,6 +281,46 @@ impl EditorState {
         }
     }
 
+    /// Duplique l'entité sélectionnée (décalée de 1 m à droite) et sélectionne la copie.
+    pub fn duplicate_selected(&mut self) {
+        let Some(id) = self.selected else {
+            self.say(Severity::Warn, "Dupliquer : aucune entité sélectionnée");
+            return;
+        };
+        let Some(entity) = self.entity(id) else {
+            return;
+        };
+        let mut components = match self
+            .engine
+            .registry
+            .serialize_entity(&self.engine.world, entity)
+        {
+            Ok(c) => c,
+            Err(e) => {
+                self.say(Severity::Error, format!("Dupliquer : {e}"));
+                return;
+            }
+        };
+        if let Some(serde_json::Value::String(name)) = components.get_mut("Name") {
+            name.push_str(" (copie)");
+        }
+        if let Some(t) = components
+            .get_mut("Transform")
+            .and_then(|t| t.get_mut("translation"))
+            .and_then(|t| t.get_mut(0))
+            && let Some(x) = t.as_f64()
+        {
+            *t = serde_json::json!(x + 1.0);
+        }
+        if let Some(out) = self.execute(Command::CreateEntity {
+            id: None,
+            components,
+            scene_order: None,
+        }) {
+            self.selected = out.entity;
+        }
+    }
+
     /// Supprime l'entité sélectionnée.
     pub fn delete_selected(&mut self) {
         if let Some(id) = self.selected.take() {

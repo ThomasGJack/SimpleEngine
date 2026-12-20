@@ -5,7 +5,7 @@ members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.100"
 license = "GPL-3.0-or-later WITH LicenseRef-SimpleEngine-Exception-Jeux"
 publish = false
 
@@ -22,7 +22,7 @@ se_admin = { path = "crates/admin" }
 se_physics = { path = "crates/physics" }
 se_input = { path = "crates/input" }
 se_audio = { path = "crates/audio", default-features = false }
-se_ui = { path = "crates/ui" }
+se_ui = { path = "crates/ui", default-features = false }
 se_i18n = { path = "crates/i18n" }
 se_net = { path = "crates/net" }
 se_resources = { path = "crates/resources" }

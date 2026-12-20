@@ -9,10 +9,27 @@ pub enum UiError {
     /// Widget inconnu (supprimé ou d'un autre arbre).
     #[error("widget {id} introuvable ; widgets existants : {existing}")]
     UnknownWidget { id: String, existing: String },
+    /// Identifiant de widget inconnu.
+    #[error("widget « {key} » introuvable ; widgets de l'écran : {existing}")]
+    UnknownKey { key: String, existing: String },
+    /// Valeur du mauvais type ou hors des options.
+    #[error("valeur {got} refusée pour « {key} » : attendu {expected}")]
+    BadValue {
+        key: String,
+        expected: String,
+        got: String,
+    },
+    /// Fichier `.seui` illisible ou invalide.
+    #[error("écran d'UI « {path} » invalide : {reason}")]
+    Screen { path: String, reason: String },
+    /// Écran inconnu.
+    #[error("écran « {name} » introuvable ; écrans disponibles : {existing}")]
+    UnknownScreen { name: String, existing: String },
     /// Erreur interne de taffy.
     #[error("mise en page taffy : {0}")]
     Layout(String),
     /// Erreur de rendu (texture).
+    #[cfg(feature = "render")]
     #[error(transparent)]
     Render(#[from] se_render::RenderError),
 }

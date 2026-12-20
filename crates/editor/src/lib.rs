@@ -9,6 +9,7 @@ pub mod actions;
 pub mod collab;
 pub mod gfx;
 pub mod mcp_tools;
+pub mod palette;
 pub mod panels;
 pub mod state;
 pub mod theme;

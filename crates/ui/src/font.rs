@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ab_glyph::{Font as _, FontArc, PxScale, ScaleFont, VariableFont};
+#[cfg(feature = "render")]
 use se_render::ImageData;
 
 use crate::UiError;
@@ -74,6 +75,7 @@ impl Font {
         (width, scaled.ascent() - scaled.descent())
     }
 
+    #[cfg(feature = "render")]
     /// Rastérise un texte en blanc (l'alpha porte la couverture) ; la couleur vient de la teinte du sprite.
     ///
     /// # Errors
