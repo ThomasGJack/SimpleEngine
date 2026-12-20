@@ -684,6 +684,7 @@ impl ToolContext<'_> {
             "build_game" => crate::build::start(&mut self.engine.world, self.assets_root, args),
             "build_status" => crate::build::status(&mut self.engine.world),
             other if let Some(out) = self.call_pixel(client, other, args) => out,
+            other if let Some(out) = self.call_character(client, other, args) => out,
             other if let Some(out) = self.call_anim(client, other, args) => out,
             other if let Some(out) = self.call_twod(client, other, args) => out,
             other if let Some(out) = self.call_audio(client, other, args) => out,

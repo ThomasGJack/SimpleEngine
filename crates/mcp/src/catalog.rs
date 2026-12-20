@@ -164,6 +164,20 @@ const GROUPS: &[(&str, &[&str])] = &[
             "anim_retarget",
         ],
     ),
+    (
+        "personnages",
+        &[
+            "character_list_parts",
+            "character_create",
+            "character_set",
+            "character_randomize",
+            "character_save",
+            "character_preview",
+            "cloth_attach",
+            "cloth_set_params",
+            "lipsync_say",
+        ],
+    ),
     ("environnement", crate::environment::TOOLS),
 ];
 

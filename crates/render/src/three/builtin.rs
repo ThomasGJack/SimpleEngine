@@ -77,6 +77,7 @@ impl MeshData {
             indices: Vec::new(),
             material,
             skin: Vec::new(),
+            morph_targets: Vec::new(),
         }
     }
 

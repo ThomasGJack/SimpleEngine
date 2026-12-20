@@ -18,6 +18,7 @@ mod bridge;
 mod build;
 mod building;
 mod catalog;
+mod character;
 mod cine;
 mod config;
 mod deploy;

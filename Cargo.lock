@@ -754,8 +754,10 @@ dependencies = [
  "se_assets",
  "se_audio",
  "se_build",
+ "se_character",
  "se_chat",
  "se_cine",
+ "se_cloth",
  "se_command",
  "se_core",
  "se_ecs",
@@ -778,6 +780,7 @@ dependencies = [
  "se_voice",
  "serde",
  "serde_json",
+ "taffy",
  "toml",
  "winit",
 ]
@@ -4505,6 +4508,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_character"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_chat"
 version = "0.1.0"
 dependencies = [
@@ -4528,6 +4543,20 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_cloth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "glam 0.34.3",
+ "se_render",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]
@@ -4702,6 +4731,7 @@ dependencies = [
  "se_brain",
  "se_build",
  "se_building",
+ "se_character",
  "se_cine",
  "se_command",
  "se_core",
@@ -4843,6 +4873,7 @@ dependencies = [
  "image 0.25.9",
  "pollster",
  "se_anim",
+ "serde_json",
  "thiserror 2.0.21",
  "wgpu",
  "winit",

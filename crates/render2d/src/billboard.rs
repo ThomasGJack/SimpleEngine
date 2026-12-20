@@ -107,6 +107,7 @@ pub fn billboard_model(image: &ImageData, name: &str) -> Result<Option<ModelData
             indices,
             material: 0,
             skin: Vec::new(),
+            morph_targets: Vec::new(),
         }],
         materials: vec![MaterialData {
             name: name.to_owned(),

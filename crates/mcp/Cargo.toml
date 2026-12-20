@@ -18,6 +18,7 @@ se_audio.workspace = true
 se_resources.workspace = true
 se_assets.workspace = true
 se_pixel.workspace = true
+se_character.workspace = true
 se_tilemap.workspace = true
 se_build.workspace = true
 se_gameplay.workspace = true
