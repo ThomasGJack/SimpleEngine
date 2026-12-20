@@ -9,6 +9,8 @@ param(
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
+# Un « \ » final (ajouté par l'autocomplétion) casserait les guillemets passés à --out.
+$Out = $Out.TrimEnd([char]0x5C, [char]0x2F)
 
 if ($Version -eq "") {
     $Version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
