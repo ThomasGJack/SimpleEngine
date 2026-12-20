@@ -41,6 +41,7 @@ fn options(project: PathBuf, out: PathBuf, runtime: PathBuf) -> BuildOptions {
         target: None,
         runtime: Some(runtime),
         workspace: PathBuf::from("."),
+        optimize: false,
     }
 }
 

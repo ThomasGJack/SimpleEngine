@@ -140,6 +140,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "barre d'outils",
         mcp: tools(&["build_game", "build_status"]),
     },
+    EditorAction {
+        label: "(libellé calculé) Déployer / Déployer…",
+        place: "barre d'outils",
+        mcp: tools(&["deploy_server", "deploy_status"]),
+    },
+    // Fenêtre Déploiement (phase 40)
+    EditorAction {
+        label: "Déployer",
+        place: "Déploiement",
+        mcp: tools(&["deploy_server", "deploy_status"]),
+    },
+    EditorAction {
+        label: "Simuler",
+        place: "Déploiement",
+        mcp: tools(&["deploy_server"]),
+    },
     // Hiérarchie
     EditorAction {
         label: "+ Entité",
@@ -255,6 +271,47 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(glisser) durée d'une frame",
         place: "Pixel art",
         mcp: tools(&["anim_set_timing"]),
+    },
+    // Cinématique (phase 59)
+    EditorAction {
+        label: "Nouvelle (30 s)",
+        place: "Cinématique",
+        mcp: tools(&["cine_create"]),
+    },
+    EditorAction {
+        label: "(libellé calculé) Lire / Pause",
+        place: "Cinématique",
+        mcp: tools(&["cine_preview"]),
+    },
+    EditorAction {
+        label: "Début",
+        place: "Cinématique",
+        mcp: tools(&["cine_preview"]),
+    },
+    EditorAction {
+        label: "(clic sur la timeline) tête de lecture, clés",
+        place: "Cinématique",
+        mcp: tools(&["cine_preview", "cine_list", "cine_add_key"]),
+    },
+    EditorAction {
+        label: "Exporter",
+        place: "Cinématique",
+        mcp: tools(&["cine_export_video"]),
+    },
+    EditorAction {
+        label: "Enregistrer la photo",
+        place: "Cinématique",
+        mcp: tools(&["photo_save", "photo_capture"]),
+    },
+    EditorAction {
+        label: "Enregistrer le replay",
+        place: "Cinématique (replay)",
+        mcp: tools(&["replay_record", "replay_stop"]),
+    },
+    EditorAction {
+        label: "Aller à cet instant",
+        place: "Cinématique (replay)",
+        mcp: tools(&["replay_play"]),
     },
 ];
 

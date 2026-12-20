@@ -61,6 +61,20 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("ressources", &["list_resources", "push_assets"]),
     ("build", &["build_game", "build_status"]),
     (
+        "assets",
+        &[
+            "find_unused_assets",
+            "asset_report",
+            "build_atlas",
+            "compress_textures",
+            "import_asset",
+        ],
+    ),
+    (
+        "prefabs",
+        &["prefab_create", "prefab_variant", "prefab_instantiate"],
+    ),
+    (
         "données de jeu",
         &[
             "list_input_actions",
@@ -75,11 +89,53 @@ const GROUPS: &[(&str, &[&str])] = &[
         &["list_players", "server_metrics", "spawn_bots", "kick_bots"],
     ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
+    (
+        "génération",
+        &[
+            "generate_model",
+            "generate_model_from_image",
+            "generate_texture",
+            "generate_sound",
+            "generate_music",
+            "generate_voice",
+            "get_style_guide",
+            "set_style_guide",
+        ],
+    ),
+    (
+        "jeu complet",
+        &[
+            "list_game_templates",
+            "create_game",
+            "list_games",
+            "get_game",
+            "generate_level",
+            "create_npc",
+            "create_quest",
+            "balance_game",
+        ],
+    ),
     ("catalogue", &["find_tools", "tool_coverage"]),
+    (
+        "jouer",
+        &[
+            "view_from",
+            "record_video",
+            "read_ui",
+            "observe",
+            "press_action",
+            "playtest_report",
+            "bot_goto",
+        ],
+    ),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.
 const KEYWORDS: &[(&str, &str)] = &[
+    ("tilemap_", "2d"),
+    ("cine_", "cinématique"),
+    ("photo_", "cinématique"),
+    ("replay_", "cinématique"),
     ("sprite_", "pixel art"),
     ("anim_", "pixel art"),
     ("_resource", "ressources"),
@@ -101,6 +157,8 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("bot", "serveur"),
     ("player", "serveur"),
     ("build", "build"),
+    ("deploy", "déploiement"),
+    ("backup", "déploiement"),
     ("play", "playtest"),
     ("video", "exécution"),
     ("view", "exécution"),
