@@ -1,6 +1,6 @@
 # Étude : NVIDIA NeDO pour le mouvement des vêtements
 
-Demande de Thomas (décembre 2026) : évaluer NeDO (*Neural Deformable Optimizer*, NVIDIA et
+Demande du mainteneur (décembre 2026) : évaluer NeDO (*Neural Deformable Optimizer*, NVIDIA et
 université de technologie de Dalian, décembre 2026) pour animer les vêtements des personnages
 3D, en calcul `wgpu` (doit marcher sur AMD).
 
@@ -38,7 +38,7 @@ université de technologie de Dalian, décembre 2026) pour animer les vêtements
 3. **Collisions** : refaire le BVH + DAT de NeDO est le gros morceau. Pour des jeux à rythme lent,
    commencer par des capsules attachées aux os du squelette (phase 18 : animations squelettiques)
    est bien plus simple et suffit pour des vêtements de personnages.
-4. **Budget sur iGPU AMD** (le PC de Thomas) : une 4090 est environ 10 à 20 fois plus rapide.
+4. **Budget sur iGPU AMD** (la machine de référence) : une 4090 est environ 10 à 20 fois plus rapide.
    Prévoir 5 itérations, des maillages de vêtements de 2 000 à 5 000 triangles, le tissu simulé
    seulement pour les personnages proches (les autres gardent le vêtement « skinné » sur le
    squelette), et un repli automatique si l'image dépasse le budget.
@@ -91,4 +91,4 @@ Non fait / limites honnêtes :
   pas appris reprend la valeur de NeDO (0,5 × 0,85 × 0,02 m) mais sans la vérification DAT.
 - Pas de LOD par distance ni de repli automatique selon le budget d'image (le composant a
   `enabled` et `iterations` réglables par MCP).
-- Mesures de performance sur l'iGPU AMD de Thomas non faites (seulement lavapipe, en debug).
+- Mesures de performance sur l'iGPU AMD de la machine de référence non faites (seulement lavapipe, en debug).

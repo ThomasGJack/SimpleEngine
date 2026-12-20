@@ -98,13 +98,9 @@ pub fn write_big_world(
     path
 }
 
-/// Copie best effort d'une capture dans le dossier partagé du projet.
+/// Écrit une capture dans le dossier temporaire du système et affiche son chemin.
 pub fn publish_capture(name: &str, png: &[u8]) {
     let local = std::env::temp_dir().join(name);
     std::fs::write(&local, png).unwrap();
     println!("capture : {}", local.display());
-    let shared = Path::new("/mnt/project-files/phase27/");
-    if std::fs::create_dir_all(shared).is_ok() && std::fs::write(shared.join(name), png).is_ok() {
-        println!("capture copiée dans {}", shared.join(name).display());
-    }
 }
