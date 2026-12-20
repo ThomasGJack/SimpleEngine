@@ -143,7 +143,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc H — Monde ouvert
 
-### [ ] Phase 26 — Terrain
+### [x] Phase 26 — Terrain
 - **Livrables :** heightmap sculptable, peinture de textures, grottes, terrain procédural, terrain généré par l'IA depuis une description, routes et rivières par splines.
 - **Validé si :** l'IA crée une région de 4 km² via MCP depuis un texte.
 
