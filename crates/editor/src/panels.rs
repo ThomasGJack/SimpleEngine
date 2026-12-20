@@ -14,10 +14,12 @@ use crate::state::{EditorState, PlayMode, Severity};
 use crate::theme::{self, color};
 use crate::viewport::Viewport;
 
+mod brain;
 mod cine;
 mod deploy;
 mod particles;
 mod pixel;
+pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use deploy::DeployWindow;
 pub use particles::ParticlesPanel;
@@ -48,6 +50,8 @@ pub enum Tab {
     Reflection,
     /// Phase 23 : réglage des émetteurs de particules.
     Particles,
+    /// Phase 67 : mini IA (entraînement, courbe, vue fantôme).
+    Brains,
 }
 
 impl Tab {
@@ -63,6 +67,7 @@ impl Tab {
             Self::Cinematic => "Cinématique",
             Self::Reflection => "Réflexion IA",
             Self::Particles => "Particules",
+            Self::Brains => "Mini IA",
         }
     }
 }
@@ -77,6 +82,7 @@ pub fn default_layout() -> DockState<Tab> {
         Tab::Cinematic,
         Tab::Reflection,
         Tab::Particles,
+        Tab::Brains,
     ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
@@ -169,6 +175,8 @@ pub struct EditorUi {
     pub reflection: ReflectionPanel,
     /// Panneau « Particules » (phase 23).
     pub particles: ParticlesPanel,
+    /// Panneau « Mini IA » (phase 67).
+    pub brain: BrainPanel,
 }
 
 impl Default for EditorUi {
@@ -196,6 +204,7 @@ impl Default for EditorUi {
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
             particles: ParticlesPanel::default(),
+            brain: BrainPanel::default(),
         }
     }
 }
@@ -706,6 +715,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
+            Tab::Brains => self.brain_ui(ui),
         }
     }
 

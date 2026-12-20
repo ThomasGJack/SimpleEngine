@@ -184,6 +184,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("environnement", crate::environment::TOOLS),
     ("matériaux et effets", crate::materials::TOOLS),
+    ("qualité du rendu", crate::quality::TOOLS),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.
@@ -214,6 +215,8 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("party_", "gameplay"),
     ("dungeon_", "gameplay"),
     ("auction_", "gameplay"),
+    ("npc_", "gameplay"),
+    ("director_", "gameplay"),
     ("tilemap_", "2d"),
     ("cine_", "cinématique"),
     ("photo_", "cinématique"),

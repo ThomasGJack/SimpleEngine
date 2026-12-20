@@ -54,8 +54,9 @@ pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather
 pub use error::EcsError;
 pub use lights::{PointLight, ReflectionProbe};
 pub use material::{
-    Decal3d, DecalShape, EmitterShape, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter,
-    Pattern, RenderStyle, Shading, Style,
+    AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d,
+    MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, RayTracing,
+    RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use registry::{ComponentRegistry, SerializedComponents};

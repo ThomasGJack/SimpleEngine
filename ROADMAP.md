@@ -135,9 +135,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** PBR étendu (SSS, tissu, cheveux, verre, décals), shaders WGSL avec hot reload, styles toon / outline / PS1 / peint, particules GPU + éditeur, matériaux et effets créés par l'IA depuis un texte.
 - **Validé si :** l'IA crée « feu magique bleu » et « métal rouillé » via MCP et les vérifie par capture.
 
-### [ ] Phase 24 — Upscaling et ray tracing
+### [x] Phase 24 — Upscaling et ray tracing
 - **Livrables :** FSR et DLSS, résolution dynamique, génération d'images ; reflets et ombres ray tracés en option ; path tracing pour captures et cinématiques.
 - **Validé si :** +40 % de FPS avec l'upscaling ; le RT s'active sur GPU compatible et se coupe proprement ailleurs.
+- **Fait :** FSR 1 (EASU + RCAS), résolution dynamique, ombres ray tracées en option, path tracing pour les captures (reflets inclus), outils MCP « qualité du rendu ». **Reporté (choix de Thomas, 2026-12-20) :** DLSS, génération d'images et reflets ray tracés en temps réel, dans une phase future.
 
 ## Bloc G — 2D avancée
 
@@ -280,7 +281,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [x] Phase 53 — MMO
 - **Validé si :** un raid de 20 bots termine un donjon instancié, et l'hôtel des ventes fonctionne.
 
-### [ ] Phase 54 — PNJ et directeur IA
+### [x] Phase 54 — PNJ et directeur IA
 - **Livrables :** arbres de comportement, utility AI, GOAP, routines, LOD d'IA, PNJ LLM avec mémoire, directeur IA d'événements.
 - **Validé si :** 10 000 PNJ simulés sur un serveur à 20 Hz.
 
@@ -341,9 +342,10 @@ Principes communs au bloc :
 - **Validé si :** 1000 PNJ avec un cerveau de 5 000 paramètres tiennent en moins de 2 ms par tick serveur sur un seul cœur, le même cerveau donne exactement les mêmes décisions sur deux exécutions, et un `.sebrain` modifié à la main est refusé avec un message clair.
 - **Fait :** crate `se_brain` (MLP / GRU, `i8` calculé en `i16` SIMD, maths sans `libm`), 7 sens, 5 actions, `Brain` / `BrainOutput` / `BrainVars` / `BrainFocus`, LOD, calcul sur plusieurs fils identique au bit près, `brain.decide`, 7 outils MCP (`brain_attach` et `brain_status` en plus). Mesure : 1000 PNJ avec un cerveau de 4 871 paramètres en **1,85 ms** par tick sur un cœur (test `thousand_npcs_under_two_ms`, `--release`). Tests `crates/brain/tests/validation.rs`, `crates/mcp/tests/brain_tools.rs`.
 
-### [ ] Phase 67 — Apprendre les comportements et les déplacements
+### [x] Phase 67 — Apprendre les comportements et les déplacements
 - **Livrables :** **imitation** (le développeur joue le PNJ, ou l'IA du projet le pilote par MCP ; on enregistre les démos et le cerveau les copie) ; **renforcement** par stratégies d'évolution (simple, parallèle sur tous les cœurs, reproductible par graine) puis PPO léger ; **récompense** écrite en Luau comme fonction pure (`reward(before, after) -> number`) ; terrains d'entraînement headless accélérés (×50 et plus), plusieurs mondes en parallèle ; **distillation** : un comportement coûteux (GOAP, planification, A* répété) est copié dans un petit réseau pour gagner en rapidité d'exécution ; courbes d'apprentissage et comparaison avant/après ; panneau éditeur **« Mini IA »** (liste des cerveaux, sens et actions, courbe, bouton Entraîner / Arrêter / Geler, vue fantôme de l'épisode, A/B côte à côte) ; outils MCP `brain_record_demo`, `brain_set_reward`, `brain_train`, `brain_train_status`, `brain_stop`, `brain_eval`, `brain_compare`, `brain_freeze`.
 - **Validé si :** en moins de 30 minutes sur le CPU d'un PC portable, un PNJ apprend à aller chercher de l'eau et revenir au village en évitant obstacles et joueurs (taux de réussite ≥ 90 % sur 100 cartes jamais vues), et un comportement GOAP distillé tourne au moins 10× plus vite avec ≥ 95 % de décisions identiques.
+- **Fait :** porteur d'eau (sens `nav_direction` vers l'étape en cours, rayons, joueurs proches ; action `steer`) : 100 % de réussite sur 100 cartes jamais vues avec 3 joueurs qui se promènent, après 18 s d'entraînement sur 4 cœurs ; GOAP classique à faits nommés distillé : ×14 plus rapide, 97,9 % de décisions identiques. Démo « piétons à personnalité » (idée de Thomas) : un seul cerveau de 756 octets, traits prudence / impatience en entrée, rue d'une ville générée avec voitures ; prudent 0 % hors passage, casse-cou 28 % (vidéo `examples/pietons`).
 
 ### [ ] Phase 68 — Dialogues IA non écrits à l'avance (modèle maison)
 - **Livrables :** **notre propre modèle de dialogue, créé de zéro** (aucun modèle existant au départ) : petit transformeur maison en Rust pur dans `se_brain` (≈ 5 à 30 M de paramètres, < 40 Mo quantifié en 4 / 8 bits), tokeniseur maison entraîné sur le français et le vocabulaire du jeu, entraînement et inférence sur CPU ; **boucle d'itérations interne** : l'IA du développeur génère des milliers d'échanges via MCP (`se_gen`), on entraîne, on évalue automatiquement (cohérence avec le lore, intentions correctes, langue), on corrige le jeu de données, on recommence (mode nuit `se_agents` possible), chaque version est notée et comparée à la précédente ; **modèle de base du moteur** (« cerveau parleur » SimpleEngine, pré-entraîné une fois sur des dialogues de jeu génériques) que chaque jeu **affine** sur son propre lore en quelques minutes ; **ancrage** sur le monde (fiche du PNJ, lore, quêtes et inventaire lus dans l'ECS au moment de répondre) ; sortie contrainte (longueur, mots interdits, intentions de jeu en JSON : `donner_quete`, `vendre`, `refuser`…) ; **le résultat de gameplay est toujours décidé par le serveur**, le modèle propose seulement ; mémoire courte par joueur dans l'ECS ; repli automatique sur les dialogues écrits (phase 49) si la machine est trop lente ; outils MCP `dialogue_set_persona`, `dialogue_add_lore`, `dialogue_generate_dataset`, `dialogue_train`, `dialogue_eval`, `dialogue_test` ; onglet « Dialogue » dans le panneau Mini IA (courbe d'apprentissage, score par version, conversation de test).

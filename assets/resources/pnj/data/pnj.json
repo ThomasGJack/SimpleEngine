@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "npc_actions": [
+    { "id": "manger", "seconds": 30, "goto": "taverne", "effects": { "faim": -60 } },
+    { "id": "dormir", "seconds": 300, "goto": "maison", "effects": { "fatigue": -80 } },
+    { "id": "travailler", "seconds": 60, "goto": "champ", "effects": { "argent": 20, "fatigue": 10 } },
+    { "id": "discuter", "seconds": 30, "goto": "place", "effects": { "ennui": -40 } },
+    { "id": "flaner", "seconds": 20, "effects": { "ennui": -25 } },
+    { "id": "patrouiller", "seconds": 60, "goto": "rempart", "effects": { "fatigue": 5 } },
+    { "id": "poursuivre", "seconds": 20, "goto": "place", "effects": { "alerte": -60 } },
+    { "id": "se_reposer", "seconds": 90, "goto": "caserne", "effects": { "fatigue": -60 } },
+    { "id": "reapprovisionner", "seconds": 60, "goto": "entrepot", "post": { "stock": true }, "cost": 2 },
+    { "id": "vendre", "seconds": 45, "goto": "marche", "pre": { "stock": true }, "post": { "stock": false, "riche": true }, "cost": 1 }
+  ],
+  "npc_brains": [
+    {
+      "id": "villageois", "kind": "utility",
+      "vars": { "faim": 20, "fatigue": 20, "ennui": 30, "argent": 50 },
+      "drift": { "faim": 0.5, "fatigue": 0.05, "ennui": 0.4, "argent": -0.05 },
+      "options": [
+        { "action": "manger", "considerations": [{ "var": "faim", "curve": "linear", "weight": 1.2 }] },
+        { "action": "travailler", "base": 0.2, "considerations": [{ "var": "fatigue", "curve": "inverse", "weight": 0.5 }, { "var": "argent", "curve": "inverse", "weight": 0.4 }] },
+        { "action": "discuter", "considerations": [{ "var": "ennui", "curve": "linear", "weight": 1.0 }] },
+        { "action": "flaner", "base": 0.1, "considerations": [{ "var": "ennui", "curve": "quadratic", "weight": 0.6 }] }
+      ],
+      "routine": [{ "from": 22, "to": 6, "action": "dormir" }]
+    },
+    {
+      "id": "garde", "kind": "bt", "speed": 1.8,
+      "vars": { "alerte": 0, "fatigue": 10 },
+      "drift": { "fatigue": 0.05, "alerte": -0.5 },
+      "tree": { "type": "selector", "children": [
+        { "type": "sequence", "children": [{ "type": "condition", "var": "alerte", "op": ">", "value": 50 }, { "type": "action", "action": "poursuivre" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "fatigue", "op": ">", "value": 70 }, { "type": "action", "action": "se_reposer" }] },
+        { "type": "action", "action": "patrouiller" }
+      ] }
+    },
+    {
+      "id": "marchand", "kind": "goap",
+      "vars": { "stock": 0, "riche": 0 },
+      "drift": { "riche": -1 },
+      "goals": [{ "facts": { "riche": true } }],
+      "actions": ["reapprovisionner", "vendre"],
+      "routine": [{ "from": 23, "to": 7, "action": "dormir" }]
+    }
+  ],
+  "director_events": [
+    { "id": "brigands", "max_tension": 30, "cooldown": 120, "tension": 25, "weight": 2, "npc_var": { "brain": "garde", "var": "alerte", "value": 100 } },
+    { "id": "fete_village", "max_tension": 15, "cooldown": 300, "weight": 1, "npc_var": { "brain": "villageois", "var": "ennui", "value": 0 } },
+    { "id": "orage", "max_tension": 50, "cooldown": 240, "tension": 5, "weight": 0.5 }
+  ]
+}

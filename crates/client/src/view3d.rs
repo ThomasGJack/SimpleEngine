@@ -33,6 +33,8 @@ pub struct SceneModels {
     fields: HashMap<Entity, (String, FieldId)>,
     /// Shaders de matériaux (phase 23), relus à chaud.
     shaders: crate::effects3d::ShaderCache,
+    /// Résolution dynamique (phase 24) et instant de la dernière image à l'écran.
+    dynamic: Option<(se_render::DynamicResolution, std::time::Instant)>,
 }
 
 /// Moteur de rendu qui accepte des champs d'occurrences (fenêtre ou hors écran).
@@ -160,7 +162,35 @@ impl SceneModels {
             by_path: HashMap::new(),
             catalog: None,
             fields: HashMap::new(),
+            dynamic: None,
         }
+    }
+
+    /// Agrandissement de l'image suivante à l'écran : échelle fixe, ou ajustée au temps des
+    /// images précédentes si `target_fps` > 0 (phase 24).
+    pub fn upscaling_for(
+        &mut self,
+        quality: Option<&se_ecs::AdvancedRendering>,
+    ) -> se_render::Upscaling {
+        let Some(q) = quality else {
+            self.dynamic = None;
+            return se_render::Upscaling::default();
+        };
+        if q.target_fps <= 0.0 || q.upscaler == se_ecs::Upscaler::Off {
+            self.dynamic = None;
+            return crate::effects3d::upscaling(q, None);
+        }
+        let now = std::time::Instant::now();
+        let (dr, last) = self.dynamic.get_or_insert_with(|| {
+            let mut dr = se_render::DynamicResolution::for_fps(q.target_fps);
+            dr.scale = q.render_scale;
+            (dr, now)
+        });
+        dr.target_ms = 1000.0 / q.target_fps;
+        dr.min_scale = q.min_scale;
+        dr.update((now - *last).as_secs_f32() * 1000.0);
+        *last = now;
+        crate::effects3d::upscaling(q, Some(dr.scale))
     }
 
     /// Catalogue des pièces de personnage (`characters/catalog.json`), lu une fois.
@@ -259,6 +289,8 @@ pub struct Scene3d {
     pub decals: Vec<se_render::DecalInstance>,
     /// Style de l'image (phase 23).
     pub style: se_render::StyleSettings,
+    /// Qualité du rendu (phase 24 : upscaling, résolution dynamique, ray tracing).
+    pub quality: Option<se_ecs::AdvancedRendering>,
     /// Lumières ponctuelles (composants `PointLight`, position du `Transform3d`, phase 20).
     pub point_lights: Vec<PointLight>,
     /// Sonde de réflexion (premier composant `ReflectionProbe`, phase 20).
@@ -529,6 +561,7 @@ where
         particles: Vec::new(),
         decals: Vec::new(),
         style: se_render::StyleSettings::default(),
+        quality: None,
         point_lights: Vec::new(),
         reflection_probe: None,
     };
@@ -652,6 +685,9 @@ where
         }
         if let Some(style) = entity_ref.get::<se_ecs::RenderStyle>() {
             scene.style = crate::effects3d::style_settings(style);
+        }
+        if let Some(quality) = entity_ref.get::<se_ecs::AdvancedRendering>() {
+            scene.quality = Some(*quality);
         }
         if scene.sky.is_none()
             && let Some(env) = entity_ref.get::<se_ecs::Environment>()
@@ -876,6 +912,8 @@ pub fn render_window(
         particles: &scene.particles,
         decals: &scene.decals,
         style: scene.style,
+        upscaling: models.upscaling_for(scene.quality.as_ref()),
+        ray_traced_shadows: ray_traced(scene.quality.as_ref()),
         ..se_render::Frame3d::new(camera, &instances)
     };
     let status = renderer.render_3d(&frame)?;
@@ -884,6 +922,11 @@ pub fn render_window(
         world.insert_resource(stats);
     }
     Ok((status, instances.len() + agents.len()))
+}
+
+/// Ombres ray tracées demandées par `AdvancedRendering` (ignoré par un GPU qui ne les a pas).
+fn ray_traced(quality: Option<&se_ecs::AdvancedRendering>) -> bool {
+    quality.is_some_and(|q| q.raytracing == se_ecs::RayTracing::Shadows)
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).
@@ -901,6 +944,23 @@ pub fn render_offscreen(
     view: (Option<Vec3>, Option<Vec3>),
 ) -> Result<se_render::ImageData> {
     offscreen_frame(renderer, size, engine, models, view, |r, f| r.render_3d(f))
+}
+
+/// Comme [`render_offscreen`], en path tracing (phase 24 ; GPU à ray tracing matériel).
+///
+/// # Errors
+/// Ray tracing indisponible (avec la raison), modèle introuvable, erreur GPU.
+pub fn render_offscreen_path_traced(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    view: (Option<Vec3>, Option<Vec3>),
+    settings: se_render::PathTraceSettings,
+) -> Result<se_render::ImageData> {
+    offscreen_frame(renderer, size, engine, models, view, |r, f| {
+        r.render_3d_path_traced(f, settings)
+    })
 }
 
 /// Comme [`render_offscreen`], mais soumet l'image sans relire les pixels (mesures de
@@ -990,6 +1050,14 @@ fn offscreen_frame<T>(
         particles: &scene.particles,
         decals: &scene.decals,
         style: scene.style,
+        // Capture : échelle fixe (pas de résolution dynamique hors écran).
+        upscaling: scene
+            .quality
+            .as_ref()
+            .map_or_else(se_render::Upscaling::default, |q| {
+                crate::effects3d::upscaling(q, None)
+            }),
+        ray_traced_shadows: ray_traced(scene.quality.as_ref()),
         ..se_render::Frame3d::new(camera, &instances)
     };
     let image = render(renderer, &frame)?;

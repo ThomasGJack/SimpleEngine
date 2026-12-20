@@ -310,6 +310,79 @@ impl Network {
             .sum()
     }
 
+    /// Copie aux poids `f32` (déquantifie un réseau `i8`) : point de départ d'un entraînement.
+    #[must_use]
+    pub fn to_f32(&self) -> Self {
+        let deq = |d: &Dense| Dense {
+            w: match &d.w {
+                Matrix::F32 { .. } => d.w.clone(),
+                Matrix::I8 {
+                    rows,
+                    cols,
+                    data,
+                    scales,
+                    ..
+                } => Matrix::F32 {
+                    rows: *rows,
+                    cols: *cols,
+                    data: data
+                        .iter()
+                        .enumerate()
+                        .map(|(i, q)| f32::from(*q) * scales[i / cols])
+                        .collect(),
+                },
+            },
+            b: d.b.clone(),
+        };
+        Self {
+            gru: self.gru.as_ref().map(|g| Gru {
+                z: deq(&g.z),
+                r: deq(&g.r),
+                n: deq(&g.n),
+            }),
+            layers: self.layers.iter().map(deq).collect(),
+            ..self.clone()
+        }
+    }
+
+    /// Tous les paramètres `f32` à plat, dans l'ordre du fichier (réseau `f32` seulement ;
+    /// un réseau `i8` est d'abord déquantifié).
+    #[must_use]
+    pub fn params(&self) -> Vec<f32> {
+        let net = self.to_f32();
+        let mut out = Vec::with_capacity(net.param_count());
+        for d in net.dense_iter() {
+            if let Matrix::F32 { data, .. } = &d.w {
+                out.extend_from_slice(data);
+            }
+            out.extend_from_slice(&d.b);
+        }
+        out
+    }
+
+    /// Remplace les paramètres (même ordre que [`Self::params`]) ; le réseau devient `f32`.
+    /// Les valeurs manquantes gardent leur ancienne valeur.
+    pub fn set_params(&mut self, params: &[f32]) {
+        *self = self.to_f32();
+        let mut at = 0;
+        let mut fill = |dst: &mut [f32]| {
+            let n = dst.len().min(params.len().saturating_sub(at));
+            dst[..n].copy_from_slice(&params[at..at + n]);
+            at += dst.len();
+        };
+        let mut dense: Vec<&mut Dense> = Vec::new();
+        if let Some(g) = &mut self.gru {
+            dense.extend([&mut g.z, &mut g.r, &mut g.n]);
+        }
+        dense.extend(self.layers.iter_mut());
+        for d in dense {
+            if let Matrix::F32 { data, .. } = &mut d.w {
+                fill(data);
+            }
+            fill(&mut d.b);
+        }
+    }
+
     /// Taille des poids en octets à l'exécution.
     #[must_use]
     pub fn weight_bytes(&self) -> usize {
@@ -587,6 +660,7 @@ mod tests {
             lod: None,
             weights: String::new(),
             weights_sha256: String::new(),
+            training: None,
             senses: vec![
                 Sense::Rays {
                     count: 5,

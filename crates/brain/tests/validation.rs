@@ -36,6 +36,7 @@ fn porteur(kind: NetKind, precision: Precision, lod: Option<Lod>) -> BrainSpec {
         lod,
         weights: String::new(),
         weights_sha256: String::new(),
+        training: None,
         senses: vec![
             Sense::Target {
                 target: Target::Named("Puits".into()),

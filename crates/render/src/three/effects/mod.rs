@@ -1051,18 +1051,19 @@ mod shader_tests {
             ),
             ("decal", include_str!("decal.wgsl").to_owned()),
             ("style", include_str!("style.wgsl").to_owned()),
-            ("pbr", se_shader::compose(include_str!("../pbr.wgsl"), None)),
+            ("pbr", crate::three::renderer::pbr_source(None, false)),
             (
                 "pbr_lava",
-                se_shader::compose(include_str!("../pbr.wgsl"), Some(se_shader::EXAMPLE)),
+                crate::three::renderer::pbr_source(Some(se_shader::EXAMPLE), false),
             ),
+            ("pbr_rt", crate::three::renderer::pbr_source(None, true)),
         ];
         for (name, src) in sources {
             let module = naga::front::wgsl::parse_str(&src)
                 .unwrap_or_else(|e| panic!("{name} : {}", e.emit_to_string(&src)));
             naga::valid::Validator::new(
                 naga::valid::ValidationFlags::all(),
-                naga::valid::Capabilities::default(),
+                naga::valid::Capabilities::default() | naga::valid::Capabilities::RAY_QUERY,
             )
             .validate(&module)
             .unwrap_or_else(|e| panic!("{name} : {}", e.emit_to_string(&src)));

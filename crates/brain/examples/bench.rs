@@ -20,6 +20,7 @@ fn main() {
         lod: None,
         weights: String::new(),
         weights_sha256: String::new(),
+        training: None,
         senses: vec![
             Sense::Rays {
                 count: 20,

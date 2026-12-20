@@ -71,6 +71,17 @@ pub struct BrainVars {
     pub values: BTreeMap<String, f32>,
 }
 
+/// Déplacement décidé par une action `steer`, appliqué à chaque tick par
+/// [`crate::brain_move`] (collisions contre le navmesh, glissement le long des murs).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BrainMotor {
+    /// Vitesse voulue (x, z) en m/s.
+    pub velocity: [f32; 2],
+    /// Ticks où le déplacement a été bloqué (mur, joueur), cumulés.
+    pub blocked: u32,
+}
+
 /// Marque un joueur (ou une caméra) : sert au niveau de détail et au sens `nearby`.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct BrainFocus;
@@ -88,6 +99,9 @@ pub fn register_brain_components(registry: &mut ComponentRegistry) -> Result<(),
     }
     if !registry.contains("BrainVars") {
         registry.register::<BrainVars>("BrainVars")?;
+    }
+    if !registry.contains("BrainMotor") {
+        registry.register::<BrainMotor>("BrainMotor")?;
     }
     if !registry.contains("BrainFocus") {
         registry.register::<BrainFocus>("BrainFocus")?;
