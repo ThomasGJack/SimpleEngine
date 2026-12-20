@@ -82,7 +82,7 @@ Genres visés : les jeux à rythme lent comme le MMO, la survie, le RP et la sim
     <td width="50%"><img src="docs/images/rendu_orage.jpg" alt="Orage"><br><sub><b>Météo</b> : pluie, neige, brouillard, orage, transitions en direct.</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/rendu_meteo.jpg" alt="Les six météos"><br><sub>Les six météos du moteur, de « clair » à « tempête ».</sub></td>
+    <td colspan="2"><img src="docs/images/rendu_meteo.jpg" alt="Les six météos"><br><sub>Les six météos, la nuit et l'automne, côte à côte.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/rendu_styles.jpg" alt="Matériaux et effets"><br><sub><b>Matériaux, shaders, particules</b> créés par l'IA et vérifiés par capture.</sub></td>
