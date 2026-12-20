@@ -51,6 +51,15 @@ pub enum CoreError {
         source: se_ecs::EcsError,
     },
 
+    /// Prefab `.seprefab` invalide (phase 60).
+    #[error("prefab « {origin} » : {reason}")]
+    Prefab {
+        /// Fichier concerné (relatif au dossier des assets).
+        origin: String,
+        /// Explication lisible (ce qui manque, ce qui existe).
+        reason: String,
+    },
+
     /// Erreur de sérialisation d'un composant.
     #[error(transparent)]
     Ecs(#[from] se_ecs::EcsError),

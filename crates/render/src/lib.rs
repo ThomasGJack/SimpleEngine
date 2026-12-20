@@ -14,6 +14,7 @@ mod camera;
 mod error;
 mod filter;
 mod gpu;
+pub mod ktx2;
 mod offscreen;
 mod sprite;
 mod texture;

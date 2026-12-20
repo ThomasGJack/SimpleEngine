@@ -20,6 +20,7 @@ se_pixel.workspace = true
 se_build.workspace = true
 se_deploy.workspace = true
 se_cine.workspace = true
+se_assetpipe.workspace = true
 image.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
@@ -33,6 +34,9 @@ rmcp.workspace = true
 axum.workspace = true
 base64.workspace = true
 tokio-util.workspace = true
+
+[dev-dependencies]
+se_render.workspace = true
 
 [lints]
 workspace = true
