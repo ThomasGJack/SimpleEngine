@@ -130,6 +130,40 @@ impl OffscreenRenderer {
         }
     }
 
+    /// Format de la cible (pour créer un pipeline externe, ex. `se_render2d`).
+    #[must_use]
+    pub fn format(&self) -> wgpu::TextureFormat {
+        OFFSCREEN_FORMAT
+    }
+
+    /// Taille de la cible en pixels.
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// Rend une image dessinée par `draw` (encodeur, vue de la cible, taille) et relit les
+    /// pixels.
+    ///
+    /// # Errors
+    /// Erreur renvoyée par `draw`, ou [`RenderError::Readback`].
+    pub fn render_custom(
+        &mut self,
+        draw: &mut crate::CustomDraw<'_>,
+    ) -> Result<ImageData, RenderError> {
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_encoder_custom"),
+            });
+        draw(&self.gpu, &mut encoder, &view, (self.width, self.height))?;
+        self.read_back(encoder)
+    }
+
     /// Moteur 3D, créé à la première demande.
     ///
     /// # Errors

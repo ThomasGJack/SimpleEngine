@@ -14,6 +14,7 @@ mod camera;
 mod error;
 mod filter;
 mod gpu;
+pub mod ktx2;
 mod offscreen;
 mod sprite;
 mod texture;
@@ -33,3 +34,13 @@ pub use three::{
     MorphTarget, NodeData, Renderer3d, SHADOW_MAP_SIZE, Skeleton, SkinData, SkinVertex, Vertex3d,
 };
 pub use window::{FrameStatus, WindowRenderer};
+
+/// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,
+/// l'encodeur de l'image, la vue de la cible et sa taille en pixels.
+pub type CustomDraw<'a> = dyn FnMut(
+        &GpuContext,
+        &mut wgpu::CommandEncoder,
+        &wgpu::TextureView,
+        (u32, u32),
+    ) -> Result<(), RenderError>
+    + 'a;

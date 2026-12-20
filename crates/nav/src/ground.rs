@@ -1,0 +1,200 @@
+//! Le sol vu par la navigation et le placement : hauteur, pente, zones interdites.
+//!
+//! Le terrain (phase 26, futur `se_terrain`) implémentera [`Ground`] ; en attendant,
+//! [`FlatGround`] (sol plat) et [`HeightGrid`] (grille de hauteurs) suffisent.
+
+use glam::{Vec2, Vec3};
+use serde::{Deserialize, Serialize};
+
+/// Sol interrogé en `(x, z)` (Y vers le haut, mètres). Doit être déterministe.
+pub trait Ground: Send + Sync {
+    /// Hauteur du sol en `(x, z)`.
+    fn height(&self, x: f32, z: f32) -> f32;
+
+    /// `true` si l'endroit est interdit aux piétons et à la végétation (eau, lave, vide…).
+    fn is_blocked(&self, _x: f32, _z: f32) -> bool {
+        false
+    }
+
+    /// Normale du sol (par défaut : différences finies sur 0,5 m).
+    fn normal(&self, x: f32, z: f32) -> Vec3 {
+        let e = 0.5;
+        let dx = self.height(x + e, z) - self.height(x - e, z);
+        let dz = self.height(x, z + e) - self.height(x, z - e);
+        Vec3::new(-dx, 2.0 * e, -dz).normalize_or(Vec3::Y)
+    }
+
+    /// Pente en degrés (0 = plat, 90 = falaise).
+    fn slope_degrees(&self, x: f32, z: f32) -> f32 {
+        self.normal(x, z).y.clamp(-1.0, 1.0).acos().to_degrees()
+    }
+}
+
+/// Sol plat à une hauteur donnée, avec des zones interdites rectangulaires facultatives.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct FlatGround {
+    /// Hauteur du sol.
+    #[serde(default)]
+    pub height: f32,
+    /// Rectangles interdits `[min_x, min_z, max_x, max_z]` (bassins, rivières…).
+    #[serde(default)]
+    pub blocked: Vec<[f32; 4]>,
+}
+
+impl FlatGround {
+    /// Sol plat à la hauteur `height`.
+    #[must_use]
+    pub fn new(height: f32) -> Self {
+        Self {
+            height,
+            blocked: Vec::new(),
+        }
+    }
+}
+
+impl Ground for FlatGround {
+    fn height(&self, _x: f32, _z: f32) -> f32 {
+        self.height
+    }
+
+    fn is_blocked(&self, x: f32, z: f32) -> bool {
+        self.blocked
+            .iter()
+            .any(|r| x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3])
+    }
+
+    fn normal(&self, _x: f32, _z: f32) -> Vec3 {
+        Vec3::Y
+    }
+}
+
+/// Grille de hauteurs (interpolation bilinéaire) avec un niveau d'eau facultatif.
+///
+/// Hors de la grille, la hauteur du bord le plus proche est utilisée.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeightGrid {
+    /// Coin `(x, z)` de l'échantillon `[0, 0]`.
+    pub origin: Vec2,
+    /// Distance entre deux échantillons (m).
+    pub spacing: f32,
+    /// Nombre d'échantillons en X.
+    pub width: usize,
+    /// Nombre d'échantillons en Z.
+    pub depth: usize,
+    /// Hauteurs, ligne par ligne (`z * width + x`).
+    pub heights: Vec<f32>,
+    /// Sous ce niveau, le sol est de l'eau (interdit).
+    #[serde(default)]
+    pub water_level: Option<f32>,
+}
+
+impl HeightGrid {
+    /// Grille `width × depth` remplie par `f(x, z)` (coordonnées monde).
+    #[must_use]
+    pub fn from_fn(
+        origin: Vec2,
+        spacing: f32,
+        width: usize,
+        depth: usize,
+        f: impl Fn(f32, f32) -> f32,
+    ) -> Self {
+        let mut heights = Vec::with_capacity(width * depth);
+        for j in 0..depth {
+            for i in 0..width {
+                heights.push(f(
+                    origin.x + i as f32 * spacing,
+                    origin.y + j as f32 * spacing,
+                ));
+            }
+        }
+        Self {
+            origin,
+            spacing,
+            width,
+            depth,
+            heights,
+            water_level: None,
+        }
+    }
+
+    fn sample(&self, i: usize, j: usize) -> f32 {
+        self.heights
+            .get(j.min(self.depth.saturating_sub(1)) * self.width + i.min(self.width - 1))
+            .copied()
+            .unwrap_or(0.0)
+    }
+}
+
+impl Ground for HeightGrid {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        if self.width == 0 || self.depth == 0 || self.spacing <= 0.0 {
+            return 0.0;
+        }
+        let fx = ((x - self.origin.x) / self.spacing).clamp(0.0, (self.width - 1) as f32);
+        let fz = ((z - self.origin.y) / self.spacing).clamp(0.0, (self.depth - 1) as f32);
+        let (i, j) = (fx.floor() as usize, fz.floor() as usize);
+        let (tx, tz) = (fx - i as f32, fz - j as f32);
+        let a = self.sample(i, j) * (1.0 - tx) + self.sample(i + 1, j) * tx;
+        let b = self.sample(i, j + 1) * (1.0 - tx) + self.sample(i + 1, j + 1) * tx;
+        a * (1.0 - tz) + b * tz
+    }
+
+    fn is_blocked(&self, x: f32, z: f32) -> bool {
+        self.water_level.is_some_and(|w| self.height(x, z) < w)
+    }
+}
+
+/// Le terrain de la phase 26 sert directement de sol aux PNJ : l'eau et les trous
+/// (entrées de grottes) sont infranchissables.
+impl Ground for se_terrain::Terrain {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        self.height_at(x, z)
+    }
+
+    fn is_blocked(&self, x: f32, z: f32) -> bool {
+        self.water_surface_at(x, z).is_some() || self.is_hole(x, z)
+    }
+
+    fn normal(&self, x: f32, z: f32) -> Vec3 {
+        self.normal_at(x, z)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flat_ground_is_flat_and_blocks_rectangles() {
+        let g = FlatGround {
+            height: 2.0,
+            blocked: vec![[0.0, 0.0, 10.0, 5.0]],
+        };
+        assert_eq!(g.height(100.0, -3.0), 2.0);
+        assert!(g.slope_degrees(1.0, 1.0) < 1e-3);
+        assert!(g.is_blocked(5.0, 2.0));
+        assert!(!g.is_blocked(5.0, 6.0));
+    }
+
+    #[test]
+    fn height_grid_interpolates_slope_and_water() {
+        // Rampe : y = x (pente 45°), eau sous y = 1.
+        let mut g = HeightGrid::from_fn(Vec2::ZERO, 1.0, 11, 11, |x, _| x);
+        g.water_level = Some(1.0);
+        assert!((g.height(2.5, 3.3) - 2.5).abs() < 1e-5);
+        assert!((g.slope_degrees(5.0, 5.0) - 45.0).abs() < 0.5);
+        assert!(g.is_blocked(0.5, 4.0));
+        assert!(!g.is_blocked(3.0, 4.0));
+        // Hors grille : bord le plus proche.
+        assert!((g.height(-5.0, 0.0)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn terrain_is_nav_ground() {
+        let mut t = se_terrain::Terrain::flat("t", Vec2::splat(64.0), 1.0, 3.0).expect("terrain");
+        assert!((Ground::height(&t, 1.0, 2.0) - 3.0).abs() < 1e-4);
+        assert!(!t.is_blocked(0.0, 0.0));
+        t.water_level = 10.0;
+        assert!(t.is_blocked(0.0, 0.0), "sous l'eau = bloqué");
+    }
+}

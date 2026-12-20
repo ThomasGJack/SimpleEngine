@@ -6,6 +6,7 @@
 //!   remplissage, pipette, symétrie ;
 //! - export en spritesheet + [`AnimSheet`] (`.seanim`), aperçu et pelure d'oignon ;
 //! - import Aseprite ([`import_aseprite`]) ;
+//! - effets ([`rotsprite`], [`palette_swap`], [`outline`], [`apply_pixel_style`]) ;
 //! - animation en jeu : composant [`SpriteAnimation`] et système [`animate_sprites`] ;
 //! - état de l'éditeur ([`PixelEditor`]) partagé par le panneau egui.
 //!
@@ -19,6 +20,7 @@ mod color;
 mod component;
 mod draw;
 mod editor;
+mod effects;
 mod error;
 mod palette;
 mod sprite;
@@ -35,6 +37,9 @@ pub use component::{
 pub use draw::{Brush, DrawOp, Symmetry, pick};
 pub use editor::{PixelEditor, Tool};
 pub use editor::{derived_paths, save_command};
+pub use effects::{
+    apply_pixel_style, normal_map, outline, palette_swap, parse_hex_color, rotsprite, scale2x,
+};
 pub use error::PixelError;
 pub use palette::{PALETTE_EXTENSION, PALETTE_VERSION, Palette};
 pub use sprite::{
