@@ -229,6 +229,8 @@ impl GameServer {
         }
         self.combat.equip_players(&mut self.engine.world);
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        let step = self.engine.step().as_secs_f32();
+        self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.
         self.combat.record(self.net.tick(), &mut self.engine.world);
         lobby::refresh_registration(self);
@@ -265,6 +267,12 @@ impl GameServer {
         admin::maintain(self);
         admin::pump_web(self);
         self.building.queue_due(&mut self.engine);
+        for event in &events {
+            if let ServerEvent::PlayerJoined { client_id, .. } = event {
+                self.net
+                    .send_environment(*client_id, &mut self.engine.world);
+            }
+        }
         if let Some(p) = self.persistence.as_mut() {
             for session in self.net.drain_departed() {
                 p.save_now(&session);
