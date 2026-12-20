@@ -234,7 +234,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** agents spécialisés (level design, script, art, QA, économie, traduction), branches de scène, rejouer une session IA, coût en tokens, mode nuit, MCP distant sécurisé (OAuth) et passerelle pour une flotte de serveurs. *(Le chat IA intégré reste hors périmètre tant que la décision « client MCP externe » tient.)*
 - **Validé si :** trois agents travaillent en parallèle une nuit sans rien casser (tests verts au matin).
 
-### [ ] Phase 46 — Génération de contenu
+### [x] Phase 46 — Génération de contenu
 - **Livrables :** pipeline image ou texte vers 3D (retopologie, UV, LOD, rigging), textures, musique, sons, voix ; cohérence de style par guide et références.
 - **Validé si :** 20 objets 3D générés et importés dans le village avec un style cohérent.
 
