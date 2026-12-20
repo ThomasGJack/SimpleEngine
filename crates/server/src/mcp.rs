@@ -45,6 +45,15 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Run,
         },
         ToolDef {
+            name: "spawn_builders",
+            description: "Phase 29 : ajoute `n` bots bâtisseurs. Chacun reçoit une parcelle (3 × 3 cases de 3 m, propriétaire = le bot) et un arbre, puis construit sa maison action par action, validée par le serveur comme pour un joueur : fondations, murs, porte, fenêtres, étage, toit, escalier, meubles, semis, trou, arbre abattu, colocataire, porte verrouillée et clé donnée au voisin. Suivre l'avancement avec server_metrics (champ building) et building_list.",
+            schema: object(
+                json!({ "n": { "type": "integer", "minimum": 1, "maximum": MAX_BOTS_PER_CALL } }),
+                &["n"],
+            ),
+            permission: Permission::Run,
+        },
+        ToolDef {
             name: "kick_bots",
             description: "Retire des bots : les `n` plus récents, ou tous si `n` est absent. Les vrais joueurs ne sont jamais touchés.",
             schema: object(json!({ "n": { "type": "integer", "minimum": 1 } }), &[]),
@@ -287,6 +296,22 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
                 "first_id": ids.first(),
                 "last_id": ids.last(),
             });
+            Ok((vec![ToolContent::Json(value)], summary))
+        }
+        "spawn_builders" => {
+            let n = arg_count(args, true)?.unwrap_or(1);
+            if n > MAX_BOTS_PER_CALL {
+                return Err(format!(
+                    "n = {n} trop grand : {MAX_BOTS_PER_CALL} bots au plus par appel (appeler plusieurs fois)"
+                ));
+            }
+            let added = game
+                .building
+                .spawn_builders(&mut game.engine, n as usize)
+                .map_err(|e| format!("{e:#}"))?;
+            let total = game.building.builders.len();
+            let summary = format!("{added} bots bâtisseurs ajoutés ({total} au total)");
+            let value = json!({ "added": added, "builders": total });
             Ok((vec![ToolContent::Json(value)], summary))
         }
         "kick_bots" => {
