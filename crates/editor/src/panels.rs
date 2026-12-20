@@ -18,12 +18,14 @@ mod brain;
 mod cine;
 mod deploy;
 mod particles;
+mod code;
 mod pixel;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use deploy::DeployWindow;
 pub use particles::ParticlesPanel;
 mod reflection;
+pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
 pub use reflection::{ReflectionPanel, load_flow};
 
@@ -52,6 +54,10 @@ pub enum Tab {
     Particles,
     /// Phase 67 : mini IA (entraînement, courbe, vue fantôme).
     Brains,
+    /// Éditeur de code Luau (phase 58).
+    Code,
+    /// Git intégré (phase 58).
+    Git,
 }
 
 impl Tab {
@@ -68,6 +74,8 @@ impl Tab {
             Self::Reflection => "Réflexion IA",
             Self::Particles => "Particules",
             Self::Brains => "Mini IA",
+            Self::Code => "Code",
+            Self::Git => "Git",
         }
     }
 }
@@ -83,11 +91,16 @@ pub fn default_layout() -> DockState<Tab> {
         Tab::Reflection,
         Tab::Particles,
         Tab::Brains,
+        Tab::Code,
     ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
     let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector]);
-    surface.split_below(center, 0.7, vec![Tab::Console, Tab::Journal, Tab::Assets]);
+    surface.split_below(
+        center,
+        0.7,
+        vec![Tab::Console, Tab::Journal, Tab::Assets, Tab::Git],
+    );
     dock
 }
 
@@ -177,6 +190,10 @@ pub struct EditorUi {
     pub particles: ParticlesPanel,
     /// Panneau « Mini IA » (phase 67).
     pub brain: BrainPanel,
+    /// Panneau Code (Luau).
+    pub code: CodePanel,
+    /// Panneau Git.
+    pub git: GitPanel,
 }
 
 impl Default for EditorUi {
@@ -205,6 +222,8 @@ impl Default for EditorUi {
             reflection: ReflectionPanel::default(),
             particles: ParticlesPanel::default(),
             brain: BrainPanel::default(),
+            code: CodePanel::default(),
+            git: GitPanel::default(),
         }
     }
 }
@@ -716,6 +735,8 @@ impl TabViewer for Viewer<'_> {
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
             Tab::Brains => self.brain_ui(ui),
+            Tab::Code => self.code_ui(ui),
+            Tab::Git => self.git_ui(ui),
         }
     }
 
@@ -725,7 +746,7 @@ impl TabViewer for Viewer<'_> {
 
     fn scroll_bars(&self, tab: &Tab) -> [bool; 2] {
         match tab {
-            Tab::Viewport | Tab::PixelArt => [false, false],
+            Tab::Viewport | Tab::PixelArt | Tab::Code | Tab::Git => [false, false],
             _ => [false, true],
         }
     }

@@ -21,6 +21,8 @@ mod building;
 mod catalog;
 mod character;
 mod cine;
+mod code;
+mod debugger;
 mod config;
 mod crowd;
 mod deploy;

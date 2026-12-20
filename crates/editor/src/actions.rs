@@ -313,6 +313,43 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Cinématique (replay)",
         mcp: tools(&["replay_play"]),
     },
+    // Code (phase 58)
+    EditorAction {
+        label: "Enregistrer le script",
+        place: "Code",
+        mcp: tools(&["write_script"]),
+    },
+    EditorAction {
+        label: "Lancer les tests",
+        place: "Code",
+        mcp: tools(&["run_script_tests"]),
+    },
+    EditorAction {
+        label: "Nouveau script",
+        place: "Code",
+        mcp: tools(&["write_script"]),
+    },
+    EditorAction {
+        label: "(Ctrl+Espace, « . ») auto-complétion",
+        place: "Code",
+        mcp: tools(&["complete_script"]),
+    },
+    EditorAction {
+        label: "(en direct) vérification de syntaxe",
+        place: "Code",
+        mcp: tools(&["check_script"]),
+    },
+    // Git (phase 58)
+    EditorAction {
+        label: "Actualiser Git",
+        place: "Git",
+        mcp: tools(&["git_status", "git_diff", "git_log"]),
+    },
+    EditorAction {
+        label: "Valider le commit",
+        place: "Git",
+        mcp: tools(&["git_commit"]),
+    },
     // Réflexion IA (phase 44)
     EditorAction {
         label: "(liste) choisir le script à expliquer",

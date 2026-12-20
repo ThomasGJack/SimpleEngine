@@ -2,17 +2,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use bevy_ecs::world::World;
-use mlua::{Function, Lua, LuaOptions, StdLib, Table, VmState};
+use mlua::thread::ThreadStatus;
+use mlua::{Function, Lua, LuaOptions, MultiValue, StdLib, Table, Thread, VmState};
 use se_command::{EntityId, assign_ids};
 use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
 
 use crate::api::{ApiContext, with_api};
+use crate::debug::{DBG_FN, DBG_HELPER, DebugPause, DebugState, StackFrame, instrument, nearest_lines};
 use crate::log::clean_lua_error;
 use crate::watch::ScriptWatcher;
 use crate::{LogLevel, Script, ScriptError, ScriptLogs};
@@ -26,6 +28,10 @@ struct Loaded {
     main: Option<Function>,
     /// Compteurs de couverture au dernier tick tracé, par ligne.
     hits: BTreeMap<u32, i64>,
+    /// Environnement du script (évaluation d'expressions par le débogueur).
+    env: Table,
+    /// Compilé avec l'instrumentation du débogueur.
+    instrumented: bool,
     on_tick: Option<Function>,
     /// `on_start()` des scripts globaux.
     on_start: Option<Function>,
@@ -37,6 +43,7 @@ struct Loaded {
 pub type LoadFilter = Box<dyn Fn(&str) -> Result<(), String> + Send>;
 
 /// Appel à faire pendant un tick.
+#[derive(Clone, Copy)]
 enum CallKind {
     /// `on_start()` d'un script global (après chargement ou rechargement).
     Start,
@@ -44,6 +51,21 @@ enum CallKind {
     Global,
     /// `on_tick(self, dt)` d'un script d'entité.
     Entity(EntityId),
+}
+
+/// Appel en attente : neuf, ou coroutine arrêtée par le débogueur à reprendre.
+enum Pending {
+    Fresh(CallKind, String, Function),
+    Resume(CallKind, String, Thread),
+}
+
+/// Script arrêté à un point d'arrêt.
+struct Paused {
+    info: DebugPause,
+    thread: Thread,
+    kind: CallKind,
+    /// Appels du tick interrompu qui restent à faire après la reprise.
+    remaining: Vec<Pending>,
 }
 
 /// Charge et exécute les scripts Luau d'un dossier.
@@ -65,6 +87,12 @@ pub struct ScriptHost {
     deadline: Arc<AtomicU64>,
     budget: Duration,
     reloads: u64,
+    debug: Arc<Mutex<DebugState>>,
+    /// Scripts compilés en mode débogage (instrumentés).
+    debug_files: BTreeSet<String>,
+    paused: Option<Paused>,
+    /// Reprise demandée (`continue` ou `step`) pour le prochain tick.
+    resume: bool,
     /// Messages et erreurs des scripts (console, `get_logs`).
     pub logs: ScriptLogs,
     /// Phase 44 : trace des lignes exécutées (couverture Luau ; désactivée par défaut).
@@ -95,8 +123,32 @@ impl ScriptHost {
     /// [`ScriptError::Lua`] si la machine Luau ne peut pas être créée.
     pub fn new(root: impl Into<PathBuf>, registry: ComponentRegistry) -> Result<Self, ScriptError> {
         // Bibliothèques sûres uniquement : pas de fichiers, réseau ni OS (Luau n'a pas `io`).
-        let libs = StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::UTF8 | StdLib::BIT;
+        let libs = StdLib::MATH
+            | StdLib::STRING
+            | StdLib::TABLE
+            | StdLib::UTF8
+            | StdLib::BIT
+            | StdLib::COROUTINE
+            | StdLib::DEBUG;
         let lua = Lua::new_with(libs, LuaOptions::default())?;
+        // Débogueur : `__se_dbg` reçoit `coroutine.yield` et `debug.info`, puis ces deux
+        // bibliothèques sont retirées : les scripts n'y ont pas accès.
+        let debug = Arc::new(Mutex::new(DebugState::default()));
+        let hit_state = Arc::clone(&debug);
+        let hit = lua.create_function(move |_, (file, line): (usize, u32)| {
+            Ok(hit_state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .hit(file, line))
+        })?;
+        let coroutine: Table = lua.globals().get("coroutine")?;
+        let debug_lib: Table = lua.globals().get("debug")?;
+        let dbg_fn: Function = lua
+            .load(DBG_HELPER)
+            .set_name("=debogueur")
+            .call((hit, coroutine.get::<Function>("yield")?, debug_lib.get::<Function>("info")?))?;
+        lua.globals().raw_remove("coroutine")?;
+        lua.globals().raw_remove("debug")?;
         lua.sandbox(true)?;
         let epoch = Instant::now();
         let deadline = Arc::new(AtomicU64::new(0));
@@ -117,6 +169,7 @@ impl ScriptHost {
         let api_meta = lua.create_table()?;
         api_meta.set("__index", lua.globals())?;
         api.set_metatable(Some(api_meta))?;
+        api.raw_set(DBG_FN, dbg_fn)?;
         Ok(Self {
             lua,
             api,
@@ -132,6 +185,10 @@ impl ScriptHost {
             deadline,
             budget: DEFAULT_TICK_BUDGET,
             reloads: 0,
+            debug,
+            debug_files: BTreeSet::new(),
+            paused: None,
+            resume: false,
             logs: ScriptLogs::default(),
             tracing: false,
             last_trace: BTreeMap::new(),
@@ -326,12 +383,19 @@ impl ScriptHost {
         let meta = self.lua.create_table()?;
         meta.set("__index", self.api.clone())?;
         env.set_metatable(Some(meta))?;
+        let instrumented = self.debug_files.contains(name);
+        let code = if instrumented {
+            let index = self.debug_state().file_index(name);
+            instrument(&source, index).source
+        } else {
+            source.clone()
+        };
         self.arm();
         let compiler =
             mlua::chunk::Compiler::new().set_coverage_level(if self.tracing { 2 } else { 0 });
         let result = self
             .lua
-            .load(&source)
+            .load(&code)
             .set_name(format!("={name}"))
             .set_environment(env.clone())
             .set_compiler(compiler)
@@ -354,6 +418,8 @@ impl ScriptHost {
                     BTreeMap::new()
                 },
                 main: self.tracing.then_some(main),
+                env,
+                instrumented,
                 on_tick,
                 on_start,
                 last_error: None,
@@ -462,6 +528,17 @@ impl ScriptHost {
 
     fn run_tick_inner(&mut self, world: &mut World, dt: f32) -> usize {
         self.poll_changes();
+        if let Some(paused) = self.paused.take() {
+            if !std::mem::take(&mut self.resume) {
+                // Script figé au point d'arrêt : aucun script ne tourne.
+                self.paused = Some(paused);
+                return 0;
+            }
+            let mut queue = vec![Pending::Resume(paused.kind, paused.info.file, paused.thread)];
+            queue.extend(paused.remaining);
+            return self.execute(world, dt, queue);
+        }
+        self.resume = false;
         assign_ids(world, &self.registry);
         let mut query = world.query::<(&EntityId, &Script)>();
         let mut targets: Vec<(EntityId, String)> = query
@@ -474,30 +551,37 @@ impl ScriptHost {
                 let _ = self.reload(path);
             }
         }
-        let mut calls: Vec<(CallKind, String, Function)> = Vec::new();
+        let mut calls: Vec<Pending> = Vec::new();
         let starts = std::mem::take(&mut self.pending_start);
         for name in &starts {
             let start = self.scripts.get(name).and_then(|l| l.on_start.clone());
             if let Some(f) = start {
-                calls.push((CallKind::Start, name.clone(), f));
+                calls.push(Pending::Fresh(CallKind::Start, name.clone(), f));
             }
         }
         for name in &self.globals {
             if let Some(f) = self.scripts.get(name).and_then(|l| l.on_tick.clone()) {
-                calls.push((CallKind::Global, name.clone(), f));
+                calls.push(Pending::Fresh(CallKind::Global, name.clone(), f));
             }
         }
         calls.extend(targets.into_iter().filter_map(|(id, path)| {
             let f = self.scripts.get(&path)?.on_tick.clone()?;
-            Some((CallKind::Entity(id), path, f))
+            Some(Pending::Fresh(CallKind::Entity(id), path, f))
         }));
         if calls.is_empty() {
             return 0;
         }
+        self.execute(world, dt, calls)
+    }
 
+    /// Exécute une file d'appels ; s'arrête au premier point d'arrêt atteint (le reste de la
+    /// file est gardé pour la reprise).
+    #[allow(clippy::too_many_lines)]
+    fn execute(&mut self, world: &mut World, dt: f32, calls: Vec<Pending>) -> usize {
         let mut logs = std::mem::take(&mut self.logs);
         let mut errors: Vec<(String, String)> = Vec::new();
         let mut ok = 0;
+        let mut paused: Option<Paused> = None;
         {
             let ctx = ApiContext {
                 world: std::cell::RefCell::new(world),
@@ -508,22 +592,76 @@ impl ScriptHost {
             let epoch = self.epoch;
             let budget = self.budget;
             let deadline = &self.deadline;
+            let lua = &self.lua;
+            let debug_files = &self.debug_files;
+            let debug = &self.debug;
             let result = with_api(&self.lua, &self.api, &ctx, || {
-                for (kind, path, f) in &calls {
-                    ctx.current.replace(path.clone());
+                let mut queue = calls.into_iter();
+                while let Some(call) = queue.next() {
                     #[allow(clippy::cast_possible_truncation)]
                     deadline.store(
                         (epoch.elapsed() + budget).as_nanos() as u64,
                         Ordering::Relaxed,
                     );
-                    let result = match kind {
-                        CallKind::Start => f.call::<()>(()),
-                        CallKind::Global => f.call::<()>(dt),
-                        CallKind::Entity(id) => f.call::<()>((id.0, dt)),
+                    // Appel direct, ou dans une coroutine pour un script en mode débogage.
+                    let (kind, path, outcome) = match call {
+                        Pending::Fresh(kind, path, f) if !debug_files.contains(&path) => {
+                            ctx.current.replace(path.clone());
+                            let result = match kind {
+                                CallKind::Start => f.call::<()>(()),
+                                CallKind::Global => f.call::<()>(dt),
+                                CallKind::Entity(id) => f.call::<()>((id.0, dt)),
+                            };
+                            (kind, path, result.map(|()| None))
+                        }
+                        Pending::Fresh(kind, path, f) => {
+                            ctx.current.replace(path.clone());
+                            let outcome = lua.create_thread(f).and_then(|thread| {
+                                let values = match kind {
+                                    CallKind::Start => thread.resume::<MultiValue>(()),
+                                    CallKind::Global => thread.resume::<MultiValue>(dt),
+                                    CallKind::Entity(id) => {
+                                        thread.resume::<MultiValue>((id.0, dt))
+                                    }
+                                }?;
+                                Ok(yielded(thread, values))
+                            });
+                            (kind, path, outcome)
+                        }
+                        Pending::Resume(kind, path, thread) => {
+                            ctx.current.replace(path.clone());
+                            let outcome = thread
+                                .resume::<MultiValue>(())
+                                .map(|values| yielded(thread, values));
+                            (kind, path, outcome)
+                        }
                     };
-                    match result {
-                        Ok(()) => ok += 1,
-                        Err(e) => errors.push((path.clone(), clean_lua_error(&e))),
+                    match outcome {
+                        Ok(None) => ok += 1,
+                        Ok(Some((thread, stack))) => {
+                            let line = stack.first().map_or(0, |f| f.line);
+                            let reason = debug
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .last_reason;
+                            paused = Some(Paused {
+                                info: DebugPause {
+                                    file: path,
+                                    line,
+                                    reason,
+                                    entity: match kind {
+                                        CallKind::Entity(id) => Some(id),
+                                        _ => None,
+                                    },
+                                    stack,
+                                },
+                                thread,
+                                kind,
+                                remaining: queue.collect(),
+                            });
+                            break;
+                        }
+                        Err(e) => errors.push((path, clean_lua_error(&e))),
                     }
                 }
                 deadline.store(0, Ordering::Relaxed);
@@ -545,8 +683,221 @@ impl ScriptHost {
                 l.last_error = Some(message);
             }
         }
+        if let Some(p) = &paused {
+            let what = if p.info.reason == "step" {
+                "pas à pas"
+            } else {
+                "point d'arrêt"
+            };
+            logs.push(
+                LogLevel::Info,
+                &p.info.file,
+                Some(p.info.line),
+                format!("{what} : script arrêté (continue ou step pour reprendre)"),
+            );
+        }
+        self.paused = paused;
         self.logs = logs;
         ok
+    }
+
+    fn debug_state(&self) -> std::sync::MutexGuard<'_, DebugState> {
+        self.debug.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn read_source(&self, name: &str) -> Result<String, ScriptError> {
+        if let Some(loaded) = self.scripts.get(name) {
+            return Ok(loaded.source.clone());
+        }
+        let path = self.root.join(name);
+        std::fs::read_to_string(&path).map_err(|e| ScriptError::Io {
+            path: path.display().to_string(),
+            message: e.to_string(),
+        })
+    }
+
+    /// Lignes de `name` où un point d'arrêt est possible (débogueur).
+    ///
+    /// # Errors
+    /// [`ScriptError::Io`] si le script est illisible.
+    pub fn breakable_lines(&self, name: &str) -> Result<Vec<u32>, ScriptError> {
+        Ok(crate::debug::breakable_lines(&self.read_source(name)?)
+            .into_iter()
+            .collect())
+    }
+
+    /// Passe `name` en mode débogage : il est recompilé avec l'instrumentation (sans relancer
+    /// `on_start` ; l'état est dans l'ECS, rien n'est perdu).
+    fn enable_debug(&mut self, name: &str) -> Result<(), ScriptError> {
+        if !self.debug_files.insert(name.to_owned()) {
+            return Ok(());
+        }
+        if let Some(source) = self
+            .scripts
+            .get(name)
+            .filter(|l| !l.instrumented)
+            .map(|l| l.source.clone())
+        {
+            let (on_start_pending, last_error) = (
+                self.pending_start.contains(name),
+                self.scripts.get(name).and_then(|l| l.last_error.clone()),
+            );
+            self.compile(name, source)?;
+            if let Some(l) = self.scripts.get_mut(name) {
+                l.last_error = last_error;
+            }
+            if on_start_pending {
+                self.pending_start.insert(name.to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    /// Pose un point d'arrêt à la ligne `line` de `name` (le script passe en mode débogage).
+    /// Renvoie la ligne retenue.
+    ///
+    /// # Errors
+    /// [`ScriptError::Debug`] si la ligne n'est pas une instruction (avec les lignes possibles
+    /// les plus proches), [`ScriptError::Io`] si le script est illisible.
+    pub fn set_breakpoint(&mut self, name: &str, line: u32) -> Result<u32, ScriptError> {
+        let lines = crate::debug::breakable_lines(&self.read_source(name)?);
+        if !lines.contains(&line) {
+            return Err(ScriptError::Debug(format!(
+                "« {name} » ligne {line} : pas d'instruction ici (ligne vide, commentaire, \
+                 fin de bloc ou suite d'expression) ; lignes possibles les plus proches : {}",
+                nearest_lines(&lines, line)
+            )));
+        }
+        self.enable_debug(name)?;
+        self.debug_state()
+            .breakpoints
+            .entry(name.to_owned())
+            .or_default()
+            .insert(line);
+        Ok(line)
+    }
+
+    /// Retire un point d'arrêt. Renvoie `true` s'il existait.
+    pub fn clear_breakpoint(&mut self, name: &str, line: u32) -> bool {
+        let mut state = self.debug_state();
+        let removed = state
+            .breakpoints
+            .get_mut(name)
+            .is_some_and(|lines| lines.remove(&line));
+        state.breakpoints.retain(|_, lines| !lines.is_empty());
+        removed
+    }
+
+    /// Retire tous les points d'arrêt (de `name`, ou de tous les scripts). Renvoie le nombre
+    /// de points retirés.
+    pub fn clear_breakpoints(&mut self, name: Option<&str>) -> usize {
+        let mut state = self.debug_state();
+        match name {
+            Some(name) => state.breakpoints.remove(name).map_or(0, |l| l.len()),
+            None => {
+                let n = state.breakpoints.values().map(BTreeSet::len).sum();
+                state.breakpoints.clear();
+                n
+            }
+        }
+    }
+
+    /// Points d'arrêt posés, par script puis ligne.
+    #[must_use]
+    pub fn breakpoints(&self) -> Vec<(String, u32)> {
+        self.debug_state()
+            .breakpoints
+            .iter()
+            .flat_map(|(f, lines)| lines.iter().map(move |l| (f.clone(), *l)))
+            .collect()
+    }
+
+    /// Où le script est arrêté, s'il l'est.
+    #[must_use]
+    pub fn paused(&self) -> Option<&DebugPause> {
+        self.paused.as_ref().map(|p| &p.info)
+    }
+
+    /// `true` si un script est arrêté au débogueur (les scripts ne tournent plus).
+    #[must_use]
+    pub fn is_paused(&self) -> bool {
+        self.paused.is_some()
+    }
+
+    /// Reprend l'exécution au prochain tick, jusqu'au prochain point d'arrêt.
+    /// Renvoie `false` si aucun script n'était arrêté.
+    pub fn debug_continue(&mut self) -> bool {
+        self.debug_state().step = false;
+        self.resume = self.paused.is_some();
+        self.resume
+    }
+
+    /// Exécute jusqu'à la prochaine ligne instrumentée (pas à pas, entre dans les fonctions).
+    /// Sans script arrêté, s'arrête à la première ligne exécutée d'un script en mode débogage.
+    pub fn debug_step(&mut self) -> bool {
+        self.debug_state().step = true;
+        self.resume = self.paused.is_some();
+        true
+    }
+
+    /// Évalue une expression Luau dans l'environnement du script arrêté (ou de `name` si
+    /// aucun ne l'est), avec l'API du moteur : `entity.get(self_id, "Transform")`, une
+    /// constante du script… Les variables locales ne sont pas visibles (limite de Luau).
+    ///
+    /// # Errors
+    /// [`ScriptError::Lua`] (expression invalide), [`ScriptError::NotLoaded`].
+    pub fn debug_eval(
+        &mut self,
+        world: &mut World,
+        name: Option<&str>,
+        expression: &str,
+    ) -> Result<serde_json::Value, ScriptError> {
+        let target = match (name, &self.paused) {
+            (Some(n), _) => n.to_owned(),
+            (None, Some(p)) => p.info.file.clone(),
+            (None, None) => {
+                return Err(ScriptError::Debug(
+                    "aucun script arrêté : précise le script où évaluer l'expression".to_owned(),
+                ));
+            }
+        };
+        let env = self
+            .scripts
+            .get(&target)
+            .map(|l| l.env.clone())
+            .ok_or_else(|| self.not_loaded(&target))?;
+        let self_id = self.paused.as_ref().and_then(|p| p.info.entity);
+        let mut logs = std::mem::take(&mut self.logs);
+        let result = {
+            let ctx = ApiContext {
+                world: std::cell::RefCell::new(world),
+                registry: &self.registry,
+                logs: std::cell::RefCell::new(&mut logs),
+                current: std::cell::RefCell::new(target.clone()),
+            };
+            let lua = &self.lua;
+            self.arm();
+            let result = with_api(lua, &self.api, &ctx, || -> mlua::Result<serde_json::Value> {
+                // `self` = entité arrêtée, accessible dans l'expression.
+                let scope = lua.create_table()?;
+                let meta = lua.create_table()?;
+                meta.set("__index", env.clone())?;
+                scope.set_metatable(Some(meta))?;
+                if let Some(id) = self_id {
+                    scope.raw_set("self", id.0)?;
+                }
+                let value: mlua::Value = lua
+                    .load(format!("return {expression}"))
+                    .set_name("=evaluation")
+                    .set_environment(scope)
+                    .eval()?;
+                crate::convert::lua_to_json(&value, 0)
+            });
+            self.disarm();
+            result.and_then(|r| r)
+        };
+        self.logs = logs;
+        Ok(result?)
     }
 
     /// Erreur de chargement actuelle de `name`, s'il y en a une.
@@ -594,4 +945,25 @@ fn coverage_hits(main: &Function) -> BTreeMap<u32, i64> {
         }
     });
     hits
+}
+
+/// Après `resume` : `None` si la coroutine est finie, sinon la pile relevée par `__se_dbg`.
+fn yielded(thread: Thread, values: MultiValue) -> Option<(Thread, Vec<StackFrame>)> {
+    if thread.status() != ThreadStatus::Resumable {
+        return None;
+    }
+    let mut stack = Vec::new();
+    if let Some(mlua::Value::Table(frames)) = values.into_iter().next() {
+        for frame in frames.sequence_values::<Table>().flatten() {
+            let source: String = frame.get(1).unwrap_or_default();
+            let line: u32 = frame.get(2).unwrap_or_default();
+            let function: String = frame.get(3).unwrap_or_default();
+            stack.push(StackFrame {
+                source,
+                function,
+                line,
+            });
+        }
+    }
+    Some((thread, stack))
 }
