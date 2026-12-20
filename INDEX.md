@@ -41,6 +41,7 @@ Dernière mise à jour : phase 25 (2D et 2.5D avancées), après les phases 59 e
 | `assetpipe` (paquet `se_assetpipe`) | Pipeline d'assets : inutilisés, atlas, KTX2/BC7, imports PSD/FBX/Aseprite | 60 | Phase 60 faite (jeu de démo −90 %) |
 | `agents` (paquet `se_agents`) | Agents IA spécialisés, branches de scène, sessions rejouables, coût en tokens, mode nuit, passerelle MCP de flotte (OAuth) | 45 | Phase 45 faite |
 | `gen` (paquet `se_gen`) | Génération de contenu : texte / image → 3D (retopologie, UV, LOD, squelette), textures, sons, musique, voix, guide de style | 46 | Phase 46 faite |
+| `gamegen` (paquet `se_gamegen`) | Un jeu en une conversation : modèles de projets (MMO, survie, RP, life, ferme), niveau, PNJ, quêtes, économie équilibrée, script serveur Luau généré | 47 | Phase 47 faite |
 
 ---
 
@@ -128,7 +129,8 @@ Test de validation : `crates/command/tests/undo_redo.rs` (50 commandes aléatoir
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `host` | `crates/script/src/host.rs` | `ScriptHost` (`new`, `watch`, `reload`, `check`, `poll_changes`, `run_tick`, `loaded`, `reload_count`, `load_error`, `set_budget`, `set_load_filter`, `load_global`, `unload`, `unload_prefix`, `is_known`, `globals`, champ `logs`), `LoadFilter`, `run_scripts` (système exclusif), `DEFAULT_TICK_BUDGET` | Machine Luau sandboxée, un environnement gelé par script. Par tick : `on_start()` des scripts globaux (re)chargés, `on_tick(dt)` des globaux, puis `on_tick(self, dt)` des entités par ordre d'ID |
+| `host` | `crates/script/src/host.rs` | `ScriptHost` (`new`, `watch`, `reload`, `check`, `poll_changes`, `run_tick`, `loaded`, `reload_count`, `load_error`, `set_budget`, `set_load_filter`, `load_global`, `unload`, `unload_prefix`, `is_known`, `globals`, `set_tracing`, `tracing`, `traced_lines`, `recent_lines`, champ `logs`), `LoadFilter`, `run_scripts` (système exclusif), `DEFAULT_TICK_BUDGET` | Machine Luau sandboxée, un environnement gelé par script. Par tick : `on_start()` des scripts globaux (re)chargés, `on_tick(dt)` des globaux, puis `on_tick(self, dt)` des entités par ordre d'ID ; phase 44 : trace des lignes exécutées par tick (couverture Luau, activée par `set_tracing`) |
+| `flow` | `crates/script/src/flow.rs` | `ScriptFlow` (`from_json`, `to_json`, `validate`, `active_steps`, `successors`), `FlowStep`, `StepKind`, `FlowAuthor`, `auto_flow`, `flow_path_for`, `FLOW_VERSION`, `FLOW_EXTENSION` | Phase 44 : déroulé d'un script en étapes (fichier `<script>.seflow` JSON à côté du `.luau`), écrit par l'IA ou deviné depuis le code ; étapes ↔ plages de lignes pour allumer l'étape en cours |
 | `api` | `crates/script/src/api.rs` | (interne) `entity.get/set/remove/create/delete/exists`, `world.query/tick`, `input.key_down(nom)`, `log.info/warn/error` | API exposée ; écritures = `Command::apply` |
 | `game` | `crates/script/src/game.rs` | `ScriptActions` (`new`, `record`, `release_all`, `end_tick`, `pressed`, `just_pressed`, `just_released`, `value`, `known`), `ScriptAudio` (`push`, `drain`, `volume`, `pending`), `AudioRequest` (dont `MusicState`, phase 55), `ScriptI18n`, `AUDIO_BUSES`, `MAX_PENDING_AUDIO` | Ressources ECS entre scripts et jeu : fronts gardés jusqu'au tick suivant, file audio jouée par la fenêtre |
 | `component` | `crates/script/src/component.rs` | `Script` (`path`), `Data` (objet JSON libre), `register_script_component` | Composants « Script » et « Data » (état de gameplay des scripts, dans l'ECS) |
@@ -155,6 +157,7 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `model_info` | `crates/mcp/src/model_info.rs` | (interne) `def`, `call` | Phase 18 : outil `inspect_model` (bornes, triangles, matériaux, os, animations d'un `.glb`, sans GPU) |
 | `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
 | `play` | `crates/mcp/src/play.rs` | `MAX_PLAY_TICKS`, `MAX_VIDEO_FRAMES` ; (interne) `defs`, `call_play` | Phase 43 : l'IA voit et joue — `view_from` (vues `top` / `character`, 2D et 3D), `record_video` (GIF + planche PNG), `read_ui` (composants `UiLabel`), `observe` (entités autour, distance, direction), `press_action` (tient des actions d'`input.toml` N ticks), `playtest_report` (rapport Markdown + erreurs relevées automatiquement) |
+| `flow_tools` | `crates/mcp/src/flow_tools.rs` | (interne) `defs`, `call_flow` | Phase 44 : `explain_script` (l'IA écrit le déroulé d'un script en français, validé contre le code, lié au journal IA, annulable) et `get_script_flow` (déroulé + étapes en cours pendant le jeu) |
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
 
 Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script`, `push_assets` (phase 12 : `ToolContext::asset_server`) ; phase 7 : `list_input_actions`, `set_input_action`, `list_translations`, `set_translation`, `check_sound` ; phase 14 (`pixel.rs`) : `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` ; phase 11 : `list_resources`, `create_resource`, `start_resource`, `stop_resource`, `restart_resource` (`ResourceManager` + `ScriptHost` pris dans le monde comme ressources non-Send ; `write_script` accepte un script de ressource arrêtée). Phase 16 : `build_game`, `build_status` (`crates/mcp/src/build.rs`). Phase 18 : `inspect_model`. Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` (`crates/mcp/src/audio.rs`, test `crates/mcp/tests/audio_tools.rs`). Phase 59 (`crates/mcp/src/cine.rs`) : `cine_create`, `cine_add_key`, `cine_list`, `cine_preview`, `cine_export_video`, `photo_capture`, `photo_save`, `replay_record`, `replay_stop`, `replay_play` ; délai moteur étendu à 900 s pour `cine_export_video` et `replay_record` (`server.rs`, `engine_timeout`).
@@ -451,6 +454,7 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `panels` | `crates/editor/src/panels.rs` | `EditorUi`, `Tab`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
 | `panels::pixel` | `crates/editor/src/panels/pixel.rs` | `PixelPanel` | Panneau Pixel art : outils (raccourcis B E L R C G I), symétrie, pelure d'oignon, palette, calques, frames, durées, aperçu animé ; double-clic sur un `.sesprite` dans Assets ; chaque trait = commande annulable ; suit les modifications de l'IA |
 | `panels::cine` | `crates/editor/src/panels/cine.rs` | `CinePanel` | Panneau Cinématique (phase 59) : choix du `.secine`, timeline (pistes, clés, événements, tête de lecture cliquable), lecture, aperçu rendu à l'instant courant, export vidéo, photo, enregistrement et saut dans un replay ; passe par les outils MCP (`run_tool`) ; suit les modifications de l'IA |
+| `panels::reflection` | `crates/editor/src/panels/reflection.rs` | `ReflectionPanel`, `load_flow` | Phase 44 : onglet « Réflexion IA » — schéma du déroulé d'un script (boîtes, flèches, branches étiquetées, lignes), résumé, lien vers le journal IA ; « Suivre l'exécution » allume les étapes qui tournent (estompées sur 1,5 s) |
 | `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
 | `gfx` | `crates/editor/src/gfx.rs` | `Gfx` | Fenêtre, surface wgpu, egui-winit + egui-wgpu |
 | `actions` | `crates/editor/src/actions.rs` | `EDITOR_ACTIONS`, `EditorAction`, `Mcp` (`Tools`, `UiOnly`), `action_for`, `normalize_label` | Phase 42 : chaque action de l'éditeur et son outil MCP ; **ajouter un bouton = ajouter sa ligne ici** |
@@ -472,10 +476,12 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` | `crates/mcp/src/audio.rs` | 55 |
 | `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
 | `view_from`, `record_video`, `read_ui`, `observe`, `press_action`, `playtest_report` | `crates/mcp/src/play.rs` | 43 |
+| `explain_script`, `get_script_flow` | `crates/mcp/src/flow_tools.rs` | 44 |
 | `bot_goto` (serveur) | `crates/server/src/mcp.rs` | 43 |
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
 | `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
 | `tilemap_create`, `tilemap_paint` (tuile, terrain auto-tilé, gomme), `tilemap_import_tmx`, `tilemap_info`, `sprite_normal_map`, `sprite_bake_style` | `crates/mcp/src/twod.rs` | 25 (lumières, parallax, météo, `PixelStyle`, `Billboard` : composants via `create_entity`/`set_component`) |
+| `list_game_templates`, `create_game`, `list_games`, `get_game`, `generate_level`, `create_npc`, `create_quest`, `balance_game` | `crates/mcp/src/gamegen.rs` | 47 |
 
 ---
 
@@ -624,3 +630,17 @@ Tests : `crates/agents/tests/night.rs` (validation : 3 agents en parallèle + 1 
 
 Outils MCP (`crates/mcp/src/generation.rs`, groupe « génération ») : `generate_model`, `generate_model_from_image`, `generate_texture`, `generate_sound`, `generate_music`, `generate_voice`, `get_style_guide`, `set_style_guide` (fichiers dans `<assets>/generated/`, guide dans `<assets>/style.toml`, `confirm` pour remplacer).
 Tests : `crates/gen/tests/village.rs` (validation : 20 objets importés par le lecteur `.glb` du moteur, style cohérent, LOD, squelette), `crates/mcp/tests/gen_tools.rs`. Démo : `cargo run -p se_gen --example village -- <dossier>`.
+
+### gamegen (`se_gamegen`) — phase 47
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `spec` | `crates/gamegen/src/spec.rs` | `GameSpec` (`from_description`, `with_template`), `GameTemplate` (`ALL`, `parse`, `summary`, `default_roles`), `Setting` (`ALL`, `parse`, `as_str`), `ROLES`, `zone_of`, `base_wage`, `safe_slug` | Lecture d'une phrase : modèle, décor, métiers, nombre de joueurs, titre |
+| `level` | `crates/gamegen/src/level.rs` | `Level` (`zone`), `Zone`, `generate_level` | Niveau 2D : sol, routes, place, un bâtiment par lieu, décor selon le cadre |
+| `npc` | `crates/gamegen/src/npc.rs` | `Npc` (`entity`), `create_npc`, `NPC_VERSION` | PNJ employeur depuis une phrase (métier, prénom, dialogue, position devant son lieu) |
+| `quest` | `crates/gamegen/src/quest.rs` | `Quest`, `QuestStep` (`Talk`, `GoTo`), `create_quest`, `validate_quest`, `QUEST_VERSION` | Quête depuis une phrase (étapes dans l'ordre du texte), vérification lisible |
+| `economy` | `crates/gamegen/src/economy.rs` | `Economy` (`for_roles`, `median_wage`, `pay`), `BalanceReport`, `balance_game`, `ECONOMY_VERSION` | Salaires, prix, argent de départ, récompenses équilibrés |
+| `project` | `crates/gamegen/src/project.rs` | `GameProject` (`from_spec`, `regenerate_level`, `add_npc`, `add_quest`, `rebalance`, `sync_scene`, `issues`), `core_script`, `write_project`, `write_core_script`, `load_project`, `create_game`, `WrittenProject`, `PLAYER_SPRITE`, `TICK_RATE` | Projet complet sur disque (`.seproj`, scène, `.seserver`, ressource `.seres` + `server/coeur.luau`, `data/*.json` = source de vérité) |
+
+Outils MCP (`crates/mcp/src/gamegen.rs`, groupe « jeu complet ») : `list_game_templates`, `create_game`, `list_games`, `get_game`, `generate_level`, `create_npc`, `create_quest`, `balance_game` (jeux dans `<racine>/games/<nom>/`, `confirm` pour remplacer).
+Tests : `crates/gamegen/tests/rp_multijoueur.rs` (validation : une phrase → vrai serveur + 2 vrais clients UDP ; embauche, quête, paie décidées par le serveur), `crates/mcp/tests/game_tools.rs`. Démo : `cargo run -p se_gamegen --example rp -- <dossier>`.

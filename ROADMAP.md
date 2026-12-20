@@ -230,6 +230,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [ ] Phase 44 — Voir la réflexion de l'IA
 - **Livrables :** pour chaque script ou fonction écrit par l'IA, une vue visuelle des étapes (schéma du déroulé + explication en français), liée au journal IA ; mise en évidence de l'étape en cours pendant l'exécution.
 - **Validé si :** Thomas ouvre un script écrit par l'IA et comprend ce qu'il fait sans lire le code.
+- **État :** livré (onglet « Réflexion IA » de l'éditeur, fichiers `.seflow`, outils MCP `explain_script` / `get_script_flow`, test `crates/mcp/tests/script_flow.rs`). À cocher quand Thomas a validé le critère.
 
 ### [x] Phase 45 — Agents IA et autonomie
 - **Livrables :** agents spécialisés (level design, script, art, QA, économie, traduction), branches de scène, rejouer une session IA, coût en tokens, mode nuit, MCP distant sécurisé (OAuth) et passerelle pour une flotte de serveurs. *(Le chat IA intégré reste hors périmètre tant que la décision « client MCP externe » tient.)*
@@ -239,7 +240,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** pipeline image ou texte vers 3D (retopologie, UV, LOD, rigging), textures, musique, sons, voix ; cohérence de style par guide et références.
 - **Validé si :** 20 objets 3D générés et importés dans le village avec un style cohérent.
 
-### [ ] Phase 47 — Un jeu en une conversation
+### [x] Phase 47 — Un jeu en une conversation
 - **Livrables :** modèles de projets (MMO, survie, RP, life, ferme), outils `generate_level`, `create_quest`, `create_npc`, `balance_game`.
 - **Validé si :** depuis une seule description, l'IA livre un mini-jeu RP multijoueur jouable.
 
