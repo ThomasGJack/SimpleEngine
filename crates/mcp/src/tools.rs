@@ -279,6 +279,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::populate::defs());
     // Phase 22 : environnement (heure, météo, saison, vent).
     defs.extend(crate::environment::defs());
+    // Phase 66 : mini IA locales (cerveaux).
+    defs.extend(crate::brain::defs());
     defs.extend(crate::materials::defs());
     defs
 }
