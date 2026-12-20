@@ -1,0 +1,37 @@
+# Rendu 2D et 3D
+
+Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows, Vulkan sous Linux). Il fonctionne sur un GPU intégré récent : la forêt d'un million d'arbres tourne à plus de 60 images par seconde sur une Radeon 780M.
+
+## 2D
+
+- Sprites dessinés **par lots** (des milliers en un seul appel au GPU).
+- Filtrage par projet ou par asset : `nearest` (pixel art net) ou `linear` (HD lissé), mélangeables.
+- **Tilemaps**, **lumières et ombres 2D**, mode **2.5D** (décor 3D vu de dessus avec des sprites).
+- Éditeur **pixel art** intégré (`.sesprite`, `.seanim`, `.sepalette`), import Aseprite.
+
+## 3D
+
+- Modèles **`.glb`** (export direct de Blender), matériaux **PBR**, squelettes animés.
+- Pipeline **HDR** : bloom, tonemapping, étalonnage des couleurs (LUT), préréglages.
+- **Ombres** en cascades, éclairage global par sondes, reflets, cycle jour/nuit.
+- **Géométrie massive** instanciée et niveaux de détail : forêts, foules, villes.
+- **Ciel** physique, saisons, 6 météos (clair, nuageux, brouillard, pluie, neige, orage), eau.
+- **Styles** : réaliste, toon, peint, PS1.
+- Shaders **WGSL** validés hors GPU par `naga` : l'IA peut écrire un shader et vérifier qu'il compile.
+- Upscaling (FSR 1) pour les petites cartes graphiques.
+
+## Monde ouvert
+
+- **Terrain** sculptable avec grottes, **streaming** par tuiles autour du joueur.
+- **Peuplement** automatique (végétation, villes, rues) et **navigation** des PNJ.
+- **Construction** par les joueurs (murs, meubles, cultures), **véhicules**.
+
+## Personnages
+
+- Animation avancée : graphes d'animation, IK (pieds qui suivent les marches), retargeting, émotes.
+- **Créateur de personnage**, vêtements et **tissu** (cape) simulés.
+- **Foules** de 1000 personnages animés, **ragdoll actif** (le personnage se rattrape en tombant).
+
+## Captures
+
+Toute vue peut être capturée en PNG (`screenshot` via MCP), y compris sans fenêtre (`--headless`) : c'est ainsi que l'IA vérifie ce qu'elle a construit.

@@ -155,8 +155,10 @@ fn blend_shapes_are_read_and_applied_on_gpu() {
     let open = render(&mut renderer, Some(lip)).unwrap();
     let diff = closed
         .rgba()
-        .chunks_exact(4)
-        .zip(open.rgba().chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(open.rgba().as_chunks::<4>().0.iter())
         .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 10))
         .count();
     assert!(

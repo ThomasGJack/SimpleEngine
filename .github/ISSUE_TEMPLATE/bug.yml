@@ -1,0 +1,49 @@
+name: Signaler un bug
+description: Quelque chose ne marche pas comme prévu.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Merci de prendre le temps de signaler ce bug. Vérifie d'abord qu'une issue similaire n'existe pas déjà.
+  - type: textarea
+    id: what
+    attributes:
+      label: Ce qui s'est passé
+      description: Ce que tu as fait, ce qui s'est passé et ce que tu attendais.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire
+      placeholder: |
+        1. Ouvrir l'éditeur avec …
+        2. Cliquer sur …
+        3. Voir l'erreur
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version de SimpleEngine
+      placeholder: "v0.1.0, ou le commit (git rev-parse --short HEAD)"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Système
+      options: ["Windows 11", "Windows 10", "Linux", "macOS", "Autre"]
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Carte graphique
+      placeholder: "ex. AMD Radeon 780M, NVIDIA RTX 3060"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs ou capture d'écran
+      description: Colle les logs de la console ou de get_logs (MCP). Ils seront affichés comme du code.
+      render: text

@@ -685,7 +685,7 @@ impl ModelData {
                 v.normal = n.normalize_or(Vec3::Y).to_array();
             }
             let mut indices = Vec::with_capacity(source.indices.len());
-            for tri in source.indices.chunks_exact(3) {
+            for tri in source.indices.as_chunks::<3>().0 {
                 let [a, b, c] =
                     [tri[0], tri[1], tri[2]].map(|i| remap.get(i as usize).copied().unwrap_or(0));
                 if a != b && b != c && a != c {

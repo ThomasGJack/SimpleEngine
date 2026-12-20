@@ -84,7 +84,7 @@ impl Session {
 
 fn mean(image: &ImageData) -> [f32; 3] {
     let mut sum = [0.0f64; 3];
-    for p in image.rgba().chunks_exact(4) {
+    for p in image.rgba().as_chunks::<4>().0 {
         for k in 0..3 {
             sum[k] += f64::from(p[k]);
         }
@@ -148,7 +148,12 @@ fn ai_drives_weather_time_and_season_through_mcp() {
     let [r, g, b] = mean(&clear);
     // Ciel bleu en haut de l'image.
     let top = &clear.rgba()[..480 * 40 * 4];
-    let blue = top.chunks_exact(4).filter(|p| p[2] > p[0] + 20).count();
+    let blue = top
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[2] > p[0] + 20)
+        .count();
     assert!(
         blue > 480 * 40 / 2,
         "ciel pas bleu : {blue} ; moyenne {r} {g} {b}"
@@ -180,7 +185,9 @@ fn ai_drives_weather_time_and_season_through_mcp() {
     let spread = |img: &ImageData| {
         let m = mean(img);
         img.rgba()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| (f32::from(p[1]) - m[1]).abs())
             .sum::<f32>()
             / (img.rgba().len() / 4) as f32

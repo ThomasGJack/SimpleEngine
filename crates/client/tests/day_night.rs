@@ -102,14 +102,16 @@ fn json_of(content: &[ToolContent]) -> Value {
 
 fn different_pixels(a: &ImageData, b: &ImageData) -> usize {
     a.rgba()
-        .chunks_exact(4)
-        .zip(b.rgba().chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.rgba().as_chunks::<4>().0.iter())
         .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 6))
         .count()
 }
 
 fn mean_luma(image: &ImageData) -> f32 {
-    let px = image.rgba().chunks_exact(4);
+    let px = image.rgba().as_chunks::<4>().0.iter();
     let n = px.len().max(1) as f32;
     px.map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
         .sum::<f32>()

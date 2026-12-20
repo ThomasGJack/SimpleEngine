@@ -97,7 +97,9 @@ fn tree_pixels(image: &ImageData) -> usize {
     // Feuillage : vert franc, plus saturé que le sol olive.
     image
         .rgba()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| u16::from(p[1]) > u16::from(p[0]) + 25 && p[1] > p[2] + 10)
         .count()
 }
@@ -148,8 +150,10 @@ fn ai_plants_a_million_trees_through_mcp() {
     let other = s.shot("3_feuillus").unwrap();
     let diff = planted
         .rgba()
-        .chunks_exact(4)
-        .zip(other.rgba().chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(other.rgba().as_chunks::<4>().0.iter())
         .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 12))
         .count();
     assert!(diff > 5_000, "{diff} pixels changés");

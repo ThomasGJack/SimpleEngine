@@ -5,7 +5,7 @@
 
 Dernière mise à jour : phase 67 (apprentissage des mini IA), après les phases 25, 31, 32, 34, 59, 60 et 66
 
-Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTION-JEUX.md` (exception « Jeux libres » : jeux vendables sans redevance, attribution obligatoire), `TRADEMARK.md` (nom et logo réservés au projet officiel), `CONTRIBUTING.md` (issues, PR, licence des contributions).
+Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTION-JEUX.md` (exception « Jeux libres » : jeux vendables sans redevance, attribution obligatoire), `TRADEMARK.md` (nom et logo réservés au projet officiel ; fichiers du logo dans `assets/branding/`), `CONTRIBUTING.md` (issues, PR, licence des contributions), `CHANGELOG.md` (journal des versions), `SECURITY.md` (signaler une faille), `CODE_OF_CONDUCT.md`. Dépôt : `.github/` (CODEOWNERS, modèles d'issues et de PR, workflows `ci.yml`, `release.yml`, `release-windows.yml`), guide `docs/depot.md`, wiki `docs/wiki/` (publié par `scripts/publish-wiki.ps1`).
 
 ---
 
@@ -38,6 +38,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `voice` (paquet `se_voice`) | Voix : trames 20 ms IMA ADPCM, routage serveur (proximité, radio, téléphone, canaux), mixage client | 36 | Phase 36 faite |
 | `anim` (paquet `se_anim`) | Animation avancée CPU : poses, graphes `.seanimgraph`, blend trees, IK, ragdoll, retargeting, émotes, interactions | 31, 33 bis | Phase 31 faite (escalier sans glissement, poignée de main en réseau) ; phase 33 bis faite (ragdoll actif : chute dans l'escalier identique sur 2 clients) |
 | `deploy` (paquet `se_deploy`) | Déploiement en un clic : cibles `.sedeploy`, Docker / SSH+systemd, sauvegardes S3, redémarrages planifiés | 40 | Phase 40 faite |
+| `installer` (paquet `installer`, binaire `simpleengine-setup` + bibliothèque) | Installeur SimpleEngine Setup : installation, mises à jour (releases GitHub), réparation, désinstallation, empaquetage | hors roadmap (2026-12-20) | Fait (écrans Braise / Atelier / Hub en rendu logiciel, Windows + Linux) |
 | `admin` (paquet `se_admin`) | Administration : rôles, sanctions, historique (rollback), alertes Discord, métriques Prometheus, console web | 39 | Phase 39 faite |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
 | `character` (paquet `se_character`) | Personnages modulaires (sans GPU) : catalogue, `Character` / `.secharacter`, lip sync, réglage `Cloth` | 32 | Phase 32 faite |
@@ -98,6 +99,7 @@ Format : une section par crate, un tableau par module.
 | `tools/blender/personnage.py`, `tools/blender/sol.py` | Phase 18 : personnage rigué et sol herbeux de 120 m → `assets/models/personnage.glb`, `sol.glb`. Phase 31 : 15 os (ajout `avant-bras/main/pied.G/D`, aucun renommé), clips calculés `repos`, `marche` (1,1 m/s), `course` (2,3 m/s), `recul`, `salut`, `poignee_de_main` ; regarde −Z |
 | `tools/blender/escalier.py` | Phase 31 : escalier de 8 marches (15 × 30 cm) + palier → `assets/models/escalier.glb` ; `--scene` écrit `assets/scenes/anim31.sescene` (colliders par marche, marcheur avec `FootIk`) |
 | `tools/blender/mixamo_to_glb.py` | Phase 31 : FBX Mixamo → `.glb` (module `bpy`, `--clip nom`) ; `--demo` → `assets/models/mixamo_demo.glb` (squelette de test « mixamorig:* », clip `salut_mixamo`) |
+| `tools/branding/generer_kit.py`, `icon_glyph.py`, `rendre_png.js`, `icones.py` | Kit logo : dessin vectoriel du monogramme SE, logos texte (police Chakra Petch), bannières, puis rendu PNG (Playwright) et `.ico`/`.icns`/favicon → `assets/branding/` |
 | `Dockerfile` / `.dockerignore` / `docker-compose.yml` | Image du serveur (phase 40) : build release du seul `server`, Debian slim, non-root, volume `/data`, `HEALTHCHECK` ; compose serveur + PostgreSQL |
 | `scripts/deploy-linux.sh` | Installation Linux + unité systemd (idempotent, `--dry-run`, `--prefix`, `--systemd-dir`) |
 | `scripts/install-service.ps1` | Windows : tâche planifiée au démarrage (SYSTEM, relance auto), pare-feu UDP, `-Uninstall`, `-DryRun` |
@@ -397,6 +399,7 @@ Tests, outils et données :
 | `assets/scenes/empty.sescene` | Scène vide (point de départ pour l'IA) |
 | `assets/scenes/script_demo.sescene` + `assets/scripts/orbit.luau` | Démo phase 4 : sprite piloté par un script rechargé à chaud |
 | `assets/scenes/village3d.sescene` | Démo phase 17 : `cargo run -p client -- assets/scenes/village3d.sescene` (caméra, soleil, village Blender) |
+| `assets/branding/` | Kit logo officiel (SVG, PNG, `windows/simpleengine.ico`, `macos/simpleengine.icns`, favicon, bannières réseaux et Steam). Guide d'usage : `assets/branding/README.md` |
 | `assets/models/village.glb`, `assets/models/tonneau.glb` | Modèles exportés de Blender par `tools/blender/village.py` |
 | `crates/client/tests/massive.rs` | Validation phase 21 : l'IA plante un million d'arbres par MCP (`create_entity` + `ScatterField`), capture, change la graine, supprime, annule ; erreur lisible |
 | `crates/client/tests/cine_video.rs` | **Validation phase 59** : une IA, uniquement par MCP sur un vrai serveur HTTP, charge le village 3D, crée une cinématique de 30 s (survol de la caméra, soleil, fov, 3 événements), vérifie un aperçu puis l'exporte : AVI MJPEG de 360 images 320×180 à 12 i/s (+ .mp4 si ffmpeg) ; monde restauré. `SE_SHOT_DIR=d` copie vidéo, aperçu, photo et images |
@@ -1076,3 +1079,21 @@ Tests : `crates/populate/tests/city_crowd.rs` (**validation phase 28** : ville 6
 | `visual` | `crates/building/src/visual.rs` | `visual_of`, `piece_visual`, `refresh_visual`, `blocks_ground`, `cube_glb`, `CUBE_MODEL` | `Transform3d` + `Model3d` (cube `assets/models/building/cube.glb` teinté) dérivés, non persistés ; `NavObstacle` ajouté aux murs, fenêtres, portes fermées du rez-de-chaussée, meubles au sol et arbres debout (les PNJ les contournent) |
 | `catalog` | `crates/building/src/catalog.rs` | `piece_cost`, `furniture`, `FURNITURE`, `plant`, `PLANTS`, `tree`, `TREES`, `WOOD`, `STONE` | Coûts, meubles (bed, table, chair, chest, lamp, shelf, sofa), plantes (radis, carotte, ble), arbres (chene, pin, bouleau) |
 Tests : `crates/building/tests/world.rs` (soutien, rotation, démolition, meubles, creuser + rejeu, croissance, abattage → souche → repousse, permissions, undo, rechargement identique), `crates/mcp/tests/building_tools.rs` (tout par MCP, refus lisibles, confirmation, undo). Validation : `crates/server/tests/building_restart.rs`.
+### installer (`installer`, binaire `simpleengine-setup`) — installeur du moteur
+Doc : `docs/installeur.md`. Construit par `scripts/package-installer.ps1` / `.sh`, publié par `.github/workflows/release.yml`.
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/installer/src/lib.rs` | `PRODUCT`, `PUBLISHER`, `GITHUB_REPO`, `SETUP_VERSION`, `ICON_PNG`, `ICON_ICO`, `current_target`, `setup_exe_name`, `Result`, `SetupError` | Constantes du produit, icône officielle (kit `assets/branding/`) |
+| `payload` | `crates/installer/src/payload.rs` | `Payload` (`from_exe`, `from_zip`, `open_file`), `PayloadManifest` (`size_of`, `default_components`, `resolve_components`), `Component`, `FileEntry`, `find_footer`, `program_len`, `check_relative`, `RangeReader`, `FOOTER_MAGIC`, `MANIFEST_VERSION` | Charge utile zip collée au bout de l'exe (pied 24 octets) ou archive portable |
+| `install` | `crates/installer/src/install.rs` | `install`, `InstallRequest`, `InstallReport`, `Progress`, `verify`, `repair`, `remove_version`, `remove_all_files`, `installed_manifest`, `sha256_reader`, `hex` | Extraction vérifiée (SHA-256) dans `versions/X.partial` puis renommage |
+| `state` | `crates/installer/src/state.rs` | `InstallState` (`load`, `save`, `current_version`, `find`, `upsert`, `current_exe`), `InstalledVersion`, `SystemOptions`, `Channel`, `default_root`, `detect_root`, `human_size`, `total_size` | `install.json` à la racine de l'installation |
+| `pack` | `crates/installer/src/pack.rs` | `pack`, `PackRequest`, `PackOutput`, `build_manifest`, `write_payload_zip`, `write_setup`, `copy_program`, `standard_components`, `component_for`, `list_files` | Fabrique l'installeur et l'archive portable |
+| `releases` | `crates/installer/src/releases.rs` | `Release` (`version`, `summary`, `date_fr`, `asset`, `portable_name`, `sources_url`), `Asset`, `fetch_releases`, `parse_releases`, `for_channel`, `update_for`, `download_portable`, `parse_sums` | API GitHub releases, téléchargement vérifié par `SHA256SUMS.txt` |
+| `system` | `crates/installer/src/system.rs` | `integrate`, `unintegrate`, `launch`, `open_url`, `pick_folder`, `clipboard_text`, `schedule_self_delete`, `project_dir_for`, `UNINSTALL_KEY`, `PROG_ID` | Raccourcis (icône officielle écrite dans le dossier d'installation), registre HKCU (PowerShell), `.desktop` Linux, `.seproj` |
+| `version` | `crates/installer/src/version.rs` | `Version` (`parse`, `is_prerelease`), `is_newer` | Comparaison semver |
+| `ui::paint` | `crates/installer/src/ui/paint.rs` | `Painter` (formes, `text`, `image`, `logo`, `glow`, `shadow`, `to_rgba`), `Fonts`, `Weight` (dont `Brand` = Chakra Petch), `R`, `decode_image` | Rendu logiciel `tiny-skia` + texte `ab_glyph` |
+| `ui::model` | `crates/installer/src/ui/model.rs` | `Model`, `Screen`, `Action`, `Work`, `ComponentRow`, `RowState`, `Fetch`, `Confirm`, `SysToggle` | État de l'interface, sans effet de bord |
+| `ui::screens` | `crates/installer/src/ui/screens.rs` | `draw`, `Frame`, `Pointer`, `Slides`, `Kind`, `Icon`, `draw_icon`, `draw_logo`, `draw_wordmark`, `wordmark_width`, `is_drag_zone`, `wrap`, `render_rgba` | Écrans Braise, Atelier, Hub, options, confirmation |
+| `ui::app` | `crates/installer/src/ui/app.rs` | `run`, `Msg`, `uninstall_confirm`, `uninstall_everything` | Fenêtre `winit` + `softbuffer`, tâches de fond |
+| `ui::demo` | `crates/installer/src/ui/demo.rs` | `model`, `SCREENS` | Modèles de démonstration (`--screenshot`, tests) |
+Tests : `crates/installer/tests/install.rs` (empaquetage → installation → vérification → réparation → côte à côte → désinstallation, archive corrompue refusée, annulation), `crates/installer/tests/screens.rs` (rendu des 6 écrans, clics → actions).

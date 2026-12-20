@@ -104,7 +104,7 @@ fn fsr_gives_forty_percent_more_fps_on_pixel_bound_scene() {
     save("upscale_fsr50", &upscaled);
     // L'image agrandie n'est pas vide (ciel visible en haut).
     let top = &upscaled.rgba()[..1920 * 100 * 4];
-    let bright = top.chunks_exact(4).filter(|p| p[2] > 60).count();
+    let bright = top.as_chunks::<4>().0.iter().filter(|p| p[2] > 60).count();
     assert!(bright > 1920 * 50, "image FSR vide ou noire : {bright}");
     assert!(
         gain >= 0.4,
@@ -164,7 +164,9 @@ fn ray_tracing_activates_on_capable_gpu_and_turns_off_cleanly_elsewhere() {
         save("rt_path_tracing", &image);
         let lit = image
             .rgba()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0] > 30 || p[1] > 30 || p[2] > 30)
             .count();
         assert!(lit > 480 * 270 / 2, "image path tracée trop sombre : {lit}");

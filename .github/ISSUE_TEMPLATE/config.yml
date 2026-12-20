@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Faille de sécurité
+    url: https://github.com/ThomasGJack/SimpleEngine/security/advisories/new
+    about: Ne publie pas une faille dans une issue publique, signale-la en privé ici.
+  - name: Question ou discussion
+    url: https://github.com/ThomasGJack/SimpleEngine/discussions
+    about: Pour une question d'utilisation ou une idée encore floue.
