@@ -310,3 +310,43 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sans base | Sessions en mémoire (reprise tant que le serveur tourne) ; `MemoryStore` pour les tests | Développement sans PostgreSQL |
 | Configuration | URL dans `--database` ou `SE_DATABASE_URL` ; mot de passe masqué dans tous les messages (`redact_url`) | Pas de secret dans les fichiers versionnés ni les journaux |
 | Tests | Tests PostgreSQL ignorés sans `SE_TEST_DATABASE_URL`, obligatoires avec `SE_REQUIRE_DB=1` ; `scripts/dev-postgres.sh` lance une base jetable | Même logique que les tests GPU (`SE_REQUIRE_GPU`) |
+
+## Agents IA et autonomie (phase 45)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_agents` (`crates/agents`), aucune nouvelle dépendance (réutilise `rmcp`, `axum`, `ureq`, `sha2`, `tokio` du workspace) | |
+| Modèles | Interface `LlmProvider` ; seul le faux fournisseur `ScriptedProvider` est livré. Aucun appel à une API payante sans l'accord de Thomas | Le chat IA intégré reste hors périmètre (décision « client MCP externe ») |
+| Rôles | 6 rôles (level design, script, art, QA, économie, traduction), chacun limité à une liste d'outils MCP ; QA ne modifie rien | Un agent ne sort pas de son métier |
+| Exécution | Les agents appellent les mêmes outils que le serveur MCP (`se_mcp::handle_request`) : `Command`, undo, journal IA (client `agent:<nom>`) | Règle d'or 2 |
+| Sessions | JSON versionné (`.simpleengine/sessions/*.json`) ; rejeu sans modèle, résultat par résultat | Gratuit et reproductible |
+| Coût | `prices.toml` (prix par million de tokens et par modèle) ; modèle absent = 0 (local) ; `Budget` (tokens, coût) arrête l'agent | |
+| Branches | Copies de scène dans `.simpleengine/branches/` ; fusion à trois voies par entité (clé `Name`) et composant ; conflit = rien n'est écrit | Pas de dépendance à Git pour les scènes |
+| Mode nuit | `night.toml` ; un fil par agent, une branche `nuit-<agent>` ; fusion seulement si la vérification passe, puis revérification de `main` (retour arrière sinon) ; rapport du matin en Markdown | « Rien ne casse pendant la nuit » |
+| MCP distant | Passerelle de flotte : jetons OAuth 2 `client_credentials` (secrets hachés SHA-256, durée limitée, portée = permissions, révocables). Elle écoute **uniquement sur 127.0.0.1** comme le serveur du moteur ; l'accès depuis une autre machine passe par un tunnel choisi par l'exploitant | `CLAUDE.md` interdit d'exposer le MCP hors localhost : à rediscuter avec Thomas si besoin |
+## Génération de contenu (phase 46)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_gen` (`crates/gen`), dépendances déjà présentes (`image`, `serde`, `toml`) | |
+| Fournisseurs | Traits `ModelProvider`, `TextureProvider`, `AudioProvider` ; seul le générateur intégré (local, gratuit, déterministe) est livré. Un service payant (texte → 3D, musique, voix) ne se branche qu'avec l'accord de Thomas | Pas de clé API sans accord |
+| Texte → 3D | Recettes de formes low poly reconnues par mots-clés (26 objets), variées par la graine ; un objet inconnu donne une erreur qui liste les objets connus | Résultat immédiat et reproductible |
+| Image → 3D | Extrusion de la silhouette (alpha ou fond = pixel du coin), 48 px au plus, couleurs ramenées à la palette | |
+| Pipeline | Soudure des sommets (normales gardées : arêtes vives), UV triplanaires (1 m = 1 tuile), LOD par grille chaînés (25 m, 60 m), squelette humanoïde 7 os, peau rigide | |
+| Format | `.glb` écrit à la main (glTF 2.0, `skin` compris) ; LOD dans des fichiers `<nom>_lodN.glb` ; manifeste `generated.json` versionné | Lisible par Blender et par `se_render` |
+| Style | `style.toml` : palette par rôle de matériau (bois, feuillage, pierre, toit…), rugosité, variation, budget de triangles, côtés des formes rondes, références (palette tirée par k-moyennes) ; note de cohérence (écart de couleur + budget) | « Style cohérent » mesurable |
+| Audio | WAV PCM 16 bits 44,1 kHz (lu par `kira`) : bruitages synthétisés, musique selon l'humeur, voix « babillage » | Pas de dépendance de synthèse vocale |
+
+## Un jeu en une conversation (phase 47)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_gamegen` (`crates/gamegen`), aucune nouvelle dépendance | |
+| Lecture de la description | Mots-clés FR/EN déterministes (modèle, décor, métiers, nombre de joueurs) ; c'est l'IA connectée par MCP qui reformule ou enchaîne les outils. Aucun service payant | Pas de clé API sans accord |
+| Source de vérité | `data/*.json` versionnés (spec, niveau, PNJ, quêtes, économie) ; la scène et `server/coeur.luau` en sont régénérés à chaque outil | Tout en texte, modifiable par l'IA |
+| État du jeu | Argent, métier, quête, étape, paies dans le composant `Data` du joueur ; le script Luau ne garde que des tables de données constantes | Règle d'or n° 1 (état dans l'ECS) |
+| Joueurs | Reconnus par leur sprite (`net/player_16.png`, fixé dans le `.seserver` généré) | `Player` n'est pas un composant exposé aux scripts |
+| Gameplay RP | Embauche à 2 m d'un PNJ employeur, étapes de quête à 2–3 m, paie tous les `pay_interval_secs` ; tout est décidé par le serveur | Serveur autoritaire |
+| Équilibrage | Salaires dans 75–135 % du médian, argent de départ ≈ 1 h de salaire, prix bornés, récompense = étapes × `quest_reward_per_step` (± 30 %) | Règles simples et explicables |
+| Emplacement | Outils MCP : jeux dans `<racine du projet>/games/<nom>/` ; `create_game` et `generate_level` demandent `confirm` avant de remplacer | Confirmation avant écrasement |
+| Modèles MMO, survie, life, ferme | Même socle (lieux, PNJ, métiers, quêtes, économie) avec des métiers par défaut propres ; leurs mécaniques propres (combat, faim, besoins, cultures) viennent avec les phases 48 à 54 | Une phase à la fois |

@@ -137,7 +137,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc G — 2D avancée
 
-### [ ] Phase 25 — 2D et 2.5D avancées
+### [x] Phase 25 — 2D et 2.5D avancées
 - **Livrables :** lumières et ombres 2D, normal maps, tilemaps (carré, iso, hexagonal, auto-tiling, import .tmx), parallax, météo 2D, options pixel art (RotSprite, palette swap, outline), mode 2.5D (sprites dans un monde 3D éclairé).
 - **Validé si :** 100 000 sprites à 60 FPS sur PC modeste et une scène 2.5D éclairée par le soleil 3D.
 
@@ -201,13 +201,15 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc K — Exploitation et sécurité
 
-### [ ] Phase 39 — Administration
+### [x] Phase 39 — Administration
 - **Livrables :** console web d'admin, panneau en jeu, rôles, kick / ban / mute, rollback joueur, annonces, métriques Grafana, alertes Discord, admin en langage naturel via l'IA.
 - **Validé si :** l'IA bannit un bot tricheur sur demande et un rollback restaure son inventaire.
+- **Fait :** `crates/server/tests/admin.rs` ; voir `docs/administration.md`.
 
-### [ ] Phase 40 — Déploiement en un clic
+### [x] Phase 40 — Déploiement en un clic
 - **Livrables :** image Docker, script Linux, service Windows, déploiement depuis l'éditeur, sauvegardes S3, redémarrages planifiés.
 - **Validé si :** un serveur neuf en ligne en moins de 5 minutes depuis l'éditeur.
+- **Fait :** `crates/editor/tests/deploy_docker.rs` : en ligne en 13 s (image en cache), 2 min après une modification du code ; voir `docs/deploiement.md`.
 
 ### [ ] Phase 41 — Anti-triche, modération et RGPD
 - **Livrables :** détection de vitesse / téléportation / gains anormaux, limitation des messages, chiffrement, modération IA du chat, signalements, export et suppression de compte.
@@ -220,23 +222,25 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** le test de couverture passe à 100 %.
 - *État :* infrastructure faite (registre `crates/editor/src/actions.rs` + test `mcp_coverage` à 100 %, découverte automatique des boutons, `find_tools`, `tool_coverage`). Reste : outils des domaines livrés par les phases parallèles (matériaux, lumières, terrain, végétation, UI), vérifiés par `tool_coverage` en fin de course.
 
-### [ ] Phase 43 — L'IA voit et joue
+### [x] Phase 43 — L'IA voit et joue
 - **Livrables :** vidéo courte, vues multiples (dessus, personnage), lecture de l'UI ; l'IA contrôle un personnage, fait un playtest et rapporte ; bots LLM.
 - **Validé si :** l'IA termine une quête toute seule et rédige un rapport de bugs.
+- **Fait :** outils `view_from`, `record_video`, `read_ui`, `observe`, `press_action`, `playtest_report`, `bot_goto` ; HUD `UiLabel` ; quête de démo `examples/quete`. Test `crates/mcp/tests/ai_quest.rs` ; partie réelle jouée par Claude via MCP sur le client (fenêtre + GPU), 3 bugs rapportés.
 
 ### [ ] Phase 44 — Voir la réflexion de l'IA
 - **Livrables :** pour chaque script ou fonction écrit par l'IA, une vue visuelle des étapes (schéma du déroulé + explication en français), liée au journal IA ; mise en évidence de l'étape en cours pendant l'exécution.
 - **Validé si :** Thomas ouvre un script écrit par l'IA et comprend ce qu'il fait sans lire le code.
+- **État :** livré (onglet « Réflexion IA » de l'éditeur, fichiers `.seflow`, outils MCP `explain_script` / `get_script_flow`, test `crates/mcp/tests/script_flow.rs`). À cocher quand Thomas a validé le critère.
 
-### [ ] Phase 45 — Agents IA et autonomie
+### [x] Phase 45 — Agents IA et autonomie
 - **Livrables :** agents spécialisés (level design, script, art, QA, économie, traduction), branches de scène, rejouer une session IA, coût en tokens, mode nuit, MCP distant sécurisé (OAuth) et passerelle pour une flotte de serveurs. *(Le chat IA intégré reste hors périmètre tant que la décision « client MCP externe » tient.)*
 - **Validé si :** trois agents travaillent en parallèle une nuit sans rien casser (tests verts au matin).
 
-### [ ] Phase 46 — Génération de contenu
+### [x] Phase 46 — Génération de contenu
 - **Livrables :** pipeline image ou texte vers 3D (retopologie, UV, LOD, rigging), textures, musique, sons, voix ; cohérence de style par guide et références.
 - **Validé si :** 20 objets 3D générés et importés dans le village avec un style cohérent.
 
-### [ ] Phase 47 — Un jeu en une conversation
+### [x] Phase 47 — Un jeu en une conversation
 - **Livrables :** modèles de projets (MMO, survie, RP, life, ferme), outils `generate_level`, `create_quest`, `create_npc`, `balance_game`.
 - **Validé si :** depuis une seule description, l'IA livre un mini-jeu RP multijoueur jouable.
 
@@ -281,10 +285,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
 - **Validé si :** un point d'arrêt arrête un script serveur et deux éditeurs modifient la même scène.
 
-### [ ] Phase 59 — Cinématiques, mode photo, replays
+### [x] Phase 59 — Cinématiques, mode photo, replays
 - **Validé si :** une cinématique de 30 s créée par l'IA et exportée en vidéo.
 
-### [ ] Phase 60 — Pipeline d'assets
+### [x] Phase 60 — Pipeline d'assets
 - **Livrables :** KTX2 / BC7, atlas, import FBX / Aseprite / PSD, prefabs imbriqués et variantes, détection d'assets inutilisés.
 - **Validé si :** la taille du jeu de démo baisse d'au moins 40 %.
 
