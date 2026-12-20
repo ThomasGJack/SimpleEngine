@@ -7,6 +7,7 @@ use std::path::Path;
 
 use glam::{Mat3, Mat4, Vec3};
 
+use super::animation::{Skeleton, read_skeleton};
 use crate::{ImageData, RenderError};
 
 /// Sommet d'un maillage 3D, tel qu'envoyé au GPU.
@@ -19,6 +20,16 @@ pub struct Vertex3d {
     pub normal: [f32; 3],
     /// Coordonnées de texture (0,0 = coin haut gauche de l'image, comme glTF).
     pub uv: [f32; 2],
+}
+
+/// Influence des os sur un sommet (maillages animés).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct SkinVertex {
+    /// Indices des os dans la pose complète du modèle (toutes peaux à la suite).
+    pub joints: [u32; 4],
+    /// Poids (somme = 1).
+    pub weights: [f32; 4],
 }
 
 /// Matériau PBR « metallic-roughness » simplifié (celui de glTF et du Principled BSDF de Blender).
@@ -62,6 +73,8 @@ pub struct MeshData {
     pub indices: Vec<u32>,
     /// Indice dans [`ModelData::materials`].
     pub material: usize,
+    /// Influences des os, une par sommet ; vide si le maillage n'est pas animé.
+    pub skin: Vec<SkinVertex>,
 }
 
 /// Modèle 3D complet en mémoire : maillages, matériaux, images.
@@ -75,6 +88,8 @@ pub struct ModelData {
     pub materials: Vec<MaterialData>,
     /// Images référencées par les matériaux (sRGB).
     pub images: Vec<ImageData>,
+    /// Squelette et animations (vide pour un modèle statique).
+    pub skeleton: Skeleton,
 }
 
 impl ModelData {
@@ -178,6 +193,16 @@ impl ModelData {
             .default_scene()
             .or_else(|| gltf.scenes().next())
             .ok_or_else(|| fail("le fichier ne contient aucune scène".to_owned()))?;
+        let (skeleton, _) = read_skeleton(&gltf, &scene, &buffers);
+        let skin_offsets: Vec<u32> = skeleton
+            .skins
+            .iter()
+            .scan(0u32, |acc, skin| {
+                let start = *acc;
+                *acc += skin.joints.len() as u32;
+                Some(start)
+            })
+            .collect();
         let mut meshes = Vec::new();
         let mut stack: Vec<(gltf::Node<'_>, Mat4)> =
             scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
@@ -230,11 +255,44 @@ impl ModelData {
                             .collect(),
                         indices,
                         material: primitive.material().index().unwrap_or(default_material),
+                        skin: Vec::new(),
                     };
                     if normals.is_none() {
                         part.compute_flat_normals();
                     }
-                    part.transform(world);
+                    let skin_offset = node
+                        .skin()
+                        .and_then(|skin| skin_offsets.get(skin.index()).copied());
+                    match (skin_offset, reader.read_joints(0), reader.read_weights(0)) {
+                        (Some(offset), Some(joints), Some(weights)) => {
+                            // Maillage animé : glTF ignore la transformation de son nœud,
+                            // les os placent les sommets.
+                            part.skin = joints
+                                .into_u16()
+                                .zip(weights.into_f32())
+                                .map(|(j, w)| {
+                                    let sum: f32 = w.iter().sum();
+                                    let w = if sum > 0.0 {
+                                        w.map(|x| x / sum)
+                                    } else {
+                                        [1.0, 0.0, 0.0, 0.0]
+                                    };
+                                    SkinVertex {
+                                        joints: j.map(|i| u32::from(i) + offset),
+                                        weights: w,
+                                    }
+                                })
+                                .collect();
+                            if part.skin.len() != part.vertices.len() {
+                                return Err(fail(format!(
+                                    "« {name} » : {} influences d'os pour {} sommets",
+                                    part.skin.len(),
+                                    part.vertices.len()
+                                )));
+                            }
+                        }
+                        _ => part.transform(world),
+                    }
                     meshes.push(part);
                 }
             }
@@ -252,6 +310,7 @@ impl ModelData {
             meshes,
             materials,
             images,
+            skeleton,
         })
     }
 
@@ -308,6 +367,7 @@ impl ModelData {
                 vertices,
                 indices,
                 material: 0,
+                skin: Vec::new(),
             }],
             materials: vec![MaterialData {
                 name: name.to_owned(),
@@ -315,7 +375,14 @@ impl ModelData {
                 ..MaterialData::default()
             }],
             images: Vec::new(),
+            skeleton: Skeleton::default(),
         }
+    }
+
+    /// `true` si au moins un maillage est déformé par des os.
+    #[must_use]
+    pub fn is_skinned(&self) -> bool {
+        self.meshes.iter().any(|m| !m.skin.is_empty())
     }
 
     /// Boîte englobante (min, max) en mètres ; `None` si le modèle n'a aucun sommet.

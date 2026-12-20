@@ -22,7 +22,7 @@ fn object(properties: Value, required: &[&str]) -> Value {
 /// Outils propres au serveur.
 #[must_use]
 pub fn server_tool_defs() -> Vec<ToolDef> {
-    vec![
+    let mut defs = vec![
         ToolDef {
             name: "list_players",
             description: "Liste les joueurs connectés et les bots : nom, ID d'entité, bot ou non, position (m), débit envoyé (octets/s), entités visibles (zone d'intérêt), RTT (ms, vrais joueurs). `bots: false` masque les bots ; 200 lignes au plus.",
@@ -50,10 +50,26 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
             schema: object(json!({ "n": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Run,
         },
-    ]
-    .into_iter()
-    .chain(crate::social::social_tool_defs())
-    .collect()
+        ToolDef {
+            name: "bot_goto",
+            description: "Bot piloté par une IA (bot LLM) : envoie le bot `id` (ID donné par list_players) vers `target` [x, y] en mètres ; il y marche comme un joueur (même vitesse, même réplication) puis s'arrête. `target: null` le rend à la marche au hasard. Relire list_players pour voir où il en est.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "target": { "type": ["array", "null"], "items": { "type": "number" } }
+                }),
+                &["id"],
+            ),
+            permission: Permission::Run,
+        },
+    ];
+    // Phase 39 : administration (kick, ban, mute, rollback, annonces…).
+    defs.extend(se_admin::admin_tool_defs());
+    // Phase 37 : file d'attente, liste blanche, liste de serveurs.
+    defs.extend(crate::lobby::tool_defs());
+    // Phase 36 : chat et voix.
+    defs.extend(crate::social::social_tool_defs());
+    defs
 }
 
 /// Serveur MCP branché sur le serveur de jeu.
@@ -74,6 +90,12 @@ impl ServerMcp {
     /// Traite les appels en attente. Renvoie leur nombre.
     pub fn pump(&mut self, game: &mut GameServer) -> usize {
         let mut handled = 0;
+        // Phase 42 : `find_tools` voit aussi les outils du serveur.
+        if !game.engine.world.contains_resource::<se_mcp::AppTools>() {
+            game.engine
+                .world
+                .insert_resource(se_mcp::AppTools(server_tool_defs()));
+        }
         while let Ok(request) = self.server.requests.try_recv() {
             let line = format!("[mcp] {} → {}", request.client, request.tool);
             if server_tool_defs().iter().any(|d| d.name == request.tool) {
@@ -108,7 +130,11 @@ impl ServerMcp {
             args,
             reply,
         } = request;
-        let result = call(game, &tool, &args);
+        let result = if crate::admin::is_admin_tool(&tool) {
+            crate::admin::call(game, &format!("mcp:{client}"), &tool, &args)
+        } else {
+            call(game, &tool, &args)
+        };
         let logged = match &result {
             Ok((_, summary)) => Ok(summary.clone()),
             Err(e) => Err(e.clone()),
@@ -141,6 +167,32 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
         return out;
     }
     match tool {
+        "bot_goto" => {
+            let id = args
+                .get("id")
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or("argument « id » manquant : ID du bot (list_players)")?;
+            #[allow(clippy::cast_possible_truncation)]
+            let target = match args.get("target") {
+                None | Some(Value::Null) => None,
+                Some(Value::Array(a)) if a.len() == 2 => Some(glam::Vec2::new(
+                    a[0].as_f64().ok_or("target[0] doit être un nombre")? as f32,
+                    a[1].as_f64().ok_or("target[1] doit être un nombre")? as f32,
+                )),
+                Some(_) => return Err("« target » doit être [x, y] (mètres) ou null".into()),
+            };
+            let name = game.net.set_bot_goal(id, target)?;
+            let summary = match target {
+                Some(t) => format!(
+                    "{name} (bot {id}) va vers [{}, {}]",
+                    round1(t.x),
+                    round1(t.y)
+                ),
+                None => format!("{name} (bot {id}) rendu à la marche au hasard"),
+            };
+            Ok((vec![ToolContent::Text(summary.clone())], summary))
+        }
         "list_players" => {
             let with_bots = args.get("bots").and_then(Value::as_bool).unwrap_or(true);
             let stats = game.net.viewer_stats(&game.engine.world);
@@ -160,6 +212,7 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
                         "measured_bytes_per_sec": s.measured_bytes_per_sec.map(|b| b.round()),
                         "visible": s.visible,
                         "rtt_ms": s.rtt_ms.map(round1),
+                        "goal": game.net.bot_goal(s.net_id).map(|g| [round1(g.x), round1(g.y)]),
                     })
                 })
                 .collect();
@@ -210,8 +263,14 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
             let value = json!({ "removed": removed, "bots": game.net.bot_count() });
             Ok((vec![ToolContent::Json(value)], summary))
         }
+        other if crate::lobby::is_tool(other) => crate::lobby::call(game, other, args),
         other => Err(format!(
-            "outil serveur « {other} » inconnu ; outils : list_players, server_metrics, spawn_bots, kick_bots, chat_send, chat_history, set_chat_filter, chat_pending_translations, chat_submit_translation, chat_set_member, voice_stats, voice_bots_talk, set_voice_range"
+            "outil serveur « {other} » inconnu ; outils : {}",
+            server_tool_defs()
+                .iter()
+                .map(|d| d.name)
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
     }
 }

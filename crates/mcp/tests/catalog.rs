@@ -1,0 +1,210 @@
+//! Phase 42 : catalogue des outils, couverture et outils d'édition ajoutés.
+//!
+//! - chaque outil déclaré est réellement exécuté (aucun « outil inconnu ») ;
+//! - chaque outil a un groupe, une description et un schéma objet ;
+//! - `find_tools`, `tool_coverage`, `new_scene`, `remove_component`, calques et frames.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+
+use se_command::{CommandHistory, existing_ids};
+use se_core::Engine;
+use se_mcp::{
+    AppTools, McpLog, McpRequest, Permission, RunState, ToolContent, ToolContext, ToolDef,
+    handle_request, tool_defs, tool_group,
+};
+use serde_json::{Value, json};
+
+struct Rig {
+    engine: Engine,
+    history: CommandHistory,
+    run: RunState,
+    log: McpLog,
+    assets: PathBuf,
+}
+
+impl Rig {
+    fn new(name: &str) -> Self {
+        let assets = std::env::temp_dir().join(format!("se_mcp_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&assets);
+        std::fs::create_dir_all(&assets).unwrap();
+        Self {
+            engine: Engine::new(20.0).unwrap(),
+            history: CommandHistory::default(),
+            run: RunState { paused: true },
+            log: McpLog::default(),
+            assets,
+        }
+    }
+
+    fn call(&mut self, tool: &str, args: Value) -> Result<String, String> {
+        let (request, mut rx) = McpRequest::new("test", tool, args);
+        let mut ctx = ToolContext {
+            engine: &mut self.engine,
+            history: &mut self.history,
+            run: &mut self.run,
+            log: &mut self.log,
+            assets_root: &self.assets,
+            screenshot: None,
+            asset_server: None,
+        };
+        handle_request(&mut ctx, request);
+        rx.try_recv().unwrap().map(|content| {
+            content
+                .into_iter()
+                .filter_map(|c| match c {
+                    ToolContent::Text(t) => Some(t),
+                    ToolContent::Json(v) => Some(v.to_string()),
+                    ToolContent::Png(_) => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+    }
+}
+
+#[test]
+fn every_declared_tool_is_implemented() {
+    let mut rig = Rig::new("dispatch");
+    let defs = tool_defs();
+    let mut names: Vec<&str> = defs.iter().map(|d| d.name).collect();
+    names.sort_unstable();
+    let before = names.len();
+    names.dedup();
+    assert_eq!(before, names.len(), "nom d'outil en double");
+    for def in &defs {
+        // Arguments vides : l'outil doit répondre (résultat ou erreur lisible), jamais
+        // « outil inconnu ».
+        let out = rig.call(def.name, json!({}));
+        if let Err(e) = &out {
+            assert!(
+                !e.contains("inconnu ; outils"),
+                "l'outil « {} » est déclaré mais pas exécuté : {e}",
+                def.name
+            );
+            assert!(!e.is_empty(), "« {} » : erreur vide", def.name);
+        }
+        assert!(
+            def.description.len() >= 20,
+            "« {} » : description trop courte pour une IA",
+            def.name
+        );
+        assert_eq!(def.schema["type"], "object", "« {} » : schéma", def.name);
+        assert_ne!(
+            tool_group(def.name),
+            "autre",
+            "« {} » sans groupe",
+            def.name
+        );
+    }
+}
+
+#[test]
+fn find_tools_and_coverage() {
+    let mut rig = Rig::new("catalog");
+    rig.engine.world.insert_resource(AppTools(vec![ToolDef {
+        name: "spawn_bots",
+        description: "Outil de l'application, pour le test.",
+        schema: json!({ "type": "object", "properties": {} }),
+        permission: Permission::Run,
+    }]));
+    let groups = rig.call("find_tools", json!({})).unwrap();
+    assert!(groups.contains("\"scène\""), "{groups}");
+    assert!(
+        groups.contains("\"serveur\""),
+        "outils d'application : {groups}"
+    );
+    let found = rig
+        .call("find_tools", json!({ "query": "calque" }))
+        .unwrap();
+    assert!(found.contains("sprite_add_layer"), "{found}");
+    let scene = rig.call("find_tools", json!({ "group": "scene" })).unwrap();
+    assert!(scene.contains("remove_component"), "{scene}");
+    let none = rig
+        .call("find_tools", json!({ "query": "zzz" }))
+        .unwrap_err();
+    assert!(none.contains("groupes existants"), "{none}");
+    let coverage = rig.call("tool_coverage", json!({})).unwrap();
+    assert!(coverage.contains("domaines couverts"), "{coverage}");
+    assert!(coverage.contains("\"build\""), "{coverage}");
+}
+
+#[test]
+fn new_scene_and_remove_component() {
+    let mut rig = Rig::new("editing");
+    for i in 0..3 {
+        rig.call(
+            "create_entity",
+            json!({ "components": { "Name": format!("e{i}"), "Transform": { "translation": [0, 0] } } }),
+        )
+        .unwrap();
+    }
+    let err = rig
+        .call("remove_component", json!({ "id": 1, "name": "Sprite" }))
+        .unwrap_err();
+    assert!(err.contains("Sprite"), "{err}");
+    rig.call("remove_component", json!({ "id": 1, "name": "Transform" }))
+        .unwrap();
+    let left = rig.call("get_component", json!({ "id": 1 })).unwrap();
+    assert!(!left.contains("Transform"), "{left}");
+
+    let err = rig.call("new_scene", json!({})).unwrap_err();
+    assert!(err.contains("confirm"), "{err}");
+    rig.call("new_scene", json!({ "confirm": true })).unwrap();
+    assert!(existing_ids(&mut rig.engine.world).is_empty());
+    rig.call("undo", json!({})).unwrap();
+    assert_eq!(existing_ids(&mut rig.engine.world).len(), 3);
+}
+
+#[test]
+fn layers_and_frames() {
+    let mut rig = Rig::new("pixel_layers");
+    rig.call(
+        "sprite_create",
+        json!({ "path": "s/a.sesprite", "width": 4, "height": 4, "frames": 2 }),
+    )
+    .unwrap();
+    let out = rig
+        .call(
+            "sprite_add_layer",
+            json!({ "path": "s/a.sesprite", "name": "ombre" }),
+        )
+        .unwrap();
+    assert!(out.contains("calque 1"), "{out}");
+    let err = rig
+        .call(
+            "anim_remove_frame",
+            json!({ "path": "s/a.sesprite", "frame": 1 }),
+        )
+        .unwrap_err();
+    assert!(err.contains("confirm"), "{err}");
+    rig.call(
+        "anim_remove_frame",
+        json!({ "path": "s/a.sesprite", "frame": 1, "confirm": true }),
+    )
+    .unwrap();
+    let set = rig
+        .call(
+            "sprite_set_layer",
+            json!({ "path": "s/a.sesprite", "layer": 1, "visible": false, "opacity": 128 }),
+        )
+        .unwrap();
+    assert!(set.contains("opacité 128"), "{set}");
+    rig.call(
+        "sprite_remove_layer",
+        json!({ "path": "s/a.sesprite", "layer": 1, "confirm": true }),
+    )
+    .unwrap();
+    let info = rig
+        .call("sprite_preview", json!({ "path": "s/a.sesprite" }))
+        .unwrap();
+    assert!(info.contains("\"frames\""), "{info}");
+    let err = rig
+        .call(
+            "anim_remove_frame",
+            json!({ "path": "s/a.sesprite", "frame": 0, "confirm": true }),
+        )
+        .unwrap_err();
+    assert!(!err.is_empty());
+}

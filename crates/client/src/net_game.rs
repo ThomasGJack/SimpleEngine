@@ -37,8 +37,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use glam::Vec2;
+use bevy_ecs::entity::Entity;
+use glam::{Vec2, Vec3};
 use se_core::{ENGINE_NAME, Engine};
+use se_ecs::{Animator, Camera3d, Transform3d};
 use se_mcp::ScreenshotRequest;
 use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, PROTOCOL_VERSION};
 use se_render::{Camera2d, TextureFilter, WindowRenderer};
@@ -52,15 +54,17 @@ use winit::window::{Window, WindowId};
 use se_resources::{ClientResources, ResourceBundle};
 use se_script::{ScriptHost, register_script_component};
 
+use crate::admin_panel::AdminPanel;
 use crate::capture::Capturer;
 use crate::chat_overlay::ChatOverlay;
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
+use crate::view3d::{self, SceneModels};
 
 const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
                            --bot, --protocol-version, --token, --seconds, --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
-                           --view-height";
+                           --view-height, --admin-token";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -123,6 +127,8 @@ pub struct NetOptions {
     pub resource_cache: Option<PathBuf>,
     /// Hauteur visible de la caméra (m).
     pub view_height: f32,
+    /// Jeton d'administrateur (panneau d'admin en jeu, F10) ; défaut : `SE_ADMIN_TOKEN`.
+    pub admin_token: Option<String>,
 }
 
 fn value(flag: &str, v: Option<String>) -> Result<String> {
@@ -158,6 +164,7 @@ impl NetOptions {
             vsync: true,
             resource_cache: None,
             view_height: VIEW_HEIGHT,
+            admin_token: std::env::var("SE_ADMIN_TOKEN").ok(),
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -211,6 +218,7 @@ impl NetOptions {
                     options.resource_cache = Some(value("--resource-cache", args.next())?.into());
                 }
                 "--view-height" => options.view_height = number("--view-height", args.next())?,
+                "--admin-token" => options.admin_token = Some(value("--admin-token", args.next())?),
                 other => bail!(
                     "option « {other} » inconnue en mode multijoueur ; options : {NET_OPTIONS}"
                 ),
@@ -298,7 +306,12 @@ pub struct NetSession {
     last_notice: Option<(bool, u32)>,
     /// Phase 36 : chat reçu (journal, bulles) et voix mixée.
     pub chat: ChatOverlay,
+    /// Caméra 3D locale qui suit le joueur (monde 3D seulement).
+    camera3d: Option<Entity>,
 }
+
+/// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
+pub const FOLLOW_OFFSET: Vec3 = Vec3::new(0.0, 7.0, 11.0);
 
 impl NetSession {
     /// Connexion au serveur.
@@ -344,6 +357,7 @@ impl NetSession {
             started: Instant::now(),
             last_state: ClientState::Connecting,
             last_notice: None,
+            camera3d: None,
         })
     }
 
@@ -359,6 +373,7 @@ impl NetSession {
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.chat.receive(&mut self.net, dt.as_secs_f64());
+        self.update_3d(dt);
         let notice = self
             .net
             .update_notice()
@@ -390,6 +405,49 @@ impl NetSession {
                 ClientState::Connecting => {}
             }
         }
+    }
+
+    /// Monde 3D : le temps des animations avance localement (le serveur n'envoie que le clip)
+    /// et une caméra locale suit le joueur.
+    fn update_3d(&mut self, dt: Duration) {
+        let world = &mut self.engine.world;
+        let mut animators = world.query::<&mut Animator>();
+        for mut animator in animators.iter_mut(world) {
+            animator.time += dt.as_secs_f32() * animator.speed;
+        }
+        let Some(player) = self.player_position_3d() else {
+            return;
+        };
+        let target = player + Vec3::Y;
+        let transform = Transform3d::from_xyz(
+            player.x + FOLLOW_OFFSET.x,
+            player.y + FOLLOW_OFFSET.y,
+            player.z + FOLLOW_OFFSET.z,
+        );
+        let camera = Camera3d {
+            target: Some(target),
+            ..Camera3d::default()
+        };
+        let world = &mut self.engine.world;
+        match self.camera3d.and_then(|e| world.get_entity_mut(e).ok()) {
+            Some(mut entity) => {
+                entity.insert((transform, camera));
+            }
+            None => self.camera3d = Some(world.spawn((transform, camera)).id()),
+        }
+    }
+
+    /// Position 3D affichée du joueur local (`None` en 2D ou avant le premier instantané).
+    #[must_use]
+    pub fn player_position_3d(&self) -> Option<Vec3> {
+        let id = self.net.player()?;
+        let remote = self.net.entities().get(&id)?;
+        if !remote.components.contains_key(se_net::TRANSFORM3D) {
+            return None;
+        }
+        let pose = self.net.display_pose(id)?;
+        let p = pose.transform.translation;
+        Some(Vec3::new(p.x, pose.height, -p.y))
     }
 
     /// `true` quand il faut quitter (durée écoulée).
@@ -515,8 +573,10 @@ struct NetApp {
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
     textures: SceneTextures,
+    models: SceneModels,
     update_screen: UpdateScreen,
     audio: Option<se_audio::AudioEngine>,
+    admin_panel: AdminPanel,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
     last_frame: Instant,
@@ -580,6 +640,17 @@ impl NetApp {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
+        if view3d::has_3d(&mut self.session.engine.world) {
+            view3d::render_window(
+                renderer,
+                &mut self.session.engine.world,
+                &self.session.engine.registry,
+                1.0,
+                &mut self.models,
+            )?;
+            self.finish_frame(event_loop);
+            return Ok(());
+        }
         let mut load = |path: &Path| {
             let img = crate::view::load_image(path)?;
             let size = (img.width(), img.height());
@@ -593,6 +664,12 @@ impl NetApp {
             &mut load,
         )?;
         let size = renderer.size();
+        sprites.extend(self.admin_panel.sprites(
+            &self.session.net,
+            renderer,
+            &self.camera,
+            size,
+        )?);
         sprites.extend(self.update_screen.sprites(
             self.session.net.update_notice(),
             renderer,
@@ -607,6 +684,11 @@ impl NetApp {
                 .sprites(renderer, &self.camera, size, &position_of)?,
         );
         renderer.render(&self.camera, &sprites)?;
+        self.finish_frame(event_loop);
+        Ok(())
+    }
+
+    fn finish_frame(&mut self, event_loop: &ActiveEventLoop) {
         if self.last_title.elapsed() >= Duration::from_millis(250) {
             if let Some(window) = &self.window {
                 window.set_title(&format!("{ENGINE_NAME} — {}", self.session.status()));
@@ -616,7 +698,6 @@ impl NetApp {
         if self.session.finished() {
             event_loop.exit();
         }
-        Ok(())
     }
 }
 
@@ -682,7 +763,9 @@ impl ApplicationHandler for NetApp {
             } => match state {
                 ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
                 ElementState::Pressed => {
-                    self.pressed.insert(code);
+                    if !self.admin_panel.key(code, &mut self.session.net) {
+                        self.pressed.insert(code);
+                    }
                 }
                 ElementState::Released => {
                     self.pressed.remove(&code);
@@ -709,6 +792,7 @@ impl ApplicationHandler for NetApp {
 fn run_window(options: NetOptions) -> Result<()> {
     let assets = options.assets.clone();
     let screenshot = options.screenshot.clone();
+    let admin_token = options.admin_token.clone();
     let session = NetSession::new(options)?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -719,7 +803,9 @@ fn run_window(options: NetOptions) -> Result<()> {
         renderer: None,
         update_screen: UpdateScreen::new(assets.clone()),
         audio: None,
-        textures: SceneTextures::new(assets),
+        admin_panel: AdminPanel::new(assets.clone(), admin_token),
+        textures: SceneTextures::new(assets.clone()),
+        models: SceneModels::new(assets),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
         pressed: HashSet::new(),
         last_frame: now,

@@ -230,6 +230,18 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | MCP | `screenshot` accepte `eye` / `look_at` en 3D (point de vue libre sans modifier la scène) | L'IA vérifie son travail sous plusieurs angles |
 | Scène de test | `tools/blender/village.py` (Blender 4.2+ ou module `bpy`) génère `assets/models/village.glb` et `tonneau.glb` | Vraie chaîne Blender → moteur, reproductible |
 
+## 3D multijoueur (phase 18)
+
+- Animations squelettiques glTF lues avec le modèle (`Skeleton`), skinning sur GPU : matrices d'os de toutes les instances dans un seul tampon de stockage, décalage par instance ; pipelines statique et skinné séparés.
+- Composant `Animator` (clip, temps, vitesse, boucle) : l'état d'animation vit dans l'ECS, avancé à pas fixe par `advance_animators`, interpolé au rendu.
+- Physique 3D : `rapier3d` 0.36 (`enhanced-determinism`), mêmes principes que la 2D (ordre stable par `EntityId`, avertissements lisibles). Composants `RigidBody3d` / `Collider3d` (boîte, sphère, capsule).
+- Outil MCP `inspect_model` : l'IA connaît les clips, os et dimensions d'un `.glb` sans GPU avant de l'utiliser.
+- Réseau 3D : le jeu se joue dans le **plan au sol (X, −Z)**. AOI, delta, quantification et prédiction réutilisent tels quels le code 2D de la phase 9 ; les instantanés de dimension 3 ajoutent la hauteur (i16, f32 pour le joueur local) et un octet de drapeaux. La rotation transmise est le lacet (les avatars regardent où ils marchent, règle partagée serveur / client : `apply_input_facing`).
+- Animation des avatars : le serveur n'envoie pas `Animator` (son temps change à chaque tick) mais un drapeau « en mouvement » (avec 200 ms d'hystérésis) ; chaque client choisit `walk_clip` / `idle_clip` (reçus dans `welcome`) et avance le temps lui-même. Mesuré : 20,9 Ko/s par client en renvoyant l'`Animator` en JSON, 16,1 Ko/s avec le drapeau (200 bots visibles).
+- Champs locaux (`LOCAL_FIELDS`) : un composant répliqué peut avoir des champs calculés par le client (`Animator.time`) qui ne voyagent jamais et sont gardés côté client.
+- Avatars 3D côté serveur : capsule `rapier3d` cinématique (déplacée par les entrées, pousse les objets dynamiques). La caméra 3D reste locale à chaque client (elle suit son joueur).
+- Validation : 200 bots 3D + 2 vrais clients, tick moyen 5,2 ms (max 6,8 ms) à 20 Hz en release, mesuré par `server_metrics`.
+
 ## Réseau client / serveur (phase 8)
 
 | Sujet | Décision | Raison |
@@ -313,3 +325,59 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Traduction IA | Chaque message destiné à un joueur d'une autre langue (`/lang`) crée une tâche ; l'IA la traite par MCP (`chat_pending_translations` → `chat_submit_translation`) ou un `Translator` branché dans le serveur | Aucune clé d'API ni appel réseau dans le moteur ; l'IA qui pilote le serveur fait la traduction |
 | Bulles | Côté client, une bulle par entité (la plus récente), dessinée avec `se_ui` au-dessus de la position interpolée | egui réservé à l'éditeur |
 | Bots | `voice_bots_talk` : sinus par bot, une trame par 20 ms | Test de charge de la voix sans micro |
+## Comptes, liste de serveurs, file d'attente (phase 37, 2026-12-19)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_lobby` (+ binaire `semaster`) ; le branchement sur les connexions vit dans `crates/net/src/server/lobby.rs` | Logique testable seule ; modifications de `server.rs` minimes (3 autres phases y travaillent) |
+| Dépendances | Aucune nouvelle dépendance obligatoire : `axum`, `tokio`, `ureq`, `steamworks`, `renet2_netcode` déjà présents. Feature optionnelle `https` de `se_lobby` = `ureq/rustls` (ajoute `rustls`, `ring`/`aws-lc-rs`, `webpki-roots` au `Cargo.lock`, compilés seulement si la feature est activée) | Discord et l'API Web Steam sont en HTTPS ; sans la feature, seuls les tests (faux HTTP) et le serveur maître local en `http://` marchent |
+| Protocole | `PROTOCOL_VERSION` 4 → 5 : `hello` porte `account` et `password` (optionnels), message `queued { position, total, slots }` ajouté **en fin** de `ServerMessage`, refus `server_full`, `not_whitelisted`, `auth_failed`, `wrong_password` | Ancien client → « Mets à jour via Steam » comme avant |
+| File d'attente | Places `netcode` = `slots + queue_size` (défaut 256) ; les connexions en file restent connectées et reçoivent leur position à chaque changement ; entrée à chaque tick dans l'ordre : comptes `priority` d'abord, puis numéro d'arrivée ; file pleine → refus `server_full` | Entrée strictement dans l'ordre, sans reconnexion ; validé par 1200 arrivées / 1000 places |
+| Comptes | Identifiant `fournisseur:id` (`steam:…`, `discord:…`, `dev:…`) ; preuve vérifiée sur un fil dédié (`Authenticator`), jamais dans le tick ; un compte vérifié a la clé de session `account:<id>` (sauvegarde PostgreSQL par compte) ; même compte deux fois → refus | Le compte est lié au jeton de session ; un appel HTTP lent ne bloque pas les 20 Hz |
+| Steam | App ID **480** pour tous les tests ; vérification par l'API Web (`SE_STEAM_WEB_API_KEY`) ou par le SDK (feature `steam`, `SteamworksProvider`) | Décision de la phase 16 |
+| Discord | OAuth2 (code d'autorisation → jeton → `/users/@me`) via un `HttpClient` injectable ; testé avec un faux serveur | Pas de réseau ni de secret dans les tests |
+| Serveur maître | HTTP axum (`/v1/heartbeat`, `/v1/unregister`, `/v1/servers?filtres`), entrée expirée après 30 s sans battement (défaut ; battement toutes les 10 s), adresse = IP source de la requête (une adresse annoncée doit avoir la même IP) | Simple, sans base ; un serveur ne peut pas en annoncer un autre. C'est un service public (bind `0.0.0.0` possible), distinct du MCP qui reste sur 127.0.0.1 |
+| Favoris | `favorites.json` versionné dans `se_platform::user_data_dir(<jeu>)` | Côté joueur, même dossier que les réglages |
+| Liste blanche | Fichier TOML versionné (`[lobby] whitelist`), modifié par MCP (`whitelist_add/remove`) ; refus clair avec le compte présenté | Pilotable par l'IA |
+| Steam Datagram Relay | `SdrServerSocket` / `SdrClientSocket` (feature `steam`) = sockets `renet2_netcode` au-dessus de `ISteamNetworkingMessages`, pairs adressés par une IPv6 privée dérivée du SteamID ; `[lobby] transport = "udp" \| "steam_relay" \| "both"` ; compilé et vérifié par clippy, **non testé en réel** (il faut deux clients Steam connectés) | Même protocole `netcode` au-dessus des deux transports |
+
+
+## Agents IA et autonomie (phase 45)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_agents` (`crates/agents`), aucune nouvelle dépendance (réutilise `rmcp`, `axum`, `ureq`, `sha2`, `tokio` du workspace) | |
+| Modèles | Interface `LlmProvider` ; seul le faux fournisseur `ScriptedProvider` est livré. Aucun appel à une API payante sans l'accord de Thomas | Le chat IA intégré reste hors périmètre (décision « client MCP externe ») |
+| Rôles | 6 rôles (level design, script, art, QA, économie, traduction), chacun limité à une liste d'outils MCP ; QA ne modifie rien | Un agent ne sort pas de son métier |
+| Exécution | Les agents appellent les mêmes outils que le serveur MCP (`se_mcp::handle_request`) : `Command`, undo, journal IA (client `agent:<nom>`) | Règle d'or 2 |
+| Sessions | JSON versionné (`.simpleengine/sessions/*.json`) ; rejeu sans modèle, résultat par résultat | Gratuit et reproductible |
+| Coût | `prices.toml` (prix par million de tokens et par modèle) ; modèle absent = 0 (local) ; `Budget` (tokens, coût) arrête l'agent | |
+| Branches | Copies de scène dans `.simpleengine/branches/` ; fusion à trois voies par entité (clé `Name`) et composant ; conflit = rien n'est écrit | Pas de dépendance à Git pour les scènes |
+| Mode nuit | `night.toml` ; un fil par agent, une branche `nuit-<agent>` ; fusion seulement si la vérification passe, puis revérification de `main` (retour arrière sinon) ; rapport du matin en Markdown | « Rien ne casse pendant la nuit » |
+| MCP distant | Passerelle de flotte : jetons OAuth 2 `client_credentials` (secrets hachés SHA-256, durée limitée, portée = permissions, révocables). Elle écoute **uniquement sur 127.0.0.1** comme le serveur du moteur ; l'accès depuis une autre machine passe par un tunnel choisi par l'exploitant | `CLAUDE.md` interdit d'exposer le MCP hors localhost : à rediscuter avec Thomas si besoin |
+## Génération de contenu (phase 46)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_gen` (`crates/gen`), dépendances déjà présentes (`image`, `serde`, `toml`) | |
+| Fournisseurs | Traits `ModelProvider`, `TextureProvider`, `AudioProvider` ; seul le générateur intégré (local, gratuit, déterministe) est livré. Un service payant (texte → 3D, musique, voix) ne se branche qu'avec l'accord de Thomas | Pas de clé API sans accord |
+| Texte → 3D | Recettes de formes low poly reconnues par mots-clés (26 objets), variées par la graine ; un objet inconnu donne une erreur qui liste les objets connus | Résultat immédiat et reproductible |
+| Image → 3D | Extrusion de la silhouette (alpha ou fond = pixel du coin), 48 px au plus, couleurs ramenées à la palette | |
+| Pipeline | Soudure des sommets (normales gardées : arêtes vives), UV triplanaires (1 m = 1 tuile), LOD par grille chaînés (25 m, 60 m), squelette humanoïde 7 os, peau rigide | |
+| Format | `.glb` écrit à la main (glTF 2.0, `skin` compris) ; LOD dans des fichiers `<nom>_lodN.glb` ; manifeste `generated.json` versionné | Lisible par Blender et par `se_render` |
+| Style | `style.toml` : palette par rôle de matériau (bois, feuillage, pierre, toit…), rugosité, variation, budget de triangles, côtés des formes rondes, références (palette tirée par k-moyennes) ; note de cohérence (écart de couleur + budget) | « Style cohérent » mesurable |
+| Audio | WAV PCM 16 bits 44,1 kHz (lu par `kira`) : bruitages synthétisés, musique selon l'humeur, voix « babillage » | Pas de dépendance de synthèse vocale |
+
+## Un jeu en une conversation (phase 47)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_gamegen` (`crates/gamegen`), aucune nouvelle dépendance | |
+| Lecture de la description | Mots-clés FR/EN déterministes (modèle, décor, métiers, nombre de joueurs) ; c'est l'IA connectée par MCP qui reformule ou enchaîne les outils. Aucun service payant | Pas de clé API sans accord |
+| Source de vérité | `data/*.json` versionnés (spec, niveau, PNJ, quêtes, économie) ; la scène et `server/coeur.luau` en sont régénérés à chaque outil | Tout en texte, modifiable par l'IA |
+| État du jeu | Argent, métier, quête, étape, paies dans le composant `Data` du joueur ; le script Luau ne garde que des tables de données constantes | Règle d'or n° 1 (état dans l'ECS) |
+| Joueurs | Reconnus par leur sprite (`net/player_16.png`, fixé dans le `.seserver` généré) | `Player` n'est pas un composant exposé aux scripts |
+| Gameplay RP | Embauche à 2 m d'un PNJ employeur, étapes de quête à 2–3 m, paie tous les `pay_interval_secs` ; tout est décidé par le serveur | Serveur autoritaire |
+| Équilibrage | Salaires dans 75–135 % du médian, argent de départ ≈ 1 h de salaire, prix bornés, récompense = étapes × `quest_reward_per_step` (± 30 %) | Règles simples et explicables |
+| Emplacement | Outils MCP : jeux dans `<racine du projet>/games/<nom>/` ; `create_game` et `generate_level` demandent `confirm` avant de remplacer | Confirmation avant écrasement |
+| Modèles MMO, survie, life, ferme | Même socle (lieux, PNJ, métiers, quêtes, économie) avec des métiers par défaut propres ; leurs mécaniques propres (combat, faim, besoins, cultures) viennent avec les phases 48 à 54 | Une phase à la fois |

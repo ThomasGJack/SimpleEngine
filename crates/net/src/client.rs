@@ -6,6 +6,8 @@
 //!   traitées par le serveur sont rejouées (réconciliation). L'écart éventuel est résorbé
 //!   en douceur à l'affichage.
 //! - Autres entités : affichées ≈ 100 ms dans le passé, interpolées entre deux instantanés.
+//! - 3D (phase 18) : même logique dans le plan au sol (X, −Z), plus la hauteur ; le miroir
+//!   reçoit un `Transform3d`. Le temps des `Animator` est calculé ici (champ local).
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
@@ -17,18 +19,21 @@ use glam::Vec2;
 use renet2::RenetClient;
 use renet2_netcode::{ClientAuthentication, NetcodeClientTransport, generate_random_bytes};
 use se_core::SceneOrder;
-use se_ecs::{ComponentRegistry, SerializedComponents, Transform};
+use se_ecs::{Animator, ComponentRegistry, SerializedComponents, Transform, Transform3d};
 
 use crate::NetError;
-use crate::interpolation::{InterpolationBuffer, ServerClock};
+use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock};
 use crate::lag::{LagSettings, LaggySocket};
-use crate::movement::{DEFAULT_PLAYER_SPEED, MoveInput, apply_input};
+use crate::movement::{
+    DEFAULT_PLAYER_SPEED, MoveInput, apply_input, apply_input_facing, from_plane, plane_of,
+};
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, INPUT_REDUNDANCY, InputFrame,
-    NETCODE_PROTOCOL_ID, PROTOCOL_VERSION, ServerMessage, Snapshot, connection_config, decode_json,
-    encode_json,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, FLAG_AVATAR, FLAG_MOVING,
+    INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
+    SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, connection_config, decode_json, encode_json,
 };
 use crate::replication::TRANSFORM;
+use crate::replication::{ReplicationRegistry, TRANSFORM3D};
 
 /// Retard d'affichage des entités distantes par défaut.
 pub const DEFAULT_INTERPOLATION_DELAY: Duration = Duration::from_millis(100);
@@ -71,6 +76,10 @@ pub struct ClientOptions {
     /// Reconnexion automatique après une coupure : durée maximale des essais
     /// ([`RECONNECT_WINDOW`] par défaut ; zéro = désactivée).
     pub reconnect_for: Duration,
+    /// Phase 37 : preuve de compte (Steam, Discord, dev) jointe au `hello`.
+    pub account: Option<se_lobby::AccountProof>,
+    /// Phase 37 : mot de passe du serveur.
+    pub password: Option<String>,
 }
 
 impl ClientOptions {
@@ -85,8 +94,21 @@ impl ClientOptions {
             lag: LagSettings::default(),
             interpolation_delay: DEFAULT_INTERPOLATION_DELAY,
             reconnect_for: RECONNECT_WINDOW,
+            account: None,
+            password: None,
         }
     }
+}
+
+/// Phase 37 : place dans la file d'attente du serveur (serveur plein).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueStatus {
+    /// Position (1 = prochain à entrer).
+    pub position: u32,
+    /// Personnes en file.
+    pub total: u32,
+    /// Places de jeu du serveur.
+    pub slots: u32,
 }
 
 /// État de la connexion.
@@ -146,12 +168,25 @@ impl UpdateNotice {
     }
 }
 
+/// Message du serveur à afficher (phase 39) : annonce, kick, ban, mute, réponse admin.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerNotice {
+    /// Type.
+    pub kind: NoticeKind,
+    /// Texte.
+    pub message: String,
+    /// Réception.
+    pub received: Instant,
+}
+
 /// Entité répliquée vue par le client.
 #[derive(Debug, Clone)]
 pub struct RemoteEntity {
     /// Composants répliqués (JSON des scènes), `Transform` compris.
     pub components: SerializedComponents,
     buffer: InterpolationBuffer,
+    /// Drapeaux 3D du dernier instantané (avatar, en mouvement).
+    pub flags: u8,
 }
 
 #[derive(Debug, Clone)]
@@ -161,6 +196,8 @@ struct Welcome {
     session_token: String,
     tick_rate: f64,
     player_speed: f32,
+    /// Animations des avatars 3D (marche, repos).
+    avatar_clips: Option<(String, String)>,
 }
 
 /// Statistiques de prédiction (tests, titre de la fenêtre).
@@ -193,6 +230,10 @@ pub struct NetClient {
     predicted: Option<Transform>,
     previous_predicted: Option<Transform>,
     correction: Vec2,
+    /// Hauteur du joueur local au dernier instantané (3D).
+    own_height: f32,
+    /// Le serveur envoie des instantanés 3D (prédiction orientée vers la marche).
+    three_d: bool,
     stats: PredictionStats,
     mirror: HashMap<u32, Entity>,
     connecting_for: Duration,
@@ -211,6 +252,10 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Phase 37 : position en file d'attente (effacée à l'entrée en jeu).
+    queue: Option<QueueStatus>,
+    /// Messages du serveur reçus (les 20 derniers).
+    notices: VecDeque<ServerNotice>,
     /// Phase 36 : messages de chat et trames de voix reçus, pas encore lus.
     social: SocialInbox,
 }
@@ -233,6 +278,28 @@ impl NetClient {
     #[must_use]
     pub fn update_notice(&self) -> Option<&UpdateNotice> {
         self.update.as_ref()
+    }
+
+    /// Messages du serveur reçus (annonces, sanctions, réponses du panneau d'admin), du plus
+    /// ancien au plus récent.
+    #[must_use]
+    pub fn notices(&self) -> &VecDeque<ServerNotice> {
+        &self.notices
+    }
+
+    /// Envoie une commande du panneau d'admin (`/kick nom raison`…) avec le jeton
+    /// d'administrateur. La réponse arrive dans [`Self::notices`]. Renvoie `false` hors jeu.
+    pub fn send_admin(&mut self, token: &str, command: &str) -> bool {
+        if self.state != ClientState::Connected {
+            return false;
+        }
+        let message = ClientMessage::Admin {
+            token: token.to_owned(),
+            command: command.to_owned(),
+        };
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(&message));
+        true
     }
 
     /// Paquets de ressources reçus depuis le dernier appel (JSON d'un
@@ -294,6 +361,8 @@ impl NetClient {
             predicted: None,
             previous_predicted: None,
             correction: Vec2::ZERO,
+            own_height: 0.0,
+            three_d: false,
             stats: PredictionStats::default(),
             mirror: HashMap::new(),
             connecting_for: Duration::ZERO,
@@ -306,7 +375,15 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            queue: None,
+            notices: VecDeque::new(),
         })
+    }
+
+    /// Phase 37 : position dans la file d'attente, tant que le serveur est plein.
+    #[must_use]
+    pub fn queue_status(&self) -> Option<QueueStatus> {
+        self.queue
     }
 
     /// Reconnexions automatiques réussies depuis le début.
@@ -500,6 +577,8 @@ impl NetClient {
                 protocol_version: self.options.protocol_version,
                 name: self.options.name.clone(),
                 session_token: self.options.session_token.clone(),
+                account: self.options.account.clone(),
+                password: self.options.password.clone(),
             };
             self.client
                 .send_message(CHANNEL_RELIABLE, encode_json(&hello));
@@ -582,7 +661,7 @@ impl NetClient {
         }
         let dt = self.step().as_secs_f32();
         self.previous_predicted = Some(predicted);
-        self.predicted = Some(apply_input(predicted, input, dt, speed));
+        self.predicted = Some(self.step_input(predicted, input, dt, speed));
         let recent: Vec<(u32, MoveInput)> = self
             .pending
             .iter()
@@ -597,6 +676,15 @@ impl NetClient {
                 inputs: recent.iter().map(|(_, i)| *i).collect(),
             };
             self.client.send_message(CHANNEL_UNRELIABLE, frame.encode());
+        }
+    }
+
+    /// Règle de déplacement partagée avec le serveur (3D : l'avatar regarde où il va).
+    fn step_input(&self, transform: Transform, input: MoveInput, dt: f32, speed: f32) -> Transform {
+        if self.three_d {
+            apply_input_facing(transform, input, dt, speed)
+        } else {
+            apply_input(transform, input, dt, speed)
         }
     }
 
@@ -615,6 +703,8 @@ impl NetClient {
                 session_token,
                 tick_rate,
                 player_speed,
+                walk_clip,
+                idle_clip,
                 ..
             } => {
                 if self.reconnect_since.take().is_some() {
@@ -637,10 +727,12 @@ impl NetClient {
                     session_token,
                     tick_rate,
                     player_speed,
+                    avatar_clips: walk_clip.zip(idle_clip),
                 });
                 self.state = ClientState::Connected;
                 self.silence = Duration::ZERO;
                 self.update = None;
+                self.queue = None;
             }
             ServerMessage::Reject { message, .. } => {
                 self.state = ClientState::Rejected(message);
@@ -648,11 +740,17 @@ impl NetClient {
             }
             ServerMessage::Spawn { net_id, components } => {
                 let mut buffer = InterpolationBuffer::default();
-                if let Some(t) = transform_of(&components) {
-                    buffer.push(f64::from(self.last_snapshot_tick), t);
+                if let Some(pose) = pose_of(&components) {
+                    buffer.push_pose(f64::from(self.last_snapshot_tick), pose);
                 }
-                self.entities
-                    .insert(net_id, RemoteEntity { components, buffer });
+                self.entities.insert(
+                    net_id,
+                    RemoteEntity {
+                        components,
+                        buffer,
+                        flags: 0,
+                    },
+                );
             }
             ServerMessage::Update { net_id, components } => {
                 if let Some(entity) = self.entities.get_mut(&net_id) {
@@ -675,6 +773,21 @@ impl NetClient {
                     restarting: false,
                 });
             }
+            ServerMessage::Notice { kind, message } => {
+                if matches!(kind, NoticeKind::Kick | NoticeKind::Ban) {
+                    // Expulsé : pas de reconnexion automatique avec le jeton.
+                    self.state = ClientState::Rejected(message.clone());
+                    self.client.disconnect();
+                }
+                self.notices.push_back(ServerNotice {
+                    kind,
+                    message,
+                    received: Instant::now(),
+                });
+                while self.notices.len() > 20 {
+                    self.notices.pop_front();
+                }
+            }
             ServerMessage::Restarting { message } => {
                 self.update = Some(UpdateNotice {
                     message,
@@ -683,6 +796,17 @@ impl NetClient {
                 });
                 // Le serveur s'arrête : inutile d'attendre la fin du délai de `netcode`.
                 self.start_reconnect("le serveur redémarre".to_owned());
+            }
+            ServerMessage::Queued {
+                position,
+                total,
+                slots,
+            } => {
+                self.queue = Some(QueueStatus {
+                    position,
+                    total,
+                    slots,
+                });
             }
         }
     }
@@ -698,17 +822,21 @@ impl NetClient {
         // Instant affiché à l'écran juste avant cet instantané (voir `push_after`).
         let shown = self.render_tick();
         self.clock.observe(tick);
+        self.three_d = snapshot.dimension == SNAPSHOT_DIMENSION_3D;
         let player = self.player();
         for e in snapshot.own.iter().chain(&snapshot.entities) {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
                 continue; // apparition pas encore reçue (canal fiable)
             };
-            let mut transform = transform_of(&entity.components).unwrap_or_default();
-            transform.translation = e.position;
-            transform.rotation = e.rotation;
-            entity.buffer.push_after(tick, transform, previous, shown);
+            let mut pose = pose_of(&entity.components).unwrap_or_default();
+            pose.transform.translation = e.position;
+            pose.transform.rotation = e.rotation;
+            pose.height = e.height;
+            entity.buffer.push_pose_after(tick, pose, previous, shown);
+            entity.flags = e.flags;
             if Some(e.net_id) == player {
-                self.reconcile(transform, snapshot.ack_input);
+                self.own_height = e.height;
+                self.reconcile(pose.transform, snapshot.ack_input);
             }
         }
     }
@@ -724,7 +852,7 @@ impl NetClient {
         let dt = self.step().as_secs_f32();
         let mut replayed = server;
         for (_, input) in &self.pending {
-            replayed = apply_input(replayed, *input, dt, speed);
+            replayed = self.step_input(replayed, *input, dt, speed);
         }
         match self.predicted {
             None => {
@@ -754,18 +882,27 @@ impl NetClient {
     /// autres : état du serveur ≈ `interpolation_delay` dans le passé.
     #[must_use]
     pub fn display_transform(&self, net_id: u32) -> Option<Transform> {
+        self.display_pose(net_id).map(|p| p.transform)
+    }
+
+    /// Comme [`NetClient::display_transform`], avec la hauteur (3D).
+    #[must_use]
+    pub fn display_pose(&self, net_id: u32) -> Option<NetPose> {
         if Some(net_id) == self.player()
             && let (Some(previous), Some(current)) = (self.previous_predicted, self.predicted)
         {
             let alpha = (self.accumulator.as_secs_f64() * self.tick_rate()) as f32;
             let mut shown = previous.lerp(&current, alpha.clamp(0.0, 1.0));
             shown.translation += self.correction;
-            return Some(shown);
+            return Some(NetPose {
+                transform: shown,
+                height: self.own_height,
+            });
         }
         let entity = self.entities.get(&net_id)?;
         match self.render_tick() {
-            Some(tick) => entity.buffer.sample(tick),
-            None => transform_of(&entity.components),
+            Some(tick) => entity.buffer.sample_pose(tick),
+            None => pose_of(&entity.components),
         }
     }
 
@@ -793,7 +930,7 @@ impl NetClient {
         });
         let ids: Vec<u32> = self.entities.keys().copied().collect();
         for net_id in ids {
-            let display = self.display_transform(net_id);
+            let display = self.display_pose(net_id);
             let Some(remote) = self.entities.get(&net_id) else {
                 continue;
             };
@@ -805,21 +942,46 @@ impl NetClient {
                 continue;
             };
             for (name, value) in &remote.components {
-                if name == TRANSFORM {
+                if name == TRANSFORM || name == TRANSFORM3D {
                     continue;
                 }
-                // Réécrit seulement si la valeur a changé (évite des allocations inutiles).
+                // Réécrit seulement si la valeur a changé (évite des allocations inutiles) ;
+                // les champs locaux (temps d'animation) ne comptent pas et sont gardés.
                 let same = registry
                     .get(entity_mut.world(), entity, name)
                     .ok()
                     .flatten()
-                    .is_some_and(|v| &v == value);
+                    .is_some_and(|mut v| {
+                        ReplicationRegistry::strip_local(name, &mut v);
+                        &v == value
+                    });
                 if !same {
                     let _ = registry.insert(&mut entity_mut, name, value.clone());
                 }
             }
-            if let Some(t) = display {
-                entity_mut.insert(t);
+            // Avatar 3D : marche ou repos selon le drapeau de l'instantané.
+            if remote.flags & FLAG_AVATAR != 0
+                && let Some((walk, idle)) =
+                    self.welcome.as_ref().and_then(|w| w.avatar_clips.as_ref())
+            {
+                let clip = if remote.flags & FLAG_MOVING != 0 {
+                    walk
+                } else {
+                    idle
+                };
+                if entity_mut.get::<Animator>().is_none_or(|a| a.clip != *clip) {
+                    entity_mut.insert(Animator::new(clip.clone()));
+                }
+            }
+            if let Some(pose) = display {
+                match transform3d_of(&remote.components) {
+                    Some(base) => {
+                        entity_mut.insert(from_plane(&base, &pose.transform, pose.height));
+                    }
+                    None => {
+                        entity_mut.insert(pose.transform);
+                    }
+                }
             }
         }
     }
@@ -836,4 +998,19 @@ fn transform_of(components: &SerializedComponents) -> Option<Transform> {
     components
         .get(TRANSFORM)
         .and_then(|v| serde_json::from_value(v.clone()).ok())
+}
+
+fn transform3d_of(components: &SerializedComponents) -> Option<Transform3d> {
+    components
+        .get(TRANSFORM3D)
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+}
+
+/// Pose réseau d'une entité d'après ses composants (3D projetée au sol, sinon 2D).
+fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
+    if let Some(t3) = transform3d_of(components) {
+        let (transform, height) = plane_of(&t3);
+        return Some(NetPose { transform, height });
+    }
+    transform_of(components).map(NetPose::flat)
 }
