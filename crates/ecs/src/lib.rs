@@ -39,7 +39,7 @@ pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3
 pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
 pub use material::{
-    DecalShape, Decal3d, EmitterShape, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter,
+    Decal3d, DecalShape, EmitterShape, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter,
     Pattern, RenderStyle, Shading, Style,
 };
 pub use registry::{ComponentRegistry, SerializedComponents};

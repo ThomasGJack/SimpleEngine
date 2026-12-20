@@ -236,7 +236,8 @@ struct StyleUniform {
 
 struct GpuEmitter {
     uniforms: wgpu::Buffer,
-    particles: wgpu::Buffer,
+    /// Gardé vivant : lié aux groupes de simulation et de dessin.
+    _particles: wgpu::Buffer,
     sim_group: wgpu::BindGroup,
     draw_group: wgpu::BindGroup,
     capacity: u32,
@@ -308,7 +309,12 @@ fn depth_binding() -> wgpu::BindingType {
     }
 }
 
-fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+fn buffer(
+    device: &wgpu::Device,
+    label: &str,
+    size: u64,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: size.max(16),
@@ -472,11 +478,12 @@ impl EffectsRenderer {
                 layout_entry(2, wgpu::ShaderStages::FRAGMENT, depth_binding()),
             ],
         });
-        let decal_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("se_render.decal"),
-            bind_group_layouts: &[Some(&decal_layout)],
-            immediate_size: 0,
-        });
+        let decal_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.decal"),
+                bind_group_layouts: &[Some(&decal_layout)],
+                immediate_size: 0,
+            });
         // Multiplicatif : résultat = destination × couleur du décal.
         let multiply = wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -530,11 +537,12 @@ impl EffectsRenderer {
                 layout_entry(2, wgpu::ShaderStages::FRAGMENT, depth_binding()),
             ],
         });
-        let style_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("se_render.style"),
-            bind_group_layouts: &[Some(&style_layout)],
-            immediate_size: 0,
-        });
+        let style_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.style"),
+                bind_group_layouts: &[Some(&style_layout)],
+                immediate_size: 0,
+            });
         let style_pipeline = render(
             "se_render.style",
             &style_pipeline_layout,
@@ -594,11 +602,8 @@ impl EffectsRenderer {
             wgpu::BufferUsages::STORAGE,
         );
         // Tampon neuf : particules mortes (durée de vie 0).
-        gpu.queue.write_buffer(
-            &particles,
-            0,
-            &vec![0u8; capacity as usize * 32],
-        );
+        gpu.queue
+            .write_buffer(&particles, 0, &vec![0u8; capacity as usize * 32]);
         let uniform_binding = wgpu::BindingResource::Buffer(wgpu::BufferBinding {
             buffer: &uniforms,
             offset: 0,
@@ -634,7 +639,7 @@ impl EffectsRenderer {
         });
         GpuEmitter {
             uniforms,
-            particles,
+            _particles: particles,
             sim_group,
             draw_group,
             capacity,

@@ -24,6 +24,8 @@ pub struct SceneModels {
     by_path: HashMap<String, ModelId>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
     fields: HashMap<Entity, (String, FieldId)>,
+    /// Shaders de matériaux (phase 23), relus à chaud.
+    shaders: crate::effects3d::ShaderCache,
 }
 
 /// Moteur de rendu qui accepte des champs d'occurrences (fenêtre ou hors écran).
@@ -143,8 +145,10 @@ impl SceneModels {
     /// Cache vide ; les modèles sont cherchés dans `asset_root`.
     #[must_use]
     pub fn new(asset_root: impl Into<PathBuf>) -> Self {
+        let asset_root = asset_root.into();
         Self {
-            asset_root: asset_root.into(),
+            shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
+            asset_root,
             by_path: HashMap::new(),
             fields: HashMap::new(),
         }
@@ -214,6 +218,16 @@ pub struct Scene3d {
     pub water: Vec<WaterSurface>,
     /// Zones d'herbe.
     pub grass: Vec<GrassPatch>,
+    /// Temps de la scène en secondes (particules, shaders animés).
+    pub time: f32,
+    /// Shaders de matériaux à résoudre : (indice dans `instances`, chemin `.wgsl`).
+    pub shader_requests: Vec<(usize, String)>,
+    /// Émetteurs de particules (phase 23).
+    pub particles: Vec<se_render::ParticleSystem>,
+    /// Décals (phase 23).
+    pub decals: Vec<se_render::DecalInstance>,
+    /// Style de l'image (phase 23).
+    pub style: se_render::StyleSettings,
 }
 
 /// Sprite 2.5D à placer face à la caméra.
@@ -331,6 +345,34 @@ impl Scene3d {
     }
 }
 
+/// Donne à chaque instance l'identifiant de son shader de matériau (chargé ou rechargé à
+/// chaud). Renvoie les erreurs (chemin, ligne, colonne) ; l'instance garde alors le shader
+/// du moteur, ou la dernière version valide.
+pub fn resolve_shaders(
+    scene: &mut Scene3d,
+    models: &mut SceneModels,
+    host: &mut dyn crate::effects3d::ShaderHost,
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (index, path) in std::mem::take(&mut scene.shader_requests) {
+        match models.shaders.resolve(host, &path) {
+            Ok(id) => {
+                if let Some(m) = scene
+                    .instances
+                    .get_mut(index)
+                    .and_then(|i| i.material.as_mut())
+                {
+                    m.shader = Some(id);
+                }
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+    errors.sort();
+    errors.dedup();
+    errors
+}
+
 impl Scene3d {
     /// Modèles + sprites 2.5D tournés vers une caméra placée en `eye`.
     #[must_use]
@@ -342,6 +384,7 @@ impl Scene3d {
             tint: b.tint,
             pose: None,
             joints: None,
+            material: None,
         }));
         out
     }
@@ -360,6 +403,8 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::Environment>,
             bevy_ecs::query::With<se_ecs::Water>,
             bevy_ecs::query::With<se_ecs::GrassField>,
+            bevy_ecs::query::With<se_ecs::ParticleEmitter>,
+            bevy_ecs::query::With<se_ecs::Decal3d>,
         )>>()
         .iter(world)
         .next()
@@ -390,6 +435,11 @@ where
         sky: None,
         water: Vec::new(),
         grass: Vec::new(),
+        time: 0.0,
+        shader_requests: Vec::new(),
+        particles: Vec::new(),
+        decals: Vec::new(),
+        style: se_render::StyleSettings::default(),
     };
     let time = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0) as f32
         * world
@@ -398,6 +448,7 @@ where
     let step = world
         .get_resource::<se_core::FixedStep>()
         .map_or(0.05, |s| s.0);
+    scene.time = time;
     let mut light_found = false;
     for entity in scene_entities(world, registry) {
         let Ok(entity_ref) = world.get_entity(entity) else {
@@ -420,12 +471,17 @@ where
             } else {
                 None
             };
+            let material = entity_ref.get::<se_ecs::Material3d>();
+            if let Some(path) = material.and_then(|m| m.shader.clone()) {
+                scene.shader_requests.push((scene.instances.len(), path));
+            }
             scene.instances.push(ModelInstance {
                 model: id,
                 transform: transform.matrix(),
                 tint: model.tint,
                 pose: None,
                 joints,
+                material: material.map(crate::effects3d::material_override),
             });
             // Sans palette CPU, le GPU échantillonne l'`Animator`.
             if joints.is_none()
@@ -462,6 +518,21 @@ where
             && let Some(camera) = entity_ref.get::<se_ecs::Camera3d>()
         {
             scene.camera = Some(to_render_camera(&transform, camera));
+        }
+        if let Some(emitter) = entity_ref.get::<se_ecs::ParticleEmitter>() {
+            scene.particles.push(crate::effects3d::particle_system(
+                entity.to_bits(),
+                transform.matrix(),
+                emitter,
+            ));
+        }
+        if let Some(decal) = entity_ref.get::<se_ecs::Decal3d>() {
+            scene
+                .decals
+                .push(crate::effects3d::decal_instance(transform.matrix(), decal));
+        }
+        if let Some(style) = entity_ref.get::<se_ecs::RenderStyle>() {
+            scene.style = crate::effects3d::style_settings(style);
         }
         if scene.sky.is_none()
             && let Some(env) = entity_ref.get::<se_ecs::Environment>()
@@ -540,6 +611,9 @@ pub fn render_window(
 ) -> Result<(FrameStatus, usize)> {
     sync_fields(world, models, renderer)?;
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
+    for error in resolve_shaders(&mut scene, models, renderer) {
+        eprintln!("[rendu] {error}");
+    }
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
     let (w, h) = renderer.size();
@@ -552,6 +626,10 @@ pub fn render_window(
         sky: scene.sky,
         water: &scene.water,
         grass: &scene.grass,
+        time: scene.time,
+        particles: &scene.particles,
+        decals: &scene.decals,
+        style: scene.style,
         ..se_render::Frame3d::new(camera, &instances)
     };
     Ok((renderer.render_3d(&frame)?, instances.len()))
@@ -582,6 +660,10 @@ pub fn render_offscreen(
         models,
         &mut load,
     )?;
+    let shader_errors = resolve_shaders(&mut scene, models, renderer);
+    if !shader_errors.is_empty() {
+        anyhow::bail!("{}", shader_errors.join(" ; "));
+    }
     scene.apply_animations(renderer.renderer_3d()?)?;
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let three = renderer.renderer_3d()?;
@@ -605,6 +687,10 @@ pub fn render_offscreen(
         sky: scene.sky,
         water: &scene.water,
         grass: &scene.grass,
+        time: scene.time,
+        particles: &scene.particles,
+        decals: &scene.decals,
+        style: scene.style,
         ..se_render::Frame3d::new(camera, &instances)
     };
     Ok(renderer.render_3d(&frame)?)

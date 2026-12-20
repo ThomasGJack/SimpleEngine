@@ -1333,7 +1333,12 @@ impl Renderer3d {
 
     /// Dessine les groupes opaques (`transparent == false`) ou transparents, et les coques
     /// de contour des groupes opaques.
-    fn draw_groups(&self, pass: &mut wgpu::RenderPass<'_>, groups: &[DrawGroup], transparent: bool) {
+    fn draw_groups(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        groups: &[DrawGroup],
+        transparent: bool,
+    ) {
         pass.set_bind_group(0, &self.scene_group, &[]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         for g in groups.iter().filter(|g| g.transparent == transparent) {
@@ -1385,7 +1390,11 @@ impl Renderer3d {
             name: name.to_owned(),
             message: e.to_string(),
         })?;
-        let module = pbr_module(&gpu.device, &format!("se_render.material:{name}"), Some(source));
+        let module = pbr_module(
+            &gpu.device,
+            &format!("se_render.material:{name}"),
+            Some(source),
+        );
         let pipelines = pbr_set(&gpu.device, &self.pbr_layout, &module, self.target_format);
         let id = self
             .custom

@@ -27,11 +27,11 @@ pub use effects::{
     StyleMode, StyleSettings,
 };
 pub use light::DirectionalLight;
-pub use material::{MaterialOverride, ShaderId, ShadingModel, SurfacePattern};
 pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
 };
+pub use material::{MaterialOverride, ShaderId, ShadingModel, SurfacePattern};
 pub use model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
 pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,

@@ -15,6 +15,7 @@ pub mod admin_panel;
 pub mod capture;
 pub mod console;
 pub mod demo;
+pub mod effects3d;
 pub mod game;
 pub mod game_io;
 pub mod hud;

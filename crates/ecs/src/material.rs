@@ -172,7 +172,9 @@ fn check_finite(name: &str, values: &[f32]) -> Result<(), String> {
     if values.iter().all(|v| v.is_finite()) {
         Ok(())
     } else {
-        Err(format!("« {name} » contient une valeur non finie : {values:?}"))
+        Err(format!(
+            "« {name} » contient une valeur non finie : {values:?}"
+        ))
     }
 }
 
@@ -301,7 +303,10 @@ impl Material3d {
         check_unit("opacity", self.opacity)?;
         check_unit("pattern_amount", self.pattern_amount)?;
         if !(1.0..=3.0).contains(&self.ior) {
-            return Err(format!("« ior » doit être entre 1 et 3 (reçu {})", self.ior));
+            return Err(format!(
+                "« ior » doit être entre 1 et 3 (reçu {})",
+                self.ior
+            ));
         }
         if !(self.pattern_scale > 0.0 && self.pattern_scale <= 1000.0) {
             return Err(format!(
@@ -656,7 +661,8 @@ mod tests {
         }
         let err = Pattern::parse("rouille").unwrap_err();
         assert!(err.contains("rust") && err.contains("marble"), "{err}");
-        let m: Material3d = serde_json::from_str(r#"{"shading": "glass", "opacity": 0.3}"#).unwrap();
+        let m: Material3d =
+            serde_json::from_str(r#"{"shading": "glass", "opacity": 0.3}"#).unwrap();
         assert_eq!(m.shading, Shading::Glass);
     }
 
