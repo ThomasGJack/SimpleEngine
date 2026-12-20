@@ -237,7 +237,7 @@ impl Targets {
         }
     }
 
-    fn post_depth(&self) -> &wgpu::TextureView {
+    pub(crate) fn post_depth(&self) -> &wgpu::TextureView {
         self.depth_copy.as_ref().unwrap_or(&self.depth)
     }
 }

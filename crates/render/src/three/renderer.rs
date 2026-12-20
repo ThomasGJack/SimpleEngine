@@ -1,7 +1,12 @@
 //! Moteur de rendu 3D : modèles sur le GPU, passe d'ombre, passe PBR en HDR, post-traitement.
 
+use std::collections::HashMap;
+
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
+
+use super::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
+use super::material::{MaterialOverride, OverrideGpu, ShaderId};
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
@@ -37,6 +42,8 @@ pub struct ModelInstance {
     /// dans [`Frame3d::joint_palette`]. Prioritaires sur [`Self::pose`] quand le nombre égale
     /// [`Skeleton::joint_count`].
     pub joints: Option<[u32; 2]>,
+    /// Matériau qui remplace ceux du modèle (phase 23) ; `None` = matériaux du modèle.
+    pub material: Option<MaterialOverride>,
     /// Poids des blend shapes (phase 32) : `[début, nombre]` dans [`Frame3d::morph_weights`],
     /// dans l'ordre de [`Renderer3d::morph_names`] ; ignoré si le nombre diffère. `None` = 0.
     pub morph_weights: Option<[u32; 2]>,
@@ -52,6 +59,7 @@ impl ModelInstance {
             tint: [1.0; 4],
             pose: None,
             joints: None,
+            material: None,
             morph_weights: None,
         }
     }
@@ -83,8 +91,6 @@ pub struct Frame3d<'a> {
     pub post: PostSettings,
     /// Temps écoulé depuis l'image précédente, en secondes (exposition auto, flou).
     pub dt: f32,
-    /// Horloge en secondes (grain animé).
-    pub time: f32,
     /// `true` si cette image suit la précédente (fenêtre) : TAA, flou de mouvement et
     /// adaptation de l'exposition utilisent l'historique. `false` pour une capture isolée.
     pub continuous: bool,
@@ -99,6 +105,14 @@ pub struct Frame3d<'a> {
     pub water: &'a [WaterSurface],
     /// Zones d'herbe dense (dessinées seulement avec un `sky`).
     pub grass: &'a [GrassPatch],
+    /// Temps en secondes (particules, shaders animés, grain).
+    pub time: f32,
+    /// Émetteurs de particules (phase 23).
+    pub particles: &'a [ParticleSystem],
+    /// Décals projetés (phase 23).
+    pub decals: &'a [DecalInstance],
+    /// Style de l'image (phase 23).
+    pub style: StyleSettings,
 }
 
 impl<'a> Frame3d<'a> {
@@ -112,13 +126,16 @@ impl<'a> Frame3d<'a> {
             clear_color: [0.32, 0.45, 0.62, 1.0],
             post: PostSettings::default(),
             dt: 1.0 / 60.0,
-            time: 0.0,
             continuous: false,
             joint_palette: &[],
             morph_weights: &[],
             sky: None,
             water: &[],
             grass: &[],
+            time: 0.0,
+            particles: &[],
+            decals: &[],
+            style: StyleSettings::default(),
         }
     }
 }
@@ -149,7 +166,7 @@ struct InstanceRaw {
     model: [[f32; 4]; 4],
     normal: [[f32; 4]; 3],
     tint: [f32; 4],
-    /// x : premier os de l'instance dans le tampon des os ; y : premier poids de blend shape.
+    /// x : premier os de l'instance dans le tampon des os ; y : premier poids de blend shape ; z : matériau remplacé (phase 23, 0 = aucun).
     joints: [u32; 4],
 }
 
@@ -190,17 +207,77 @@ struct GpuModel {
     _textures: Vec<wgpu::Texture>,
 }
 
-/// Rendu 3D : PBR simple, une lumière directionnelle avec ombre, pipeline HDR.
+/// Pipelines PBR d'un shader (celui du moteur ou un shader de matériau personnalisé).
+struct PbrSet {
+    opaque: wgpu::RenderPipeline,
+    skinned: wgpu::RenderPipeline,
+    glass: wgpu::RenderPipeline,
+    glass_skinned: wgpu::RenderPipeline,
+    /// Maillages à blend shapes (phase 32), opaques seulement.
+    morph: wgpu::RenderPipeline,
+    morph_skinned: wgpu::RenderPipeline,
+}
+
+impl PbrSet {
+    fn get(&self, transparent: bool, skinned: bool) -> &wgpu::RenderPipeline {
+        match (transparent, skinned) {
+            (false, false) => &self.opaque,
+            (false, true) => &self.skinned,
+            (true, false) => &self.glass,
+            (true, true) => &self.glass_skinned,
+        }
+    }
+}
+
+/// Shader de matériau personnalisé chargé.
+struct CustomShader {
+    name: String,
+    module: wgpu::ShaderModule,
+    /// Pipelines par nombre d'échantillons MSAA.
+    pipelines: Vec<(u32, PbrSet)>,
+}
+
+/// Pipelines d'un nombre d'échantillons dans une liste `(échantillons, pipelines)`.
+fn for_samples<T>(list: &[(u32, T)], samples: u32) -> Option<&T> {
+    list.iter().find(|(n, _)| *n == samples).map(|(_, p)| p)
+}
+
+/// Image intermédiaire quand un style est appliqué.
+struct StyleTarget {
+    size: (u32, u32),
+    view: wgpu::TextureView,
+}
+
+/// Groupe de dessin : instances contiguës qui partagent modèle, shader et passe.
+#[derive(Debug, Clone, PartialEq)]
+struct DrawGroup {
+    model: ModelId,
+    shader: Option<ShaderId>,
+    transparent: bool,
+    outline: bool,
+    range: std::ops::Range<u32>,
+}
+
+/// Rendu 3D : PBR étendu (phase 23), une lumière directionnelle avec ombre, pipeline HDR
+/// et post-traitement (phase 19).
 pub struct Renderer3d {
-    shader: wgpu::ShaderModule,
-    pipeline_layout: wgpu::PipelineLayout,
-    morph_pipeline_layout: wgpu::PipelineLayout,
-    /// Pipelines PBR par nombre d'échantillons MSAA.
-    pipelines: Vec<(u32, PbrPipelines)>,
+    base_module: wgpu::ShaderModule,
+    /// Pipelines PBR du moteur par nombre d'échantillons MSAA.
+    base: Vec<(u32, PbrSet)>,
+    /// Coques de contour (statique, avec squelette) par nombre d'échantillons MSAA.
+    outlines: Vec<(u32, [wgpu::RenderPipeline; 2])>,
     post: PostProcessor,
     detected: Quality,
+    pbr_layout: wgpu::PipelineLayout,
+    target_format: wgpu::TextureFormat,
+    custom: HashMap<ShaderId, CustomShader>,
+    overrides: wgpu::Buffer,
+    override_capacity: usize,
+    effects: EffectsRenderer,
+    style_target: Option<StyleTarget>,
     shadow_pipeline: wgpu::RenderPipeline,
     skinned_shadow_pipeline: wgpu::RenderPipeline,
+    pbr_morph_layout: wgpu::PipelineLayout,
     morph_layout: wgpu::BindGroupLayout,
     morph_weights: wgpu::Buffer,
     morph_weight_capacity: usize,
@@ -255,9 +332,13 @@ fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
 }
 
 fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    storage_entry_for(binding, wgpu::ShaderStages::VERTEX)
+}
+
+fn storage_entry_for(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::VERTEX,
+        visibility,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { read_only: true },
             has_dynamic_offset: false,
@@ -298,72 +379,6 @@ fn joint_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
 }
 
 /// Pipeline PBR ou d'ombre, statique ou « skinned » (os).
-/// Pipelines PBR pour un nombre d'échantillons MSAA donné (cibles HDR + normales).
-struct PbrPipelines {
-    plain: wgpu::RenderPipeline,
-    skinned: wgpu::RenderPipeline,
-    morph: wgpu::RenderPipeline,
-    morph_skinned: wgpu::RenderPipeline,
-}
-
-impl PbrPipelines {
-    fn new(
-        device: &wgpu::Device,
-        shader: &wgpu::ShaderModule,
-        (layout, morph_layout): (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
-        samples: u32,
-    ) -> Self {
-        let targets = [
-            Some(wgpu::ColorTargetState {
-                format: HDR_FORMAT,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
-            Some(wgpu::ColorTargetState {
-                format: NORMAL_FORMAT,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
-        ];
-        let fragment = || {
-            Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &targets,
-            })
-        };
-        let no_bias = wgpu::DepthBiasState::default();
-        let make = |label: &str, layout: &wgpu::PipelineLayout, vs: &str, skinned: bool| {
-            make_pipeline(
-                device,
-                label,
-                layout,
-                (shader, vs),
-                (skinned, samples),
-                fragment(),
-                no_bias,
-            )
-        };
-        Self {
-            plain: make("se_render.pbr_pipeline", layout, "vs_main", false),
-            skinned: make("se_render.pbr_skinned_pipeline", layout, "vs_skinned", true),
-            morph: make(
-                "se_render.pbr_morph_pipeline",
-                morph_layout,
-                "vs_morph",
-                false,
-            ),
-            morph_skinned: make(
-                "se_render.pbr_morph_skinned_pipeline",
-                morph_layout,
-                "vs_morph_skinned",
-                true,
-            ),
-        }
-    }
-}
-
 fn make_pipeline(
     device: &wgpu::Device,
     label: &str,
@@ -371,7 +386,7 @@ fn make_pipeline(
     (shader, vs_entry): (&wgpu::ShaderModule, &str),
     (skinned, samples): (bool, u32),
     fragment: Option<wgpu::FragmentState<'_>>,
-    bias: wgpu::DepthBiasState,
+    (bias, depth_write, cull_mode): (wgpu::DepthBiasState, bool, Option<wgpu::Face>),
 ) -> wgpu::RenderPipeline {
     let layouts = vertex_layouts();
     let buffers = if skinned { &layouts[..] } else { &layouts[..2] };
@@ -387,15 +402,16 @@ fn make_pipeline(
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             front_face: wgpu::FrontFace::Ccw,
-            // Pas d'élimination : les plans à une face exportés de Blender restent visibles
-            // des deux côtés (le shader retourne la normale des faces arrière).
-            cull_mode: None,
+            // Pas d'élimination par défaut : les plans à une face exportés de Blender restent
+            // visibles des deux côtés (le shader retourne la normale des faces arrière). Les
+            // coques de contour éliminent les faces avant.
+            cull_mode,
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Less),
+            depth_write_enabled: Some(depth_write),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: wgpu::StencilState::default(),
             bias,
         }),
@@ -494,6 +510,7 @@ fn make_groups(
         &wgpu::Buffer,
     ),
     (shadow_view, shadow_sampler): (&wgpu::TextureView, &wgpu::Sampler),
+    overrides: &wgpu::Buffer,
 ) -> (wgpu::BindGroup, wgpu::BindGroup) {
     let scene = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("se_render.scene3d_group"),
@@ -519,6 +536,10 @@ fn make_groups(
                 binding: 4,
                 resource: morph_weights.as_entire_binding(),
             },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: overrides.as_entire_binding(),
+            },
         ],
     });
     let shadow = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -538,6 +559,153 @@ fn make_groups(
     (scene, shadow)
 }
 
+fn override_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.material_overrides"),
+        size: (capacity.max(1) * std::mem::size_of::<OverrideGpu>()) as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Shader PBR du moteur avec la fonction `surface` donnée (ou celle par défaut).
+fn pbr_module(device: &wgpu::Device, label: &str, surface: Option<&str>) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(
+            se_shader::compose(include_str!("pbr.wgsl"), surface).into(),
+        ),
+    })
+}
+
+/// Cibles de la passe HDR : couleur + normales ; `normals = false` laisse les normales
+/// intactes (verre, contours).
+fn scene_targets(
+    blend: Option<wgpu::BlendState>,
+    normals: bool,
+) -> [Option<wgpu::ColorTargetState>; 2] {
+    [
+        Some(wgpu::ColorTargetState {
+            format: HDR_FORMAT,
+            blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        Some(wgpu::ColorTargetState {
+            format: NORMAL_FORMAT,
+            blend: None,
+            write_mask: if normals {
+                wgpu::ColorWrites::ALL
+            } else {
+                wgpu::ColorWrites::empty()
+            },
+        }),
+    ]
+}
+
+/// Les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes) d'un shader,
+/// pour `samples` échantillons MSAA, vers les cibles HDR + normales.
+fn pbr_set(
+    device: &wgpu::Device,
+    (layout, morph_layout): (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
+    shader: &wgpu::ShaderModule,
+    samples: u32,
+) -> PbrSet {
+    let opaque_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), true);
+    let glass_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), false);
+    let make = |label: &str, vs: &str, skinned: bool, transparent: bool| {
+        let layout = if vs.starts_with("vs_morph") {
+            morph_layout
+        } else {
+            layout
+        };
+        make_pipeline(
+            device,
+            label,
+            layout,
+            (shader, vs),
+            (skinned, samples),
+            Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: if transparent {
+                    &glass_targets
+                } else {
+                    &opaque_targets
+                },
+            }),
+            (wgpu::DepthBiasState::default(), !transparent, None),
+        )
+    };
+    PbrSet {
+        opaque: make("se_render.pbr", "vs_main", false, false),
+        skinned: make("se_render.pbr_skinned", "vs_skinned", true, false),
+        glass: make("se_render.pbr_glass", "vs_main", false, true),
+        glass_skinned: make("se_render.pbr_glass_skinned", "vs_skinned", true, true),
+        morph: make("se_render.pbr_morph", "vs_morph", false, false),
+        morph_skinned: make(
+            "se_render.pbr_morph_skinned",
+            "vs_morph_skinned",
+            true,
+            false,
+        ),
+    }
+}
+
+/// Cible couleur de la passe HDR : la texture multiéchantillonnée `ms` résolue dans
+/// `single`, ou `single` directement sans MSAA.
+fn scene_attachment<'a>(
+    ms: Option<&'a wgpu::TextureView>,
+    single: &'a wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+    store: wgpu::StoreOp,
+) -> Option<wgpu::RenderPassColorAttachment<'a>> {
+    let (view, resolve_target) = match ms {
+        Some(ms) => (ms, Some(single)),
+        None => (single, None),
+    };
+    Some(wgpu::RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target,
+        ops: wgpu::Operations { load, store },
+    })
+}
+
+/// Coques de contour (statique, avec squelette) pour `samples` échantillons.
+fn outline_set(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    samples: u32,
+) -> [wgpu::RenderPipeline; 2] {
+    let targets = scene_targets(None, false);
+    let outline = |label: &str, vs: &str, skinned: bool| {
+        make_pipeline(
+            device,
+            label,
+            layout,
+            (shader, vs),
+            (skinned, samples),
+            Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_outline"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &targets,
+            }),
+            (
+                wgpu::DepthBiasState::default(),
+                true,
+                Some(wgpu::Face::Front),
+            ),
+        )
+    };
+    [
+        outline("se_render.outline", "vs_outline", false),
+        outline("se_render.outline_skinned", "vs_outline_skinned", true),
+    ]
+}
+
 impl Renderer3d {
     /// Crée les pipelines pour une cible de couleur au format `target_format`.
     ///
@@ -546,10 +714,7 @@ impl Renderer3d {
     /// (ne devrait jamais arriver).
     pub fn new(gpu: &GpuContext, target_format: wgpu::TextureFormat) -> Result<Self, RenderError> {
         let device = &gpu.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("se_render.pbr_shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("pbr.wgsl").into()),
-        });
+        let shader = pbr_module(device, "se_render.pbr_shader", None);
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.shadow_shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shadow.wgsl").into()),
@@ -577,6 +742,7 @@ impl Renderer3d {
                 },
                 storage_entry(3),
                 storage_entry(4),
+                storage_entry_for(5, wgpu::ShaderStages::VERTEX_FRAGMENT),
             ],
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -649,7 +815,7 @@ impl Renderer3d {
             (&shadow_shader, "vs_shadow"),
             (false, 1),
             None,
-            shadow_bias,
+            (shadow_bias, true, None),
         );
         let skinned_shadow_pipeline = make_pipeline(
             device,
@@ -658,7 +824,7 @@ impl Renderer3d {
             (&shadow_shader, "vs_shadow_skinned"),
             (true, 1),
             None,
-            shadow_bias,
+            (shadow_bias, true, None),
         );
 
         let scene_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -688,6 +854,8 @@ impl Renderer3d {
         });
         let joint_capacity = 256;
         let joints = joint_buffer(device, joint_capacity);
+        let override_capacity = 64;
+        let overrides = override_buffer(device, override_capacity);
         let morph_weight_capacity = 1024;
         let morph_weights = weight_buffer(device, morph_weight_capacity);
         let (scene_group, shadow_group) = make_groups(
@@ -695,6 +863,7 @@ impl Renderer3d {
             (&scene_layout, &shadow_layout),
             (&scene_buffer, &shadow_buffer, &joints, &morph_weights),
             (&shadow_view, &shadow_sampler),
+            &overrides,
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.material_sampler"),
@@ -712,22 +881,33 @@ impl Renderer3d {
         let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let instance_capacity = 64;
         let instances = Self::create_instance_buffer(device, instance_capacity);
-        let pipelines = PbrPipelines::new(
-            device,
-            &shader,
-            (&pipeline_layout, &morph_pipeline_layout),
+        let base = vec![(
             1,
-        );
+            pbr_set(
+                device,
+                (&pipeline_layout, &morph_pipeline_layout),
+                &shader,
+                1,
+            ),
+        )];
+        let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
         let post = PostProcessor::new(gpu, target_format)?;
         Ok(Self {
-            shader,
-            pipeline_layout,
-            morph_pipeline_layout,
-            pipelines: vec![(1, pipelines)],
+            base_module: shader,
+            base,
+            outlines,
             post,
             detected: Quality::detect(&gpu.adapter.get_info()),
+            pbr_layout: pipeline_layout,
+            target_format,
+            custom: HashMap::new(),
+            overrides,
+            override_capacity,
+            effects: EffectsRenderer::new(gpu, target_format),
+            style_target: None,
             shadow_pipeline,
             skinned_shadow_pipeline,
+            pbr_morph_layout: morph_pipeline_layout,
             morph_layout,
             morph_weights,
             morph_weight_capacity,
@@ -784,6 +964,26 @@ impl Renderer3d {
         image: Option<&ImageData>,
     ) -> Result<(), RenderError> {
         self.post.set_lut(gpu, key, image)
+    }
+
+    /// Crée au besoin les pipelines (moteur, contours, shaders de matériau, effets, massif)
+    /// pour `samples` échantillons MSAA.
+    fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        let layouts = (&self.pbr_layout, &self.pbr_morph_layout);
+        if for_samples(&self.base, samples).is_none() {
+            let set = pbr_set(device, layouts, &self.base_module, samples);
+            self.base.push((samples, set));
+            let outlines = outline_set(device, &self.pbr_layout, &self.base_module, samples);
+            self.outlines.push((samples, outlines));
+        }
+        for custom in self.custom.values_mut() {
+            if for_samples(&custom.pipelines, samples).is_none() {
+                let set = pbr_set(device, layouts, &custom.module, samples);
+                custom.pipelines.push((samples, set));
+            }
+        }
+        self.effects.ensure_samples(device, samples);
+        self.massive.ensure_samples(device, samples);
     }
 
     fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
@@ -1155,8 +1355,9 @@ impl Renderer3d {
         Ok(())
     }
 
-    /// Enregistre dans `encoder` le dessin de `frame` vers `target` (taille `target_size`) :
-    /// ombre, scène HDR, puis toute la chaîne de post-traitement de `frame.post`.
+    /// Enregistre dans `encoder` le dessin de `frame` vers `final_target` (taille
+    /// `target_size`) : ombre, scène HDR, puis toute la chaîne de post-traitement de
+    /// `frame.post`, et enfin le style de l'image (phase 23) s'il est actif.
     ///
     /// # Errors
     /// [`RenderError::UnknownModel`] si une instance référence un modèle non chargé.
@@ -1164,13 +1365,15 @@ impl Renderer3d {
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
+        final_target: &wgpu::TextureView,
         target_size: (u32, u32),
         frame: &Frame3d<'_>,
     ) -> Result<(), RenderError> {
         self.check_models(frame.instances)?;
+        self.check_shaders(frame.instances)?;
         let mut settings = frame.post.sanitized();
         settings.msaa = self.post.msaa_for(settings.msaa);
+        let msaa = settings.msaa;
         let out_size = (target_size.0.max(1), target_size.1.max(1));
         let scale = settings.render_scale;
         let size = (
@@ -1178,28 +1381,62 @@ impl Renderer3d {
             ((out_size.1 as f32 * scale).round() as u32).clamp(1, gpu.max_texture_size()),
         );
         self.post
-            .ensure_targets(&gpu.device, size, settings.msaa, settings.bloom.levels);
-        if !self.pipelines.iter().any(|(n, _)| *n == settings.msaa) {
-            let pipelines = PbrPipelines::new(
-                &gpu.device,
-                &self.shader,
-                (&self.pipeline_layout, &self.morph_pipeline_layout),
-                settings.msaa,
-            );
-            self.pipelines.push((settings.msaa, pipelines));
+            .ensure_targets(&gpu.device, size, msaa, settings.bloom.levels);
+        self.ensure_samples(&gpu.device, msaa);
+        // Style (phase 23) : appliqué après le post-traitement, sur l'image finale (LDR).
+        let styled = frame.style.is_active();
+        if styled
+            && self
+                .style_target
+                .as_ref()
+                .is_none_or(|t| t.size != out_size)
+        {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("se_render.style_source"),
+                size: wgpu::Extent3d {
+                    width: out_size.0,
+                    height: out_size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.target_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            self.style_target = Some(StyleTarget {
+                size: out_size,
+                view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            });
         }
 
-        // Instances regroupées par modèle : un appel de dessin par (modèle, maillage).
+        // Instances triées : opaques puis transparentes, par shader, contour, modèle.
+        let key = |i: &ModelInstance| {
+            let m = i.material.as_ref();
+            (
+                m.is_some_and(MaterialOverride::is_transparent),
+                m.and_then(|m| m.shader),
+                m.is_some_and(|m| m.outline > 0.0),
+                i.model,
+            )
+        };
         let mut order: Vec<&ModelInstance> = frame.instances.iter().collect();
-        order.sort_by_key(|i| i.model);
+        order.sort_by_key(|i| key(i));
         // Poses des modèles animés : matrices d'os à la suite, l'instance garde son décalage.
         let mut pose: Vec<Mat4> = vec![Mat4::IDENTITY];
+        let mut overrides: Vec<OverrideGpu> = vec![OverrideGpu::none()];
         let mut raw: Vec<InstanceRaw> = Vec::with_capacity(order.len());
         // Poids de blend shapes : un bloc de zéros (instances sans poids) puis ceux de l'image.
         let mut weights: Vec<f32> = vec![0.0; MAX_MORPH_TARGETS];
         weights.extend_from_slice(frame.morph_weights);
         for instance in &order {
             let mut r = InstanceRaw::from_instance(instance);
+            if let Some(material) = &instance.material {
+                r.joints[2] = overrides.len() as u32;
+                overrides.push(OverrideGpu::from(material));
+            }
             let morph_count = self
                 .models
                 .get(instance.model.0 as usize)
@@ -1238,24 +1475,23 @@ impl Renderer3d {
             }
             raw.push(r);
         }
+        let mut regroup = false;
         if pose.len() > self.joint_capacity {
             self.joint_capacity = pose.len().next_power_of_two();
             self.joints = joint_buffer(&gpu.device, self.joint_capacity);
-            (self.scene_group, self.shadow_group) = make_groups(
-                &gpu.device,
-                (&self.scene_layout, &self.shadow_layout),
-                (
-                    &self.scene_buffer,
-                    &self.shadow_buffer,
-                    &self.joints,
-                    &self.morph_weights,
-                ),
-                (&self.shadow_view, &self.shadow_sampler),
-            );
+            regroup = true;
+        }
+        if overrides.len() > self.override_capacity {
+            self.override_capacity = overrides.len().next_power_of_two();
+            self.overrides = override_buffer(&gpu.device, self.override_capacity);
+            regroup = true;
         }
         if weights.len() > self.morph_weight_capacity {
             self.morph_weight_capacity = weights.len().next_power_of_two();
             self.morph_weights = weight_buffer(&gpu.device, self.morph_weight_capacity);
+            regroup = true;
+        }
+        if regroup {
             (self.scene_group, self.shadow_group) = make_groups(
                 &gpu.device,
                 (&self.scene_layout, &self.shadow_layout),
@@ -1266,6 +1502,7 @@ impl Renderer3d {
                     &self.morph_weights,
                 ),
                 (&self.shadow_view, &self.shadow_sampler),
+                &self.overrides,
             );
         }
         gpu.queue
@@ -1273,12 +1510,28 @@ impl Renderer3d {
         let pose_cols: Vec<[[f32; 4]; 4]> = pose.iter().map(Mat4::to_cols_array_2d).collect();
         gpu.queue
             .write_buffer(&self.joints, 0, bytemuck::cast_slice(&pose_cols));
-        let mut groups: Vec<(ModelId, std::ops::Range<u32>)> = Vec::new();
+        gpu.queue
+            .write_buffer(&self.overrides, 0, bytemuck::cast_slice(&overrides));
+        let mut groups: Vec<DrawGroup> = Vec::new();
         for (index, instance) in order.iter().enumerate() {
             let index = index as u32;
+            let (transparent, shader, outline, model) = key(instance);
             match groups.last_mut() {
-                Some((model, range)) if *model == instance.model => range.end = index + 1,
-                _ => groups.push((instance.model, index..index + 1)),
+                Some(g)
+                    if g.model == model
+                        && g.shader == shader
+                        && g.transparent == transparent
+                        && g.outline == outline =>
+                {
+                    g.range.end = index + 1;
+                }
+                _ => groups.push(DrawGroup {
+                    model,
+                    shader,
+                    transparent,
+                    outline,
+                    range: index..index + 1,
+                }),
             }
         }
         if raw.len() > self.instance_capacity {
@@ -1304,7 +1557,7 @@ impl Renderer3d {
         // TAA : décalage sous-pixel de la projection, différent à chaque image.
         let taa = settings.anti_aliasing == AntiAliasing::Taa && frame.continuous;
         let jitter_px = if taa {
-            taa_jitter(self.frame_counter())
+            taa_jitter(self.post.frame_index())
         } else {
             [0.0, 0.0]
         };
@@ -1327,7 +1580,7 @@ impl Renderer3d {
             shadow: [
                 1.0 / SHADOW_MAP_SIZE as f32,
                 frame.sky.map_or(0.0, |s| s.snow_cover),
-                0.0,
+                frame.time,
                 0.0,
             ],
         };
@@ -1358,8 +1611,8 @@ impl Renderer3d {
             if shadows {
                 pass.set_bind_group(0, &self.shadow_group, &[]);
                 pass.set_vertex_buffer(1, self.instances.slice(..));
-                for (model, range) in &groups {
-                    if let Some(model) = self.models.get(model.0 as usize) {
+                for g in &groups {
+                    if let Some(model) = self.models.get(g.model.0 as usize) {
                         for mesh in &model.meshes {
                             match &mesh.skin {
                                 Some(skin) => {
@@ -1373,28 +1626,43 @@ impl Renderer3d {
                                 mesh.indices.slice(..),
                                 wgpu::IndexFormat::Uint32,
                             );
-                            pass.draw_indexed(0..mesh.index_count, 0, range.clone());
+                            pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
                         }
                     }
                 }
             }
         }
 
-        // Géométrie massive (phase 21) : culling GPU, puis dessin dans la passe HDR.
         let foliage = frame.sky.as_ref().map(FoliageParams::from);
-        self.massive.ensure_samples(&gpu.device, settings.msaa);
         self.massive
             .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
-        // Ciel, eau, herbe (phase 22), dessinés eux aussi dans la passe HDR.
         if let Some(sky) = &frame.sky {
-            self.nature.ensure_samples(&gpu.device, settings.msaa);
+            self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
                 .prepare(gpu, sky, &frame.camera, aspect, frame.water, frame.grass);
         }
-        self.draw_scene(encoder, frame, &groups, raw.is_empty(), settings.msaa);
+        self.effects.prepare(
+            gpu,
+            encoder,
+            (&frame.camera, aspect, size),
+            frame.time,
+            frame.particles,
+            frame.decals,
+        );
+
+        let has_glass = groups.iter().any(|g| g.transparent);
+        let late = self.effects.has_late_work() || has_glass;
+        self.draw_scene(encoder, frame, &groups, raw.is_empty(), (msaa, late));
+        // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
+        if late {
+            self.post.copy_depth(&gpu.device, encoder);
+            self.draw_late(gpu, encoder, &groups, has_glass, msaa);
+        }
         // Brouillard et pluie relisent la profondeur de la scène (copiée en R32Float si MSAA).
         if frame.sky.is_some() {
-            self.post.copy_depth(&gpu.device, encoder);
+            if !late {
+                self.post.copy_depth(&gpu.device, encoder);
+            }
             if let Some((depth, hdr)) = self.post.scene_views() {
                 self.nature.draw_post(gpu, encoder, hdr, depth);
             }
@@ -1411,75 +1679,96 @@ impl Renderer3d {
             contact_shadows: None,
             gi_strength: 0.0,
         };
+        let target = match (&self.style_target, styled) {
+            (Some(t), true) => &t.view,
+            _ => final_target,
+        };
         self.post
             .run(gpu, encoder, target, out_size, &settings, &post_frame);
+        if let (Some(source), true) = (&self.style_target, styled)
+            && let Some((depth, _)) = self.post.scene_views()
+        {
+            self.effects.apply_style(
+                gpu,
+                encoder,
+                (&source.view, depth),
+                final_target,
+                out_size,
+                &frame.camera,
+                &frame.style,
+            );
+        }
         Ok(())
     }
 
-    fn frame_counter(&self) -> u32 {
-        self.post.frame_index()
-    }
-
-    /// Passe principale : scène PBR vers le tampon HDR + normales.
-    fn draw_scene(
+    /// Cibles couleur HDR + normales de la scène (multiéchantillonnées si MSAA, avec leur
+    /// résolution) ; `clear` : effacées, sinon rechargées. `keep` : garder les tampons MSAA
+    /// pour une passe suivante.
+    fn scene_attachments(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &Frame3d<'_>,
-        groups: &[(ModelId, std::ops::Range<u32>)],
-        empty: bool,
-        msaa: u32,
-    ) {
-        let Some(targets) = self.post.targets.as_ref() else {
-            return;
-        };
-        let Some((_, pipelines)) = self.pipelines.iter().find(|(n, _)| *n == msaa) else {
-            return;
-        };
-        let [r, g, b, a] = frame.clear_color;
-        let (color_view, color_resolve) = match targets.hdr_ms.as_ref() {
-            Some(ms) => (ms, Some(&targets.hdr[0])),
-            None => (&targets.hdr[0], None),
-        };
-        let (normal_view, normal_resolve) = match targets.normal_ms.as_ref() {
-            Some(ms) => (ms, Some(&targets.normal)),
-            None => (&targets.normal, None),
-        };
-        let store_ms = if msaa > 1 {
+        clear: Option<[f64; 4]>,
+        keep: bool,
+    ) -> Option<[Option<wgpu::RenderPassColorAttachment<'_>>; 2]> {
+        let targets = self.post.targets.as_ref()?;
+        let msaa = targets.hdr_ms.is_some();
+        let store = if msaa && !keep {
             wgpu::StoreOp::Discard
         } else {
             wgpu::StoreOp::Store
         };
+        let [r, g, b, a] = clear.unwrap_or([0.0; 4]);
+        let load = |color| {
+            if clear.is_some() {
+                wgpu::LoadOp::Clear(color)
+            } else {
+                wgpu::LoadOp::Load
+            }
+        };
+        Some([
+            scene_attachment(
+                targets.hdr_ms.as_ref(),
+                &targets.hdr[0],
+                load(wgpu::Color { r, g, b, a }),
+                store,
+            ),
+            scene_attachment(
+                targets.normal_ms.as_ref(),
+                &targets.normal,
+                load(wgpu::Color {
+                    r: 0.0,
+                    g: 1.0,
+                    b: 0.0,
+                    a: 1.0,
+                }),
+                store,
+            ),
+        ])
+    }
+
+    /// Passe principale : ciel, géométrie massive, objets opaques, eau et herbe vers le
+    /// tampon HDR + normales.
+    fn draw_scene(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        groups: &[DrawGroup],
+        empty: bool,
+        (msaa, keep): (u32, bool),
+    ) {
+        let Some(targets) = self.post.targets.as_ref() else {
+            return;
+        };
+        let Some(attachments) = self.scene_attachments(Some(frame.clear_color), keep) else {
+            return;
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.pbr_pass"),
-            color_attachments: &[
-                Some(wgpu::RenderPassColorAttachment {
-                    view: color_view,
-                    depth_slice: None,
-                    resolve_target: color_resolve,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
-                        store: store_ms,
-                    },
-                }),
-                Some(wgpu::RenderPassColorAttachment {
-                    view: normal_view,
-                    depth_slice: None,
-                    resolve_target: normal_resolve,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.0,
-                            g: 1.0,
-                            b: 0.0,
-                            a: 1.0,
-                        }),
-                        store: store_ms,
-                    },
-                }),
-            ],
+            color_attachments: &attachments,
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &targets.depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
+                    // Brouillard, décals, verre, particules et style relisent la profondeur.
                     store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
@@ -1493,44 +1782,192 @@ impl Renderer3d {
         }
         self.massive.draw(&mut pass, msaa);
         if !empty {
-            pass.set_bind_group(0, &self.scene_group, &[]);
-            pass.set_vertex_buffer(1, self.instances.slice(..));
-            for (model, range) in groups {
-                if let Some(model) = self.models.get(model.0 as usize) {
-                    for mesh in &model.meshes {
-                        match (&mesh.skin, &mesh.morph) {
-                            (Some(skin), Some(morph)) => {
-                                pass.set_pipeline(&pipelines.morph_skinned);
-                                pass.set_vertex_buffer(2, skin.slice(..));
-                                pass.set_bind_group(2, morph, &[]);
-                            }
-                            (Some(skin), None) => {
-                                pass.set_pipeline(&pipelines.skinned);
-                                pass.set_vertex_buffer(2, skin.slice(..));
-                            }
-                            (None, Some(morph)) => {
-                                pass.set_pipeline(&pipelines.morph);
-                                pass.set_bind_group(2, morph, &[]);
-                            }
-                            (None, None) => pass.set_pipeline(&pipelines.plain),
-                        }
-                        if let Some(material) = model.materials.get(mesh.material) {
-                            pass.set_bind_group(1, material, &[]);
-                            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                            pass.set_index_buffer(
-                                mesh.indices.slice(..),
-                                wgpu::IndexFormat::Uint32,
-                            );
-                            pass.draw_indexed(0..mesh.index_count, 0, range.clone());
-                        }
-                    }
-                }
-            }
+            self.draw_groups(&mut pass, groups, false, msaa);
         }
         if frame.sky.is_some() {
             self.nature
                 .draw_surfaces(&mut pass, frame.water, frame.grass, msaa);
         }
+    }
+
+    /// Passe tardive : décals, verre et particules, par-dessus la scène HDR.
+    fn draw_late(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        groups: &[DrawGroup],
+        has_glass: bool,
+        msaa: u32,
+    ) {
+        let Some(targets) = self.post.targets.as_ref() else {
+            return;
+        };
+        let Some(attachments) = self.scene_attachments(None, false) else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.late_pass"),
+            color_attachments: &attachments,
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth,
+                depth_ops: None,
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        self.effects
+            .draw_decals(gpu, &mut pass, targets.post_depth(), msaa);
+        if has_glass {
+            self.draw_groups(&mut pass, groups, true, msaa);
+        }
+        self.effects.draw_particles(&mut pass, msaa);
+    }
+
+    /// Dessine les groupes opaques (`transparent == false`) ou transparents, et les coques
+    /// de contour des groupes opaques.
+    fn draw_groups(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        groups: &[DrawGroup],
+        transparent: bool,
+        msaa: u32,
+    ) {
+        let (Some(base), Some([outline, outline_skinned])) = (
+            for_samples(&self.base, msaa),
+            for_samples(&self.outlines, msaa),
+        ) else {
+            return;
+        };
+        pass.set_bind_group(0, &self.scene_group, &[]);
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        for g in groups.iter().filter(|g| g.transparent == transparent) {
+            let Some(model) = self.models.get(g.model.0 as usize) else {
+                continue;
+            };
+            let set = g
+                .shader
+                .and_then(|id| self.custom.get(&id))
+                .and_then(|c| for_samples(&c.pipelines, msaa))
+                .unwrap_or(base);
+            for mesh in &model.meshes {
+                let skinned = mesh.skin.is_some();
+                if let Some(skin) = &mesh.skin {
+                    pass.set_vertex_buffer(2, skin.slice(..));
+                }
+                // Blend shapes : pipelines « morph » (opaques) ; le verre les ignore.
+                let morph = mesh.morph.as_ref().filter(|_| !transparent);
+                if let Some(group) = morph {
+                    pass.set_bind_group(2, group, &[]);
+                }
+                let Some(material) = model.materials.get(mesh.material) else {
+                    continue;
+                };
+                pass.set_bind_group(1, material, &[]);
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_pipeline(match (morph, skinned) {
+                    (Some(_), false) => &set.morph,
+                    (Some(_), true) => &set.morph_skinned,
+                    (None, _) => set.get(transparent, skinned),
+                });
+                pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+                if g.outline && !transparent {
+                    pass.set_pipeline(if skinned { outline_skinned } else { outline });
+                    pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+                }
+            }
+        }
+    }
+
+    /// Charge (ou recharge à chaud) un shader de matériau : `source` définit
+    /// `fn surface(s: Surface) -> Surface`. Un même `name` garde le même identifiant.
+    ///
+    /// # Errors
+    /// [`RenderError::Shader`] : WGSL invalide (ligne et colonne dans le fichier). L'ancienne
+    /// version du shader reste alors en service.
+    pub fn set_material_shader(
+        &mut self,
+        gpu: &GpuContext,
+        name: &str,
+        source: &str,
+    ) -> Result<ShaderId, RenderError> {
+        se_shader::check(source).map_err(|e| RenderError::Shader {
+            name: name.to_owned(),
+            message: e.to_string(),
+        })?;
+        let module = pbr_module(
+            &gpu.device,
+            &format!("se_render.material:{name}"),
+            Some(source),
+        );
+        // Un jeu de pipelines pour chaque nombre d'échantillons déjà utilisé.
+        let pipelines = self
+            .base
+            .iter()
+            .map(|(samples, _)| {
+                let set = pbr_set(
+                    &gpu.device,
+                    (&self.pbr_layout, &self.pbr_morph_layout),
+                    &module,
+                    *samples,
+                );
+                (*samples, set)
+            })
+            .collect();
+        let id = self
+            .custom
+            .iter()
+            .find(|(_, c)| c.name == name)
+            .map_or(ShaderId(self.custom.len() as u32 + 1), |(id, _)| *id);
+        self.custom.insert(
+            id,
+            CustomShader {
+                name: name.to_owned(),
+                module,
+                pipelines,
+            },
+        );
+        Ok(id)
+    }
+
+    /// Identifiant d'un shader de matériau déjà chargé.
+    #[must_use]
+    pub fn material_shader(&self, name: &str) -> Option<ShaderId> {
+        self.custom
+            .iter()
+            .find(|(_, c)| c.name == name)
+            .map(|(id, _)| *id)
+    }
+
+    /// Nombre d'émetteurs de particules gardés sur le GPU.
+    #[must_use]
+    pub fn particle_emitter_count(&self) -> usize {
+        self.effects.emitter_count()
+    }
+
+    fn check_shaders(&self, instances: &[ModelInstance]) -> Result<(), RenderError> {
+        for instance in instances {
+            if let Some(id) = instance.material.and_then(|m| m.shader)
+                && !self.custom.contains_key(&id)
+            {
+                let mut names: Vec<&str> = self.custom.values().map(|c| c.name.as_str()).collect();
+                names.sort_unstable();
+                return Err(RenderError::Shader {
+                    name: format!("#{}", id.0),
+                    message: format!(
+                        "shader non chargé ; shaders chargés : {}",
+                        if names.is_empty() {
+                            "aucun".to_owned()
+                        } else {
+                            names.join(", ")
+                        }
+                    ),
+                });
+            }
+        }
+        Ok(())
     }
 }
 

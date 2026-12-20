@@ -1,0 +1,211 @@
+//! Phase 23 : composants de matériaux et d'effets → moteur de rendu.
+//!
+//! `Material3d` → [`MaterialOverride`], `ParticleEmitter` → [`ParticleSystem`],
+//! `Decal3d` → [`DecalInstance`], `RenderStyle` → [`StyleSettings`], et
+//! [`ShaderCache`] : shaders WGSL de matériaux relus à chaud (date du fichier).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use glam::{Mat4, Vec3};
+use se_ecs::{DecalShape, EmitterShape, MaterialStyle, ParticleBlend, Pattern, Shading, Style};
+use se_render::{
+    DecalInstance, DecalKind, EmitterKind, MaterialOverride, OffscreenRenderer, ParticleParams,
+    ParticleSystem, RenderError, ShaderId, ShadingModel, StyleMode, StyleSettings, SurfacePattern,
+    WindowRenderer,
+};
+
+/// Matériau du moteur de rendu (sans shader personnalisé : voir [`ShaderCache`]).
+#[must_use]
+pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
+    MaterialOverride {
+        shading: match m.shading {
+            Shading::Standard => ShadingModel::Standard,
+            Shading::Subsurface => ShadingModel::Subsurface,
+            Shading::Cloth => ShadingModel::Cloth,
+            Shading::Hair => ShadingModel::Hair,
+            Shading::Glass => ShadingModel::Glass,
+            Shading::Unlit => ShadingModel::Unlit,
+        },
+        base_color: m.base_color,
+        metallic: m.metallic.clamp(0.0, 1.0),
+        roughness: m.roughness.clamp(0.0, 1.0),
+        emissive: m.emissive,
+        subsurface_color: m.subsurface_color,
+        subsurface: m.subsurface.clamp(0.0, 1.0),
+        opacity: m.opacity.clamp(0.0, 1.0),
+        ior: m.ior.clamp(1.0, 3.0),
+        pattern: match m.pattern {
+            Pattern::None => SurfacePattern::None,
+            Pattern::Rust => SurfacePattern::Rust,
+            Pattern::Noise => SurfacePattern::Noise,
+            Pattern::Scratches => SurfacePattern::Scratches,
+            Pattern::Stripes => SurfacePattern::Stripes,
+            Pattern::Checker => SurfacePattern::Checker,
+            Pattern::Wood => SurfacePattern::Wood,
+            Pattern::Marble => SurfacePattern::Marble,
+        },
+        pattern_color: m.pattern_color,
+        pattern_scale: m.pattern_scale.clamp(1e-3, 1000.0),
+        pattern_amount: m.pattern_amount.clamp(0.0, 1.0),
+        toon: m.style == MaterialStyle::Toon,
+        outline: m.outline.clamp(0.0, 1.0),
+        outline_color: m.outline_color,
+        shader: None,
+    }
+}
+
+/// Émetteur du moteur de rendu ; `key` = identifiant stable de l'entité.
+#[must_use]
+pub fn particle_system(key: u64, transform: Mat4, p: &se_ecs::ParticleEmitter) -> ParticleSystem {
+    ParticleSystem {
+        key,
+        transform,
+        params: ParticleParams {
+            enabled: p.enabled,
+            max_particles: p
+                .max_particles
+                .clamp(1, se_ecs::ParticleEmitter::MAX_PARTICLES),
+            rate: p.rate.max(0.0),
+            lifetime: [
+                p.lifetime[0].max(0.01),
+                p.lifetime[1].max(p.lifetime[0]).max(0.01),
+            ],
+            speed: p.speed,
+            direction: Vec3::from(p.direction),
+            spread: p.spread,
+            gravity: Vec3::from(p.gravity),
+            drag: p.drag,
+            turbulence: p.turbulence,
+            shape: match p.shape {
+                EmitterShape::Point => EmitterKind::Point,
+                EmitterShape::Sphere => EmitterKind::Sphere,
+                EmitterShape::Disk => EmitterKind::Disk,
+            },
+            radius: p.radius,
+            size: p.size,
+            color_start: p.color_start,
+            color_end: p.color_end,
+            intensity: p.intensity,
+            additive: p.blend == ParticleBlend::Additive,
+            seed: p.seed,
+        },
+    }
+}
+
+/// Décal du moteur de rendu : la boîte de taille `size` placée par `transform`.
+#[must_use]
+pub fn decal_instance(transform: Mat4, d: &se_ecs::Decal3d) -> DecalInstance {
+    DecalInstance {
+        transform: transform * Mat4::from_scale(Vec3::from(d.size)),
+        color: d.color,
+        shape: match d.shape {
+            DecalShape::Square => DecalKind::Square,
+            DecalShape::Circle => DecalKind::Circle,
+            DecalShape::Splat => DecalKind::Splat,
+            DecalShape::Cracks => DecalKind::Cracks,
+            DecalShape::Scorch => DecalKind::Scorch,
+        },
+        seed: d.seed,
+    }
+}
+
+/// Style de l'image.
+#[must_use]
+pub fn style_settings(s: &se_ecs::RenderStyle) -> StyleSettings {
+    StyleSettings {
+        mode: match s.style {
+            Style::Realistic => StyleMode::Realistic,
+            Style::Toon => StyleMode::Toon,
+            Style::Ps1 => StyleMode::Ps1,
+            Style::Painted => StyleMode::Painted,
+        },
+        outline: s.outline,
+        outline_color: s.outline_color,
+        pixel_size: s.pixel_size,
+        color_levels: s.color_levels,
+        brush: s.brush,
+    }
+}
+
+/// Moteur de rendu qui accepte des shaders de matériaux (fenêtre ou hors écran).
+pub trait ShaderHost {
+    /// Charge ou recharge un shader.
+    ///
+    /// # Errors
+    /// WGSL invalide (ligne et colonne), erreur GPU.
+    fn set_material_shader(&mut self, name: &str, source: &str) -> Result<ShaderId, RenderError>;
+}
+
+impl ShaderHost for WindowRenderer {
+    fn set_material_shader(&mut self, name: &str, source: &str) -> Result<ShaderId, RenderError> {
+        WindowRenderer::set_material_shader(self, name, source)
+    }
+}
+
+impl ShaderHost for OffscreenRenderer {
+    fn set_material_shader(&mut self, name: &str, source: &str) -> Result<ShaderId, RenderError> {
+        OffscreenRenderer::set_material_shader(self, name, source)
+    }
+}
+
+struct CachedShader {
+    modified: Option<SystemTime>,
+    result: Result<ShaderId, String>,
+}
+
+/// Shaders de matériaux par chemin (relatif aux assets), relus quand le fichier change.
+pub struct ShaderCache {
+    root: PathBuf,
+    entries: HashMap<String, CachedShader>,
+}
+
+impl ShaderCache {
+    /// Cache vide ; les fichiers sont cherchés dans `root`.
+    #[must_use]
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            entries: HashMap::new(),
+        }
+    }
+
+    fn modified(path: &Path) -> Option<SystemTime> {
+        std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    }
+
+    /// Identifiant du shader `rel` (chargé, ou rechargé si le fichier a changé).
+    ///
+    /// # Errors
+    /// Fichier illisible ou WGSL invalide : message avec le chemin, la ligne et la colonne.
+    /// Si une version précédente était valide, elle reste en service.
+    pub fn resolve(&mut self, host: &mut dyn ShaderHost, rel: &str) -> Result<ShaderId, String> {
+        let path = self.root.join(rel);
+        let modified = Self::modified(&path);
+        if let Some(entry) = self.entries.get(rel)
+            && entry.modified == modified
+        {
+            return entry.result.clone();
+        }
+        let previous = self.entries.get(rel).and_then(|e| e.result.clone().ok());
+        let result = std::fs::read_to_string(&path)
+            .map_err(|e| format!("shader « {rel} » illisible ({}) : {e}", path.display()))
+            .and_then(|source| {
+                host.set_material_shader(rel, &source)
+                    .map_err(|e| e.to_string())
+            });
+        let kept = match (&result, previous) {
+            (Err(_), Some(id)) => Ok(id),
+            _ => result.clone(),
+        };
+        self.entries.insert(
+            rel.to_owned(),
+            CachedShader {
+                modified,
+                result: kept,
+            },
+        );
+        result
+    }
+}

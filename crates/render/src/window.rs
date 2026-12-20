@@ -269,6 +269,24 @@ impl WindowRenderer {
         }
     }
 
+    /// Charge ou recharge à chaud un shader de matériau (phase 23).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::set_material_shader`].
+    pub fn set_material_shader(
+        &mut self,
+        name: &str,
+        source: &str,
+    ) -> Result<crate::ShaderId, RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => three.set_material_shader(&self.gpu, name, source),
+            None => Err(RenderError::SurfaceLost(
+                "moteur 3D indisponible".to_owned(),
+            )),
+        }
+    }
+
     /// Charge un modèle 3D sur le GPU.
     ///
     /// # Errors

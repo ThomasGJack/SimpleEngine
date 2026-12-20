@@ -458,3 +458,19 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Équilibrage | Salaires dans 75–135 % du médian, argent de départ ≈ 1 h de salaire, prix bornés, récompense = étapes × `quest_reward_per_step` (± 30 %) | Règles simples et explicables |
 | Emplacement | Outils MCP : jeux dans `<racine du projet>/games/<nom>/` ; `create_game` et `generate_level` demandent `confirm` avant de remplacer | Confirmation avant écrasement |
 | Modèles MMO, survie, life, ferme | Même socle (lieux, PNJ, métiers, quêtes, économie) avec des métiers par défaut propres ; leurs mécaniques propres (combat, faim, besoins, cultures) viennent avec les phases 48 à 54 | Une phase à la fois |
+
+## Mini IA locales — cerveaux (phase 66)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_brain` (`crates/brain`), **aucune nouvelle dépendance** (réutilise `sha2`, `toml`, `serde`, `glam`, `bevy_ecs`) | Choix de Thomas : tout le bloc Q en maison |
+| Réseaux | MLP et GRU écrits en Rust pur ; poids `f32` (référence, entraînement) ou `i8` quantifiés par ligne (défaut) | Petits, rapides, sur tous les CPU |
+| Calcul `i8` | Fichier en `i8`, calcul en `i16` (lignes complétées à 16) : l'instruction SSE2 `pmaddwd`, 2× plus rapide que `i8 × i8` sans SSE4 | Les vieux PC n'ont pas toujours SSE4 / AVX ; aucun `target-cpu` imposé |
+| Déterminisme | `tanh` (Padé 7/6), sinus, partie entière et arrondi faits à la main (pas de `libm`), produits scalaires en ordre fixe, entiers exacts en `i8` ; décisions lues au début du tick et appliquées dans l'ordre des `EntityId` | Mêmes décisions sur toutes les machines et d'une exécution à l'autre ; plusieurs fils sans changer un bit |
+| Fichiers | `.sebrain` TOML lisible + `.sebrain.bin` (seule exception binaire, comme `.sepak`) ; empreinte SHA-256 des poids dans le `.sebrain` ; forme des poids vérifiée contre l'architecture | Un fichier modifié à la main ou abîmé est refusé avec la marche à suivre |
+| État | Mémoire GRU, dernière décision (`BrainOutput`), valeurs lues (`BrainVars`) dans l'ECS ; le réseau est partagé et sans état | Règle d'or 1 : rechargeable à tout moment |
+| Sens | `target`, `nav_distance` (flow field `se_nav`), `rays` (navmesh, un échantillon par cellule), `nearby` (grille spatiale, cellule = plus petit rayon utilisé, 50 m au plus comme l'AOI), `var`, `clock`, `bias` | Ce qu'un PNJ de jeu lent a besoin de percevoir |
+| Actions | `move_to` et `speed` pilotent le `NavAgent` (seulement s'ils changent) ; `choice`, `flag`, `value` sont lus en Luau (`brain.decide`) ou par d'autres systèmes | Le cerveau décide, la navigation exécute |
+| Fréquence | `rate_hz` par cerveau (défaut 20), décalé par `EntityId` ; `lod` ralentit les PNJ loin de toute entité `BrainFocus` | Lisse la charge, coûte peu loin des joueurs |
+| Performance | Critère tenu : 1000 PNJ × 4 871 paramètres = 1,85 ms par tick sur un cœur (conteneur de test) | Test `--release`, ignoré en mode debug |
+| Outils MCP | 7 outils `brain_*` ; changer les sens ou les actions refait les poids, donc `confirm: true` | Confirmation avant écrasement |
