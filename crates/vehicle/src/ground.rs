@@ -154,6 +154,21 @@ pub fn water_depth(ground: &dyn Ground, x: f32, z: f32) -> f32 {
         .map_or(0.0, |level| (level - ground.height(x, z)).max(0.0))
 }
 
+/// Le terrain de la phase 26 sert directement de sol aux véhicules (bateaux compris).
+impl Ground for se_terrain::Terrain {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        self.height_at(x, z)
+    }
+
+    fn normal(&self, x: f32, z: f32) -> Vec3 {
+        self.normal_at(x, z)
+    }
+
+    fn water_level(&self, x: f32, z: f32) -> Option<f32> {
+        self.water_surface_at(x, z)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,5 +190,14 @@ mod tests {
         assert!((n - Vec3::Y).length() < 1e-6);
         let tilted = g.normal(0.0, 0.0);
         assert!(tilted.x < -0.1, "pente montante vers +X : {tilted}");
+    }
+
+    #[test]
+    fn terrain_is_vehicle_ground() {
+        let mut t = se_terrain::Terrain::flat("t", Vec2::splat(64.0), 1.0, 3.0).expect("terrain");
+        assert!((Ground::height(&t, 1.0, 2.0) - 3.0).abs() < 1e-4);
+        assert_eq!(t.water_level(0.0, 0.0), None);
+        t.water_level = 4.5;
+        assert_eq!(Ground::water_level(&t, 0.0, 0.0), Some(4.5));
     }
 }

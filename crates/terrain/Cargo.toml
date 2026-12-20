@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 se_ecs.workspace = true
+se_world.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true
