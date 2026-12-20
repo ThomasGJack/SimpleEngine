@@ -17,6 +17,7 @@ mod build;
 mod catalog;
 mod cine;
 mod config;
+mod deploy;
 mod dispatch;
 mod editing;
 mod game_data;
@@ -33,6 +34,7 @@ pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_gr
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
 };
+pub use deploy::{DEFAULT_SAVE_DIR, DeployJobs, deploy_status, start_deploy};
 pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
 pub use journal::{McpLog, McpLogEntry};
 pub use server::{McpServer, client_config_snippet};
