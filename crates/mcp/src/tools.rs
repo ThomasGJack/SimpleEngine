@@ -283,5 +283,6 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 66 : mini IA locales (cerveaux).
     defs.extend(crate::brain::defs());
     defs.extend(crate::materials::defs());
+    defs.extend(crate::quality::defs());
     defs
 }

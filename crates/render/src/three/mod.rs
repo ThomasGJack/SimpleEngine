@@ -26,7 +26,9 @@ mod material;
 mod model;
 mod nature;
 mod post;
+mod raytrace;
 mod renderer;
+mod upscale;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
@@ -64,6 +66,8 @@ pub use post::{
     MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
     Tonemap, Vignette,
 };
+pub use raytrace::PathTraceSettings;
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
 };
+pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};

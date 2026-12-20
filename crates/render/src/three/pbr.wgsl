@@ -245,6 +245,9 @@ fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u
 
 const PI: f32 = 3.14159265;
 
+// Phase 24 : ombres ray tracées (variante RT) ou -1 = cascades.
+//#raytrace
+
 // Disque de Poisson (16 points) pour PCF / PCSS.
 const POISSON = array<vec2<f32>, 16>(
     vec2<f32>(-0.94201624, -0.39906216), vec2<f32>(0.94558609, -0.76890725),
@@ -299,6 +302,10 @@ fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32) -> f32 {
 fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> f32 {
     if lights.sun_dir.w < 0.5 {
         return 1.0;
+    }
+    let traced = rt_shadow(world_pos, n_dot_l);
+    if traced >= 0.0 {
+        return traced;
     }
     let count = i32(lights.main_cam_pos.w);
     let dist = dot(world_pos - lights.main_cam_pos.xyz, lights.main_cam_fwd.xyz);
