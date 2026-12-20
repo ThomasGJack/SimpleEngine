@@ -1,10 +1,13 @@
-// Rendu 3D de SimpleEngine : PBR metallic-roughness simplifié + ombre d'une lumière
-// directionnelle (carte d'ombre, filtrage PCF 3×3). Sortie HDR linéaire (le tone mapping est
+// Rendu 3D de SimpleEngine : PBR metallic-roughness simplifié. Phase 20 : soleil avec ombres
+// en cascades (PCF / PCSS), lumières ponctuelles avec ombres (cubemaps), GI par sondes (SH L1),
+// reflets par sonde (cubemap). Sortie HDR linéaire (le tone mapping est
 // fait par le post-traitement) + normales monde et rugosité pour SSAO / SSR.
 
 struct Scene {
     view_proj: mat4x4<f32>,
+    // Dernière cascade du soleil (ombre simple des foules).
     light_view_proj: mat4x4<f32>,
+    // w : 1 pendant la capture d'une sonde (pas de reflets de la sonde elle-même).
     camera_pos: vec4<f32>,
     // xyz : direction de propagation de la lumière ; w : 1 si les ombres sont actives.
     light_dir: vec4<f32>,
@@ -33,6 +36,43 @@ struct Override {
     outline: vec4<f32>,
 };
 
+struct PointLightRaw {
+    // xyz : position, w : portée.
+    pos_range: vec4<f32>,
+    // rgb : couleur × intensité, w : indice d'ombre (−1 sans ombre).
+    color_shadow: vec4<f32>,
+};
+
+// Toutes les lumières de l'image (phase 20).
+struct Lights {
+    // xyz : direction de propagation du soleil (ou de la lune), w : 1 si ombres.
+    sun_dir: vec4<f32>,
+    // rgb × intensité.
+    sun_color: vec4<f32>,
+    // rgb : ambiante, w : 1 si GI par sondes.
+    ambient: vec4<f32>,
+    // rgb : ciel, w : force des reflets de la sonde (0 = sans sonde).
+    sky: vec4<f32>,
+    // Caméra principale (choix de la cascade) — xyz : position, w : nombre de cascades.
+    main_cam_pos: vec4<f32>,
+    // xyz : direction de visée, w : filtre (0 PCF, 1 PCSS).
+    main_cam_fwd: vec4<f32>,
+    cascade_vp: array<mat4x4<f32>, 4>,
+    cascade_far: vec4<f32>,
+    cascade_texel: vec4<f32>,
+    // x : 1 / taille d'une cascade, y : douceur, z : nombre de lumières ponctuelles,
+    // w : 1 / taille d'une face d'ombre ponctuelle.
+    shadow: vec4<f32>,
+    points: array<PointLightRaw, 8>,
+    point_vp: array<mat4x4<f32>, 24>,
+    // xyz : première sonde de GI, w : force.
+    gi_origin: vec4<f32>,
+    gi_spacing: vec4<f32>,
+    gi_counts: vec4<f32>,
+    // xyz : sonde de réflexion, w : dernier niveau de mip.
+    probe: vec4<f32>,
+};
+
 struct Material {
     base_color: vec4<f32>,
     emissive: vec4<f32>,
@@ -41,7 +81,6 @@ struct Material {
 };
 
 @group(0) @binding(0) var<uniform> scene: Scene;
-@group(0) @binding(1) var shadow_map: texture_depth_2d;
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
 // Matrices des os de toutes les instances animées (une pose par instance, à la suite).
 @group(0) @binding(3) var<storage, read> joints: array<mat4x4<f32>>;
@@ -59,6 +98,14 @@ struct MorphInfo {
 // Par blend shape puis par sommet : décalage de position, puis décalage de normale.
 @group(2) @binding(1) var<storage, read> morph_deltas: array<vec4<f32>>;
 @group(0) @binding(5) var<storage, read> overrides: array<Override>;
+// Phase 20 : lumières, cascades du soleil, ombres ponctuelles, sondes de GI et de réflexion.
+@group(0) @binding(6) var<uniform> lights: Lights;
+@group(0) @binding(7) var shadow_map: texture_depth_2d_array;
+@group(0) @binding(8) var point_shadow_map: texture_depth_2d_array;
+// Harmoniques sphériques L1 des sondes : colonne = sonde, ligne = canal (R, G, B).
+@group(0) @binding(9) var gi_tex: texture_2d<f32>;
+@group(0) @binding(10) var env_cube: texture_cube<f32>;
+@group(0) @binding(11) var env_sampler: sampler;
 
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
@@ -198,27 +245,151 @@ fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u
 
 const PI: f32 = 3.14159265;
 
-fn shadow_factor(world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
-    if scene.light_dir.w < 0.5 {
+// Disque de Poisson (16 points) pour PCF / PCSS.
+const POISSON = array<vec2<f32>, 16>(
+    vec2<f32>(-0.94201624, -0.39906216), vec2<f32>(0.94558609, -0.76890725),
+    vec2<f32>(-0.09418410, -0.92938870), vec2<f32>(0.34495938, 0.29387760),
+    vec2<f32>(-0.91588581, 0.45771432), vec2<f32>(-0.81544232, -0.87912464),
+    vec2<f32>(-0.38277543, 0.27676845), vec2<f32>(0.97484398, 0.75648379),
+    vec2<f32>(0.44323325, -0.97511554), vec2<f32>(0.53742981, -0.47373420),
+    vec2<f32>(-0.26496911, -0.41893023), vec2<f32>(0.79197514, 0.19090188),
+    vec2<f32>(-0.24188840, 0.99706507), vec2<f32>(-0.81409955, 0.91437590),
+    vec2<f32>(0.19984126, 0.78641367), vec2<f32>(0.14383161, -0.14100790),
+);
+
+fn rotate2(v: vec2<f32>, a: f32) -> vec2<f32> {
+    let c = cos(a);
+    let s = sin(a);
+    return vec2<f32>(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
+fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32) -> f32 {
+    var lit = 0.0;
+    for (var i = 0; i < 16; i++) {
+        let o = rotate2(POISSON[i], angle) * radius * lights.shadow.x;
+        lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + o, layer, depth);
+    }
+    return lit / 16.0;
+}
+
+// PCSS : recherche des bloqueurs, puis pénombre proportionnelle à l'écart receveur-bloqueur.
+fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32) -> f32 {
+    let size = f32(textureDimensions(shadow_map).x);
+    let search = 4.0 + lights.shadow.y * 24.0;
+    var blockers = 0.0;
+    var sum = 0.0;
+    for (var i = 0; i < 16; i++) {
+        let o = rotate2(POISSON[i], angle) * search;
+        let p = clamp(vec2<i32>(uv * size + o), vec2<i32>(0), vec2<i32>(i32(size) - 1));
+        let d = textureLoad(shadow_map, p, layer, 0);
+        if d < depth {
+            blockers += 1.0;
+            sum += d;
+        }
+    }
+    if blockers < 0.5 {
         return 1.0;
     }
-    let p = scene.light_view_proj * vec4<f32>(world_pos, 1.0);
+    let blocker = sum / blockers;
+    let penumbra = clamp((depth - blocker) / max(blocker, 0.02) * lights.shadow.y * 40.0, 1.0, 24.0);
+    return pcf(uv, depth, layer, penumbra, angle);
+}
+
+// Ombre du soleil : cascade choisie selon la distance à la caméra principale.
+fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> f32 {
+    if lights.sun_dir.w < 0.5 {
+        return 1.0;
+    }
+    let count = i32(lights.main_cam_pos.w);
+    let dist = dot(world_pos - lights.main_cam_pos.xyz, lights.main_cam_fwd.xyz);
+    var index = count;
+    for (var i = 0; i < count; i++) {
+        if dist < lights.cascade_far[i] {
+            index = i;
+            break;
+        }
+    }
+    if index >= count {
+        return 1.0;
+    }
+    // Décalage selon la normale (taille d'un texel) : pas d'« acné ».
+    let texel = lights.cascade_texel[index];
+    let offset = world_pos + n * texel * (1.0 + 2.0 * (1.0 - n_dot_l));
+    let p = lights.cascade_vp[index] * vec4<f32>(offset, 1.0);
     let ndc = p.xyz / p.w;
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
     if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z > 1.0 {
         return 1.0;
     }
-    // Biais proportionnel à l'inclinaison : évite l'« acné » sur les surfaces rasantes.
-    let bias = max(0.0025 * (1.0 - n_dot_l), 0.0006);
-    let texel = scene.shadow.x;
-    var lit = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let offset = vec2<f32>(f32(x), f32(y)) * texel;
-            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, ndc.z - bias);
-        }
+    let angle = fract(sin(dot(pixel, vec2<f32>(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+    let depth = ndc.z - 0.0002;
+    if lights.main_cam_fwd.w > 0.5 {
+        return pcss(uv, depth, index, angle);
     }
-    return lit / 9.0;
+    return pcf(uv, depth, index, 1.0 + lights.shadow.y * 3.0, angle);
+}
+
+// Ombre d'une lumière ponctuelle : face de la cubemap selon l'axe dominant.
+fn point_shadow(slot: i32, light_pos: vec3<f32>, world_pos: vec3<f32>, n: vec3<f32>) -> f32 {
+    let d = world_pos - light_pos;
+    let a = abs(d);
+    var face = 0;
+    if a.x >= a.y && a.x >= a.z {
+        face = select(1, 0, d.x > 0.0);
+    } else if a.y >= a.z {
+        face = select(3, 2, d.y > 0.0);
+    } else {
+        face = select(5, 4, d.z > 0.0);
+    }
+    let layer = slot * 6 + face;
+    let offset = world_pos + n * 0.03 * max(length(d), 1.0);
+    let p = lights.point_vp[layer] * vec4<f32>(offset, 1.0);
+    let ndc = p.xyz / p.w;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    let t = lights.shadow.w;
+    var lit = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let o = POISSON[i * 4] * t * 1.5;
+        lit += textureSampleCompareLevel(point_shadow_map, shadow_sampler, uv + o, layer, ndc.z - 0.0005);
+    }
+    return lit / 4.0;
+}
+
+// Irradiance des sondes de GI (interpolation trilinéaire, sondes « derrière » atténuées).
+fn gi_irradiance(world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let counts = vec3<i32>(lights.gi_counts.xyz);
+    let g = clamp(
+        (world_pos + n * 0.3 - lights.gi_origin.xyz) / lights.gi_spacing.xyz,
+        vec3<f32>(0.0),
+        vec3<f32>(counts - vec3<i32>(1)),
+    );
+    let base = min(vec3<i32>(floor(g)), counts - vec3<i32>(2));
+    let f = g - vec3<f32>(base);
+    var sum = vec3<f32>(0.0);
+    var weight = 0.0;
+    for (var i = 0; i < 8; i++) {
+        let o = vec3<i32>(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+        let c = max(base + o, vec3<i32>(0));
+        let tri = mix(1.0 - f, f, vec3<f32>(o));
+        var w = tri.x * tri.y * tri.z;
+        let probe_pos = lights.gi_origin.xyz + vec3<f32>(c) * lights.gi_spacing.xyz;
+        let to_probe = normalize(probe_pos - world_pos + vec3<f32>(1e-4));
+        let facing = (dot(to_probe, n) + 1.0) * 0.5;
+        w *= facing * facing + 0.05;
+        let index = c.x + c.z * counts.x + c.y * counts.x * counts.z;
+        let r = textureLoad(gi_tex, vec2<i32>(index, 0), 0);
+        let gg = textureLoad(gi_tex, vec2<i32>(index, 1), 0);
+        let b = textureLoad(gi_tex, vec2<i32>(index, 2), 0);
+        // E(n) = π·Y00·c0 + (2π/3)·Y1·(c1 · n), Y00 = 0.282095, Y1 = 0.488603.
+        let e = vec3<f32>(
+            0.886227 * r.x + 1.023327 * dot(r.yzw, n),
+            0.886227 * gg.x + 1.023327 * dot(gg.yzw, n),
+            0.886227 * b.x + 1.023327 * dot(b.yzw, n),
+        );
+        sum += max(e, vec3<f32>(0.0)) * w;
+        weight += w;
+    }
+    return sum / max(weight, 1e-4);
 }
 
 fn distribution_ggx(n_dot_h: f32, roughness: f32) -> f32 {
@@ -247,6 +418,19 @@ struct FragmentOut {
 };
 
 // Sortie HDR linéaire (le tone mapping est fait par le post-traitement, phase 19).
+// Cook-Torrance (GGX) × n·l pour une lumière de direction `l`.
+fn brdf(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>) -> vec3<f32> {
+    let h = normalize(v + l);
+    let n_dot_l = max(dot(n, l), 0.0);
+    let n_dot_v = max(dot(n, v), 1e-4);
+    let n_dot_h = max(dot(n, h), 0.0);
+    let f = fresnel_schlick(max(dot(h, v), 0.0), f0);
+    let specular = distribution_ggx(n_dot_h, roughness) * geometry_smith(n_dot_v, n_dot_l, roughness) * f
+        / (4.0 * n_dot_v * n_dot_l + 1e-4);
+    let kd = (vec3<f32>(1.0) - f) * (1.0 - metallic);
+    return (kd * base / PI + specular) * n_dot_l;
+}
+
 fn scene_out(color: vec3<f32>, alpha: f32, n: vec3<f32>, roughness: f32) -> FragmentOut {
     var out: FragmentOut;
     out.color = vec4<f32>(max(color, vec3<f32>(0.0)), alpha);
@@ -392,7 +576,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         specular = vec3<f32>(step(0.5, max(specular.r, max(specular.g, specular.b)))) * 0.6;
     }
     let kd = (vec3<f32>(1.0) - f) * (1.0 - metallic);
-    let shadow = shadow_factor(in.world_pos, n_dot_l);
+    let shadow = sun_shadow(in.world_pos, n, max(n_dot_l_raw, 0.0), in.clip.xy);
     var diffuse = kd * base.rgb / PI * n_dot_l * shadow;
     var extra = vec3<f32>(0.0);
     switch shading {
@@ -429,15 +613,50 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         }
         default: {}
     }
-    let direct = (diffuse + specular * n_dot_l * shadow) * scene.light_color.rgb;
+    var direct = (diffuse + specular * n_dot_l * shadow) * scene.light_color.rgb;
+    // Lumières ponctuelles (phase 20).
+    let point_count = i32(lights.shadow.z);
+    for (var i = 0; i < point_count; i++) {
+        let light = lights.points[i];
+        let to_light = light.pos_range.xyz - in.world_pos;
+        let dist = length(to_light);
+        let range = light.pos_range.w;
+        if dist >= range {
+            continue;
+        }
+        let pl = to_light / max(dist, 1e-4);
+        if dot(n, pl) <= 0.0 {
+            continue;
+        }
+        let ratio = dist / range;
+        let window = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
+        let attenuation = window * window / (dist * dist + 1.0);
+        var point_shadow_factor = 1.0;
+        if light.color_shadow.w >= 0.0 {
+            point_shadow_factor = point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, in.world_pos, n);
+        }
+        direct += brdf(n, v, pl, base.rgb, metallic, roughness, f0) * light.color_shadow.rgb
+            * attenuation * point_shadow_factor;
+    }
 
     // Ambiante hémisphérique : un peu plus claire vers le haut.
     let sky = 0.75 + 0.25 * n.y;
-    let ambient_diffuse = scene.ambient.rgb * sky * base.rgb * (1.0 - metallic);
+    var ambient_diffuse = scene.ambient.rgb * sky * base.rgb * (1.0 - metallic);
+    if lights.ambient.w > 0.5 {
+        // GI par sondes (phase 20) : lumière rebondie, plus un peu d'ambiante.
+        let kd_amb = (vec3<f32>(1.0) - fresnel_schlick(n_dot_v, f0)) * (1.0 - metallic);
+        let e = gi_irradiance(in.world_pos, n) * lights.gi_origin.w;
+        ambient_diffuse = (e / PI + scene.ambient.rgb * 0.15) * base.rgb * kd_amb;
+    }
     // Reflet approximatif de l'environnement (sans carte d'environnement) : sans lui, les
     // métaux, qui n'ont pas de diffus, paraîtraient noirs à l'ombre.
     let reflected = reflect(-v, n);
-    let env = scene.ambient.rgb * (2.0 + 4.0 * max(reflected.y, 0.0));
+    var env = scene.ambient.rgb * (2.0 + 4.0 * max(reflected.y, 0.0));
+    if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
+        // Sonde de réflexion (phase 20) : mip choisi selon la rugosité.
+        env = textureSampleLevel(env_cube, env_sampler, reflected, roughness * lights.probe.w).rgb
+            * lights.sky.w;
+    }
     let ambient_specular = env * fresnel_schlick(n_dot_v, f0) * (1.0 - 0.7 * roughness);
     if shading == 4u {
         // Verre : très peu de diffus, reflet de Fresnel fort (selon l'ior), teinte

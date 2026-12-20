@@ -1,5 +1,7 @@
 //! Outils MCP du rendu HDR et du post-traitement (phase 19) : `get_render_settings`,
-//! `set_render_quality`, `set_render_effect`.
+//! `set_render_quality`, `set_render_effect` ; ombres / GI / reflets (effets de la phase 20).
+//! L'heure (cycle jour / nuit) se règle avec `set_time_of_day` (composant `Environment`,
+//! phase 22).
 //!
 //! Les réglages vivent dans le composant `RenderSettings` d'une entité de la scène : chaque
 //! changement passe par `Command::SetComponent` (ou `CreateEntity` la première fois), il est
@@ -14,7 +16,7 @@ use crate::tools::{ToolDef, object};
 use crate::{Permission, ToolContext};
 
 /// Effets réglables par `set_render_effect` (clés du composant `RenderSettings`).
-pub(crate) const EFFECTS: [&str; 15] = [
+pub(crate) const EFFECTS: [&str; 19] = [
     "render_scale",
     "anti_aliasing",
     "msaa",
@@ -30,11 +32,15 @@ pub(crate) const EFFECTS: [&str; 15] = [
     "motion_blur",
     "ssao",
     "ssr",
+    "shadows",
+    "contact_shadows",
+    "gi",
+    "reflections",
 ];
 
 macro_rules! effect_help {
     () => {
-        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, lut (PNG bande N tuiles N×N relative aux assets), lut_strength}, vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity, samples}, ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\""
+        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, lut (PNG bande N tuiles N×N relative aux assets), lut_strength}, vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity, samples}, ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}"
     };
 }
 

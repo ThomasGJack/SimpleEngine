@@ -317,6 +317,126 @@ impl Default for Ssr {
     }
 }
 
+/// Filtrage des ombres du soleil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShadowFilter {
+    /// PCF : bords adoucis de largeur fixe.
+    #[default]
+    Pcf,
+    /// PCSS : pénombre qui s'élargit avec la distance à l'objet qui fait de l'ombre.
+    Pcss,
+}
+
+/// Ombres (phase 20) : soleil en cascades, lumières ponctuelles.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Shadows {
+    /// Ombres actives (en plus de `shadows` sur la lumière).
+    pub enabled: bool,
+    /// Nombre de cascades du soleil (1 à 4).
+    pub cascades: u32,
+    /// Côté d'une carte de cascade, en pixels (512 à 4096).
+    pub resolution: u32,
+    /// Distance couverte par les cascades, en mètres.
+    pub distance: f32,
+    /// Filtrage : `pcf` ou `pcss`.
+    pub filter: ShadowFilter,
+    /// Taille apparente de la source (PCSS) / rayon du flou (PCF), 0..1.
+    pub softness: f32,
+    /// Ombres des lumières ponctuelles (4 lumières au plus).
+    pub point_shadows: bool,
+    /// Côté d'une face de carte d'ombre ponctuelle (128 à 1024).
+    pub point_resolution: u32,
+}
+
+impl Default for Shadows {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            cascades: 3,
+            resolution: 2048,
+            distance: 60.0,
+            filter: ShadowFilter::Pcf,
+            softness: 0.3,
+            point_shadows: true,
+            point_resolution: 256,
+        }
+    }
+}
+
+/// Ombres de contact : petite marche en espace écran vers le soleil (détails fins).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ContactShadows {
+    /// Actif.
+    pub enabled: bool,
+    /// Longueur du rayon, en mètres.
+    pub length: f32,
+    /// Force (0..1).
+    pub intensity: f32,
+}
+
+impl Default for ContactShadows {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            length: 0.5,
+            intensity: 0.6,
+        }
+    }
+}
+
+/// Éclairage global temps réel par sondes (sans précalcul).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Gi {
+    /// Actif.
+    pub enabled: bool,
+    /// Force de la lumière indirecte.
+    pub intensity: f32,
+    /// Écart entre deux sondes, en mètres.
+    pub probe_spacing: f32,
+    /// Sondes remises à jour par image (temps réel).
+    pub probes_per_frame: u32,
+    /// Part de l'ancienne valeur gardée à chaque mise à jour (0..0.99) : stabilité.
+    pub hysteresis: f32,
+}
+
+impl Default for Gi {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intensity: 1.0,
+            probe_spacing: 4.0,
+            probes_per_frame: 2,
+            hysteresis: 0.7,
+        }
+    }
+}
+
+/// Sonde de réflexion (cubemap de la scène, mise à jour en continu).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Reflections {
+    /// Actif (sinon reflet approximatif du ciel).
+    pub enabled: bool,
+    /// Force des reflets.
+    pub intensity: f32,
+    /// Côté d'une face de la cubemap (32 à 512).
+    pub resolution: u32,
+}
+
+impl Default for Reflections {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intensity: 1.0,
+            resolution: 64,
+        }
+    }
+}
+
 /// Tous les réglages effectifs du pipeline HDR.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -353,6 +473,14 @@ pub struct PostSettings {
     pub ssao: Ssao,
     /// Reflets en espace écran.
     pub ssr: Ssr,
+    /// Ombres (phase 20).
+    pub shadows: Shadows,
+    /// Ombres de contact (phase 20).
+    pub contact_shadows: ContactShadows,
+    /// Éclairage global par sondes (phase 20).
+    pub gi: Gi,
+    /// Sonde de réflexion (phase 20).
+    pub reflections: Reflections,
 }
 
 impl Default for PostSettings {
@@ -362,7 +490,7 @@ impl Default for PostSettings {
 }
 
 /// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
-pub const EFFECT_NAMES: [&str; 11] = [
+pub const EFFECT_NAMES: [&str; 15] = [
     "exposure",
     "bloom",
     "color_grading",
@@ -374,6 +502,10 @@ pub const EFFECT_NAMES: [&str; 11] = [
     "ssao",
     "ssr",
     "anti_aliasing",
+    "shadows",
+    "contact_shadows",
+    "gi",
+    "reflections",
 ];
 
 impl PostSettings {
@@ -400,6 +532,10 @@ impl PostSettings {
             motion_blur: MotionBlur::default(),
             ssao: Ssao::default(),
             ssr: Ssr::default(),
+            shadows: Shadows::default(),
+            contact_shadows: ContactShadows::default(),
+            gi: Gi::default(),
+            reflections: Reflections::default(),
         };
         match quality {
             Quality::Low => Self {
@@ -407,9 +543,28 @@ impl PostSettings {
                     levels: 4,
                     ..base.bloom
                 },
+                shadows: Shadows {
+                    cascades: 2,
+                    resolution: 1024,
+                    distance: 40.0,
+                    point_shadows: false,
+                    ..base.shadows
+                },
                 ..base
             },
             Quality::Medium => Self {
+                contact_shadows: ContactShadows {
+                    enabled: true,
+                    ..base.contact_shadows
+                },
+                gi: Gi {
+                    enabled: true,
+                    ..base.gi
+                },
+                reflections: Reflections {
+                    enabled: true,
+                    ..base.reflections
+                },
                 anti_aliasing: AntiAliasing::Smaa,
                 ssao: Ssao {
                     enabled: true,
@@ -423,6 +578,27 @@ impl PostSettings {
                 ..base
             },
             Quality::High => Self {
+                shadows: Shadows {
+                    cascades: 4,
+                    distance: 80.0,
+                    filter: ShadowFilter::Pcss,
+                    point_resolution: 512,
+                    ..base.shadows
+                },
+                contact_shadows: ContactShadows {
+                    enabled: true,
+                    ..base.contact_shadows
+                },
+                gi: Gi {
+                    enabled: true,
+                    probes_per_frame: 4,
+                    ..base.gi
+                },
+                reflections: Reflections {
+                    enabled: true,
+                    resolution: 128,
+                    ..base.reflections
+                },
                 anti_aliasing: AntiAliasing::Taa,
                 ssao: Ssao {
                     enabled: true,
@@ -445,6 +621,29 @@ impl PostSettings {
                 ..base
             },
             Quality::Ultra => Self {
+                shadows: Shadows {
+                    cascades: 4,
+                    resolution: 4096,
+                    distance: 120.0,
+                    filter: ShadowFilter::Pcss,
+                    point_resolution: 1024,
+                    ..base.shadows
+                },
+                contact_shadows: ContactShadows {
+                    enabled: true,
+                    ..base.contact_shadows
+                },
+                gi: Gi {
+                    enabled: true,
+                    probes_per_frame: 8,
+                    probe_spacing: 3.0,
+                    ..base.gi
+                },
+                reflections: Reflections {
+                    enabled: true,
+                    resolution: 256,
+                    ..base.reflections
+                },
                 anti_aliasing: AntiAliasing::Taa,
                 msaa: 4,
                 ssao: Ssao {
@@ -481,6 +680,7 @@ impl PostSettings {
     #[must_use]
     pub fn off() -> Self {
         let mut s = Self::preset(Quality::Low);
+        s.shadows.cascades = 1;
         s.anti_aliasing = AntiAliasing::None;
         s.exposure.auto = false;
         s.bloom.enabled = false;
@@ -517,6 +717,23 @@ impl PostSettings {
         s.ssao.radius = finite_or(s.ssao.radius, 0.6).clamp(0.05, 5.0);
         s.ssr.steps = s.ssr.steps.clamp(8, 128);
         s.ssr.max_distance = finite_or(s.ssr.max_distance, 20.0).clamp(1.0, 500.0);
+        s.shadows.cascades = s.shadows.cascades.clamp(1, 4);
+        s.shadows.resolution = s.shadows.resolution.clamp(512, 4096).next_power_of_two();
+        s.shadows.distance = finite_or(s.shadows.distance, 60.0).clamp(5.0, 2000.0);
+        s.shadows.softness = finite_or(s.shadows.softness, 0.3).clamp(0.0, 1.0);
+        s.shadows.point_resolution = s
+            .shadows
+            .point_resolution
+            .clamp(128, 1024)
+            .next_power_of_two();
+        s.contact_shadows.length = finite_or(s.contact_shadows.length, 0.5).clamp(0.05, 5.0);
+        s.contact_shadows.intensity = finite_or(s.contact_shadows.intensity, 0.6).clamp(0.0, 1.0);
+        s.gi.intensity = finite_or(s.gi.intensity, 1.0).clamp(0.0, 8.0);
+        s.gi.probe_spacing = finite_or(s.gi.probe_spacing, 4.0).clamp(0.5, 64.0);
+        s.gi.probes_per_frame = s.gi.probes_per_frame.clamp(1, 32);
+        s.gi.hysteresis = finite_or(s.gi.hysteresis, 0.7).clamp(0.0, 0.99);
+        s.reflections.intensity = finite_or(s.reflections.intensity, 1.0).clamp(0.0, 4.0);
+        s.reflections.resolution = s.reflections.resolution.clamp(32, 512).next_power_of_two();
         s
     }
 }

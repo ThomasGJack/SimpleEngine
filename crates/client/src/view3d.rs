@@ -1,4 +1,5 @@
-//! Passage du monde ECS à une image 3D (phase 17), réglages HDR et post-traitement (phase 19).
+//! Passage du monde ECS à une image 3D (phase 17), réglages HDR et post-traitement (phase 19),
+//! lumières ponctuelles et sonde de réflexion (phase 20).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,9 +15,9 @@ use se_ecs::{
 };
 use se_render::{
     AnimationPose, Camera3d, DirectionalLight, FieldId, FieldSettings, FrameStatus, GpuContext,
-    GrassPatch, ImageData, ModelData, ModelId, ModelInstance, OffscreenRenderer, PostSettings,
-    Quality, RenderError, Renderer3d, ScatterInstance, ScatterSettings, Sky, WaterSurface,
-    WindowRenderer,
+    GrassPatch, ImageData, ModelData, ModelId, ModelInstance, OffscreenRenderer, PointLight,
+    PostSettings, Quality, ReflectionProbe, RenderError, Renderer3d, ScatterInstance,
+    ScatterSettings, Sky, WaterSurface, WindowRenderer,
 };
 use se_render2d::{Facing, billboard_matrix};
 
@@ -258,6 +259,10 @@ pub struct Scene3d {
     pub decals: Vec<se_render::DecalInstance>,
     /// Style de l'image (phase 23).
     pub style: se_render::StyleSettings,
+    /// Lumières ponctuelles (composants `PointLight`, position du `Transform3d`, phase 20).
+    pub point_lights: Vec<PointLight>,
+    /// Sonde de réflexion (premier composant `ReflectionProbe`, phase 20).
+    pub reflection_probe: Option<ReflectionProbe>,
 }
 
 /// Sprite 2.5D à placer face à la caméra.
@@ -524,6 +529,8 @@ where
         particles: Vec::new(),
         decals: Vec::new(),
         style: se_render::StyleSettings::default(),
+        point_lights: Vec::new(),
+        reflection_probe: None,
     };
     let time = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0) as f32
         * world
@@ -669,6 +676,20 @@ where
                 height: grass.height,
                 radius: grass.radius,
                 color: Vec3::from(grass.color),
+            });
+        }
+        if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
+            scene.point_lights.push(PointLight {
+                position: transform.translation,
+                color: Vec3::from(light.color),
+                intensity: light.intensity,
+                range: light.range,
+                shadows: light.shadows,
+            });
+        }
+        if scene.reflection_probe.is_none() && entity_ref.contains::<se_ecs::ReflectionProbe>() {
+            scene.reflection_probe = Some(ReflectionProbe {
+                position: transform.translation,
             });
         }
         if !light_found && let Some(light) = entity_ref.get::<se_ecs::DirectionalLight>() {
@@ -849,6 +870,8 @@ pub fn render_window(
         water: &scene.water,
         grass: &scene.grass,
         crowd: &agents,
+        point_lights: &scene.point_lights,
+        reflection_probe: scene.reflection_probe,
         time: scene.time,
         particles: &scene.particles,
         decals: &scene.decals,
@@ -961,6 +984,8 @@ fn offscreen_frame<T>(
         water: &scene.water,
         grass: &scene.grass,
         crowd: &agents,
+        point_lights: &scene.point_lights,
+        reflection_probe: scene.reflection_probe,
         time: scene.time,
         particles: &scene.particles,
         decals: &scene.decals,

@@ -40,13 +40,15 @@ pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
-    Camera3d, ColorGrading, DecalInstance, DecalKind, DepthOfField, DirectionalLight, EFFECT_NAMES,
-    EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings, FoliageParams, Frame3d,
-    GrassPatch, Interpolation, LodChain, LodMesh, LodVertex, MAX_MORPH_TARGETS, MassiveRenderer,
-    MassiveStats, MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance,
-    MorphTarget, MotionBlur, NatureRenderer, NodeData, ParticleParams, ParticleSystem,
-    PostSettings, Quality, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId,
-    ShadingModel, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode,
+    Camera3d, ColorGrading, ContactShadows, DecalInstance, DecalKind, DepthOfField,
+    DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings,
+    FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
+    MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
+    MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData, ModelData, ModelId,
+    ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, ParticleParams,
+    ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality, ReflectionProbe, Reflections,
+    Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId, ShadingModel,
+    ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode,
     StyleSettings, SurfacePattern, Tonemap, Vertex3d, Vignette, WaterSurface, sky_radiance_cpu,
     sun_transmittance,
 };
