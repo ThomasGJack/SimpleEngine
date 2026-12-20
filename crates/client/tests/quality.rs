@@ -86,7 +86,7 @@ impl Session {
 
 fn mean(image: &ImageData) -> [f32; 3] {
     let mut sum = [0.0f64; 3];
-    for p in image.rgba().chunks_exact(4) {
+    for p in image.rgba().as_chunks::<4>().0 {
         for k in 0..3 {
             sum[k] += f64::from(p[k]);
         }

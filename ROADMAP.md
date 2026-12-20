@@ -1,6 +1,6 @@
 # ROADMAP — SimpleEngine
 
-Règle : **une phase = une session Claude Code.** On ne passe à la phase suivante que si le critère de validation est rempli. Cocher `[x]` une fois validé et commité.
+Règle : **une phase = une tâche** (une session IA, une pull request). On ne passe à la phase suivante que si le critère de validation est rempli. Cocher `[x]` une fois validé et commité.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -107,7 +107,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 ---
 
-Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions de `docs/decisions.md` restent valables : les points qui les dépassent (client navigateur, mobile, consoles, autres langages de script, UI HTML, chat IA intégré) demandent l'accord de Thomas avant d'être codés.
+Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions de `docs/decisions.md` restent valables : les points qui les dépassent (client navigateur, mobile, consoles, autres langages de script, UI HTML, chat IA intégré) demandent l'accord du mainteneur avant d'être codés.
 
 ## Bloc F — Rendu haut de gamme
 
@@ -119,12 +119,12 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [x] Phase 20 — Ombres et éclairage global
 - **Livrables :** ombres en cascade, PCSS, ombres des lumières ponctuelles, ombres de contact ; probes de lumière et de réflexion ; GI temps réel par sondes (DDGI) ; cycle jour/nuit.
 - **Validé si :** un cycle jour/nuit complet sans précalcul, 60 FPS en « moyen » sur GPU moyen.
-- **Validation (20/12/2026, choix de Thomas) :** iGPU AMD Radeon (Vulkan), 1080p, village, cycle jour/nuit complet pendant la mesure (`post3d -- bench`) : « moyen » 68 FPS sans le ciel volumétrique de la phase 22, 46 FPS avec (le ciel coûte 6,8 ms ; piste suivante : calculer le ciel à demi-résolution) ; bas 62-67 FPS. `crates/client/tests/day_night.rs` pilote le cycle 0 → 24 h par MCP (`set_time_of_day`) et règle chaque effet.
+- **Validation (20/12/2026, choix du mainteneur) :** iGPU AMD Radeon (Vulkan), 1080p, village, cycle jour/nuit complet pendant la mesure (`post3d -- bench`) : « moyen » 68 FPS sans le ciel volumétrique de la phase 22, 46 FPS avec (le ciel coûte 6,8 ms ; piste suivante : calculer le ciel à demi-résolution) ; bas 62-67 FPS. `crates/client/tests/day_night.rs` pilote le cycle 0 → 24 h par MCP (`set_time_of_day`) et règle chaque effet.
 
 ### [x] Phase 21 — Géométrie massive
 - **Livrables :** culling GPU, instancing massif, LOD auto, imposteurs, streaming de géométrie (première étape vers un équivalent de Nanite).
 - **Validé si :** une forêt d'un million d'arbres à 60 FPS sur un GPU moyen.
-- **Fait :** `se_render::three::massive` + composant `ScatterField`. Mesuré le 19/12/2026 sur le PC de Thomas (Radeon 780M intégrée, Vulkan, 1280×720) : 1 000 000 d'arbres à 72 FPS en moyenne (`cargo run --release -p se_render --example forest -- --no-vsync`). L'IA plante la forêt par MCP : `crates/client/tests/massive.rs`.
+- **Fait :** `se_render::three::massive` + composant `ScatterField`. Mesuré le 19/12/2026 sur la machine de référence (Radeon 780M intégrée, Vulkan, 1280×720) : 1 000 000 d'arbres à 72 FPS en moyenne (`cargo run --release -p se_render --example forest -- --no-vsync`). L'IA plante la forêt par MCP : `crates/client/tests/massive.rs`.
 
 ### [x] Phase 22 — Ciel, eau et nature
 - **Livrables :** atmosphère physique, nuages et brouillard volumétriques, océan, rivières, herbe dense, vent, neige accumulée, météo synchronisée par le serveur, saisons.
@@ -138,7 +138,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [x] Phase 24 — Upscaling et ray tracing
 - **Livrables :** FSR et DLSS, résolution dynamique, génération d'images ; reflets et ombres ray tracés en option ; path tracing pour captures et cinématiques.
 - **Validé si :** +40 % de FPS avec l'upscaling ; le RT s'active sur GPU compatible et se coupe proprement ailleurs.
-- **Fait :** FSR 1 (EASU + RCAS), résolution dynamique, ombres ray tracées en option, path tracing pour les captures (reflets inclus), outils MCP « qualité du rendu ». **Reporté (choix de Thomas, 2026-12-20) :** DLSS, génération d'images et reflets ray tracés en temps réel, dans une phase future.
+- **Fait :** FSR 1 (EASU + RCAS), résolution dynamique, ombres ray tracées en option, path tracing pour les captures (reflets inclus), outils MCP « qualité du rendu ». **Reporté (choix du mainteneur, 2026-12-20) :** DLSS, génération d'images et reflets ray tracés en temps réel, dans une phase future.
 
 ## Bloc G — 2D avancée
 
@@ -182,10 +182,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [x] Phase 33 — Foules
 - **Livrables :** animation sur GPU, LOD de personnages, imposteurs animés, fusion des équipements, priorité aux amis.
 - **Validé si :** 1000 joueurs animés à l'écran à 60 FPS sur GPU moyen.
-- *Validé le 20 décembre 2026 : 1000 personnages à ~200 FPS sur l'iGPU AMD Radeon 780M de Thomas (Vulkan, 1280x720, fenêtre et hors écran, `crowd_bench.json`).*
+- *Validé le 20 décembre 2026 : 1000 personnages à ~200 FPS sur l'iGPU AMD Radeon 780M de la machine de référence (Vulkan, 1280x720, fenêtre et hors écran, `crowd_bench.json`).*
 
 ### [x] Phase 33 bis — Ragdoll actif réaliste
-*(Ajoutée le 20 décembre 2026 à la demande de Thomas : chutes façon GTA 4.)*
+*(Ajoutée le 20 décembre 2026 à la demande du mainteneur : chutes façon GTA 4.)*
 - **Livrables :** ragdoll actif (corps rigides rapier3d par os, articulations avec limites et moteurs qui suivent l'animation), mélange animation ↔ physique, réactions : se rattraper, bras en avant pour se protéger, rester debout sous une poussée légère, chute puis relevé animé ; poussées et chocs, PNJ et joueurs ; décision au serveur et répliqué ; outils MCP (`ragdoll_push`, `ragdoll_trip`, `ragdoll_settings`…) et Luau.
 - **Validé si :** un personnage poussé dans un escalier se rattrape avec les bras, tombe, puis se relève, de façon identique sur deux clients en réseau, et l'IA déclenche la scène par MCP.
 - *Validé le 20 décembre 2026 (`crates/server/tests/ragdoll_net.rs`). Révisé le même jour : corps rigides rapier3d par os et articulations anatomiques (voir `docs/decisions.md`).*
@@ -209,8 +209,8 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** comptes Steam + Discord, liste de serveurs avec filtres, favoris, whitelist, file d'attente, Steam Datagram Relay.
 - **Validé si :** 1200 bots, 200 en file d'attente qui entrent dans l'ordre.
 
-### [ ] Phase 38 — Client navigateur
-- **Livrables :** client WebGPU + WebTransport (et WebSocket de secours). *(Hors décisions actuelles : demander l'accord de Thomas avant de commencer.)*
+### [ ] Phase 38 — Toile (client navigateur et builds WebGPU)
+- **Livrables :** client WebGPU + WebTransport (et WebSocket de secours) ; export d'un jeu en build WebGPU en un clic depuis l'éditeur. *(Accord du mainteneur donné le 20 décembre 2026.)*
 - **Validé si :** un joueur navigateur et un joueur PC se voient sur le même serveur.
 
 ## Bloc K — Exploitation et sécurité
@@ -244,8 +244,8 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ### [x] Phase 44 — Voir la réflexion de l'IA
 - **Livrables :** pour chaque script ou fonction écrit par l'IA, une vue visuelle des étapes (schéma du déroulé + explication en français), liée au journal IA ; mise en évidence de l'étape en cours pendant l'exécution.
-- **Validé si :** Thomas ouvre un script écrit par l'IA et comprend ce qu'il fait sans lire le code.
-- **État :** validé par Thomas le 2026-12-20 (contenu compris ; design refait en cartes sur un rail numéroté à sa demande).
+- **Validé si :** Le mainteneur ouvre un script écrit par l'IA et comprend ce qu'il fait sans lire le code.
+- **État :** validé par le mainteneur le 2026-12-20 (contenu compris ; design refait en cartes sur un rail numéroté à sa demande).
 
 ### [x] Phase 45 — Agents IA et autonomie
 - **Livrables :** agents spécialisés (level design, script, art, QA, économie, traduction), branches de scène, rejouer une session IA, coût en tokens, mode nuit, MCP distant sécurisé (OAuth) et passerelle pour une flotte de serveurs. *(Le chat IA intégré reste hors périmètre tant que la décision « client MCP externe » tient.)*
@@ -289,14 +289,18 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livré :** audio spatial (distance, panoramique, occlusion par murs/portes avec passe-bas, réverbération par pièce via `ReverbZone`), musique dynamique à états (`audio/music.toml`, `MusicTrigger`, `audio.music_state`), outils MCP `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music`. Test : `crates/audio/tests/house.rs`.
 - **Validé si :** occlusion et réverbération correctes dans une maison, musique qui change en combat.
 
-### [ ] Phase 56 — UI en jeu complète
+### [x] Phase 56 — UI en jeu complète
 - **Livrables :** HUD, inventaire glisser-déposer, menus radiaux, minimap, carte, téléphone RP, éditeur visuel d'UI, thèmes, accessibilité.
 - **Validé si :** l'IA crée un HUD complet via MCP et il est utilisable à la manette.
+- **Livré :** format d'écran `.seui` (17 écrans dans `assets/ui/`), pile d'écrans `se_ui::UiFlow` (menus, sous-menus, superpositions, liaisons ECS, inventaire « prendre / poser » à la manette et à la souris), client `--ui <écran>`, démo `ui_showcase`, outils MCP `ui_list`, `ui_get`, `ui_set`, `ui_click`, `ui_input`, `ui_open`, `ui_get_screen`, `ui_write_screen`, onglet « Éditeur d'UI ». Test : `crates/mcp/tests/ui_tools.rs`.
+- **Reste :** minimap et carte statiques (pas encore branchées sur le monde), options d'accessibilité affichées mais pas encore appliquées, un seul thème.
 
 ## Bloc N — Éditeur pro
 
 ### [ ] Phase 57 — Ergonomie de l'éditeur
 - **Validé si :** gizmos, navigateur d'assets, palette de commandes et multi-écrans utilisables sans souris pour les raccourcis courants.
+- **Fait :** palette de commandes (Ctrl+K), outils Q/W/E/R avec gizmos déplacer/tourner/échelle, flèches pour décaler la sélection (annulable), Ctrl+1…8 pour les panneaux, ouverture d'assets depuis la palette, F1 (liste des raccourcis).
+- **Reste :** vraies fenêtres sur plusieurs écrans (aujourd'hui, panneaux détachés flottants dans la fenêtre principale seulement).
 
 ### [ ] Phase 58 — Code Luau et collaboration
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
@@ -334,7 +338,7 @@ Principes communs au bloc :
 - **Apprentissage hors jeu par défaut** : on entraîne dans l'éditeur ou en `server --headless --train`, puis on **gèle** le cerveau pour le build. L'apprentissage pendant la partie est une option bornée (phase 69).
 - Tout passe par `Command` (créer, entraîner, geler, remplacer un cerveau = annulable et journalisé).
 - Lien avec l'existant : les sens et actions s'appuient sur `se_nav` (phase 28) pour le déplacement ; un cerveau devient un nœud des arbres de comportement / utility AI de la phase 54 et fournit les « PNJ LLM » locaux de cette phase ; les agents `se_agents` (phase 45) pilotent l'entraînement par MCP (mode nuit possible) ; `se_gen` (phase 46) sert à générer les jeux de données de dialogue.
-- Décision de Thomas (2026-12-20) : le modèle de dialogue est **créé de zéro, en maison** (transformeur Rust pur, aucune dépendance) ; un modèle ouvert existant ne viendra éventuellement qu'après, comme base à affiner.
+- Décision du mainteneur (2026-12-20) : le modèle de dialogue est **créé de zéro, en maison** (transformeur Rust pur, aucune dépendance) ; un modèle ouvert existant ne viendra éventuellement qu'après, comme base à affiner.
 - Aucune dépendance nouvelle dans tout le bloc.
 
 ### [x] Phase 66 — Cerveaux : format, inférence et sens
@@ -345,7 +349,7 @@ Principes communs au bloc :
 ### [x] Phase 67 — Apprendre les comportements et les déplacements
 - **Livrables :** **imitation** (le développeur joue le PNJ, ou l'IA du projet le pilote par MCP ; on enregistre les démos et le cerveau les copie) ; **renforcement** par stratégies d'évolution (simple, parallèle sur tous les cœurs, reproductible par graine) puis PPO léger ; **récompense** écrite en Luau comme fonction pure (`reward(before, after) -> number`) ; terrains d'entraînement headless accélérés (×50 et plus), plusieurs mondes en parallèle ; **distillation** : un comportement coûteux (GOAP, planification, A* répété) est copié dans un petit réseau pour gagner en rapidité d'exécution ; courbes d'apprentissage et comparaison avant/après ; panneau éditeur **« Mini IA »** (liste des cerveaux, sens et actions, courbe, bouton Entraîner / Arrêter / Geler, vue fantôme de l'épisode, A/B côte à côte) ; outils MCP `brain_record_demo`, `brain_set_reward`, `brain_train`, `brain_train_status`, `brain_stop`, `brain_eval`, `brain_compare`, `brain_freeze`.
 - **Validé si :** en moins de 30 minutes sur le CPU d'un PC portable, un PNJ apprend à aller chercher de l'eau et revenir au village en évitant obstacles et joueurs (taux de réussite ≥ 90 % sur 100 cartes jamais vues), et un comportement GOAP distillé tourne au moins 10× plus vite avec ≥ 95 % de décisions identiques.
-- **Fait :** porteur d'eau (sens `nav_direction` vers l'étape en cours, rayons, joueurs proches ; action `steer`) : 100 % de réussite sur 100 cartes jamais vues avec 3 joueurs qui se promènent, après 18 s d'entraînement sur 4 cœurs ; GOAP classique à faits nommés distillé : ×14 plus rapide, 97,9 % de décisions identiques. Démo « piétons à personnalité » (idée de Thomas) : un seul cerveau de 756 octets, traits prudence / impatience en entrée, rue d'une ville générée avec voitures ; prudent 0 % hors passage, casse-cou 28 % (vidéo `examples/pietons`).
+- **Fait :** porteur d'eau (sens `nav_direction` vers l'étape en cours, rayons, joueurs proches ; action `steer`) : 100 % de réussite sur 100 cartes jamais vues avec 3 joueurs qui se promènent, après 18 s d'entraînement sur 4 cœurs ; GOAP classique à faits nommés distillé : ×14 plus rapide, 97,9 % de décisions identiques. Démo « piétons à personnalité » (idée du mainteneur) : un seul cerveau de 756 octets, traits prudence / impatience en entrée, rue d'une ville générée avec voitures ; prudent 0 % hors passage, casse-cou 28 % (vidéo `examples/pietons`).
 
 ### [x] Phase 68 — Dialogues IA non écrits à l'avance (modèle maison)
 - **Livrables :** **notre propre modèle de dialogue, créé de zéro** (aucun modèle existant au départ) : petit transformeur maison en Rust pur dans `se_brain` (≈ 5 à 30 M de paramètres, < 40 Mo quantifié en 4 / 8 bits), tokeniseur maison entraîné sur le français et le vocabulaire du jeu, entraînement et inférence sur CPU ; **boucle d'itérations interne** : l'IA du développeur génère des milliers d'échanges via MCP (`se_gen`), on entraîne, on évalue automatiquement (cohérence avec le lore, intentions correctes, langue), on corrige le jeu de données, on recommence (mode nuit `se_agents` possible), chaque version est notée et comparée à la précédente ; **modèle de base du moteur** (« cerveau parleur » SimpleEngine, pré-entraîné une fois sur des dialogues de jeu génériques) que chaque jeu **affine** sur son propre lore en quelques minutes ; **ancrage** sur le monde (fiche du PNJ, lore, quêtes et inventaire lus dans l'ECS au moment de répondre) ; sortie contrainte (longueur, mots interdits, intentions de jeu en JSON : `donner_quete`, `vendre`, `refuser`…) ; **le résultat de gameplay est toujours décidé par le serveur**, le modèle propose seulement ; mémoire courte par joueur dans l'ECS ; repli automatique sur les dialogues écrits (phase 49) si la machine est trop lente ; outils MCP `dialogue_set_persona`, `dialogue_add_lore`, `dialogue_generate_dataset`, `dialogue_train`, `dialogue_eval`, `dialogue_test` ; onglet « Dialogue » dans le panneau Mini IA (courbe d'apprentissage, score par version, conversation de test).
@@ -356,6 +360,80 @@ Principes communs au bloc :
 ### [ ] Phase 69 — Mini vies livrées dans le jeu
 - **Livrables :** cerveaux et modèles de dialogue empaquetés dans le `.sepak`, diffusés par manifeste (niveau 2) et remplaçables à chaud (`restart <ressource>` recharge un cerveau sans déconnexion) ; ressource officielle **`mini-vie`** (PNJ qui ont des besoins, apprennent leurs routines, se déplacent et parlent) ; **apprentissage pendant la partie** optionnel et borné (réglage dans `.seserver` : désactivé par défaut, budget CPU, pas d'apprentissage hors des limites définies, retour au cerveau gelé en un clic) ; détection de machine faible (choix auto micro / petit / dialogues écrits) ; banc d'essai `brain_bench` ; documentation « créer sa première mini IA en 10 minutes ».
 - **Validé si :** un jeu de démo buildé avec 200 PNJ « mini vie » tourne à 60 i/s sur un PC de 2 cœurs / 4 Go sans GPU dédié, sans Internet, et un cerveau réentraîné est poussé sur un serveur en cours de partie sans déconnecter les joueurs.
+
+## Bloc R — Technologies maison : rendu nouvelle génération
+
+*(Ajouté le 20 décembre 2026, validé par le mainteneur : nos propres technologies, avec nos noms, libres et forkables sous la licence du moteur. Aucun code ni nom repris d'Epic. Dans le code, les identifiants restent en anglais ; le nom de marque sert dans les docs, l'éditeur et le MCP.)*
+
+### [ ] Phase 70 — Lueur (éclairage global dynamique)
+- **Livrables :** GI logicielle temps réel sans carte RT (scène simplifiée en champs de distance + traçage écran), **cache de radiance** (rebonds multiples stables), **cache monde** (éclairage des zones hors écran et lointaines), reflets diffus et brillants ; utilise le RT matériel s'il existe (phase 24) ; repli sur les sondes DDGI (phase 20) sur petit PC ; réglages et état par MCP.
+- **Validé si :** un intérieur éclairé seulement par une fenêtre suit le cycle jour/nuit sans précalcul, une porte qui s'ouvre change la lumière en moins d'une seconde, 60 FPS en « moyen » sur GPU moyen.
+
+### [ ] Phase 71 — Myriade (des milliers de lumières ombrées)
+- **Livrables :** lumières en grappes (clustered), échantillonnage stochastique des lumières, ombres par lancer de rayons ou cartes virtuelles, débruitage temporel ; plus de limite de 8 lumières ponctuelles ; lumières pilotées par MCP et Luau.
+- **Validé si :** une ville de nuit avec 1000 lumières qui projettent des ombres tourne à 60 FPS en « moyen » sur GPU moyen.
+
+### [ ] Phase 72 — Maille (géométrie virtualisée)
+- **Livrables :** découpe des maillages en clusters, LOD continu sans saut visible, culling GPU par cluster, rastérisation logicielle des petits triangles, streaming des clusters, import automatique (.glb → Maille).
+- **Validé si :** une scène de 500 millions de triangles affichée à 60 FPS sur GPU moyen sans popping visible.
+
+### [ ] Phase 73 — Maille Sylve (forêts denses)
+- **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
+- **Validé si :** une forêt dense de 1 million d'arbres en vraie géométrie, avec vent, à 60 FPS sur GPU moyen.
+
+### [ ] Phase 74 — Alliage (matériaux en couches)
+- **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
+- **Validé si :** l'IA crée « voiture rouge vernie, rouillée sur le bas, couverte de poussière » via MCP et la vérifie par capture.
+
+### [ ] Phase 75 — Vitrail (transparence sans tri)
+- **Livrables :** transparence indépendante de l'ordre (OIT) par voxels, repli « weighted blended » sur petit PC, verre, eau, fumée et feuillage translucide qui se croisent sans erreur.
+- **Validé si :** 1000 objets transparents qui se croisent s'affichent sans erreur d'ordre, à 60 FPS en « moyen ».
+
+### [ ] Phase 76 — Trait (rendu stylisé)
+- **Livrables :** contours, cel-shading, hachures, aquarelle, encre, réglables par objet et mélangeables avec le PBR dans une même scène ; regroupe les styles toon / PS1 / peint de la phase 23 ; styles créés par l'IA depuis un texte.
+- **Validé si :** une même scène rendue en 4 styles réglés par MCP, et une scène qui mélange PBR et objets stylisés.
+
+## Bloc S — Technologies maison : personnages et animation
+
+### [ ] Phase 77 — Figure (créateur de personnage réaliste)
+- **Livrables :** morphologie complète, visage par curseurs et mélanges, peau (pores, rides, maquillage), cheveux par mèches, yeux et dents réalistes, LOD automatiques ; étend le créateur de la phase 32 ; personnages créés par l'IA depuis une description.
+- **Validé si :** 50 personnages réalistes tous différents générés par l'IA, sauvegardés et rechargés.
+
+### [ ] Phase 78 — Miroir (capture faciale)
+- **Livrables :** animation du visage depuis une webcam, une vidéo ou la voix seule, entièrement en local (pas de cloud) ; enregistrement en clip d'animation ; en direct en jeu (option) ; appliqué à n'importe quelle Figure.
+- **Validé si :** une vidéo d'un visage qui parle anime une Figure avec un lip sync juste, et la voix seule suffit en mode dégradé.
+
+### [ ] Phase 79 — Allure (motion matching)
+- **Livrables :** base de mouvements, recherche de la meilleure pose selon la trajectoire voulue, transitions automatiques, compatible IK (phase 31) et ragdoll actif ; prédiction réseau du joueur local ; outils MCP.
+- **Validé si :** un personnage qui court, tourne et s'arrête sans glisser ni pose cassée, de façon identique sur deux clients en réseau.
+
+### [ ] Phase 80 — Pantin (animer dans l'éditeur)
+- **Livrables :** rig de contrôle, clés sur les os, courbes, couches d'animation, IK/FK, miroir, enregistrement de pose, retarget en un clic ; timeline unifiée avec les cinématiques `.secine` ; animations créées et corrigées par l'IA via MCP.
+- **Validé si :** une animation de 10 s créée entièrement dans l'éditeur, exportée et jouée en jeu, et l'IA en crée une depuis un texte.
+
+### [ ] Phase 81 — Cohue (foules de personnages uniques)
+- **Livrables :** foules de Figures toutes différentes (variations automatiques de corps, visage, habits), Allure simplifié pour les foules, LOD et imposteurs animés (phase 33).
+- **Validé si :** 1000 personnages réalistes tous différents animés à l'écran à 60 FPS sur GPU moyen.
+
+## Bloc T — Technologies maison : monde procédural
+
+### [ ] Phase 82 — Semis (génération procédurale)
+- **Livrables :** graphes de nœuds procéduraux (éditeur visuel), exécution déterministe au serveur, graphes écrits par l'IA ; outils MCP dédiés, un par contenu : `proc_terrain` (montagnes, îles, canyons, plaines), `proc_forest` (essences, densité, clairières, lisières), `proc_maze` (labyrinthe 2D ou 3D, taille, difficulté, sorties), `proc_dungeon` (salles, couloirs, étages, portes et clés), `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d` (tilemaps), et `proc_graph_run` pour enchaîner un graphe complet ; graine pour retrouver le même résultat, capture d'aperçu, tout passe par `Command` (annulable). S'appuie sur la phase 26 (terrain) et la phase 28 (végétation, villes).
+- **Validé si :** depuis un seul texte (« île avec forêt, un labyrinthe et un donjon sous la montagne »), l'IA génère la zone par MCP et la vérifie par capture ; la même graine redonne le même monde.
+
+### [ ] Phase 83 — Relief (terrain en maillage)
+- **Livrables :** terrain en maillage avec surplombs, arches, falaises verticales et tunnels, sculpture volumique, streaming par tuiles (phase 27), conversion depuis une heightmap (phase 26), compatible navigation et construction.
+- **Validé si :** une région de 4 km² avec arches et surplombs sculptés, traversable à pied et en véhicule sans trou ni saccade.
+
+## Bloc U — Technologies maison : plateformes et outils
+
+### [ ] Phase 84 — Immersion (VR / XR)
+- **Livrables :** OpenXR (Steam Frame et autres casques), rendu stéréo, suivi tête et mains, manettes branchées sur les actions `se_input`, saisie à la main, options de confort (téléportation, vignette).
+- **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
+
+### [ ] Phase 85 — Sillage (enregistrements de trajets)
+- **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
+- **Validé si :** une poursuite enregistrée rejouée à l'identique sur deux clients, avec un obstacle évité puis le trajet rejoint.
 
 ---
 
@@ -375,3 +453,4 @@ Principes communs au bloc :
 | Moteur complet | 64 | Tous les systèmes prêts à l'emploi |
 | Premier jeu public | 65 | Un vrai jeu en ligne |
 | Mini vies | 69 | Des PNJ qui apprennent, livrés dans le jeu, sur un vieux PC |
+| Technos maison | 85 | Nos équivalents libres des technologies AAA |

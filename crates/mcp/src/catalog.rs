@@ -94,6 +94,19 @@ const GROUPS: &[(&str, &[&str])] = &[
         "serveur",
         &["list_players", "server_metrics", "spawn_bots", "kick_bots"],
     ),
+    (
+        "interface",
+        &[
+            "ui_list",
+            "ui_get",
+            "ui_set",
+            "ui_click",
+            "ui_input",
+            "ui_open",
+            "ui_get_screen",
+            "ui_write_screen",
+        ],
+    ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
     (
         "génération",

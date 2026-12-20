@@ -416,7 +416,7 @@ pub fn decode_bc7(width: u32, height: u32, blocks: &[u8]) -> Result<Vec<u8>, Ren
     }
     let mut out = vec![0_u8; w * h * 4];
     let per_row = w / 4;
-    for (n, chunk) in blocks.chunks_exact(16).enumerate() {
+    for (n, chunk) in blocks.as_chunks::<16>().0.iter().enumerate() {
         let mut bytes = [0_u8; 16];
         bytes.copy_from_slice(chunk);
         let pixels = decode_bc7_block(&bytes).map_err(|e| invalid("décodage BC7", e))?;

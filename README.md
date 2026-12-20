@@ -3,8 +3,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/ThomasGJack/SimpleEngine/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/ThomasGJack/SimpleEngine?include_prereleases&style=flat-square&color=f08a3c&label=version"></a>
+  <a href="https://github.com/ThomasGJack/SimpleEngine/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ThomasGJack/SimpleEngine/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="LICENSE"><img alt="Licence : GPL v3 + exception jeux" src="https://img.shields.io/badge/licence-GPL%20v3%20%2B%20exception%20jeux-orange?style=flat-square"></a>
-  <img alt="Rust 1.95+" src="https://img.shields.io/badge/Rust-1.95%2B-b7410e?style=flat-square&logo=rust">
+  <img alt="Rust 1.100" src="https://img.shields.io/badge/Rust-1.100-b7410e?style=flat-square&logo=rust">
   <img alt="wgpu 30" src="https://img.shields.io/badge/rendu-wgpu%2030-4b6bfb?style=flat-square">
   <img alt="Vulkan · DirectX 12" src="https://img.shields.io/badge/GPU-Vulkan%20%C2%B7%20DirectX%2012-555?style=flat-square">
   <img alt="Scripts Luau" src="https://img.shields.io/badge/scripts-Luau-00a2ff?style=flat-square">
@@ -13,11 +15,17 @@
 </p>
 
 <p align="center">
+  <a href="docs/videos/intro_simpleengine.mp4"><img src="docs/images/intro.webp" alt="Intro SimpleEngine : le monogramme SE forgé au marteau" width="720"></a>
+  <br><sub>🎬 Intro officielle (10 s). <a href="docs/videos/intro_simpleengine.mp4">Voir la vidéo avec le son</a></sub>
+</p>
+
+<p align="center">
   <a href="#-pourquoi-simpleengine">Pourquoi</a> ·
   <a href="#-galerie">Galerie</a> ·
   <a href="#-fonctionnalités">Fonctionnalités</a> ·
   <a href="#-performances-mesurées">Performances</a> ·
   <a href="#-technologies">Technologies</a> ·
+  <a href="#-installer">Installer</a> ·
   <a href="#-démarrer">Démarrer</a> ·
   <a href="#-feuille-de-route">Feuille de route</a> ·
   <a href="#-licence">Licence</a>
@@ -232,7 +240,7 @@ Chaque phase du moteur se termine par un critère chiffré, vérifié par un tes
 
 | Domaine | Technologies |
 |---|---|
-| Langage | **Rust** stable (1.95+), workspace Cargo de 47 crates |
+| Langage | **Rust** 1.100 (version épinglée), workspace Cargo de 47 crates |
 | Rendu | `wgpu`, `naga` (WGSL), `glam`, `gltf`, `image` |
 | ECS | `bevy_ecs` (seul, sans Bevy complet) |
 | Scripting | **Luau** via `mlua`, sandbox activée, hot reload avec `notify` |
@@ -281,11 +289,21 @@ Tous lisibles et versionnés, avec un champ `"version"`.
 | `.seserver` | Config serveur (TOML) | | `.seflow` | Réflexion IA d'un script (JSON) |
 | `.semanifest` | Assets + hash (JSON) | | `.sepak` | Archive de distribution (Zip) |
 
+## 📦 Installer
+
+Télécharge **`SimpleEngine-Setup-<version>-windows-x64.exe`** depuis la [dernière release](https://github.com/ThomasGJack/SimpleEngine/releases/latest) et lance-le : un clic sur **Installer**, sans droits administrateur. L'installeur **SimpleEngine Setup** (made by SimpleGames) crée les raccourcis, s'ajoute aux applications de Windows et sert ensuite de hub pour **mettre à jour**, **réparer** ou **désinstaller** le moteur.
+
+<p align="center"><img src="docs/images/installeur.jpg" alt="SimpleEngine Setup : installation en un clic, vitrine pendant la copie, hub des versions" width="100%"></p>
+
+Chaque release contient aussi la version portable (`.zip`), une version Linux, le **code source de la version** (`SimpleEngine-<version>-sources.zip`) et les empreintes `SHA256SUMS.txt`. Détails : [`docs/installeur.md`](docs/installeur.md).
+
 ## 🚀 Démarrer
+
+Pour compiler le moteur depuis les sources.
 
 ### Pré-requis
 
-- [`rustup`](https://rustup.rs) avec Rust stable (installé automatiquement grâce à `rust-toolchain.toml`).
+- [`rustup`](https://rustup.rs) avec Rust 1.100 (installé automatiquement grâce à `rust-toolchain.toml`).
 - **Windows** : Visual Studio Build Tools (C++), nécessaires pour compiler Luau via `mlua`.
 - **Linux** : `libasound2-dev`, `libudev-dev` et `libxkbcommon-x11-0`.
 - Un GPU compatible Vulkan ou DirectX 12.
@@ -356,10 +374,14 @@ Le détail de chaque phase et de son critère de validation est dans [`ROADMAP.m
 | [`docs/deploiement.md`](docs/deploiement.md) | Déployer un serveur |
 | [`docs/blender.md`](docs/blender.md) | Générer des modèles 3D avec Blender |
 | [`docs/ui-design.md`](docs/ui-design.md) | Le design de l'interface |
+| [`docs/installeur.md`](docs/installeur.md) | L'installeur SimpleEngine Setup |
+| [Wiki](https://github.com/ThomasGJack/SimpleEngine/wiki) ([`docs/wiki/`](docs/wiki/Home.md)) | Guides, tutoriels, technologies du moteur |
+| [`docs/depot.md`](docs/depot.md) | Branches, protection de `main`, sortir une version |
+| [`CHANGELOG.md`](CHANGELOG.md) | Le journal des versions |
 
 ## 🤝 Contribuer
 
-Les issues (bugs, idées, questions) et les pull requests sont les bienvenues. Lis [`CONTRIBUTING.md`](CONTRIBUTING.md) avant de proposer une PR.
+Les issues (bugs, idées, questions) et les pull requests sont les bienvenues. Lis [`CONTRIBUTING.md`](CONTRIBUTING.md) avant de proposer une PR et respecte le [code de conduite](CODE_OF_CONDUCT.md). Une faille de sécurité se signale en privé : voir [`SECURITY.md`](SECURITY.md).
 
 ## 📜 Licence
 
@@ -371,7 +393,7 @@ En clair (ce résumé n'a pas de valeur juridique, seuls [`LICENSE`](LICENSE) et
 - ✅ Le code de ton jeu et tes contenus (scènes, scripts, assets, histoire…) t'appartiennent : tu n'as pas à les publier.
 - ✅ Tu peux lire, modifier et améliorer le moteur, le partager, en faire un fork, proposer des issues et des pull requests.
 - 🔁 Le moteur reste libre pour toujours : si tu distribues une version modifiée du moteur (seule ou dans ton jeu), tu publies le code source de **tes modifications du moteur** sous la même licence. Ton jeu, lui, reste fermé si tu veux.
-- 🔀 Les forks du moteur sont permis, mais ils gardent la mention « Basé sur SimpleEngine » et prennent un autre nom : le nom et le logo SimpleEngine sont réservés au projet officiel ([`TRADEMARK.md`](TRADEMARK.md)).
+- 🔀 Les forks du moteur sont permis, mais ils gardent la mention « Basé sur SimpleEngine » et prennent un autre nom : le nom et le logo SimpleEngine sont réservés au projet officiel ([`TRADEMARK.md`](TRADEMARK.md), kit logo dans [`assets/branding/`](assets/branding/)).
 - 📝 Dans un jeu : mettre dans les crédits ou un fichier de licences « Fait avec SimpleEngine », la ligne `Required Notice:` d'[`EXCEPTION-JEUX.md`](EXCEPTION-JEUX.md) et le lien vers le code source du moteur.
 
 Les éléments de tiers inclus dans le dépôt gardent leur propre licence (par exemple la police Manrope, sous licence OFL : [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)), tout comme les dépendances Rust.

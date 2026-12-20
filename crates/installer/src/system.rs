@@ -1,0 +1,414 @@
+//! Intégration au système : raccourcis, menu Démarrer, « Applications et fonctionnalités »
+//! de Windows, association des `.seproj`, lancement, suppression différée.
+//!
+//! Aucune dépendance native : sous Windows, un script PowerShell (fourni par le système)
+//! crée les raccourcis et écrit dans `HKEY_CURRENT_USER` ; les chemins lui sont passés
+//! par variables d'environnement, jamais collés dans le script. Sous Linux, des fichiers
+//! `.desktop` (freedesktop).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::error::{Result, SetupError};
+use crate::state::{InstallState, total_size};
+
+/// Clé de désinstallation Windows (sous `HKCU`).
+pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SimpleEngine";
+/// Identifiant du type de fichier `.seproj`.
+pub const PROG_ID: &str = "SimpleEngine.Project";
+
+/// Lance une commande sans ouvrir de fenêtre de console (Windows).
+fn quiet(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+fn run(cmd: &mut Command, what: &str) -> Result<String> {
+    let out = quiet(cmd)
+        .output()
+        .map_err(|e| SetupError::System(format!("{what} : impossible de lancer : {e}")))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        Err(SetupError::System(format!(
+            "{what} a échoué ({}) : {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        )))
+    }
+}
+
+/// Lance un script PowerShell avec des variables d'environnement.
+fn powershell(script: &str, env: &[(&str, String)], what: &str) -> Result<String> {
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        script,
+    ]);
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    run(&mut cmd, what)
+}
+
+const PS_INTEGRATE: &str = r#"
+$ErrorActionPreference = 'Stop'
+$sh = New-Object -ComObject WScript.Shell
+function Lnk($path, $target, $arguments, $dir) {
+  New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
+  $s = $sh.CreateShortcut($path); $s.TargetPath = $target; $s.Arguments = $arguments
+  $s.WorkingDirectory = $dir; $s.IconLocation = "$($env:SE_ICON),0"; $s.Save()
+}
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SimpleEngine'
+$desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SimpleEngine.lnk'
+if (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
+if (Test-Path $desk) { Remove-Item -Force $desk }
+if ($env:SE_MENU -eq '1') {
+  Lnk (Join-Path $menu 'SimpleEngine.lnk') $env:SE_EXE '' $env:SE_EXEDIR
+  Lnk (Join-Path $menu 'SimpleEngine Setup.lnk') $env:SE_SETUP '' $env:SE_ROOT
+}
+if ($env:SE_DESK -eq '1') { Lnk $desk $env:SE_EXE '' $env:SE_EXEDIR }
+$k = 'HKCU:\' + $env:SE_KEY
+New-Item -Force -Path $k | Out-Null
+$v = @{ DisplayName='SimpleEngine'; DisplayVersion=$env:SE_VERSION; Publisher='SimpleGames';
+  DisplayIcon=$env:SE_ICON; InstallLocation=$env:SE_ROOT;
+  UninstallString=('"' + $env:SE_SETUP + '" --uninstall'); ModifyPath=('"' + $env:SE_SETUP + '"');
+  URLInfoAbout='https://github.com/ThomasGJack/SimpleEngine'; HelpLink='https://github.com/ThomasGJack/SimpleEngine/wiki' }
+foreach ($n in $v.Keys) { New-ItemProperty -Force -Path $k -Name $n -Value $v[$n] -PropertyType String | Out-Null }
+New-ItemProperty -Force -Path $k -Name EstimatedSize -Value ([int]$env:SE_SIZEKB) -PropertyType DWord | Out-Null
+New-ItemProperty -Force -Path $k -Name NoModify -Value 0 -PropertyType DWord | Out-Null
+New-ItemProperty -Force -Path $k -Name NoRepair -Value 0 -PropertyType DWord | Out-Null
+$c = 'HKCU:\Software\Classes'
+if ($env:SE_ASSOC -eq '1') {
+  New-Item -Force -Path "$c\.seproj" -Value $env:SE_PROGID | Out-Null
+  New-Item -Force -Path "$c\$($env:SE_PROGID)" -Value 'Projet SimpleEngine' | Out-Null
+  New-Item -Force -Path "$c\$($env:SE_PROGID)\DefaultIcon" -Value "$($env:SE_ICON),0" | Out-Null
+  New-Item -Force -Path "$c\$($env:SE_PROGID)\shell\open\command" -Value ('"' + $env:SE_SETUP + '" --open "%1"') | Out-Null
+} elseif (Test-Path "$c\$($env:SE_PROGID)") {
+  Remove-Item -Recurse -Force "$c\$($env:SE_PROGID)"
+}
+"#;
+
+const PS_UNINTEGRATE: &str = r#"
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SimpleEngine'
+$desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SimpleEngine.lnk'
+if (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
+if (Test-Path $desk) { Remove-Item -Force $desk }
+if (Test-Path ('HKCU:\' + $env:SE_KEY)) { Remove-Item -Recurse -Force ('HKCU:\' + $env:SE_KEY) }
+$c = 'HKCU:\Software\Classes'
+$ext = Get-Item -ErrorAction SilentlyContinue "$c\.seproj"
+if ($ext -and $ext.GetValue('') -eq $env:SE_PROGID) { Remove-Item -Recurse -Force "$c\.seproj" }
+if (Test-Path "$c\$($env:SE_PROGID)") { Remove-Item -Recurse -Force "$c\$($env:SE_PROGID)" }
+"#;
+
+fn desktop_dir() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let custom = std::fs::read_to_string(home.join(".config/user-dirs.dirs"))
+        .ok()
+        .and_then(|t| {
+            t.lines()
+                .find_map(|l| l.strip_prefix("XDG_DESKTOP_DIR="))
+                .map(|v| {
+                    v.trim_matches('"')
+                        .replace("$HOME", &home.to_string_lossy())
+                })
+        });
+    Some(
+        custom
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("Desktop")),
+    )
+}
+
+fn applications_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .map(|d| d.join("applications"))
+}
+
+fn desktop_entry(name: &str, exec: &Path, workdir: &Path, comment: &str, icon: &Path) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nVersion=1.0\nName={name}\nComment={comment}\n\
+         Exec=\"{}\"\nPath={}\nIcon={}\nTerminal=false\nCategories=Development;Game;\n",
+        exec.display(),
+        workdir.display(),
+        icon.display()
+    )
+}
+
+/// Écrit l'icône officielle dans le dossier d'installation (`.ico` sous Windows, `.png`
+/// ailleurs) pour les raccourcis, et renvoie son chemin.
+fn write_icon(root: &Path) -> Result<PathBuf> {
+    let (name, bytes) = if cfg!(windows) {
+        ("simpleengine.ico", crate::ICON_ICO)
+    } else {
+        ("simpleengine.png", crate::ICON_PNG)
+    };
+    let path = root.join(name);
+    std::fs::write(&path, bytes).map_err(|e| SetupError::io(&path, e))?;
+    Ok(path)
+}
+
+/// Crée ou met à jour raccourcis, entrée de désinstallation et association de fichiers
+/// pour la version courante de `state`.
+pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
+    let exe = state
+        .current_exe(root)
+        .ok_or_else(|| SetupError::System("aucune version courante à raccourcir".into()))?;
+    let exe_dir = exe
+        .parent()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| root.to_path_buf());
+    let setup = root.join(crate::setup_exe_name());
+    let version = state.current.clone().unwrap_or_default();
+    let icon = write_icon(root)?;
+    if cfg!(windows) {
+        let b = |x: bool| if x { "1".to_string() } else { "0".to_string() };
+        powershell(
+            PS_INTEGRATE,
+            &[
+                ("SE_EXE", exe.display().to_string()),
+                ("SE_EXEDIR", exe_dir.display().to_string()),
+                ("SE_SETUP", setup.display().to_string()),
+                ("SE_ICON", icon.display().to_string()),
+                ("SE_ROOT", root.display().to_string()),
+                ("SE_VERSION", version),
+                ("SE_KEY", UNINSTALL_KEY.to_string()),
+                ("SE_PROGID", PROG_ID.to_string()),
+                ("SE_SIZEKB", (total_size(state) / 1024).to_string()),
+                ("SE_MENU", b(state.system.start_menu)),
+                ("SE_DESK", b(state.system.desktop_shortcut)),
+                ("SE_ASSOC", b(state.system.file_association)),
+            ],
+            "création des raccourcis",
+        )?;
+        return Ok(());
+    }
+    if let Some(apps) = applications_dir() {
+        let main = apps.join("simpleengine.desktop");
+        let hub = apps.join("simpleengine-setup.desktop");
+        if state.system.start_menu {
+            std::fs::create_dir_all(&apps).map_err(|e| SetupError::io(&apps, e))?;
+            let entry = desktop_entry(
+                crate::PRODUCT,
+                &exe,
+                &exe_dir,
+                "Le moteur de jeu piloté par l'IA",
+                &icon,
+            );
+            std::fs::write(&main, entry).map_err(|e| SetupError::io(&main, e))?;
+            let entry = desktop_entry(
+                "SimpleEngine Setup",
+                &setup,
+                root,
+                "Mettre à jour ou désinstaller SimpleEngine",
+                &icon,
+            );
+            std::fs::write(&hub, entry).map_err(|e| SetupError::io(&hub, e))?;
+        } else {
+            let _ = std::fs::remove_file(&main);
+            let _ = std::fs::remove_file(&hub);
+        }
+    }
+    if let Some(desk) = desktop_dir() {
+        let link = desk.join("simpleengine.desktop");
+        if state.system.desktop_shortcut && desk.is_dir() {
+            let entry = desktop_entry(crate::PRODUCT, &exe, &exe_dir, "SimpleEngine", &icon);
+            std::fs::write(&link, entry).map_err(|e| SetupError::io(&link, e))?;
+        } else {
+            let _ = std::fs::remove_file(&link);
+        }
+    }
+    Ok(())
+}
+
+/// Retire raccourcis, entrée de désinstallation et association de fichiers.
+pub fn unintegrate() -> Result<()> {
+    if cfg!(windows) {
+        powershell(
+            PS_UNINTEGRATE,
+            &[
+                ("SE_KEY", UNINSTALL_KEY.to_string()),
+                ("SE_PROGID", PROG_ID.to_string()),
+            ],
+            "suppression des raccourcis",
+        )?;
+        return Ok(());
+    }
+    if let Some(apps) = applications_dir() {
+        let _ = std::fs::remove_file(apps.join("simpleengine.desktop"));
+        let _ = std::fs::remove_file(apps.join("simpleengine-setup.desktop"));
+    }
+    if let Some(desk) = desktop_dir() {
+        let _ = std::fs::remove_file(desk.join("simpleengine.desktop"));
+    }
+    Ok(())
+}
+
+/// Lance l'éditeur de la version courante (dossier de travail = dossier de la version).
+pub fn launch(root: &Path, state: &InstallState, args: &[String]) -> Result<()> {
+    let exe = state
+        .current_exe(root)
+        .ok_or_else(|| SetupError::NotInstalled {
+            version: "courante".into(),
+            installed: state.installed_list(),
+        })?;
+    let dir = exe
+        .parent()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| root.to_path_buf());
+    Command::new(&exe)
+        .args(args)
+        .current_dir(dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| SetupError::io(exe, e))
+}
+
+/// Ouvre une adresse web dans le navigateur par défaut.
+pub fn open_url(url: &str) -> Result<()> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(SetupError::System(format!("adresse refusée : {url}")));
+    }
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("explorer.exe");
+        c.arg(url);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.arg(url);
+        c
+    } else {
+        let mut c = Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    quiet(&mut cmd)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| SetupError::System(format!("impossible d'ouvrir {url} : {e}")))
+}
+
+/// Supprime le dossier d'installation après la fermeture de ce programme (Windows ne
+/// permet pas à un exécutable de se supprimer lui-même pendant qu'il tourne).
+#[cfg(not(windows))]
+pub fn schedule_self_delete(root: &Path) -> Result<()> {
+    let _ = std::fs::remove_dir_all(root);
+    Ok(())
+}
+
+/// Ligne de commande `cmd.exe` de la suppression différée. Elle est passée telle quelle
+/// (`raw_arg`) : avec `args`, Rust échappe les guillemets en `\"`, que `cmd.exe` ne comprend
+/// pas, et `rmdir` échouait en laissant le dossier sur le disque.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn self_delete_line(root: &Path) -> String {
+    format!(
+        "/D /C \"ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{}\"\"",
+        root.display()
+    )
+}
+
+/// Supprime `root` (dossier d'installation, contenant ce programme) quelques secondes après
+/// la fin du processus.
+#[cfg(windows)]
+pub fn schedule_self_delete(root: &Path) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = Command::new("cmd.exe");
+    cmd.raw_arg(self_delete_line(root));
+    // Le dossier courant ne doit pas être dans `root`, sinon Windows refuse de le supprimer.
+    cmd.current_dir(std::env::temp_dir());
+    quiet(&mut cmd)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| SetupError::System(format!("suppression différée impossible : {e}")))
+}
+
+/// Ouvre le sélecteur de dossier natif. `Ok(None)` si l'utilisateur annule ou s'il n'y en
+/// a pas (Linux sans `zenity`).
+pub fn pick_folder(start: &Path) -> Result<Option<PathBuf>> {
+    let out = if cfg!(windows) {
+        powershell(
+            "Add-Type -AssemblyName System.Windows.Forms; \
+             $f = New-Object System.Windows.Forms.FolderBrowserDialog; \
+             $f.Description = 'Dossier d''installation de SimpleEngine'; \
+             $f.SelectedPath = $env:SE_START; $f.ShowNewFolderButton = $true; \
+             if ($f.ShowDialog() -eq 'OK') { $f.SelectedPath }",
+            &[("SE_START", start.display().to_string())],
+            "sélecteur de dossier",
+        )
+    } else {
+        run(
+            Command::new("zenity").args([
+                "--file-selection",
+                "--directory",
+                "--title=Dossier d'installation de SimpleEngine",
+            ]),
+            "zenity",
+        )
+    };
+    match out {
+        Ok(s) if !s.is_empty() => Ok(Some(PathBuf::from(s))),
+        _ => Ok(None),
+    }
+}
+
+/// Texte du presse-papiers (pour coller un chemin), si disponible.
+pub fn clipboard_text() -> Option<String> {
+    let out = if cfg!(windows) {
+        powershell("Get-Clipboard -Raw", &[], "presse-papiers").ok()
+    } else {
+        run(Command::new("wl-paste").arg("-n"), "wl-paste")
+            .or_else(|_| {
+                run(
+                    Command::new("xclip").args(["-o", "-selection", "clipboard"]),
+                    "xclip",
+                )
+            })
+            .ok()
+    }?;
+    let line = out.lines().next()?.trim().to_string();
+    (!line.is_empty()).then_some(line)
+}
+
+/// Dossier du projet à ouvrir pour un fichier `.seproj` (double-clic dans l'explorateur).
+pub fn project_dir_for(path: &Path) -> PathBuf {
+    if path.is_dir() {
+        path.to_path_buf()
+    } else {
+        path.parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn self_delete_line_quotes_path_for_cmd() {
+        let line = self_delete_line(Path::new(
+            r"C:\Users\Jo Doe\AppData\Local\Programs\SimpleEngine",
+        ));
+        assert_eq!(
+            line,
+            r#"/D /C "ping 127.0.0.1 -n 3 > nul & rmdir /s /q "C:\Users\Jo Doe\AppData\Local\Programs\SimpleEngine"""#
+        );
+        assert!(
+            !line.contains("\\\""),
+            "aucun guillemet échappé façon C : {line}"
+        );
+    }
+}

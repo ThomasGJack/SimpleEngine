@@ -336,7 +336,7 @@ pub fn read_skeleton(
                 gltf::animation::Interpolation::Linear => Interpolation::Linear,
                 gltf::animation::Interpolation::CubicSpline => {
                     // Triplets (tangente entrante, valeur, tangente sortante) : on garde la valeur.
-                    values = values.chunks_exact(3).map(|c| c[1]).collect();
+                    values = values.as_chunks::<3>().0.iter().map(|c| c[1]).collect();
                     Interpolation::Linear
                 }
             };

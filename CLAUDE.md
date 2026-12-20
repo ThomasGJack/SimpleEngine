@@ -1,105 +1,77 @@
-# CLAUDE.md — SimpleEngine
+# CLAUDE.md — guide pour les assistants IA
 
-Moteur de jeu de **SimpleGames**, assisté par IA via MCP, pensé pour des jeux **multijoueur massifs** (cible : 1000 joueurs par serveur) en 2D puis 3D.
-Genres visés : rythme lent — MMO, survie, RP, Life, type Sims.
+Ce fichier s'adresse aux assistants IA (Claude Code, Codex, etc.) qui contribuent à **SimpleEngine**. Les contributeurs humains trouveront la même chose, en plus détaillé, dans [`CONTRIBUTING.md`](CONTRIBUTING.md) et le [wiki](https://github.com/ThomasGJack/SimpleEngine/wiki).
 
-Le propriétaire du projet (Thomas) est francophone : **toutes les réponses, commentaires de commit et docs en français.** Le code (identifiants, noms de fonctions) reste en anglais.
+SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust, piloté par l'IA via MCP, pensé pour des jeux **multijoueur massifs** à rythme lent (MMO, survie, RP, simulation de vie ; cible 1000 joueurs par serveur).
 
----
-
-## 1. Workflow obligatoire
-
-1. **Lire `INDEX.md` en premier.** Il dit où se trouve chaque crate, module et fonction importante.
-2. Ouvrir **uniquement** les fichiers ciblés par la tâche. Ne jamais charger tout le code.
-3. Lire `ROADMAP.md` pour savoir quelle phase est en cours. **Une session = une phase (ou une sous-tâche de phase).** Ne pas anticiper les phases suivantes.
-4. Après chaque ajout ou déplacement de module/fonction publique : **mettre à jour `INDEX.md`** dans le même commit.
-5. Une phase est terminée uniquement si son **critère de validation** (dans `ROADMAP.md`) est rempli et testé. Cocher la phase dans `ROADMAP.md`.
-6. `cargo fmt`, `cargo clippy -- -D warnings` et `cargo test` doivent passer avant de déclarer une tâche finie.
-7. Décisions techniques : voir `docs/decisions.md`. Ne pas changer une décision validée sans le demander à Thomas.
+**Langue :** réponses, messages de commit, documentation et commentaires en **français**. Le code (identifiants, noms de fonctions, de types) reste en **anglais**.
 
 ---
 
-## 2. Règles d'or de l'architecture
+## 1. Avant de coder
 
-1. **L'état vit dans l'ECS, jamais dans les scripts Luau.** Un script doit pouvoir être rechargé à tout moment sans perte (inventaires, positions, stats).
-2. **Tout passe par le système de commandes** (`crates/command`). Éditeur, MCP et scripts utilisent les mêmes `Command`. Cela donne undo/redo et le journal IA gratuitement.
+1. **Lire [`INDEX.md`](INDEX.md) en premier** : il indique où se trouve chaque crate, module et fonction publique importante.
+2. N'ouvrir **que** les fichiers concernés par la tâche. Ne jamais charger tout le code.
+3. Lire [`ROADMAP.md`](ROADMAP.md) pour connaître la phase visée. **Une tâche = une phase (ou une sous-partie de phase).** Ne pas anticiper les phases suivantes.
+4. Les décisions techniques validées sont dans [`docs/decisions.md`](docs/decisions.md). Ne pas en changer une sans l'accord du mainteneur.
+
+## 2. Avant de rendre
+
+- `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` et `cargo test --workspace` passent (scripts : `scripts/ci.sh`, `scripts/ci.ps1`).
+- **`INDEX.md` est mis à jour dans le même commit** dès qu'un module ou une fonction publique est ajouté ou déplacé.
+- Une phase n'est terminée que si son **critère de validation** (`ROADMAP.md`) est rempli et testé ; on coche alors la phase.
+- La section « Non publié » de [`CHANGELOG.md`](CHANGELOG.md) décrit le changement.
+- Branche nommée d'après le sujet (`phase-68-dialogue`, `fix-installeur-raccourcis`…), une pull request par sujet vers `main`, en suivant `.github/pull_request_template.md`.
+
+---
+
+## 3. Règles d'architecture
+
+1. **L'état vit dans l'ECS, jamais dans les scripts Luau.** Un script peut être rechargé à tout moment sans perte (inventaires, positions, stats).
+2. **Tout passe par le système de commandes** (`crates/command`). Éditeur, MCP et scripts utilisent les mêmes `Command` : undo/redo et journal IA sont gratuits.
 3. **Serveur autoritaire.** Le client affiche, prédit son propre déplacement et interpole les autres. Il ne décide jamais d'un résultat de gameplay.
-4. **Boucle à pas fixe.** Logique à 20 Hz côté serveur (configurable), rendu libre avec interpolation côté client. La logique doit être déterministe.
-5. **Tout en texte.** Scènes, prefabs, ressources, configs : JSON ou TOML lisibles. Chaque fichier de données a un champ `"version"`.
-6. **Headless possible.** Le moteur doit tourner sans fenêtre (`--headless`) pour le serveur, les tests et l'IA.
-7. **Erreurs lisibles par une IA.** Chaque erreur dit ce qui manque et ce qui existe (ex. « entité 42 introuvable, IDs existants : 1, 2, 7 »).
-8. **Pas de `unwrap()` / `expect()`** hors tests et prototypes jetables. Utiliser `anyhow` (binaires) et `thiserror` (bibliothèques).
+4. **Boucle à pas fixe.** Logique à 20 Hz côté serveur (configurable), rendu libre avec interpolation côté client. La logique est déterministe.
+5. **Tout en texte.** Scènes, prefabs, ressources, configs : JSON ou TOML lisibles, avec un champ `"version"`.
+6. **Headless possible.** Le moteur tourne sans fenêtre (`--headless`) pour le serveur, les tests et l'IA.
+7. **Erreurs lisibles par une IA.** Chaque erreur dit ce qui manque et ce qui existe (« entité 42 introuvable, IDs existants : 1, 2, 7 »).
+8. **Pas de `unwrap()` / `expect()`** hors tests. `anyhow` dans les binaires, `thiserror` dans les bibliothèques. `unsafe` est interdit par les lints du workspace.
 
----
-
-## 3. Stack technique
+## 4. Stack
 
 | Rôle | Choix |
 |---|---|
-| Langage | Rust stable, workspace Cargo multi-crates |
-| Fenêtre / input | `winit`, `gilrs` (manettes) |
-| Rendu | `wgpu` |
+| Langage | **Rust 1.100**, épinglé par `rust-toolchain.toml` (rustup l'installe tout seul), workspace multi-crates |
+| Fenêtre, entrées | `winit`, `gilrs` |
+| Rendu | `wgpu` (Vulkan, DirectX 12, Metal) |
 | Maths | `glam` |
-| ECS | `bevy_ecs` (seul, sans Bevy complet) |
-| Scripting | Luau via `mlua` (feature `luau`), sandbox activée |
+| ECS | `bevy_ecs` seul |
+| Scripts | Luau via `mlua` (feature `luau`), sandbox activée |
 | Éditeur | `egui`, `egui-wgpu`, `egui-winit`, `egui_dock` |
-| MCP | `rmcp` — transport Streamable HTTP (défaut, `127.0.0.1` uniquement) + stdio |
-| Async | `tokio`, uniquement dans les threads réseau / MCP |
-| Réseau jeu | `renet2` (UDP) + réplication par composants maison |
-| Persistance serveur | PostgreSQL via `sqlx` |
-| Audio | `kira` (bus : musique, effets, UI) |
-| Physique 2D | AABB maison d'abord, `rapier2d` plus tard |
-| UI en jeu | Système maison + `taffy` (layout) — **egui est réservé à l'éditeur** |
-| Sérialisation | `serde`, `serde_json`, `toml` |
-| Hot reload fichiers | `notify` |
-| Images | `image` |
-| 3D (plus tard) | `gltf` (.glb uniquement) |
-| Steam (plus tard) | `steamworks`, dans `crates/platform`, derrière une feature Cargo |
+| UI en jeu | maison + `taffy` (**egui est réservé à l'éditeur**) |
+| MCP | `rmcp`, Streamable HTTP sur `127.0.0.1` + stdio |
+| Async | `tokio`, uniquement dans les threads réseau et MCP |
+| Réseau | `renet2` (UDP) + réplication par composants |
+| Persistance | PostgreSQL via `sqlx` |
+| Audio | `kira` (bus musique, effets, UI) |
+| Physique | `rapier2d` / `rapier3d` |
+| Données | `serde`, `serde_json`, `toml` ; hot reload `notify` ; images `image` ; 3D `gltf` (.glb) |
+| Steam | `steamworks` dans `crates/platform`, derrière une feature |
 
 Conventions : Y vers le haut, 1 unité = 1 mètre. Assets : PNG, OGG, .glb.
 
----
+Ajouter une dépendance hors de cette liste : le signaler et le justifier dans la PR.
 
-## 4. Structure du workspace
+## 5. Organisation
 
-```
-simpleengine/
-  CLAUDE.md
-  INDEX.md
-  ROADMAP.md
-  docs/
-    decisions.md
-  crates/
-    core/        # boucle à pas fixe, temps, scène, chargement .sescene/.seprefab
-    ecs/         # composants de base, enregistrement, sérialisation des composants
-    command/     # enum Command, exécution, historique undo/redo, journal
-    render/      # wgpu : sprites, batching, caméra, capture d'écran
-    script/      # mlua/Luau : sandbox, API exposée, hot reload
-    input/       # système d'actions (input.toml), winit + gilrs
-    audio/       # kira
-    net/         # protocole, réplication, AOI, prédiction, interpolation
-    server/      # binaire serveur headless
-    client/      # binaire client (runtime du jeu)
-    persist/     # PostgreSQL (sqlx), sauvegarde par lots
-    resources/   # système de ressources, manifestes, hot reload niveaux 1-3
-    assets/      # cache, hash, streaming, .sepak
-    mcp/         # serveur rmcp, définition des outils
-    editor/      # binaire éditeur egui + panneaux
-    pixel/       # éditeur pixel art (.sesprite, .seanim, .sepalette)
-    ui/          # UI en jeu (taffy)
-    i18n/        # localisation (clés + fichiers JSON par langue)
-    platform/    # Steam (plus tard)
-  examples/
-    pong/        # projet de test (validation phase 6)
-```
+- Bibliothèques : `crates/<nom>`, paquet `se_<nom>` (ex. `se_core`, `se_render`). Binaires courts : `editor`, `client`, `server`, `simpleengine-setup` (installeur).
+- `assets/` : assets du moteur et ressources officielles ; `examples/` : projets d'exemple ; `tools/` : scripts de génération (Blender, logo…) ; `docs/` : documentation, dont le wiki dans `docs/wiki/`.
+- Créer un crate seulement quand la phase en cours en a besoin.
 
-Créer un crate seulement quand la phase en cours en a besoin.
+La liste complète et à jour des crates est dans `INDEX.md`.
 
----
+## 6. Formats de fichiers
 
-## 5. Formats de fichiers SimpleEngine
-
-Préfixe d'extension : **`.se`**. Contenu toujours lisible (JSON/TOML), sauf `.sepak`.
+Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 
 | Extension | Contenu | Format |
 |---|---|---|
@@ -110,111 +82,69 @@ Préfixe d'extension : **`.se`**. Contenu toujours lisible (JSON/TOML), sauf `.s
 | `.sepak` | Archive d'assets pour la distribution | Zip |
 | `.semanifest` | Liste des assets + hash pour le streaming | JSON |
 | `.seserver` | Config serveur (port, slots, tick, `respawn_mode`) | TOML |
-| `.sesprite` | Sprite pixel art éditable (calques, frames, palette) | JSON |
-| `.seanim` | Animations d'une spritesheet | JSON |
-| `.sepalette` | Palette du projet | JSON |
-| `.sebrain` | Mini IA : sens, actions, architecture, hash des poids (+ `.sebrain.bin` binaire à côté) | TOML |
-| `.sedemo` | Démonstrations enregistrées pour l'imitation d'une mini IA (entrées perçues + actions) | JSON |
-| `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, historique des versions notées (+ `.setalk.bin` : tokeniseur et poids) | TOML |
-| `.seflow` | Déroulé expliqué d'un script (étapes, lignes, liens journal IA), à côté du `.luau` | JSON |
+| `.sesprite` / `.seanim` / `.sepalette` | Pixel art : sprite éditable, animations, palette | JSON |
+| `.seui` | Écran d'UI en jeu (menus, HUD, superpositions) | JSON |
+| `.sebrain` | Mini IA : sens, actions, architecture, hash des poids (+ `.sebrain.bin`) | TOML |
+| `.sedemo` | Démonstrations enregistrées pour l'imitation d'une mini IA | JSON |
+| `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin` : tokeniseur et poids) | TOML |
+| `.seflow` | Déroulé expliqué d'un script, à côté du `.luau` | JSON |
 
-Scripts : `.luau`. Assets standards : `.png`, `.ogg`, `.glb`.
+Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 
-Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset (HD et pixel art mélangeables).
+## 7. Ressources et mises à jour à chaud
 
----
-
-## 6. Ressources (façon FiveM)
-
-Un jeu = un ensemble de ressources indépendantes :
-
-```
-resources/
-  inventaire/
-    inventaire.seres
-    server/*.luau
-    client/*.luau
-    shared/*.luau
-    assets/
-```
-
-Mises à jour à chaud sur 3 niveaux :
+Un jeu est un ensemble de ressources indépendantes (`resources/<nom>/<nom>.seres`, `server/`, `client/`, `shared/`, `assets/`), mises à jour sur trois niveaux :
 
 | Niveau | Change | Comportement |
 |---|---|---|
-| 1. Scripts | Luau d'une ressource | `restart <ressource>` : rechargement serveur + clients, aucune déconnexion |
-| 2. Assets | PNG/OGG/glb | Diff de manifeste par hash, téléchargement HTTP en arrière-plan, purge des anciens |
-| 3. Cœur | Moteur / protocole | Annonce, sauvegarde monde + positions, écran de mise à jour, reconnexion auto par jeton, réapparition selon `respawn_mode = "last_position" \| "spawn"` |
+| 1. Scripts | Luau d'une ressource | `restart <ressource>` : rechargement serveur + clients sans déconnexion |
+| 2. Assets | PNG / OGG / glb | Diff de manifeste par hash, téléchargement en arrière-plan |
+| 3. Cœur | Moteur / protocole | Sauvegarde du monde, écran de mise à jour, reconnexion par jeton, `respawn_mode` |
 
-Le handshake réseau porte une **version de protocole** : client trop ancien → message « Mets à jour via Steam ».
+Le handshake réseau porte une **version de protocole** : un client trop ancien reçoit un message clair.
 
----
+## 8. Luau
 
-## 7. Luau
+- Types annotés sur les fonctions publiques.
+- Sandbox : aucun accès fichiers, réseau ou OS ; seule l'API moteur est disponible.
+- Lecture et écriture de l'ECS par l'API (`entity.get`, `entity.set`, `world.query`…), jamais de table globale persistante.
+- Chaque erreur remonte dans la console de l'éditeur et dans `get_logs` (MCP) avec fichier et ligne.
 
-- Syntaxe Luau avec **types annotés** sur les fonctions publiques.
-- Sandbox : aucun accès fichiers, réseau ou OS. Seule l'API moteur exposée est disponible.
-- Les scripts lisent/écrivent l'ECS via l'API (`entity.get`, `entity.set`, `world.query`…), jamais de table globale persistante.
-- Chaque erreur Luau remonte dans la console de l'éditeur et dans `get_logs` (MCP) avec fichier + ligne.
-
----
-
-## 8. MCP
+## 9. MCP
 
 - Écoute sur `127.0.0.1` uniquement, jamais `0.0.0.0`. Token obligatoire.
-- Un outil = une action simple. Pas d'outil fourre-tout.
-- Chaque outil renvoie un résultat structuré + un message d'erreur explicite.
-- Chaque appel est enregistré dans le journal IA (client, outil, paramètres, résultat) et passe par `Command` (annulable).
-- Permissions par client : `read`, `scenes`, `scripts`, `run`. Confirmation avant suppression/écrasement.
+- Un outil = une action simple, un résultat structuré et une erreur explicite.
+- Chaque appel est enregistré dans le journal IA et passe par `Command` (annulable).
+- Permissions par client : `read`, `scenes`, `scripts`, `run`. Confirmation avant suppression ou écrasement.
+- `screenshot` et `sprite_preview` renvoient une image PNG pour que l'IA vérifie son travail.
 
-Outils prévus (à implémenter selon la roadmap) :
+## 10. Réseau
 
-| Groupe | Outils |
-|---|---|
-| Scène | `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene` |
-| Exécution | `run`, `pause`, `step(n)`, `screenshot`, `get_logs` |
-| Scripts | `write_script`, `check_script` (luau-analyze), `reload_script` |
-| Ressources | `list_resources`, `restart_resource`, `push_assets` |
-| Serveur | `list_players`, `server_metrics`, `spawn_bots(n)`, `kick_bots` |
-| Pixel art | `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_set_timing`, `anim_generate` |
+- Tick serveur 20 Hz (10 Hz pour les entités lointaines), AOI par grille (~50 m).
+- Delta + quantification (positions 16 bits) + priorité par distance : objectif < 20 Ko/s par joueur.
+- Prédiction du seul joueur local, interpolation des autres, pas de rollback.
+- Composants répliqués marqués explicitement. Persistance PostgreSQL par lots et à chaque déconnexion.
 
-`screenshot` et `sprite_preview` renvoient une image PNG (base64) pour que l'IA vérifie son travail.
-
----
-
-## 9. Réseau (cible 1000 joueurs, rythme lent)
-
-- Tick serveur 20 Hz (10 Hz pour les entités lointaines).
-- **AOI par grille** (cellules ~50 m) : un client ne reçoit que les cellules voisines.
-- Delta + quantification (positions 16 bits) + priorité par distance. Objectif < 20 Ko/s par joueur.
-- Prédiction uniquement pour le déplacement du joueur local ; interpolation pour les autres. Pas de rollback.
-- Composants répliqués marqués explicitement (`#[replicated]` ou registre équivalent).
-- Persistance PostgreSQL par lots + à chaque déconnexion.
-
----
-
-## 10. Commandes utiles
+## 11. Commandes
 
 ```
 cargo build
 cargo run -p editor
-cargo run -p server -- --headless
 cargo run -p client
-cargo test
-cargo clippy -- -D warnings
-cargo fmt
+cargo run -p server -- --headless
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all
 ```
 
-Pré-requis Windows : `rustup` (stable) + Visual Studio Build Tools (C++), nécessaires pour compiler Luau via `mlua`.
+Toolchain : `rustup` installe automatiquement Rust 1.100 (`rust-toolchain.toml`) au premier `cargo` ; sans rustup, installer cette version à la main. Windows : Visual Studio Build Tools (C++) en plus, nécessaires pour compiler Luau. Linux : voir les paquets listés dans `.github/workflows/ci.yml`.
 
----
+## 12. À ne pas faire
 
-## 11. À ne pas faire
-
-- Ajouter une dépendance non listée sans le signaler et justifier.
+- Ajouter une dépendance non listée sans le signaler.
 - Utiliser egui pour l'UI en jeu.
 - Mettre de l'état de gameplay dans des variables Luau.
 - Faire décider le client (dégâts, inventaire, argent…).
-- Exposer le serveur MCP hors localhost.
-- Coder plusieurs phases de la roadmap en une seule session.
+- Exposer le serveur MCP hors de localhost.
+- Coder plusieurs phases de la roadmap dans une même tâche.
 - Oublier de mettre à jour `INDEX.md`.
