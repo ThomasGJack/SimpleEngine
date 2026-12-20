@@ -143,7 +143,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc H — Monde ouvert
 
-### [ ] Phase 26 — Terrain
+### [x] Phase 26 — Terrain
 - **Livrables :** heightmap sculptable, peinture de textures, grottes, terrain procédural, terrain généré par l'IA depuis une description, routes et rivières par splines.
 - **Validé si :** l'IA crée une région de 4 km² via MCP depuis un texte.
 
@@ -156,7 +156,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** pinceau de végétation, placement procédural, villes procédurales, kits modulaires ; NavMesh auto et dynamique, flow fields pour les foules.
 - **Validé si :** une ville générée avec 500 PNJ qui s'y déplacent.
 
-### [ ] Phase 29 — Monde modifiable par les joueurs
+### [x] Phase 29 — Monde modifiable par les joueurs
 - **Livrables :** construction modulaire, meubles, creuser, planter, abattre, permissions (clés, colocataires), tout persisté en base.
 - **Validé si :** 200 bots construisent en même temps et tout revient après un redémarrage.
 
@@ -184,9 +184,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** zones réparties sur plusieurs serveurs, transfert de joueur invisible, couches (layers), serveurs d'instances.
 - **Validé si :** 3000 bots sur 3 serveurs, en traversant les frontières sans coupure.
 
-### [ ] Phase 35 — Bande passante et combat
+### [x] Phase 35 — Bande passante et combat
 - **Livrables :** zstd, bit-packing, quantification des rotations, priorités par importance, budget par client ; combat avec compensation de lag et validation serveur.
 - **Validé si :** < 10 Ko/s par joueur dans une foule de 1000, combat juste à 150 ms.
+- **Validé par :** `crates/server/tests/bandwidth.rs` en release : foule de 1000 bots serrés (tout le monde voit tout le monde) + 4 vrais clients UDP, mesuré par `bandwidth_report` : phase 9 16,04 Ko/s → phase 35 8,00 Ko/s par joueur (max 8,02 ; 4,47 o/entité au lieu de 6,91). `crates/server/tests/combat.rs` en release : tireur à 150 ms de RTT sur cible mobile, 45/45 touches valides (100 %, rembobinage ≈ 220 ms ; 0/45 sans compensation), 10/10 tirs à côté ratés, triches de cadence / portée / rembobinage refusées. Capture : `phase35.png` (exemple `phase35_chart`).
 
 ### [x] Phase 36 — Voix et chat
 - **Livrables :** voix de proximité, radio / téléphone, canaux ; chat proximité / global / guilde / privé, /me /do, bulles, filtre, traduction IA.
@@ -212,9 +213,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** un serveur neuf en ligne en moins de 5 minutes depuis l'éditeur.
 - **Fait :** `crates/editor/tests/deploy_docker.rs` : en ligne en 13 s (image en cache), 2 min après une modification du code ; voir `docs/deploiement.md`.
 
-### [ ] Phase 41 — Anti-triche, modération et RGPD
+### [x] Phase 41 — Anti-triche, modération et RGPD
 - **Livrables :** détection de vitesse / téléportation / gains anormaux, limitation des messages, chiffrement, modération IA du chat, signalements, export et suppression de compte.
 - **Validé si :** 10 types de triches simulées par des bots sont tous détectés.
+- **Fait :** `se_admin::guard` (12 types de triche, ban automatique après 3 avertissements), `se_admin::moderation` (limite, filtre, file d'examen tranchée par l'IA, signalements), chat et signalements dans le protocole 6, mode `secure` (netcode chiffré + jetons de connexion, clé `SE_NET_KEY`), outils MCP `anticheat_reports`, `moderation_*`, `list_reports`, `resolve_report`, `gdpr_export_player`, `gdpr_delete_player`. Test `crates/server/tests/anticheat.rs` : 12/12 détectés.
 
 ## Bloc L — L'IA pilote tout
 
@@ -247,8 +249,9 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc M — Gameplay prêt à l'emploi (ressources officielles)
 
-### [ ] Phase 48 — Inventaire, craft et économie
+### [x] Phase 48 — Inventaire, craft et économie
 - **Validé si :** 1000 bots échangent pendant une heure sans aucune duplication d'objet.
+- **Validé par :** `crates/gameplay/tests/economy_bots.rs` (1000 bots, 72 000 ticks : ~146 000 échanges, ~466 000 actions réussies, triches refusées, audit propre toutes les 5 min). Crate `se_gameplay`, ressource officielle `assets/resources/inventaire`.
 
 ### [ ] Phase 49 — Quêtes, dialogues, compétences et métiers
 - **Validé si :** une chaîne de quêtes à embranchements écrite par l'IA se joue de bout en bout.

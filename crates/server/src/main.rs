@@ -20,6 +20,11 @@
 //!   --database URL        PostgreSQL pour la persistance des joueurs (défaut : variable
 //!                         SE_DATABASE_URL) ; positions écrites par lots et à la
 //!                         déconnexion, relues à la reconnexion (`respawn_mode`)
+//!                         ainsi que le monde modifiable (phase 29 : constructions,
+//!                         meubles, sol, plantes, arbres, propriétés), monde nommé d'après
+//!                         le `name` du .seserver
+//!   --builders N          ajoute N bots bâtisseurs (phase 29) : une parcelle et une maison
+//!                         chacun, construites action par action via le serveur
 //!   --no-database         ignore SE_DATABASE_URL (sessions en mémoire seulement)
 //!   --headless            accepté pour la cohérence ; le serveur n'a jamais de fenêtre
 //!   --resources D         ressources (D/<nom>/<nom>.seres) : scripts server/ + shared/
@@ -42,6 +47,7 @@
 //!   --admin-port N        port de la console web d'admin (127.0.0.1 ; défaut : admin.toml)
 //!   --no-admin-web        pas de console web
 //!   --hash-admin-token J  affiche l'empreinte SHA-256 du jeton J (pour admin.toml) et quitte
+//!   --new-net-key         affiche une nouvelle clé du mode sécurisé (SE_NET_KEY) et quitte
 //! ```
 //!
 //! Phase 40 : `restart_schedule = ["04:00"]` dans le `.seserver` lance le même compte à
@@ -64,7 +70,7 @@ use se_command::CommandHistory;
 use se_core::{ENGINE_NAME, ENGINE_VERSION};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
 use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent, save_world_snapshot};
-use server::{GameServer, Persistence, ServerMcp, ServerSetup, server_tool_defs};
+use server::{GameServer, Persistence, ServerMcp, ServerSetup, WorldPersistence, server_tool_defs};
 
 mod ops;
 
@@ -73,7 +79,7 @@ const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bo
                             --resources, --save-dir, --restore, --update-exit, --database, \
                             --no-database, --master, --public-address, --slots, --health-file, \
                             --check-health, --backup-every, --admin-config, --admin-port, \
-                            --no-admin-web, --hash-admin-token";
+                            --no-admin-web, --hash-admin-token, --new-net-key, --builders";
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
@@ -82,6 +88,7 @@ struct Options {
     config: ServerConfig,
     admin: server::AdminSetup,
     bots: usize,
+    builders: usize,
     ticks: Option<u64>,
     seconds: Option<f64>,
     resources: Option<PathBuf>,
@@ -140,6 +147,7 @@ impl Options {
                 ..server::AdminSetup::default()
             },
             bots: 0,
+            builders: 0,
             ticks: None,
             seconds: None,
             resources: None,
@@ -171,6 +179,7 @@ impl Options {
                 }
                 "--tick-rate" => config.tick_rate = parse_value("--tick-rate", it.next())?,
                 "--bots" => options.bots = parse_value("--bots", it.next())?,
+                "--builders" => options.builders = parse_value("--builders", it.next())?,
                 "--ticks" => options.ticks = Some(parse_value("--ticks", it.next())?),
                 "--seconds" => options.seconds = Some(parse_value("--seconds", it.next())?),
                 "--mcp" => options.mcp = true,
@@ -390,6 +399,20 @@ fn start_persistence(options: &Options) -> Result<Option<Persistence>> {
     Ok(Some(Persistence::new(saver, "postgres")))
 }
 
+/// Sauvegarde du monde modifiable (phase 29) dans la même base, monde nommé d'après la
+/// configuration.
+fn start_world_persistence(options: &Options) -> Result<Option<WorldPersistence>> {
+    let Some(url) = &options.database else {
+        println!("monde modifiable : aucune base ; constructions gardées en mémoire");
+        return Ok(None);
+    };
+    let world = options.config.name.clone();
+    let saver =
+        se_persist::WorldSaver::connect_postgres(url, &world, se_persist::DEFAULT_BATCH_INTERVAL)?;
+    println!("monde modifiable : PostgreSQL, monde « {world} »");
+    Ok(Some(WorldPersistence::new(saver, "postgres")))
+}
+
 /// Lit l'entrée standard sur un fil.
 fn spawn_console() -> std::sync::mpsc::Receiver<String> {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -447,6 +470,11 @@ fn main() -> Result<()> {
             .context("--check-health attend le fichier écrit par --health-file")?;
         std::process::exit(ops::check_health(std::path::Path::new(file)));
     }
+    if args.iter().any(|a| a == "--new-net-key") {
+        // Phase 41 : clé du mode sécurisé (`secure = true`), à mettre dans SE_NET_KEY.
+        println!("{}", se_net::new_net_key());
+        return Ok(());
+    }
     if let Some(i) = args.iter().position(|a| a == "--hash-admin-token") {
         let token = args
             .get(i + 1)
@@ -458,6 +486,7 @@ fn main() -> Result<()> {
     let config = &options.config;
     let restore = options.restore.then_some(options.save_dir.as_path());
     let persistence = start_persistence(&options)?;
+    let world_persistence = start_world_persistence(&options)?;
     let mut game = GameServer::with_setup(
         config,
         ServerSetup {
@@ -465,6 +494,7 @@ fn main() -> Result<()> {
             restore,
             persistence,
             admin: options.admin.clone(),
+            world_persistence,
         },
     )?;
     if let Some(web) = &game.admin.web {
@@ -482,6 +512,12 @@ fn main() -> Result<()> {
     let console = spawn_console();
     if options.bots > 0 {
         game.net.spawn_bots(&mut game.engine.world, options.bots);
+    }
+    if options.builders > 0 {
+        let n = game
+            .building
+            .spawn_builders(&mut game.engine, options.builders)?;
+        println!("{n} bot(s) bâtisseur(s) ajouté(s)");
     }
     let addr = game
         .net
@@ -601,6 +637,13 @@ fn main() -> Result<()> {
                 ServerEvent::Rejected { client_id, reason } => {
                     println!("refus du client {client_id} : {}", reason.message());
                 }
+                ServerEvent::Chat { name, text, .. } => println!("[chat] {name} : {text}"),
+                ServerEvent::Report { name, target, .. } => {
+                    println!("[signalement] {name} signale {target}");
+                }
+                ServerEvent::Suspicious { name, what, .. } => {
+                    println!("[anti-triche] {name} : {what}");
+                }
                 ServerEvent::Disconnected {
                     client_id,
                     name,
@@ -640,6 +683,13 @@ fn main() -> Result<()> {
         Ok(n) if game.persistence.is_some() => println!("{n} joueur(s) sauvegardé(s)"),
         Ok(_) => {}
         Err(e) => eprintln!("sauvegarde des joueurs impossible : {e}"),
+    }
+    match game.save_world() {
+        Ok(n) if game.building.persistence.is_some() => {
+            println!("monde modifiable : {n} objet(s) écrit(s) au dernier lot");
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("sauvegarde du monde modifiable impossible : {e:#}"),
     }
     game.net.shutdown();
     println!("arrêt du serveur après {} ticks", game.ticks.total());

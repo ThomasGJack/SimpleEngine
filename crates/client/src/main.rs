@@ -386,10 +386,19 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_audio::register_audio_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
     se_mcp::install_populate(&mut engine)?;
+    se_terrain::register_terrain_components(&mut engine.registry)?;
     engine
         .world
         .insert_resource(AnimLibrary::new(asset_root(options)));
     engine.add_fixed_systems(animate_sprites);
+    // Gameplay prêt à l'emploi (phases 48+) : définitions lues dans les ressources.
+    let data_root = options
+        .resources
+        .clone()
+        .unwrap_or_else(|| asset_root(options).join("resources"));
+    for e in se_gameplay::install(&mut engine, se_gameplay::GameplayConfig::new(data_root))? {
+        say!("données de gameplay : {e}");
+    }
     if let Some(dir) = &options.resources {
         // Ressources : les scripts vivent dans les ressources, l'hôte a leur dossier pour racine.
         let mut manager = ResourceManager::scan(dir.clone(), Side::Local)?;

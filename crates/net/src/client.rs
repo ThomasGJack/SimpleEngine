@@ -22,13 +22,14 @@ use se_core::SceneOrder;
 use se_ecs::{Animator, ComponentRegistry, SerializedComponents, Transform, Transform3d};
 
 use crate::NetError;
+use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock};
 use crate::lag::{LagSettings, LaggySocket};
 use crate::movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, apply_input, apply_input_facing, from_plane, plane_of,
 };
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, FLAG_AVATAR, FLAG_MOVING,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, FLAG_AVATAR, FLAG_MOVING,
     INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
     SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, connection_config, decode_json, encode_json,
 };
@@ -76,6 +77,9 @@ pub struct ClientOptions {
     /// Reconnexion automatique après une coupure : durée maximale des essais
     /// ([`RECONNECT_WINDOW`] par défaut ; zéro = désactivée).
     pub reconnect_for: Duration,
+    /// Jeton de connexion du mode sécurisé (phase 41), émis par
+    /// `NetServer::issue_connect_token` ; `None` = serveur non sécurisé.
+    pub connect_token: Option<Vec<u8>>,
     /// Phase 37 : preuve de compte (Steam, Discord, dev) jointe au `hello`.
     pub account: Option<se_lobby::AccountProof>,
     /// Phase 37 : mot de passe du serveur.
@@ -94,6 +98,7 @@ impl ClientOptions {
             lag: LagSettings::default(),
             interpolation_delay: DEFAULT_INTERPOLATION_DELAY,
             reconnect_for: RECONNECT_WINDOW,
+            connect_token: None,
             account: None,
             password: None,
         }
@@ -252,11 +257,16 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Phase 35 : décompression zstd, tirs, résultats de combat reçus.
+    codec: PacketCodec,
+    fire_seq: u32,
+    combat: Vec<CombatEvent>,
     /// Phase 37 : position en file d'attente (effacée à l'entrée en jeu).
     queue: Option<QueueStatus>,
     /// Messages du serveur reçus (les 20 derniers).
     notices: VecDeque<ServerNotice>,
-    /// Phase 36 : messages de chat et trames de voix reçus, pas encore lus.
+    chat: VecDeque<(String, String)>,
+    /// Phase 36 : messages de chat riches et trames de voix reçus, pas encore lus.
     social: SocialInbox,
 }
 
@@ -302,21 +312,53 @@ impl NetClient {
         true
     }
 
+    /// Envoie un message du chat (phase 41) ; le serveur le modère, puis `se_chat` l'analyse
+    /// (commandes `/me`, `/w`…) et le route (phase 36). Renvoie `false` hors jeu.
+    pub fn send_chat(&mut self, text: &str) -> bool {
+        self.send_reliable_message(&ClientMessage::Chat {
+            text: text.to_owned(),
+        })
+    }
+
+    /// Signale un joueur (phase 41). Renvoie `false` hors jeu.
+    pub fn send_report(&mut self, target: &str, reason: &str) -> bool {
+        self.send_reliable_message(&ClientMessage::Report {
+            target: target.to_owned(),
+            reason: reason.to_owned(),
+        })
+    }
+
+    /// Messages du chat reçus (auteur, texte), les 50 derniers.
+    #[must_use]
+    pub fn chat(&self) -> &VecDeque<(String, String)> {
+        &self.chat
+    }
+
+    /// Envoie des octets bruts, sans vérification : sert uniquement aux tests de
+    /// l'anti-triche (simuler un client modifié qui inonde ou falsifie ses paquets).
+    #[doc(hidden)]
+    pub fn send_raw(&mut self, reliable: bool, bytes: Vec<u8>) {
+        let channel = if reliable {
+            CHANNEL_RELIABLE
+        } else {
+            CHANNEL_UNRELIABLE
+        };
+        self.client.send_message(channel, bytes);
+    }
+
+    fn send_reliable_message(&mut self, message: &ClientMessage) -> bool {
+        if self.state != ClientState::Connected {
+            return false;
+        }
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(message));
+        true
+    }
+
     /// Paquets de ressources reçus depuis le dernier appel (JSON d'un
     /// `se_resources::ResourceBundle`), dans l'ordre d'envoi.
     pub fn drain_resources(&mut self) -> Vec<serde_json::Value> {
         std::mem::take(&mut self.resources)
-    }
-
-    /// Phase 36 : envoie une ligne de chat au serveur (ignorée hors connexion).
-    pub fn send_chat(&mut self, text: &str) {
-        if self.state == ClientState::Connected {
-            let message = ClientMessage::Chat {
-                text: text.to_owned(),
-            };
-            self.client
-                .send_message(CHANNEL_RELIABLE, encode_json(&message));
-        }
     }
 
     /// Phase 36 : envoie une trame de voix (charge utile `se_voice`, sans l'octet de type).
@@ -375,8 +417,12 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            codec: PacketCodec::new(),
+            fire_seq: 0,
+            combat: Vec::new(),
             queue: None,
             notices: VecDeque::new(),
+            chat: VecDeque::new(),
         })
     }
 
@@ -472,14 +518,23 @@ fn open_transport(options: &ClientOptions) -> Result<NetcodeClientTransport, Net
             reason: e.to_string(),
         })?;
         let socket = LaggySocket::new(socket, options.lag).map_err(NetError::transport)?;
-        let client_id = u64::from_le_bytes(generate_random_bytes::<8>());
-        let authentication = ClientAuthentication::Unsecure {
-            socket_id: 0,
-            server_addr: options.server,
-            client_id,
-            user_data: None,
-            protocol_id: NETCODE_PROTOCOL_ID,
-        };
+        let authentication =
+            if let Some(bytes) = &options.connect_token {
+                let connect_token = renet2_netcode::ConnectToken::read(&mut bytes.as_slice())
+                    .map_err(|e| NetError::Decode {
+                        what: "jeton de connexion",
+                        reason: format!("{e:?}"),
+                    })?;
+                ClientAuthentication::Secure { connect_token }
+            } else {
+                ClientAuthentication::Unsecure {
+                    socket_id: 0,
+                    server_addr: options.server,
+                    client_id: u64::from_le_bytes(generate_random_bytes::<8>()),
+                    user_data: None,
+                    protocol_id: NETCODE_PROTOCOL_ID,
+                }
+            };
         NetcodeClientTransport::new(now_since_epoch(), authentication, socket)
             .map_err(NetError::transport)
     }
@@ -585,9 +640,18 @@ impl NetClient {
             self.hello_sent = true;
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_RELIABLE) {
-            self.on_reliable(&bytes);
+            // Phase 35 : un message peut être un lot (compressé ou non) de messages JSON.
+            match self.codec.unpack_reliable(&bytes) {
+                Ok(messages) => {
+                    for message in messages {
+                        self.on_reliable(&message);
+                    }
+                }
+                Err(err) => eprintln!("réseau : {err}"),
+            }
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
+            let bytes = self.codec.unpack_unreliable(&bytes).unwrap_or_default();
             if let Some((&crate::protocol::KIND_VOICE_DOWN, payload)) = bytes.split_first() {
                 self.social.voice.push(payload.to_vec());
             } else if let Ok(snapshot) = Snapshot::decode(&bytes) {
@@ -761,7 +825,17 @@ impl NetClient {
                 self.entities.remove(&net_id);
             }
             ServerMessage::Resource { bundle } => self.resources.push(bundle),
-            ServerMessage::Chat { message } => self.social.chat.push(message),
+            ServerMessage::ChatMessage { message } => {
+                // Vue simple (auteur, texte) de la phase 41, en plus du message complet.
+                let field = |k: &str| message.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+                if let (Some(from), Some(text)) = (field("from_name"), field("text")) {
+                    self.chat.push_back((from, text));
+                    while self.chat.len() > 50 {
+                        self.chat.pop_front();
+                    }
+                }
+                self.social.chat.push(message);
+            }
             ServerMessage::UpdateAnnounce {
                 seconds_left,
                 message,
@@ -788,6 +862,12 @@ impl NetClient {
                     self.notices.pop_front();
                 }
             }
+            ServerMessage::Chat { from, text } => {
+                self.chat.push_back((from, text));
+                while self.chat.len() > 50 {
+                    self.chat.pop_front();
+                }
+            }
             ServerMessage::Restarting { message } => {
                 self.update = Some(UpdateNotice {
                     message,
@@ -797,6 +877,7 @@ impl NetClient {
                 // Le serveur s'arrête : inutile d'attendre la fin du délai de `netcode`.
                 self.start_reconnect("le serveur redémarre".to_owned());
             }
+            ServerMessage::Combat(event) => self.combat.push(event),
             ServerMessage::Queued {
                 position,
                 total,
@@ -809,6 +890,36 @@ impl NetClient {
                 });
             }
         }
+    }
+
+    /// Phase 35 : tire vers `aim` (m). Le serveur rembobine les cibles au tick affiché
+    /// maintenant par ce client ([`Self::render_tick`]) et décide seul du résultat
+    /// (lu avec [`Self::drain_combat_events`]). Renvoie le numéro du tir, `None` si le
+    /// client n'est pas en jeu.
+    pub fn fire(&mut self, aim: Vec2) -> Option<u32> {
+        self.fire_at_tick(aim, self.render_tick()?)
+    }
+
+    /// Comme [`Self::fire`] avec un tick affiché imposé (tests de triche).
+    pub fn fire_at_tick(&mut self, aim: Vec2, render_tick: f64) -> Option<u32> {
+        if self.state != ClientState::Connected {
+            return None;
+        }
+        self.fire_seq = self.fire_seq.wrapping_add(1);
+        let message = ClientMessage::Fire {
+            seq: self.fire_seq,
+            aim: aim.to_array(),
+            render_tick,
+        };
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(&message));
+        Some(self.fire_seq)
+    }
+
+    /// Résultats de combat reçus depuis le dernier appel (tirs de ce joueur, touches sur
+    /// les entités visibles).
+    pub fn drain_combat_events(&mut self) -> Vec<CombatEvent> {
+        std::mem::take(&mut self.combat)
     }
 
     fn on_snapshot(&mut self, snapshot: &Snapshot) {
@@ -907,8 +1018,9 @@ impl NetClient {
     }
 
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
-    /// moins le délai d'interpolation.
-    fn render_tick(&self) -> Option<f64> {
+    /// moins le délai d'interpolation (envoyé avec les tirs, phase 35).
+    #[must_use]
+    pub fn render_tick(&self) -> Option<f64> {
         let delay_ticks = self.options.interpolation_delay.as_secs_f64() * self.tick_rate();
         self.clock.now().map(|now| now - delay_ticks)
     }

@@ -689,7 +689,9 @@ impl ToolContext<'_> {
             other if let Some(out) = crate::generation::call(self.assets_root, other, args) => out,
             other if let Some(out) = crate::gamegen::call(self.assets_root, other, args) => out,
             other if let Some(out) = self.call_world(client, other, args) => out,
+            other if let Some(out) = self.call_terrain(client, other, args) => out,
             other if let Some(out) = self.call_editing(client, other, args) => out,
+            other if let Some(out) = self.call_gameplay(client, other, args) => out,
             other if let Some(out) = self.call_play(client, other, args) => out,
             other
                 if let Some(out) =
@@ -698,6 +700,7 @@ impl ToolContext<'_> {
                 out
             }
             other if let Some(out) = self.call_cine(client, other, args) => out,
+            other if let Some(out) = self.call_building(client, other, args) => out,
             other if let Some(out) = self.call_assetpipe(client, other, args) => out,
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,

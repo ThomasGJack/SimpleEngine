@@ -27,10 +27,10 @@ use crate::movement::MoveInput;
 /// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés) ;
 /// 5 = phase 39 (`notice`, `admin`, refus `banned`) ; 6 = phase 37 (`hello.account`,
 /// `hello.password`, message `queued`, refus serveur plein / liste blanche / compte / mot de
-/// passe).
-/// 7 = phase 35 (instantanés compacts, lots zstd, `fire` / `combat`) ; 8 = phase 34
-/// (`transfer`) ; 9 = phase 36 (`chat` dans les deux sens, trames de voix binaires).
-pub const PROTOCOL_VERSION: u32 = 9;
+/// passe) ; 7 = phase 41 (`chat`, `report`) ; 8 = phase 35 (instantanés compacts, lots zstd,
+/// `fire` / `combat`) ; 9 = phase 34 (`transfer`) ; 10 = phase 36 (`chat_message` riche venu
+/// de `se_chat`, trames de voix binaires).
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -47,9 +47,9 @@ const KIND_INPUT: u8 = 1;
 const KIND_SNAPSHOT: u8 = 3;
 /// Phase 36 : premier octet d'une trame de voix client → serveur (canal non fiable). Le
 /// reste est opaque pour le réseau (format défini par `se_voice`).
-pub const KIND_VOICE_UP: u8 = 5;
+pub const KIND_VOICE_UP: u8 = 6;
 /// Phase 36 : premier octet d'une trame de voix serveur → client (canal non fiable).
-pub const KIND_VOICE_DOWN: u8 = 6;
+pub const KIND_VOICE_DOWN: u8 = 7;
 
 /// Configuration des canaux `renet2`, identique côté serveur et client.
 #[must_use]
@@ -93,11 +93,16 @@ pub enum ClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         password: Option<String>,
     },
-    /// Phase 36 : ligne de chat tapée par le joueur (texte brut, commandes `/me`, `/w`…
-    /// comprises). Le serveur l'analyse, la filtre et la route (`se_chat`).
-    Chat {
-        /// Texte tapé.
-        text: String,
+    /// Phase 35 : le joueur tire vers `aim` (point visé, en m) en voyant le monde au tick
+    /// `render_tick` (tick fractionnaire affiché par l'interpolation). Le serveur rembobine
+    /// les cibles à ce tick (compensation de lag) et valide tout lui-même.
+    Fire {
+        /// Numéro du tir chez le client (renvoyé dans le résultat).
+        seq: u32,
+        /// Point visé (m).
+        aim: [f32; 2],
+        /// Tick serveur affiché par le client au moment du tir.
+        render_tick: f64,
     },
     /// Commande du panneau d'admin en jeu (phase 39), ex. `/ban bot_0003 2h triche`.
     /// Le serveur vérifie le jeton d'administrateur (`admin.toml`) et le rôle.
@@ -107,6 +112,48 @@ pub enum ClientMessage {
         /// Ligne de commande.
         command: String,
     },
+    /// Message du chat (phase 41) : filtré et limité par le serveur avant diffusion.
+    Chat {
+        /// Texte.
+        text: String,
+    },
+    /// Signalement d'un joueur (phase 41), examiné par l'IA ou un modérateur.
+    Report {
+        /// Nom du joueur signalé.
+        target: String,
+        /// Raison donnée par le joueur.
+        reason: String,
+    },
+}
+
+/// Résultat d'un tir, décidé par le serveur (phase 35) : envoyé au tireur et aux joueurs
+/// qui voient la cible.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CombatEvent {
+    /// Entité du tireur.
+    pub shooter: u32,
+    /// Numéro du tir chez le tireur.
+    pub seq: u32,
+    /// Entité touchée.
+    #[serde(default)]
+    pub target: Option<u32>,
+    /// `true` si une cible a été touchée.
+    pub hit: bool,
+    /// Dégâts infligés.
+    #[serde(default)]
+    pub damage: f32,
+    /// Santé restante de la cible.
+    #[serde(default)]
+    pub health_left: Option<f32>,
+    /// La cible est morte.
+    #[serde(default)]
+    pub killed: bool,
+    /// Rembobinage appliqué (ms).
+    #[serde(default)]
+    pub rewind_ms: f32,
+    /// Raison d'un échec ou d'un refus (lisible).
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// Type d'un message [`ServerMessage::Notice`].
@@ -278,6 +325,8 @@ pub enum ServerMessage {
         /// Message affiché aux joueurs.
         message: String,
     },
+    /// Phase 35 : résultat d'un tir validé (ou refusé) par le serveur.
+    Combat(CombatEvent),
     /// Message du serveur affiché au joueur (phase 39) : annonce, expulsion, ban, mute,
     /// réponse du panneau d'admin.
     Notice {
@@ -285,6 +334,13 @@ pub enum ServerMessage {
         kind: NoticeKind,
         /// Texte.
         message: String,
+    },
+    /// Message du chat accepté par la modération (phase 41).
+    Chat {
+        /// Auteur.
+        from: String,
+        /// Texte.
+        text: String,
     },
     /// Phase 37 : le serveur est plein, le client attend dans la file. Renvoyé à chaque
     /// changement de position ; `welcome` suit quand une place se libère.
@@ -296,9 +352,10 @@ pub enum ServerMessage {
         /// Places de jeu du serveur.
         slots: u32,
     },
-    /// Phase 36 : message de chat reçu (un `se_chat::ChatMessage` en JSON, gardé opaque
-    /// ici pour que le réseau ne dépende pas du chat).
-    Chat {
+    /// Phase 36 : message de chat routé par `se_chat` (canal, portée, langue…), un
+    /// `se_chat::ChatMessage` en JSON gardé opaque ici pour que le réseau ne dépende pas du
+    /// chat. Les lignes passent d'abord par la modération de la phase 41.
+    ChatMessage {
         /// Message.
         message: serde_json::Value,
     },
@@ -577,6 +634,10 @@ impl Snapshot {
     /// # Errors
     /// [`NetError::Decode`] si le paquet est tronqué ou d'un autre type.
     pub fn decode(bytes: &[u8]) -> Result<Self, NetError> {
+        // Phase 35 : instantané compact (bit à bit).
+        if bytes.first() == Some(&crate::packed::KIND_SNAPSHOT_PACKED) {
+            return crate::packed::decode_packed(bytes);
+        }
         let mut r = ByteReader::new(bytes, "instantané");
         let kind = r.u8()?;
         if kind != KIND_SNAPSHOT {

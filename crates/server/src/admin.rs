@@ -16,8 +16,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use se_admin::web::{METRICS_TOOL, STATE_TOOL};
 use se_admin::{
-    AdminCommand, AdminConfig, AdminPermission, AdminWeb, AlertLevel, AlertSink, Metric,
-    PlayerHistory, SanctionKind, Sanctions, admin_tool_defs, now_unix, render_metrics,
+    AdminCommand, AdminConfig, AdminPermission, AdminWeb, AlertLevel, AlertSink, ChatModerator,
+    ChatVerdict, CheatGuard, CheatKind, Metric, PlayerHistory, SanctionKind, Sanctions, Verdict,
+    admin_tool_defs, now_unix, render_metrics,
 };
 use se_command::{Command, CommandHistory, CommandSource};
 use se_mcp::ToolContent;
@@ -54,6 +55,14 @@ pub struct AdminCounters {
     pub announces: u64,
     /// Connexions refusées pour ban.
     pub rejected_banned: u64,
+    /// Triches détectées (phase 41).
+    pub cheats: u64,
+    /// Bans automatiques de l'anti-triche.
+    pub auto_bans: u64,
+    /// Messages du chat refusés (insultes, spam, muet).
+    pub chat_blocked: u64,
+    /// Signalements reçus.
+    pub reports: u64,
 }
 
 /// État d'administration du serveur.
@@ -72,6 +81,15 @@ pub struct ServerAdmin {
     pub commands: CommandHistory,
     /// Compteurs.
     pub counters: AdminCounters,
+    /// Anti-triche (phase 41).
+    pub guard: CheatGuard,
+    /// Modération du chat et signalements (phase 41).
+    pub moderation: ChatModerator,
+    /// Dossier des données d'admin (exports RGPD), s'il y en a un.
+    pub data_dir: Option<PathBuf>,
+    started: Instant,
+    last_guard: Instant,
+    last_data: Instant,
     next_history: Instant,
     next_checks: Instant,
 }
@@ -111,6 +129,12 @@ impl ServerAdmin {
         };
         let now = Instant::now();
         Ok(Self {
+            guard: CheatGuard::new(config.anticheat.clone()),
+            moderation: ChatModerator::new(config.moderation.clone()),
+            data_dir: setup.data_dir.clone(),
+            started: now,
+            last_guard: now,
+            last_data: now,
             history: PlayerHistory::new(config.history_keep),
             config,
             sanctions: Arc::new(Mutex::new(sanctions)),
@@ -245,6 +269,7 @@ fn sanctions_rows(game: &GameServer, now: i64) -> Vec<Value> {
 /// Enregistre l'état des joueurs (rollback) et vérifie les seuils d'alerte. Appelé par
 /// [`GameServer::poll`].
 pub fn maintain(game: &mut GameServer) {
+    guard_pass(game);
     let now = Instant::now();
     if now >= game.admin.next_history {
         game.admin.next_history =
@@ -296,9 +321,48 @@ pub fn on_events(game: &mut GameServer, events: &[ServerEvent]) {
                 command,
                 ..
             } => {
+                if game.admin.config.authenticate(token).is_none() {
+                    let t = game.admin.started.elapsed().as_secs_f64();
+                    let verdicts = game.admin.guard.observe_admin_failure(now_unix(), t, name);
+                    handle_verdicts(game, verdicts);
+                }
                 let reply = in_game_command(game, name, token, command);
                 game.net.notify(*net_id, NoticeKind::Admin, &reply);
             }
+            ServerEvent::Chat {
+                net_id, name, text, ..
+            } => on_chat(game, *net_id, name, text),
+            ServerEvent::Report {
+                net_id,
+                name,
+                target,
+                reason,
+            } => {
+                let now = now_unix();
+                let report = game.admin.moderation.report(now, name, target, reason);
+                game.admin.counters.reports += 1;
+                game.net.notify(
+                    *net_id,
+                    NoticeKind::Info,
+                    &format!("Signalement n° {} envoyé, merci.", report.id),
+                );
+                game.admin.alerts.raise(
+                    now,
+                    AlertLevel::Info,
+                    "report",
+                    &format!("{name} signale {target}"),
+                    &report.reason,
+                );
+            }
+            ServerEvent::Suspicious { name, what, .. } => {
+                let t = game.admin.started.elapsed().as_secs_f64();
+                let verdicts = game
+                    .admin
+                    .guard
+                    .observe_malformed(now_unix(), t, name, what);
+                handle_verdicts(game, verdicts);
+            }
+            ServerEvent::PlayerJoined { name, .. } => game.admin.guard.reset_motion(name),
             ServerEvent::Rejected {
                 reason: se_net::RejectReason::Banned { .. },
                 ..
@@ -306,6 +370,324 @@ pub fn on_events(game: &mut GameServer, events: &[ServerEvent]) {
             _ => {}
         }
     }
+}
+
+/// Position d'une entité dans le plan de jeu (X, Y en 2D ; X, −Z en 3D).
+fn plane_position(game: &GameServer, entity: bevy_ecs::entity::Entity) -> Option<(f32, f32)> {
+    let world = &game.engine.world;
+    world
+        .get::<se_ecs::Transform>(entity)
+        .map(|t| (t.translation.x, t.translation.y))
+        .or_else(|| {
+            world
+                .get::<se_ecs::Transform3d>(entity)
+                .map(|t| (t.translation.x, -t.translation.z))
+        })
+}
+
+/// Passe de l'anti-triche (phase 41) : déplacements toutes les 250 ms, inventaire, stats
+/// et rafales d'entrées toutes les secondes.
+fn guard_pass(game: &mut GameServer) {
+    if !game.admin.guard.settings.enabled {
+        return;
+    }
+    let dt = game.admin.last_guard.elapsed();
+    if dt < Duration::from_millis(250) {
+        return;
+    }
+    game.admin.last_guard = Instant::now();
+    let now = now_unix();
+    let t = game.admin.started.elapsed().as_secs_f64();
+    let max_speed = game.net.config().player_speed;
+    let viewers = game.net.viewers_info();
+    let mut verdicts = Vec::new();
+    for v in &viewers {
+        if let Some(pos) = plane_position(game, v.entity) {
+            verdicts.extend(game.admin.guard.observe_motion(
+                now,
+                &v.name,
+                pos,
+                dt.as_secs_f32(),
+                max_speed,
+            ));
+        }
+    }
+    if game.admin.last_data.elapsed() >= Duration::from_secs(1) {
+        game.admin.last_data = Instant::now();
+        for v in &viewers {
+            let data = game
+                .engine
+                .world
+                .get::<se_script::Data>(v.entity)
+                .map(|d| d.0.clone());
+            if let Some(data) = data {
+                verdicts.extend(game.admin.guard.observe_data(now, t, &v.name, &data));
+            }
+        }
+        for (_, name, packets) in game.net.take_input_counts() {
+            verdicts.extend(game.admin.guard.observe_inputs(now, t, &name, packets));
+        }
+    }
+    handle_verdicts(game, verdicts);
+}
+
+/// Suite donnée aux détections : alerte, puis ban automatique au-delà du seuil
+/// d'avertissements (`[anticheat] ban_after`).
+fn handle_verdicts(game: &mut GameServer, verdicts: Vec<Verdict>) {
+    for verdict in verdicts {
+        let d = &verdict.detection;
+        game.admin.counters.cheats += 1;
+        let now = now_unix();
+        game.admin.alerts.raise(
+            now,
+            AlertLevel::Warning,
+            &format!("cheat_{}_{}", d.kind.name(), d.player.to_lowercase()),
+            &format!("Triche détectée : {} ({})", d.player, d.kind.name()),
+            &format!("{} ; avertissement {}", d.detail, verdict.strikes),
+        );
+        if verdict.ban {
+            let mut args = Map::new();
+            args.insert("player".into(), json!(d.player));
+            args.insert(
+                "reason".into(),
+                json!(format!(
+                    "triche détectée ({}) : {}",
+                    d.kind.name(),
+                    d.detail
+                )),
+            );
+            args.insert(
+                "seconds".into(),
+                json!(game.admin.guard.settings.auto_ban_seconds),
+            );
+            if call(game, "anticheat", "admin_ban", &args).is_ok() {
+                game.admin.counters.auto_bans += 1;
+            }
+        }
+    }
+}
+
+/// Message du chat d'un joueur : muet ? limite ? filtre ? puis diffusion (phase 41).
+fn on_chat(game: &mut GameServer, net_id: u32, name: &str, text: &str) {
+    let now = now_unix();
+    let t = game.admin.started.elapsed().as_secs_f64();
+    let token = game.net.viewer_info(net_id).and_then(|v| v.token);
+    let muted = lock(&game.admin.sanctions)
+        .mute_of(name, token.as_deref(), now)
+        .map(|s| s.message(now));
+    let record = game.admin.moderation.check(now, t, name, text, muted);
+    let report = |game: &mut GameServer, kind: CheatKind, detail: String| {
+        let verdict = game.admin.guard.report(now, name, kind, detail, 1.0, 0.0);
+        handle_verdicts(game, verdict.into_iter().collect());
+    };
+    match record.verdict {
+        ChatVerdict::Allowed | ChatVerdict::Review { .. } => {
+            // Phase 36 : `se_chat` analyse la ligne (commandes, canaux, portée) et la route.
+            game.net.queue_chat(net_id, &record.text);
+        }
+        ChatVerdict::RateLimited { retry_in } => {
+            game.admin.counters.chat_blocked += 1;
+            game.net.notify(
+                net_id,
+                NoticeKind::Info,
+                &format!("Trop de messages : réessaie dans {retry_in} s."),
+            );
+            report(
+                game,
+                CheatKind::ChatSpam,
+                format!("spam du chat (attente {retry_in} s)"),
+            );
+        }
+        ChatVerdict::Blocked { reason } => {
+            game.admin.counters.chat_blocked += 1;
+            game.net.notify(
+                net_id,
+                NoticeKind::Info,
+                &format!("Message refusé : {reason}."),
+            );
+            report(
+                game,
+                CheatKind::ToxicChat,
+                format!("{reason} : « {} »", record.text),
+            );
+        }
+        ChatVerdict::Muted { message } => {
+            game.admin.counters.chat_blocked += 1;
+            game.net.notify(net_id, NoticeKind::Mute, &message);
+        }
+    }
+}
+
+/// Droit d'accès (RGPD) : tout ce que le serveur garde sur un joueur, aussi écrit dans
+/// `<données d'admin>/exports/`.
+fn gdpr_export(game: &mut GameServer, player: &str, now: i64) -> Out {
+    if player.trim().is_empty() {
+        return Err("argument `player` manquant".to_owned());
+    }
+    let online = find(game, player).ok();
+    let name = online
+        .as_ref()
+        .map_or_else(|| player.to_owned(), |v| v.name.clone());
+    let live = online.as_ref().map(|v| {
+        let components = game
+            .engine
+            .registry
+            .serialize_entity(&game.engine.world, v.entity)
+            .ok();
+        json!({ "summary": player_row(game, v, now), "components": components })
+    });
+    let account = online
+        .as_ref()
+        .and_then(|v| v.token.clone())
+        .and_then(|token| {
+            let p = game.persistence.as_ref()?;
+            let session = p.loader()(&token)?;
+            Some(json!({
+                "name": session.name,
+                "position": [session.position.x, session.position.y],
+            }))
+        });
+    let sanctions: Vec<Value> = lock(&game.admin.sanctions)
+        .of_player(&name)
+        .into_iter()
+        .map(|s| json!({ "kind": s.kind, "reason": s.reason, "by": s.by, "at": s.at, "until": s.until }))
+        .collect();
+    let history: Vec<Value> = game
+        .admin
+        .history
+        .snapshots(&name)
+        .iter()
+        .map(|s| json!({ "at": s.at, "components": s.components }))
+        .collect();
+    let (chat, reports) = game.admin.moderation.export(&name);
+    let detections = game.admin.guard.detections(Some(&name));
+    let export = json!({
+        "version": 1,
+        "player": name,
+        "exported_at": now,
+        "online": live,
+        "account": account,
+        "sanctions": sanctions,
+        "history": history,
+        "chat": chat,
+        "reports": reports,
+        "anticheat": detections,
+    });
+    let file = match &game.admin.data_dir {
+        Some(dir) => {
+            let dir = dir.join("exports");
+            let safe: String = name
+                .chars()
+                .map(|c| {
+                    if c.is_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let path = dir.join(format!("{safe}-{now}.json"));
+            std::fs::create_dir_all(&dir)
+                .and_then(|()| {
+                    std::fs::write(
+                        &path,
+                        serde_json::to_vec_pretty(&export).unwrap_or_default(),
+                    )
+                })
+                .map_err(|e| format!("écriture de {} impossible : {e}", path.display()))?;
+            Some(path.display().to_string())
+        }
+        None => None,
+    };
+    let summary = format!(
+        "données de {name} : {} sanction(s), {} état(s), {} message(s), {} signalement(s), {} détection(s){}",
+        sanctions.len(),
+        history.len(),
+        export["chat"].as_array().map_or(0, Vec::len),
+        export["reports"].as_array().map_or(0, Vec::len),
+        export["anticheat"].as_array().map_or(0, Vec::len),
+        file.as_ref()
+            .map(|f| format!(" ; écrit dans {f}"))
+            .unwrap_or_default()
+    );
+    let mut value = export;
+    value["file"] = json!(file);
+    ok(value, summary)
+}
+
+/// Droit à l'effacement (RGPD) : compte en base, session, historique, messages,
+/// détections ; les sanctions restent sous un pseudonyme (et par jeton).
+fn gdpr_delete(
+    game: &mut GameServer,
+    actor: &str,
+    player: &str,
+    args: &Map<String, Value>,
+    now: i64,
+) -> Out {
+    if player.trim().is_empty() {
+        return Err("argument `player` manquant".to_owned());
+    }
+    let online = find(game, player).ok();
+    let name = online
+        .as_ref()
+        .map_or_else(|| player.to_owned(), |v| v.name.clone());
+    let token = online
+        .as_ref()
+        .and_then(|v| v.token.clone())
+        .or_else(|| str_arg(args, "token").map(str::to_owned));
+    let mut database = false;
+    if let Some(token) = &token {
+        game.net.forget_session(token);
+        if let Some(p) = game.persistence.as_ref() {
+            database = p
+                .delete(token)
+                .map_err(|e| format!("base de données : {e:#}"))?;
+        }
+    }
+    if let Some(v) = &online {
+        game.net.remove_viewer(
+            &mut game.engine.world,
+            v.net_id,
+            NoticeKind::Kick,
+            "Ton compte et tes données ont été supprimés.",
+        );
+    }
+    let pseudonym = format!("compte-efface-{now}");
+    let history = game.admin.history.snapshots(&name).len();
+    game.admin.history.forget(&name);
+    game.admin.guard.forget(&name);
+    let chat = game.admin.moderation.forget(&name, &pseudonym);
+    let sanctions = lock(&game.admin.sanctions)
+        .pseudonymize(&name, &pseudonym)
+        .map_err(|e| e.to_string())?;
+    game.admin.alerts.raise(
+        now,
+        AlertLevel::Info,
+        "gdpr_delete",
+        &format!("Compte effacé : {name}"),
+        &format!("par {actor}"),
+    );
+    ok(
+        json!({
+            "player": name,
+            "database": database,
+            "token_known": token.is_some(),
+            "history_removed": history,
+            "chat_removed": chat,
+            "sanctions_pseudonymized": sanctions,
+            "pseudonym": pseudonym,
+        }),
+        format!(
+            "{name} effacé : base {}, {history} état(s), {chat} message(s) ; {sanctions} sanction(s) gardée(s) sous « {pseudonym} »",
+            if database {
+                "supprimée"
+            } else if token.is_some() {
+                "sans compte"
+            } else {
+                "non trouvée (jeton inconnu : joueur hors ligne)"
+            }
+        ),
+    )
 }
 
 /// Exécute une commande du panneau en jeu après vérification du jeton et du rôle.
@@ -464,6 +846,18 @@ pub fn prometheus(game: &GameServer) -> String {
             "Connexions refusées (ban)",
             c.rejected_banned,
         ),
+        k("se_cheats_detected_total", "Triches détectées", c.cheats),
+        k(
+            "se_auto_bans_total",
+            "Bans automatiques (anti-triche)",
+            c.auto_bans,
+        ),
+        k(
+            "se_chat_blocked_total",
+            "Messages du chat refusés",
+            c.chat_blocked,
+        ),
+        k("se_reports_total", "Signalements de joueurs", c.reports),
     ])
 }
 
@@ -694,6 +1088,181 @@ pub fn call(game: &mut GameServer, actor: &str, tool: &str, args: &Map<String, V
             ok(
                 json!({ "alerts": rows, "discord": game.admin.alerts.has_webhook() }),
                 format!("{} alerte(s)", rows.len()),
+            )
+        }
+        "anticheat_reports" => {
+            let player = str_arg(args, "player").filter(|p| !p.is_empty());
+            let kind = str_arg(args, "kind").filter(|k| !k.is_empty());
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100) as usize;
+            let all: Vec<&se_admin::Detection> = game
+                .admin
+                .guard
+                .detections(player)
+                .into_iter()
+                .filter(|d| kind.is_none_or(|k| d.kind.name() == k))
+                .collect();
+            let mut by_kind = std::collections::BTreeMap::<&str, u64>::new();
+            for d in &all {
+                *by_kind.entry(d.kind.name()).or_default() += 1;
+            }
+            let total = all.len();
+            let rows: Vec<&se_admin::Detection> = all.into_iter().rev().take(limit).collect();
+            ok(
+                json!({
+                    "total": total,
+                    "by_kind": by_kind,
+                    "auto_bans": game.admin.counters.auto_bans,
+                    "detections": rows,
+                }),
+                format!("{total} détection(s), {} type(s)", by_kind.len()),
+            )
+        }
+        "moderation_queue" => {
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+            let queue = game.admin.moderation.queue();
+            let total = queue.len();
+            let rows: Vec<&se_admin::ChatRecord> = queue.into_iter().take(limit).collect();
+            ok(
+                json!({ "total": total, "messages": rows }),
+                format!("{total} message(s) à examiner"),
+            )
+        }
+        "moderation_decide" => {
+            let id = args
+                .get("id")
+                .and_then(Value::as_u64)
+                .ok_or("argument `id` manquant (voir moderation_queue)")?;
+            let action = str_arg(args, "action").unwrap_or_default();
+            let reason = str_arg(args, "reason")
+                .filter(|r| !r.is_empty())
+                .unwrap_or("message contraire aux règles du chat")
+                .to_owned();
+            let Some(record) = game
+                .admin
+                .moderation
+                .history_all()
+                .into_iter()
+                .find(|r| r.id == id)
+                .cloned()
+            else {
+                let ids: Vec<String> = game
+                    .admin
+                    .moderation
+                    .queue()
+                    .iter()
+                    .take(20)
+                    .map(|r| r.id.to_string())
+                    .collect();
+                return Err(format!(
+                    "message {id} introuvable ; en attente : {}",
+                    if ids.is_empty() {
+                        "aucun".to_owned()
+                    } else {
+                        ids.join(", ")
+                    }
+                ));
+            };
+            let player = record.player.clone();
+            let summary = match action {
+                "ignore" => format!("message {id} de {player} : rien à reprocher"),
+                "warn" => {
+                    if let Ok(v) = find(game, &player) {
+                        game.net.notify(
+                            v.net_id,
+                            NoticeKind::Info,
+                            &format!("Avertissement de la modération : {reason}"),
+                        );
+                    }
+                    format!("{player} averti : {reason}")
+                }
+                "mute" | "ban" => {
+                    let mut sub = Map::new();
+                    sub.insert("player".into(), json!(player));
+                    sub.insert("reason".into(), json!(reason));
+                    let seconds = args.get("seconds").and_then(Value::as_i64);
+                    match (action, seconds) {
+                        ("mute", None) => {
+                            sub.insert("seconds".into(), json!(600));
+                        }
+                        (_, Some(s)) => {
+                            sub.insert("seconds".into(), json!(s));
+                        }
+                        _ => {}
+                    }
+                    let tool = if action == "mute" {
+                        "admin_mute"
+                    } else {
+                        "admin_ban"
+                    };
+                    call(game, actor, tool, &sub)?.1
+                }
+                other => {
+                    return Err(format!(
+                        "action « {other} » inconnue ; actions : ignore, warn, mute, ban"
+                    ));
+                }
+            };
+            game.admin
+                .moderation
+                .decide(id, &format!("{action} par {actor} : {reason}"));
+            ok(
+                json!({ "id": id, "player": player, "action": action }),
+                summary,
+            )
+        }
+        "list_reports" => {
+            let pending = args.get("pending").and_then(Value::as_bool).unwrap_or(true);
+            let rows = game.admin.moderation.reports(pending);
+            ok(
+                json!({ "total": rows.len(), "reports": rows }),
+                format!("{} signalement(s)", rows.len()),
+            )
+        }
+        "resolve_report" => {
+            let id = args
+                .get("id")
+                .and_then(Value::as_u64)
+                .ok_or("argument `id` manquant (voir list_reports)")?;
+            let decision = str_arg(args, "decision").unwrap_or_default();
+            let decision = format!("{decision} ({actor})");
+            match game.admin.moderation.resolve_report(id, &decision) {
+                Some(r) => ok(
+                    json!({ "report": r }),
+                    format!("signalement {id} clos : {decision}"),
+                ),
+                None => {
+                    let ids: Vec<String> = game
+                        .admin
+                        .moderation
+                        .reports(true)
+                        .iter()
+                        .map(|r| r.id.to_string())
+                        .collect();
+                    Err(format!(
+                        "signalement {id} introuvable ; en attente : {}",
+                        if ids.is_empty() {
+                            "aucun".to_owned()
+                        } else {
+                            ids.join(", ")
+                        }
+                    ))
+                }
+            }
+        }
+        "gdpr_export_player" => gdpr_export(game, str_arg(args, "player").unwrap_or_default(), now),
+        "gdpr_delete_player" => {
+            if args.get("confirm").and_then(Value::as_bool) != Some(true) {
+                return Err(
+                    "effacement irréversible : relancer avec `confirm: true` après accord du joueur"
+                        .to_owned(),
+                );
+            }
+            gdpr_delete(
+                game,
+                actor,
+                str_arg(args, "player").unwrap_or_default(),
+                args,
+                now,
             )
         }
         other => Err(format!(

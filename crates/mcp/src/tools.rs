@@ -256,8 +256,12 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::generation::defs());
     defs.extend(crate::gamegen::defs());
     defs.extend(crate::world::world_tool_defs());
+    defs.extend(crate::terrain::terrain_tool_defs());
+    defs.extend(crate::building::defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
+    // Phases 48+ : gameplay prêt à l'emploi (inventaire, économie, fabrication…).
+    defs.extend(crate::gameplay::defs());
     // Phase 43 : l'IA voit et joue.
     defs.extend(crate::play::defs());
     // Phase 40 : déploiement et sauvegardes.

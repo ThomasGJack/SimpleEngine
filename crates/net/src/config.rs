@@ -19,6 +19,7 @@
 //! walk_clip = "marche"
 //! idle_clip = "repos"
 //! respawn_mode = "last_position"      # ou "spawn" : où réapparaît un joueur qui revient
+//! client_budget_bytes_per_sec = 8000  # phase 35 : budget d'envoi par client (o/s)
 //!
 //! [lobby]                             # phase 37 : file d'attente, comptes, liste blanche…
 //! queue_size = 256                    # (voir `se_lobby::LobbyConfig`)
@@ -28,6 +29,9 @@
 //! restart_warning = 300               # durée du compte à rebours annoncé (s)
 //! backup_every = 60                   # sauvegarde toutes les N minutes (0 = jamais)
 //! backup_keep = 10                    # archives gardées (local + S3)
+//! # Phase 41 : chiffrement netcode avec de vrais jetons de connexion (clé dans SE_NET_KEY,
+//! # 64 caractères hexadécimaux, jamais dans le fichier).
+//! secure = true
 //! ```
 
 use std::net::IpAddr;
@@ -112,6 +116,10 @@ pub struct ServerConfig {
     /// Où réapparaît un joueur qui revient : `"last_position"` (défaut) ou `"spawn"`.
     #[serde(default)]
     pub respawn_mode: RespawnMode,
+    /// Budget d'envoi par client, en octets/s, surcoût des paquets compris (phase 35).
+    /// Les entités les plus importantes passent d'abord quand il est atteint.
+    #[serde(default = "ServerConfig::default_client_budget")]
+    pub client_budget_bytes_per_sec: u32,
     /// Phase 37 : file d'attente, comptes, liste blanche, mot de passe, serveur maître,
     /// transport (section `[lobby]`).
     #[serde(default)]
@@ -132,6 +140,11 @@ pub struct ServerConfig {
     /// Nombre d'archives de sauvegarde gardées (local et S3).
     #[serde(default = "ServerConfig::default_backup_keep")]
     pub backup_keep: usize,
+    /// Phase 41 : mode sécurisé de netcode — paquets chiffrés et authentifiés
+    /// (ChaCha20-Poly1305) avec des jetons de connexion signés par la clé du serveur
+    /// (variable [`crate::NET_KEY_ENV`]). Sans jeton valide, un client ne peut pas entrer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secure: bool,
 }
 
 impl Default for ServerConfig {
@@ -154,12 +167,14 @@ impl Default for ServerConfig {
             walk_clip: Self::default_walk_clip(),
             idle_clip: Self::default_idle_clip(),
             respawn_mode: RespawnMode::default(),
+            client_budget_bytes_per_sec: Self::default_client_budget(),
             lobby: se_lobby::LobbyConfig::default(),
             restart_schedule: Vec::new(),
             restart_utc_offset: String::new(),
             restart_warning: Self::default_restart_warning(),
             backup_every: 0,
             backup_keep: Self::default_backup_keep(),
+            secure: false,
         }
     }
 }
@@ -191,6 +206,9 @@ impl ServerConfig {
     }
     fn default_bot_area() -> Vec2 {
         Vec2::splat(500.0)
+    }
+    fn default_client_budget() -> u32 {
+        crate::bandwidth::DEFAULT_CLIENT_BUDGET
     }
     fn default_walk_clip() -> String {
         "marche".into()
@@ -238,6 +256,15 @@ impl ServerConfig {
             return Err(err(format!(
                 "aoi_cell_size = {} hors limites (1 à 10 000 m)",
                 config.aoi_cell_size
+            )));
+        }
+        let budgets = crate::bandwidth::MIN_CLIENT_BUDGET..=crate::bandwidth::MAX_CLIENT_BUDGET;
+        if !budgets.contains(&config.client_budget_bytes_per_sec) {
+            return Err(err(format!(
+                "client_budget_bytes_per_sec = {} hors limites ({} à {} octets/s)",
+                config.client_budget_bytes_per_sec,
+                budgets.start(),
+                budgets.end()
             )));
         }
         if config.restart_warning > 3600 {
@@ -295,6 +322,14 @@ mod tests {
         assert_eq!(config.port, 6000);
         assert_eq!(config.slots, 64);
         assert_eq!(config.tick_rate, 20.0);
+        assert_eq!(config.client_budget_bytes_per_sec, 8000);
+        let err = ServerConfig::from_toml(
+            "version = 1\nclient_budget_bytes_per_sec = 10",
+            "a.seserver",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("2000"), "{err}");
         let err = ServerConfig::from_toml("version = 2", "a.seserver")
             .unwrap_err()
             .to_string();

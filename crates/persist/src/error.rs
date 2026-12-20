@@ -49,6 +49,15 @@ pub enum PersistError {
         reason: String,
     },
 
+    /// Objet du monde invalide (phase 29).
+    #[error("objet du monde {uid} invalide : {reason}")]
+    InvalidWorldObject {
+        /// Identifiant de l'objet.
+        uid: u64,
+        /// Ce qui ne va pas.
+        reason: String,
+    },
+
     /// Runtime `tokio` du fil de persistance impossible à créer.
     #[error("runtime tokio de la persistance impossible à créer : {0}")]
     Runtime(String),
