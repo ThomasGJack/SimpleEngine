@@ -23,6 +23,7 @@ mod error;
 mod events;
 mod inventory;
 mod life;
+mod mmo;
 mod progression;
 mod quests;
 mod rng;
@@ -48,6 +49,10 @@ pub use inventory::{INVENTORY_HINT, Inventory, ItemStack, give, take, transfer};
 pub use life::{
     ActiveMoodlet, ActivityDef, Autonomy, InteractionDef, LifeActivity, LifeObject, LifeRng, Mood,
     MoodletDef, NEEDS, Needs, Relation, Relationships, interact, life_system,
+};
+pub use mmo::{
+    AuctionHouse, ClassDef, Combatant, DungeonDef, DungeonInstance, EncounterDef, Listing, Monster,
+    MonsterDef, Party, hold_auctions, mmo_system,
 };
 pub use progression::{
     Job, JobDef, SkillDef, SkillProgress, SkillReq, Skills, add_xp, check_skill, job_system,
@@ -136,6 +141,11 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<LifeActivity>(registry)?;
     reg::<LifeObject>(registry)?;
     reg::<Autonomy>(registry)?;
+    reg::<Party>(registry)?;
+    reg::<Combatant>(registry)?;
+    reg::<Monster>(registry)?;
+    reg::<DungeonInstance>(registry)?;
+    reg::<AuctionHouse>(registry)?;
     Ok(())
 }
 
@@ -164,6 +174,7 @@ pub fn install(
             survival_system,
             rp_system,
             life_system,
+            mmo_system,
             quest_system,
         )
             .chain(),
