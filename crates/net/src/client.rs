@@ -76,6 +76,10 @@ pub struct ClientOptions {
     /// Reconnexion automatique après une coupure : durée maximale des essais
     /// ([`RECONNECT_WINDOW`] par défaut ; zéro = désactivée).
     pub reconnect_for: Duration,
+    /// Phase 37 : preuve de compte (Steam, Discord, dev) jointe au `hello`.
+    pub account: Option<se_lobby::AccountProof>,
+    /// Phase 37 : mot de passe du serveur.
+    pub password: Option<String>,
 }
 
 impl ClientOptions {
@@ -90,8 +94,21 @@ impl ClientOptions {
             lag: LagSettings::default(),
             interpolation_delay: DEFAULT_INTERPOLATION_DELAY,
             reconnect_for: RECONNECT_WINDOW,
+            account: None,
+            password: None,
         }
     }
+}
+
+/// Phase 37 : place dans la file d'attente du serveur (serveur plein).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueStatus {
+    /// Position (1 = prochain à entrer).
+    pub position: u32,
+    /// Personnes en file.
+    pub total: u32,
+    /// Places de jeu du serveur.
+    pub slots: u32,
 }
 
 /// État de la connexion.
@@ -235,6 +252,8 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Phase 37 : position en file d'attente (effacée à l'entrée en jeu).
+    queue: Option<QueueStatus>,
     /// Messages du serveur reçus (les 20 derniers).
     notices: VecDeque<ServerNotice>,
 }
@@ -315,8 +334,15 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            queue: None,
             notices: VecDeque::new(),
         })
+    }
+
+    /// Phase 37 : position dans la file d'attente, tant que le serveur est plein.
+    #[must_use]
+    pub fn queue_status(&self) -> Option<QueueStatus> {
+        self.queue
     }
 
     /// Reconnexions automatiques réussies depuis le début.
@@ -510,6 +536,8 @@ impl NetClient {
                 protocol_version: self.options.protocol_version,
                 name: self.options.name.clone(),
                 session_token: self.options.session_token.clone(),
+                account: self.options.account.clone(),
+                password: self.options.password.clone(),
             };
             self.client
                 .send_message(CHANNEL_RELIABLE, encode_json(&hello));
@@ -661,6 +689,7 @@ impl NetClient {
                 self.state = ClientState::Connected;
                 self.silence = Duration::ZERO;
                 self.update = None;
+                self.queue = None;
             }
             ServerMessage::Reject { message, .. } => {
                 self.state = ClientState::Rejected(message);
@@ -723,6 +752,17 @@ impl NetClient {
                 });
                 // Le serveur s'arrête : inutile d'attendre la fin du délai de `netcode`.
                 self.start_reconnect("le serveur redémarre".to_owned());
+            }
+            ServerMessage::Queued {
+                position,
+                total,
+                slots,
+            } => {
+                self.queue = Some(QueueStatus {
+                    position,
+                    total,
+                    slots,
+                });
             }
         }
     }

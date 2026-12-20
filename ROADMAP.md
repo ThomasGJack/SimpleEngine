@@ -192,7 +192,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** voix de proximité, radio / téléphone, canaux ; chat proximité / global / guilde / privé, /me /do, bulles, filtre, traduction IA.
 - **Validé si :** 100 bots parlent en même temps, le son baisse avec la distance.
 
-### [ ] Phase 37 — Comptes, liste de serveurs, file d'attente
+### [x] Phase 37 — Comptes, liste de serveurs, file d'attente
 - **Livrables :** comptes Steam + Discord, liste de serveurs avec filtres, favoris, whitelist, file d'attente, Steam Datagram Relay.
 - **Validé si :** 1200 bots, 200 en file d'attente qui entrent dans l'ordre.
 
