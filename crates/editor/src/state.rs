@@ -379,7 +379,7 @@ impl EditorState {
     }
 
     fn flush_game_messages(&mut self) {
-        let messages: Vec<String> = self.game_io.messages.drain(..).collect();
+        let messages: Vec<String> = std::mem::take(&mut self.game_io.messages);
         for m in messages {
             self.say(Severity::Info, m);
         }

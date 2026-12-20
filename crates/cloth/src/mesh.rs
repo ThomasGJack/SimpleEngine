@@ -112,7 +112,7 @@ impl ClothModel {
             render_map.push(id);
         }
         let mut faces = Vec::with_capacity(indices.len() / 3);
-        for tri in indices.chunks_exact(3) {
+        for tri in indices.as_chunks::<3>().0 {
             let mut f = [0u32; 3];
             for (k, &i) in tri.iter().enumerate() {
                 f[k] = *render_map

@@ -148,7 +148,6 @@ impl ServerAdmin {
     }
 
     /// Filtre d'entrée du réseau : refuse les joueurs bannis (nom ou jeton).
-    #[must_use]
     pub fn join_filter(&self) -> se_net::JoinFilter {
         let sanctions = Arc::clone(&self.sanctions);
         Box::new(move |name, token| {

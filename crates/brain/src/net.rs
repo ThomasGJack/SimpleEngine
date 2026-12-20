@@ -538,11 +538,11 @@ impl Network {
                     let raw = r
                         .take(n.checked_mul(4).ok_or_else(trunc)?)
                         .ok_or_else(trunc)?;
-                    Tensor::F32(raw.chunks_exact(4).map(le_f32).collect())
+                    Tensor::F32(raw.as_chunks::<4>().0.iter().map(le_f32).collect())
                 }
                 1 if is_matrix => {
                     let raw = r.take(rows * 4).ok_or_else(trunc)?;
-                    let scales = raw.chunks_exact(4).map(le_f32).collect();
+                    let scales = raw.as_chunks::<4>().0.iter().map(le_f32).collect();
                     let data = r
                         .take(n)
                         .ok_or_else(trunc)?
@@ -621,8 +621,8 @@ enum Tensor {
     I8(Vec<i8>, Vec<f32>),
 }
 
-fn le_f32(c: &[u8]) -> f32 {
-    f32::from_le_bytes([c[0], c[1], c[2], c[3]])
+fn le_f32(c: &[u8; 4]) -> f32 {
+    f32::from_le_bytes(*c)
 }
 
 struct Reader<'a> {

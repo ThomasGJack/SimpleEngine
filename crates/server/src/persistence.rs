@@ -51,7 +51,6 @@ impl Persistence {
     /// Recherche des sessions par jeton, pour [`se_net::NetServer::set_session_loader`].
     /// Une erreur de la base est affichée et traitée comme « session inconnue » : le joueur
     /// entre quand même, au point d'apparition.
-    #[must_use]
     pub fn loader(&self) -> SessionLoader {
         let saver = Arc::clone(&self.saver);
         Box::new(move |token| match saver.load(token) {
