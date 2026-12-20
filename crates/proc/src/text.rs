@@ -83,9 +83,13 @@ pub fn graph_from_text(text: &str, seed: u64) -> TextGraph {
     let mut understood = Vec::new();
     let mut nodes = Vec::new();
     let mut col = 0.0;
+    // Disposition en zigzag pour l'éditeur visuel.
     let mut next_pos = || {
         col += 1.0;
-        [col * 220.0 - 220.0, 80.0]
+        [
+            col * 180.0 - 180.0,
+            if (col as i32) % 2 == 0 { 115.0 } else { 35.0 },
+        ]
     };
 
     let island = has(

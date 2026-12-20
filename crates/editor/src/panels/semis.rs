@@ -171,8 +171,14 @@ impl Viewer<'_> {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
     pub(super) fn semis_ui(&mut self, ui: &mut Ui) {
+        egui::ScrollArea::vertical()
+            .id_salt("semis-scroll")
+            .show(ui, |ui| self.semis_body(ui));
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn semis_body(&mut self, ui: &mut Ui) {
         ui.label(
             RichText::new("Semis : génération procédurale par graphes (terrain, forêt, labyrinthe, donjon, grottes, rivières, village, niveaux 2D).")
                 .color(color::MUTED),
@@ -215,9 +221,17 @@ impl Viewer<'_> {
         if let Some(g) = p.graph.as_mut() {
             let order = g.order().unwrap_or_default();
             let node_size = Vec2::new(150.0, 46.0);
+            // Les positions enregistrées sont ramenées à la largeur du panneau.
+            let max_x = g
+                .nodes
+                .iter()
+                .enumerate()
+                .map(|(k, n)| n.editor_pos.map_or(k as f32 * 190.0, |e| e[0]))
+                .fold(0.0, f32::max);
+            let fit = ((rect.width() - node_size.x - 24.0) / max_x.max(1.0)).min(1.0);
             let pos_of = |n: &ProcNode, k: usize| -> Pos2 {
                 let e = n.editor_pos.unwrap_or([k as f32 * 190.0, 70.0]);
-                rect.min + Vec2::new(12.0 + e[0], e[1].clamp(0.0, height - node_size.y))
+                rect.min + Vec2::new(12.0 + e[0] * fit, e[1].clamp(0.0, height - node_size.y))
             };
             for w in order.windows(2) {
                 let (a, b) = (&g.nodes[w[0]], &g.nodes[w[1]]);
@@ -238,7 +252,7 @@ impl Viewer<'_> {
                     Sense::click_and_drag(),
                 );
                 if resp.dragged() {
-                    let d = resp.drag_delta();
+                    let d = resp.drag_delta() / Vec2::new(fit.max(0.1), 1.0);
                     let e = g.nodes[i].editor_pos.unwrap_or([i as f32 * 190.0, 70.0]);
                     g.nodes[i].editor_pos =
                         Some([e[0] + d.x, (e[1] + d.y).clamp(0.0, height - node_size.y)]);
@@ -339,7 +353,7 @@ impl Viewer<'_> {
             run = ui
                 .add_enabled(
                     p.graph.is_some(),
-                    egui::Button::new(RichText::new("▶ Exécuter").color(color::ACCENT)),
+                    egui::Button::new(RichText::new("Exécuter").color(color::ACCENT)),
                 )
                 .clicked();
         });
@@ -386,7 +400,7 @@ impl Viewer<'_> {
             ui.label(RichText::new(&p.message).color(color::MUTED));
         }
         if let Some(tex) = &p.preview {
-            let side = ui.available_width().min(ui.available_height()).max(120.0);
+            let side = ui.available_width().min(420.0);
             ui.image((tex.id(), Vec2::splat(side)));
         }
     }
