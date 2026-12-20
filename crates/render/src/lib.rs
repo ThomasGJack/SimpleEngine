@@ -13,6 +13,9 @@
 //! Phase 19 : la scène 3D est rendue en HDR puis post-traitée (bloom, exposition auto, SSAO,
 //! SSR, TAA / FXAA / SMAA / MSAA, profondeur de champ, flou de mouvement, LUT…) selon
 //! [`PostSettings`] ; préréglages [`Quality`] bas → ultra et détection automatique du GPU.
+//!
+//! Phase 21 : géométrie massive ([`MassiveRenderer`]) — culling GPU, instancing, LOD auto,
+//! imposteurs, streaming par cellules. Accessible par [`Renderer3d::massive_mut`].
 
 mod camera;
 mod error;
@@ -33,11 +36,12 @@ pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
-    AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, Bloom, Camera3d,
-    ColorGrading, DepthOfField, DirectionalLight, EFFECT_NAMES, Exposure, Frame3d, Interpolation,
-    MaterialData, MeshData, ModelData, ModelId, ModelInstance, MotionBlur, NodeData, PostSettings,
-    Quality, Renderer3d, SHADOW_MAP_SIZE, SimpleEffect, Skeleton, SkinData, SkinVertex, Ssao, Ssr,
-    Tonemap, Vertex3d, Vignette,
+    AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
+    Camera3d, ColorGrading, DepthOfField, DirectionalLight, EFFECT_NAMES, Exposure, FieldId,
+    FieldSettings, Frame3d, Interpolation, LodChain, LodMesh, LodVertex, MassiveRenderer,
+    MassiveStats, MaterialData, MeshData, ModelData, ModelId, ModelInstance, MotionBlur, NodeData,
+    PostSettings, Quality, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings,
+    SimpleEffect, Skeleton, SkinData, SkinVertex, Ssao, Ssr, Tonemap, Vertex3d, Vignette,
 };
 pub use window::{FrameStatus, WindowRenderer};
 

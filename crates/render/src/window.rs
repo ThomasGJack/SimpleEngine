@@ -222,6 +222,38 @@ impl WindowRenderer {
         }
     }
 
+    /// Ajoute un champ d'occurrences massif (phase 21).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::add_field`].
+    pub fn add_field(
+        &mut self,
+        model: &ModelData,
+        instances: Vec<crate::ScatterInstance>,
+        settings: crate::FieldSettings,
+    ) -> Result<crate::FieldId, RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => three.add_field(&self.gpu, model, instances, settings),
+            None => Err(RenderError::SurfaceLost(
+                "moteur 3D indisponible".to_owned(),
+            )),
+        }
+    }
+
+    /// Occurrences dessinées à la dernière image, par champ (relecture GPU bloquante).
+    ///
+    /// # Errors
+    /// [`RenderError::Readback`] si la relecture échoue.
+    pub fn massive_visible_counts(
+        &mut self,
+    ) -> Result<Vec<(crate::FieldId, [u32; 3])>, RenderError> {
+        match self.three.as_ref() {
+            Some(three) => three.massive().visible_counts(&self.gpu),
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// Charge un modèle 3D sur le GPU.
     ///
     /// # Errors

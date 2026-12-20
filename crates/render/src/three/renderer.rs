@@ -3,6 +3,7 @@
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
+use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
     taa_jitter,
@@ -196,6 +197,7 @@ pub struct Renderer3d {
     instances: wgpu::Buffer,
     instance_capacity: usize,
     models: Vec<GpuModel>,
+    massive: MassiveRenderer,
 }
 
 fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
@@ -596,6 +598,7 @@ impl Renderer3d {
             instances,
             instance_capacity,
             models: Vec::new(),
+            massive: MassiveRenderer::new(gpu),
         })
     }
 
@@ -816,6 +819,31 @@ impl Renderer3d {
             _textures: textures,
         });
         Ok(id)
+    }
+
+    /// Géométrie massive (phase 21) : champs d'occurrences dessinés à chaque image.
+    #[must_use]
+    pub fn massive(&self) -> &MassiveRenderer {
+        &self.massive
+    }
+
+    /// Géométrie massive, modifiable (retirer un champ…).
+    pub fn massive_mut(&mut self) -> &mut MassiveRenderer {
+        &mut self.massive
+    }
+
+    /// Ajoute un champ d'occurrences massif (forêt, rochers…), dessiné à chaque image.
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] si le modèle est vide.
+    pub fn add_field(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        instances: Vec<ScatterInstance>,
+        settings: FieldSettings,
+    ) -> Result<FieldId, RenderError> {
+        self.massive.add_field(gpu, model, instances, settings)
     }
 
     /// Nombre de modèles chargés.
@@ -1083,6 +1111,10 @@ impl Renderer3d {
             }
         }
 
+        // Géométrie massive (phase 21) : culling GPU, puis dessin dans la passe HDR.
+        self.massive.ensure_samples(&gpu.device, settings.msaa);
+        self.massive
+            .prepare(gpu, encoder, &frame.camera, aspect, &frame.light);
         self.draw_scene(encoder, frame, &groups, raw.is_empty(), settings.msaa);
 
         let post_frame = PostFrame {
@@ -1175,6 +1207,7 @@ impl Renderer3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        self.massive.draw(&mut pass, msaa);
         if empty {
             return;
         }

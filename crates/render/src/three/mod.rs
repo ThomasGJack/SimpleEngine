@@ -3,10 +3,13 @@
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
 //!
 //! Phase 19 : pipeline HDR et post-traitement ([`PostSettings`], préréglages [`Quality`]).
+//! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
 
 mod animation;
+mod builtin;
 mod camera;
 mod light;
+mod massive;
 mod model;
 mod post;
 mod renderer;
@@ -14,8 +17,13 @@ mod renderer;
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
+pub use builtin::BUILTIN_MODELS;
 pub use camera::Camera3d;
 pub use light::DirectionalLight;
+pub use massive::{
+    FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
+    ScatterInstance, ScatterSettings,
+};
 pub use model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
 pub use post::{
     AntiAliasing, Bloom, ColorGrading, DepthOfField, EFFECT_NAMES, Exposure, MotionBlur,
