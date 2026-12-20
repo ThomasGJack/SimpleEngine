@@ -280,10 +280,9 @@
                   "type": "choice",
                   "id": "options.audio.device",
                   "options": [
-                    "Haut-parleurs (Realtek)",
-                    "Casque USB"
+                    "Par défaut"
                   ],
-                  "value": "Haut-parleurs (Realtek)"
+                  "value": "Par défaut"
                 }
               },
               {

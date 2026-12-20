@@ -267,3 +267,35 @@ fn inventory_drag_and_drop_with_a_gamepad() {
     assert_eq!(flow.held(), None);
     assert_eq!(flow.current(), Some("inventory"));
 }
+
+#[test]
+fn graphics_quality_preset_sets_several_options() {
+    let mut flow = flow();
+    flow.reset("options.graphics").unwrap();
+    flow.frame(&UiInput::default(), SIZE).unwrap();
+    flow.set_value("options.graphics.preset", UiValue::Text("Bas".into()))
+        .unwrap();
+    assert_eq!(
+        flow.value("options.graphics.shadows").unwrap(),
+        UiValue::Text("Désactivées".into())
+    );
+    assert_eq!(
+        flow.value("options.graphics.view").unwrap(),
+        UiValue::Number(150.0)
+    );
+    // Le jeu reçoit chaque changement.
+    let events = flow.frame(&UiInput::default(), SIZE).unwrap();
+    assert!(
+        events.contains(&FlowEvent::Changed {
+            key: "options.graphics.scale".into(),
+            value: UiValue::Number(70.0)
+        }),
+        "{events:?}"
+    );
+    // Un clic sur le préréglage passe à l'option suivante, « Moyen » : ombres moyennes.
+    flow.click("options.graphics.preset").unwrap();
+    assert_eq!(
+        flow.value("options.graphics.shadows").unwrap(),
+        UiValue::Text("Moyennes".into())
+    );
+}

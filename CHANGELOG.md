@@ -17,5 +17,6 @@ Première version publique : phases 0 à 60 de la [feuille de route](ROADMAP.md)
 - Workflow de release : un tag `vX.Y.Z` publie l'installeur Windows et Linux, la version portable, le zip des sources et `SHA256SUMS.txt`.
 - Workflow CI (format, clippy, tests) sur chaque pull request vers `main`.
 - **Wiki** : 18 pages en français (installation, premiers pas, premier jeu avec l'IA, concepts, architecture, technologies, formats, éditeur, Luau, MCP, rendu, ressources, multijoueur, déploiement, publication, FAQ, contribuer) dans `docs/wiki/`, publiées par `scripts/publish-wiki.ps1`.
+- **Modèles d'écrans d'UI** : menu d'options complet (graphismes avec préréglages de qualité Bas / Moyen / Élevé / Ultra, audio, contrôles générés depuis `input.toml`, accessibilité) importable par l'IA en un appel (`ui_list_templates`, `ui_import_template`) ; champ `presets` dans les `.seui`.
 - Feuille de route : technologies maison (phases 70 à 85 : Lueur, Myriade, Maille, Maille Sylve, Alliage, Vitrail, Trait, Figure, Miroir, Allure, Pantin, Cohue, Semis, Relief, Immersion, Sillage) et phase 38 renommée Toile (builds WebGPU).
 - Dépôt professionnel : `CODEOWNERS`, modèles d'issues et de pull request, `SECURITY.md`, `CODE_OF_CONDUCT.md`, ce journal, guide du dépôt (`docs/depot.md`).

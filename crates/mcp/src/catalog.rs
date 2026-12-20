@@ -105,6 +105,8 @@ const GROUPS: &[(&str, &[&str])] = &[
             "ui_open",
             "ui_get_screen",
             "ui_write_screen",
+            "ui_list_templates",
+            "ui_import_template",
         ],
     ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
