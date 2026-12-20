@@ -22,6 +22,8 @@ mod economy;
 mod error;
 mod events;
 mod inventory;
+mod life;
+mod mmo;
 mod progression;
 mod quests;
 mod rng;
@@ -44,6 +46,14 @@ pub use economy::{
 pub use error::{GameResult, GameplayError};
 pub use events::{EVENT_CAPACITY, GameEvent, GameEvents};
 pub use inventory::{INVENTORY_HINT, Inventory, ItemStack, give, take, transfer};
+pub use life::{
+    ActiveMoodlet, ActivityDef, Autonomy, InteractionDef, LifeActivity, LifeObject, LifeRng, Mood,
+    MoodletDef, NEEDS, Needs, Relation, Relationships, interact, life_system,
+};
+pub use mmo::{
+    AuctionHouse, ClassDef, Combatant, DungeonDef, DungeonInstance, EncounterDef, Listing, Monster,
+    MonsterDef, Party, hold_auctions, mmo_system,
+};
 pub use progression::{
     Job, JobDef, SkillDef, SkillProgress, SkillReq, Skills, add_xp, check_skill, job_system,
     join_job,
@@ -125,6 +135,17 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<Phone>(registry)?;
     reg::<Dispatch>(registry)?;
     reg::<CriminalRecord>(registry)?;
+    reg::<Needs>(registry)?;
+    reg::<Mood>(registry)?;
+    reg::<Relationships>(registry)?;
+    reg::<LifeActivity>(registry)?;
+    reg::<LifeObject>(registry)?;
+    reg::<Autonomy>(registry)?;
+    reg::<Party>(registry)?;
+    reg::<Combatant>(registry)?;
+    reg::<Monster>(registry)?;
+    reg::<DungeonInstance>(registry)?;
+    reg::<AuctionHouse>(registry)?;
     Ok(())
 }
 
@@ -152,6 +173,8 @@ pub fn install(
             job_system,
             survival_system,
             rp_system,
+            life_system,
+            mmo_system,
             quest_system,
         )
             .chain(),
