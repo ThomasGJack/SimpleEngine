@@ -67,6 +67,8 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     defs.extend(se_admin::admin_tool_defs());
     // Phase 34 : sharding.
     defs.extend(crate::shard_tools::defs());
+    // Phase 37 : file d'attente, liste blanche, liste de serveurs.
+    defs.extend(crate::lobby::tool_defs());
     defs
 }
 
@@ -259,8 +261,14 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
             Ok((vec![ToolContent::Json(value)], summary))
         }
         other if crate::shard_tools::handles(other) => crate::shard_tools::call(game, other, args),
+        other if crate::lobby::is_tool(other) => crate::lobby::call(game, other, args),
         other => Err(format!(
-            "outil serveur « {other} » inconnu ; outils : list_players, server_metrics, spawn_bots, kick_bots, bot_goto"
+            "outil serveur « {other} » inconnu ; outils : {}",
+            server_tool_defs()
+                .iter()
+                .map(|d| d.name)
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
     }
 }

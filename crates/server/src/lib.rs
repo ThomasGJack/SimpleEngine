@@ -7,6 +7,7 @@
 
 pub mod cluster;
 pub mod admin;
+pub mod lobby;
 pub mod mcp;
 pub mod metrics;
 pub mod persistence;
@@ -71,6 +72,8 @@ pub struct GameServer {
     pub shard: Option<se_shard::ShardNode>,
     /// Phase 34 : durée de travail du tick en cours (logique puis réplication).
     tick_work: Duration,
+    /// Phase 37 : battements de cœur vers le serveur maître (liste de serveurs).
+    pub registrar: Option<se_lobby::Registrar>,
     /// Administration (phase 39) : rôles, sanctions, historique, alertes, console web.
     pub admin: ServerAdmin,
     next_tick: Instant,
@@ -146,6 +149,7 @@ impl GameServer {
             persistence,
             shard: None,
             tick_work: Duration::ZERO,
+            registrar: None,
             admin,
             next_tick: now,
             last_receive: now,
@@ -180,6 +184,7 @@ impl GameServer {
             shard.incoming(&mut self.net, &mut self.engine.world, &self.engine.registry);
         }
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        lobby::refresh_registration(self);
         let work = std::mem::take(&mut self.tick_work) + begin.elapsed();
         self.ticks.record(work);
         if let Some(shard) = self.shard.as_mut() {
