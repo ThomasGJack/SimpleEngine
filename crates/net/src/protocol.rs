@@ -291,7 +291,7 @@ pub enum ServerMessage {
     Update {
         /// Identifiant réseau.
         net_id: u32,
-        /// Composants modifiés.
+        /// Composants modifiés ; `null` = composant retiré (phase 31).
         components: SerializedComponents,
     },
     /// L'entité a disparu (ou sort de la vue).

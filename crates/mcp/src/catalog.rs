@@ -148,6 +148,34 @@ const GROUPS: &[(&str, &[&str])] = &[
             "bot_goto",
         ],
     ),
+    (
+        "animation",
+        &[
+            "anim_graph_create",
+            "anim_graph_set",
+            "anim_inspect",
+            "anim_set_param",
+            "anim_play_emote",
+            "anim_ragdoll",
+            "anim_foot_ik",
+            "anim_start_interaction",
+            "anim_retarget",
+        ],
+    ),
+    (
+        "personnages",
+        &[
+            "character_list_parts",
+            "character_create",
+            "character_set",
+            "character_randomize",
+            "character_save",
+            "character_preview",
+            "cloth_attach",
+            "cloth_set_params",
+            "lipsync_say",
+        ],
+    ),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.
@@ -165,6 +193,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("dialogue_", "gameplay"),
     ("skill_", "gameplay"),
     ("job_", "gameplay"),
+    ("survival_", "gameplay"),
     ("tilemap_", "2d"),
     ("cine_", "cinématique"),
     ("photo_", "cinématique"),

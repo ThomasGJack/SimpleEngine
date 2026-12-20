@@ -166,7 +166,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc I — Personnages
 
-### [ ] Phase 31 — Animation avancée
+### [x] Phase 31 — Animation avancée
 - **Livrables :** machine à états, blend trees, IK pieds et mains, ragdoll, retargeting, émotes, interactions à deux, import Mixamo.
 - **Validé si :** un personnage marche sur un escalier sans glisser, et deux joueurs se serrent la main en réseau.
 
@@ -257,7 +257,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** une chaîne de quêtes à embranchements écrite par l'IA se joue de bout en bout.
 - **Validé par :** `crates/mcp/tests/quest_chain.rs` (l'IA définit objets, compétences, recette, métier, 4 quêtes et un dialogue par MCP ; un joueur joue la branche « garde » jusqu'au bout, la branche « voleurs » est fermée). Ressource officielle `assets/resources/quetes`.
 
-### [ ] Phase 50 — Survie
+### [x] Phase 50 — Survie
 - **Validé si :** un bot survit 3 jours de jeu en récoltant, cultivant et chassant.
 
 ### [ ] Phase 51 — RP

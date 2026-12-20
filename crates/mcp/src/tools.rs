@@ -251,6 +251,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::game_data::defs());
     defs.extend(crate::pixel::pixel_tool_defs());
     defs.extend(crate::character::defs());
+    defs.extend(crate::anim::anim_tool_defs());
     // Phase 25 : 2D avancée.
     defs.extend(crate::twod::defs());
     defs.extend(crate::audio::audio_tool_defs());

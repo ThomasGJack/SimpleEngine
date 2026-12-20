@@ -168,7 +168,7 @@ impl Scene3d {
                 Err(err) => errors.push(err.to_string()),
             }
         }
-        self.joint_palette.clear();
+        // La palette garde les poses CPU de la phase 31 ; les personnages s'ajoutent après.
         self.morph_weights.clear();
         errors.extend(crate::character_view::resolve_characters(
             renderer,
@@ -234,6 +234,7 @@ impl Scene3d {
             tint: b.tint,
             pose: None,
             joints: None,
+            morph_weights: None,
         }));
         out
     }
@@ -290,15 +291,32 @@ where
         let transform = interpolated_transform3d(&entity_ref, alpha).unwrap_or_default();
         if let Some(model) = entity_ref.get::<Model3d>() {
             let id = models.get_or_load(&model.model, load)?;
+            let extra = alpha.clamp(0.0, 1.0) * step;
+            // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
+            let joints = if se_anim::has_advanced_anim(&entity_ref) {
+                se_anim::entity_palette(world, entity, extra, Some(transform.matrix()))
+                    .filter(|p| !p.is_empty())
+                    .and_then(|p| {
+                        let start = u32::try_from(scene.joint_palette.len()).ok()?;
+                        let count = u32::try_from(p.len()).ok()?;
+                        scene.joint_palette.extend(p);
+                        Some([start, count])
+                    })
+            } else {
+                None
+            };
             scene.instances.push(ModelInstance {
                 model: id,
                 transform: transform.matrix(),
                 tint: model.tint,
                 pose: None,
-                joints: None,
+                joints,
                 morph_weights: None,
             });
-            if let Some(animator) = entity_ref.get::<Animator>() {
+            // Sans palette CPU, le GPU échantillonne l'`Animator`.
+            if joints.is_none()
+                && let Some(animator) = entity_ref.get::<Animator>()
+            {
                 // Temps interpolé entre deux ticks, comme les positions.
                 let time = animator.time + alpha.clamp(0.0, 1.0) * step * animator.speed;
                 scene.animations.push((
@@ -327,6 +345,7 @@ where
             slot.entity = Some(entity);
             slot.cloth = entity_ref.get::<se_character::Cloth>().cloned();
             scene.characters.push(slot);
+        }
         if let Some(b) = entity_ref.get::<Billboard>()
             && !b.image.is_empty()
         {
@@ -408,7 +427,6 @@ pub fn render_window(
         light: scene.light,
         joint_palette: &scene.joint_palette,
         morph_weights: &scene.morph_weights,
-        ..se_render::Frame3d::new(camera, &scene.instances)
         ..se_render::Frame3d::new(camera, &instances)
     };
     Ok((renderer.render_3d(&frame)?, instances.len()))
@@ -461,7 +479,6 @@ pub fn render_offscreen(
         light: scene.light,
         joint_palette: &scene.joint_palette,
         morph_weights: &scene.morph_weights,
-        ..se_render::Frame3d::new(camera, &scene.instances)
         ..se_render::Frame3d::new(camera, &instances)
     };
     Ok(renderer.render_3d(&frame)?)
