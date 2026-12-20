@@ -134,6 +134,7 @@ fn ten_clients_survive_a_core_update() {
             MoveInput::new(x, y)
         })
         .collect();
+    let spawned: Vec<Vec2> = clients.iter().map(|c| position(c).unwrap()).collect();
     let begin = Instant::now();
     run_until(
         &mut clients,
@@ -172,8 +173,10 @@ fn ten_clients_survive_a_core_update() {
         assert!(notice.text().contains(MESSAGE), "texte : {}", notice.text());
     }
     let before: Vec<Vec2> = clients.iter().map(|c| position(c).unwrap()).collect();
-    for p in &before {
-        assert!(p.length() > 1.0, "un joueur n'a pas bougé : {p}");
+    // Distance parcourue depuis l'apparition (pas depuis l'origine : un joueur peut
+    // apparaître à 6 m et revenir pile en (0, 0) selon l'ordre de connexion).
+    for (p, s) in before.iter().zip(&spawned) {
+        assert!(p.distance(*s) > 1.0, "un joueur n'a pas bougé : {s} → {p}");
     }
 
     // Fin du compte à rebours : sauvegarde, « redémarrage », instantané, arrêt.
