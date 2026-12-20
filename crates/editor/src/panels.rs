@@ -86,7 +86,7 @@ impl Tab {
             Self::Cinematic => "Cinématique",
             Self::Reflection => "Réflexion IA",
             Self::Particles => "Particules",
-            Self::Brains => "Mini IA",
+            Self::Brains => "Instinct",
             Self::Code => "Code",
             Self::Git => "Git",
             Self::UiEditor => "Éditeur d'UI",
@@ -205,7 +205,7 @@ pub struct EditorUi {
     pub reflection: ReflectionPanel,
     /// Panneau « Particules » (phase 23).
     pub particles: ParticlesPanel,
-    /// Panneau « Mini IA » (phase 67).
+    /// Panneau « Instinct » (mini IA) (phase 67).
     pub brain: BrainPanel,
     /// Panneau Code (Luau).
     pub code: CodePanel,
@@ -213,9 +213,9 @@ pub struct EditorUi {
     pub git: GitPanel,
     /// Fenêtre Collaboration (phase 58).
     pub collab: CollabWindow,
-    /// Onglet « Dialogue » du panneau Mini IA (phase 68).
+    /// Onglet « Dialogue » du panneau Instinct (phase 68).
     pub talk: TalkPanel,
-    /// Mini IA : vue dialogue (sinon cerveaux).
+    /// Instinct : vue dialogue (sinon cerveaux).
     pub brain_dialogue: bool,
     /// Éditeur d'UI (écrans `.seui`).
     pub ui_editor: UiEditorPanel,

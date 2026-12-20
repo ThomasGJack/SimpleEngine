@@ -464,35 +464,35 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Réflexion IA",
         mcp: tools(&["get_script_flow"]),
     },
-    // Mini IA (phase 67)
+    // Instinct (phase 67)
     EditorAction {
         label: "(liste) choisir un cerveau",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["brain_get", "brain_train_status"]),
     },
     EditorAction {
         label: "Entraîner",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["brain_train"]),
     },
     EditorAction {
         label: "Arrêter l'entraînement",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["brain_stop"]),
     },
     EditorAction {
         label: "Geler",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["brain_freeze"]),
     },
     EditorAction {
         label: "Comparer avant / après",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["brain_compare"]),
     },
     EditorAction {
         label: "Voir un essai",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["brain_eval"]),
     },
     EditorAction {
@@ -529,61 +529,61 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Semis",
         mcp: tools(&["proc_graph_run"]),
     },
-    // Mini IA — mini vies livrées (phase 69)
+    // Instinct — mini vies livrées (phase 69)
     EditorAction {
         label: "Banc d'essai",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["brain_bench"]),
     },
     EditorAction {
         label: "Revenir au cerveau gelé",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["brain_learning_reset"]),
     },
-    // Mini IA — Dialogue (phase 68)
+    // Instinct — Dialogue (phase 68)
     EditorAction {
         label: "Cerveaux",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["brain_get"]),
     },
     EditorAction {
         label: "Dialogue",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["talk_status"]),
     },
     EditorAction {
         label: "(liste) choisir un modèle de dialogue",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["talk_status"]),
     },
     EditorAction {
         label: "Affiner (3 itérations)",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["talk_train"]),
     },
     EditorAction {
         label: "Arrêter l'affinage",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["talk_status"]),
     },
     EditorAction {
         label: "Enregistrer la meilleure version",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["talk_save"]),
     },
     EditorAction {
         label: "Évaluer",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["talk_eval"]),
     },
     EditorAction {
         label: "Envoyer",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["talk_test"]),
     },
     EditorAction {
         label: "(liste) parler à un PNJ",
-        place: "Mini IA",
+        place: "Instinct",
         mcp: tools(&["talk_set_persona", "talk_test"]),
     },
 ];

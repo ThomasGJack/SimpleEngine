@@ -28,7 +28,7 @@ Le moteur est un workspace Cargo d'une cinquantaine de crates. Les bibliothèque
 |---|---|
 | Cœur | `se_core` (boucle, scènes), `se_ecs` (composants), `se_command` (commandes, undo) |
 | Rendu | `se_render` (wgpu, 3D, HDR), `se_render2d` (lumières 2D), `se_tilemap`, `se_shader` |
-| Scripts et IA | `se_script` (Luau), `se_mcp` (outils MCP), `se_agents`, `se_gen`, `se_gamegen`, `se_brain` (mini IA) |
+| Scripts et IA | `se_script` (Luau), `se_mcp` (outils MCP), `se_agents`, `se_gen`, `se_gamegen`, `se_brain` (Instinct, mini IA) |
 | Réseau | `se_net`, `se_shard`, `se_lobby`, `se_chat`, `se_voice`, `se_persist` (PostgreSQL) |
 | Monde | `se_terrain`, `se_world` (streaming), `se_populate`, `se_nav`, `se_building`, `se_vehicle` |
 | Personnages | `se_anim`, `se_character`, `se_cloth` |

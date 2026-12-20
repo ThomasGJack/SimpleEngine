@@ -39,8 +39,8 @@ Chaque script peut avoir un fichier `.seflow` à côté : le déroulé du script
 
 Une phrase suffit : « île avec forêt, un labyrinthe et un donjon sous la montagne ». L'outil `proc_graph_run` la transforme en **graphe Semis** (fichier `.seproc` lisible) et génère la zone : terrain, forêt avec clairières et lisières, labyrinthe sur un replat, donjon à clés sous le sommet avec son tunnel d'accès, chemins entre les lieux. Chaque contenu a aussi son outil (`proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d`). La même **graine** redonne exactement le même monde, chaque appel renvoie un aperçu de dessus et des points de vue pour vérifier par capture, et tout s'annule d'un Ctrl+Z. Dans l'éditeur, le panneau **Semis** montre le graphe en nœuds que l'on déplace, règle et relance.
 
-## Agents et mini IA
+## Agents et mini IA (Instinct)
 
 - **Agents autonomes** (`se_agents`) : plusieurs IA travaillent en parallèle sur un projet (par exemple la nuit).
 - **Génération de contenu** (`se_gen`, `se_gamegen`) : objets, villages, voire un jeu entier en une conversation.
-- **Mini IA locales** (`se_brain`, fichiers `.sebrain`) : de tout petits réseaux de neurones pour les PNJ, qui apprennent dans l'éditeur et tournent dans ton jeu sans Internet ni GPU.
+- **Instinct, les mini IA locales** (`se_brain`, fichiers `.sebrain`) : de tout petits réseaux de neurones pour les PNJ, qui apprennent dans l'éditeur et tournent dans ton jeu sans Internet ni GPU.
