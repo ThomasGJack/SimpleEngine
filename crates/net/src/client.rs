@@ -29,8 +29,8 @@ use crate::movement::{
 };
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, FLAG_AVATAR, FLAG_MOVING,
-    INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, PROTOCOL_VERSION, SNAPSHOT_DIMENSION_3D,
-    ServerMessage, Snapshot, connection_config, decode_json, encode_json,
+    INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
+    SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, connection_config, decode_json, encode_json,
 };
 use crate::replication::TRANSFORM;
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
@@ -151,6 +151,17 @@ impl UpdateNotice {
     }
 }
 
+/// Message du serveur à afficher (phase 39) : annonce, kick, ban, mute, réponse admin.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerNotice {
+    /// Type.
+    pub kind: NoticeKind,
+    /// Texte.
+    pub message: String,
+    /// Réception.
+    pub received: Instant,
+}
+
 /// Entité répliquée vue par le client.
 #[derive(Debug, Clone)]
 pub struct RemoteEntity {
@@ -224,6 +235,8 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Messages du serveur reçus (les 20 derniers).
+    notices: VecDeque<ServerNotice>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -237,6 +250,28 @@ impl NetClient {
     #[must_use]
     pub fn update_notice(&self) -> Option<&UpdateNotice> {
         self.update.as_ref()
+    }
+
+    /// Messages du serveur reçus (annonces, sanctions, réponses du panneau d'admin), du plus
+    /// ancien au plus récent.
+    #[must_use]
+    pub fn notices(&self) -> &VecDeque<ServerNotice> {
+        &self.notices
+    }
+
+    /// Envoie une commande du panneau d'admin (`/kick nom raison`…) avec le jeton
+    /// d'administrateur. La réponse arrive dans [`Self::notices`]. Renvoie `false` hors jeu.
+    pub fn send_admin(&mut self, token: &str, command: &str) -> bool {
+        if self.state != ClientState::Connected {
+            return false;
+        }
+        let message = ClientMessage::Admin {
+            token: token.to_owned(),
+            command: command.to_owned(),
+        };
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(&message));
+        true
     }
 
     /// Paquets de ressources reçus depuis le dernier appel (JSON d'un
@@ -280,6 +315,7 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            notices: VecDeque::new(),
         })
     }
 
@@ -663,6 +699,21 @@ impl NetClient {
                         + Duration::from_secs_f32(seconds_left.clamp(0.0, 86_400.0)),
                     restarting: false,
                 });
+            }
+            ServerMessage::Notice { kind, message } => {
+                if matches!(kind, NoticeKind::Kick | NoticeKind::Ban) {
+                    // Expulsé : pas de reconnexion automatique avec le jeton.
+                    self.state = ClientState::Rejected(message.clone());
+                    self.client.disconnect();
+                }
+                self.notices.push_back(ServerNotice {
+                    kind,
+                    message,
+                    received: Instant::now(),
+                });
+                while self.notices.len() > 20 {
+                    self.notices.pop_front();
+                }
             }
             ServerMessage::Restarting { message } => {
                 self.update = Some(UpdateNotice {

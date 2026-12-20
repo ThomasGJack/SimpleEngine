@@ -201,9 +201,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc K — Exploitation et sécurité
 
-### [ ] Phase 39 — Administration
+### [x] Phase 39 — Administration
 - **Livrables :** console web d'admin, panneau en jeu, rôles, kick / ban / mute, rollback joueur, annonces, métriques Grafana, alertes Discord, admin en langage naturel via l'IA.
 - **Validé si :** l'IA bannit un bot tricheur sur demande et un rollback restaure son inventaire.
+- **Fait :** `crates/server/tests/admin.rs` ; voir `docs/administration.md`.
 
 ### [x] Phase 40 — Déploiement en un clic
 - **Livrables :** image Docker, script Linux, service Windows, déploiement depuis l'éditeur, sauvegardes S3, redémarrages planifiés.
