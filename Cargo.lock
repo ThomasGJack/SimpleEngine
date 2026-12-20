@@ -753,6 +753,7 @@ dependencies = [
  "se_assets",
  "se_audio",
  "se_build",
+ "se_chat",
  "se_cine",
  "se_command",
  "se_core",
@@ -773,6 +774,7 @@ dependencies = [
  "se_tilemap",
  "se_ui",
  "se_vehicle",
+ "se_voice",
  "serde",
  "serde_json",
  "toml",
@@ -4466,6 +4468,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_chat"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.3",
+ "se_net",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_cine"
 version = "0.1.0"
 dependencies = [
@@ -4891,6 +4905,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_voice"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "anyhow",
+ "glam 0.34.3",
+ "image 0.25.9",
+ "se_net",
+ "serde",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_world"
 version = "0.1.0"
 dependencies = [
@@ -5023,6 +5051,7 @@ dependencies = [
  "image 0.25.9",
  "se_admin",
  "se_building",
+ "se_chat",
  "se_combat",
  "se_command",
  "se_core",
@@ -5038,6 +5067,7 @@ dependencies = [
  "se_resources",
  "se_script",
  "se_vehicle",
+ "se_voice",
  "serde",
  "serde_json",
 ]
