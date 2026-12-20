@@ -35,7 +35,7 @@ Résultat :
 - une pull request ne peut être fusionnée que si la CI est verte **et** que tu l'as approuvée ;
 - toi seul (administrateur, dans la liste de contournement) peux cliquer **Merge pull request**, y compris sur tes propres PR.
 
-> **Changement de fonctionnement.** Jusqu'ici, les pistes de Claude fusionnaient elles-mêmes leurs PR après ton accord. À partir de maintenant, Claude ouvre la PR, la garde à jour et te prévient quand elle est prête : **c'est toi qui cliques Merge** sur GitHub. Comme les PR de Claude sont publiées sous ton compte GitHub, GitHub ne peut pas les distinguer des tiennes : la règle est donc aussi une consigne pour Claude, qui ne fusionne plus.
+> **Qui fusionne.** Seuls toi et Claude, que tu y autorises, fusionnez dans `main`. Les PR de Claude sont publiées sous ton compte GitHub : elles profitent donc du même contournement administrateur que toi. Une PR ouverte par quelqu'un d'autre ne peut être fusionnée qu'après ton approbation et une CI verte.
 
 Réglages conseillés dans **Settings → General → Pull Requests** : coche **Automatically delete head branches** (les branches fusionnées disparaissent) et garde **Allow merge commits**.
 
