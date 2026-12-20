@@ -45,6 +45,7 @@ use crate::bitpack::{bits_needed, gamma_len, zigzag};
 use crate::bots::BotBrain;
 use crate::compress::PacketCodec;
 use crate::config::RespawnMode;
+use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
     MoveInput, NetId, Player, Replicated, apply_input, apply_input_facing, from_plane, plane_of,
     player_color,
@@ -61,6 +62,7 @@ use crate::protocol::{
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
 
+pub mod handoff;
 mod lobby;
 pub use lobby::{Admission, JoinReport, LobbyEvent, QueueMember, QueueRow};
 
@@ -94,7 +96,7 @@ const SPAWN_JSON_ESTIMATE: usize = 200;
 const ZSTD_BACKOFF_TICKS: u8 = 20;
 
 /// Entité répliquée relevée à un tick : `(entité, NetId, Transform du plan, hauteur,
-/// avatar 3D ?, joueur ?, importance imposée)`.
+/// avatar 3D ?, joueur ?, importance imposée, couche)`.
 type FoundEntity = (
     Entity,
     Option<NetId>,
@@ -103,6 +105,7 @@ type FoundEntity = (
     bool,
     bool,
     Option<f32>,
+    u32,
 );
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
@@ -299,6 +302,8 @@ enum SlotState {
     Rejected { at: Instant },
     /// En jeu : contrôle l'entité `net_id`.
     Playing { net_id: u32, token: SessionToken },
+    /// Phase 34 : transféré vers un autre shard, coupure à `at` si le client ne part pas seul.
+    Transferred { at: Instant },
     /// Phase 37 : preuve de compte en cours de vérification.
     Authenticating {
         since: Instant,
@@ -345,6 +350,8 @@ struct Tracked {
     key: StateKey,
     /// Cellule de la grille AOI.
     cell: Cell,
+    /// Couche (phase 34).
+    layer: u32,
     /// Importance réseau (phase 35).
     importance: f32,
     /// Ticks depuis le dernier mouvement (priorité, phase 35).
@@ -379,6 +386,8 @@ struct Viewer {
     /// Octets par tick sur la dernière seconde (tampon circulaire).
     bytes: Vec<u32>,
     ticks_seen: u32,
+    /// Couche vue au tick précédent (phase 34).
+    layer: u32,
     /// Phase 35 : budget d'envoi, mesures, apparitions en attente, taux de compression
     /// observé des messages fiables.
     budget: BandwidthBudget,
@@ -402,6 +411,7 @@ impl Viewer {
             cell: None,
             bytes: vec![0; ring.max(1)],
             ticks_seen: 0,
+            layer: DEFAULT_LAYER,
             budget: BandwidthBudget::new(budget),
             stats: BandwidthStats::new(ring),
             pending: Vec::new(),
@@ -436,6 +446,8 @@ pub struct NetServer {
     dimension: u8,
     session_loader: Option<SessionLoader>,
     departed: Vec<PlayerSession>,
+    /// Phase 34 : joueurs transférés depuis un autre shard, attendus avec leur jeton.
+    arrivals: HashMap<SessionToken, handoff::Arrival>,
     /// Contrôle des véhicules / montures (phase 30), s'il est branché.
     control_hook: Option<Box<dyn ControlHook>>,
     /// Phase 35 : compression zstd, mode phase 9 (comparaison), demandes de tir reçues.
@@ -690,6 +702,7 @@ impl NetServer {
             },
             session_loader: None,
             departed: Vec::new(),
+            arrivals: HashMap::new(),
             control_hook: None,
             codec: PacketCodec::new(),
             legacy: false,
@@ -907,6 +920,7 @@ impl NetServer {
         }
         self.lobby_update(world);
         self.expire_slots();
+        self.expire_arrivals(world);
     }
 
     fn expire_slots(&mut self) {
@@ -917,7 +931,9 @@ impl NetServer {
                 SlotState::AwaitingHello { since } if now - since > HELLO_TIMEOUT => {
                     kick.push(*id);
                 }
-                SlotState::Rejected { at } if now >= at => kick.push(*id),
+                SlotState::Rejected { at } | SlotState::Transferred { at } if now >= at => {
+                    kick.push(*id);
+                }
                 _ => {}
             }
         }
@@ -1207,6 +1223,13 @@ impl NetServer {
         } else {
             name
         };
+        // Phase 34 : joueur transféré depuis un autre shard (son avatar existe déjà ici).
+        if let Some(t) = &token
+            && self.arrivals.contains_key(t)
+        {
+            self.accept_arrival(client_id, t.clone(), world);
+            return;
+        }
         // Jeton inconnu en mémoire (serveur redémarré) : la base de données le connaît peut-être.
         if let Some(t) = &token
             && !self.sessions.contains_key(t)
@@ -1674,7 +1697,12 @@ impl NetServer {
         let Some(me) = self.tracked.get(&viewer_id) else {
             return 0;
         };
-        let (my_position, my_rotation) = (me.position, me.rotation);
+        let (my_position, my_rotation, my_layer) = (me.position, me.rotation, me.layer);
+        if viewer.layer != my_layer {
+            // Changement de couche : zone d'intérêt recalculée entièrement.
+            viewer.layer = my_layer;
+            viewer.cell = None;
+        }
         // Le format compact (phase 35) est 2D ; la 3D (phase 18) garde le format type 3.
         let packed_ok = self.dimension == SNAPSHOT_DIMENSION_2D;
         // Entité pilotée (véhicule, phase 30) : état complet pour la prédiction, et pas de
@@ -1700,12 +1728,16 @@ impl NetServer {
         if viewer.cell == Some(cell) {
             for (net_id, entity_cell) in &changes.moved {
                 let distance = AoiGrid::cell_distance(*entity_cell, cell);
+                let other_layer = self
+                    .tracked
+                    .get(net_id)
+                    .is_some_and(|t| t.layer != my_layer);
                 if viewer.known.contains_key(net_id) {
-                    if distance > LEAVE_RADIUS && *net_id != viewer_id {
+                    if (distance > LEAVE_RADIUS || other_layer) && *net_id != viewer_id {
                         viewer.known.remove(net_id);
                         reliable.push(despawn(*net_id));
                     }
-                } else if distance <= ENTER_RADIUS || *net_id == viewer_id {
+                } else if (distance <= ENTER_RADIUS && !other_layer) || *net_id == viewer_id {
                     entering.push(*net_id);
                 }
             }
@@ -1713,7 +1745,9 @@ impl NetServer {
             let tracked = &self.tracked;
             viewer.known.retain(|net_id, _| {
                 let keep = tracked.get(net_id).is_some_and(|t| {
-                    *net_id == viewer_id || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                    *net_id == viewer_id
+                        || (AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                            && t.layer == my_layer)
                 });
                 if !keep {
                     reliable.push(despawn(*net_id));
@@ -1729,7 +1763,8 @@ impl NetServer {
                 self.grid
                     .around(cell, ENTER_RADIUS)
                     .map(|(id, _)| id)
-                    .filter(|id| !viewer.known.contains_key(id)),
+                    .filter(|id| !viewer.known.contains_key(id))
+                    .filter(|id| tracked.get(id).is_some_and(|t| t.layer == my_layer)),
             );
             if !viewer.known.contains_key(&viewer_id) {
                 entering.push(viewer_id);
@@ -2139,11 +2174,12 @@ impl NetServer {
             Option<&Transform3d>,
             bevy_ecs::query::Has<Player>,
             Option<&NetImportance>,
+            Option<&Layer>,
         )>();
         let mut any_3d = self.config.is_3d();
         let found: Vec<FoundEntity> = query
             .iter(world)
-            .map(|(e, _, id, t, t3, player, importance)| {
+            .map(|(e, _, id, t, t3, player, importance, layer)| {
                 let (plane, height) = match t3 {
                     Some(t3) => {
                         any_3d = true;
@@ -2159,6 +2195,7 @@ impl NetServer {
                     player && t3.is_some(),
                     player,
                     importance.map(|i| i.0),
+                    layer.map_or(DEFAULT_LAYER, |l| l.0),
                 )
             })
             .collect();
@@ -2169,7 +2206,7 @@ impl NetServer {
         };
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
-        for (entity, id, transform, height, avatar, is_player, forced) in found {
+        for (entity, id, transform, height, avatar, is_player, forced, layer) in found {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -2195,9 +2232,11 @@ impl NetServer {
                     let moving = entry.still_ticks < MOVING_HOLD_TICKS;
                     let flags = avatar_flag | if moving { FLAG_MOVING } else { 0 };
                     let key = key_of(transform.translation, height, transform.rotation, flags);
-                    if entry.cell != cell {
+                    // Un changement de couche est traité comme un changement de cellule.
+                    if entry.cell != cell || entry.layer != layer {
                         moved.push((net_id, cell));
                     }
+                    entry.layer = layer;
                     if (entry.key.0, entry.key.1) == (key.0, key.1) {
                         entry.idle_ticks = entry.idle_ticks.saturating_add(1);
                     } else {
@@ -2233,6 +2272,7 @@ impl NetServer {
                             still_ticks: MOVING_HOLD_TICKS,
                             key,
                             cell,
+                            layer,
                             importance: forced.unwrap_or_else(|| default_importance(is_player, 0)),
                             idle_ticks: 0,
                         },

@@ -4837,6 +4837,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_shard"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_ecs",
+ "se_net",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_terrain"
 version = "0.1.0"
 dependencies = [
@@ -5037,6 +5051,7 @@ dependencies = [
  "se_render",
  "se_resources",
  "se_script",
+ "se_shard",
  "se_vehicle",
  "serde",
  "serde_json",

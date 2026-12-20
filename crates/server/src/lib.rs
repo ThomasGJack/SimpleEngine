@@ -7,11 +7,13 @@
 
 pub mod admin;
 pub mod building;
+pub mod cluster;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
 pub mod persistence;
 pub mod resources;
+pub mod shard_tools;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -72,6 +74,10 @@ pub struct GameServer {
     pub restored: bool,
     /// Sauvegarde des joueurs (phase 10), si elle est branchée.
     pub persistence: Option<Persistence>,
+    /// Phase 34 : sharding (zone ou instance d'un cluster), s'il est branché.
+    pub shard: Option<se_shard::ShardNode>,
+    /// Phase 34 : durée de travail du tick en cours (logique puis réplication).
+    tick_work: Duration,
     /// Combat (phase 35) : historique des positions, validation des tirs.
     pub combat: Combat,
     /// Phase 37 : battements de cœur vers le serveur maître (liste de serveurs).
@@ -174,6 +180,8 @@ impl GameServer {
             resources,
             restored,
             persistence,
+            shard: None,
+            tick_work: Duration::ZERO,
             combat: Combat::new(CombatConfig::new(config.tick_rate)),
             registrar: None,
             admin,
@@ -185,6 +193,13 @@ impl GameServer {
 
     /// Un tick logique complet : entrées, logique, réplication. Mesuré.
     pub fn tick(&mut self) {
+        self.tick_simulate();
+        self.tick_replicate();
+    }
+
+    /// Première moitié du tick : entrées, logique, puis (phase 34) transferts aux
+    /// frontières et fantômes envoyés aux shards voisins.
+    pub fn tick_simulate(&mut self) {
         let begin = Instant::now();
         let step = self.engine.step().as_secs_f32();
         self.net.apply_inputs(&mut self.engine.world, step);
@@ -193,12 +208,29 @@ impl GameServer {
         self.engine.tick();
         building::mark_replicated(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
+        if let Some(shard) = self.shard.as_mut() {
+            shard.outgoing(&mut self.net, &mut self.engine.world, &self.engine.registry);
+        }
+        self.tick_work = begin.elapsed();
+    }
+
+    /// Seconde moitié du tick : (phase 34) messages des shards voisins, puis réplication.
+    /// Mesuré (les deux moitiés, sans l'attente entre elles).
+    pub fn tick_replicate(&mut self) {
+        let begin = Instant::now();
+        if let Some(shard) = self.shard.as_mut() {
+            shard.incoming(&mut self.net, &mut self.engine.world, &self.engine.registry);
+        }
         self.combat.equip_players(&mut self.engine.world);
         self.net.send(&mut self.engine.world, &self.engine.registry);
         // Positions du tick qui vient de partir : base de la compensation de lag.
         self.combat.record(self.net.tick(), &mut self.engine.world);
         lobby::refresh_registration(self);
-        self.ticks.record(begin.elapsed());
+        let work = std::mem::take(&mut self.tick_work) + begin.elapsed();
+        self.ticks.record(work);
+        if let Some(shard) = self.shard.as_mut() {
+            shard.record_tick(work);
+        }
     }
 
     /// Relève le réseau et les appels MCP ; exécute le tick s'il est dû. À appeler en boucle
