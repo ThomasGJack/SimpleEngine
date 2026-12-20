@@ -165,6 +165,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("dialogue_", "gameplay"),
     ("skill_", "gameplay"),
     ("job_", "gameplay"),
+    ("survival_", "gameplay"),
     ("tilemap_", "2d"),
     ("cine_", "cinématique"),
     ("photo_", "cinématique"),

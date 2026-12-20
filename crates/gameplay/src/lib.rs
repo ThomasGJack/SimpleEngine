@@ -26,6 +26,7 @@ mod progression;
 mod quests;
 mod rng;
 mod service;
+mod survival;
 mod tx;
 
 pub use craft::{CraftJob, Crafting, CraftingStation, STATION_RANGE, craft_system, craftable};
@@ -54,6 +55,10 @@ pub use rng::Rng;
 pub use service::{
     Args, Param, ServiceDef, ServiceKind, ServiceRun, call_direct, find_service,
     install_script_services, opt, req, run_direct, run_for_command, services,
+};
+pub use survival::{
+    ConsumableDef, Creature, CreatureDef, CreatureSpawner, Crop, CropDef, DayCycle, REACH,
+    ResourceNode, ResourceNodeDef, Vitals, survival_system,
 };
 pub use tx::{EntityIndex, GameComponent, Pending, Staged, Tx, find_entity, publish, staged};
 
@@ -105,6 +110,12 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<Job>(registry)?;
     reg::<QuestLog>(registry)?;
     reg::<DialogueState>(registry)?;
+    reg::<Vitals>(registry)?;
+    reg::<DayCycle>(registry)?;
+    reg::<ResourceNode>(registry)?;
+    reg::<Crop>(registry)?;
+    reg::<Creature>(registry)?;
+    reg::<CreatureSpawner>(registry)?;
     Ok(())
 }
 
@@ -126,6 +137,6 @@ pub fn install(
         .world
         .insert_resource(GameplayRegistry(engine.registry.clone()));
     install_script_services(&mut engine.world);
-    engine.add_fixed_systems((craft_system, job_system, quest_system).chain());
+    engine.add_fixed_systems((craft_system, job_system, survival_system, quest_system).chain());
     Ok(errors)
 }
