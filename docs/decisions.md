@@ -324,3 +324,88 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Détection | `auto` : iGPU et rendu logiciel → `low`, GPU dédié → `high`, autres → `medium` (type d'adaptateur wgpu) | Simple et sûr ; le joueur / l'IA peut forcer un préréglage |
 | Captures | Une capture MCP est une image isolée (`continuous: false`) : exposition calculée sur l'image, pas d'historique TAA ni de flou de mouvement | Captures reproductibles, `undo` redonne exactement la même image |
 | LUT | PNG en bande de N tuiles N×N (ex. 256×16), relatif aux assets, mélange réglable | Format standard des outils d'étalonnage |
+## Sharding et zones multi-serveurs (phase 34) — 2026-12-19
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dépendances | Aucune nouvelle. `image` (déjà dans le workspace) ajouté en dépendance de développement du paquet `server` pour la capture `examples/shard_map.rs` ; `glam` passe en dépendance normale de `server` | Pas de bibliothèque externe pour le sharding |
+| Crate | `se_shard` : carte `.secluster`, `ShardNode`, lien entre shards ; `se_net` ne gagne que l'export / import d'un joueur (`server/handoff.rs`), les couches (`layer.rs`) et le message `Transfer` | Modifications de `server.rs` / `client.rs` petites et localisées |
+| Carte | `.secluster` (TOML, `version = 1`) : rectangles sans chevauchement, `handoff_margin` (hystérésis, 4 m) < `ghost_margin` (fantômes, 60 m), réglages des instances | Chaque point du monde a un seul propriétaire ; pas d'allers-retours sur la frontière |
+| Propriété | Un joueur / bot appartient à un seul shard ; transfert quand il dépasse sa zone de plus de `handoff_margin`. L'état complet part (cerveau du bot, entrées non appliquées, dernier numéro d'entrée, couleur, couche) | Le nouveau shard reprend la suite exacte : aucun saut, aucune entrée perdue ni appliquée deux fois |
+| Identifiants | Plage de `NetId` par shard (`(i + 1) × 2^20`, instances à partir de la plage 64) ; un `NetId` est conservé d'un shard à l'autre | Le monde miroir du client reste valable après un transfert |
+| Fantômes | Entités à moins de `ghost_margin` d'une zone voisine répliquées chez elle (composant `Ghost`, position / rotation / couche chaque tick, composants à l'apparition) ; disparition après 3 listes sans elles ; une entité transférée devient fantôme chez l'ancien propriétaire | Les joueurs voient au-delà de la frontière ; l'entité transférée ne disparaît jamais de leur écran |
+| Client | Message `Transfer { addr, session_token }` (protocole 10) : nouvelle connexion `netcode` avec le jeton, état `Connected` conservé, monde miroir et prédiction gardés, ticks recalés, entrées non confirmées renvoyées 3 ticks, entités non annoncées par le nouveau shard retirées après 1 s | Transfert invisible : pas d'écran de chargement ni de saut |
+| Lien | `MemoryHub` (JSON, un fil par shard dans un processus : `server --cluster F.secluster`) ; trait `ShardLink` pour un futur lien réseau entre machines | Suffisant pour valider 3000 bots sur 3 serveurs ; le lien inter-machines viendra avec le déploiement |
+| Couches | Composant `Layer(u32)` (0 = monde commun) ; l'AOI filtre par couche ; outil `set_layer` | Intérieurs, phases de quête, instances légères sans changer de serveur |
+| Instances | `create_instance` lance un serveur dédié (port choisi par le système, scène optionnelle) sur son fil ; `close_instance` renvoie les occupants vers `return_to` ; une instance vide depuis `idle_close_secs` se ferme seule | Donjons à la demande pilotables par l'IA |
+| Validation | `LockstepCluster` : zones en pas synchronisés sur un fil (mesure de chaque zone séparée) ; en release, 3 × 1000 bots dans 3 bandes de 600 × 1500 m (densité du test de charge de la phase 9) | Vérifie « chaque bot dans exactement un shard à chaque tick », sans dépendre de l'ordonnancement des fils |
+## Bande passante et combat (phase 35) — 2026-12-19
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dépendance | `zstd` 0.14 (sans fonctionnalités par défaut) dans `se_net` | Compression rapide avec dictionnaire (petits messages JSON) ; compile la libzstd C avec `cc` : fonctionne sous Windows MSVC avec les Build Tools déjà requis pour Luau |
+| Instantanés | Nouveau format bit à bit (type 4) : écarts d'id en codes gamma, coordonnées sur la largeur minimale de l'instantané (même pas 1/128 m qu'en phase 9), rotation nulle = 1 bit ; `PROTOCOL_VERSION` = 5 | 4,5 o par entité au lieu de 6,9 ; le bit-packing gagne plus que zstd sur des données déjà denses |
+| zstd | Lots de messages fiables d'un tick (apparitions, mises à jour, disparitions) compressés avec un dictionnaire intégré ; instantanés compressés seulement si gain ≥ 5 % (sinon pause de 20 ticks pour ce client) | Le JSON se compresse bien ; les instantanés compacts presque pas : on n'y gaspille pas de CPU |
+| Rotations 3D | Quaternions « smallest three » (2 + 3 × 10 bits) prêts dans `bitpack` | Utilisés quand la réplication 3D arrivera ; la 2D garde un angle sur 8 bits |
+| Budget | `client_budget_bytes_per_sec` dans le `.seserver` (défaut 8000, 2000 à 1 000 000), seau à jetons avec 2 ticks d'avance ; outil `set_bandwidth_budget` | 8 Ko/s laisse de la marge sous le critère de 10 Ko/s ; réglable par l'IA |
+| Priorité | Priorité accumulée par entité = importance (joueur 4, PNJ 2, décor immobile 1, ou composant `NetImportance`) × proximité × (1 + erreur de position) ; remise à 0 à l'envoi | Les entités importantes, proches et qui ont bougé passent d'abord ; les lointaines finissent toujours par passer |
+| Apparitions | Étalées sous le budget, les plus proches d'abord (3/4 du budget quand > 100 attendent) | Un joueur qui arrive dans une foule de 1000 la découvre en ≈ 8 s sans dépasser son budget |
+| Comparaison | `NetServer::set_legacy_replication(true)` garde la réplication de la phase 9 | Mesure avant / après dans le test et pour l'IA |
+| Combat | Crate `se_combat` : historique ≈ 1 s des positions (entités `NetId` + `Health`), rembobinage au tick affiché par le tireur (`render_tick` envoyé avec `fire`), plafond 300 ms ; validation serveur : tireur vivant, cadence (ticks), munitions, portée, tick ni futur ni trop ancien, ligne de vue (`Collider` immobiles), cible vivante | Combat juste jusqu'à ≈ 150 ms de RTT + 100 ms d'interpolation, sans laisser un tricheur tirer dans le passé lointain |
+| État | `Health` et `Weapon` sont des composants ECS (enregistrés, `Health` répliqué) ; `CombatEvent` envoyé au tireur et aux joueurs qui voient la cible ou le tireur | Le client ne décide jamais d'une touche (CLAUDE.md §2.3) |
+| Coût CPU | Dans la foule extrême du test (1000 × 1000 entités vues par tick), le tick moyen passe d'environ 55 à 75 ms sur la machine de CI partagée ; avec des bots répartis (test de la phase 9), il reste sous 25 ms | À optimiser plus tard si une foule aussi dense devient un cas réel |
+## Comptes, liste de serveurs, file d'attente (phase 37, 2026-12-19)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_lobby` (+ binaire `semaster`) ; le branchement sur les connexions vit dans `crates/net/src/server/lobby.rs` | Logique testable seule ; modifications de `server.rs` minimes (3 autres phases y travaillent) |
+| Dépendances | Aucune nouvelle dépendance obligatoire : `axum`, `tokio`, `ureq`, `steamworks`, `renet2_netcode` déjà présents. Feature optionnelle `https` de `se_lobby` = `ureq/rustls` (ajoute `rustls`, `ring`/`aws-lc-rs`, `webpki-roots` au `Cargo.lock`, compilés seulement si la feature est activée) | Discord et l'API Web Steam sont en HTTPS ; sans la feature, seuls les tests (faux HTTP) et le serveur maître local en `http://` marchent |
+| Protocole | `PROTOCOL_VERSION` 4 → 5 : `hello` porte `account` et `password` (optionnels), message `queued { position, total, slots }` ajouté **en fin** de `ServerMessage`, refus `server_full`, `not_whitelisted`, `auth_failed`, `wrong_password` | Ancien client → « Mets à jour via Steam » comme avant |
+| File d'attente | Places `netcode` = `slots + queue_size` (défaut 256) ; les connexions en file restent connectées et reçoivent leur position à chaque changement ; entrée à chaque tick dans l'ordre : comptes `priority` d'abord, puis numéro d'arrivée ; file pleine → refus `server_full` | Entrée strictement dans l'ordre, sans reconnexion ; validé par 1200 arrivées / 1000 places |
+| Comptes | Identifiant `fournisseur:id` (`steam:…`, `discord:…`, `dev:…`) ; preuve vérifiée sur un fil dédié (`Authenticator`), jamais dans le tick ; un compte vérifié a la clé de session `account:<id>` (sauvegarde PostgreSQL par compte) ; même compte deux fois → refus | Le compte est lié au jeton de session ; un appel HTTP lent ne bloque pas les 20 Hz |
+| Steam | App ID **480** pour tous les tests ; vérification par l'API Web (`SE_STEAM_WEB_API_KEY`) ou par le SDK (feature `steam`, `SteamworksProvider`) | Décision de la phase 16 |
+| Discord | OAuth2 (code d'autorisation → jeton → `/users/@me`) via un `HttpClient` injectable ; testé avec un faux serveur | Pas de réseau ni de secret dans les tests |
+| Serveur maître | HTTP axum (`/v1/heartbeat`, `/v1/unregister`, `/v1/servers?filtres`), entrée expirée après 30 s sans battement (défaut ; battement toutes les 10 s), adresse = IP source de la requête (une adresse annoncée doit avoir la même IP) | Simple, sans base ; un serveur ne peut pas en annoncer un autre. C'est un service public (bind `0.0.0.0` possible), distinct du MCP qui reste sur 127.0.0.1 |
+| Favoris | `favorites.json` versionné dans `se_platform::user_data_dir(<jeu>)` | Côté joueur, même dossier que les réglages |
+| Liste blanche | Fichier TOML versionné (`[lobby] whitelist`), modifié par MCP (`whitelist_add/remove`) ; refus clair avec le compte présenté | Pilotable par l'IA |
+| Steam Datagram Relay | `SdrServerSocket` / `SdrClientSocket` (feature `steam`) = sockets `renet2_netcode` au-dessus de `ISteamNetworkingMessages`, pairs adressés par une IPv6 privée dérivée du SteamID ; `[lobby] transport = "udp" \| "steam_relay" \| "both"` ; compilé et vérifié par clippy, **non testé en réel** (il faut deux clients Steam connectés) | Même protocole `netcode` au-dessus des deux transports |
+
+## Agents IA et autonomie (phase 45)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_agents` (`crates/agents`), aucune nouvelle dépendance (réutilise `rmcp`, `axum`, `ureq`, `sha2`, `tokio` du workspace) | |
+| Modèles | Interface `LlmProvider` ; seul le faux fournisseur `ScriptedProvider` est livré. Aucun appel à une API payante sans l'accord de Thomas | Le chat IA intégré reste hors périmètre (décision « client MCP externe ») |
+| Rôles | 6 rôles (level design, script, art, QA, économie, traduction), chacun limité à une liste d'outils MCP ; QA ne modifie rien | Un agent ne sort pas de son métier |
+| Exécution | Les agents appellent les mêmes outils que le serveur MCP (`se_mcp::handle_request`) : `Command`, undo, journal IA (client `agent:<nom>`) | Règle d'or 2 |
+| Sessions | JSON versionné (`.simpleengine/sessions/*.json`) ; rejeu sans modèle, résultat par résultat | Gratuit et reproductible |
+| Coût | `prices.toml` (prix par million de tokens et par modèle) ; modèle absent = 0 (local) ; `Budget` (tokens, coût) arrête l'agent | |
+| Branches | Copies de scène dans `.simpleengine/branches/` ; fusion à trois voies par entité (clé `Name`) et composant ; conflit = rien n'est écrit | Pas de dépendance à Git pour les scènes |
+| Mode nuit | `night.toml` ; un fil par agent, une branche `nuit-<agent>` ; fusion seulement si la vérification passe, puis revérification de `main` (retour arrière sinon) ; rapport du matin en Markdown | « Rien ne casse pendant la nuit » |
+| MCP distant | Passerelle de flotte : jetons OAuth 2 `client_credentials` (secrets hachés SHA-256, durée limitée, portée = permissions, révocables). Elle écoute **uniquement sur 127.0.0.1** comme le serveur du moteur ; l'accès depuis une autre machine passe par un tunnel choisi par l'exploitant | `CLAUDE.md` interdit d'exposer le MCP hors localhost : à rediscuter avec Thomas si besoin |
+## Génération de contenu (phase 46)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_gen` (`crates/gen`), dépendances déjà présentes (`image`, `serde`, `toml`) | |
+| Fournisseurs | Traits `ModelProvider`, `TextureProvider`, `AudioProvider` ; seul le générateur intégré (local, gratuit, déterministe) est livré. Un service payant (texte → 3D, musique, voix) ne se branche qu'avec l'accord de Thomas | Pas de clé API sans accord |
+| Texte → 3D | Recettes de formes low poly reconnues par mots-clés (26 objets), variées par la graine ; un objet inconnu donne une erreur qui liste les objets connus | Résultat immédiat et reproductible |
+| Image → 3D | Extrusion de la silhouette (alpha ou fond = pixel du coin), 48 px au plus, couleurs ramenées à la palette | |
+| Pipeline | Soudure des sommets (normales gardées : arêtes vives), UV triplanaires (1 m = 1 tuile), LOD par grille chaînés (25 m, 60 m), squelette humanoïde 7 os, peau rigide | |
+| Format | `.glb` écrit à la main (glTF 2.0, `skin` compris) ; LOD dans des fichiers `<nom>_lodN.glb` ; manifeste `generated.json` versionné | Lisible par Blender et par `se_render` |
+| Style | `style.toml` : palette par rôle de matériau (bois, feuillage, pierre, toit…), rugosité, variation, budget de triangles, côtés des formes rondes, références (palette tirée par k-moyennes) ; note de cohérence (écart de couleur + budget) | « Style cohérent » mesurable |
+| Audio | WAV PCM 16 bits 44,1 kHz (lu par `kira`) : bruitages synthétisés, musique selon l'humeur, voix « babillage » | Pas de dépendance de synthèse vocale |
+
+## Un jeu en une conversation (phase 47)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_gamegen` (`crates/gamegen`), aucune nouvelle dépendance | |
+| Lecture de la description | Mots-clés FR/EN déterministes (modèle, décor, métiers, nombre de joueurs) ; c'est l'IA connectée par MCP qui reformule ou enchaîne les outils. Aucun service payant | Pas de clé API sans accord |
+| Source de vérité | `data/*.json` versionnés (spec, niveau, PNJ, quêtes, économie) ; la scène et `server/coeur.luau` en sont régénérés à chaque outil | Tout en texte, modifiable par l'IA |
+| État du jeu | Argent, métier, quête, étape, paies dans le composant `Data` du joueur ; le script Luau ne garde que des tables de données constantes | Règle d'or n° 1 (état dans l'ECS) |
+| Joueurs | Reconnus par leur sprite (`net/player_16.png`, fixé dans le `.seserver` généré) | `Player` n'est pas un composant exposé aux scripts |
+| Gameplay RP | Embauche à 2 m d'un PNJ employeur, étapes de quête à 2–3 m, paie tous les `pay_interval_secs` ; tout est décidé par le serveur | Serveur autoritaire |
+| Équilibrage | Salaires dans 75–135 % du médian, argent de départ ≈ 1 h de salaire, prix bornés, récompense = étapes × `quest_reward_per_step` (± 30 %) | Règles simples et explicables |
+| Emplacement | Outils MCP : jeux dans `<racine du projet>/games/<nom>/` ; `create_game` et `generate_level` demandent `confirm` avant de remplacer | Confirmation avant écrasement |
+| Modèles MMO, survie, life, ferme | Même socle (lieux, PNJ, métiers, quêtes, économie) avec des métiers par défaut propres ; leurs mécaniques propres (combat, faim, besoins, cultures) viennent avec les phases 48 à 54 | Une phase à la fois |

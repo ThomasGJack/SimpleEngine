@@ -9,11 +9,11 @@ use crate::{
     SpriteRenderer,
 };
 
-/// Contenu d'une image : sprites 2D ou scène 3D.
-#[derive(Clone, Copy)]
+/// Contenu d'une image : sprites 2D, scène 3D ou dessin fourni par un autre crate.
 enum Content<'a> {
     Sprites(&'a Camera2d, &'a [Sprite]),
     Scene3d(&'a Frame3d<'a>),
+    Custom(&'a mut crate::CustomDraw<'a>),
 }
 
 /// Résultat d'une tentative de rendu d'image.
@@ -246,6 +246,23 @@ impl WindowRenderer {
         self.render_content(Content::Scene3d(frame))
     }
 
+    /// Format de la surface (pour créer un pipeline externe, ex. `se_render2d`).
+    #[must_use]
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.config.format
+    }
+
+    /// Rend et présente une image dessinée par `draw` (encodeur, vue de la surface, taille).
+    ///
+    /// # Errors
+    /// Erreur renvoyée par `draw`, ou [`RenderError::SurfaceLost`].
+    pub fn render_custom<'a>(
+        &mut self,
+        draw: &'a mut crate::CustomDraw<'a>,
+    ) -> Result<FrameStatus, RenderError> {
+        self.render_content(Content::Custom(draw))
+    }
+
     fn render_content(&mut self, content: Content<'_>) -> Result<FrameStatus, RenderError> {
         if self.is_minimized() {
             return Ok(FrameStatus::Skipped);
@@ -303,6 +320,7 @@ impl WindowRenderer {
                     three.draw(&self.gpu, &mut encoder, &view, size, scene)?;
                 }
             }
+            Content::Custom(draw) => draw(&self.gpu, &mut encoder, &view, size)?,
         }
         self.gpu.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();

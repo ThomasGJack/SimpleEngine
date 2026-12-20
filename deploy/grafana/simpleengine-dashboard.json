@@ -1,0 +1,300 @@
+{
+  "title": "SimpleEngine — serveur",
+  "uid": "simpleengine-server",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "5s",
+  "tags": [
+    "simpleengine"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "DS",
+        "type": "datasource",
+        "query": "prometheus",
+        "label": "Source Prometheus"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Joueurs",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "se_players",
+          "legendFormat": "{{server}} joueurs"
+        },
+        {
+          "refId": "B",
+          "expr": "se_bots",
+          "legendFormat": "{{server}} bots"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Tick moyen (ms)",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "se_tick_ms_avg",
+          "legendFormat": "{{server}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Débit par client (Ko/s)",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "se_kb_per_client_avg",
+          "legendFormat": "{{server}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Sanctions en cours",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "se_bans_active",
+          "legendFormat": "bans"
+        },
+        {
+          "refId": "B",
+          "expr": "se_mutes_active",
+          "legendFormat": "mutes"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Durée des ticks",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "se_tick_ms_avg",
+          "legendFormat": "moyenne {{server}}"
+        },
+        {
+          "refId": "B",
+          "expr": "se_tick_ms_max",
+          "legendFormat": "max {{server}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Fréquence (Hz)",
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "se_tick_rate_hz",
+          "legendFormat": "mesurée"
+        },
+        {
+          "refId": "B",
+          "expr": "se_tick_rate_target_hz",
+          "legendFormat": "visée"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Joueurs et bots",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "se_players",
+          "legendFormat": "joueurs"
+        },
+        {
+          "refId": "B",
+          "expr": "se_bots",
+          "legendFormat": "bots"
+        },
+        {
+          "refId": "C",
+          "expr": "se_entities",
+          "legendFormat": "entités"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Modération (par minute)",
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(se_kicks_total[1m])",
+          "legendFormat": "kicks"
+        },
+        {
+          "refId": "B",
+          "expr": "increase(se_bans_total[1m])",
+          "legendFormat": "bans"
+        },
+        {
+          "refId": "C",
+          "expr": "increase(se_mutes_total[1m])",
+          "legendFormat": "mutes"
+        },
+        {
+          "refId": "D",
+          "expr": "increase(se_rollbacks_total[1m])",
+          "legendFormat": "rollbacks"
+        },
+        {
+          "refId": "E",
+          "expr": "increase(se_rejected_banned_total[1m])",
+          "legendFormat": "bannis refusés"
+        }
+      ]
+    }
+  ]
+}

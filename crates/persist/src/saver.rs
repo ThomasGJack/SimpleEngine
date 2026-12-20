@@ -35,6 +35,7 @@ enum Msg {
     Queue(PlayerRecord),
     SaveNow(PlayerRecord),
     Load(String, Sender<Result<Option<PlayerRecord>, PersistError>>),
+    Delete(String, Sender<Result<bool, PersistError>>),
     Flush(Sender<Result<(), PersistError>>),
     Shutdown(Sender<Result<(), PersistError>>),
 }
@@ -150,6 +151,19 @@ impl BatchSaver {
         rx.recv().map_err(|_| stopped())?
     }
 
+    /// Supprime un joueur (bloquant), y compris son enregistrement encore en attente
+    /// (RGPD, phase 41). Renvoie `true` s'il existait.
+    ///
+    /// # Errors
+    /// Erreur du stockage ou fil arrêté.
+    pub fn delete(&self, token: &str) -> Result<bool, PersistError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(Msg::Delete(token.to_owned(), reply))
+            .map_err(|_| stopped())?;
+        rx.recv().map_err(|_| stopped())?
+    }
+
     /// Écrit tout ce qui est en attente et attend la fin (arrêt propre, tests).
     ///
     /// # Errors
@@ -225,6 +239,11 @@ impl<S: PlayerStore> Worker<S> {
                         Some(record) => Ok(Some(record.clone())),
                         None => self.store.load(&token),
                     };
+                    let _ = reply.send(result);
+                }
+                Ok(Msg::Delete(token, reply)) => {
+                    let pending = self.pending.remove(&token).is_some();
+                    let result = self.store.delete(&token).map(|found| found || pending);
                     let _ = reply.send(result);
                 }
                 Ok(Msg::Flush(reply)) => {

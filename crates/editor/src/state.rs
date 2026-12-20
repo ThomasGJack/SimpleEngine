@@ -89,6 +89,8 @@ pub struct EditorState {
     capturer: Capturer,
     /// Dernier build (bouton « Build » ou outil `build_game`) déjà annoncé dans la console.
     build_seen: u64,
+    /// Dernier déploiement (bouton « Déployer » ou outil `deploy_server`) déjà annoncé.
+    deploy_seen: u64,
     /// Actions (`input.toml`), audio et traductions des scripts (phase 7).
     pub game_io: client::game_io::GameIo,
 }
@@ -112,10 +114,17 @@ impl EditorState {
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_pixel::register_pixel_components(&mut engine.registry)?;
         se_audio::register_audio_components(&mut engine.registry)?;
+        se_mcp::install_populate(&mut engine)?;
+        se_terrain::register_terrain_components(&mut engine.registry)?;
         engine
             .world
             .insert_resource(se_pixel::AnimLibrary::new(assets_root.clone()));
         engine.add_fixed_systems(se_pixel::animate_sprites);
+        // Gameplay prêt à l'emploi (phases 48+) : définitions de <assets>/resources.
+        let _ = se_gameplay::install(
+            &mut engine,
+            se_gameplay::GameplayConfig::new(assets_root.join("resources")),
+        )?;
         let scripts = assets_root.join("scripts");
         std::fs::create_dir_all(&scripts)?;
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
@@ -144,6 +153,7 @@ impl EditorState {
             script_log_seq: 0,
             capturer: Capturer::new(assets_root.clone(), TextureFilter::Nearest),
             build_seen: 0,
+            deploy_seen: 0,
             assets_root,
             scene_path: None,
             mcp_config,
@@ -411,6 +421,40 @@ impl EditorState {
         self.flush_game_messages();
         self.collect_script_logs();
         self.collect_build_result();
+        self.collect_deploy_result();
+    }
+
+    /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
+    /// `target` : fichier `.sedeploy` du dossier projet (`None` = seul fichier, ou Docker
+    /// local par défaut) ; `dry_run` : liste les commandes sans les lancer.
+    pub fn deploy(&mut self, target: Option<&str>, dry_run: bool) {
+        match se_mcp::start_deploy(&mut self.engine.world, &self.assets_root, target, dry_run) {
+            Ok(summary) => self.say(Severity::Info, summary),
+            Err(e) => self.say(Severity::Error, e),
+        }
+    }
+
+    /// État du déploiement en cours ou du dernier (`None` si aucun).
+    #[must_use]
+    pub fn deploy_status(&self) -> Option<se_deploy::DeployStatus> {
+        se_mcp::deploy_status(&self.engine.world)
+            .filter(|s| s.phase != se_deploy::DeployPhase::Idle)
+    }
+
+    fn collect_deploy_result(&mut self) {
+        if let Some(status) = se_mcp::deploy_status(&self.engine.world)
+            && status.seq != 0
+            && status.seq != self.deploy_seen
+            && status.phase != se_deploy::DeployPhase::Running
+        {
+            self.deploy_seen = status.seq;
+            let severity = if status.phase == se_deploy::DeployPhase::Failed {
+                Severity::Error
+            } else {
+                Severity::Info
+            };
+            self.say(severity, status.summary());
+        }
     }
 
     /// Bouton « Build » : build de distribution en arrière-plan (même chemin que l'outil MCP
@@ -596,7 +640,10 @@ mod tests {
     use super::*;
 
     fn state() -> (EditorState, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("se_editor_state_{}", std::process::id()));
+        // Un dossier par appel : les tests tournent en parallèle dans le même processus.
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("se_editor_state_{}_{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let s = EditorState::new(dir.join("assets"), dir.join("mcp.toml")).unwrap();

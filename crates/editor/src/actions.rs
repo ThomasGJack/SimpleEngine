@@ -140,6 +140,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "barre d'outils",
         mcp: tools(&["build_game", "build_status"]),
     },
+    EditorAction {
+        label: "(libellé calculé) Déployer / Déployer…",
+        place: "barre d'outils",
+        mcp: tools(&["deploy_server", "deploy_status"]),
+    },
+    // Fenêtre Déploiement (phase 40)
+    EditorAction {
+        label: "Déployer",
+        place: "Déploiement",
+        mcp: tools(&["deploy_server", "deploy_status"]),
+    },
+    EditorAction {
+        label: "Simuler",
+        place: "Déploiement",
+        mcp: tools(&["deploy_server"]),
+    },
     // Hiérarchie
     EditorAction {
         label: "+ Entité",
@@ -296,6 +312,17 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Aller à cet instant",
         place: "Cinématique (replay)",
         mcp: tools(&["replay_play"]),
+    },
+    // Réflexion IA (phase 44)
+    EditorAction {
+        label: "(liste) choisir le script à expliquer",
+        place: "Réflexion IA",
+        mcp: tools(&["get_script_flow"]),
+    },
+    EditorAction {
+        label: "Suivre l'exécution",
+        place: "Réflexion IA",
+        mcp: tools(&["get_script_flow"]),
     },
 ];
 
