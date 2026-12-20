@@ -6,6 +6,7 @@
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
 pub mod admin;
+pub mod building;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
@@ -28,6 +29,7 @@ use se_net::{
 use se_resources::ResourceManager;
 
 pub use admin::{AdminSetup, ServerAdmin};
+pub use building::{BuildingMetrics, BuildingState, WorldPersistence};
 pub use mcp::{ServerMcp, server_tool_defs};
 pub use metrics::{ServerMetrics, TickMetrics};
 pub use persistence::{PersistMetrics, Persistence};
@@ -46,6 +48,9 @@ pub struct ServerSetup<'a> {
     pub persistence: Option<Persistence>,
     /// Administration (phase 39) : `admin.toml`, sanctions, console web.
     pub admin: AdminSetup,
+    /// Sauvegarde du monde modifiable (phase 29) : constructions, meubles, sol, plantes,
+    /// arbres, propriétés écrits par lots et à l'arrêt, rechargés au démarrage.
+    pub world_persistence: Option<WorldPersistence>,
 }
 
 /// Moteur + réseau + mesures (+ MCP).
@@ -70,6 +75,8 @@ pub struct GameServer {
     pub registrar: Option<se_lobby::Registrar>,
     /// Administration (phase 39) : rôles, sanctions, historique, alertes, console web.
     pub admin: ServerAdmin,
+    /// Monde modifiable par les joueurs (phase 29) : sauvegarde et bots bâtisseurs.
+    pub building: BuildingState,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -94,12 +101,15 @@ impl GameServer {
             restore,
             persistence,
             admin,
+            world_persistence,
         } = setup;
         let mut engine = Engine::new(config.tick_rate)?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
         // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
         se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
+        // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
+        se_building::register_building_components(&mut engine.registry)?;
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);
@@ -126,6 +136,8 @@ impl GameServer {
             se_script::register_script_component(&mut engine.registry)?;
         }
         let admin = ServerAdmin::start(&admin, &config.name)?;
+        // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
+        let building = BuildingState::start(&mut engine, world_persistence)?;
         let mut net = NetServer::bind(config, ReplicationRegistry::base())?;
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
@@ -143,6 +155,7 @@ impl GameServer {
             persistence,
             registrar: None,
             admin,
+            building,
             next_tick: now,
             last_receive: now,
         })
@@ -154,7 +167,10 @@ impl GameServer {
         let step = self.engine.step().as_secs_f32();
         self.net.apply_inputs(&mut self.engine.world, step);
         equip_3d_avatars(&mut self.engine.world);
+        self.building.act(&mut self.engine);
         self.engine.tick();
+        building::mark_replicated(&mut self.engine.world);
+        self.net.assign_net_ids(&mut self.engine.world);
         self.net.send(&mut self.engine.world, &self.engine.registry);
         lobby::refresh_registration(self);
         self.ticks.record(begin.elapsed());
@@ -184,6 +200,7 @@ impl GameServer {
         admin::on_events(self, &events);
         admin::maintain(self);
         admin::pump_web(self);
+        self.building.queue_due(&mut self.engine);
         if let Some(p) = self.persistence.as_mut() {
             for session in self.net.drain_departed() {
                 p.save_now(&session);
@@ -223,6 +240,15 @@ impl GameServer {
         Ok(sessions.len())
     }
 
+    /// Sauvegarde tout de suite le monde modifiable et attend l'écriture (arrêt du
+    /// serveur, mise à jour). Renvoie le nombre d'objets du dernier lot (0 sans base).
+    ///
+    /// # Errors
+    /// Base injoignable.
+    pub fn save_world(&mut self) -> Result<usize> {
+        self.building.save_now(&mut self.engine)
+    }
+
     /// Fin du compte à rebours d'une mise à jour du cœur (phase 13) : sauvegarde des joueurs
     /// (positions, phase 10), message « redémarrage » à tous, instantané du monde dans
     /// `save_dir`, puis fermeture des connexions et du port UDP. Le serveur est consommé :
@@ -235,6 +261,9 @@ impl GameServer {
     /// n'arrête pas la mise à jour : il est rapporté dans [`UpdateShutdown::players`].
     pub fn shutdown_for_update(mut self, message: &str, save_dir: &Path) -> Result<UpdateShutdown> {
         let players = self.save_players().map_err(|e| format!("{e:#}"));
+        if let Err(e) = self.save_world() {
+            eprintln!("mise à jour : sauvegarde du monde modifiable impossible : {e:#}");
+        }
         let notified = self.net.announce_restart(message);
         let entities =
             save_world_snapshot(&mut self.engine.world, &self.engine.registry, save_dir)?;

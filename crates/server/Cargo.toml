@@ -14,6 +14,7 @@ se_net.workspace = true
 se_lobby.workspace = true
 se_physics.workspace = true
 se_persist.workspace = true
+se_building.workspace = true
 se_resources.workspace = true
 se_script.workspace = true
 serde_json.workspace = true
@@ -31,6 +32,8 @@ image.workspace = true
 ab_glyph.workspace = true
 glam.workspace = true
 se_admin.workspace = true
+client = { path = "../client" }
+se_render.workspace = true
 
 [lints]
 workspace = true
