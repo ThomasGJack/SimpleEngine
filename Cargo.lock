@@ -4192,6 +4192,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_agents"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "client",
+ "rmcp",
+ "se_command",
+ "se_core",
+ "se_mcp",
+ "se_render",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "ureq",
+]
+
+[[package]]
 name = "se_assetpipe"
 version = "0.1.0"
 dependencies = [
