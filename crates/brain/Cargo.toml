@@ -19,6 +19,11 @@ serde_json.workspace = true
 toml.workspace = true
 thiserror.workspace = true
 sha2.workspace = true
+mlua.workspace = true
+
+[dev-dependencies]
+se_populate.workspace = true
+image.workspace = true
 
 [lints]
 workspace = true

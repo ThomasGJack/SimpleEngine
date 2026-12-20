@@ -114,6 +114,7 @@ Préfixe d'extension : **`.se`**. Contenu toujours lisible (JSON/TOML), sauf `.s
 | `.seanim` | Animations d'une spritesheet | JSON |
 | `.sepalette` | Palette du projet | JSON |
 | `.sebrain` | Mini IA : sens, actions, architecture, hash des poids (+ `.sebrain.bin` binaire à côté) | TOML |
+| `.sedemo` | Démonstrations enregistrées pour l'imitation d'une mini IA (entrées perçues + actions) | JSON |
 | `.seflow` | Déroulé expliqué d'un script (étapes, lignes, liens journal IA), à côté du `.luau` | JSON |
 
 Scripts : `.luau`. Assets standards : `.png`, `.ogg`, `.glb`.

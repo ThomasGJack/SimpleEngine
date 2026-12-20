@@ -716,6 +716,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_populate(client, other, args) => out,
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
+            other if let Some(out) = self.call_brain_train(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {

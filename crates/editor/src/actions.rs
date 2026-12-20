@@ -324,6 +324,37 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Réflexion IA",
         mcp: tools(&["get_script_flow"]),
     },
+    // Mini IA (phase 67)
+    EditorAction {
+        label: "(liste) choisir un cerveau",
+        place: "Mini IA",
+        mcp: tools(&["brain_get", "brain_train_status"]),
+    },
+    EditorAction {
+        label: "Entraîner",
+        place: "Mini IA",
+        mcp: tools(&["brain_train"]),
+    },
+    EditorAction {
+        label: "Arrêter l'entraînement",
+        place: "Mini IA",
+        mcp: tools(&["brain_stop"]),
+    },
+    EditorAction {
+        label: "Geler",
+        place: "Mini IA",
+        mcp: tools(&["brain_freeze"]),
+    },
+    EditorAction {
+        label: "Comparer avant / après",
+        place: "Mini IA",
+        mcp: tools(&["brain_compare"]),
+    },
+    EditorAction {
+        label: "Voir un essai",
+        place: "Mini IA",
+        mcp: tools(&["brain_eval"]),
+    },
 ];
 
 /// Normalise un libellé de bouton : sans le raccourci (« Enregistrer   Ctrl+S »).

@@ -9,29 +9,47 @@
 //!
 //! L'entraînement (imitation, renforcement) arrive en phase 67.
 
+mod arena;
 mod component;
 mod error;
 mod file;
+mod grad;
 mod library;
 pub mod math;
 mod net;
 mod script;
 mod spec;
 mod system;
+mod train;
 
-pub use component::{Brain, BrainFocus, BrainOutput, BrainVars, register_brain_components};
+pub use arena::{
+    Arena, EVAL_SEED_OFFSET, Episode, GOAL_VAR, LuauReward, StepState, TRAIN_PATH, WalkMap,
+    default_reward,
+};
+pub use component::{
+    Brain, BrainFocus, BrainMotor, BrainOutput, BrainVars, register_brain_components,
+};
 pub use error::{BrainError, BrainResult};
 pub use file::{
     LoadedBrain, default_weights_name, export_brain, load_brain, save_brain, sha256_hex,
+};
+pub use grad::{
+    ActionTarget, FitReport, Sample, agreement, check_trainable, distill, imitate, outputs_for,
+    targets_of,
 };
 pub use library::BrainLibrary;
 pub use net::{Dense, Gru, Matrix, Network, Scratch, WEIGHTS_MAGIC, WEIGHTS_VERSION};
 pub use script::{decide_json, install_script_api};
 pub use spec::{
-    Action, Activation, BrainSpec, Lod, MAX_LAYER, MAX_RAYS, NearbyOf, NetKind, Precision,
-    SEBRAIN_VERSION, Sense, Target,
+    Action, Activation, Algorithm, BrainSpec, Lod, MAX_LAYER, MAX_RAYS, NearbyOf, NetKind,
+    Precision, SEBRAIN_VERSION, Sense, Target, TrainingSpec,
 };
 pub use system::{
     BrainSettings, BrainStats, Decision, GRID_CELL, RAY_SAMPLES, apply_decisions, brain_step,
-    decide_now, install_brains, write_output,
+    decide_now, install_brains, redecode, write_output,
+};
+pub use train::{
+    BrainTrainer, CurvePoint, DEMO_VERSION, DemoFile, Environment, EvalReport, MakeEnv, TrainJob,
+    TrainProgress, TrainState, evaluate, evaluate_custom, evaluate_unseen, load_demos, train,
+    train_custom,
 };
