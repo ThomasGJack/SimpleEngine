@@ -381,6 +381,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     register_script_component(&mut engine.registry)?;
     register_physics_components(&mut engine.registry)?;
     se_physics::register_physics3d_components(&mut engine.registry)?;
+    // Animation avancée (phase 31) : composants connus des scripts et des scènes.
+    se_anim::register_anim_components(&mut engine.registry)?;
     // Pixel art : animations de spritesheets (.seanim relus à chaud).
     register_pixel_components(&mut engine.registry)?;
     se_audio::register_audio_components(&mut engine.registry)?;
@@ -440,6 +442,11 @@ fn build_engine(options: &Options) -> Result<Engine> {
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+    // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
+    se_anim::install_anim(&mut engine, asset_root(options), true)?;
+    engine
+        .world
+        .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
     say!(

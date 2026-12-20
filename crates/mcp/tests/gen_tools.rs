@@ -109,3 +109,54 @@ fn ai_generates_content_and_places_it() {
     );
     let _ = std::fs::remove_dir_all(&assets);
 }
+
+/// Blender : l'IA vérifie qu'il est là, puis construit un modèle par script. Sans Blender
+/// sur la machine, l'outil le dit avec le conseil d'installation.
+#[test]
+fn ai_builds_a_model_with_blender() {
+    let assets = std::env::temp_dir().join(format!("se_mcp_blender_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&assets);
+    std::fs::create_dir_all(&assets).unwrap();
+    let mut engine = Engine::new(20.0).unwrap();
+    let mut history = CommandHistory::default();
+    let mut c = |tool: &str, args: Value| call(&mut engine, &mut history, &assets, tool, args);
+
+    let status = c("blender_status", json!({})).unwrap();
+    let script = "bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.5))\nse_assign(bpy.context.active_object, \"bois\")\nprint('caisse ok')\n";
+    let out = c(
+        "blender_model",
+        json!({"script": script, "name": "caisse", "prompt": "une caisse"}),
+    );
+    if status.contains("\"found\": false") || status.contains("\"found\":false") {
+        let err = out.err().unwrap();
+        assert!(err.contains("Blender introuvable"), "{err}");
+        eprintln!("Blender introuvable : partie Blender sautée");
+        return;
+    }
+    let out = out.unwrap();
+    assert!(out.contains("generated/caisse.glb"), "{out}");
+    assert!(out.contains("caisse ok"), "{out}");
+    assert!(
+        out.contains("\"provider\": \"blender\"") || out.contains("\"provider\":\"blender\""),
+        "{out}"
+    );
+    // Une erreur de script donne la ligne.
+    let err = c(
+        "blender_model",
+        json!({"script": "a = 1\nnimporte_quoi()\n", "name": "rate"}),
+    )
+    .err()
+    .unwrap();
+    assert!(
+        err.contains("line 2") && err.contains("nimporte_quoi"),
+        "{err}"
+    );
+    // generate_model peut passer par Blender.
+    let out = c(
+        "generate_model",
+        json!({"prompt": "un tonneau", "name": "tonneau", "provider": "blender", "lods": false}),
+    )
+    .unwrap();
+    assert!(out.contains("generated/tonneau.glb"), "{out}");
+    let _ = std::fs::remove_dir_all(&assets);
+}
