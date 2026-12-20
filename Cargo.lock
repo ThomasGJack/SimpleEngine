@@ -757,6 +757,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_gameplay",
  "se_i18n",
  "se_input",
  "se_mcp",
@@ -1293,6 +1294,7 @@ dependencies = [
  "se_core",
  "se_deploy",
  "se_ecs",
+ "se_gameplay",
  "se_mcp",
  "se_physics",
  "se_pixel",
@@ -4562,6 +4564,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_gameplay"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_script",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_gen"
 version = "0.1.0"
 dependencies = [
@@ -4637,6 +4653,7 @@ dependencies = [
  "se_deploy",
  "se_ecs",
  "se_gamegen",
+ "se_gameplay",
  "se_gen",
  "se_i18n",
  "se_input",
@@ -5007,6 +5024,7 @@ dependencies = [
  "se_core",
  "se_deploy",
  "se_ecs",
+ "se_gameplay",
  "se_lobby",
  "se_mcp",
  "se_net",

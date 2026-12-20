@@ -120,6 +120,11 @@ impl EditorState {
             .world
             .insert_resource(se_pixel::AnimLibrary::new(assets_root.clone()));
         engine.add_fixed_systems(se_pixel::animate_sprites);
+        // Gameplay prêt à l'emploi (phases 48+) : définitions de <assets>/resources.
+        let _ = se_gameplay::install(
+            &mut engine,
+            se_gameplay::GameplayConfig::new(assets_root.join("resources")),
+        )?;
         let scripts = assets_root.join("scripts");
         std::fs::create_dir_all(&scripts)?;
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
