@@ -1124,6 +1124,9 @@ impl LueurRenderer {
             self.fast_time = FAST_CONVERGENCE_TIME;
         }
         let mut response = settings.response.max(0.01);
+        // En régime calme, le cache monde n'éclaire qu'un voxel sur quatre par image
+        // (le plus gros coût de calcul) ; tout est recalculé après un changement.
+        let partial = continuous && self.fast_time <= 0.0;
         if continuous && self.fast_time > 0.0 {
             response = (response * 0.25).max(0.02);
             self.fast_time -= dt.max(0.0);
@@ -1155,6 +1158,9 @@ impl LueurRenderer {
         if hardware {
             flags |= 4;
         }
+        if partial {
+            flags |= 64;
+        }
         flags |= self.debug_view;
         let base_params = LueurParams {
             cascades,
@@ -1181,7 +1187,12 @@ impl LueurRenderer {
         let mut slots = vec![0u8; (PARAM_STRIDE * u64::from(iterations)) as usize];
         for k in 0..iterations {
             let mut p = base_params;
-            p.frame[0] = self.frame.wrapping_add(k);
+            // Capture isolée : mêmes rayons à chaque fois (captures identiques, undo exact).
+            p.frame[0] = if continuous {
+                self.frame.wrapping_add(k)
+            } else {
+                k
+            };
             if !continuous {
                 // Première moitié : les rebonds se propagent (un de plus par itération) ;
                 // seconde moitié : moyenne des rayons tournés (moins de bruit).

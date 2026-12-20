@@ -164,6 +164,12 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let v = vec3<i32>(i32(id.x), i32(id.y) % FIELD_Y, i32(id.z));
+    // Mise à jour partielle (drapeau 64) : un bloc de 4³ voxels sur quatre par image, en
+    // damier (des groupes entiers sautent : pas de fils inactifs dans un groupe actif).
+    let g = id / 4u;
+    if (lueur.frame.y & 64u) != 0u && ((g.x + 2u * g.y + 3u * g.z + lueur.frame.x) & 3u) != 0u {
+        return;
+    }
     let voxel = lueur_voxel(c);
     let field = textureLoad(lueur_field, vec3<i32>(id), 0);
     if field.r > voxel * 1.5 {

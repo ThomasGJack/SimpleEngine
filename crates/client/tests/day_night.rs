@@ -194,6 +194,11 @@ fn full_day_night_cycle_is_driven_by_mcp_without_precomputation() {
 #[test]
 fn shadows_gi_reflections_and_point_lights_change_the_image() {
     let mut s = scene();
+    // Sondes de la phase 20 : Lueur (phase 70, actif en « moyen ») les remplacerait.
+    s.ok(
+        "set_render_effect",
+        json!({"effect": "lueur", "settings": {"enabled": false}}),
+    );
     s.ok("set_time_of_day", json!({"hour": 16, "day_length": 0}));
     let Some(reference) = s.screenshot("ec_00_moyen") else {
         return;

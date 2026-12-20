@@ -12,6 +12,7 @@
 //!   secondes ne comptent pas) ;
 //! - `--hour H` (défaut 9) : heure du soleil ; `--day` : le soleil fait un tour en 20 s ;
 //! - `--no-vsync`, `--size LxH` (défaut 1920x1080), `--no-sky` ;
+//! - `--fsr S` : rendu à l'échelle S (ex. 0.67) puis FSR 1 (phase 24) ;
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre).
 
 use std::sync::Arc;
@@ -38,6 +39,7 @@ struct Options {
     size: (u32, u32),
     sky: bool,
     png: Option<String>,
+    fsr: Option<f32>,
 }
 
 fn options() -> Result<Options> {
@@ -51,6 +53,7 @@ fn options() -> Result<Options> {
         size: (1920, 1080),
         sky: true,
         png: None,
+        fsr: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -83,6 +86,7 @@ fn options() -> Result<Options> {
             "--no-vsync" => o.vsync = false,
             "--no-sky" => o.sky = false,
             "--png" => o.png = Some(args.next().context("--png FICHIER")?),
+            "--fsr" => o.fsr = Some(args.next().context("--fsr S")?.parse()?),
             "--size" => {
                 let text = args.next().context("--size LxH")?;
                 let (w, h) = text.split_once('x').context("--size LxH, ex. 1920x1080")?;
@@ -90,7 +94,7 @@ fn options() -> Result<Options> {
             }
             other => bail!(
                 "option inconnue « {other} » ; options : --lueur off|auto|software|hardware, \
-                 --quality Q, --seconds S, --hour H, --day, --no-vsync, --no-sky, --size LxH, --png F"
+                 --quality Q, --seconds S, --hour H, --day, --no-vsync, --no-sky, --size LxH, --fsr S, --png F"
             ),
         }
     }
@@ -201,6 +205,7 @@ fn frame<'a>(o: &Options, instances: &'a [ModelInstance], t: f32, continuous: bo
         post: post(o),
         sky: o.sky.then_some(sky),
         continuous,
+        upscaling: o.fsr.map_or_else(Upscaling::default, Upscaling::fsr),
         ..Frame3d::new(camera_at(t), instances)
     }
 }
@@ -286,11 +291,12 @@ impl ApplicationHandler for App {
                 if t >= self.o.seconds + 2.0 {
                     let fps = self.frames as f32 / (t - 2.0);
                     println!(
-                        "Lueur {} ({}), {}x{} : {fps:.1} FPS en moyenne sur {:.0} s, pire image {:.1} ms",
+                        "Lueur {} ({}), {}x{}, FSR {:?} : {fps:.1} FPS en moyenne sur {:.0} s, pire image {:.1} ms",
                         self.o.lueur.map_or("coupée", LueurMode::name),
                         self.o.quality.name(),
                         self.o.size.0,
                         self.o.size.1,
+                        self.o.fsr,
                         t - 2.0,
                         self.worst.as_secs_f64() * 1000.0,
                     );
