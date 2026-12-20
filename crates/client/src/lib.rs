@@ -25,6 +25,7 @@ pub mod demo;
 pub mod effects3d;
 pub mod game;
 pub mod game_io;
+pub mod game_ui;
 pub mod hud;
 pub mod keys;
 pub mod mcp_runtime;

@@ -22,16 +22,26 @@
 
 mod draw;
 mod error;
+mod flow;
 mod font;
+#[cfg(feature = "render")]
 mod render;
+mod seui;
+mod theme;
 mod tree;
 
 pub use draw::{Color, DrawCmd, Rect, hex, srgb};
 pub use error::UiError;
+pub use flow::{FlowEvent, FlowSnapshot, Layer, UiFlow};
 pub use font::Font;
+#[cfg(feature = "render")]
 pub use render::{TextureLoader, UiRenderer};
+pub use seui::{
+    Bindings, Node, NodeType, SEUI_EXTENSION, SEUI_VERSION, ScreenDoc, build_screen, parse_color,
+};
 pub use taffy;
+pub use theme::{Theme, forge};
 pub use tree::{
     ButtonStyle, DEFAULT_VIRTUAL_HEIGHT, Nav, PanelStyle, TextStyle, Ui, UiInput, UiResponse,
-    WidgetId,
+    UiValue, WidgetId, WidgetInfo,
 };

@@ -23,7 +23,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `editor` (paquet `editor`, binaire + bibliothèque) | Éditeur egui | 0, 6 | Phase 6 faite (egui_dock, 6 panneaux, Play/Pause/Step/Stop, Paramètres > IA, serveur MCP intégré) |
 | `input` (paquet `se_input`) | Système d'actions | 7 | Phase 7 faite (`input.toml`, clavier `winit`, manettes `gilrs`) |
 | `audio` (paquet `se_audio`) | kira | 7, 55 | Phase 7 faite (bus musique / effets / UI, moteur muet, réglages TOML) ; phase 55 faite (audio spatial : occlusion, réverbération par pièce, musique dynamique, carte du son) |
-| `ui` (paquet `se_ui`) | UI en jeu (taffy) | 7 | Phase 7 faite (panneau, texte, image, bouton, focus, rendu par sprites) |
+| `ui` (paquet `se_ui`) | UI en jeu (taffy) | 7, 56 | Phases 7 et 56 faites (widgets complets, écrans `.seui`, pile d'écrans `UiFlow`, liaisons ECS, thème Forge Doux) |
 | `i18n` (paquet `se_i18n`) | Localisation | 7 | Phase 7 faite (clés, JSON par langue, secours, `{arguments}`) |
 | `net` (paquet `se_net`) | Protocole, réplication, prédiction, AOI | 8–9 | Phase 8 faite (renet2, handshake versionné, jetons de session, réplication des composants marqués, prédiction, interpolation, latence simulée) |
 | `server` (paquet `server`, binaire) | Serveur headless autoritaire | 8 | Phase 8 faite (`.seserver`, scène répliquée, physique, 20 Hz) |
@@ -108,7 +108,7 @@ Format : une section par crate, un tableau par module.
 | `docs/administration.md` | Guide de l'administration (admin.toml, rôles, sanctions, rollback, console web, panneau en jeu, Grafana, Discord) |
 | `deploy/prometheus.yml`, `deploy/grafana/simpleengine-dashboard.json` | Prometheus + tableau de bord Grafana des métriques du serveur |
 | `docs/nedo.md` | Étude NVIDIA NeDO (tissus appris) et plan d'intégration en calcul wgpu |
-| `docs/ui-design.md` + `docs/ui/maquettes/` | Design complet de l'UI (thème Forge Doux) : jetons, composants, 14 écrans de jeu, 7 écrans d'éditeur, outils MCP `ui_*` prévus (phases 56-57) |
+| `docs/ui-design.md` + `docs/ui/maquettes/` | Design complet de l'UI (thème Forge Doux) : jetons, composants, 14 écrans de jeu, 7 écrans d'éditeur, outils MCP `ui_*` (phases 56-57) ; `docs/ui/moteur/` : captures réelles du moteur |
 
 Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibliothèques (évite le conflit avec le crate `core` de Rust), nom court pour les binaires (`editor`, `server`, `client`) afin que `cargo run -p editor` fonctionne.
 
@@ -194,6 +194,7 @@ Outils : `create_entity`, `delete_entity`, `set_component`, `get_component`, `qu
 | `anim` | `crates/mcp/src/anim.rs` | (interne) `anim_tool_defs`, `ToolContext::call_anim` | Phase 31 : `anim_graph_create`, `anim_graph_set` (`Command::WriteFile`), `anim_inspect`, `anim_set_param`, `anim_play_emote`, `anim_ragdoll`, `anim_foot_ik`, `anim_start_interaction`, `anim_retarget` ; phase 33 bis : `ragdoll_push`, `ragdoll_trip`, `ragdoll_settings`, `ragdoll_state` (groupe « animation ») |
 | `audio` | `crates/mcp/src/audio.rs` | (interne) `audio_tool_defs`, `ToolContext::call_audio` | Phase 55 : `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state` (`Command::WriteFile`, annulable), `request_music` |
 Test phase 31 : `crates/mcp/tests/anim_tools.rs` (l'IA crée/valide un graphe, règle les paramètres, joue une émote, IK, interaction, ragdoll, retargeting, undo ; phase 33 bis : `ai_drives_active_ragdoll_through_mcp`).
+Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pause `.seui` via MCP puis les pilote comme une manette : `ui_input`, `ui_click`, `ui_set`, undo).
 
 | `model_info` | `crates/mcp/src/model_info.rs` | (interne) `def`, `call` | Phase 18 : outil `inspect_model` (bornes, triangles, matériaux, os, animations d'un `.glb`, sans GPU) |
 | `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
@@ -304,9 +305,16 @@ Tests : `crates/world/tests/traverse.rs` (validation : 4 km × 4 km, 307 200 ent
 | `font` | `crates/ui/src/font.rs` | `Font` (`from_file`, `from_bytes`, `measure`, `line_height`, `rasterize`) | `ab_glyph` ; police variable réglée en graisse 600 |
 | `render` | `crates/ui/src/render.rs` | `UiRenderer` (`new`, `sprites`, `cached_texts`), `TextureLoader` (fenêtre et hors écran) | Liste de dessin → sprites `se_render` par-dessus la scène, texte net à la taille réelle, cache |
 | `draw` | `crates/ui/src/draw.rs` | `DrawCmd` (`Rect`, `Text`, `Image`), `Rect`, `Color`, `srgb`, `hex` | Primitives ; couleurs données en sRGB |
-| `error` | `crates/ui/src/error.rs` | `UiError` | Erreurs lisibles |
+| `error` | `crates/ui/src/error.rs` | `UiError` (`UnknownKey`, `BadValue`, `Screen`, `UnknownScreen`…) | Erreurs lisibles |
+| `theme` | `crates/ui/src/theme.rs` | `Theme` (`forge_doux`, `token`, `TOKENS`), module `forge` (couleurs) | Jetons de couleur du thème Forge Doux, utilisables par nom dans les `.seui` |
+| `seui` | `crates/ui/src/seui.rs` | `ScreenDoc`, `Node`, `NodeType` (`panel`, `text`, `button`, `toggle`, `slider`, `choice`, `bar`, `slot`, `slots`, `image`, `setting`, `hints`, `radial`), `Bindings`, `build_screen`, `parse_color`, `SEUI_EXTENSION`, `SEUI_VERSION` | Phase 56 : écran d'UI décrit en JSON (`.seui`) → `Ui` |
+| `flow` | `crates/ui/src/flow.rs` | `UiFlow` (`new`, `scan` (rechargement à chaud), `open`, `replace`, `reset`, `back`, `stack`, `visible`, `value`, `set_value`, `click`, `frame`, `apply_bindings`, `snapshot`, `slot_activate`, `take_events`, `push_events`…), `Layer`, `FlowEvent`, `FlowSnapshot` | Pile d'écrans (menus, sous-menus, superpositions), valeurs persistantes, actions `open:`/`replace:`/`reset:`/`back`, liaisons `Entité.Composant.champ`, inventaire « prendre / poser » ; ressource ECS non-`Send` |
 
-Test : `crates/ui/tests/focus.rs`. Police : `assets/fonts/Manrope.ttf` (licence OFL, `assets/fonts/OFL.txt`).
+Widgets ajoutés dans `tree` (phase 56) : `toggle`, `slider`, `choice`, `bar`, `slot`, `UiValue`, `WidgetInfo`, `set_value`, `set_layout`, `layout_of`, `set_bar_max`, `PanelStyle::with_fill`, `DrawCmd::RoundRect`, `UiRenderer::sprites_layers`. Fonctionnalité `render` (défaut du crate ; le serveur et `se_mcp` s'en passent, le client l'active).
+
+Écrans : `assets/ui/*.seui` (17 : `main`, `servers`, `loading`, `pause`, `options.graphics`, `options.audio`, `options.controls`, `options.accessibility`, `hud`, `inventory`, `chat`, `radial`, `map`, `phone`, `dialogue`, `shop`, `death`).
+
+Tests : `crates/ui/tests/focus.rs`, `crates/ui/tests/screens.rs` (17 écrans chargés, navigation manette, curseurs, superpositions, liaisons ECS, inventaire à la manette). Police : `assets/fonts/Manrope.ttf` (licence OFL, `assets/fonts/OFL.txt`).
 
 ### i18n (`se_i18n`)
 
@@ -358,6 +366,7 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 | `keys` | `crates/client/src/keys.rs` | `key_name`, `apply_key`, `release_all` | Clavier winit → ressource `PressedKeys` (noms : `w`, `space`, `arrowup`…) |
 | `net_game` | `crates/client/src/net_game.rs` | `run`, `NetOptions` (`parse`, option `--resource-cache D`), `NetScripts` (champs `resources`, `host` : scripts client reçus, exécutés à 20 Hz sur le monde miroir), `NetSession` (champ `scripts`, `new`, `frame`, `status`, `screenshot`, `player_position`, `finished`), `BotPattern` | Mode multijoueur : `client --connect IP:PORT [--name, --latency-ms, --jitter-ms, --loss, --interp-ms, --bot carre, --protocol-version, --token, --seconds, --headless, --screenshot]` ; ZQSD/flèches — phase 18 : rendu 3D si le monde est en 3D, caméra locale qui suit le joueur (`FOLLOW_OFFSET`), `NetSession::player_position_3d` |
 | `chat_overlay` | `crates/client/src/chat_overlay.rs` | `ChatOverlay` (`new`, `receive`, `push_message`, `log`, `received`, `bubbles`, `heard`, `voice_samples`, `typing`, `start_typing`, `cancel_typing`, `type_text`, `backspace`, `submit`, `sprites`), `CHAT_LOG_LINES`, `BUBBLE_MAX_CHARS` | Phase 36 : journal du chat + bulles au-dessus des entités (`se_ui`), saisie (`Entrée` / `Échap`), voix mixée jouée sur le bus effets (`se_audio::AudioEngine::play_pcm`) ; champ `chat` de `NetSession` |
+| `game_ui` | `crates/client/src/game_ui.rs` | `GameUi` (`load`, `is_open`, `handle_key_event`, `release_all`, `frame`, `sprites`), `resolve_path`, `ui_size`, `UI_DIR`, `UI_FONT` | Phase 56 : écrans `.seui` dans le client (`--ui <écran>`), clavier + manette + souris, liaisons ECS, rechargement à chaud. Démo : `cargo run -p client --example ui_showcase [-- --screen hud \| --screenshots DOSSIER]` |
 | `hud` | `crates/client/src/hud.rs` | `Hud` (`new`, `sprites`), `visible_labels` | Phase 43 : composants `UiLabel` dessinés par-dessus la scène (fenêtre et `Capturer`), police du projet ou celle du moteur |
 | `admin_panel` | `crates/client/src/admin_panel.rs` | `AdminPanel` (`new`, `is_admin`, `key`, `sprites`, champ `open`), `NOTICE_DURATION` | Phase 39 : bandeau des messages du serveur (8 s) et panneau d'admin F10 (`--admin-token` / `SE_ADMIN_TOKEN`) : ↑↓, K kick, B ban 1 h, M mute 10 min, R rollback 1 min, U lever le mute |
 | `update_screen` | `crates/client/src/update_screen.rs` | `UpdateScreen` (`new`, `sprites`) | Phase 13 : bandeau de compte à rebours puis écran plein « Mise à jour en cours » (`se_ui`), dessinés par-dessus la scène en mode multijoueur |
@@ -669,6 +678,8 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `main` | `crates/editor/src/main.rs` | `main()` | `cargo run -p editor [-- --project D] [--scene F] [--seconds N]` ; config MCP dans `<projet>/.simpleengine/mcp.toml` ; clavier → jeu pendant la lecture quand la souris est sur le viewport |
 | `state` | `crates/editor/src/state.rs` | `EditorState` (`new`, `mode`, `execute`, `undo`, `redo`, `create_entity`, `delete_selected`, `open_scene`, `save_scene`, `play`, `pause`, `step`, `stop`, `update`, `start_mcp`, `stop_mcp`, `save_mcp_config`, `mcp_url`, `run_tool` / `run_tool_quiet` : un panneau appelle un outil MCP comme l'IA, client « editeur »), `PlayMode` | État de l'éditeur sans UI : moteur, historique, MCP, console ; Stop restaure la scène (IDs compris) |
 | `panels` | `crates/editor/src/panels.rs` | `EditorUi`, `Tab`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
+| `palette` | `crates/editor/src/palette.rs` | `CommandPalette`, `PaletteAction`, `PaletteEntry`, `GizmoTool`, `SHORTCUTS`, `TABS`, `EXTRA_TABS`, `fuzzy_score`, `base_entries` | Phase 57 : palette de commandes (Ctrl+K / Ctrl+P), recherche floue sans accents, outils Q/W/E/R (AZERTY A/Z/E/R), raccourcis Ctrl+1…8, F1 |
+| `panels::ui_editor` | `crates/editor/src/panels/ui_editor.rs` | `UiEditorPanel` | Phase 57 : onglet « Éditeur d'UI » (aperçu vivant d'un `.seui`, sélection d'un widget, propriétés, JSON, enregistrement annulable) |
 | `panels::pixel` | `crates/editor/src/panels/pixel.rs` | `PixelPanel` | Panneau Pixel art : outils (raccourcis B E L R C G I), symétrie, pelure d'oignon, palette, calques, frames, durées, aperçu animé ; double-clic sur un `.sesprite` dans Assets ; chaque trait = commande annulable ; suit les modifications de l'IA |
 | `panels::cine` | `crates/editor/src/panels/cine.rs` | `CinePanel` | Panneau Cinématique (phase 59) : choix du `.secine`, timeline (pistes, clés, événements, tête de lecture cliquable), lecture, aperçu rendu à l'instant courant, export vidéo, photo, enregistrement et saut dans un replay ; passe par les outils MCP (`run_tool`) ; suit les modifications de l'IA |
 | `panels::reflection` | `crates/editor/src/panels/reflection.rs` | `ReflectionPanel`, `load_flow` | Phase 44 : onglet « Réflexion IA » — déroulé d'un script en cartes sur un rail numéroté (pastille Début / Choix / Action / Fin, lignes du script, branches écrites en clair), résumé et liens vers le journal IA ; « Suivre l'exécution » marque « EN COURS » les étapes qui tournent (estompées sur 1,5 s) |
@@ -709,6 +720,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `city_generate`, `vegetation_scatter`, `vegetation_brush` | `crates/mcp/src/populate.rs` | 28 |
 | `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` | `crates/mcp/src/nav.rs` | 28 |
 | `get_environment`, `set_weather`, `set_time_of_day`, `set_season`, `set_wind` | `crates/mcp/src/environment.rs` | 22 |
+| `ui_list`, `ui_get`, `ui_set`, `ui_click`, `ui_input`, `ui_open`, `ui_get_screen`, `ui_write_screen` (groupe « interface ») | `crates/mcp/src/ui.rs` | 56 |
 | `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
 | `tilemap_create`, `tilemap_paint` (tuile, terrain auto-tilé, gomme), `tilemap_import_tmx`, `tilemap_info`, `sprite_normal_map`, `sprite_bake_style` | `crates/mcp/src/twod.rs` | 25 (lumières, parallax, météo, `PixelStyle`, `Billboard` : composants via `create_entity`/`set_component`) |
 | `list_game_templates`, `create_game`, `list_games`, `get_game`, `generate_level`, `create_npc`, `create_quest`, `balance_game` | `crates/mcp/src/gamegen.rs` | 47 |
@@ -744,6 +756,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.seres` | `se_resources::ResourceManifest::load` | `ResourceManifest::to_toml` | `crates/resources/src/manifest.rs` |
 | `.semanifest` | `se_assets::AssetManifest::load` | `se_assets::AssetManifest::save` | `crates/assets/src/manifest.rs` |
 | `crowd.toml` | `se_ecs::CrowdSettings::from_toml` | `CrowdSettings::to_toml` (outil `crowd_settings_set`) | `crates/ecs/src/crowd.rs` |
+| `.seui` | `se_ui::ScreenDoc` (`serde_json`) | outil MCP `ui_write_screen`, éditeur d'UI | `crates/ui/src/seui.rs` |
 | `.sesprite` | `se_pixel::SpriteDoc::from_json` | `SpriteDoc::to_json` (pixels en texte, une ligne par rangée) | `crates/pixel/src/sprite.rs` |
 | `.seanim` | `se_pixel::AnimSheet::from_json` | `export_sheet` + `AnimSheet::to_json` | `crates/pixel/src/anim.rs` |
 | `.sepalette` | `se_pixel::Palette::from_json` | `Palette::to_json` | `crates/pixel/src/palette.rs` |

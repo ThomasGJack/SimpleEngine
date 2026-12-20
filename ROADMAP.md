@@ -289,14 +289,18 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livré :** audio spatial (distance, panoramique, occlusion par murs/portes avec passe-bas, réverbération par pièce via `ReverbZone`), musique dynamique à états (`audio/music.toml`, `MusicTrigger`, `audio.music_state`), outils MCP `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music`. Test : `crates/audio/tests/house.rs`.
 - **Validé si :** occlusion et réverbération correctes dans une maison, musique qui change en combat.
 
-### [ ] Phase 56 — UI en jeu complète
+### [x] Phase 56 — UI en jeu complète
 - **Livrables :** HUD, inventaire glisser-déposer, menus radiaux, minimap, carte, téléphone RP, éditeur visuel d'UI, thèmes, accessibilité.
 - **Validé si :** l'IA crée un HUD complet via MCP et il est utilisable à la manette.
+- **Livré :** format d'écran `.seui` (17 écrans dans `assets/ui/`), pile d'écrans `se_ui::UiFlow` (menus, sous-menus, superpositions, liaisons ECS, inventaire « prendre / poser » à la manette et à la souris), client `--ui <écran>`, démo `ui_showcase`, outils MCP `ui_list`, `ui_get`, `ui_set`, `ui_click`, `ui_input`, `ui_open`, `ui_get_screen`, `ui_write_screen`, onglet « Éditeur d'UI ». Test : `crates/mcp/tests/ui_tools.rs`.
+- **Reste :** minimap et carte statiques (pas encore branchées sur le monde), options d'accessibilité affichées mais pas encore appliquées, un seul thème.
 
 ## Bloc N — Éditeur pro
 
 ### [ ] Phase 57 — Ergonomie de l'éditeur
 - **Validé si :** gizmos, navigateur d'assets, palette de commandes et multi-écrans utilisables sans souris pour les raccourcis courants.
+- **Fait :** palette de commandes (Ctrl+K), outils Q/W/E/R avec gizmos déplacer/tourner/échelle, flèches pour décaler la sélection (annulable), Ctrl+1…8 pour les panneaux, ouverture d'assets depuis la palette, F1 (liste des raccourcis).
+- **Reste :** vraies fenêtres sur plusieurs écrans (aujourd'hui, panneaux détachés flottants dans la fenêtre principale seulement).
 
 ### [ ] Phase 58 — Code Luau et collaboration
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).

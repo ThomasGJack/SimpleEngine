@@ -1366,6 +1366,7 @@ dependencies = [
  "se_render",
  "se_script",
  "se_terrain",
+ "se_ui",
  "serde",
  "serde_json",
  "wgpu",
@@ -4858,6 +4859,7 @@ dependencies = [
  "se_shader",
  "se_terrain",
  "se_tilemap",
+ "se_ui",
  "se_vehicle",
  "se_world",
  "serde",
@@ -5089,8 +5091,11 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
+ "bevy_ecs",
  "glam 0.34.3",
  "se_render",
+ "serde",
+ "serde_json",
  "taffy",
  "thiserror 2.0.21",
 ]
