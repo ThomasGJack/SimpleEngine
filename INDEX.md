@@ -35,6 +35,7 @@ Dernière mise à jour : phases 59 et 60, après les phases 6 à 18
 | `cine` (paquet `se_cine`) | Cinématiques `.secine`, mode photo, replays `.sereplay`, vidéo AVI MJPEG | 59 | Phase 59 faite (pistes de clés et courbes, caméra de capture, événements, filtres photo, replays par deltas, export vidéo + .mp4 via ffmpeg si présent) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16, 60 | Phase 16 faite ; phase 60 : pipeline d'assets appliqué au build (section `[pipeline]`, archive zstd) |
 | `assetpipe` (paquet `se_assetpipe`) | Pipeline d'assets : inutilisés, atlas, KTX2/BC7, imports PSD/FBX/Aseprite | 60 | Phase 60 faite (jeu de démo −90 %) |
+| `agents` (paquet `se_agents`) | Agents IA spécialisés, branches de scène, sessions rejouables, coût en tokens, mode nuit, passerelle MCP de flotte (OAuth) | 45 | Phase 45 faite |
 
 ---
 
@@ -509,3 +510,19 @@ Formats :
 | `.sereplay` | Replay : `version`, `tick_rate`, `start_tick`, `end_tick`, `frames` [{`tick`, `set` {id → composants}, `removed` {id → noms}, `despawned` [id]}] | JSON compact |
 
 Tests : unitaires dans chaque module ; `crates/mcp/tests/cine_tools.rs` (outils sans GPU : clés, erreurs lisibles, aperçu sans effet durable, export annulable, photo noir et blanc, replay continu puis saut + undo) ; validation `crates/client/tests/cine_video.rs`. Dépendance : feature `jpeg` du crate `image` (déjà utilisé).
+
+### agents (`se_agents`) — phase 45
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `role` | `crates/agents/src/role.rs` | `AgentRole` (`LevelDesign`, `Script`, `Art`, `Qa`, `Economy`, `Translation` ; `ALL`, `as_str`, `parse`, `instructions`, `allowed_tools`, `allows`, `filter_tools`) | Spécialités : consignes en français et outils MCP permis (QA en lecture seule) |
+| `provider` | `crates/agents/src/provider.rs` | `LlmProvider` (`name`, `model`, `complete`), `ScriptedProvider` (`new`, `from_calls`, `remaining`), `ChatMessage`, `ChatRole`, `ToolCall`, `ToolSpec`, `CompletionRequest`, `Completion` | Interface d'un modèle ; faux fournisseur scripté (aucune clé API payante) |
+| `cost` | `crates/agents/src/cost.rs` | `TokenUsage`, `PriceTable` (`prices.toml` : `load`, `from_toml_str`, `cost` ; `local`/`fake` = 0), `ModelPrice`, `Budget` (`max_tokens`, `max_cost`, `exceeded`), `estimate_tokens`, `PRICE_TABLE_VERSION` | Coût en tokens et budget d'un agent |
+| `executor` | `crates/agents/src/executor.rs` | `ToolExecutor` (`tools`, `call`), `EngineExecutor` (`new`, `with_scene`, `scene`), `ToolOutcome`, `engine_tool_specs`, `outcome_from_reply` | Exécute les outils de `se_mcp` sur un moteur local (Command + journal IA, client « agent:<nom> ») |
+| `agent` | `crates/agents/src/agent.rs` | `Agent` (`new`, `with_prices`, `run`), `AgentConfig`, `AgentReport`, `StopReason`, `DEFAULT_MAX_STEPS` | Boucle modèle → outils ; arrêt : fini, budget, étapes, erreur du fournisseur |
+| `session` | `crates/agents/src/session.rs` | `Session` (`new`, `push`, `extend`, `for_agent`, `usage`, `cost`, `tool_calls`, `save`, `load`), `SessionEvent`, `replay`, `ReplayReport`, `ReplayDifference`, `SESSION_VERSION` | Session IA en JSON versionné ; rejeu sans le modèle avec comparaison des résultats |
+| `branch` | `crates/agents/src/branch.rs` | `SceneBranches` (`open`, `list`, `create`, `load`, `save`, `changes`, `merge`, `delete`, `root`), `diff_scenes`, `merge_scenes`, `entity_key`, `SceneDiff`, `MergeReport`, `MAIN_BRANCH` | Branches de scène (`<nom>.sescene` + `<nom>.base.sescene`), fusion à trois voies par entité (clé = `Name`) et composant |
+| `night` | `crates/agents/src/night.rs` | `NightPlan` (`night.toml` : `from_toml_str`, `load`, `tasks`), `NightAgentPlan`, `NightTask`, `run_night`, `NightReport` (`main_is_green`, `merged`, `to_markdown`), `NightAgentResult`, `NightOutcome`, `NIGHT_PLAN_VERSION` | Mode nuit : agents en parallèle (un fil chacun) sur `nuit-<agent>`, vérification, fusion, retour arrière si `main` casse, rapport du matin |
+| `fleet` | `crates/agents/src/fleet.rs` | `FleetGateway` (`start`, `addr`, `url`, `token_url`, `issuer`, `stop`), `FleetConfig` (`fleet.toml`), `FleetServer`, `OAuthIssuer` (`issue`, `validate`, `revoke`), `OAuthClient`, `OAuthToken`, `hash_secret`, `McpHttpClient` (`connect`, `request`, `list_tools`, `call_tool`), `FLEET_CONFIG_VERSION` | Passerelle MCP de flotte (outils `<serveur>__<outil>` + `fleet_servers`), jetons OAuth 2 `client_credentials` à durée limitée, `/oauth/token`, `/.well-known/oauth-authorization-server`, toujours sur 127.0.0.1 |
+
+Tests : `crates/agents/tests/night.rs` (validation : 3 agents en parallèle + 1 fautif écarté, `main` vert, rejeu identique, budget), `crates/agents/tests/fleet.rs` (2 moteurs derrière la passerelle, OAuth, portée en lecture seule, révocation). Démo : `cargo run -p se_agents --example nuit -- <dossier>` (captures avant / après + rapport).
