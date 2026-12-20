@@ -1,5 +1,6 @@
 // Rendu 3D de SimpleEngine : PBR metallic-roughness simplifié + ombre d'une lumière
-// directionnelle (carte d'ombre, filtrage PCF 3×3).
+// directionnelle (carte d'ombre, filtrage PCF 3×3). Sortie HDR linéaire (le tone mapping est
+// fait par le post-traitement) + normales monde et rugosité pour SSAO / SSR.
 
 struct Scene {
     view_proj: mat4x4<f32>,
@@ -239,14 +240,18 @@ fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
     return f0 + (vec3<f32>(1.0) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
 }
 
-// Approximation ACES (Narkowicz) : garde les couleurs saturées sans brûler les hautes lumières.
-fn tonemap(x: vec3<f32>) -> vec3<f32> {
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+struct FragmentOut {
+    @location(0) color: vec4<f32>,
+    // xyz : normale monde, w : rugosité.
+    @location(1) normal: vec4<f32>,
+};
+
+// Sortie HDR linéaire (le tone mapping est fait par le post-traitement, phase 19).
+fn scene_out(color: vec3<f32>, alpha: f32, n: vec3<f32>, roughness: f32) -> FragmentOut {
+    var out: FragmentOut;
+    out.color = vec4<f32>(max(color, vec3<f32>(0.0)), alpha);
+    out.normal = vec4<f32>(n, roughness);
+    return out;
 }
 
 
@@ -312,7 +317,7 @@ fn apply_pattern(s: ptr<function, Surface>, o: Override, p: vec3<f32>) {
 }
 
 @fragment
-fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     var base = material.base_color * in.tint;
     if material.params.z > 0.5 {
         base = base * textureSample(base_texture, base_sampler, in.uv);
@@ -361,7 +366,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) ve
     n = normalize(s.normal);
     base = s.base_color;
     if shading == 5u {
-        return vec4<f32>(tonemap(base.rgb + s.emissive), base.a);
+        return scene_out(base.rgb + s.emissive, base.a, n, roughness);
     }
 
     // Neige accumulée (phase 22) : les surfaces tournées vers le ciel blanchissent.
@@ -442,9 +447,9 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) ve
         let tint = base.rgb * scene.ambient.rgb * 3.0;
         let color = tint * (1.0 - fr) + env * 1.5 * fr + specular * n_dot_l * shadow * scene.light_color.rgb * 4.0 + s.emissive;
         let alpha = clamp(mix(s.opacity, 1.0, fr), 0.0, 1.0);
-        return vec4<f32>(tonemap(color), alpha);
+        return scene_out(color, alpha, n, roughness);
     }
     let ambient = ambient_diffuse + ambient_specular;
     let color = direct + extra + ambient + s.emissive;
-    return vec4<f32>(tonemap(color), base.a);
+    return scene_out(color, base.a, n, roughness);
 }

@@ -234,8 +234,10 @@ fn ai_creates_rusty_metal_and_blue_magic_fire_through_mcp() {
             .zip(image.rgba())
             .filter(|(a, b)| a.abs_diff(**b) > 24)
             .count();
+        // Seuil abaissé avec le pipeline HDR (phase 19) : l'anticrénelage adoucit déjà les
+        // bords, donc le style « peint » en change un peu moins (≈ 1800 px sur 480×270).
         assert!(
-            px > 2000,
+            px > 1500,
             "style {style} sans effet visible ({px} px, écart {d})"
         );
         previous = m;

@@ -1094,6 +1094,7 @@ impl App {
                 &self.engine.registry,
                 alpha,
                 &mut self.models,
+                elapsed.as_secs_f32(),
             )?;
             self.sprite_count = count;
             status

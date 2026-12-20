@@ -151,15 +151,6 @@ struct Field {
 @group(2) @binding(1) var atlas_normal: texture_2d<f32>;
 @group(2) @binding(2) var atlas_sampler: sampler;
 
-fn tonemap(x: vec3<f32>) -> vec3<f32> {
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
 // Saison (feuillage seulement : couleurs où le vert domine) et neige sur le dessus.
 fn nature_albedo(albedo: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var c = albedo;
@@ -184,7 +175,8 @@ fn shade(albedo_in: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let n_dot_l = max(dot(n, l), 0.0);
     let direct = albedo / PI * scene.light_color.rgb * n_dot_l;
     let ambient = scene.ambient.rgb * (0.75 + 0.25 * n.y) * albedo;
-    return tonemap(direct + ambient);
+    // Couleur linéaire HDR : le tone mapping est fait par le post-traitement (phase 19).
+    return direct + ambient;
 }
 
 struct MeshIn {

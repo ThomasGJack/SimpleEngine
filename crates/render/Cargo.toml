@@ -15,6 +15,7 @@ gltf.workspace = true
 bytemuck.workspace = true
 pollster.workspace = true
 thiserror.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 se_anim.workspace = true
 zstd.workspace = true
@@ -23,6 +24,7 @@ se_shader.workspace = true
 [dev-dependencies]
 naga.workspace = true
 anyhow.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

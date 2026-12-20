@@ -4878,6 +4878,7 @@ dependencies = [
  "pollster",
  "se_anim",
  "se_shader",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "wgpu",
