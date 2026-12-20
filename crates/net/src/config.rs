@@ -145,6 +145,48 @@ pub struct ServerConfig {
     /// (variable [`crate::NET_KEY_ENV`]). Sans jeton valide, un client ne peut pas entrer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secure: bool,
+    /// Phase 69 : apprentissage des mini IA pendant la partie (section
+    /// `[brain_learning]`), désactivé par défaut.
+    #[serde(default, skip_serializing_if = "BrainLearningConfig::is_default")]
+    pub brain_learning: BrainLearningConfig,
+}
+
+/// Section `[brain_learning]` d'un `.seserver` (phase 69) : apprentissage borné des
+/// cerveaux pendant la partie. Désactivé par défaut ; le serveur la traduit en réglages
+/// `se_brain::online::OnlineLearning`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BrainLearningConfig {
+    /// Actif ?
+    pub enabled: bool,
+    /// Cerveaux autorisés à apprendre (chemins `.sebrain` relatifs aux ressources).
+    pub brains: Vec<String>,
+    /// Budget CPU moyen par tick (ms) ; dépassé, l'apprentissage se met en pause.
+    pub cpu_budget_ms: f32,
+    /// Écart maximal des poids au cerveau gelé (0,15 = 15 %).
+    pub max_change: f32,
+    /// Durée d'une fenêtre d'essai (s de jeu).
+    pub window_s: f32,
+}
+
+impl Default for BrainLearningConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            brains: Vec::new(),
+            cpu_budget_ms: 0.5,
+            max_change: 0.15,
+            window_s: 30.0,
+        }
+    }
+}
+
+impl BrainLearningConfig {
+    /// Réglages par défaut (section omise à l'écriture) ?
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl Default for ServerConfig {
@@ -175,6 +217,7 @@ impl Default for ServerConfig {
             backup_every: 0,
             backup_keep: Self::default_backup_keep(),
             secure: false,
+            brain_learning: BrainLearningConfig::default(),
         }
     }
 }

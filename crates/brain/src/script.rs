@@ -15,6 +15,7 @@ use se_script::ScriptExtensions;
 use serde_json::{Value, json};
 
 use crate::component::{Brain, BrainOutput};
+use crate::library::BrainLibrary;
 
 fn arg_entity(args: &Value) -> Result<EntityId, String> {
     let id = match args {
@@ -61,7 +62,39 @@ pub fn decide_json(world: &mut World, args: &Value) -> Result<Value, String> {
     }))
 }
 
-/// Ajoute `brain.decide` à l'API Luau.
+/// Phase 69 : relit depuis le disque les cerveaux chargés dont le chemin commence par
+/// `prefix` (`{prefix = "mini-vie/"}`, défaut : tous). Appelé par le `on_start()` d'une
+/// ressource, il rend `restart <ressource>` capable de remplacer un cerveau à chaud :
+/// les PNJ gardent leur état (ECS), seul le réseau change. Les variantes de
+/// l'apprentissage en partie repartent du nouveau cerveau gelé.
+///
+/// # Errors
+/// Aucune : les cerveaux illisibles sont listés dans `errors` (l'ancien est oublié).
+pub fn reload_json(world: &mut World, args: &Value) -> Result<Value, String> {
+    let prefix = args
+        .get("prefix")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let Some(mut lib) = world.get_resource_mut::<BrainLibrary>() else {
+        return Ok(json!({ "reloaded": [], "errors": [] }));
+    };
+    let paths: Vec<String> = lib
+        .paths()
+        .chain(lib.failures().keys().map(String::as_str))
+        .filter(|p| p.starts_with(prefix) && !p.contains('#'))
+        .map(str::to_owned)
+        .collect();
+    let (mut reloaded, mut errors) = (Vec::new(), Vec::new());
+    for p in paths {
+        match lib.reload(&p) {
+            Ok(b) => reloaded.push(json!({ "path": p, "sha256": b.spec.weights_sha256 })),
+            Err(e) => errors.push(e.to_string()),
+        }
+    }
+    Ok(json!({ "reloaded": reloaded, "errors": errors }))
+}
+
+/// Ajoute `brain.decide` et `brain.reload` à l'API Luau.
 pub fn install_script_api(world: &mut World) {
     let mut ext = world
         .remove_resource::<ScriptExtensions>()
@@ -70,5 +103,8 @@ pub fn install_script_api(world: &mut World) {
         Arc::new(|world: &mut World, _: &ComponentRegistry, args: Value| decide_json(world, &args));
     // « brain » n'est pas réservé et « decide » est un identifiant valide.
     let _ = ext.add("brain", "decide", call);
+    let reload =
+        Arc::new(|world: &mut World, _: &ComponentRegistry, args: Value| reload_json(world, &args));
+    let _ = ext.add("brain", "reload", reload);
     world.insert_resource(ext);
 }

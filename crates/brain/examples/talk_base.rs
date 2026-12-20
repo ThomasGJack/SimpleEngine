@@ -98,9 +98,11 @@ fn main() -> Result<(), String> {
     }
     // Enregistre le modèle de base du moteur.
     let root = std::env::var("OUT_ROOT").unwrap_or_else(|_| "assets".into());
+    // NAME=micro : modèle « micro » des machines faibles (phase 69).
+    let name = std::env::var("NAME").unwrap_or_else(|_| "base".into());
     let mut spec = TalkSpec {
         version: 1,
-        name: "base".into(),
+        name: name.clone(),
         base: String::new(),
         precision: se_brain::Precision::I8,
         weights: String::new(),
@@ -120,11 +122,11 @@ fn main() -> Result<(), String> {
     };
     save_talk(
         std::path::Path::new(&root),
-        "talk/base.setalk",
+        &format!("talk/{name}.setalk"),
         &mut spec,
         &talker,
     )
     .map_err(|e| e.to_string())?;
-    println!("enregistré : {root}/talk/base.setalk");
+    println!("enregistré : {root}/talk/{name}.setalk");
     Ok(())
 }

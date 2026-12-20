@@ -40,6 +40,10 @@ pub struct ProjectFile {
     /// Pipeline d'assets appliqué au build (phase 60), section `[pipeline]`.
     #[serde(default, skip_serializing_if = "PipelineSettings::is_default")]
     pub pipeline: PipelineSettings,
+    /// Phase 69 : ressources démarrées par le jeu (dossiers de `assets/resources/`) ; les
+    /// ressources officielles absentes du projet sont ajoutées au build.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<String>,
 }
 
 /// Section `[pipeline]` d'un `.seproj` (phase 60). Tout est activé par défaut.
@@ -189,6 +193,15 @@ impl ProjectFile {
             return fail(format!(
                 "pipeline.textures = « {} » ; valeurs possibles : auto, bc7, png",
                 self.pipeline.textures
+            ));
+        }
+        if let Some(bad) = self
+            .resources
+            .iter()
+            .find(|r| r.is_empty() || r.contains(['/', '\\']) || r.contains(".."))
+        {
+            return fail(format!(
+                "resources : « {bad} » doit être un nom de ressource (dossier de assets/resources)"
             ));
         }
         if let Some(bad) = self.pipeline.keep.iter().find(|k| !is_safe_relative(k)) {

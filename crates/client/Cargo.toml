@@ -38,6 +38,7 @@ se_resources.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
 se_vehicle.workspace = true
+se_brain.workspace = true
 bevy_ecs.workspace = true
 serde_json.workspace = true
 glam.workspace = true

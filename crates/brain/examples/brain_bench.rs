@@ -1,0 +1,40 @@
+//! Banc d'essai des mini vies sur cette machine (phase 69).
+//!
+//! `cargo run --release -p se_brain --example brain_bench` (`NPCS`, `THREADS` facultatifs ;
+//! mesure aussi les modèles `assets/talk/base.setalk` et `assets/talk/micro.setalk`).
+
+use se_brain::bench::{BenchOptions, run_bench};
+
+fn env(name: &str, default: usize) -> usize {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
+fn main() -> Result<(), String> {
+    let r = run_bench(&BenchOptions {
+        npcs: env("NPCS", 200),
+        threads: env("THREADS", 1),
+        root: "assets".into(),
+        petit_model: "talk/base.setalk".into(),
+        micro_model: "talk/micro.setalk".into(),
+        ..BenchOptions::default()
+    })?;
+    println!(
+        "machine : {} cœurs, {:?} Mo{}",
+        r.machine.cores,
+        r.machine.memory_mb,
+        if r.weak { " (faible)" } else { "" }
+    );
+    for a in &r.advice {
+        println!("- {a}");
+    }
+    println!(
+        "dialogues : petit {:?} mots/s, micro {:?} mots/s → {}",
+        r.petit_words_per_s,
+        r.micro_words_per_s,
+        r.tier.as_str()
+    );
+    Ok(())
+}

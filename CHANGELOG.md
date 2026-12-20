@@ -8,6 +8,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Ajouté
 - **Phase 58 — Code Luau et collaboration.** Onglet Code (coloration, auto-complétion Ctrl+Espace, syntaxe vérifiée en direct, tests Luau `*.test.luau`), onglet Git (statut, diff, commit, historique), **débogueur Luau** (point d'arrêt d'un clic dans la marge, Continuer, Pas à pas, pile, évaluation ; le serveur continue de tourner pendant l'arrêt) et **édition à plusieurs** (crate `se_collab`, fenêtre Fichier > Collaboration… : un éditeur héberge, humains et IA rejoignent avec un jeton, chacun voit les modifications et la sélection des autres). Outils MCP : `check_script`, `complete_script`, `run_script_tests`, `git_*`, `debug_*`, `collab_host`, `collab_join`, `collab_status`, `collab_leave`.
+- Phase 69 — mini vies livrées dans le jeu : ressource officielle `mini-vie` (PNJ avec besoins, routine apprise, déplacements et dialogues), cerveaux et modèles de dialogue embarqués dans le `.sepak` (`resources` dans le `.seproj`) et remplaçables à chaud (`brain.reload`, `talk.reload`, `restart <ressource>`), apprentissage pendant la partie borné (section `[brain_learning]` du `.seserver`, désactivé par défaut, retour au cerveau gelé en un clic), détection de machine faible (modèle micro, petit ou dialogues écrits), banc d'essai `brain_bench` (outil MCP, éditeur, exemple), jeu de démo `examples/mini-vie` et guide « Créer sa première mini IA en 10 minutes ».
 
 ## [0.1.0] - 2026-12-20
 

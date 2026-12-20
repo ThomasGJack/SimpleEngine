@@ -301,6 +301,10 @@ impl Options {
             if self.assets.is_none() {
                 self.assets = Some(game.assets.clone());
             }
+            // Phase 69 : ressources embarquées dans le jeu (`resources` du .seproj).
+            if self.resources.is_none() && !game.project.resources.is_empty() {
+                self.resources = Some(game.assets.join(se_build::RESOURCES_DIR));
+            }
             if !self.filter_explicit {
                 self.filter = game.project.filter.parse()?;
             }
@@ -400,6 +404,15 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_audio::register_audio_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
     se_mcp::install_populate(&mut engine)?;
+    // Phase 69 : mini IA (cerveaux, mini vies, dialogues) avant l'hôte de scripts. Les
+    // cerveaux sont relatifs aux ressources, les modèles de dialogue aux assets.
+    let brain_root = options
+        .resources
+        .clone()
+        .unwrap_or_else(|| asset_root(options).join("resources"));
+    se_brain::install_brains(&mut engine, brain_root)?;
+    se_brain::living::install_living(&mut engine)?;
+    se_brain::talk::ecs::install_talk_engine(&mut engine, &asset_root(options))?;
     se_terrain::register_terrain_components(&mut engine.registry)?;
     engine
         .world
