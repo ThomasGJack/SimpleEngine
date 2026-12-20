@@ -14,12 +14,16 @@
 //! - [`web`] : console web d'admin (HTTP 127.0.0.1, jeton).
 //! - [`command`] : commandes texte du panneau en jeu (`/kick nom raison`…).
 //! - [`tools`] : définitions des outils MCP d'administration.
+//! - [`guard`] : anti-triche (phase 41) : vitesse, téléportation, gains anormaux…
+//! - [`moderation`] : chat (limite, filtre, file d'examen pour l'IA), signalements.
 
 pub mod alerts;
 pub mod command;
 pub mod config;
 mod error;
+pub mod guard;
 pub mod history;
+pub mod moderation;
 pub mod prometheus;
 pub mod roles;
 pub mod sanctions;
@@ -30,7 +34,9 @@ pub use alerts::{Alert, AlertLevel, AlertSink};
 pub use command::{AdminCommand, parse_duration};
 pub use config::{ADMIN_CONFIG_VERSION, AdminConfig, AdminUser, hash_token};
 pub use error::AdminError;
+pub use guard::{CheatGuard, CheatKind, Detection, GuardSettings, Verdict};
 pub use history::{PlayerHistory, Snapshot};
+pub use moderation::{ChatModerator, ChatRecord, ChatVerdict, ModerationSettings, Report};
 pub use prometheus::{Metric, MetricKind, render_metrics};
 pub use roles::{AdminPermission, Role};
 pub use sanctions::{SANCTIONS_VERSION, Sanction, SanctionKind, Sanctions};

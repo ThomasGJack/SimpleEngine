@@ -19,12 +19,18 @@
 //! walk_clip = "marche"
 //! idle_clip = "repos"
 //! respawn_mode = "last_position"      # ou "spawn" : où réapparaît un joueur qui revient
+//!
+//! [lobby]                             # phase 37 : file d'attente, comptes, liste blanche…
+//! queue_size = 256                    # (voir `se_lobby::LobbyConfig`)
 //! # Phase 40 (facultatifs, lus par `se_deploy`) :
 //! restart_schedule = ["04:00"]        # redémarrages quotidiens (HH:MM, UTC par défaut)
 //! restart_utc_offset = "+01:00"       # écart fixe appliqué aux horaires (défaut : UTC)
 //! restart_warning = 300               # durée du compte à rebours annoncé (s)
 //! backup_every = 60                   # sauvegarde toutes les N minutes (0 = jamais)
 //! backup_keep = 10                    # archives gardées (local + S3)
+//! # Phase 41 : chiffrement netcode avec de vrais jetons de connexion (clé dans SE_NET_KEY,
+//! # 64 caractères hexadécimaux, jamais dans le fichier).
+//! secure = true
 //! ```
 
 use std::net::IpAddr;
@@ -109,6 +115,10 @@ pub struct ServerConfig {
     /// Où réapparaît un joueur qui revient : `"last_position"` (défaut) ou `"spawn"`.
     #[serde(default)]
     pub respawn_mode: RespawnMode,
+    /// Phase 37 : file d'attente, comptes, liste blanche, mot de passe, serveur maître,
+    /// transport (section `[lobby]`).
+    #[serde(default)]
+    pub lobby: se_lobby::LobbyConfig,
     /// Phase 40 : redémarrages quotidiens planifiés (`"HH:MM"`, UTC sauf
     /// `restart_utc_offset`), validés au démarrage par `se_deploy::RestartSchedule`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -125,6 +135,11 @@ pub struct ServerConfig {
     /// Nombre d'archives de sauvegarde gardées (local et S3).
     #[serde(default = "ServerConfig::default_backup_keep")]
     pub backup_keep: usize,
+    /// Phase 41 : mode sécurisé de netcode — paquets chiffrés et authentifiés
+    /// (ChaCha20-Poly1305) avec des jetons de connexion signés par la clé du serveur
+    /// (variable [`crate::NET_KEY_ENV`]). Sans jeton valide, un client ne peut pas entrer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secure: bool,
 }
 
 impl Default for ServerConfig {
@@ -147,11 +162,13 @@ impl Default for ServerConfig {
             walk_clip: Self::default_walk_clip(),
             idle_clip: Self::default_idle_clip(),
             respawn_mode: RespawnMode::default(),
+            lobby: se_lobby::LobbyConfig::default(),
             restart_schedule: Vec::new(),
             restart_utc_offset: String::new(),
             restart_warning: Self::default_restart_warning(),
             backup_every: 0,
             backup_keep: Self::default_backup_keep(),
+            secure: false,
         }
     }
 }
@@ -247,6 +264,7 @@ impl ServerConfig {
                 config.slots
             )));
         }
+        config.lobby.validate().map_err(|e| err(e.to_string()))?;
         Ok(config)
     }
 
@@ -266,6 +284,11 @@ impl ServerConfig {
             && scene.is_relative()
         {
             config.scene = Some(dir.join(scene));
+        }
+        if let (Some(list), Some(dir)) = (&config.lobby.whitelist, path.parent())
+            && list.is_relative()
+        {
+            config.lobby.whitelist = Some(dir.join(list));
         }
         Ok(config)
     }

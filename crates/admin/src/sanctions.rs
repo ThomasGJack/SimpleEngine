@@ -103,6 +103,35 @@ pub struct Sanctions {
 }
 
 impl Sanctions {
+    /// Toutes les sanctions d'un joueur, en cours ou non (export RGPD, phase 41).
+    #[must_use]
+    pub fn of_player(&self, player: &str) -> Vec<&Sanction> {
+        self.list
+            .iter()
+            .filter(|s| s.player.eq_ignore_ascii_case(player))
+            .collect()
+    }
+
+    /// Remplace le nom d'un joueur par un pseudonyme (effacement RGPD, phase 41) : les bans
+    /// restent appliqués par jeton. Renvoie le nombre de sanctions modifiées.
+    ///
+    /// # Errors
+    /// Écriture de `sanctions.json` impossible.
+    pub fn pseudonymize(&mut self, player: &str, pseudonym: &str) -> Result<usize, AdminError> {
+        let mut n = 0;
+        for s in &mut self.list {
+            if s.player.eq_ignore_ascii_case(player) {
+                s.player = pseudonym.to_owned();
+                s.reason = format!("{} (compte effacé)", s.reason);
+                n += 1;
+            }
+        }
+        if n > 0 {
+            self.save()?;
+        }
+        Ok(n)
+    }
+
     /// Sanctions en mémoire seulement (tests).
     #[must_use]
     pub fn in_memory() -> Self {

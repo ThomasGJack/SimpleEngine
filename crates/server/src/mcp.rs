@@ -45,6 +45,15 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Run,
         },
         ToolDef {
+            name: "spawn_builders",
+            description: "Phase 29 : ajoute `n` bots bâtisseurs. Chacun reçoit une parcelle (3 × 3 cases de 3 m, propriétaire = le bot) et un arbre, puis construit sa maison action par action, validée par le serveur comme pour un joueur : fondations, murs, porte, fenêtres, étage, toit, escalier, meubles, semis, trou, arbre abattu, colocataire, porte verrouillée et clé donnée au voisin. Suivre l'avancement avec server_metrics (champ building) et building_list.",
+            schema: object(
+                json!({ "n": { "type": "integer", "minimum": 1, "maximum": MAX_BOTS_PER_CALL } }),
+                &["n"],
+            ),
+            permission: Permission::Run,
+        },
+        ToolDef {
             name: "kick_bots",
             description: "Retire des bots : les `n` plus récents, ou tous si `n` est absent. Les vrais joueurs ne sont jamais touchés.",
             schema: object(json!({ "n": { "type": "integer", "minimum": 1 } }), &[]),
@@ -65,6 +74,8 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     ];
     // Phase 39 : administration (kick, ban, mute, rollback, annonces…).
     defs.extend(se_admin::admin_tool_defs());
+    // Phase 37 : file d'attente, liste blanche, liste de serveurs.
+    defs.extend(crate::lobby::tool_defs());
     defs
 }
 
@@ -247,6 +258,22 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
             });
             Ok((vec![ToolContent::Json(value)], summary))
         }
+        "spawn_builders" => {
+            let n = arg_count(args, true)?.unwrap_or(1);
+            if n > MAX_BOTS_PER_CALL {
+                return Err(format!(
+                    "n = {n} trop grand : {MAX_BOTS_PER_CALL} bots au plus par appel (appeler plusieurs fois)"
+                ));
+            }
+            let added = game
+                .building
+                .spawn_builders(&mut game.engine, n as usize)
+                .map_err(|e| format!("{e:#}"))?;
+            let total = game.building.builders.len();
+            let summary = format!("{added} bots bâtisseurs ajoutés ({total} au total)");
+            let value = json!({ "added": added, "builders": total });
+            Ok((vec![ToolContent::Json(value)], summary))
+        }
         "kick_bots" => {
             let n = arg_count(args, false)?;
             let removed = game
@@ -256,8 +283,14 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
             let value = json!({ "removed": removed, "bots": game.net.bot_count() });
             Ok((vec![ToolContent::Json(value)], summary))
         }
+        other if crate::lobby::is_tool(other) => crate::lobby::call(game, other, args),
         other => Err(format!(
-            "outil serveur « {other} » inconnu ; outils : list_players, server_metrics, spawn_bots, kick_bots, bot_goto"
+            "outil serveur « {other} » inconnu ; outils : {}",
+            server_tool_defs()
+                .iter()
+                .map(|d| d.name)
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
     }
 }

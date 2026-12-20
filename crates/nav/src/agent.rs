@@ -1,0 +1,690 @@
+//! Agents de navigation (PNJ) dans l'ECS : composants, ressource [`NavWorld`] et systèmes
+//! à pas fixe (20 Hz), déterministes (agents traités par `EntityId` croissant).
+//!
+//! L'état vit dans l'ECS : destination, mode, compteurs dans [`NavAgent`], tirage aléatoire
+//! dans [`NavWander`], obstacles dans [`NavObstacle`]. Le navmesh, les chemins
+//! ([`NavPath`]) et les flow fields sont des caches recalculables.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Instant;
+
+use bevy_ecs::prelude::{Component, Entity, Resource, World};
+use bevy_ecs::schedule::IntoScheduleConfigs;
+use glam::{Vec2, Vec3};
+use se_command::EntityId;
+use se_core::{Engine, FixedStep};
+use se_ecs::{ComponentRegistry, EcsError, Transform3d};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    FlatGround, FlowCache, Footprint, Ground, NavConfig, NavError, NavMesh, NavStats,
+    ObstacleShape, Rng,
+};
+
+/// Les clés d'obstacles ajoutés hors ECS (API Rust) ont ce bit : la synchronisation avec
+/// les entités [`NavObstacle`] ne les touche pas.
+pub const EXTERNAL_OBSTACLE_BIT: u64 = 1 << 63;
+
+/// Façon de suivre la destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NavMode {
+    /// Chemin A* individuel + entonnoir.
+    #[default]
+    Path,
+    /// Flow field partagé par la destination (foules vers un même lieu).
+    Flow,
+}
+
+/// État d'un agent (lecture seule pour les scripts et l'IA).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NavState {
+    /// Pas de destination.
+    #[default]
+    Idle,
+    /// En route.
+    Moving,
+    /// Attend son chemin ou son flow field (budget du tick épuisé).
+    Waiting,
+    /// Destination atteinte (la destination est remise à `null`).
+    Arrived,
+    /// Destination injoignable.
+    Unreachable,
+}
+
+/// PNJ qui se déplace sur le navmesh. Avec un `Transform3d` (position) et un `EntityId`.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NavAgent {
+    /// Où aller (`null` : rester sur place).
+    pub destination: Option<Vec3>,
+    /// Vitesse de marche (m/s).
+    pub speed: f32,
+    /// Chemin A* ou flow field.
+    pub mode: NavMode,
+    /// Distance à laquelle la destination est atteinte (m).
+    pub arrive_radius: f32,
+    /// Poids de la séparation entre agents (0 = aucune).
+    pub separation: f32,
+    /// État courant (écrit par le moteur).
+    pub state: NavState,
+    /// Destinations atteintes depuis la création (écrit par le moteur).
+    pub arrivals: u32,
+    /// Ticks consécutifs sans avancer (écrit par le moteur).
+    pub stuck_ticks: u32,
+}
+
+impl Default for NavAgent {
+    fn default() -> Self {
+        Self {
+            destination: None,
+            speed: 1.4,
+            mode: NavMode::Path,
+            arrive_radius: 1.0,
+            separation: 1.0,
+            state: NavState::Idle,
+            arrivals: 0,
+            stuck_ticks: 0,
+        }
+    }
+}
+
+/// Choisit une nouvelle destination à chaque arrivée : parmi `targets`, ou un point
+/// marchable au hasard à moins de `radius` m si `targets` est vide.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NavWander {
+    /// Lieux possibles (places, carrefours…).
+    pub targets: Vec<Vec3>,
+    /// Rayon de promenade sans `targets` (m).
+    pub radius: f32,
+    /// Avec `targets` : ne choisir que parmi les `nearest` cibles les plus proches
+    /// (0 = toutes).
+    pub nearest: u32,
+    /// État du tirage aléatoire (déterministe, sauvegardé avec la scène).
+    pub rng: Rng,
+}
+
+impl Default for NavWander {
+    fn default() -> Self {
+        Self {
+            targets: Vec::new(),
+            radius: 40.0,
+            nearest: 0,
+            rng: Rng::new(1),
+        }
+    }
+}
+
+/// Obstacle pour le navmesh (bâtiment, rocher, construction de joueur), centré sur le
+/// `Transform3d` de l'entité (lacet et échelle X/Z appliqués). L'ajouter, le déplacer ou
+/// le retirer reconstruit les tuiles touchées au tick suivant.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NavObstacle {
+    /// Forme au sol.
+    pub shape: ObstacleShape,
+}
+
+impl NavObstacle {
+    /// Empreinte dans le monde, placée par `transform`.
+    #[must_use]
+    pub fn footprint(&self, transform: &Transform3d) -> Footprint {
+        let s = transform.scale;
+        let shape = match self.shape {
+            ObstacleShape::Box { half_extents } => ObstacleShape::Box {
+                half_extents: [half_extents[0] * s.x.abs(), half_extents[1] * s.z.abs()],
+            },
+            ObstacleShape::Circle { radius } => ObstacleShape::Circle {
+                radius: radius * s.x.abs().max(s.z.abs()),
+            },
+        };
+        Footprint {
+            center: Vec2::new(transform.translation.x, transform.translation.z),
+            shape,
+            yaw: transform.rotation.y.to_radians(),
+        }
+    }
+}
+
+/// Chemin courant d'un agent (cache, non sauvegardé : recalculé si besoin).
+#[derive(Component, Debug, Clone, PartialEq, Default)]
+pub struct NavPath {
+    /// Points de passage (plan XZ).
+    pub points: Vec<Vec2>,
+    /// Prochain point visé.
+    pub next: usize,
+    /// Tuiles traversées (invalide le chemin si l'une est reconstruite).
+    pub tiles: Vec<u32>,
+    /// Destination pour laquelle le chemin a été calculé.
+    pub goal: Option<Vec2>,
+    /// Version du navmesh d'un échec (ne pas réessayer avant qu'il change).
+    pub failed_version: Option<u64>,
+}
+
+/// Sol fourni par l'application (terrain) pour la construction du navmesh. Sans cette
+/// ressource : sol plat à y = 0.
+#[derive(Resource, Clone)]
+pub struct NavGroundSource(pub Arc<dyn Ground>);
+
+/// Réglages de la foule.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CrowdSettings {
+    /// Chemins A* calculés au plus par tick (les autres agents attendent).
+    pub repath_budget: u32,
+    /// Flow fields calculés au plus par tick.
+    pub flow_budget: u32,
+    /// Flow fields gardés en cache.
+    pub flow_cache: usize,
+    /// Ticks sans avancer avant de recalculer le chemin et de contourner.
+    pub stuck_repath_ticks: u32,
+    /// Ticks sans avancer avant d'abandonner la destination (promeneurs : nouvelle cible).
+    pub give_up_ticks: u32,
+}
+
+impl Default for CrowdSettings {
+    fn default() -> Self {
+        Self {
+            repath_budget: 48,
+            flow_budget: 1,
+            flow_cache: 64,
+            stuck_repath_ticks: 30,
+            give_up_ticks: 200,
+        }
+    }
+}
+
+/// Mesures de la foule (dernier tick et cumuls).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
+pub struct CrowdStats {
+    /// Agents.
+    pub agents: usize,
+    /// Agents en route.
+    pub moving: usize,
+    /// Agents en attente (budget).
+    pub waiting: usize,
+    /// Agents dont la destination est injoignable.
+    pub unreachable: usize,
+    /// Arrivées cumulées.
+    pub arrivals: u64,
+    /// Chemins A* calculés (cumul).
+    pub paths_computed: u64,
+    /// Chemins invalidés par une modification du navmesh (cumul).
+    pub paths_invalidated: u64,
+    /// Destinations abandonnées après un blocage prolongé (cumul).
+    pub gave_up: u64,
+    /// Durée du dernier tick de foule (ms, mesure non déterministe, affichage seulement).
+    pub last_step_ms: f32,
+}
+
+/// Navigation du monde : navmesh, flow fields, réglages et mesures (ressource ECS).
+#[derive(Resource)]
+pub struct NavWorld {
+    /// Le navmesh.
+    pub mesh: NavMesh,
+    /// Flow fields en cache.
+    pub flows: FlowCache,
+    /// Réglages.
+    pub settings: CrowdSettings,
+    /// Mesures.
+    pub stats: CrowdStats,
+    /// Tuiles reconstruites depuis le dernier pas des agents.
+    pub dirty_tiles: BTreeSet<u32>,
+}
+
+impl NavWorld {
+    /// Enveloppe un navmesh.
+    #[must_use]
+    pub fn new(mesh: NavMesh, settings: CrowdSettings) -> Self {
+        Self {
+            mesh,
+            flows: FlowCache::new(settings.flow_cache),
+            settings,
+            stats: CrowdStats::default(),
+            dirty_tiles: BTreeSet::new(),
+        }
+    }
+}
+
+/// Obstacles des entités [`NavObstacle`] (clé = `EntityId`).
+pub fn collect_obstacles(world: &mut World) -> Vec<(u64, Footprint)> {
+    let mut query = world.query::<(&EntityId, &NavObstacle, Option<&Transform3d>)>();
+    let mut out: Vec<(u64, Footprint)> = query
+        .iter(world)
+        .map(|(id, o, t)| (id.0, o.footprint(t.unwrap_or(&Transform3d::IDENTITY))))
+        .collect();
+    out.sort_by_key(|(k, _)| *k);
+    out
+}
+
+/// Construit le navmesh depuis le monde (sol [`NavGroundSource`] ou plat, entités
+/// [`NavObstacle`]) et l'installe comme ressource [`NavWorld`] (remplace l'ancien).
+///
+/// # Errors
+/// Configuration invalide.
+pub fn build_nav_world(
+    world: &mut World,
+    config: NavConfig,
+    settings: CrowdSettings,
+) -> Result<NavStats, NavError> {
+    let ground: Arc<dyn Ground> = world.get_resource::<NavGroundSource>().map_or_else(
+        || Arc::new(FlatGround::new(0.0)) as Arc<dyn Ground>,
+        |g| g.0.clone(),
+    );
+    let obstacles = collect_obstacles(world);
+    let mesh = NavMesh::build(config, ground, obstacles)?;
+    let stats = mesh.stats();
+    // Les chemins des agents existants sont à refaire.
+    let mut query = world.query::<&mut NavPath>();
+    for mut path in query.iter_mut(world) {
+        *path = NavPath::default();
+    }
+    world.insert_resource(NavWorld::new(mesh, settings));
+    Ok(stats)
+}
+
+/// Enregistre `NavAgent`, `NavWander` et `NavObstacle` (ignore ceux déjà enregistrés).
+///
+/// # Errors
+/// Erreur du registre.
+pub fn register_nav_components(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
+    if !registry.contains("NavAgent") {
+        registry.register::<NavAgent>("NavAgent")?;
+    }
+    if !registry.contains("NavWander") {
+        registry.register::<NavWander>("NavWander")?;
+    }
+    if !registry.contains("NavObstacle") {
+        registry.register::<NavObstacle>("NavObstacle")?;
+    }
+    Ok(())
+}
+
+/// Marque : systèmes de navigation déjà ajoutés au moteur.
+#[derive(Resource)]
+struct NavInstalled;
+
+/// Installe la navigation : composants + systèmes à pas fixe (obstacles puis agents).
+/// Sans effet la seconde fois. Le navmesh se construit ensuite avec [`build_nav_world`].
+///
+/// # Errors
+/// Erreur du registre.
+pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
+    register_nav_components(&mut engine.registry)?;
+    if engine.world.get_resource::<NavInstalled>().is_none() {
+        engine.world.insert_resource(NavInstalled);
+        engine.add_fixed_systems((nav_sync_obstacles, nav_step_agents).chain());
+    }
+    Ok(())
+}
+
+/// Système : répercute les obstacles ajoutés, déplacés ou supprimés sur le navmesh
+/// (reconstruction locale par tuile).
+pub fn nav_sync_obstacles(world: &mut World) {
+    if world.get_resource::<NavWorld>().is_none() {
+        return;
+    }
+    let current = collect_obstacles(world);
+    let Some(mut nav) = world.get_resource_mut::<NavWorld>() else {
+        return;
+    };
+    let mut changes: Vec<(u64, Option<Footprint>)> = Vec::new();
+    for (key, f) in &current {
+        if nav.mesh.obstacles().get(key) != Some(f) {
+            changes.push((*key, Some(*f)));
+        }
+    }
+    let keys: BTreeSet<u64> = current.iter().map(|(k, _)| *k).collect();
+    for key in nav.mesh.obstacles().keys() {
+        if key & EXTERNAL_OBSTACLE_BIT == 0 && !keys.contains(key) {
+            changes.push((*key, None));
+        }
+    }
+    if changes.is_empty() {
+        return;
+    }
+    let dirty = nav.mesh.update_obstacles(changes);
+    nav.dirty_tiles.extend(dirty);
+}
+
+struct Snap {
+    entity: Entity,
+    id: u64,
+    pos: Vec2,
+}
+
+/// Grille de hachage spatial triée (déterministe) pour la séparation.
+struct Neighbors {
+    cell: f32,
+    keys: Vec<(u64, usize)>,
+}
+
+impl Neighbors {
+    fn key(cell: f32, p: Vec2) -> (i32, i32) {
+        ((p.x / cell).floor() as i32, (p.y / cell).floor() as i32)
+    }
+
+    fn pack((x, z): (i32, i32)) -> u64 {
+        (u64::from(x as u32) << 32) | u64::from(z as u32)
+    }
+
+    fn new(cell: f32, snaps: &[Snap]) -> Self {
+        let mut keys: Vec<(u64, usize)> = snaps
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (Self::pack(Self::key(cell, s.pos)), i))
+            .collect();
+        keys.sort_unstable();
+        Self { cell, keys }
+    }
+
+    fn for_each(&self, p: Vec2, mut f: impl FnMut(usize)) {
+        let (cx, cz) = Self::key(self.cell, p);
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let k = Self::pack((cx + dx, cz + dz));
+                let start = self.keys.partition_point(|(key, _)| *key < k);
+                for &(key, i) in &self.keys[start..] {
+                    if key != k {
+                        break;
+                    }
+                    f(i);
+                }
+            }
+        }
+    }
+}
+
+fn pick_destination(mesh: &NavMesh, wander: &mut NavWander, pos: Vec2) -> Option<Vec3> {
+    let p = if wander.targets.is_empty() {
+        let mut found = None;
+        for _ in 0..4 {
+            if let Some(p) = mesh.random_point(&mut wander.rng, pos, wander.radius)
+                && p.distance(pos) > wander.radius * 0.3
+            {
+                found = Some(p);
+                break;
+            }
+        }
+        found?
+    } else {
+        // Une cible différente de celle où l'on est, parmi les plus proches.
+        let mut order: Vec<(f32, usize)> = wander
+            .targets
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (Vec2::new(t.x, t.z).distance(pos), i))
+            .filter(|(d, _)| *d >= 3.0)
+            .collect();
+        if order.is_empty() {
+            return None;
+        }
+        if wander.nearest > 0 {
+            order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            order.truncate(wander.nearest as usize);
+        }
+        let t = wander.targets[order[wander.rng.below(order.len())].1];
+        Vec2::new(t.x, t.z)
+    };
+    Some(Vec3::new(p.x, mesh.height(p), p.y))
+}
+
+/// Système : déplace les agents d'un tick (chemins, flow fields, séparation, glissement
+/// le long des obstacles, arrivées, détection de blocage).
+#[allow(clippy::too_many_lines)]
+pub fn nav_step_agents(world: &mut World) {
+    if world.get_resource::<NavWorld>().is_none() {
+        return;
+    }
+    let started = Instant::now();
+    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    // Chaque agent a son cache de chemin.
+    let missing: Vec<Entity> = world
+        .query_filtered::<Entity, (
+            bevy_ecs::query::With<NavAgent>,
+            bevy_ecs::query::Without<NavPath>,
+        )>()
+        .iter(world)
+        .collect();
+    for e in missing {
+        world.entity_mut(e).insert(NavPath::default());
+    }
+    let mut snaps: Vec<Snap> = world
+        .query::<(Entity, &EntityId, &Transform3d, &NavAgent)>()
+        .iter(world)
+        .map(|(entity, id, t, _)| Snap {
+            entity,
+            id: id.0,
+            pos: Vec2::new(t.translation.x, t.translation.z),
+        })
+        .collect();
+    snaps.sort_by_key(|s| s.id);
+    world.resource_scope::<NavWorld, _>(|world, mut nav| {
+        let nav = &mut *nav;
+        let radius = nav.mesh.config().agent_radius;
+        let contact = radius * 2.0 + 0.2;
+        let grid = Neighbors::new(contact.max(1.0), &snaps);
+        let mut repath_budget = nav.settings.repath_budget;
+        let mut flow_budget = nav.settings.flow_budget;
+        let settings = nav.settings;
+        let mut stats = CrowdStats {
+            arrivals: nav.stats.arrivals,
+            paths_computed: nav.stats.paths_computed,
+            paths_invalidated: nav.stats.paths_invalidated,
+            gave_up: nav.stats.gave_up,
+            agents: snaps.len(),
+            ..CrowdStats::default()
+        };
+        let mut query = world.query::<(
+            &mut NavAgent,
+            &mut Transform3d,
+            &mut NavPath,
+            Option<&mut NavWander>,
+        )>();
+        for (i, snap) in snaps.iter().enumerate() {
+            let Ok((mut agent, mut transform, mut path, mut wander)) =
+                query.get_mut(world, snap.entity)
+            else {
+                continue;
+            };
+            let pos = snap.pos;
+            let mesh = &nav.mesh;
+            if agent.destination.is_none()
+                && let Some(w) = wander.as_deref_mut()
+            {
+                agent.destination = pick_destination(mesh, w, pos);
+            }
+            let Some(dest3) = agent.destination else {
+                if agent.state != NavState::Arrived {
+                    agent.state = NavState::Idle;
+                }
+                continue;
+            };
+            let dest = Vec2::new(dest3.x, dest3.z);
+            // Chemin invalidé par une reconstruction de tuiles ?
+            if !path.tiles.is_empty() && path.tiles.iter().any(|t| nav.dirty_tiles.contains(t)) {
+                path.points.clear();
+                path.tiles.clear();
+                stats.paths_invalidated += 1;
+            }
+            let mut dir = None;
+            // But recalé sur le navmesh (une place dont le centre est une fontaine).
+            let mut goal = dest;
+            match agent.mode {
+                NavMode::Path => {
+                    let stale = path.goal != Some(dest)
+                        || (path.points.is_empty() && path.failed_version != Some(mesh.version()));
+                    if stale {
+                        if repath_budget == 0 {
+                            agent.state = NavState::Waiting;
+                        } else {
+                            repath_budget -= 1;
+                            stats.paths_computed += 1;
+                            path.goal = Some(dest);
+                            match mesh.find_path(pos, dest) {
+                                Ok(route) => {
+                                    path.tiles = route.tiles();
+                                    path.points = route.points;
+                                    path.next = 1;
+                                    path.failed_version = None;
+                                    agent.state = NavState::Moving;
+                                }
+                                Err(_) => {
+                                    path.points.clear();
+                                    path.tiles.clear();
+                                    path.failed_version = Some(mesh.version());
+                                    agent.state = NavState::Unreachable;
+                                }
+                            }
+                        }
+                    }
+                    if !path.points.is_empty() {
+                        while path.next + 1 < path.points.len()
+                            && path.points[path.next].distance(pos) < 0.3
+                        {
+                            path.next += 1;
+                        }
+                        if let Some(last) = path.points.last() {
+                            goal = *last;
+                        }
+                        if let Some(target) = path.points.get(path.next) {
+                            dir = Some((*target - pos).normalize_or_zero());
+                            agent.state = NavState::Moving;
+                        }
+                    }
+                }
+                NavMode::Flow => match nav.flows.get(mesh, dest, &mut flow_budget) {
+                    Ok(Some(field)) => match field.direction(pos) {
+                        Some(d) => {
+                            goal = field.goal();
+                            dir = Some(d);
+                            agent.state = NavState::Moving;
+                        }
+                        None => agent.state = NavState::Unreachable,
+                    },
+                    Ok(None) => agent.state = NavState::Waiting,
+                    Err(_) => agent.state = NavState::Unreachable,
+                },
+            }
+            let mesh = &nav.mesh;
+            if agent.state == NavState::Unreachable {
+                stats.unreachable += 1;
+                if let Some(w) = wander.as_deref_mut() {
+                    // Promeneur : on tente ailleurs au prochain tick.
+                    agent.destination = pick_destination(mesh, w, pos);
+                }
+                continue;
+            }
+            let Some(mut dir) = dir else {
+                stats.waiting += 1;
+                continue;
+            };
+            // Bloqué : contourner par le côté (alterne toutes les `stuck_repath_ticks`).
+            if agent.stuck_ticks > settings.stuck_repath_ticks {
+                let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1)
+                    + snap.id as u32)
+                    .is_multiple_of(2)
+                {
+                    1.0
+                } else {
+                    -1.0
+                };
+                dir = (dir + dir.perp() * side).normalize_or_zero();
+            }
+            // Séparation (positions du début du tick : ordre sans importance).
+            let mut push = Vec2::ZERO;
+            grid.for_each(pos, |j| {
+                if j == i {
+                    return;
+                }
+                let d = pos - snaps[j].pos;
+                let dist = d.length();
+                if dist < contact {
+                    let away = if dist > 1e-4 {
+                        d / dist
+                    } else if snap.id < snaps[j].id {
+                        Vec2::X
+                    } else {
+                        -Vec2::X
+                    };
+                    push += away * (contact - dist) / contact;
+                }
+            });
+            let speed = agent.speed.max(0.0);
+            let mut vel = dir * speed + push * speed * agent.separation;
+            if vel.length() > speed * 1.3 {
+                vel = vel.normalize_or_zero() * speed * 1.3;
+            }
+            let step = vel * dt;
+            let new = if mesh.is_walkable(pos) {
+                let candidates = [
+                    pos + step,
+                    Vec2::new(pos.x + step.x, pos.y),
+                    Vec2::new(pos.x, pos.y + step.y),
+                ];
+                candidates
+                    .into_iter()
+                    .find(|c| mesh.is_walkable(*c))
+                    .unwrap_or(pos)
+            } else {
+                // Un obstacle est apparu sur l'agent : il en sort par le plus court.
+                mesh.nearest_walkable(pos, 8.0).map_or(pos, |out| {
+                    pos + (out - pos).clamp_length_max(speed * dt * 2.0)
+                })
+            };
+            let moved = new.distance(pos);
+            if moved < speed * dt * 0.25 {
+                agent.stuck_ticks += 1;
+            } else {
+                agent.stuck_ticks = 0;
+            }
+            if agent.stuck_ticks > 0 && agent.stuck_ticks % settings.stuck_repath_ticks.max(1) == 0
+            {
+                // Recalcul du chemin depuis la position actuelle.
+                path.points.clear();
+                path.goal = None;
+            }
+            transform.translation = Vec3::new(new.x, mesh.height(new), new.y);
+            if moved > 1e-4 {
+                let v = new - pos;
+                transform.rotation.y = (-v.x).atan2(-v.y).to_degrees();
+            }
+            let remaining = new.distance(goal);
+            // Arrivée, y compris « dans la foule » : bloqué tout près du but.
+            let crowded = agent.stuck_ticks > settings.stuck_repath_ticks
+                && remaining < agent.arrive_radius * 4.0 + contact;
+            if remaining <= agent.arrive_radius || crowded {
+                agent.arrivals += 1;
+                stats.arrivals += 1;
+                agent.stuck_ticks = 0;
+                agent.destination = None;
+                agent.state = NavState::Arrived;
+                path.points.clear();
+                path.goal = None;
+                if let Some(w) = wander.as_deref_mut() {
+                    agent.destination = pick_destination(mesh, w, new);
+                    if agent.destination.is_some() {
+                        agent.state = NavState::Moving;
+                    }
+                }
+            } else if agent.stuck_ticks >= settings.give_up_ticks {
+                stats.gave_up += 1;
+                agent.stuck_ticks = 0;
+                path.points.clear();
+                path.goal = None;
+                if let Some(w) = wander.as_deref_mut() {
+                    agent.destination = pick_destination(mesh, w, new);
+                }
+            }
+            if agent.state == NavState::Moving {
+                stats.moving += 1;
+            }
+        }
+        nav.dirty_tiles.clear();
+        stats.last_step_ms = started.elapsed().as_secs_f32() * 1000.0;
+        nav.stats = stats;
+    });
+}

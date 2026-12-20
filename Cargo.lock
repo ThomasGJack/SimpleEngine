@@ -768,6 +768,7 @@ dependencies = [
  "se_render2d",
  "se_resources",
  "se_script",
+ "se_terrain",
  "se_tilemap",
  "se_ui",
  "se_vehicle",
@@ -1298,6 +1299,7 @@ dependencies = [
  "se_pixel",
  "se_render",
  "se_script",
+ "se_terrain",
  "serde",
  "serde_json",
  "wgpu",
@@ -4447,6 +4449,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_building"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_render",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_cine"
 version = "0.1.0"
 dependencies = [
@@ -4570,6 +4587,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_lobby"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "renet2_netcode",
+ "se_platform",
+ "serde",
+ "serde_json",
+ "steamworks",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "ureq",
+]
+
+[[package]]
 name = "se_mcp"
 version = "0.1.0"
 dependencies = [
@@ -4584,6 +4617,7 @@ dependencies = [
  "se_assets",
  "se_audio",
  "se_build",
+ "se_building",
  "se_cine",
  "se_command",
  "se_core",
@@ -4593,10 +4627,13 @@ dependencies = [
  "se_gen",
  "se_i18n",
  "se_input",
+ "se_nav",
  "se_pixel",
+ "se_populate",
  "se_render",
  "se_resources",
  "se_script",
+ "se_terrain",
  "se_tilemap",
  "se_vehicle",
  "se_world",
@@ -4609,6 +4646,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_nav"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_net"
 version = "0.1.0"
 dependencies = [
@@ -4618,6 +4669,7 @@ dependencies = [
  "renet2_netcode",
  "se_core",
  "se_ecs",
+ "se_lobby",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4679,6 +4731,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_populate"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_nav",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_render"
 version = "0.1.0"
 dependencies = [
@@ -4732,6 +4799,20 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_terrain"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "image 0.25.9",
+ "se_ecs",
+ "se_render",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4902,18 +4983,24 @@ dependencies = [
 name = "server"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "bevy_ecs",
+ "client",
  "glam 0.34.3",
+ "image 0.25.9",
  "se_admin",
+ "se_building",
  "se_command",
  "se_core",
  "se_deploy",
  "se_ecs",
+ "se_lobby",
  "se_mcp",
  "se_net",
  "se_persist",
  "se_physics",
+ "se_render",
  "se_resources",
  "se_script",
  "se_vehicle",

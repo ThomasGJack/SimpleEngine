@@ -76,6 +76,13 @@ pub struct ClientOptions {
     /// Reconnexion automatique après une coupure : durée maximale des essais
     /// ([`RECONNECT_WINDOW`] par défaut ; zéro = désactivée).
     pub reconnect_for: Duration,
+    /// Jeton de connexion du mode sécurisé (phase 41), émis par
+    /// `NetServer::issue_connect_token` ; `None` = serveur non sécurisé.
+    pub connect_token: Option<Vec<u8>>,
+    /// Phase 37 : preuve de compte (Steam, Discord, dev) jointe au `hello`.
+    pub account: Option<se_lobby::AccountProof>,
+    /// Phase 37 : mot de passe du serveur.
+    pub password: Option<String>,
 }
 
 impl ClientOptions {
@@ -90,8 +97,22 @@ impl ClientOptions {
             lag: LagSettings::default(),
             interpolation_delay: DEFAULT_INTERPOLATION_DELAY,
             reconnect_for: RECONNECT_WINDOW,
+            connect_token: None,
+            account: None,
+            password: None,
         }
     }
+}
+
+/// Phase 37 : place dans la file d'attente du serveur (serveur plein).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueStatus {
+    /// Position (1 = prochain à entrer).
+    pub position: u32,
+    /// Personnes en file.
+    pub total: u32,
+    /// Places de jeu du serveur.
+    pub slots: u32,
 }
 
 /// État de la connexion.
@@ -253,8 +274,11 @@ pub struct NetClient {
     /// Entité pilotée (véhicule) au dernier instantané : l'avatar n'est alors pas prédit
     /// (il est assis), c'est le gameplay qui prédit l'entité pilotée.
     control: Option<ControlUpdate>,
+    /// Phase 37 : position en file d'attente (effacée à l'entrée en jeu).
+    queue: Option<QueueStatus>,
     /// Messages du serveur reçus (les 20 derniers).
     notices: VecDeque<ServerNotice>,
+    chat: VecDeque<(String, String)>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -289,6 +313,49 @@ impl NetClient {
         };
         self.client
             .send_message(CHANNEL_RELIABLE, encode_json(&message));
+        true
+    }
+
+    /// Envoie un message du chat (phase 41) ; le serveur le filtre avant de le diffuser.
+    /// Renvoie `false` hors jeu.
+    pub fn send_chat(&mut self, text: &str) -> bool {
+        self.send_reliable_message(&ClientMessage::Chat {
+            text: text.to_owned(),
+        })
+    }
+
+    /// Signale un joueur (phase 41). Renvoie `false` hors jeu.
+    pub fn send_report(&mut self, target: &str, reason: &str) -> bool {
+        self.send_reliable_message(&ClientMessage::Report {
+            target: target.to_owned(),
+            reason: reason.to_owned(),
+        })
+    }
+
+    /// Messages du chat reçus (auteur, texte), les 50 derniers.
+    #[must_use]
+    pub fn chat(&self) -> &VecDeque<(String, String)> {
+        &self.chat
+    }
+
+    /// Envoie des octets bruts, sans vérification : sert uniquement aux tests de
+    /// l'anti-triche (simuler un client modifié qui inonde ou falsifie ses paquets).
+    #[doc(hidden)]
+    pub fn send_raw(&mut self, reliable: bool, bytes: Vec<u8>) {
+        let channel = if reliable {
+            CHANNEL_RELIABLE
+        } else {
+            CHANNEL_UNRELIABLE
+        };
+        self.client.send_message(channel, bytes);
+    }
+
+    fn send_reliable_message(&mut self, message: &ClientMessage) -> bool {
+        if self.state != ClientState::Connected {
+            return false;
+        }
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(message));
         true
     }
 
@@ -334,8 +401,16 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            queue: None,
             notices: VecDeque::new(),
+            chat: VecDeque::new(),
         })
+    }
+
+    /// Phase 37 : position dans la file d'attente, tant que le serveur est plein.
+    #[must_use]
+    pub fn queue_status(&self) -> Option<QueueStatus> {
+        self.queue
     }
 
     /// Reconnexions automatiques réussies depuis le début.
@@ -424,14 +499,23 @@ fn open_transport(options: &ClientOptions) -> Result<NetcodeClientTransport, Net
             reason: e.to_string(),
         })?;
         let socket = LaggySocket::new(socket, options.lag).map_err(NetError::transport)?;
-        let client_id = u64::from_le_bytes(generate_random_bytes::<8>());
-        let authentication = ClientAuthentication::Unsecure {
-            socket_id: 0,
-            server_addr: options.server,
-            client_id,
-            user_data: None,
-            protocol_id: NETCODE_PROTOCOL_ID,
-        };
+        let authentication =
+            if let Some(bytes) = &options.connect_token {
+                let connect_token = renet2_netcode::ConnectToken::read(&mut bytes.as_slice())
+                    .map_err(|e| NetError::Decode {
+                        what: "jeton de connexion",
+                        reason: format!("{e:?}"),
+                    })?;
+                ClientAuthentication::Secure { connect_token }
+            } else {
+                ClientAuthentication::Unsecure {
+                    socket_id: 0,
+                    server_addr: options.server,
+                    client_id: u64::from_le_bytes(generate_random_bytes::<8>()),
+                    user_data: None,
+                    protocol_id: NETCODE_PROTOCOL_ID,
+                }
+            };
         NetcodeClientTransport::new(now_since_epoch(), authentication, socket)
             .map_err(NetError::transport)
     }
@@ -564,6 +648,8 @@ impl NetClient {
                 protocol_version: self.options.protocol_version,
                 name: self.options.name.clone(),
                 session_token: self.options.session_token.clone(),
+                account: self.options.account.clone(),
+                password: self.options.password.clone(),
             };
             self.client
                 .send_message(CHANNEL_RELIABLE, encode_json(&hello));
@@ -720,6 +806,7 @@ impl NetClient {
                 self.state = ClientState::Connected;
                 self.silence = Duration::ZERO;
                 self.update = None;
+                self.queue = None;
             }
             ServerMessage::Reject { message, .. } => {
                 self.state = ClientState::Rejected(message);
@@ -774,6 +861,12 @@ impl NetClient {
                     self.notices.pop_front();
                 }
             }
+            ServerMessage::Chat { from, text } => {
+                self.chat.push_back((from, text));
+                while self.chat.len() > 50 {
+                    self.chat.pop_front();
+                }
+            }
             ServerMessage::Restarting { message } => {
                 self.update = Some(UpdateNotice {
                     message,
@@ -782,6 +875,17 @@ impl NetClient {
                 });
                 // Le serveur s'arrête : inutile d'attendre la fin du délai de `netcode`.
                 self.start_reconnect("le serveur redémarre".to_owned());
+            }
+            ServerMessage::Queued {
+                position,
+                total,
+                slots,
+            } => {
+                self.queue = Some(QueueStatus {
+                    position,
+                    total,
+                    slots,
+                });
             }
         }
     }
