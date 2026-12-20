@@ -5,6 +5,8 @@
 
 Dernière mise à jour : phase 32 (créateur de personnage), après les phases 25, 31, 34, 59 et 60
 
+Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTION-JEUX.md` (exception « Jeux libres » : jeux vendables sans redevance, attribution obligatoire), `TRADEMARK.md` (nom et logo réservés au projet officiel), `CONTRIBUTING.md` (issues, PR, licence des contributions).
+
 ---
 
 ## Crates
@@ -919,6 +921,7 @@ Installé par le client, le serveur et l'éditeur (`se_gameplay::install(&mut en
 | `dialogue` | `crates/gameplay/src/dialogue.rs` | `DialogueDef` (`validate`), `NodeDef`, `ChoiceDef`, `Condition`, `Action`, `DialogueState`, `dialogue_view` | Phase 49 : dialogues à choix conditionnels avec actions ; services `dialogue.list/start/view/choose/end` |
 | `progression` | `crates/gameplay/src/progression.rs` | `SkillDef` (`level_for`), `Skills`, `SkillProgress`, `SkillReq`, `add_xp`, `check_skill`, `JobDef`, `Job`, `join_job`, `job_system` | Phase 49 : compétences (XP, niveaux ; recettes `skill` + `xp`) et métiers (salaire créé, XP par paie) ; services `skill.list/get/add_xp`, `job.list/join/leave/get` |
 | `survival` | `crates/gameplay/src/survival.rs` | `Vitals`, `DayCycle` (`hour`, `is_night`), `ResourceNode`, `Crop`, `Creature`, `CreatureSpawner`, `ConsumableDef`, `ResourceNodeDef`, `CropDef`, `CreatureDef`, `survival_system`, `REACH` | Phase 50 : faim, soif, santé, endurance, mort ; cycle jour/nuit ; ressources qui repoussent (outil requis éventuel) ; cultures (arrosage) ; créatures et terriers ; sections de données `consumables`, `nodes`, `crops`, `creatures` ; services `survival.spawn_player/status/time/set_time/eat/gather/plant/water/harvest/attack/place/revive` |
+| `rp` | `crates/gameplay/src/rp.rs` | `Estate`, `Phone`, `PhoneMessage`, `Dispatch`, `EmergencyCall`, `CriminalRecord`, `rp_system`, `POLICE_JOB`, `MEDIC_JOB` | Phase 51 : biens immobiliers à acheter/revendre avec clés et verrou (distincts des parcelles `Property` de se_building), téléphone (SMS, appels d'urgence), centrale, police (amendes, prison, perquisition), médecins (réanimation facturée) ; services `estate.create/get/list/buy/sell/lock/give_key/enter`, `phone.give/get/sms/emergency`, `dispatch.list/accept/close`, `police.fine/arrest/release/record`, `medic.revive/heal` |
 | `events` | `crates/gameplay/src/events.rs` | `GameEvents` (`push`, `since`, `last_seq`), `GameEvent`, `EVENT_CAPACITY` | Évènements de gameplay (fabrication, échange, achat…) |
 | `rng` | `crates/gameplay/src/rng.rs` | `Rng` (`new`, `next_u64`, `below`, `unit`, `chance`) | Hasard déterministe sérialisable |
 
@@ -932,7 +935,9 @@ Ressource officielle phase 49 : `assets/resources/quetes/` (`data/competences.js
 
 Ressource officielle phase 50 : `assets/resources/survie/` (`data/survie.json` : 6 consommables, 7 ressources récoltables, culture `ble`, créatures `lapin` et `cerf` ; `server/main.luau` transforme les entités `{"Data": {"survival_node": "…"}}` / `{"survival_spawner": "…"}`).
 
-Tests : `crates/gameplay/tests/survival_bot.rs` (**validation phase 50** : un bot survit 3 jours de jeu en récoltant, cultivant et chassant, un témoin inactif meurt ; `SE_SURVIVAL_TICKS`, `SE_SURVIVAL_REPORT`), `crates/mcp/tests/survival_tools.rs` (l'IA récolte, chasse, mange par MCP, annule), `crates/mcp/tests/quest_chain.rs` (**validation phase 49** : chaîne à embranchements écrite par l'IA puis jouée par MCP ; `SE_QUEST_REPORT`), `crates/gameplay/tests/economy_bots.rs` (**validation phase 48** : 1000 bots, 72 000 ticks, échanges, fabrication, boutiques, tentatives de triche, audit toutes les 5 min ; `SE_BOTS_TICKS`, `SE_BOTS_REPORT`), `crates/gameplay/tests/luau_api.rs` (script Luau qui récolte, fabrique et vend), `crates/mcp/tests/gameplay_tools.rs` (l'IA définit objets et recettes, échange, achète, annule).
+Ressource officielle phase 51 : `assets/resources/rp/` (`data/rp.json` : métier `policier`, objets menottes et trousse de secours ; `server/main.luau` met en vente les entités `{"Data": {"property_price": …}}` et donne un téléphone aux `{"phone": true}`).
+
+Tests : `crates/gameplay/tests/rp_server.rs` (**validation phase 51** : serveur RP headless, 200 bots dont 15 policiers et 15 médecins, 10 min de jeu, audit de l'économie ; `SE_RP_TICKS`, `SE_RP_REPORT`), `crates/mcp/tests/rp_tools.rs` (l'IA achète, perquisitionne, envoie un SMS, traite un appel, verbalise, annule, emprisonne par MCP), `crates/gameplay/tests/survival_bot.rs` (**validation phase 50** : un bot survit 3 jours de jeu en récoltant, cultivant et chassant, un témoin inactif meurt ; `SE_SURVIVAL_TICKS`, `SE_SURVIVAL_REPORT`), `crates/mcp/tests/survival_tools.rs` (l'IA récolte, chasse, mange par MCP, annule), `crates/mcp/tests/quest_chain.rs` (**validation phase 49** : chaîne à embranchements écrite par l'IA puis jouée par MCP ; `SE_QUEST_REPORT`), `crates/gameplay/tests/economy_bots.rs` (**validation phase 48** : 1000 bots, 72 000 ticks, échanges, fabrication, boutiques, tentatives de triche, audit toutes les 5 min ; `SE_BOTS_TICKS`, `SE_BOTS_REPORT`), `crates/gameplay/tests/luau_api.rs` (script Luau qui récolte, fabrique et vend), `crates/mcp/tests/gameplay_tools.rs` (l'IA définit objets et recettes, échange, achète, annule).
 ### cine (`se_cine`) — phase 59
 
 | Module | Fichier | Éléments publics | Rôle |
