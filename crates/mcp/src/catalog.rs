@@ -95,6 +95,19 @@ const GROUPS: &[(&str, &[&str])] = &[
         &["list_players", "server_metrics", "spawn_bots", "kick_bots"],
     ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
+    (
+        "génération",
+        &[
+            "generate_model",
+            "generate_model_from_image",
+            "generate_texture",
+            "generate_sound",
+            "generate_music",
+            "generate_voice",
+            "get_style_guide",
+            "set_style_guide",
+        ],
+    ),
     ("catalogue", &["find_tools", "tool_coverage"]),
     (
         "jouer",

@@ -22,6 +22,7 @@ mod dispatch;
 mod editing;
 mod flow_tools;
 mod game_data;
+mod generation;
 mod journal;
 mod model_info;
 mod pixel;
