@@ -6,6 +6,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Ajouté
+- **Phase 58 — Code Luau et collaboration.** Onglet Code (coloration, auto-complétion Ctrl+Espace, syntaxe vérifiée en direct, tests Luau `*.test.luau`), onglet Git (statut, diff, commit, historique), **débogueur Luau** (point d'arrêt d'un clic dans la marge, Continuer, Pas à pas, pile, évaluation ; le serveur continue de tourner pendant l'arrêt) et **édition à plusieurs** (crate `se_collab`, fenêtre Fichier > Collaboration… : un éditeur héberge, humains et IA rejoignent avec un jeton, chacun voit les modifications et la sélection des autres). Outils MCP : `check_script`, `complete_script`, `run_script_tests`, `git_*`, `debug_*`, `collab_host`, `collab_join`, `collab_status`, `collab_leave`.
+
 ## [0.1.0] - 2026-12-20
 
 Première version publique : phases 0 à 60 de la [feuille de route](ROADMAP.md) (fondations, multijoueur 1000 joueurs, ressources à chaud, éditeur, pixel art, 3D, rendu HDR, monde ouvert, personnages, IA pilote via MCP, gameplay, éditeur pro).
