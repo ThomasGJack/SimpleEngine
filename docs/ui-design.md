@@ -84,7 +84,7 @@ Les indications de touches (A, B, X, Y, LB, RB, Échap…) suivent le dernier p�
 
 ## 5. Pilotage par l'IA (étape 2)
 
-Outils MCP prévus (un outil = une action, chaque écriture passe par `Command`) :
+Outils MCP implémentés (`crates/mcp/src/ui.rs`, un outil = une action, chaque écriture de fichier passe par `Command`) :
 
 | Outil | Rôle | Permission |
 |---|---|---|
@@ -92,7 +92,43 @@ Outils MCP prévus (un outil = une action, chaque écriture passe par `Command`)
 | `ui_get` | Valeur et propriétés d'un widget | `read` |
 | `ui_set` | Change la valeur d'un widget (curseur, interrupteur, liste…) | `run` |
 | `ui_click` | Active un bouton ou un élément de liste | `run` |
-| `ui_open` | Ouvre un écran (`options.audio`, `inventory`…) | `run` |
-| `ui_create` / `ui_save` | Crée ou modifie un écran d'UI décrit en JSON (éditeur visuel d'UI) | `scenes` |
+| `ui_input` | Envoie des entrées comme une manette : `up`, `down`, `left`, `right`, `accept`, `back` | `run` |
+| `ui_open` | Ouvre un écran (modes `open`, `replace`, `reset`, `back`) | `run` |
+| `ui_get_screen` | Renvoie le JSON `.seui` d'un écran | `read` |
+| `ui_write_screen` | Crée ou remplace un écran `.seui` (validé, annulable, `confirm` pour écraser), visible tout de suite | `scenes` |
 
 Erreur type : « widget `options.audio.mast` introuvable ; widgets de l'écran `options.audio` : master, music, sfx, ui, voice ».
+
+## 6. Implémentation (étape 2)
+
+### Format `.seui`
+
+Un écran = un fichier JSON dans `assets/ui/<nom>.seui` :
+
+```json
+{ "version": 1, "name": "pause", "overlay": true, "focus": "pause.resume", "back": "back",
+  "root": { "type": "panel", "children": [
+    { "type": "button", "id": "pause.resume", "text": "Reprendre", "action": "back" },
+    { "type": "button", "id": "pause.options", "text": "Options", "action": "open:options.graphics" },
+    { "type": "slider", "id": "volume", "key": "audio.master", "min": 0, "max": 100 } ] } }
+```
+
+- Types : `panel`, `text`, `button`, `toggle`, `slider`, `choice`, `bar`, `slot`, `slots`, `image`, `setting`, `hints`, `radial`.
+- Couleurs : `#rrggbb`, jeton du thème (`accent`, `panel`, `muted`…), opacité `accent@40`.
+- Actions : `back`, `open:<écran>` (sous-menu), `replace:<écran>`, `reset:<écran>`, `none`, sinon événement `action` envoyé au jeu (ex. `quit`).
+- Liaisons : `"bind": "Joueur.Data.health"` lit la valeur dans l'ECS à chaque image (le HUD suit le jeu, l'état reste dans l'ECS).
+- `overlay: true` : l'écran se dessine par-dessus le précédent (pause sur le HUD, inventaire…).
+
+### Où le voir
+
+- Jeu : `cargo run -p client -- --ui main` (ou `--ui hud`) ; démo complète : `cargo run -p client --example ui_showcase`.
+- Éditeur : onglet « Éditeur d'UI » (aperçu vivant, clic sur un widget, propriétés, JSON, enregistrement annulable).
+- Captures réelles : `docs/ui/moteur/`.
+
+### Raccourcis de l'éditeur (phase 57)
+
+Ctrl+K ou Ctrl+P : palette de commandes (commandes, entités, scènes, sprites). Q/W/E/R (AZERTY A/Z/E/R) : sélectionner, déplacer, tourner, échelle. Flèches : décaler la sélection. Ctrl+1…8 : panneaux. Ctrl+D : dupliquer. F : cadrer la sélection, Maj+F : cadrer la scène. F1 : liste des raccourcis. F5 / Maj+F5 / F6 / F7 : Play, Stop, Pause, Step.
+
+### Limites connues
+
+Minimap et carte statiques, options d'accessibilité pas encore appliquées, un seul thème, panneaux détachés flottants dans la fenêtre principale (pas encore de vraies fenêtres multi-écrans).

@@ -45,6 +45,7 @@ mod server;
 mod terrain;
 mod tools;
 mod twod;
+mod ui;
 mod vehicle;
 mod world;
 

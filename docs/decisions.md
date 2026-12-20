@@ -14,8 +14,8 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Cible | 1000 joueurs par serveur |
 | Genres | Rythme lent : MMO, survie, RP, Life, type Sims |
 | Plateforme | Windows (client), cible Steam ; serveur Windows + Linux |
-| Distribution du moteur | Installeur maison **SimpleEngine Setup** (Rust, made by SimpleGames, écrans Braise + Atelier + Hub choisis par Thomas le 2026-12-20) ; releases GitHub par tag `vX.Y.Z` avec installeur, version portable, zip des sources et `SHA256SUMS.txt` |
-| Dépôt | `main` protégée, fusion par pull request uniquement, **seul Thomas fusionne** (2026-12-20) |
+| Distribution du moteur | Installeur maison **SimpleEngine Setup** (Rust, made by SimpleGames, écrans Braise + Atelier + Hub retenus le 2026-12-20) ; releases GitHub par tag `vX.Y.Z` avec installeur, version portable, zip des sources et `SHA256SUMS.txt` |
+| Dépôt | `main` protégée, fusion par pull request uniquement, seuls le mainteneur et son assistant IA fusionnent, via le contournement administrateur ; les autres PR exigent son approbation (2026-12-20) |
 
 ## Moteur
 

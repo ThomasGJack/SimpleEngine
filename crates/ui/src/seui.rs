@@ -1,0 +1,973 @@
+//! Écrans d'UI décrits en JSON (`.seui`), écrits par l'IA, l'éditeur visuel d'UI ou à la main.
+//!
+//! ```json
+//! { "version": 1, "name": "pause", "focus": "pause.resume", "back": "back",
+//!   "root": { "type": "panel", "direction": "column", "align": "center", "justify": "center",
+//!             "background": "#0c0d10@0.6", "children": [
+//!       { "type": "button", "id": "pause.resume", "label": "Reprendre", "action": "back", "variant": "primary" }
+//!   ] } }
+//! ```
+//!
+//! Couleurs : `#rrggbb`, `#rrggbbaa`, un jeton du thème (`accent`, `text_muted`…), avec une opacité
+//! facultative après `@` (`accent@0.16`). Dimensions : nombre (unités virtuelles, écran de 1280 × 720)
+//! ou pourcentage (`"50%"`).
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use taffy::prelude::*;
+
+use crate::UiError;
+use crate::draw::{Color, hex};
+use crate::theme::Theme;
+use crate::tree::{ButtonStyle, PanelStyle, TextStyle, Ui, UiValue, WidgetId};
+
+/// Version actuelle du format `.seui`.
+pub const SEUI_VERSION: u32 = 1;
+/// Extension des fichiers d'écran.
+pub const SEUI_EXTENSION: &str = "seui";
+
+/// Un écran d'UI.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenDoc {
+    /// Version du format (1).
+    pub version: u32,
+    /// Nom de l'écran (`options.audio`) ; doit correspondre au nom du fichier.
+    pub name: String,
+    /// Widget qui a le focus à l'ouverture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<String>,
+    /// Action de la touche Retour (Échap, B) : `back` par défaut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<String>,
+    /// Écran dessiné par-dessus le précédent (pause sur le HUD) au lieu de le remplacer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overlay: bool,
+    /// Racine.
+    pub root: Node,
+}
+
+/// Type d'un nœud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeType {
+    /// Conteneur flexbox.
+    #[default]
+    Panel,
+    /// Texte.
+    Text,
+    /// Bouton.
+    Button,
+    /// Interrupteur.
+    Toggle,
+    /// Curseur.
+    Slider,
+    /// Sélecteur ‹ valeur ›.
+    Choice,
+    /// Barre de valeur (vie, progression).
+    Bar,
+    /// Emplacement d'inventaire.
+    Slot,
+    /// Grille d'emplacements.
+    Slots,
+    /// Image PNG.
+    Image,
+    /// Ligne d'option : libellé + contrôle (`control`), surlignée au focus.
+    Setting,
+    /// Barre d'aide des touches (`items` : `[["A", "Valider"], …]`).
+    Hints,
+    /// Menu radial (`items` : boutons placés en cercle).
+    Radial,
+}
+
+/// Nœud d'un écran. Tous les champs sont facultatifs sauf `type`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+pub struct Node {
+    /// Type.
+    #[serde(rename = "type")]
+    pub kind: NodeType,
+    /// Identifiant stable (`options.audio.master`) : lu et piloté par le jeu et l'IA.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Texte d'un `text`, libellé d'un `button` ou d'un `setting`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Action d'un bouton : `back`, `open:<écran>`, `replace:<écran>`, ou une action du jeu (`quit`, `play`…).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    /// Texte à droite d'un bouton (« Village · jour 12 »).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    /// Variante d'un bouton : `primary`, `secondary` (défaut), `ghost`, `tab`, `danger`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    /// Onglet actif (variante `tab`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
+    /// Valeur initiale : booléen (`toggle`), nombre (`slider`, `bar`), libellé d'option (`choice`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
+    /// Minimum d'un curseur.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// Maximum d'un curseur ou d'une barre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// Pas d'un curseur.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
+    /// Unité affichée après la valeur d'un curseur.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suffix: Option<String>,
+    /// Options d'un `choice`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    /// Liaison ECS d'une barre ou d'un texte : `<Nom de l'entité>.<Composant>.<champ>` (ex. `Joueur.Data.health`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bind: Option<String>,
+    /// Maximum lié (barre), même syntaxe que `bind`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bind_max: Option<String>,
+    /// Objet d'un `slot` ; `items` d'un `slots` : `[["pomme", 12, "#d94a3a"], …]` ; `hints` / `radial` : voir le type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    /// Quantité d'un `slot`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qty: Option<u32>,
+    /// Éléments d'un `slots`, `hints` ou `radial`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<Value>,
+    /// Nombre d'emplacements d'un `slots` (au moins le nombre d'`items`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+    /// Colonnes d'un `slots`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub columns: Option<usize>,
+    /// Chemin d'une image (relatif aux assets).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Contrôle d'un `setting`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<Box<Node>>,
+    /// Enfants d'un `panel`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Node>,
+
+    // --- Style du texte ---
+    /// Taille de police.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<f32>,
+    /// Couleur du texte ou de la barre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Retour à la ligne automatique.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub wrap: bool,
+
+    // --- Mise en page (taffy) ---
+    /// Largeur (nombre ou « 50% »).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<Value>,
+    /// Hauteur.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<Value>,
+    /// Largeur minimale.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_width: Option<Value>,
+    /// Facteur d'étirement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grow: Option<f32>,
+    /// `row` ou `column` (défaut).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    /// Espacement entre enfants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f32>,
+    /// Marge intérieure : nombre ou `[haut, droite, bas, gauche]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub padding: Option<Value>,
+    /// Alignement transversal : `start`, `center`, `end`, `stretch`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<String>,
+    /// Répartition : `start`, `center`, `end`, `between`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub justify: Option<String>,
+    /// Passage à la ligne des enfants.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub flex_wrap: bool,
+    /// Position absolue (`left`, `top`, `right`, `bottom`) par rapport au parent.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub absolute: bool,
+    /// Bord gauche (position absolue).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left: Option<Value>,
+    /// Bord haut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top: Option<Value>,
+    /// Bord droit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right: Option<Value>,
+    /// Bord bas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<Value>,
+
+    // --- Apparence d'un panneau ---
+    /// Couleur de fond.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// Rayon des coins.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f32>,
+    /// Couleur de bordure (1 unité).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border: Option<String>,
+}
+
+impl ScreenDoc {
+    /// Lit et valide un `.seui`.
+    ///
+    /// # Errors
+    /// [`UiError::Screen`] avec le chemin et la raison (JSON, version, nom).
+    pub fn load(path: &Path) -> Result<Self, UiError> {
+        let text = std::fs::read_to_string(path).map_err(|e| UiError::Screen {
+            path: path.display().to_string(),
+            reason: e.to_string(),
+        })?;
+        Self::parse(&text, &path.display().to_string())
+    }
+
+    /// Lit et valide un écran depuis du texte JSON (`origin` pour les messages).
+    ///
+    /// # Errors
+    /// [`UiError::Screen`].
+    pub fn parse(text: &str, origin: &str) -> Result<Self, UiError> {
+        let doc: Self = serde_json::from_str(text).map_err(|e| UiError::Screen {
+            path: origin.to_owned(),
+            reason: format!(
+                "{e} (types de nœud : panel, text, button, toggle, slider, choice, bar, slot, slots, image, setting, hints, radial)"
+            ),
+        })?;
+        doc.validate(origin)?;
+        Ok(doc)
+    }
+
+    /// Vérifie la version, le nom, l'unicité des identifiants et les couleurs.
+    ///
+    /// # Errors
+    /// [`UiError::Screen`].
+    pub fn validate(&self, origin: &str) -> Result<(), UiError> {
+        let err = |reason: String| UiError::Screen {
+            path: origin.to_owned(),
+            reason,
+        };
+        if self.version != SEUI_VERSION {
+            return Err(err(format!(
+                "version {} non prise en charge (attendu {SEUI_VERSION})",
+                self.version
+            )));
+        }
+        if self.name.is_empty()
+            || !self
+                .name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        {
+            return Err(err(format!(
+                "nom « {} » invalide : lettres, chiffres, « . », « _ », « - »",
+                self.name
+            )));
+        }
+        let theme = Theme::forge_doux();
+        let mut ids = std::collections::HashSet::new();
+        let mut stack = vec![&self.root];
+        while let Some(node) = stack.pop() {
+            if let Some(id) = &node.id
+                && !ids.insert(id.clone())
+            {
+                return Err(err(format!("identifiant « {id} » en double")));
+            }
+            for c in [&node.color, &node.background, &node.border]
+                .into_iter()
+                .flatten()
+            {
+                parse_color(c, &theme).map_err(err)?;
+            }
+            if node.kind == NodeType::Setting && node.control.is_none() {
+                return Err(err(format!(
+                    "le setting « {} » n'a pas de `control`",
+                    node.text.as_deref().unwrap_or("?")
+                )));
+            }
+            if node.kind == NodeType::Choice && node.options.is_empty() {
+                return Err(err(format!(
+                    "le choice « {} » n'a pas d'`options`",
+                    node.id.as_deref().unwrap_or("?")
+                )));
+            }
+            stack.extend(node.children.iter());
+            stack.extend(node.control.as_deref());
+        }
+        Ok(())
+    }
+
+    /// Identifiants de tous les nœuds, dans l'ordre du fichier.
+    #[must_use]
+    pub fn ids(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        collect_ids(&self.root, &mut out);
+        out
+    }
+}
+
+fn collect_ids(node: &Node, out: &mut Vec<String>) {
+    if let Some(id) = &node.id {
+        out.push(id.clone());
+    }
+    if let Some(c) = &node.control {
+        collect_ids(c, out);
+    }
+    for c in &node.children {
+        collect_ids(c, out);
+    }
+}
+
+/// Couleur d'un `.seui` : `#rrggbb`, `#rrggbbaa`, jeton du thème, `jeton@opacité`.
+///
+/// # Errors
+/// Message lisible qui liste les jetons.
+pub fn parse_color(text: &str, theme: &Theme) -> Result<Color, String> {
+    let (base, alpha) = match text.split_once('@') {
+        Some((b, a)) => (
+            b,
+            Some(
+                a.trim()
+                    .parse::<f32>()
+                    .map_err(|_| format!("opacité « {a} » invalide dans « {text} » (0 à 1)"))?,
+            ),
+        ),
+        None => (text, None),
+    };
+    let base = base.trim();
+    let mut color = if let Some(h) = base.strip_prefix('#') {
+        let v = u32::from_str_radix(h, 16).map_err(|_| format!("couleur « {text} » invalide"))?;
+        match h.len() {
+            6 => hex(v, 1.0),
+            8 => hex(v >> 8, (v & 0xff) as f32 / 255.0),
+            _ => {
+                return Err(format!(
+                    "couleur « {text} » invalide : #rrggbb ou #rrggbbaa"
+                ));
+            }
+        }
+    } else {
+        theme.token(base).ok_or_else(|| {
+            format!(
+                "couleur « {text} » inconnue : #rrggbb, #rrggbbaa ou un jeton ({})",
+                Theme::TOKENS.join(", ")
+            )
+        })?
+    };
+    if let Some(a) = alpha {
+        color[3] = a.clamp(0.0, 1.0);
+    }
+    Ok(color)
+}
+
+fn dim(v: Option<&Value>) -> Option<Dimension> {
+    match v? {
+        Value::Number(n) => n.as_f64().map(|f| length(f as f32)),
+        Value::String(s) => {
+            if s == "auto" {
+                Some(auto())
+            } else {
+                s.trim_end_matches('%')
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .map(|p| percent(p / 100.0))
+            }
+        }
+        _ => None,
+    }
+}
+
+fn px(v: Option<&Value>) -> Option<f32> {
+    v?.as_f64().map(|f| f as f32)
+}
+
+fn lpa(v: Option<&Value>) -> LengthPercentageAuto {
+    match v {
+        Some(Value::Number(n)) => length(n.as_f64().unwrap_or(0.0) as f32),
+        Some(Value::String(s)) if s.ends_with('%') => {
+            percent(s.trim_end_matches('%').trim().parse::<f32>().unwrap_or(0.0) / 100.0)
+        }
+        _ => auto(),
+    }
+}
+
+fn padding(v: Option<&Value>) -> taffy::Rect<LengthPercentage> {
+    let f = |x: &Value| length(x.as_f64().unwrap_or(0.0) as f32);
+    match v {
+        Some(Value::Number(_)) => {
+            let p = f(v.unwrap_or(&Value::Null));
+            taffy::Rect {
+                left: p,
+                right: p,
+                top: p,
+                bottom: p,
+            }
+        }
+        Some(Value::Array(a)) if a.len() == 2 => taffy::Rect {
+            top: f(&a[0]),
+            bottom: f(&a[0]),
+            left: f(&a[1]),
+            right: f(&a[1]),
+        },
+        Some(Value::Array(a)) if a.len() == 4 => taffy::Rect {
+            top: f(&a[0]),
+            right: f(&a[1]),
+            bottom: f(&a[2]),
+            left: f(&a[3]),
+        },
+        _ => taffy::Rect {
+            left: length(0.0),
+            right: length(0.0),
+            top: length(0.0),
+            bottom: length(0.0),
+        },
+    }
+}
+
+fn align(v: Option<&str>) -> Option<AlignItems> {
+    Some(match v? {
+        "start" => AlignItems::FLEX_START,
+        "center" => AlignItems::CENTER,
+        "end" => AlignItems::FLEX_END,
+        _ => AlignItems::STRETCH,
+    })
+}
+
+fn justify(v: Option<&str>) -> Option<JustifyContent> {
+    Some(match v? {
+        "center" => JustifyContent::CENTER,
+        "end" => JustifyContent::FLEX_END,
+        "between" => JustifyContent::SPACE_BETWEEN,
+        "around" => JustifyContent::SPACE_AROUND,
+        _ => JustifyContent::FLEX_START,
+    })
+}
+
+impl Node {
+    /// Style taffy du nœud (taille, flexbox, position).
+    fn layout(&self) -> Style {
+        let mut s = Style {
+            flex_direction: if self.direction.as_deref() == Some("row") {
+                FlexDirection::Row
+            } else {
+                FlexDirection::Column
+            },
+            ..Style::default()
+        };
+        if let Some(w) = dim(self.width.as_ref()) {
+            s.size.width = w;
+        }
+        if let Some(h) = dim(self.height.as_ref()) {
+            s.size.height = h;
+        }
+        if self.min_width.is_some() {
+            s.min_size.width = lpa(self.min_width.as_ref());
+        }
+        if let Some(g) = self.grow {
+            s.flex_grow = g;
+        }
+        if let Some(g) = self.gap {
+            s.gap = Size {
+                width: length(g),
+                height: length(g),
+            };
+        }
+        s.padding = padding(self.padding.as_ref());
+        s.align_items = align(self.align.as_deref()).unwrap_or(AlignItems::NORMAL);
+        s.justify_content = justify(self.justify.as_deref()).unwrap_or(JustifyContent::NORMAL);
+        if self.flex_wrap {
+            s.flex_wrap = FlexWrap::Wrap;
+        }
+        if self.absolute {
+            s.position = Position::Absolute;
+            s.inset = taffy::Rect {
+                left: lpa(self.left.as_ref()),
+                right: lpa(self.right.as_ref()),
+                top: lpa(self.top.as_ref()),
+                bottom: lpa(self.bottom.as_ref()),
+            };
+        }
+        s
+    }
+}
+
+/// Liaisons ECS d'un écran construit : widget → chemin (`Joueur.Data.health`) et maximum lié.
+#[derive(Debug, Clone, Default)]
+pub struct Bindings {
+    /// (widget, valeur liée, maximum lié).
+    pub entries: Vec<(WidgetId, String, Option<String>)>,
+}
+
+/// Construit un écran dans `ui` (vidé d'abord). `stored` donne les valeurs mémorisées par identifiant.
+///
+/// # Errors
+/// [`UiError::Screen`] si une couleur est invalide.
+pub fn build_screen(
+    ui: &mut Ui,
+    doc: &ScreenDoc,
+    stored: &dyn Fn(&str) -> Option<UiValue>,
+) -> Result<Bindings, UiError> {
+    ui.clear();
+    let theme = ui.theme().clone();
+    let mut b = Builder {
+        ui,
+        theme,
+        stored,
+        bindings: Bindings::default(),
+        origin: doc.name.clone(),
+    };
+    let root = b.ui.root();
+    let mut top = doc.root.clone();
+    if top.width.is_none() {
+        top.width = Some(Value::String("100%".into()));
+    }
+    if top.height.is_none() {
+        top.height = Some(Value::String("100%".into()));
+    }
+    b.node(root, &top)?;
+    let focus = doc
+        .focus
+        .as_deref()
+        .and_then(|k| b.ui.find(k))
+        .or_else(|| b.ui.focusables().first().copied());
+    b.ui.set_focus(focus);
+    Ok(b.bindings)
+}
+
+struct Builder<'a> {
+    ui: &'a mut Ui,
+    theme: Theme,
+    stored: &'a dyn Fn(&str) -> Option<UiValue>,
+    bindings: Bindings,
+    origin: String,
+}
+
+impl Builder<'_> {
+    fn color(&self, c: Option<&String>, default: Color) -> Result<Color, UiError> {
+        c.map_or(Ok(default), |c| {
+            parse_color(c, &self.theme).map_err(|reason| UiError::Screen {
+                path: self.origin.clone(),
+                reason,
+            })
+        })
+    }
+
+    fn keyed(&mut self, w: WidgetId, node: &Node) {
+        if let Some(id) = &node.id {
+            self.ui.set_key(w, id.clone());
+            if let Some(v) = (self.stored)(id) {
+                let _ = self.ui.set_value(w, v);
+            }
+        }
+        if let Some(bind) = &node.bind {
+            self.bindings
+                .entries
+                .push((w, bind.clone(), node.bind_max.clone()));
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn node(&mut self, parent: WidgetId, node: &Node) -> Result<WidgetId, UiError> {
+        let t = self.theme.clone();
+        let text = node.text.clone().unwrap_or_default();
+        let w = match node.kind {
+            NodeType::Panel => {
+                let mut style = PanelStyle::plain(node.layout());
+                style.background = node
+                    .background
+                    .as_ref()
+                    .map(|c| self.color(Some(c), t.panel))
+                    .transpose()?;
+                style.radius = node.radius.unwrap_or(0.0);
+                if let Some(b) = &node.border {
+                    style.border = Some((1.0, self.color(Some(b), t.border)?));
+                }
+                let p = self.ui.panel(parent, style);
+                for child in &node.children {
+                    self.node(p, child)?;
+                }
+                p
+            }
+            NodeType::Text => {
+                let mut style = TextStyle::new(node.size.unwrap_or(15.0))
+                    .color(self.color(node.color.as_ref(), t.text)?);
+                style.wrap = node.wrap;
+                let w = self.ui.text(parent, text, style);
+                if node.wrap {
+                    self.ui.set_layout(w, node.layout());
+                }
+                w
+            }
+            NodeType::Button => {
+                let mut style = ButtonStyle::forge(&t);
+                match node.variant.as_deref() {
+                    Some("primary") => style = ButtonStyle::forge_primary(&t),
+                    Some("ghost") => {
+                        style.background = [0.0; 4];
+                        style.border_color = [0.0; 4];
+                    }
+                    Some("tab") => {
+                        style.background = if node.active { t.accent } else { [0.0; 4] };
+                        style.text_color = if node.active {
+                            t.on_accent
+                        } else {
+                            t.text_muted
+                        };
+                        style.border_color = style.background;
+                        style.radius = 12.0;
+                    }
+                    Some("danger") => {
+                        style.text_color = t.error;
+                        style.border_color = t.error;
+                    }
+                    _ => {}
+                }
+                if let Some(size) = node.size {
+                    style.text_size = size;
+                    style.padding.1 = (size * 0.8).max(6.0);
+                }
+                if node.justify.as_deref() == Some("center") {
+                    style.align_left = false;
+                }
+                let b = self.ui.button(parent, text, style);
+                let mut layout = self.ui.layout_of(b);
+                let extra = node.layout();
+                if node.width.is_some() {
+                    layout.size.width = extra.size.width;
+                }
+                if node.height.is_some() {
+                    layout.size.height = extra.size.height;
+                }
+                if node.grow.is_some() {
+                    layout.flex_grow = extra.flex_grow;
+                }
+                if node.absolute {
+                    layout.position = extra.position;
+                    layout.inset = extra.inset;
+                }
+                self.ui.set_layout(b, layout);
+                self.ui
+                    .set_button_extra(b, node.action.clone(), node.hint.clone());
+                b
+            }
+            NodeType::Toggle => {
+                let on = node
+                    .value
+                    .as_ref()
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                self.ui.toggle(parent, on)
+            }
+            NodeType::Slider => {
+                let min = node.min.unwrap_or(0.0);
+                let max = node.max.unwrap_or(100.0);
+                let v = node.value.as_ref().and_then(Value::as_f64).unwrap_or(min);
+                self.ui.slider(
+                    parent,
+                    v,
+                    (min, max, node.step.unwrap_or(1.0)),
+                    node.suffix.clone().unwrap_or_default(),
+                )
+            }
+            NodeType::Choice => {
+                let index = match &node.value {
+                    Some(Value::String(s)) => node.options.iter().position(|o| o == s).unwrap_or(0),
+                    Some(Value::Number(n)) => n.as_u64().unwrap_or(0) as usize,
+                    _ => 0,
+                };
+                self.ui.choice(parent, node.options.clone(), index)
+            }
+            NodeType::Bar => {
+                let color = self.color(node.color.as_ref(), t.accent)?;
+                let width = px(node.width.as_ref()).unwrap_or(0.0);
+                let height = px(node.height.as_ref()).unwrap_or(10.0);
+                let v = node.value.as_ref().and_then(Value::as_f64).unwrap_or(0.0);
+                self.ui.value_bar(
+                    parent,
+                    v,
+                    node.max.unwrap_or(100.0),
+                    color,
+                    glam::Vec2::new(width, height),
+                    node.hint.as_deref() == Some("value"),
+                )
+            }
+            NodeType::Slot => {
+                let color = self.color(node.color.as_ref(), t.accent)?;
+                let s = self.ui.slot(
+                    parent,
+                    node.item.clone().unwrap_or_default(),
+                    node.qty.unwrap_or(1),
+                    color,
+                    node.size.unwrap_or(56.0),
+                );
+                if let Some(h) = &node.hint {
+                    self.ui.set_slot_label(s, h.clone());
+                }
+                if node.active {
+                    self.ui.set_slot_selected(s, true);
+                }
+                s
+            }
+            NodeType::Slots => {
+                let size = node.size.unwrap_or(56.0);
+                let gap = node.gap.unwrap_or(8.0);
+                let columns = node.columns.unwrap_or(6).max(1);
+                let count = node.count.unwrap_or(node.items.len()).max(node.items.len());
+                let mut layout = node.layout();
+                layout.flex_direction = FlexDirection::Row;
+                layout.flex_wrap = FlexWrap::Wrap;
+                layout.gap = Size {
+                    width: length(gap),
+                    height: length(gap),
+                };
+                layout.size.width = length(columns as f32 * size + (columns - 1) as f32 * gap);
+                let grid = self.ui.panel(parent, PanelStyle::plain(layout));
+                let prefix = node.id.clone().unwrap_or_else(|| "slots".into());
+                for i in 0..count {
+                    let (item, qty, color) = match node.items.get(i) {
+                        Some(Value::Array(a)) => (
+                            a.first().and_then(Value::as_str).unwrap_or("").to_owned(),
+                            a.get(1).and_then(Value::as_u64).unwrap_or(1) as u32,
+                            a.get(2)
+                                .and_then(Value::as_str)
+                                .map(|c| self.color(Some(&c.to_owned()), t.accent))
+                                .transpose()?
+                                .unwrap_or(t.accent),
+                        ),
+                        _ => (String::new(), 0, t.accent),
+                    };
+                    let s = self.ui.slot(grid, item, qty, color, size);
+                    let key = format!("{prefix}.{i}");
+                    self.ui.set_key(s, key.clone());
+                    if let Some(v) = (self.stored)(&key) {
+                        let _ = self.ui.set_value(s, v);
+                    }
+                }
+                return Ok(grid);
+            }
+            NodeType::Image => {
+                let size = glam::Vec2::new(
+                    node.width.as_ref().and_then(Value::as_f64).unwrap_or(64.0) as f32,
+                    node.height.as_ref().and_then(Value::as_f64).unwrap_or(64.0) as f32,
+                );
+                self.ui
+                    .image(parent, node.path.clone().unwrap_or_default(), size)
+            }
+            NodeType::Setting => {
+                let mut layout = Style {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::CENTER,
+                    min_size: Size {
+                        width: auto(),
+                        height: length(44.0),
+                    },
+                    padding: taffy::Rect {
+                        left: length(14.0),
+                        right: length(14.0),
+                        top: length(0.0),
+                        bottom: length(0.0),
+                    },
+                    gap: Size {
+                        width: length(16.0),
+                        height: length(0.0),
+                    },
+                    ..Style::default()
+                };
+                layout.size.width = percent(1.0);
+                let row = self
+                    .ui
+                    .panel(parent, PanelStyle::plain(layout).rounded(10.0));
+                let label_w = node.width.as_ref().and_then(Value::as_f64).unwrap_or(240.0) as f32;
+                let label_box = self.ui.panel(
+                    row,
+                    PanelStyle::plain(Style {
+                        size: Size {
+                            width: length(label_w),
+                            height: auto(),
+                        },
+                        flex_shrink: 0.0,
+                        ..Style::default()
+                    }),
+                );
+                self.ui.text(
+                    label_box,
+                    text,
+                    TextStyle::new(node.size.unwrap_or(15.0)).color(t.text),
+                );
+                let control_box = self.ui.panel(
+                    row,
+                    PanelStyle::plain(Style {
+                        flex_grow: 1.0,
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::CENTER,
+                        ..Style::default()
+                    }),
+                );
+                if let Some(control) = &node.control {
+                    let c = self.node(control_box, control)?;
+                    self.ui.highlight_row(row, c);
+                }
+                return Ok(row);
+            }
+            NodeType::Hints => {
+                let mut layout = node.layout();
+                layout.flex_direction = FlexDirection::Row;
+                layout.align_items = AlignItems::CENTER;
+                layout.gap = Size {
+                    width: length(node.gap.unwrap_or(20.0)),
+                    height: length(0.0),
+                };
+                let row = self.ui.panel(parent, PanelStyle::plain(layout));
+                for item in &node.items {
+                    let Some(pair) = item.as_array() else {
+                        continue;
+                    };
+                    let key = pair.first().and_then(Value::as_str).unwrap_or("");
+                    let label = pair.get(1).and_then(Value::as_str).unwrap_or("");
+                    let group = self.ui.panel(
+                        row,
+                        PanelStyle::plain(Style {
+                            flex_direction: FlexDirection::Row,
+                            align_items: AlignItems::CENTER,
+                            gap: Size {
+                                width: length(8.0),
+                                height: length(0.0),
+                            },
+                            ..Style::default()
+                        }),
+                    );
+                    let badge_color = match key {
+                        "A" => t.ok,
+                        "B" => t.error,
+                        "X" => t.info,
+                        "Y" => t.warn,
+                        _ => t.text,
+                    };
+                    let badge = self.ui.panel(
+                        group,
+                        PanelStyle::plain(Style {
+                            min_size: Size {
+                                width: length(22.0),
+                                height: length(22.0),
+                            },
+                            padding: taffy::Rect {
+                                left: length(6.0),
+                                right: length(6.0),
+                                top: length(2.0),
+                                bottom: length(2.0),
+                            },
+                            justify_content: JustifyContent::CENTER,
+                            align_items: AlignItems::CENTER,
+                            ..Style::default()
+                        })
+                        .with_fill(t.panel_header)
+                        .rounded(11.0)
+                        .bordered(1.0, hex(0x4a_4c_53, 1.0)),
+                    );
+                    self.ui
+                        .text(badge, key, TextStyle::new(11.0).color(badge_color));
+                    self.ui
+                        .text(group, label, TextStyle::new(13.0).color(t.text_muted));
+                }
+                return Ok(row);
+            }
+            NodeType::Radial => {
+                let item_size = node.size.unwrap_or(104.0);
+                let radius = node.max.unwrap_or(190.0) as f32;
+                let extent = 2.0 * radius + item_size;
+                let mut layout = node.layout();
+                layout.size = Size {
+                    width: length(extent),
+                    height: length(extent),
+                };
+                let ring = self.ui.panel(parent, PanelStyle::plain(layout));
+                let n = node.items.len().max(1);
+                let prefix = node.id.clone().unwrap_or_else(|| "radial".into());
+                for (i, item) in node.items.iter().enumerate() {
+                    let label = item
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .unwrap_or("?")
+                        .to_owned();
+                    let action = item
+                        .get("action")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    let a =
+                        -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / n as f32;
+                    let cx = extent * 0.5 + radius * a.cos();
+                    let cy = extent * 0.5 + radius * a.sin();
+                    let mut style = ButtonStyle::forge(&t);
+                    style.radius = item_size * 0.5;
+                    style.align_left = false;
+                    style.text_size = 14.0;
+                    style.padding = (4.0, 4.0);
+                    let b = self.ui.button(ring, label, style);
+                    self.ui.set_layout(
+                        b,
+                        Style {
+                            position: Position::Absolute,
+                            inset: taffy::Rect {
+                                left: length(cx - item_size * 0.5),
+                                top: length(cy - item_size * 0.5),
+                                right: auto(),
+                                bottom: auto(),
+                            },
+                            size: Size {
+                                width: length(item_size),
+                                height: length(item_size),
+                            },
+                            ..Style::default()
+                        },
+                    );
+                    self.ui.set_button_extra(b, action, None);
+                    let key = item
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .map_or_else(|| format!("{prefix}.{i}"), str::to_owned);
+                    self.ui.set_key(b, key);
+                }
+                return Ok(ring);
+            }
+        };
+        if !matches!(node.kind, NodeType::Panel | NodeType::Button) {
+            let extra = node.layout();
+            let mut layout = self.ui.layout_of(w);
+            if node.absolute {
+                layout.position = extra.position;
+                layout.inset = extra.inset;
+            }
+            if node.grow.is_some() {
+                layout.flex_grow = extra.flex_grow;
+            }
+            if node.kind != NodeType::Bar {
+                if node.width.is_some() {
+                    layout.size.width = extra.size.width;
+                }
+                if node.height.is_some() && node.kind != NodeType::Image {
+                    layout.size.height = extra.size.height;
+                }
+            }
+            self.ui.set_layout(w, layout);
+        }
+        self.keyed(w, node);
+        Ok(w)
+    }
+}

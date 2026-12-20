@@ -86,7 +86,7 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
-                            --project, --achievement";
+                            --project, --achievement, --ui";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -129,6 +129,8 @@ struct Options {
     pak: Option<PathBuf>,
     project: Option<PathBuf>,
     achievement: Option<String>,
+    /// Écran d'UI en jeu ouvert au démarrage (`assets/ui/<nom>.seui`).
+    ui: Option<String>,
     /// Jeu résolu (archive ou projet) : titre, Steam, réglages du joueur.
     game: Option<GameSource>,
 }
@@ -171,6 +173,7 @@ impl Options {
             pak: None,
             project: None,
             achievement: None,
+            ui: None,
             game: None,
         };
         let mut args = std::env::args().skip(1);
@@ -261,6 +264,9 @@ impl Options {
                 "--achievement" => {
                     options.achievement =
                         Some(args.next().context("--achievement attend un identifiant")?);
+                }
+                "--ui" => {
+                    options.ui = Some(args.next().context("--ui attend un nom d'écran, ex. hud")?);
                 }
                 other if other.starts_with("--") => {
                     bail!("option « {other} » inconnue ; options : {OPTIONS_LIST}")
@@ -744,6 +750,11 @@ struct App {
     platform: Option<Platform>,
     /// Actions, audio et traductions des scripts (phase 7).
     game_io: client::game_io::GameIo,
+    /// UI en jeu (écrans `.seui`, phase 56).
+    game_ui: Option<client::game_ui::GameUi>,
+    cursor: Option<Vec2>,
+    cursor_moved: bool,
+    click: bool,
     error: Option<anyhow::Error>,
 }
 
@@ -781,6 +792,11 @@ impl App {
         for message in game_io.messages.drain(..) {
             say!("{message}");
         }
+        let (game_ui, ui_messages) =
+            client::game_ui::GameUi::load(&mut engine.world, &asset_root, options.ui.as_deref());
+        for message in ui_messages {
+            say!("{message}");
+        }
         let mut textures = SceneTextures::new(asset_root.clone());
         let mut mcp = mcp;
         let streamer = streamer.map(|(streamer, report)| {
@@ -795,6 +811,10 @@ impl App {
         let console = start_console(&options);
         Self {
             game_io,
+            game_ui,
+            cursor: None,
+            cursor_moved: false,
+            click: false,
             options,
             engine,
             textures,
@@ -1057,7 +1077,36 @@ impl App {
         let labels = client::hud::visible_labels(&mut self.engine);
         let size = renderer.size();
         sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
+        if let Some(ui) = &mut self.game_ui {
+            sprites.extend(ui.sprites(&self.engine.world, renderer, &self.camera, size)?);
+        }
         Ok(renderer.render(&self.camera, &sprites)?)
+    }
+
+    /// UI en jeu : entrées, liaisons ECS, actions (« quit » ferme le client).
+    fn frame_ui(&mut self, event_loop: &ActiveEventLoop) {
+        let (Some(ui), Some(renderer)) = (&mut self.game_ui, &self.renderer) else {
+            return;
+        };
+        let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
+        let events = ui.frame(
+            &mut self.engine.world,
+            &self.engine.registry,
+            renderer.size(),
+            pointer,
+            self.click,
+        );
+        self.cursor_moved = false;
+        self.click = false;
+        for message in ui.messages.drain(..) {
+            say!("{message}");
+        }
+        if events
+            .iter()
+            .any(|e| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "quit"))
+        {
+            event_loop.exit();
+        }
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
@@ -1081,6 +1130,7 @@ impl App {
             say!("{message}");
         }
         pump_console(self.console.as_ref(), &mut self.engine);
+        self.frame_ui(event_loop);
         print_script_logs(&mut self.engine, &mut self.log_seq);
 
         let Some(renderer) = &mut self.renderer else {
@@ -1151,6 +1201,25 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 self.game_io.handle_key_event(&event);
+                if let Some(ui) = &mut self.game_ui {
+                    ui.handle_key_event(&event);
+                    // Un écran ouvert garde Échap (retour) et la navigation pour lui.
+                    if client::game_ui::GameUi::is_open(&self.engine.world)
+                        && matches!(
+                            event.logical_key,
+                            Key::Named(
+                                NamedKey::Escape
+                                    | NamedKey::ArrowUp
+                                    | NamedKey::ArrowDown
+                                    | NamedKey::ArrowLeft
+                                    | NamedKey::ArrowRight
+                                    | NamedKey::Space
+                            )
+                        )
+                    {
+                        return;
+                    }
+                }
                 let KeyEvent {
                     logical_key, state, ..
                 } = event;
@@ -1163,8 +1232,20 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(false) => {
                 client::keys::release_all(&mut self.engine.world);
                 self.game_io.release_all(&mut self.engine.world);
+                if let Some(ui) = &mut self.game_ui {
+                    ui.release_all();
+                }
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor = Some(Vec2::new(position.x as f32, position.y as f32));
+                self.cursor_moved = true;
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: winit::event::MouseButton::Left,
+                ..
+            } => self.click = true,
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,

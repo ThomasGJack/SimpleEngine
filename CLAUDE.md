@@ -83,6 +83,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.semanifest` | Liste des assets + hash pour le streaming | JSON |
 | `.seserver` | Config serveur (port, slots, tick, `respawn_mode`) | TOML |
 | `.sesprite` / `.seanim` / `.sepalette` | Pixel art : sprite éditable, animations, palette | JSON |
+| `.seui` | Écran d'UI en jeu (menus, HUD, superpositions) | JSON |
 | `.sebrain` | Mini IA : sens, actions, architecture, hash des poids (+ `.sebrain.bin`) | TOML |
 | `.sedemo` | Démonstrations enregistrées pour l'imitation d'une mini IA | JSON |
 | `.seflow` | Déroulé expliqué d'un script, à côté du `.luau` | JSON |
