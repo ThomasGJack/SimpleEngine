@@ -4622,7 +4622,9 @@ dependencies = [
  "se_gen",
  "se_i18n",
  "se_input",
+ "se_nav",
  "se_pixel",
+ "se_populate",
  "se_render",
  "se_resources",
  "se_script",
@@ -4634,6 +4636,20 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+]
+
+[[package]]
+name = "se_nav"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4705,6 +4721,21 @@ name = "se_platform"
 version = "0.1.0"
 dependencies = [
  "steamworks",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_populate"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_nav",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
