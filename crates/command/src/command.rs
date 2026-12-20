@@ -118,6 +118,27 @@ impl Command {
     }
 }
 
+/// Donne un ID à chaque création qui n'en a pas (y compris dans un lot), pris dans
+/// l'[`IdAllocator`] du monde : la commande devient rejouable telle quelle sur un autre
+/// monde (édition à plusieurs, phase 58).
+pub fn resolve_ids(command: &mut Command, world: &mut World) {
+    match command {
+        Command::CreateEntity { id, .. } if id.is_none() => {
+            *id = Some(
+                world
+                    .get_resource_or_insert_with(IdAllocator::default)
+                    .allocate(),
+            );
+        }
+        Command::Batch { commands, .. } => {
+            for c in commands {
+                resolve_ids(c, world);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn create(
     world: &mut World,
     registry: &ComponentRegistry,

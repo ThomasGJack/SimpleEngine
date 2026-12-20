@@ -1,0 +1,178 @@
+//! Phase 58 : édition à plusieurs dans l'éditeur (humains + IA).
+//!
+//! Héberger, rejoindre, quitter : mêmes fonctions pour la fenêtre « Collaboration » et pour
+//! les outils MCP `collab_host`, `collab_join`, `collab_status`, `collab_leave`. Toutes les
+//! commandes de l'éditeur et de l'IA (par le MCP de cet éditeur) passent dans
+//! l'historique, d'où [`se_collab::CollabSession`] les envoie aux autres.
+
+use se_collab::{CollabEvent, CollabSession, DEFAULT_COLLAB_PORT, PeerKind};
+use serde_json::{Value, json};
+
+use crate::state::{EditorState, Severity};
+
+impl EditorState {
+    /// Héberge une session sur `port` (0 = port libre). `lan` : écoute sur le réseau local
+    /// (sinon 127.0.0.1 seulement). Renvoie l'adresse et le jeton à donner aux invités.
+    ///
+    /// # Errors
+    /// Session déjà ouverte, port pris.
+    pub fn collab_host(&mut self, port: u16, lan: bool, name: &str) -> Result<String, String> {
+        if self.collab.is_some() {
+            return Err(
+                "une session de collaboration est déjà ouverte (collab_leave d'abord)".into(),
+            );
+        }
+        let ip = if lan { "0.0.0.0" } else { "127.0.0.1" };
+        let token = se_mcp::generate_token();
+        let session = CollabSession::host(&format!("{ip}:{port}"), &token, name, PeerKind::Human)
+            .map_err(|e| e.to_string())?;
+        let addr = session.addr();
+        self.history.set_record_applied(true);
+        self.collab = Some(session);
+        self.collab_token = Some(token.clone());
+        let msg = format!("collaboration : session hébergée sur {addr}, jeton {token}");
+        self.say(Severity::Info, msg.clone());
+        Ok(msg)
+    }
+
+    /// Rejoint la session de `address` avec `token`. La scène de l'hôte remplace la scène
+    /// ouverte ; l'historique local est vidé.
+    ///
+    /// # Errors
+    /// Session déjà ouverte, hôte injoignable, jeton refusé.
+    pub fn collab_join(
+        &mut self,
+        address: &str,
+        token: &str,
+        name: &str,
+        kind: PeerKind,
+    ) -> Result<String, String> {
+        if self.collab.is_some() {
+            return Err(
+                "une session de collaboration est déjà ouverte (collab_leave d'abord)".into(),
+            );
+        }
+        let session = CollabSession::join(address, token, name, kind).map_err(|e| e.to_string())?;
+        let me = session.peer_id();
+        self.history.set_record_applied(true);
+        self.collab = Some(session);
+        self.collab_token = Some(token.to_owned());
+        self.collab_frame();
+        let msg = format!("collaboration : session {address} rejointe (éditeur n° {me})");
+        self.say(Severity::Info, msg.clone());
+        Ok(msg)
+    }
+
+    /// Quitte la session. Renvoie `false` s'il n'y en avait pas.
+    pub fn collab_leave(&mut self) -> bool {
+        let had = self.collab.take().is_some();
+        self.collab_token = None;
+        self.history.set_record_applied(false);
+        if had {
+            self.say(Severity::Info, "collaboration : session quittée");
+        }
+        had
+    }
+
+    /// État de la session (outil `collab_status`, fenêtre Collaboration).
+    #[must_use]
+    pub fn collab_status(&self) -> Value {
+        match &self.collab {
+            None => json!({ "active": false }),
+            Some(s) => json!({
+                "active": true,
+                "host": s.is_host(),
+                "address": s.addr().to_string(),
+                "token": if s.is_host() { self.collab_token.clone() } else { None },
+                "me": s.peer_id(),
+                "connected": s.connected(),
+                "peers": s.peers(),
+            }),
+        }
+    }
+
+    /// Une image de collaboration (appelée au début de [`EditorState::update`]).
+    pub(crate) fn collab_frame(&mut self) {
+        let Some(mut session) = self.collab.take() else {
+            return;
+        };
+        let world = &mut self.engine.world;
+        session.after_local(world, &mut self.history);
+        let events = session.pump(world, &self.engine.registry);
+        session.set_selected(self.selected);
+        session.before_local(&mut self.engine.world);
+        let names: Vec<(u32, String)> = session
+            .peers()
+            .iter()
+            .map(|p| (p.id, p.name.clone()))
+            .collect();
+        let connected = session.connected();
+        self.collab = Some(session);
+        let name_of = |id: u32| {
+            names
+                .iter()
+                .find(|(i, _)| *i == id)
+                .map_or_else(|| format!("éditeur {id}"), |(_, n)| n.clone())
+        };
+        for event in events {
+            match event {
+                CollabEvent::PeerJoined(p) => {
+                    self.say(
+                        Severity::Info,
+                        format!("collaboration : {} a rejoint", p.name),
+                    );
+                }
+                CollabEvent::PeerLeft(p) => {
+                    self.say(
+                        Severity::Info,
+                        format!("collaboration : {} est parti", p.name),
+                    );
+                }
+                CollabEvent::Synced { entities } => {
+                    self.history.clear();
+                    self.selected = None;
+                    self.say(
+                        Severity::Info,
+                        format!("collaboration : scène de l'hôte reçue ({entities} entités)"),
+                    );
+                }
+                CollabEvent::Resynced { reason } => {
+                    self.history.clear();
+                    self.say(
+                        Severity::Warn,
+                        format!("collaboration : modification refusée par l'hôte ({reason}) ; scène rechargée"),
+                    );
+                }
+                CollabEvent::Rejected { peer, reason } => self.say(
+                    Severity::Warn,
+                    format!(
+                        "collaboration : modification de {} refusée : {reason}",
+                        name_of(peer)
+                    ),
+                ),
+                CollabEvent::Applied { .. } => {}
+                CollabEvent::Disconnected(why) | CollabEvent::Error(why) => {
+                    self.say(Severity::Warn, format!("collaboration : {why}"));
+                }
+            }
+        }
+        if !connected {
+            self.collab_leave();
+        }
+    }
+
+    /// Noms des autres éditeurs qui ont sélectionné `id` (présence, hiérarchie).
+    #[must_use]
+    pub fn collab_watchers(&self, id: se_command::EntityId) -> Vec<String> {
+        self.collab.as_ref().map_or_else(Vec::new, |s| {
+            s.peers()
+                .iter()
+                .filter(|p| p.id != s.peer_id() && p.selected == Some(id))
+                .map(|p| p.name.clone())
+                .collect()
+        })
+    }
+}
+
+/// Port proposé par défaut dans la fenêtre Collaboration.
+pub const DEFAULT_PORT: u16 = DEFAULT_COLLAB_PORT;

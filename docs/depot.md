@@ -88,6 +88,8 @@ Les pages du [wiki](https://github.com/ThomasGJack/SimpleEngine/wiki) sont écri
 
 Conseil : dans **Settings → General → Features → Wikis**, garde **Restrict editing to collaborators only** coché. Ainsi personne ne modifie le wiki directement : les contributions passent par `docs/wiki/` et une pull request que tu relis.
 
-## Signature du binaire (plus tard)
+## Signature du binaire
+
+Décision (2026-12-20) : **pas de signature de code** pour l'instant (coût d'un certificat : 100 à 300 € par an). Le README et le wiki expliquent comment passer l'avertissement et vérifier l'empreinte SHA-256.
 
 Sans signature de code, Windows SmartScreen affiche « Windows a protégé votre ordinateur » au premier lancement de l'installeur (bouton **Informations complémentaires → Exécuter quand même**). Pour le supprimer, il faudra un certificat de signature de code (ou le programme gratuit SignPath pour les projets libres) et une étape `signtool` dans le workflow de release.
