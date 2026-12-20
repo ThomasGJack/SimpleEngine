@@ -13,11 +13,12 @@ serde_json.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 image.workspace = true
+# Relecture des .glb exportés par Blender (fournisseur Blender).
+gltf.workspace = true
 
 [dev-dependencies]
 se_render.workspace = true
 se_audio.workspace = true
-gltf.workspace = true
 # Exemple `village` : rendu hors écran du client.
 client = { path = "../client", default-features = false }
 se_core.workspace = true

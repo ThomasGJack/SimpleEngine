@@ -341,6 +341,11 @@ impl NetSession {
         );
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
+        // Phase 31 : composants d'animation répliqués (interactions, émotes, graphes).
+        se_anim::register_anim_components(&mut engine.registry)?;
+        engine
+            .world
+            .insert_resource(se_anim::AnimAssets::new(options.assets.clone()));
         se_vehicle::register_vehicle_components(&mut engine.registry)?;
         let cache = options.resource_cache.clone().unwrap_or_else(|| {
             let safe: String = options
@@ -425,6 +430,12 @@ impl NetSession {
     /// Monde 3D : le temps des animations avance localement (le serveur n'envoie que le clip)
     /// et une caméra locale suit le joueur.
     fn update_3d(&mut self, dt: Duration) {
+        // Animation avancée : horloge des interactions = tick serveur affiché.
+        se_anim::advance_local(
+            &mut self.engine.world,
+            dt.as_secs_f32(),
+            self.net.display_tick(),
+        );
         let world = &mut self.engine.world;
         let mut animators = world.query::<&mut Animator>();
         for mut animator in animators.iter_mut(world) {

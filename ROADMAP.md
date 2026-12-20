@@ -119,9 +119,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** ombres en cascade, PCSS, ombres des lumières ponctuelles, ombres de contact ; probes de lumière et de réflexion ; GI temps réel par sondes (DDGI) ; cycle jour/nuit.
 - **Validé si :** un cycle jour/nuit complet sans précalcul, 60 FPS en « moyen » sur GPU moyen.
 
-### [ ] Phase 21 — Géométrie massive
+### [x] Phase 21 — Géométrie massive
 - **Livrables :** culling GPU, instancing massif, LOD auto, imposteurs, streaming de géométrie (première étape vers un équivalent de Nanite).
 - **Validé si :** une forêt d'un million d'arbres à 60 FPS sur un GPU moyen.
+- **Fait :** `se_render::three::massive` + composant `ScatterField`. Mesuré le 19/12/2026 sur le PC de Thomas (Radeon 780M intégrée, Vulkan, 1280×720) : 1 000 000 d'arbres à 72 FPS en moyenne (`cargo run --release -p se_render --example forest -- --no-vsync`). L'IA plante la forêt par MCP : `crates/client/tests/massive.rs`.
 
 ### [ ] Phase 22 — Ciel, eau et nature
 - **Livrables :** atmosphère physique, nuages et brouillard volumétriques, océan, rivières, herbe dense, vent, neige accumulée, météo synchronisée par le serveur, saisons.
@@ -166,7 +167,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc I — Personnages
 
-### [ ] Phase 31 — Animation avancée
+### [x] Phase 31 — Animation avancée
 - **Livrables :** machine à états, blend trees, IK pieds et mains, ragdoll, retargeting, émotes, interactions à deux, import Mixamo.
 - **Validé si :** un personnage marche sur un escalier sans glisser, et deux joueurs se serrent la main en réseau.
 

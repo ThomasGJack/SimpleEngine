@@ -385,8 +385,16 @@ mod tests {
             .to_string();
         assert!(
             err.contains("composant « Vie » inconnu ; composants enregistrés : ")
-                && err.contains("Name, Occluder2d")
-                && err.contains("Sprite, SpriteNormal, Tilemap, Transform"),
+                && [
+                    "Name",
+                    "Occluder2d",
+                    "Sprite",
+                    "SpriteNormal",
+                    "Tilemap",
+                    "Transform"
+                ]
+                .iter()
+                .all(|c| err.contains(c)),
             "{err}"
         );
     }

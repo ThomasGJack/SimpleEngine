@@ -1219,6 +1219,14 @@ impl NetClient {
         }
     }
 
+    /// Tick serveur (fractionnaire) affiché pour les entités interpolées : horloge serveur
+    /// estimée moins le délai d'interpolation. Phase 31 : horloge commune des animations
+    /// synchronisées (interactions à deux).
+    #[must_use]
+    pub fn display_tick(&self) -> Option<f64> {
+        self.render_tick()
+    }
+
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
     /// moins le délai d'interpolation (envoyé avec les tirs, phase 35).
     #[must_use]
@@ -1257,6 +1265,11 @@ impl NetClient {
             };
             for (name, value) in &remote.components {
                 if name == TRANSFORM || name == TRANSFORM3D {
+                    continue;
+                }
+                // `null` : composant retiré par le serveur (phase 31).
+                if value.is_null() {
+                    let _ = registry.remove(&mut entity_mut, name);
                     continue;
                 }
                 // Réécrit seulement si la valeur a changé (évite des allocations inutiles) ;

@@ -251,3 +251,170 @@ pub fn write_glb(model: &Model) -> Vec<u8> {
     out.extend_from_slice(&b.bin);
     out
 }
+
+type Mat4 = [[f32; 4]; 4];
+
+fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
+    let mut r = [[0.0; 4]; 4];
+    for (c, col) in r.iter_mut().enumerate() {
+        for (row, v) in col.iter_mut().enumerate() {
+            *v = (0..4).map(|k| a[k][row] * b[c][k]).sum();
+        }
+    }
+    r
+}
+
+fn point(m: &Mat4, p: [f32; 3]) -> [f32; 3] {
+    let f = |r: usize| m[0][r] * p[0] + m[1][r] * p[1] + m[2][r] * p[2] + m[3][r];
+    [f(0), f(1), f(2)]
+}
+
+fn normal(m: &Mat4, n: [f32; 3]) -> [f32; 3] {
+    // Échelles quelconques : approximation par la partie linéaire puis renormalisation
+    // (exacte pour rotations et échelles uniformes, ce que produit Blender par défaut).
+    let f = |r: usize| m[0][r] * n[0] + m[1][r] * n[1] + m[2][r] * n[2];
+    let v = [f(0), f(1), f(2)];
+    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if len > 1e-12 {
+        [v[0] / len, v[1] / len, v[2] / len]
+    } else {
+        [0.0, 1.0, 0.0]
+    }
+}
+
+/// Lit un `.glb` (glTF binaire) en [`Model`] : chaque primitive triangulée devient une
+/// partie, transformations des nœuds appliquées, matériau PBR et texture PNG intégrée
+/// conservés. Les squelettes ne sont pas relus.
+///
+/// # Errors
+/// Texte lisible : fichier non glTF, primitive non triangulée, données manquantes.
+pub fn read_glb(bytes: &[u8]) -> Result<Model, String> {
+    let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| format!("glTF illisible : {e}"))?;
+    let blob = gltf.blob.as_deref();
+    let doc = &gltf.document;
+    let mut model = Model::default();
+    let identity: Mat4 = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let mut stack: Vec<(gltf::Node, Mat4)> = doc
+        .default_scene()
+        .or_else(|| doc.scenes().next())
+        .map(|s| s.nodes().map(|n| (n, identity)).collect())
+        .unwrap_or_default();
+    while let Some((node, parent)) = stack.pop() {
+        let world = mul(&parent, &node.transform().matrix());
+        for child in node.children() {
+            stack.push((child, world));
+        }
+        let Some(mesh) = node.mesh() else { continue };
+        for (pi, prim) in mesh.primitives().enumerate() {
+            let pname = node
+                .name()
+                .or(mesh.name())
+                .map_or_else(|| format!("partie{}", model.parts.len()), str::to_owned);
+            if prim.mode() != gltf::mesh::Mode::Triangles {
+                return Err(format!(
+                    "« {pname} » : primitive {:?} non prise en charge, trianguler à l'export",
+                    prim.mode()
+                ));
+            }
+            let reader = prim.reader(|b| match b.source() {
+                gltf::buffer::Source::Bin => blob,
+                gltf::buffer::Source::Uri(_) => None,
+            });
+            let positions: Vec<[f32; 3]> = reader
+                .read_positions()
+                .ok_or_else(|| format!("« {pname} » : positions manquantes"))?
+                .map(|p| point(&world, p))
+                .collect();
+            let normals: Vec<[f32; 3]> = reader
+                .read_normals()
+                .map(|n| n.map(|v| normal(&world, v)).collect())
+                .unwrap_or_default();
+            let uvs: Vec<[f32; 2]> = reader
+                .read_tex_coords(0)
+                .map(|t| t.into_f32().collect())
+                .unwrap_or_default();
+            let indices: Vec<u32> = reader.read_indices().map_or_else(
+                || (0..positions.len() as u32).collect(),
+                |i| i.into_u32().collect(),
+            );
+            let mat = prim.material();
+            let pbr = mat.pbr_metallic_roughness();
+            let texture =
+                pbr.base_color_texture()
+                    .and_then(|info| match info.texture().source().source() {
+                        gltf::image::Source::View { view, .. } => {
+                            let start = view.offset();
+                            blob.and_then(|b| b.get(start..start + view.length()))
+                                .map(<[u8]>::to_vec)
+                        }
+                        gltf::image::Source::Uri { .. } => None,
+                    });
+            let mut mesh_data = crate::Mesh {
+                positions,
+                normals,
+                uvs,
+                indices,
+            };
+            if mesh_data.normals.len() != mesh_data.positions.len() {
+                mesh_data.smooth_normals();
+            }
+            model.parts.push(crate::Part {
+                name: if mesh.primitives().len() > 1 {
+                    format!("{pname}_{pi}")
+                } else {
+                    pname
+                },
+                mesh: mesh_data,
+                material: crate::Material {
+                    name: mat.name().unwrap_or("defaut").to_owned(),
+                    base_color: pbr.base_color_factor(),
+                    roughness: pbr.roughness_factor(),
+                    metallic: pbr.metallic_factor(),
+                    texture,
+                },
+            });
+        }
+    }
+    if model.parts.is_empty() {
+        return Err("aucun maillage dans le fichier glTF".to_owned());
+    }
+    Ok(model)
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+    use crate::{StyleGuide, text_to_model};
+
+    #[test]
+    fn write_then_read_keeps_geometry_and_materials() {
+        let g = text_to_model("un tonneau", "tonneau", &StyleGuide::default(), 1)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let back = read_glb(&write_glb(&g.model)).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(back.parts.len(), g.model.parts.len());
+        assert_eq!(back.triangle_count(), g.model.triangle_count());
+        let names: Vec<_> = back.parts.iter().map(|p| p.material.name.clone()).collect();
+        let orig: Vec<_> = g
+            .model
+            .parts
+            .iter()
+            .map(|p| p.material.name.clone())
+            .collect();
+        let mut a = names.clone();
+        let mut b = orig.clone();
+        a.sort();
+        b.sort();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn garbage_is_a_readable_error() {
+        let e = read_glb(b"pas un glb").err().unwrap_or_default();
+        assert!(e.contains("glTF illisible"), "{e}");
+    }
+}
