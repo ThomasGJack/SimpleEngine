@@ -74,6 +74,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows
+          if-no-files-found: error
           path: |
             dist/SimpleEngine-Setup-*.exe
             dist/SimpleEngine-*-windows-x64.zip
@@ -100,6 +101,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: linux
+          if-no-files-found: error
           path: |
             dist/SimpleEngine-Setup-*-linux-x64
             dist/SimpleEngine-*-linux-x64.zip

@@ -34,6 +34,13 @@ foreach ($f in @("LICENSE", "EXCEPTION-JEUX.md", "TRADEMARK.md", "README.md", "C
     Copy-Item $f $stage
 }
 
-& target\release\simpleengine-setup.exe --pack $stage --version $Version --target $target --out $Out
-if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : empaquetage" -ForegroundColor Red; exit $LASTEXITCODE }
-Write-Host "Installeur prêt : $Out\SimpleEngine-Setup-$Version-$target.exe" -ForegroundColor Green
+# simpleengine-setup.exe est une application fenêtrée (sous-système Windows) : PowerShell
+# ne l'attend pas avec « & ». Start-Process -Wait attend la fin et donne le code de sortie.
+$pack = Start-Process -FilePath "target\release\simpleengine-setup.exe" -Wait -PassThru -NoNewWindow `
+  -ArgumentList @("--pack", "`"$stage`"", "--version", $Version, "--target", $target, "--out", "`"$Out`"")
+if ($pack.ExitCode -ne 0) { Write-Host "ECHEC : empaquetage (code $($pack.ExitCode))" -ForegroundColor Red; exit 1 }
+$exe = Join-Path $Out "SimpleEngine-Setup-$Version-$target.exe"
+if (-not (Test-Path $exe) -or (Get-Item $exe).Length -lt 1MB) {
+  Write-Host "ECHEC : $exe absent ou incomplet" -ForegroundColor Red; exit 1
+}
+Write-Host "Installeur prêt : $exe" -ForegroundColor Green
