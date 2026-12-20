@@ -1,0 +1,617 @@
+//! Outils MCP des véhicules et montures (phase 30) : `vehicle_spawn`, `vehicle_set_params`,
+//! `vehicle_create_type`, `vehicle_enter`, `vehicle_exit`, `vehicle_drive`, `vehicle_status`.
+//!
+//! Chaque modification passe par une [`Command`] (annulable avec `undo`). Les véhicules
+//! sont des composants ECS (`Vehicle`, `VehicleState`, `Seats`…) : le système de pas fixe
+//! de `se_vehicle` (installé au premier appel) les fait avancer, côté éditeur comme côté
+//! serveur.
+
+use bevy_ecs::world::World;
+use glam::Vec2;
+use se_command::{Command, EntityId};
+use se_ecs::{Model3d, Name, SerializedComponents, Transform3d};
+use se_vehicle::controls::{BUTTON_NAMES, button_bit};
+use se_vehicle::models::kind_glb;
+use se_vehicle::seats::{plan_enter, plan_exit, vehicle_ids, vehicle_of};
+use se_vehicle::{
+    FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, Seated, Seats,
+    VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi, VehicleControls, VehicleKind, VehicleParams,
+    VehicleType, initial_state, world_ground,
+};
+use serde_json::{Map, Value, json};
+
+use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
+use crate::tools::{ToolDef, object};
+use crate::{Permission, ToolContext};
+
+/// Dossier des types de véhicules (relatif aux assets).
+pub const VEHICLE_TYPES_DIR: &str = "vehicles";
+
+/// Définitions des outils véhicules.
+#[must_use]
+pub fn vehicle_tool_defs() -> Vec<ToolDef> {
+    use Permission::{Read, Run, Scenes};
+    let kinds = VehicleKind::ALL.map(VehicleKind::name).join(", ");
+    let buttons = BUTTON_NAMES
+        .iter()
+        .map(|(n, _)| *n)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let vec3 =
+        json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 });
+    vec![
+        ToolDef {
+            name: "vehicle_spawn",
+            description: leak(format!(
+                "Crée un véhicule ou une monture (sortes : {kinds}) : `kind` ou `type` (fichier .sevehicle relatif aux assets, ex. vehicles/sportive.sevehicle), `position` [x, y, z] (y ignoré sauf avion en vol : altitude), `yaw` (degrés, 0 = vers −Z). Modèle .glb par défaut généré dans models/vehicles/ s'il manque. `bot: true` le fait conduire par une IA dans la zone `area` [demi-largeur x, demi-longueur z] (défaut 60 m). Annulable."
+            )),
+            schema: object(
+                json!({
+                    "kind": { "type": "string", "enum": VehicleKind::ALL.map(VehicleKind::name) },
+                    "type": { "type": "string" },
+                    "position": vec3,
+                    "yaw": { "type": "number" },
+                    "name": { "type": "string" },
+                    "bot": { "type": "boolean" },
+                    "area": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+                }),
+                &[],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "vehicle_set_params",
+            description: "Modifie les paramètres physiques d'un véhicule `id` : `params` = champs à changer (ex. {\"max_speed\": 60, \"grip\": 9}) ; un champ inconnu renvoie la liste des champs de sa sorte (vehicle_status les montre). Valeurs vérifiées (positives, bornées). Annulable.",
+            schema: object(
+                json!({ "id": { "type": "integer", "minimum": 1 }, "params": { "type": "object" } }),
+                &["id", "params"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "vehicle_create_type",
+            description: leak(format!(
+                "Écrit un type de véhicule réutilisable vehicles/<name>.sevehicle (TOML versionné) : `kind` ({kinds}), `params` (champs à changer par rapport aux valeurs par défaut de la sorte), `seats` (places, conducteur compris), `model` (.glb). Écraser un type existant demande `confirm: true`. Annulable. Utiliser ensuite vehicle_spawn avec `type`."
+            )),
+            schema: object(
+                json!({
+                    "name": { "type": "string" },
+                    "kind": { "type": "string", "enum": VehicleKind::ALL.map(VehicleKind::name) },
+                    "params": { "type": "object" },
+                    "seats": { "type": "integer", "minimum": 1, "maximum": 16 },
+                    "model": { "type": "string" },
+                    "confirm": { "type": "boolean" }
+                }),
+                &["name", "kind"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "vehicle_enter",
+            description: "Fait monter l'entité `passenger` (joueur, PNJ) dans le véhicule `id`, à la place `seat` (0 = conducteur ; défaut : première libre en commençant par le volant). Le passager suit le véhicule. Annulable.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "passenger": { "type": "integer", "minimum": 1 },
+                    "seat": { "type": "integer", "minimum": 0 }
+                }),
+                &["id", "passenger"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "vehicle_exit",
+            description: "Fait descendre l'entité `passenger` de son véhicule ; elle est posée au sol à côté. Refusé au-delà de 2,5 m/s sauf `force: true`. Annulable.",
+            schema: object(
+                json!({
+                    "passenger": { "type": "integer", "minimum": 1 },
+                    "force": { "type": "boolean" }
+                }),
+                &["passenger"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "vehicle_drive",
+            description: leak(format!(
+                "Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi {buttons}. Restent appliquées à chaque tick jusqu'au prochain appel ; `throttle: 0, steer: 0` arrête. Désactive le bot du véhicule. Annulable."
+            )),
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "throttle": { "type": "integer", "minimum": -1, "maximum": 1 },
+                    "steer": { "type": "integer", "minimum": -1, "maximum": 1 },
+                    "buttons": { "type": "array", "items": { "type": "string" } }
+                }),
+                &["id"],
+            ),
+            permission: Run,
+        },
+        ToolDef {
+            name: "vehicle_status",
+            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, et la liste des paramètres modifiables. 100 véhicules au plus.",
+            schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
+            permission: Read,
+        },
+    ]
+}
+
+/// Les descriptions sont `&'static str` : construites une seule fois par processus.
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+fn arg_entity(args: &Map<String, Value>, name: &str) -> Result<EntityId, String> {
+    args.get(name)
+        .and_then(Value::as_u64)
+        .filter(|id| *id >= 1)
+        .map(EntityId)
+        .ok_or_else(|| format!("argument « {name} » manquant ou invalide (ID d'entité ≥ 1)"))
+}
+
+fn axis(args: &Map<String, Value>, name: &str) -> Result<i8, String> {
+    match args.get(name) {
+        None => Ok(0),
+        Some(v) => v
+            .as_i64()
+            .filter(|a| (-1..=1).contains(a))
+            .map(|a| a as i8)
+            .ok_or_else(|| format!("argument « {name} » invalide : {v} (-1, 0 ou 1 attendu)")),
+    }
+}
+
+fn round2(v: f32) -> f64 {
+    (f64::from(v) * 100.0).round() / 100.0
+}
+
+fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
+    serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
+fn flag_names(flags: u8) -> Vec<&'static str> {
+    [
+        (FLAG_GROUNDED, "grounded"),
+        (FLAG_IN_WATER, "in_water"),
+        (FLAG_CRASHED, "crashed"),
+        (FLAG_EXHAUSTED, "exhausted"),
+    ]
+    .into_iter()
+    .filter(|(f, _)| flags & f != 0)
+    .map(|(_, n)| n)
+    .collect()
+}
+
+fn status_of(world: &mut World, id: EntityId) -> Result<Value, String> {
+    let (entity, vehicle, state, seats) = vehicle_of(world, id).map_err(|e| e.to_string())?;
+    let controls = world.get::<VehicleControls>(entity).copied();
+    let bot = world.get::<VehicleAi>(entity).is_some();
+    let name = world.get::<Name>(entity).map(|n| n.0.clone());
+    let speed = state.velocity.length();
+    let mut value = json!({
+        "id": id.0,
+        "name": name,
+        "kind": vehicle.kind().name(),
+        "type": vehicle.type_name,
+        "position": [round2(state.position.x), round2(state.position.y), round2(state.position.z)],
+        "speed_ms": round2(speed),
+        "speed_kmh": round2(speed * 3.6),
+        "heading_deg": round2(state.yaw.to_degrees()),
+        "pitch_deg": round2(state.pitch.to_degrees()),
+        "roll_deg": round2(state.roll.to_degrees()),
+        "flags": flag_names(state.flags),
+        "seats": seats.occupants.iter().map(|o| o.map(|i| i.0)).collect::<Vec<_>>(),
+        "driver": seats.driver().map(|i| i.0),
+        "bot": bot,
+        "controls": controls.map(|c| json!({"throttle": c.throttle, "steer": c.steer, "buttons": c.buttons})),
+        "param_fields": vehicle.params.fields(),
+    });
+    match vehicle.params {
+        VehicleParams::Plane(_) => {
+            value["throttle"] = json!(round2(state.throttle));
+            value["altitude"] = json!(round2(state.position.y));
+        }
+        VehicleParams::Horse(_) => {
+            value["stamina"] = json!(round2(state.stamina));
+            value["gait"] = json!(
+                ["arrêt", "pas", "trot", "galop", "recul"]
+                    .get(usize::from(state.gait))
+                    .copied()
+                    .unwrap_or("?")
+            );
+        }
+        _ => {}
+    }
+    Ok(value)
+}
+
+impl ToolContext<'_> {
+    pub(crate) fn call_vehicle(
+        &mut self,
+        client: &str,
+        tool: &str,
+        args: &Map<String, Value>,
+    ) -> Option<Out> {
+        if !tool.starts_with("vehicle_") {
+            return None;
+        }
+        // Composants et système de pas fixe des véhicules, au premier usage.
+        if let Err(e) = se_vehicle::install(self.engine) {
+            return Some(Err(format!("installation des véhicules impossible : {e}")));
+        }
+        Some(match tool {
+            "vehicle_spawn" => self.vehicle_spawn(client, args),
+            "vehicle_set_params" => self.vehicle_set_params(client, args),
+            "vehicle_create_type" => self.vehicle_create_type(client, args),
+            "vehicle_enter" => self.vehicle_enter(client, args),
+            "vehicle_exit" => self.vehicle_exit(client, args),
+            "vehicle_drive" => self.vehicle_drive(client, args),
+            "vehicle_status" => self.vehicle_status(args),
+            _ => return None,
+        })
+    }
+
+    fn vehicle_spawn(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let ty = match (args.get("type").and_then(Value::as_str), args.get("kind")) {
+            (Some(rel), _) => {
+                let path = safe_path(self.assets_root, rel, VEHICLE_TYPE_EXTENSION)?;
+                VehicleType::load(&path).map_err(|e| e.to_string())?
+            }
+            (None, Some(kind)) => {
+                let kind = VehicleKind::parse(kind.as_str().unwrap_or_default())?;
+                VehicleType::builtin(kind)
+            }
+            (None, None) => {
+                return Err(format!(
+                    "argument « kind » ou « type » manquant ; sortes : {}",
+                    VehicleKind::ALL.map(VehicleKind::name).join(", ")
+                ));
+            }
+        };
+        let kind = ty.params.kind();
+        let position = args
+            .get("position")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_f64)
+                    .map(|v| v as f32)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let (x, y, z) = match position.as_slice() {
+            [x, y, z] => (*x, *y, *z),
+            [] => (0.0, 0.0, 0.0),
+            _ => return Err("argument « position » invalide : [x, y, z] attendu".into()),
+        };
+        let yaw = args
+            .get("yaw")
+            .and_then(Value::as_f64)
+            .map_or(0.0, |d| (d as f32).to_radians());
+        let ground = world_ground(&self.engine.world);
+        let state = initial_state(&ty.params, ground.0.as_ref(), Vec2::new(x, z), Some(y), yaw);
+        let vehicle = ty.component();
+        let model = ty
+            .model
+            .clone()
+            .unwrap_or_else(|| se_vehicle::default_model_path(kind));
+        let model_path = safe_path(self.assets_root, &model, "glb")?;
+        let mut commands = Vec::new();
+        if !model_path.exists() {
+            commands.push(Command::WriteFile {
+                path: model_path.display().to_string(),
+                contents: Some(kind_glb(kind)),
+            });
+        }
+        let name = args
+            .get("name")
+            .and_then(Value::as_str)
+            .map_or_else(|| ty.name.clone(), str::to_owned);
+        let mut components: SerializedComponents = SerializedComponents::new();
+        components.insert("Name".into(), to_value(&Name(name.clone()))?);
+        components.insert(
+            "Transform3d".into(),
+            to_value(&state.transform(&Transform3d::IDENTITY))?,
+        );
+        components.insert("Model3d".into(), to_value(&Model3d::new(model.clone()))?);
+        components.insert("Vehicle".into(), to_value(&vehicle)?);
+        components.insert("VehicleState".into(), to_value(&state)?);
+        components.insert(
+            "Seats".into(),
+            to_value(&Seats::empty(vehicle.seat_count()))?,
+        );
+        if args.get("bot").and_then(Value::as_bool) == Some(true) {
+            let half = args
+                .get("area")
+                .and_then(Value::as_array)
+                .and_then(|a| {
+                    Some(Vec2::new(
+                        a.first()?.as_f64()? as f32,
+                        a.get(1)?.as_f64()? as f32,
+                    ))
+                })
+                .unwrap_or(Vec2::splat(60.0))
+                .abs();
+            let centre = Vec2::new(x, z);
+            let seed = self.engine.tick_count() ^ (x.to_bits() as u64) << 7 ^ (z.to_bits() as u64);
+            let ai = VehicleAi::new(seed, centre - half, centre + half);
+            components.insert("VehicleAi".into(), to_value(&ai)?);
+        }
+        commands.push(Command::CreateEntity {
+            id: None,
+            components,
+            scene_order: None,
+        });
+        let out = self.execute(
+            client,
+            "vehicle_spawn",
+            Command::Batch {
+                label: format!("véhicule « {name} » créé"),
+                commands,
+            },
+        )?;
+        let id = out["id"].clone();
+        let value = json!({
+            "id": id,
+            "kind": kind.name(),
+            "type": ty.name,
+            "model": model,
+            "position": [round2(state.position.x), round2(state.position.y), round2(state.position.z)],
+            "seats": vehicle.seat_count(),
+            "summary": out["summary"],
+        });
+        let summary = format!("{} « {name} » créé (entité {id})", kind.name());
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn vehicle_set_params(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_entity(args, "id")?;
+        let patch = args
+            .get("params")
+            .ok_or("argument « params » manquant (objet, ex. {\"max_speed\": 60})")?;
+        let (_, mut vehicle, _, _) =
+            vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
+        vehicle.params = vehicle.params.merged(patch)?;
+        let params = to_value(&vehicle.params)?;
+        let out = self.execute(
+            client,
+            "vehicle_set_params",
+            Command::SetComponent {
+                id,
+                name: "Vehicle".into(),
+                value: to_value(&vehicle)?,
+            },
+        )?;
+        let value = json!({ "id": id.0, "params": params, "summary": out["summary"] });
+        Ok((
+            vec![json_text(&value)],
+            format!("paramètres du véhicule {id} modifiés"),
+        ))
+    }
+
+    fn vehicle_create_type(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let name = arg_str(args, "name")?.trim().to_owned();
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err(format!(
+                "nom « {name} » refusé : lettres, chiffres, « _ » et « - » seulement"
+            ));
+        }
+        let kind = VehicleKind::parse(arg_str(args, "kind")?)?;
+        let mut ty = VehicleType::builtin(kind);
+        ty.name = name.clone();
+        if let Some(patch) = args.get("params") {
+            ty.params = ty.params.merged(patch)?;
+        }
+        if let Some(seats) = args.get("seats") {
+            ty.seats = seats
+                .as_u64()
+                .filter(|s| (1..=16).contains(s))
+                .map(|s| s as u8)
+                .ok_or_else(|| format!("argument « seats » invalide : {seats} (1 à 16)"))?;
+        }
+        if let Some(model) = args.get("model").and_then(Value::as_str) {
+            safe_path(self.assets_root, model, "glb")?;
+            ty.model = Some(model.to_owned());
+        }
+        let text = ty.to_toml();
+        // Relecture : le fichier écrit doit être valide.
+        VehicleType::from_toml(&text, &name).map_err(|e| e.to_string())?;
+        let rel = format!("{VEHICLE_TYPES_DIR}/{name}.{VEHICLE_TYPE_EXTENSION}");
+        let path = safe_path(self.assets_root, &rel, VEHICLE_TYPE_EXTENSION)?;
+        if path.exists() && !confirmed(args) {
+            return Err(format!(
+                "« {rel} » existe déjà : rappeler vehicle_create_type avec \"confirm\": true pour l'écraser"
+            ));
+        }
+        let out = self.execute(
+            client,
+            "vehicle_create_type",
+            Command::WriteFile {
+                path: path.display().to_string(),
+                contents: Some(text.clone().into_bytes()),
+            },
+        )?;
+        let value =
+            json!({ "path": rel, "kind": kind.name(), "toml": text, "summary": out["summary"] });
+        Ok((vec![json_text(&value)], format!("type « {rel} » écrit")))
+    }
+
+    fn vehicle_enter(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_entity(args, "id")?;
+        let passenger = arg_entity(args, "passenger")?;
+        se_command::entity_by_id(&mut self.engine.world, passenger).map_err(|e| e.to_string())?;
+        let seat = match args.get("seat") {
+            None => None,
+            Some(v) => Some(
+                v.as_u64()
+                    .map(|s| s as usize)
+                    .ok_or_else(|| format!("argument « seat » invalide : {v}"))?,
+            ),
+        };
+        let plan =
+            plan_enter(&mut self.engine.world, passenger, id, seat).map_err(|e| e.to_string())?;
+        let mut transform = plan.transform;
+        transform.rotation.x = 0.0;
+        transform.rotation.z = 0.0;
+        let seat = plan.seated.seat;
+        let out = self.execute(
+            client,
+            "vehicle_enter",
+            Command::Batch {
+                label: format!("entité {passenger} monte dans le véhicule {id}"),
+                commands: vec![
+                    Command::SetComponent {
+                        id,
+                        name: "Seats".into(),
+                        value: to_value(&plan.seats)?,
+                    },
+                    Command::SetComponent {
+                        id: passenger,
+                        name: "Seated".into(),
+                        value: to_value(&plan.seated)?,
+                    },
+                    Command::SetComponent {
+                        id: passenger,
+                        name: "Transform3d".into(),
+                        value: to_value(&transform)?,
+                    },
+                ],
+            },
+        )?;
+        let role = if seat == 0 { "conducteur" } else { "passager" };
+        let value = json!({ "vehicle": id.0, "passenger": passenger.0, "seat": seat, "role": role, "summary": out["summary"] });
+        Ok((
+            vec![json_text(&value)],
+            format!("entité {passenger} {role} du véhicule {id} (place {seat})"),
+        ))
+    }
+
+    fn vehicle_exit(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let passenger = arg_entity(args, "passenger")?;
+        let force = args.get("force").and_then(Value::as_bool) == Some(true);
+        let plan =
+            plan_exit(&mut self.engine.world, passenger, force).map_err(|e| e.to_string())?;
+        let out = self.execute(
+            client,
+            "vehicle_exit",
+            Command::Batch {
+                label: format!("entité {passenger} descend du véhicule {}", plan.vehicle),
+                commands: vec![
+                    Command::SetComponent {
+                        id: plan.vehicle,
+                        name: "Seats".into(),
+                        value: to_value(&plan.seats)?,
+                    },
+                    Command::RemoveComponent {
+                        id: passenger,
+                        name: "Seated".into(),
+                    },
+                    Command::SetComponent {
+                        id: passenger,
+                        name: "Transform3d".into(),
+                        value: to_value(&plan.transform)?,
+                    },
+                ],
+            },
+        )?;
+        let p = plan.transform.translation;
+        let value = json!({
+            "vehicle": plan.vehicle.0,
+            "passenger": passenger.0,
+            "position": [round2(p.x), round2(p.y), round2(p.z)],
+            "summary": out["summary"],
+        });
+        Ok((
+            vec![json_text(&value)],
+            format!("entité {passenger} descendue du véhicule {}", plan.vehicle),
+        ))
+    }
+
+    fn vehicle_drive(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_entity(args, "id")?;
+        let (entity, _, _, _) =
+            vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
+        let mut buttons = 0u8;
+        if let Some(list) = args.get("buttons") {
+            let list = list
+                .as_array()
+                .ok_or("argument « buttons » invalide : liste de noms attendue")?;
+            for b in list {
+                buttons |= button_bit(b.as_str().unwrap_or_default())?;
+            }
+        }
+        let controls = VehicleControls {
+            steer: axis(args, "steer")?,
+            throttle: axis(args, "throttle")?,
+            buttons,
+        };
+        let mut commands = vec![Command::SetComponent {
+            id,
+            name: "VehicleControls".into(),
+            value: to_value(&controls)?,
+        }];
+        // Les commandes de l'IA remplacent le bot (annulable : le bot revient).
+        if self.engine.world.get::<VehicleAi>(entity).is_some() {
+            commands.push(Command::RemoveComponent {
+                id,
+                name: "VehicleAi".into(),
+            });
+        }
+        let out = self.execute(
+            client,
+            "vehicle_drive",
+            Command::Batch {
+                label: format!("commandes du véhicule {id}"),
+                commands,
+            },
+        )?;
+        let value =
+            json!({ "id": id.0, "controls": to_value(&controls)?, "summary": out["summary"] });
+        Ok((
+            vec![json_text(&value)],
+            format!(
+                "véhicule {id} : gaz {}, direction {}",
+                controls.throttle, controls.steer
+            ),
+        ))
+    }
+
+    fn vehicle_status(&mut self, args: &Map<String, Value>) -> Out {
+        let world = &mut self.engine.world;
+        if let Some(v) = args.get("id") {
+            let id = v
+                .as_u64()
+                .filter(|i| *i >= 1)
+                .map(EntityId)
+                .ok_or_else(|| format!("argument « id » invalide : {v}"))?;
+            let status = status_of(world, id)?;
+            return Ok((vec![json_text(&status)], format!("véhicule {id}")));
+        }
+        let mut ids: Vec<EntityId> = world
+            .query::<(&EntityId, &Vehicle)>()
+            .iter(world)
+            .map(|(i, _)| *i)
+            .collect();
+        ids.sort_unstable();
+        let total = ids.len();
+        let seated = world.query::<&Seated>().iter(world).count();
+        let mut rows = Vec::new();
+        for id in ids.into_iter().take(100) {
+            rows.push(status_of(world, id)?);
+        }
+        let value = json!({
+            "total": total,
+            "shown": rows.len(),
+            "seated": seated,
+            "vehicles": rows,
+            "existing_ids": vehicle_ids(world),
+        });
+        Ok((
+            vec![json_text(&value)],
+            format!("{total} véhicules, {seated} occupants"),
+        ))
+    }
+}

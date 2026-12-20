@@ -5,7 +5,9 @@
 //! « Copier la config »). L'éditeur, l'IA (MCP) et les scripts partagent le même
 //! historique de commandes.
 
+pub mod actions;
 pub mod gfx;
+pub mod mcp_tools;
 pub mod panels;
 pub mod state;
 pub mod theme;

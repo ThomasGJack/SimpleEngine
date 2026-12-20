@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+se_gameplay.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true
 se_render.workspace = true
@@ -16,6 +17,7 @@ se_command.workspace = true
 se_physics.workspace = true
 se_input.workspace = true
 se_audio = { workspace = true, features = ["device"] }
+se_terrain.workspace = true
 se_ui.workspace = true
 se_i18n.workspace = true
 se_mcp.workspace = true
@@ -26,7 +28,11 @@ toml.workspace = true
 se_net.workspace = true
 se_assets.workspace = true
 se_pixel.workspace = true
+se_render2d.workspace = true
+se_tilemap.workspace = true
+image.workspace = true
 se_resources.workspace = true
+se_vehicle.workspace = true
 bevy_ecs.workspace = true
 serde_json.workspace = true
 glam.workspace = true
@@ -46,7 +52,18 @@ steam = ["se_platform/steam"]
 name = "scene3d"
 required-features = ["mcp"]
 
+[[test]]
+name = "cine_video"
+required-features = ["mcp"]
+
+# Phase 30 : l'IA crée les véhicules par MCP et en fait une capture.
+[[test]]
+name = "vehicles_capture"
+required-features = ["mcp"]
+
 [lints]
 workspace = true
 
 [dev-dependencies]
+se_cine.workspace = true
+base64.workspace = true

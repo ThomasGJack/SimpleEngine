@@ -54,6 +54,7 @@ use winit::window::{Window, WindowId};
 use se_resources::{ClientResources, ResourceBundle};
 use se_script::{ScriptHost, register_script_component};
 
+use crate::admin_panel::AdminPanel;
 use crate::capture::Capturer;
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
@@ -62,7 +63,7 @@ use crate::view3d::{self, SceneModels};
 const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
                            --bot, --protocol-version, --token, --seconds, --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
-                           --view-height";
+                           --view-height, --admin-token";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -125,6 +126,8 @@ pub struct NetOptions {
     pub resource_cache: Option<PathBuf>,
     /// Hauteur visible de la caméra (m).
     pub view_height: f32,
+    /// Jeton d'administrateur (panneau d'admin en jeu, F10) ; défaut : `SE_ADMIN_TOKEN`.
+    pub admin_token: Option<String>,
 }
 
 fn value(flag: &str, v: Option<String>) -> Result<String> {
@@ -160,6 +163,7 @@ impl NetOptions {
             vsync: true,
             resource_cache: None,
             view_height: VIEW_HEIGHT,
+            admin_token: std::env::var("SE_ADMIN_TOKEN").ok(),
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -213,6 +217,7 @@ impl NetOptions {
                     options.resource_cache = Some(value("--resource-cache", args.next())?.into());
                 }
                 "--view-height" => options.view_height = number("--view-height", args.next())?,
+                "--admin-token" => options.admin_token = Some(value("--admin-token", args.next())?),
                 other => bail!(
                     "option « {other} » inconnue en mode multijoueur ; options : {NET_OPTIONS}"
                 ),
@@ -300,6 +305,9 @@ pub struct NetSession {
     last_notice: Option<(bool, u32)>,
     /// Caméra 3D locale qui suit le joueur (monde 3D seulement).
     camera3d: Option<Entity>,
+    /// Véhicule conduit (phase 30) : prédiction et réconciliation lissée, habillage des
+    /// véhicules distants.
+    pub vehicles: se_vehicle::VehicleClient,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -335,6 +343,7 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_anim::AnimAssets::new(options.assets.clone()));
+        se_vehicle::register_vehicle_components(&mut engine.registry)?;
         let cache = options.resource_cache.clone().unwrap_or_else(|| {
             let safe: String = options
                 .name
@@ -353,6 +362,7 @@ impl NetSession {
             last_state: ClientState::Connecting,
             last_notice: None,
             camera3d: None,
+            vehicles: se_vehicle::VehicleClient::new(),
         })
     }
 
@@ -363,8 +373,18 @@ impl NetSession {
             bot => bot.input(self.started.elapsed().as_secs_f32()),
         };
         self.net.update(dt, input);
+        // Sol partagé avec le serveur (plat par défaut ; le terrain s'y branche).
+        let ground = se_vehicle::world_ground(&self.engine.world);
+        self.vehicles
+            .update(&self.net, ground.0.as_ref(), dt.as_secs_f32());
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
+        self.vehicles.sync_world(
+            &self.net,
+            &mut self.engine.world,
+            ground.0.as_ref(),
+            dt.as_secs_f32(),
+        );
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.update_3d(dt);
@@ -440,6 +460,10 @@ impl NetSession {
     /// Position 3D affichée du joueur local (`None` en 2D ou avant le premier instantané).
     #[must_use]
     pub fn player_position_3d(&self) -> Option<Vec3> {
+        // Au volant : la caméra suit le véhicule prédit.
+        if let Some(shown) = self.vehicles.display_transform(&self.net) {
+            return Some(shown.translation);
+        }
         let id = self.net.player()?;
         let remote = self.net.entities().get(&id)?;
         if !remote.components.contains_key(se_net::TRANSFORM3D) {
@@ -575,6 +599,7 @@ struct NetApp {
     textures: SceneTextures,
     models: SceneModels,
     update_screen: UpdateScreen,
+    admin_panel: AdminPanel,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
     last_frame: Instant,
@@ -589,7 +614,28 @@ impl NetApp {
             - i8::from(held(&[KeyCode::KeyA, KeyCode::ArrowLeft]));
         let y = i8::from(held(&[KeyCode::KeyW, KeyCode::ArrowUp]))
             - i8::from(held(&[KeyCode::KeyS, KeyCode::ArrowDown]));
-        MoveInput::new(x, y)
+        // Phase 30 : F monte / descend, Espace saute ou frein à main, Maj galope ou met
+        // les gaz (avion), Ctrl va au pas ou réduit les gaz, Q / E palonnier.
+        let mut buttons = 0;
+        for (codes, bit) in [
+            (&[KeyCode::KeyF][..], se_vehicle::controls::BUTTON_USE),
+            (&[KeyCode::Space][..], se_vehicle::controls::BUTTON_JUMP),
+            (
+                &[KeyCode::ShiftLeft, KeyCode::ShiftRight][..],
+                se_vehicle::controls::BUTTON_SPRINT,
+            ),
+            (
+                &[KeyCode::ControlLeft, KeyCode::ControlRight][..],
+                se_vehicle::controls::BUTTON_SLOW,
+            ),
+            (&[KeyCode::KeyQ][..], se_vehicle::controls::BUTTON_YAW_LEFT),
+            (&[KeyCode::KeyE][..], se_vehicle::controls::BUTTON_YAW_RIGHT),
+        ] {
+            if held(codes) {
+                buttons |= bit;
+            }
+        }
+        MoveInput::new(x, y).with_buttons(buttons)
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
@@ -648,6 +694,12 @@ impl NetApp {
             &mut load,
         )?;
         let size = renderer.size();
+        sprites.extend(self.admin_panel.sprites(
+            &self.session.net,
+            renderer,
+            &self.camera,
+            size,
+        )?);
         sprites.extend(self.update_screen.sprites(
             self.session.net.update_notice(),
             renderer,
@@ -701,7 +753,9 @@ impl ApplicationHandler for NetApp {
             } => match state {
                 ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
                 ElementState::Pressed => {
-                    self.pressed.insert(code);
+                    if !self.admin_panel.key(code, &mut self.session.net) {
+                        self.pressed.insert(code);
+                    }
                 }
                 ElementState::Released => {
                     self.pressed.remove(&code);
@@ -728,6 +782,7 @@ impl ApplicationHandler for NetApp {
 fn run_window(options: NetOptions) -> Result<()> {
     let assets = options.assets.clone();
     let screenshot = options.screenshot.clone();
+    let admin_token = options.admin_token.clone();
     let session = NetSession::new(options)?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -737,6 +792,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         window: None,
         renderer: None,
         update_screen: UpdateScreen::new(assets.clone()),
+        admin_panel: AdminPanel::new(assets.clone(), admin_token),
         textures: SceneTextures::new(assets.clone()),
         models: SceneModels::new(assets),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
