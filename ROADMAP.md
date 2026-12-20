@@ -309,6 +309,37 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [ ] Phase 65 — Jeu de démo public
 - **Validé si :** le jeu est sur Steam (App ID réel) avec un serveur public ouvert.
 
+
+## Bloc Q — Mini IA locales entraînables
+
+But : chaque développeur crée dans l'éditeur de **petites IA qui apprennent** (comportements, déplacements, rapidité d'exécution, dialogues non écrits à l'avance) et les **livre dans son jeu buildé**. Elles tournent sur CPU, sans GPU, sans Internet et sans API payante, même sur un vieux PC (cible minimale : 2 cœurs, 4 Go de RAM, pas de carte graphique dédiée).
+
+Principes communs au bloc :
+- Crate `se_brain` (`crates/brain`). Petits réseaux maison en Rust pur (MLP, petit GRU), poids `f32` à l'entraînement, `i8` quantifiés à l'export. Aucune dépendance nouvelle pour les phases 66, 67 et 69.
+- Une mini IA = un **cerveau** : un fichier `.sebrain` (TOML lisible : version, sens, actions, architecture, hash des poids) + un fichier de poids `.sebrain.bin` à côté (seule exception binaire, comme `.sepak`).
+- **L'état vit dans l'ECS** : mémoire du cerveau (état récurrent, souvenirs de dialogue) dans des composants, jamais dans le modèle ni dans Luau.
+- **Serveur autoritaire** : les cerveaux de gameplay tournent sur le serveur, à pas fixe, en ordre fixe (résultats identiques d'un tick à l'autre, rejouables). Le client ne fait tourner que des cerveaux cosmétiques (animations, réactions locales).
+- **Apprentissage hors jeu par défaut** : on entraîne dans l'éditeur ou en `server --headless --train`, puis on **gèle** le cerveau pour le build. L'apprentissage pendant la partie est une option bornée (phase 69).
+- Tout passe par `Command` (créer, entraîner, geler, remplacer un cerveau = annulable et journalisé).
+- Lien avec l'existant : les sens et actions s'appuient sur `se_nav` (phase 28) pour le déplacement ; un cerveau devient un nœud des arbres de comportement / utility AI de la phase 54 et fournit les « PNJ LLM » locaux de cette phase ; les agents `se_agents` (phase 45) pilotent l'entraînement par MCP (mode nuit possible) ; `se_gen` (phase 46) sert à générer les jeux de données de dialogue.
+- À valider par Thomas avant la phase 68 : moteur d'inférence du dialogue (dépendance `candle` de Hugging Face derrière une feature Cargo, ou petit transformeur maison sans dépendance).
+
+### [ ] Phase 66 — Cerveaux : format, inférence et sens
+- **Livrables :** crate `se_brain` ; formats `.sebrain` + `.sebrain.bin` (versionnés, hash vérifié au chargement) ; réseaux MLP et GRU, inférence `f32` et `i8` déterministe sur un seul fil par cerveau, lots de PNJ en parallèle ; **sens** déclarés (position relative d'une cible, distance sur la navmesh `se_nav`, rayons, entités proches via la grille AOI, stats ECS, heure) et **actions** (choisir un but pour `se_nav`, vitesse, interagir, ligne d'un arbre de comportement) ; composant `Brain` + système à 20 Hz ; LOD d'IA (cerveau lointain = 2 à 5 Hz) ; API Luau `brain.decide(entity)` en lecture ; outils MCP `brain_create`, `brain_get`, `brain_set_senses`, `brain_set_actions`, `brain_run` ; erreurs lisibles (« sens `faim` inconnu, sens existants : … »).
+- **Validé si :** 1000 PNJ avec un cerveau de 5 000 paramètres tiennent en moins de 2 ms par tick serveur sur un seul cœur, le même cerveau donne exactement les mêmes décisions sur deux exécutions, et un `.sebrain` modifié à la main est refusé avec un message clair.
+
+### [ ] Phase 67 — Apprendre les comportements et les déplacements
+- **Livrables :** **imitation** (le développeur joue le PNJ, ou l'IA du projet le pilote par MCP ; on enregistre les démos et le cerveau les copie) ; **renforcement** par stratégies d'évolution (simple, parallèle sur tous les cœurs, reproductible par graine) puis PPO léger ; **récompense** écrite en Luau comme fonction pure (`reward(before, after) -> number`) ; terrains d'entraînement headless accélérés (×50 et plus), plusieurs mondes en parallèle ; **distillation** : un comportement coûteux (GOAP, planification, A* répété) est copié dans un petit réseau pour gagner en rapidité d'exécution ; courbes d'apprentissage et comparaison avant/après ; panneau éditeur **« Mini IA »** (liste des cerveaux, sens et actions, courbe, bouton Entraîner / Arrêter / Geler, vue fantôme de l'épisode, A/B côte à côte) ; outils MCP `brain_record_demo`, `brain_set_reward`, `brain_train`, `brain_train_status`, `brain_stop`, `brain_eval`, `brain_compare`, `brain_freeze`.
+- **Validé si :** en moins de 30 minutes sur le CPU d'un PC portable, un PNJ apprend à aller chercher de l'eau et revenir au village en évitant obstacles et joueurs (taux de réussite ≥ 90 % sur 100 cartes jamais vues), et un comportement GOAP distillé tourne au moins 10× plus vite avec ≥ 95 % de décisions identiques.
+
+### [ ] Phase 68 — Dialogues IA non écrits à l'avance
+- **Livrables :** mini modèle de dialogue **local et quantifié** en deux tailles : **micro** (≈ 15 à 30 M de paramètres, < 40 Mo, entraîné pour le jeu) et **petit** (≈ 135 M, modèle ouvert Apache 2.0 type SmolLM2 affiné, ≈ 100 Mo en 4 bits) ; inférence CPU ; **ancrage** sur le monde (fiche du PNJ, lore du projet, quêtes et inventaire lus dans l'ECS au moment de répondre) pour qu'il ne dise pas n'importe quoi ; sortie contrainte (longueur, langue, mots interdits, intentions de jeu en JSON : `donner_quete`, `vendre`, `refuser`…) ; **le résultat de gameplay est toujours décidé par le serveur**, le modèle propose seulement ; mémoire courte par joueur dans l'ECS ; repli automatique sur les dialogues écrits (phase 49) si la machine est trop lente ; préparation du jeu de données : l'IA du développeur génère des milliers d'échanges via MCP, on affine en LoRA sur CPU ; outils MCP `dialogue_set_persona`, `dialogue_add_lore`, `dialogue_generate_dataset`, `dialogue_train`, `dialogue_test` ; onglet « Dialogue » dans le panneau Mini IA.
+- **Validé si :** sur un PC de 4 cœurs sans GPU, un PNJ forgeron répond en français à 20 questions libres jamais vues, avec la première phrase en moins de 0,5 s, au moins 15 mots par seconde, moins de 300 Mo de RAM, sans contredire le lore (vérifié par un test), et propose correctement une quête existante.
+
+### [ ] Phase 69 — Mini vies livrées dans le jeu
+- **Livrables :** cerveaux et modèles de dialogue empaquetés dans le `.sepak`, diffusés par manifeste (niveau 2) et remplaçables à chaud (`restart <ressource>` recharge un cerveau sans déconnexion) ; ressource officielle **`mini-vie`** (PNJ qui ont des besoins, apprennent leurs routines, se déplacent et parlent) ; **apprentissage pendant la partie** optionnel et borné (réglage dans `.seserver` : désactivé par défaut, budget CPU, pas d'apprentissage hors des limites définies, retour au cerveau gelé en un clic) ; détection de machine faible (choix auto micro / petit / dialogues écrits) ; banc d'essai `brain_bench` ; documentation « créer sa première mini IA en 10 minutes ».
+- **Validé si :** un jeu de démo buildé avec 200 PNJ « mini vie » tourne à 60 i/s sur un PC de 2 cœurs / 4 Go sans GPU dédié, sans Internet, et un cerveau réentraîné est poussé sur un serveur en cours de partie sans déconnecter les joueurs.
+
 ---
 
 ## Jalons
@@ -326,3 +357,4 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 | L'IA fait tout | 47 | Un jeu complet depuis une conversation |
 | Moteur complet | 64 | Tous les systèmes prêts à l'emploi |
 | Premier jeu public | 65 | Un vrai jeu en ligne |
+| Mini vies | 69 | Des PNJ qui apprennent, livrés dans le jeu, sur un vieux PC |
