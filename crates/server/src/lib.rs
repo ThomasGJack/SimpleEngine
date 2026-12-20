@@ -93,6 +93,37 @@ pub struct GameServer {
     last_receive: Instant,
 }
 
+/// Phase 69 : installe la navigation, les cerveaux (racine : les ressources), les mini
+/// vies, les dialogues (racine : les assets, où vivent les modèles `talk/`) et
+/// l'apprentissage borné réglé par la section `[brain_learning]` du `.seserver`.
+///
+/// # Errors
+/// Nom de composant déjà pris.
+pub fn install_mini_ia(
+    engine: &mut Engine,
+    resources: &Path,
+    assets: &Path,
+    config: &ServerConfig,
+) -> Result<()> {
+    se_nav::install_nav(engine)?;
+    se_brain::install_brains(engine, resources.to_path_buf())?;
+    se_brain::living::install_living(engine)?;
+    se_brain::talk::ecs::install_talk_engine(engine, assets)?;
+    let l = &config.brain_learning;
+    se_brain::online::install_online_learning(
+        engine,
+        se_brain::online::OnlineLearning {
+            enabled: l.enabled,
+            brains: l.brains.clone(),
+            cpu_budget_ms: l.cpu_budget_ms,
+            max_change: l.max_change,
+            window_s: l.window_s,
+            ..se_brain::online::OnlineLearning::default()
+        },
+    );
+    Ok(())
+}
+
 impl GameServer {
     /// Crée le moteur (physique installée), charge la scène de la configuration (toutes
     /// ses entités sont répliquées) et ouvre le port UDP.
@@ -130,9 +161,12 @@ impl GameServer {
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.
         let data_root =
             resources.map_or_else(|| PathBuf::from("assets/resources"), Path::to_path_buf);
-        for e in se_gameplay::install(&mut engine, se_gameplay::GameplayConfig::new(data_root))? {
+        for e in se_gameplay::install(&mut engine, se_gameplay::GameplayConfig::new(data_root.clone()))? {
             println!("données de gameplay : {e}");
         }
+        // Phase 69 : mini IA (cerveaux sur le navmesh, mini vies, dialogues, apprentissage
+        // borné), avant les ressources pour que leurs scripts aient `living.*` et `talk.*`.
+        install_mini_ia(&mut engine, &data_root, &asset_root_of(config), config)?;
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);

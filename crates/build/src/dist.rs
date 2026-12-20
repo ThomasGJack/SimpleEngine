@@ -21,6 +21,7 @@ use std::process::Command;
 use crate::BuildError;
 use crate::pak::{PakCompression, PakReport, write_pak, write_pak_with};
 use crate::project::{ProjectFile, SteamSettings};
+use crate::resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
 use se_assetpipe::{PipelineReport, TextureMode};
 
 /// Nom de l'archive dans le dossier du jeu (cherchée par le runtime à côté de l'exécutable).
@@ -158,6 +159,19 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
     let executable = game_dir.join(format!("{}{exe_ext}", project.executable_name()));
     copy(&runtime, &executable)?;
 
+    // Phase 69 : ressources (et leurs cerveaux) + modèles de dialogue embarqués.
+    let resource_staging = options.out.join(RESOURCES_STAGING);
+    let assets_dir = if project.resources.is_empty() {
+        assets_dir
+    } else {
+        stage_resources(
+            &project,
+            &assets_dir,
+            &options.workspace.join("assets"),
+            &resource_staging,
+        )?;
+        resource_staging.clone()
+    };
     let pak_path = game_dir.join(DIST_PAK_NAME);
     let (pak, pipeline) = if options.optimize {
         let staging = options.out.join(PIPELINE_STAGING);
@@ -173,6 +187,7 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         )
     };
 
+    let _ = std::fs::remove_dir_all(&resource_staging);
     if options.steam {
         copy_steam_runtime_lib(&runtime, &game_dir)?;
     }
@@ -194,6 +209,9 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
     Ok(report)
 }
 
+/// Dossier temporaire (dans la sortie) où sont réunis assets et ressources embarquées.
+pub const RESOURCES_STAGING: &str = ".ressources";
+
 /// Dossier temporaire (dans la sortie) où le pipeline écrit la copie optimisée des assets.
 pub const PIPELINE_STAGING: &str = ".assets-optimises";
 
@@ -209,6 +227,15 @@ pub fn run_pipeline(
     let settings = &project.pipeline;
     let mut roots = vec![project.start_scene.clone()];
     roots.extend(settings.keep.iter().cloned());
+    // Phase 69 : les ressources démarrées et les modèles de dialogue ne sont référencés par
+    // aucune scène (les scripts les nomment) : toujours gardés.
+    if !project.resources.is_empty() {
+        for dir in [RESOURCES_DIR, TALK_DIR] {
+            if assets_dir.join(dir).is_dir() {
+                roots.push(dir.to_owned());
+            }
+        }
+    }
     let options = se_assetpipe::PipelineOptions {
         roots,
         strip_unused: settings.strip_unused,

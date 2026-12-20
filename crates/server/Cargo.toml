@@ -22,6 +22,8 @@ se_resources.workspace = true
 se_script.workspace = true
 se_shard.workspace = true
 se_vehicle.workspace = true
+se_brain.workspace = true
+se_nav.workspace = true
 serde_json.workspace = true
 bevy_ecs.workspace = true
 se_mcp.workspace = true
@@ -35,6 +37,9 @@ se_voice.workspace = true
 glam.workspace = true
 
 [dev-dependencies]
+# Phase 69 : jeu de démo buildé (.sepak) et manifeste d'assets dans le test mini_vie.
+se_build.workspace = true
+se_assets.workspace = true
 image.workspace = true
 ab_glyph.workspace = true
 glam.workspace = true

@@ -10,13 +10,18 @@
 //! L'entraînement (imitation, renforcement) arrive en phase 67.
 
 mod arena;
+pub mod bench;
 mod component;
 mod error;
 mod file;
 mod grad;
 mod library;
+pub mod living;
+pub mod machine;
 pub mod math;
 mod net;
+pub mod online;
+pub mod routine;
 mod script;
 mod spec;
 mod system;
@@ -40,7 +45,7 @@ pub use grad::{
 };
 pub use library::BrainLibrary;
 pub use net::{Dense, Gru, Matrix, Network, Scratch, WEIGHTS_MAGIC, WEIGHTS_VERSION};
-pub use script::{decide_json, install_script_api};
+pub use script::{decide_json, install_script_api, reload_json};
 pub use spec::{
     Action, Activation, Algorithm, BrainSpec, Lod, MAX_LAYER, MAX_RAYS, NearbyOf, NetKind,
     Precision, SEBRAIN_VERSION, Sense, Target, TrainingSpec,

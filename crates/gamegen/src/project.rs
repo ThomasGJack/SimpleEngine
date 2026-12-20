@@ -472,6 +472,7 @@ pub fn write_project(
         filter: "nearest".to_owned(),
         steam: None,
         pipeline: se_build::PipelineSettings::default(),
+        resources: Vec::new(),
     };
     let seproj_text = seproj
         .to_toml()

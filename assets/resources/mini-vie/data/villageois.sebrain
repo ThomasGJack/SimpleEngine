@@ -1,0 +1,39 @@
+version = 1
+name = "villageois"
+kind = "mlp"
+hidden = [16]
+activation = "tanh"
+precision = "i8"
+rate_hz = 2.0
+weights = "villageois.sebrain.bin"
+weights_sha256 = "0b19b6c0d61acbea520e2b38cfc972afc693662d8195f16510467631edb3e4c7"
+
+[[senses]]
+kind = "var"
+name = "besoin_faim"
+scale = 100.0
+
+[[senses]]
+kind = "var"
+name = "besoin_energie"
+scale = 100.0
+
+[[senses]]
+kind = "var"
+name = "besoin_social"
+scale = 100.0
+
+[[senses]]
+kind = "clock"
+period_s = 600.0
+
+[[senses]]
+kind = "bias"
+
+[[actions]]
+kind = "move_to"
+targets = [
+    "Cantine",
+    "Maisons",
+    "Place",
+]

@@ -185,6 +185,7 @@ impl ToolContext<'_> {
         let value = serde_json::to_value(TalkNpc {
             model: rel.clone(),
             persona: persona.clone(),
+            written: Vec::new(),
         })
         .map_err(|e| e.to_string())?;
         let commands = ids
