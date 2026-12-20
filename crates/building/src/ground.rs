@@ -147,6 +147,33 @@ pub fn replay_ground_edits(world: &mut World, editor: &mut impl GroundEditor) ->
     edits.len()
 }
 
+/// Le terrain de la phase 26 est directement modifiable par les joueurs : creuser
+/// abaisse le sol (et peint la terre), remblayer le relève avec le même profil lisse.
+/// Les morceaux à recuire se retrouvent avec [`se_terrain::Terrain::chunks_in_radius`].
+impl GroundEditor for se_terrain::Terrain {
+    fn apply_ground_edit(&mut self, edit: &GroundEdit) {
+        if !(edit.depth.is_finite() && edit.radius.is_finite()) || edit.depth == 0.0 {
+            return;
+        }
+        if edit.depth > 0.0 {
+            // Taille de morceau sans importance ici : seule la liste renvoyée en dépend.
+            let _ = self.apply_dig(edit.x, edit.z, edit.radius, edit.depth, 64.0);
+        } else {
+            let brush = se_terrain::Brush {
+                kind: se_terrain::BrushKind::Raise,
+                radius: edit.radius,
+                strength: -edit.depth,
+                falloff: se_terrain::Falloff::Smooth,
+            };
+            let _ = self.sculpt(&brush, edit.x, edit.z);
+        }
+    }
+
+    fn ground_height(&self, x: f32, z: f32) -> f32 {
+        self.height_at(x, z)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,5 +199,24 @@ mod tests {
             depth: -1.0,
         });
         assert!(grid.heights().iter().all(|h| h.abs() < 1e-5));
+    }
+
+    #[test]
+    fn terrain_dig_and_fill() {
+        let mut t =
+            se_terrain::Terrain::flat("t", glam::Vec2::splat(64.0), 1.0, 5.0).expect("terrain");
+        let mut edit = GroundEdit {
+            x: 0.0,
+            z: 0.0,
+            radius: 4.0,
+            depth: 2.0,
+        };
+        t.apply_ground_edit(&edit);
+        let dug = t.ground_height(0.0, 0.0);
+        assert!(dug < 4.0, "creusé : {dug}");
+        assert!((t.ground_height(20.0, 20.0) - 5.0).abs() < 1e-4);
+        edit.depth = -2.0;
+        t.apply_ground_edit(&edit);
+        assert!((t.ground_height(0.0, 0.0) - 5.0).abs() < 0.2);
     }
 }

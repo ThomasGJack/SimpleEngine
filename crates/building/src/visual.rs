@@ -7,6 +7,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_ecs::{Model3d, Transform3d};
+use se_nav::{NavObstacle, ObstacleShape};
 
 use crate::catalog;
 use crate::components::{
@@ -195,6 +196,47 @@ pub fn refresh_visual(world: &mut World, entity: Entity) {
     if e.get::<Model3d>() != Some(&model) {
         e.insert(model);
     }
+    // Les PNJ (se_nav) contournent ce qui bloque le passage au sol.
+    if blocks_ground(world, entity) {
+        let obstacle = NavObstacle {
+            shape: ObstacleShape::Box {
+                half_extents: [0.5, 0.5],
+            },
+        };
+        if let Ok(mut e) = world.get_entity_mut(entity)
+            && e.get::<NavObstacle>() != Some(&obstacle)
+        {
+            e.insert(obstacle);
+        }
+    } else if let Ok(mut e) = world.get_entity_mut(entity)
+        && e.contains::<NavObstacle>()
+    {
+        e.remove::<NavObstacle>();
+    }
+}
+
+/// Vrai si l'objet bloque le passage des PNJ au sol : murs, fenêtres et portes fermées
+/// du rez-de-chaussée, meubles posés au sol, arbres debout. L'empreinte (cube unité de
+/// [`NavObstacle`] demi-taille 0,5) suit l'échelle X/Z du [`Transform3d`].
+#[must_use]
+pub fn blocks_ground(world: &World, entity: Entity) -> bool {
+    let Ok(e) = world.get_entity(entity) else {
+        return false;
+    };
+    if let Some(p) = e.get::<BuildPiece>() {
+        let ground_level = p.cell[1] == 0;
+        return ground_level
+            && match p.kind {
+                PieceKind::Wall | PieceKind::Window => true,
+                PieceKind::Door => !e.get::<Door>().is_some_and(|d| d.open),
+                _ => false,
+            };
+    }
+    if let Some(f) = e.get::<Furniture>() {
+        return f.position[1] < LEVEL_HEIGHT * 0.5;
+    }
+    e.get::<Tree>()
+        .is_some_and(|t| matches!(t.state, TreeState::Standing))
 }
 
 /// Fichier `.glb` du cube unité blanc (positions, normales, UV ; un matériau mat).
@@ -276,4 +318,53 @@ pub fn cube_glb() -> Vec<u8> {
     out.extend(0x004E_4942u32.to_le_bytes());
     out.extend(bin);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn piece(kind: PieceKind, level: i32) -> BuildPiece {
+        BuildPiece {
+            kind,
+            cell: [0, level, 0],
+            rotation: 0,
+            builder: "test".into(),
+        }
+    }
+
+    #[test]
+    fn walls_and_closed_doors_are_nav_obstacles() {
+        let mut world = World::new();
+        let wall = world.spawn(piece(PieceKind::Wall, 0)).id();
+        let upper = world.spawn(piece(PieceKind::Wall, 1)).id();
+        let floor = world.spawn(piece(PieceKind::Floor, 0)).id();
+        let door = world
+            .spawn((
+                piece(PieceKind::Door, 0),
+                Door {
+                    open: false,
+                    ..Default::default()
+                },
+            ))
+            .id();
+        for e in [wall, upper, floor, door] {
+            refresh_visual(&mut world, e);
+        }
+        assert!(world.get::<NavObstacle>(wall).is_some());
+        assert!(world.get::<NavObstacle>(upper).is_none());
+        assert!(world.get::<NavObstacle>(floor).is_none());
+        assert!(world.get::<NavObstacle>(door).is_some());
+        // Ouvrir la porte libère le passage.
+        world.get_mut::<Door>(door).expect("porte").open = true;
+        refresh_visual(&mut world, door);
+        assert!(world.get::<NavObstacle>(door).is_none());
+        // L'empreinte suit l'échelle du mur (plus long que large).
+        let t = world.get::<Transform3d>(wall).expect("pose");
+        let fp = world
+            .get::<NavObstacle>(wall)
+            .expect("obstacle")
+            .footprint(t);
+        assert!(matches!(fp.shape, ObstacleShape::Box { .. }));
+    }
 }

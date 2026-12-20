@@ -23,6 +23,7 @@ pub mod config;
 pub mod error;
 pub mod interpolation;
 pub mod lag;
+pub mod layer;
 pub mod movement;
 pub mod packed;
 pub mod priority;
@@ -42,6 +43,7 @@ pub use config::{RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, Se
 pub use error::NetError;
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
 pub use lag::{LagSettings, LaggySocket};
+pub use layer::{DEFAULT_LAYER, Layer};
 pub use movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, apply_input, apply_input_facing,
     from_plane, plane_of, player_color, yaw_towards,
@@ -54,6 +56,7 @@ pub use protocol::{
     connection_config,
 };
 pub use replication::{LOCAL_FIELDS, ReplicationRegistry, TRANSFORM3D};
+pub use server::handoff::{Arrival, ExportedKind, ExportedViewer, NET_ID_STRIDE, OwnedViewer};
 pub use server::{
     Admission, Bot, CONNECT_TOKEN_SECONDS, ControlHook, FireRequest, JoinFilter, JoinReport,
     LobbyEvent, NET_KEY_BYTES, NET_KEY_ENV, NetServer, PlayerSession, QueueMember, QueueRow,
