@@ -67,7 +67,7 @@ pub fn start(rag: &mut Ragdoll, globals: &[Mat4], dt: f32) {
         .collect();
 }
 
-fn constraints(skeleton: &Skeleton) -> Vec<(usize, usize, f32)> {
+pub(crate) fn constraints(skeleton: &Skeleton) -> Vec<(usize, usize, f32)> {
     let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
     let pos = |i: usize| rest.get(i).map_or(Vec3::ZERO, |m| m.w_axis.truncate());
     let mut out = Vec::new();
@@ -140,13 +140,24 @@ fn frame(u: Vec3, v: Vec3) -> Option<Quat> {
 /// Matrices monde des nœuds d'après les points (rotation déduite des directions des os).
 #[must_use]
 pub fn globals(rag: &Ragdoll, skeleton: &Skeleton, root: Mat4) -> Option<Vec<Mat4>> {
+    globals_from_points(&rag.points, skeleton, root)
+}
+
+/// Matrices monde des nœuds d'après des points (un par nœud) : rotations déduites des
+/// directions des os (partagé avec le ragdoll actif).
+#[must_use]
+pub fn globals_from_points(
+    points: &[[f32; 3]],
+    skeleton: &Skeleton,
+    root: Mat4,
+) -> Option<Vec<Mat4>> {
     let n = skeleton.nodes.len();
-    if rag.points.len() != n {
+    if points.len() != n {
         return None;
     }
     let rest = LocalPose::rest(skeleton);
     let rest_g = rest.globals(skeleton, root);
-    let pos = |i: usize| Vec3::from(rag.points[i]);
+    let pos = |i: usize| Vec3::from(points[i]);
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); n];
     for (i, node) in skeleton.nodes.iter().enumerate() {
         if let Some(p) = node.parent.filter(|p| *p < n) {
