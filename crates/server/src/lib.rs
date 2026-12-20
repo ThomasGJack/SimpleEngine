@@ -5,8 +5,9 @@
 //! avec les outils propres au serveur (`list_players`, `server_metrics`, `spawn_bots`,
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
-pub mod cluster;
 pub mod admin;
+pub mod building;
+pub mod cluster;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
@@ -21,6 +22,7 @@ use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
+use se_combat::{Combat, CombatConfig};
 use se_core::Engine;
 use se_ecs::Transform3d;
 use se_net::{
@@ -30,6 +32,7 @@ use se_net::{
 use se_resources::ResourceManager;
 
 pub use admin::{AdminSetup, ServerAdmin};
+pub use building::{BuildingMetrics, BuildingState, WorldPersistence};
 pub use mcp::{ServerMcp, server_tool_defs};
 pub use metrics::{ServerMetrics, TickMetrics};
 pub use persistence::{PersistMetrics, Persistence};
@@ -48,6 +51,9 @@ pub struct ServerSetup<'a> {
     pub persistence: Option<Persistence>,
     /// Administration (phase 39) : `admin.toml`, sanctions, console web.
     pub admin: AdminSetup,
+    /// Sauvegarde du monde modifiable (phase 29) : constructions, meubles, sol, plantes,
+    /// arbres, propriétés écrits par lots et à l'arrêt, rechargés au démarrage.
+    pub world_persistence: Option<WorldPersistence>,
 }
 
 /// Moteur + réseau + mesures (+ MCP).
@@ -72,10 +78,14 @@ pub struct GameServer {
     pub shard: Option<se_shard::ShardNode>,
     /// Phase 34 : durée de travail du tick en cours (logique puis réplication).
     tick_work: Duration,
+    /// Combat (phase 35) : historique des positions, validation des tirs.
+    pub combat: Combat,
     /// Phase 37 : battements de cœur vers le serveur maître (liste de serveurs).
     pub registrar: Option<se_lobby::Registrar>,
     /// Administration (phase 39) : rôles, sanctions, historique, alertes, console web.
     pub admin: ServerAdmin,
+    /// Monde modifiable par les joueurs (phase 29) : sauvegarde et bots bâtisseurs.
+    pub building: BuildingState,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -100,12 +110,20 @@ impl GameServer {
             restore,
             persistence,
             admin,
+            world_persistence,
         } = setup;
         let mut engine = Engine::new(config.tick_rate)?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
+        // Phase 35 : santé, armes et importance réseau dans les scènes et le MCP.
+        se_combat::register_components(&mut engine.registry)?;
+        engine
+            .registry
+            .register::<se_net::NetImportance>("NetImportance")?;
         // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
         se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
+        // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
+        se_building::register_building_components(&mut engine.registry)?;
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);
@@ -132,7 +150,11 @@ impl GameServer {
             se_script::register_script_component(&mut engine.registry)?;
         }
         let admin = ServerAdmin::start(&admin, &config.name)?;
-        let mut net = NetServer::bind(config, ReplicationRegistry::base())?;
+        // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
+        let building = BuildingState::start(&mut engine, world_persistence)?;
+        let mut replication = ReplicationRegistry::base();
+        replication.add("Health", &engine.registry)?;
+        let mut net = NetServer::bind(config, replication)?;
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
         if let Some(p) = &persistence {
@@ -149,8 +171,10 @@ impl GameServer {
             persistence,
             shard: None,
             tick_work: Duration::ZERO,
+            combat: Combat::new(CombatConfig::new(config.tick_rate)),
             registrar: None,
             admin,
+            building,
             next_tick: now,
             last_receive: now,
         })
@@ -169,7 +193,10 @@ impl GameServer {
         let step = self.engine.step().as_secs_f32();
         self.net.apply_inputs(&mut self.engine.world, step);
         equip_3d_avatars(&mut self.engine.world);
+        self.building.act(&mut self.engine);
         self.engine.tick();
+        building::mark_replicated(&mut self.engine.world);
+        self.net.assign_net_ids(&mut self.engine.world);
         if let Some(shard) = self.shard.as_mut() {
             shard.outgoing(&mut self.net, &mut self.engine.world, &self.engine.registry);
         }
@@ -183,7 +210,10 @@ impl GameServer {
         if let Some(shard) = self.shard.as_mut() {
             shard.incoming(&mut self.net, &mut self.engine.world, &self.engine.registry);
         }
+        self.combat.equip_players(&mut self.engine.world);
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        // Positions du tick qui vient de partir : base de la compensation de lag.
+        self.combat.record(self.net.tick(), &mut self.engine.world);
         lobby::refresh_registration(self);
         let work = std::mem::take(&mut self.tick_work) + begin.elapsed();
         self.ticks.record(work);
@@ -199,6 +229,7 @@ impl GameServer {
         let dt = now - self.last_receive;
         self.last_receive = now;
         self.net.receive(dt, &mut self.engine.world);
+        self.resolve_fire();
         if let Some(mut mcp) = self.mcp.take() {
             mcp.pump(self);
             self.mcp = Some(mcp);
@@ -216,6 +247,7 @@ impl GameServer {
         admin::on_events(self, &events);
         admin::maintain(self);
         admin::pump_web(self);
+        self.building.queue_due(&mut self.engine);
         if let Some(p) = self.persistence.as_mut() {
             for session in self.net.drain_departed() {
                 p.save_now(&session);
@@ -233,6 +265,20 @@ impl GameServer {
                 }
             }
             self.engine.world.insert_non_send(manager);
+        }
+        events
+    }
+
+    /// Phase 35 : valide les tirs reçus (compensation de lag) et diffuse les résultats.
+    pub fn resolve_fire(&mut self) -> Vec<se_net::CombatEvent> {
+        let requests = self.net.drain_fire_requests();
+        let mut events = Vec::with_capacity(requests.len());
+        for request in requests {
+            let event = self
+                .combat
+                .resolve(&mut self.engine.world, &request, self.net.tick());
+            self.net.send_combat_event(&event);
+            events.push(event);
         }
         events
     }
@@ -255,6 +301,15 @@ impl GameServer {
         Ok(sessions.len())
     }
 
+    /// Sauvegarde tout de suite le monde modifiable et attend l'écriture (arrêt du
+    /// serveur, mise à jour). Renvoie le nombre d'objets du dernier lot (0 sans base).
+    ///
+    /// # Errors
+    /// Base injoignable.
+    pub fn save_world(&mut self) -> Result<usize> {
+        self.building.save_now(&mut self.engine)
+    }
+
     /// Fin du compte à rebours d'une mise à jour du cœur (phase 13) : sauvegarde des joueurs
     /// (positions, phase 10), message « redémarrage » à tous, instantané du monde dans
     /// `save_dir`, puis fermeture des connexions et du port UDP. Le serveur est consommé :
@@ -267,6 +322,9 @@ impl GameServer {
     /// n'arrête pas la mise à jour : il est rapporté dans [`UpdateShutdown::players`].
     pub fn shutdown_for_update(mut self, message: &str, save_dir: &Path) -> Result<UpdateShutdown> {
         let players = self.save_players().map_err(|e| format!("{e:#}"));
+        if let Err(e) = self.save_world() {
+            eprintln!("mise à jour : sauvegarde du monde modifiable impossible : {e:#}");
+        }
         let notified = self.net.announce_restart(message);
         let entities =
             save_world_snapshot(&mut self.engine.world, &self.engine.registry, save_dir)?;

@@ -87,6 +87,17 @@ pub enum ClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         password: Option<String>,
     },
+    /// Phase 35 : le joueur tire vers `aim` (point visé, en m) en voyant le monde au tick
+    /// `render_tick` (tick fractionnaire affiché par l'interpolation). Le serveur rembobine
+    /// les cibles à ce tick (compensation de lag) et valide tout lui-même.
+    Fire {
+        /// Numéro du tir chez le client (renvoyé dans le résultat).
+        seq: u32,
+        /// Point visé (m).
+        aim: [f32; 2],
+        /// Tick serveur affiché par le client au moment du tir.
+        render_tick: f64,
+    },
     /// Commande du panneau d'admin en jeu (phase 39), ex. `/ban bot_0003 2h triche`.
     /// Le serveur vérifie le jeton d'administrateur (`admin.toml`) et le rôle.
     Admin {
@@ -107,6 +118,36 @@ pub enum ClientMessage {
         /// Raison donnée par le joueur.
         reason: String,
     },
+}
+
+/// Résultat d'un tir, décidé par le serveur (phase 35) : envoyé au tireur et aux joueurs
+/// qui voient la cible.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CombatEvent {
+    /// Entité du tireur.
+    pub shooter: u32,
+    /// Numéro du tir chez le tireur.
+    pub seq: u32,
+    /// Entité touchée.
+    #[serde(default)]
+    pub target: Option<u32>,
+    /// `true` si une cible a été touchée.
+    pub hit: bool,
+    /// Dégâts infligés.
+    #[serde(default)]
+    pub damage: f32,
+    /// Santé restante de la cible.
+    #[serde(default)]
+    pub health_left: Option<f32>,
+    /// La cible est morte.
+    #[serde(default)]
+    pub killed: bool,
+    /// Rembobinage appliqué (ms).
+    #[serde(default)]
+    pub rewind_ms: f32,
+    /// Raison d'un échec ou d'un refus (lisible).
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// Type d'un message [`ServerMessage::Notice`].
@@ -278,6 +319,8 @@ pub enum ServerMessage {
         /// Message affiché aux joueurs.
         message: String,
     },
+    /// Phase 35 : résultat d'un tir validé (ou refusé) par le serveur.
+    Combat(CombatEvent),
     /// Message du serveur affiché au joueur (phase 39) : annonce, expulsion, ban, mute,
     /// réponse du panneau d'admin.
     Notice {
@@ -587,6 +630,10 @@ impl Snapshot {
     /// # Errors
     /// [`NetError::Decode`] si le paquet est tronqué ou d'un autre type.
     pub fn decode(bytes: &[u8]) -> Result<Self, NetError> {
+        // Phase 35 : instantané compact (bit à bit).
+        if bytes.first() == Some(&crate::packed::KIND_SNAPSHOT_PACKED) {
+            return crate::packed::decode_packed(bytes);
+        }
         let mut r = ByteReader::new(bytes, "instantané");
         let kind = r.u8()?;
         if kind != KIND_SNAPSHOT {

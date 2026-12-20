@@ -166,7 +166,13 @@ impl NetServer {
         let ring = self.ring_len();
         self.viewers.insert(
             net_id,
-            Viewer::new(entity, name, ViewerKind::Bot { brain }, ring),
+            Viewer::new(
+                entity,
+                name,
+                ViewerKind::Bot { brain },
+                ring,
+                self.config.client_budget_bytes_per_sec,
+            ),
         );
         net_id
     }
@@ -321,7 +327,13 @@ impl NetServer {
         let ring = self.ring_len();
         self.viewers.insert(
             state.net_id,
-            Viewer::new(entity, state.name, ViewerKind::Bot { brain }, ring),
+            Viewer::new(
+                entity,
+                state.name,
+                ViewerKind::Bot { brain },
+                ring,
+                self.config.client_budget_bytes_per_sec,
+            ),
         );
         Ok(state.net_id)
     }
@@ -403,6 +415,7 @@ impl NetServer {
             arrival.name.clone(),
             ViewerKind::Remote { client_id },
             ring,
+            self.config.client_budget_bytes_per_sec,
         );
         viewer.last_applied = arrival.last_input;
         viewer.inputs = arrival.inputs.into_iter().collect();
@@ -421,6 +434,8 @@ impl NetServer {
             tick_rate: self.config.tick_rate,
             player_speed: self.config.player_speed,
             resumed: true,
+            walk_clip: self.config.is_3d().then(|| self.config.walk_clip.clone()),
+            idle_clip: self.config.is_3d().then(|| self.config.idle_clip.clone()),
         };
         self.send_reliable(client_id, &welcome);
         self.events.push(ServerEvent::PlayerJoined {

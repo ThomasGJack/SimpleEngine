@@ -326,6 +326,21 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Couches | Composant `Layer(u32)` (0 = monde commun) ; l'AOI filtre par couche ; outil `set_layer` | Intérieurs, phases de quête, instances légères sans changer de serveur |
 | Instances | `create_instance` lance un serveur dédié (port choisi par le système, scène optionnelle) sur son fil ; `close_instance` renvoie les occupants vers `return_to` ; une instance vide depuis `idle_close_secs` se ferme seule | Donjons à la demande pilotables par l'IA |
 | Validation | `LockstepCluster` : zones en pas synchronisés sur un fil (mesure de chaque zone séparée) ; en release, 3 × 1000 bots dans 3 bandes de 600 × 1500 m (densité du test de charge de la phase 9) | Vérifie « chaque bot dans exactement un shard à chaque tick », sans dépendre de l'ordonnancement des fils |
+## Bande passante et combat (phase 35) — 2026-12-19
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dépendance | `zstd` 0.14 (sans fonctionnalités par défaut) dans `se_net` | Compression rapide avec dictionnaire (petits messages JSON) ; compile la libzstd C avec `cc` : fonctionne sous Windows MSVC avec les Build Tools déjà requis pour Luau |
+| Instantanés | Nouveau format bit à bit (type 4) : écarts d'id en codes gamma, coordonnées sur la largeur minimale de l'instantané (même pas 1/128 m qu'en phase 9), rotation nulle = 1 bit ; `PROTOCOL_VERSION` = 5 | 4,5 o par entité au lieu de 6,9 ; le bit-packing gagne plus que zstd sur des données déjà denses |
+| zstd | Lots de messages fiables d'un tick (apparitions, mises à jour, disparitions) compressés avec un dictionnaire intégré ; instantanés compressés seulement si gain ≥ 5 % (sinon pause de 20 ticks pour ce client) | Le JSON se compresse bien ; les instantanés compacts presque pas : on n'y gaspille pas de CPU |
+| Rotations 3D | Quaternions « smallest three » (2 + 3 × 10 bits) prêts dans `bitpack` | Utilisés quand la réplication 3D arrivera ; la 2D garde un angle sur 8 bits |
+| Budget | `client_budget_bytes_per_sec` dans le `.seserver` (défaut 8000, 2000 à 1 000 000), seau à jetons avec 2 ticks d'avance ; outil `set_bandwidth_budget` | 8 Ko/s laisse de la marge sous le critère de 10 Ko/s ; réglable par l'IA |
+| Priorité | Priorité accumulée par entité = importance (joueur 4, PNJ 2, décor immobile 1, ou composant `NetImportance`) × proximité × (1 + erreur de position) ; remise à 0 à l'envoi | Les entités importantes, proches et qui ont bougé passent d'abord ; les lointaines finissent toujours par passer |
+| Apparitions | Étalées sous le budget, les plus proches d'abord (3/4 du budget quand > 100 attendent) | Un joueur qui arrive dans une foule de 1000 la découvre en ≈ 8 s sans dépasser son budget |
+| Comparaison | `NetServer::set_legacy_replication(true)` garde la réplication de la phase 9 | Mesure avant / après dans le test et pour l'IA |
+| Combat | Crate `se_combat` : historique ≈ 1 s des positions (entités `NetId` + `Health`), rembobinage au tick affiché par le tireur (`render_tick` envoyé avec `fire`), plafond 300 ms ; validation serveur : tireur vivant, cadence (ticks), munitions, portée, tick ni futur ni trop ancien, ligne de vue (`Collider` immobiles), cible vivante | Combat juste jusqu'à ≈ 150 ms de RTT + 100 ms d'interpolation, sans laisser un tricheur tirer dans le passé lointain |
+| État | `Health` et `Weapon` sont des composants ECS (enregistrés, `Health` répliqué) ; `CombatEvent` envoyé au tireur et aux joueurs qui voient la cible ou le tireur | Le client ne décide jamais d'une touche (CLAUDE.md §2.3) |
+| Coût CPU | Dans la foule extrême du test (1000 × 1000 entités vues par tick), le tick moyen passe d'environ 55 à 75 ms sur la machine de CI partagée ; avec des bots répartis (test de la phase 9), il reste sous 25 ms | À optimiser plus tard si une foule aussi dense devient un cas réel |
 ## Comptes, liste de serveurs, file d'attente (phase 37, 2026-12-19)
 
 | Sujet | Décision | Raison |

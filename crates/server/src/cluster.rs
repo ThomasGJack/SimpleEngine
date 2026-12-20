@@ -127,6 +127,8 @@ pub fn run_shard(mut game: GameServer, stop: &AtomicBool, seconds: Option<f64>) 
                     who.as_deref()
                         .unwrap_or("client transféré ou sans handshake")
                 ),
+                // Chat, signalements, admin : traités par `GameServer::poll` (phase 41).
+                _ => {}
             }
         }
         if report.elapsed() >= Duration::from_secs(10) {

@@ -22,13 +22,14 @@ use se_core::SceneOrder;
 use se_ecs::{Animator, ComponentRegistry, SerializedComponents, Transform, Transform3d};
 
 use crate::NetError;
+use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock};
 use crate::lag::{LagSettings, LaggySocket};
 use crate::movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, apply_input, apply_input_facing, from_plane, plane_of,
 };
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, FLAG_AVATAR, FLAG_MOVING,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, FLAG_AVATAR, FLAG_MOVING,
     INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
     SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, connection_config, decode_json, encode_json,
 };
@@ -276,6 +277,10 @@ pub struct NetClient {
     stale: Option<(Instant, HashSet<u32>)>,
     /// Phase 34 : ticks restants où toutes les entrées en attente sont renvoyées.
     resend_all: u8,
+    /// Phase 35 : décompression zstd, tirs, résultats de combat reçus.
+    codec: PacketCodec,
+    fire_seq: u32,
+    combat: Vec<CombatEvent>,
     /// Phase 37 : position en file d'attente (effacée à l'entrée en jeu).
     queue: Option<QueueStatus>,
     /// Messages du serveur reçus (les 20 derniers).
@@ -409,6 +414,9 @@ impl NetClient {
             last_snapshot_at: None,
             stale: None,
             resend_all: 0,
+            codec: PacketCodec::new(),
+            fire_seq: 0,
+            combat: Vec::new(),
             queue: None,
             notices: VecDeque::new(),
             chat: VecDeque::new(),
@@ -692,9 +700,18 @@ impl NetClient {
             self.hello_sent = true;
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_RELIABLE) {
-            self.on_reliable(&bytes);
+            // Phase 35 : un message peut être un lot (compressé ou non) de messages JSON.
+            match self.codec.unpack_reliable(&bytes) {
+                Ok(messages) => {
+                    for message in messages {
+                        self.on_reliable(&message);
+                    }
+                }
+                Err(err) => eprintln!("réseau : {err}"),
+            }
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
+            let bytes = self.codec.unpack_unreliable(&bytes).unwrap_or_default();
             if let Ok(snapshot) = Snapshot::decode(&bytes) {
                 self.silence = Duration::ZERO;
                 self.on_snapshot(&snapshot);
@@ -939,6 +956,7 @@ impl NetClient {
                 addr,
                 session_token,
             } => self.start_transfer(addr, session_token),
+            ServerMessage::Combat(event) => self.combat.push(event),
             ServerMessage::Queued {
                 position,
                 total,
@@ -951,6 +969,36 @@ impl NetClient {
                 });
             }
         }
+    }
+
+    /// Phase 35 : tire vers `aim` (m). Le serveur rembobine les cibles au tick affiché
+    /// maintenant par ce client ([`Self::render_tick`]) et décide seul du résultat
+    /// (lu avec [`Self::drain_combat_events`]). Renvoie le numéro du tir, `None` si le
+    /// client n'est pas en jeu.
+    pub fn fire(&mut self, aim: Vec2) -> Option<u32> {
+        self.fire_at_tick(aim, self.render_tick()?)
+    }
+
+    /// Comme [`Self::fire`] avec un tick affiché imposé (tests de triche).
+    pub fn fire_at_tick(&mut self, aim: Vec2, render_tick: f64) -> Option<u32> {
+        if self.state != ClientState::Connected {
+            return None;
+        }
+        self.fire_seq = self.fire_seq.wrapping_add(1);
+        let message = ClientMessage::Fire {
+            seq: self.fire_seq,
+            aim: aim.to_array(),
+            render_tick,
+        };
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(&message));
+        Some(self.fire_seq)
+    }
+
+    /// Résultats de combat reçus depuis le dernier appel (tirs de ce joueur, touches sur
+    /// les entités visibles).
+    pub fn drain_combat_events(&mut self) -> Vec<CombatEvent> {
+        std::mem::take(&mut self.combat)
     }
 
     fn on_snapshot(&mut self, snapshot: &Snapshot) {
@@ -1063,8 +1111,9 @@ impl NetClient {
     }
 
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
-    /// moins le délai d'interpolation.
-    fn render_tick(&self) -> Option<f64> {
+    /// moins le délai d'interpolation (envoyé avec les tirs, phase 35).
+    #[must_use]
+    pub fn render_tick(&self) -> Option<f64> {
         let delay_ticks = self.options.interpolation_delay.as_secs_f64() * self.tick_rate();
         self.clock.now().map(|now| now - delay_ticks)
     }

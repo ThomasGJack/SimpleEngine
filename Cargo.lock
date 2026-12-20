@@ -4448,6 +4448,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_building"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_render",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_cine"
 version = "0.1.0"
 dependencies = [
@@ -4456,6 +4471,20 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_combat"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_ecs",
+ "se_net",
+ "se_physics",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4601,6 +4630,7 @@ dependencies = [
  "se_assets",
  "se_audio",
  "se_build",
+ "se_building",
  "se_cine",
  "se_command",
  "se_core",
@@ -4656,6 +4686,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+ "zstd",
 ]
 
 [[package]]
@@ -4784,6 +4815,20 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_shard"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_ecs",
+ "se_net",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -4952,9 +4997,12 @@ dependencies = [
  "ab_glyph",
  "anyhow",
  "bevy_ecs",
+ "client",
  "glam 0.34.3",
  "image 0.25.9",
  "se_admin",
+ "se_building",
+ "se_combat",
  "se_command",
  "se_core",
  "se_deploy",
@@ -4964,8 +5012,10 @@ dependencies = [
  "se_net",
  "se_persist",
  "se_physics",
+ "se_render",
  "se_resources",
  "se_script",
+ "se_shard",
  "serde",
  "serde_json",
 ]
