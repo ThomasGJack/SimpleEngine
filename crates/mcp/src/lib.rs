@@ -30,6 +30,7 @@ mod gamegen;
 mod gameplay;
 mod generation;
 mod journal;
+mod materials;
 mod model_info;
 mod nav;
 mod pixel;
