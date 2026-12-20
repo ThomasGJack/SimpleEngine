@@ -35,13 +35,13 @@ pub use movement::{
     from_plane, plane_of, player_color, yaw_towards,
 };
 pub use protocol::{
-    ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, PROTOCOL_VERSION,
-    RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot,
-    SnapshotEntity, connection_config,
+    ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind,
+    PROTOCOL_VERSION, RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, ServerMessage,
+    Snapshot, SnapshotEntity, connection_config,
 };
 pub use replication::{LOCAL_FIELDS, ReplicationRegistry, TRANSFORM3D};
 pub use server::{
-    Admission, Bot, JoinReport, LobbyEvent, NetServer, PlayerSession, QueueMember, QueueRow,
-    ServerEvent, SessionLoader, SessionToken, ViewerStats,
+    Admission, Bot, JoinFilter, JoinReport, LobbyEvent, NetServer, PlayerSession, QueueMember,
+    QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats,
 };
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

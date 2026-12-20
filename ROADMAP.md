@@ -147,9 +147,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** heightmap sculptable, peinture de textures, grottes, terrain procédural, terrain généré par l'IA depuis une description, routes et rivières par splines.
 - **Validé si :** l'IA crée une région de 4 km² via MCP depuis un texte.
 
-### [ ] Phase 27 — Streaming de monde (World Partition)
+### [x] Phase 27 — Streaming de monde (World Partition)
 - **Livrables :** découpage en tuiles, chargement asynchrone, intérieurs sans chargement, instances (donjons, appartements), plusieurs cartes par serveur.
 - **Validé si :** traverser 16 km² sans écran de chargement ni saccade.
+- **Fait :** crate `se_world` + 7 outils MCP `world_*`. Validation : `crates/world/tests/traverse.rs` (release : aucune tuile manquante, fil principal max < 4 ms et p99 < 2 ms, mémoire bornée).
 
 ### [ ] Phase 28 — Remplir le monde et navigation
 - **Livrables :** pinceau de végétation, placement procédural, villes procédurales, kits modulaires ; NavMesh auto et dynamique, flow fields pour les foules.
@@ -201,9 +202,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc K — Exploitation et sécurité
 
-### [ ] Phase 39 — Administration
+### [x] Phase 39 — Administration
 - **Livrables :** console web d'admin, panneau en jeu, rôles, kick / ban / mute, rollback joueur, annonces, métriques Grafana, alertes Discord, admin en langage naturel via l'IA.
 - **Validé si :** l'IA bannit un bot tricheur sur demande et un rollback restaure son inventaire.
+- **Fait :** `crates/server/tests/admin.rs` ; voir `docs/administration.md`.
 
 ### [x] Phase 40 — Déploiement en un clic
 - **Livrables :** image Docker, script Linux, service Windows, déploiement depuis l'éditeur, sauvegardes S3, redémarrages planifiés.
@@ -226,10 +228,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** l'IA termine une quête toute seule et rédige un rapport de bugs.
 - **Fait :** outils `view_from`, `record_video`, `read_ui`, `observe`, `press_action`, `playtest_report`, `bot_goto` ; HUD `UiLabel` ; quête de démo `examples/quete`. Test `crates/mcp/tests/ai_quest.rs` ; partie réelle jouée par Claude via MCP sur le client (fenêtre + GPU), 3 bugs rapportés.
 
-### [ ] Phase 44 — Voir la réflexion de l'IA
+### [x] Phase 44 — Voir la réflexion de l'IA
 - **Livrables :** pour chaque script ou fonction écrit par l'IA, une vue visuelle des étapes (schéma du déroulé + explication en français), liée au journal IA ; mise en évidence de l'étape en cours pendant l'exécution.
 - **Validé si :** Thomas ouvre un script écrit par l'IA et comprend ce qu'il fait sans lire le code.
-- **État :** livré (onglet « Réflexion IA » de l'éditeur, fichiers `.seflow`, outils MCP `explain_script` / `get_script_flow`, test `crates/mcp/tests/script_flow.rs`). À cocher quand Thomas a validé le critère.
+- **État :** validé par Thomas le 2026-12-20 (contenu compris ; design refait en cartes sur un rail numéroté à sa demande).
 
 ### [x] Phase 45 — Agents IA et autonomie
 - **Livrables :** agents spécialisés (level design, script, art, QA, économie, traduction), branches de scène, rejouer une session IA, coût en tokens, mode nuit, MCP distant sécurisé (OAuth) et passerelle pour une flotte de serveurs. *(Le chat IA intégré reste hors périmètre tant que la décision « client MCP externe » tient.)*
