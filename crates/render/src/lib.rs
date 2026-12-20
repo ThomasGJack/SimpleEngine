@@ -37,10 +37,10 @@ pub use texture::{ImageData, TextureId};
 pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, BUILTIN_MODELS, Camera3d,
     DirectionalLight, FieldId, FieldSettings, FoliageParams, Frame3d, GrassPatch, Interpolation,
-    LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats, MaterialData, MeshData, ModelData,
-    ModelId, ModelInstance, NatureRenderer, NodeData, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance,
-    ScatterSettings, Skeleton, SkinData, SkinVertex, Sky, Vertex3d, WaterSurface, sky_radiance_cpu,
-    sun_transmittance,
+    LodChain, LodMesh, LodVertex, MAX_MORPH_TARGETS, MassiveRenderer, MassiveStats, MaterialData,
+    MeshData, ModelData, ModelId, ModelInstance, MorphTarget, NatureRenderer, NodeData, Renderer3d,
+    SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, Skeleton, SkinData, SkinVertex, Sky,
+    Vertex3d, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use window::{FrameStatus, WindowRenderer};
 
