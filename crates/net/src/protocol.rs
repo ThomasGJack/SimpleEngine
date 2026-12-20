@@ -25,9 +25,11 @@ use crate::movement::MoveInput;
 /// Version du protocole de jeu. À incrémenter à chaque changement incompatible des messages.
 /// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`) ; 3 = phase 13
 /// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés) ;
-/// 5 = phase 39 (`notice`, `admin`, refus `banned`) ; 6 = phase 35 (instantanés compacts,
-/// lots zstd, `fire` / `combat`).
-pub const PROTOCOL_VERSION: u32 = 6;
+/// 5 = phase 39 (`notice`, `admin`, refus `banned`) ; 6 = phase 37 (`hello.account`,
+/// `hello.password`, message `queued`, refus serveur plein / liste blanche / compte / mot de
+/// passe).
+/// 7 = phase 35 (instantanés compacts, lots zstd, `fire` / `combat`).
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -78,6 +80,12 @@ pub enum ClientMessage {
         /// Jeton de session reçu lors d'une connexion précédente (reprise), sinon `None`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_token: Option<String>,
+        /// Phase 37 : preuve de compte (Steam, Discord, dev), vérifiée par le serveur.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<se_lobby::AccountProof>,
+        /// Phase 37 : mot de passe du serveur, s'il en demande un.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<String>,
     },
     /// Phase 35 : le joueur tire vers `aim` (point visé, en m) en voyant le monde au tick
     /// `render_tick` (tick fractionnaire affiché par l'interpolation). Le serveur rembobine
@@ -176,6 +184,25 @@ pub enum RejectReason {
         /// Texte de la sanction (durée restante, raison).
         message: String,
     },
+    /// Phase 37 : toutes les places et toute la file d'attente sont prises.
+    ServerFull {
+        /// Places de jeu.
+        slots: u32,
+        /// Places en file d'attente.
+        queue: u32,
+    },
+    /// Phase 37 : liste blanche active et compte absent (ou aucun compte présenté).
+    NotWhitelisted {
+        /// Compte présenté.
+        account: Option<String>,
+    },
+    /// Phase 37 : preuve de compte refusée par le fournisseur.
+    AuthFailed {
+        /// Détail.
+        detail: String,
+    },
+    /// Phase 37 : mot de passe absent ou faux.
+    WrongPassword,
 }
 
 impl RejectReason {
@@ -193,6 +220,15 @@ impl RejectReason {
                 format!("Connexion refusée par le serveur : premier message invalide ({detail}).")
             }
             Self::Banned { message } => message.clone(),
+            Self::ServerFull { slots, queue } => format!(
+                "Serveur complet : {slots} places et {queue} places de file d'attente occupées. Réessaie plus tard ou choisis un autre serveur."
+            ),
+            Self::NotWhitelisted { account: None } => "Ce serveur est sur liste blanche : connecte-toi avec un compte (Steam, Discord) puis demande ton ajout à un administrateur.".to_owned(),
+            Self::NotWhitelisted { account: Some(a) } => format!(
+                "Ton compte {a} n'est pas sur la liste blanche de ce serveur. Demande ton ajout à un administrateur."
+            ),
+            Self::AuthFailed { detail } => format!("Connexion à ton compte impossible : {detail}"),
+            Self::WrongPassword => "Mot de passe du serveur absent ou incorrect.".to_owned(),
         }
     }
 }
@@ -280,6 +316,16 @@ pub enum ServerMessage {
         kind: NoticeKind,
         /// Texte.
         message: String,
+    },
+    /// Phase 37 : le serveur est plein, le client attend dans la file. Renvoyé à chaque
+    /// changement de position ; `welcome` suit quand une place se libère.
+    Queued {
+        /// Position (1 = prochain à entrer).
+        position: u32,
+        /// Personnes en file.
+        total: u32,
+        /// Places de jeu du serveur.
+        slots: u32,
     },
 }
 
@@ -641,6 +687,8 @@ mod tests {
             protocol_version: 1,
             name: "Alice".into(),
             session_token: None,
+            account: None,
+            password: None,
         };
         let text = String::from_utf8(encode_json(&hello)).unwrap();
         assert_eq!(text, r#"{"hello":{"protocol_version":1,"name":"Alice"}}"#);

@@ -6,6 +6,7 @@
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
 pub mod admin;
+pub mod lobby;
 pub mod mcp;
 pub mod metrics;
 pub mod persistence;
@@ -68,6 +69,8 @@ pub struct GameServer {
     pub persistence: Option<Persistence>,
     /// Combat (phase 35) : historique des positions, validation des tirs.
     pub combat: Combat,
+    /// Phase 37 : battements de cœur vers le serveur maître (liste de serveurs).
+    pub registrar: Option<se_lobby::Registrar>,
     /// Administration (phase 39) : rôles, sanctions, historique, alertes, console web.
     pub admin: ServerAdmin,
     next_tick: Instant,
@@ -149,6 +152,7 @@ impl GameServer {
             restored,
             persistence,
             combat: Combat::new(CombatConfig::new(config.tick_rate)),
+            registrar: None,
             admin,
             next_tick: now,
             last_receive: now,
@@ -166,6 +170,7 @@ impl GameServer {
         self.net.send(&mut self.engine.world, &self.engine.registry);
         // Positions du tick qui vient de partir : base de la compensation de lag.
         self.combat.record(self.net.tick(), &mut self.engine.world);
+        lobby::refresh_registration(self);
         self.ticks.record(begin.elapsed());
     }
 

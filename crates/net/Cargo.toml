@@ -19,6 +19,7 @@ toml.workspace = true
 renet2.workspace = true
 renet2_netcode.workspace = true
 zstd.workspace = true
+se_lobby.workspace = true
 
 [lints]
 workspace = true

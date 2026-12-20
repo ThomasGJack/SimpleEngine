@@ -4583,6 +4583,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_lobby"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "renet2_netcode",
+ "se_platform",
+ "serde",
+ "serde_json",
+ "steamworks",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "ureq",
+]
+
+[[package]]
 name = "se_mcp"
 version = "0.1.0"
 dependencies = [
@@ -4630,6 +4646,7 @@ dependencies = [
  "renet2_netcode",
  "se_core",
  "se_ecs",
+ "se_lobby",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4899,6 +4916,7 @@ dependencies = [
 name = "server"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "bevy_ecs",
  "glam 0.34.3",
@@ -4909,6 +4927,7 @@ dependencies = [
  "se_core",
  "se_deploy",
  "se_ecs",
+ "se_lobby",
  "se_mcp",
  "se_net",
  "se_persist",
