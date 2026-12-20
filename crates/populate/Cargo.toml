@@ -1,0 +1,21 @@
+[package]
+name = "se_populate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+se_core.workspace = true
+se_ecs.workspace = true
+se_command.workspace = true
+se_nav.workspace = true
+bevy_ecs.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
