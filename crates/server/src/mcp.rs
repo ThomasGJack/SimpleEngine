@@ -22,7 +22,7 @@ fn object(properties: Value, required: &[&str]) -> Value {
 /// Outils propres au serveur.
 #[must_use]
 pub fn server_tool_defs() -> Vec<ToolDef> {
-    vec![
+    let mut defs = vec![
         ToolDef {
             name: "list_players",
             description: "Liste les joueurs connectés et les bots : nom, ID d'entité, bot ou non, position (m), débit envoyé (octets/s), entités visibles (zone d'intérêt), RTT (ms, vrais joueurs). `bots: false` masque les bots ; 200 lignes au plus.",
@@ -102,7 +102,10 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
             ),
             permission: Permission::Run,
         },
-    ]
+    ];
+    // Phase 39 : administration (kick, ban, mute, rollback, annonces…).
+    defs.extend(se_admin::admin_tool_defs());
+    defs
 }
 
 /// Serveur MCP branché sur le serveur de jeu.
@@ -163,7 +166,11 @@ impl ServerMcp {
             args,
             reply,
         } = request;
-        let result = call(game, &tool, &args);
+        let result = if crate::admin::is_admin_tool(&tool) {
+            crate::admin::call(game, &format!("mcp:{client}"), &tool, &args)
+        } else {
+            call(game, &tool, &args)
+        };
         let logged = match &result {
             Ok((_, summary)) => Ok(summary.clone()),
             Err(e) => Err(e.clone()),

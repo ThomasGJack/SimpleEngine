@@ -19,6 +19,7 @@ se_script.workspace = true
 serde_json.workspace = true
 bevy_ecs.workspace = true
 se_mcp.workspace = true
+se_admin.workspace = true
 se_command.workspace = true
 se_deploy.workspace = true
 serde.workspace = true
@@ -27,6 +28,8 @@ glam.workspace = true
 
 [dev-dependencies]
 image.workspace = true
+glam.workspace = true
+se_admin.workspace = true
 
 [lints]
 workspace = true
