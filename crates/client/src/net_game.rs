@@ -54,6 +54,7 @@ use winit::window::{Window, WindowId};
 use se_resources::{ClientResources, ResourceBundle};
 use se_script::{ScriptHost, register_script_component};
 
+use crate::admin_panel::AdminPanel;
 use crate::capture::Capturer;
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
@@ -62,7 +63,7 @@ use crate::view3d::{self, SceneModels};
 const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
                            --bot, --protocol-version, --token, --seconds, --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
-                           --view-height";
+                           --view-height, --admin-token";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -125,6 +126,8 @@ pub struct NetOptions {
     pub resource_cache: Option<PathBuf>,
     /// Hauteur visible de la caméra (m).
     pub view_height: f32,
+    /// Jeton d'administrateur (panneau d'admin en jeu, F10) ; défaut : `SE_ADMIN_TOKEN`.
+    pub admin_token: Option<String>,
 }
 
 fn value(flag: &str, v: Option<String>) -> Result<String> {
@@ -160,6 +163,7 @@ impl NetOptions {
             vsync: true,
             resource_cache: None,
             view_height: VIEW_HEIGHT,
+            admin_token: std::env::var("SE_ADMIN_TOKEN").ok(),
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -213,6 +217,7 @@ impl NetOptions {
                     options.resource_cache = Some(value("--resource-cache", args.next())?.into());
                 }
                 "--view-height" => options.view_height = number("--view-height", args.next())?,
+                "--admin-token" => options.admin_token = Some(value("--admin-token", args.next())?),
                 other => bail!(
                     "option « {other} » inconnue en mode multijoueur ; options : {NET_OPTIONS}"
                 ),
@@ -564,6 +569,7 @@ struct NetApp {
     textures: SceneTextures,
     models: SceneModels,
     update_screen: UpdateScreen,
+    admin_panel: AdminPanel,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
     last_frame: Instant,
@@ -637,6 +643,12 @@ impl NetApp {
             &mut load,
         )?;
         let size = renderer.size();
+        sprites.extend(self.admin_panel.sprites(
+            &self.session.net,
+            renderer,
+            &self.camera,
+            size,
+        )?);
         sprites.extend(self.update_screen.sprites(
             self.session.net.update_notice(),
             renderer,
@@ -690,7 +702,9 @@ impl ApplicationHandler for NetApp {
             } => match state {
                 ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
                 ElementState::Pressed => {
-                    self.pressed.insert(code);
+                    if !self.admin_panel.key(code, &mut self.session.net) {
+                        self.pressed.insert(code);
+                    }
                 }
                 ElementState::Released => {
                     self.pressed.remove(&code);
@@ -717,6 +731,7 @@ impl ApplicationHandler for NetApp {
 fn run_window(options: NetOptions) -> Result<()> {
     let assets = options.assets.clone();
     let screenshot = options.screenshot.clone();
+    let admin_token = options.admin_token.clone();
     let session = NetSession::new(options)?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -726,6 +741,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         window: None,
         renderer: None,
         update_screen: UpdateScreen::new(assets.clone()),
+        admin_panel: AdminPanel::new(assets.clone(), admin_token),
         textures: SceneTextures::new(assets.clone()),
         models: SceneModels::new(assets),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),

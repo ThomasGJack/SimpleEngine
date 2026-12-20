@@ -19,7 +19,9 @@ mod deploy;
 mod pixel;
 pub use cine::CinePanel;
 pub use deploy::DeployWindow;
+mod reflection;
 pub use pixel::PixelPanel;
+pub use reflection::{ReflectionPanel, load_flow};
 
 /// Panneaux ancrables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +42,8 @@ pub enum Tab {
     PixelArt,
     /// Cinématiques, mode photo, replays (`.secine`, `.sereplay`).
     Cinematic,
+    /// Phase 44 : déroulé des scripts écrits par l'IA.
+    Reflection,
 }
 
 impl Tab {
@@ -53,6 +57,7 @@ impl Tab {
             Self::Assets => "Assets",
             Self::PixelArt => "Pixel art",
             Self::Cinematic => "Cinématique",
+            Self::Reflection => "Réflexion IA",
         }
     }
 }
@@ -61,7 +66,12 @@ impl Tab {
 /// avec Console / Journal IA / Assets en dessous.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
-    let mut dock = DockState::new(vec![Tab::Viewport, Tab::PixelArt, Tab::Cinematic]);
+    let mut dock = DockState::new(vec![
+        Tab::Viewport,
+        Tab::PixelArt,
+        Tab::Cinematic,
+        Tab::Reflection,
+    ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
     let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector]);
@@ -149,6 +159,8 @@ pub struct EditorUi {
     pub deploy: DeployWindow,
     /// Panneau cinématique.
     pub cine: CinePanel,
+    /// Panneau « Réflexion IA » (phase 44).
+    pub reflection: ReflectionPanel,
 }
 
 impl Default for EditorUi {
@@ -174,6 +186,7 @@ impl Default for EditorUi {
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
             cine: CinePanel::default(),
+            reflection: ReflectionPanel::default(),
         }
     }
 }
@@ -682,6 +695,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Assets => self.assets_ui(ui),
             Tab::PixelArt => self.pixel_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
+            Tab::Reflection => self.reflection_ui(ui),
         }
     }
 

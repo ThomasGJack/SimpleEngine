@@ -56,7 +56,13 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "scripts",
-        &["write_script", "reload_script", "check_script"],
+        &[
+            "write_script",
+            "reload_script",
+            "check_script",
+            "explain_script",
+            "get_script_flow",
+        ],
     ),
     ("ressources", &["list_resources", "push_assets"]),
     ("build", &["build_game", "build_status"]),
@@ -154,6 +160,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("music", "audio"),
     ("ui_", "interface"),
     ("_ui", "interface"),
+    ("admin_", "administration"),
     ("bot", "serveur"),
     ("player", "serveur"),
     ("build", "build"),

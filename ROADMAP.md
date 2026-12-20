@@ -202,9 +202,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc K — Exploitation et sécurité
 
-### [ ] Phase 39 — Administration
+### [x] Phase 39 — Administration
 - **Livrables :** console web d'admin, panneau en jeu, rôles, kick / ban / mute, rollback joueur, annonces, métriques Grafana, alertes Discord, admin en langage naturel via l'IA.
 - **Validé si :** l'IA bannit un bot tricheur sur demande et un rollback restaure son inventaire.
+- **Fait :** `crates/server/tests/admin.rs` ; voir `docs/administration.md`.
 
 ### [x] Phase 40 — Déploiement en un clic
 - **Livrables :** image Docker, script Linux, service Windows, déploiement depuis l'éditeur, sauvegardes S3, redémarrages planifiés.
@@ -230,6 +231,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [ ] Phase 44 — Voir la réflexion de l'IA
 - **Livrables :** pour chaque script ou fonction écrit par l'IA, une vue visuelle des étapes (schéma du déroulé + explication en français), liée au journal IA ; mise en évidence de l'étape en cours pendant l'exécution.
 - **Validé si :** Thomas ouvre un script écrit par l'IA et comprend ce qu'il fait sans lire le code.
+- **État :** livré (onglet « Réflexion IA » de l'éditeur, fichiers `.seflow`, outils MCP `explain_script` / `get_script_flow`, test `crates/mcp/tests/script_flow.rs`). À cocher quand Thomas a validé le critère.
 
 ### [x] Phase 45 — Agents IA et autonomie
 - **Livrables :** agents spécialisés (level design, script, art, QA, économie, traduction), branches de scène, rejouer une session IA, coût en tokens, mode nuit, MCP distant sécurisé (OAuth) et passerelle pour une flotte de serveurs. *(Le chat IA intégré reste hors périmètre tant que la décision « client MCP externe » tient.)*

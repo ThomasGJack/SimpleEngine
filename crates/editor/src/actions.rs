@@ -313,6 +313,17 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Cinématique (replay)",
         mcp: tools(&["replay_play"]),
     },
+    // Réflexion IA (phase 44)
+    EditorAction {
+        label: "(liste) choisir le script à expliquer",
+        place: "Réflexion IA",
+        mcp: tools(&["get_script_flow"]),
+    },
+    EditorAction {
+        label: "Suivre l'exécution",
+        place: "Réflexion IA",
+        mcp: tools(&["get_script_flow"]),
+    },
 ];
 
 /// Normalise un libellé de bouton : sans le raccourci (« Enregistrer   Ctrl+S »).
