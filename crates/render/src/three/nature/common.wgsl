@@ -33,13 +33,9 @@ struct Nature {
 
 @group(0) @binding(0) var<uniform> nature: Nature;
 
+// Phase 19 : la scène est en HDR linéaire, le tone mapping est fait par le post-traitement.
 fn tonemap(x: vec3<f32>) -> vec3<f32> {
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+    return max(x, vec3<f32>(0.0));
 }
 
 fn hash31(p: vec3<f32>) -> f32 {

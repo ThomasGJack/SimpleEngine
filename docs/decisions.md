@@ -9,7 +9,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 |---|---|
 | Nom | SimpleEngine, par SimpleGames |
 | Extensions | Préfixe `.se` |
-| Licence | Privé pour le moment (réévaluer après le MVP) |
+| Licence | PolyForm Noncommercial 1.0.0 (2026-12-20, dépôt public) : code public, contributions bienvenues, usage commercial interdit, gratuit. Thomas garde le droit de relicencier (voir `CONTRIBUTING.md`) |
 | Vision | Moteur assisté par IA pour créer facilement des jeux multijoueur massifs, 2D et 3D, optimisés et jolis |
 | Cible | 1000 joueurs par serveur |
 | Genres | Rythme lent : MMO, survie, RP, Life, type Sims |
@@ -328,6 +328,20 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sans base | Sessions en mémoire (reprise tant que le serveur tourne) ; `MemoryStore` pour les tests | Développement sans PostgreSQL |
 | Configuration | URL dans `--database` ou `SE_DATABASE_URL` ; mot de passe masqué dans tous les messages (`redact_url`) | Pas de secret dans les fichiers versionnés ni les journaux |
 | Tests | Tests PostgreSQL ignorés sans `SE_TEST_DATABASE_URL`, obligatoires avec `SE_REQUIRE_DB=1` ; `scripts/dev-postgres.sh` lance une base jetable | Même logique que les tests GPU (`SE_REQUIRE_GPU`) |
+
+## Pipeline HDR et post-traitement (phase 19)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Tampons | Scène en `Rgba16Float` + tampon normales monde / rugosité (`Rgba16Float`) à la résolution interne (`render_scale`) ; profondeur relue telle quelle (copie `R32Float` seulement avec MSAA) | HDR réel pour bloom / exposition ; SSAO et SSR sans G-buffer complet |
+| Passes | Passes plein écran en fragment (pas de compute) partageant une seule disposition de groupe (`common.wgsl`) | Marche avec les limites `downlevel_defaults` (iGPU AMD, Vulkan / DX12) ; code court |
+| Ordre | SSAO → éclairage écran (AO, SSR) → TAA → profondeur de champ → flou de mouvement → exposition auto → bloom → composition (tone mapping, étalonnage, LUT, vignette, grain, aberration) → FXAA / SMAA → mise à l'échelle | Effets physiques en HDR, effets « pellicule » après le tone mapping |
+| SMAA | Version simplifiée : contours par luminance, recherche de longueur (16 px), poids triangulaires, mélange ; sans les textures de surface précalculées du SMAA officiel | Pas de grosses tables binaires dans le dépôt ; qualité proche pour un coût similaire |
+| Exposition auto | Moyenne log de la luminance sur une grille 16×16, adaptation exponentielle, valeur dans une texture 1×1 ; luminance visée 0,45 | Sans compute ni lecture CPU ; une scène de jour garde son aspect |
+| Réglages | Composant ECS `RenderSettings` = préréglage (`auto`/`low`/`medium`/`high`/`ultra`) + surcharges optionnelles champ par champ ; valeurs des préréglages dans `se_render::PostSettings::preset` | Sauvé avec la scène, annulable par `Command`, l'IA ne change que ce qu'elle veut |
+| Détection | `auto` : iGPU et rendu logiciel → `low`, GPU dédié → `high`, autres → `medium` (type d'adaptateur wgpu) | Simple et sûr ; le joueur / l'IA peut forcer un préréglage |
+| Captures | Une capture MCP est une image isolée (`continuous: false`) : exposition calculée sur l'image, pas d'historique TAA ni de flou de mouvement | Captures reproductibles, `undo` redonne exactement la même image |
+| LUT | PNG en bande de N tuiles N×N (ex. 256×16), relatif aux assets, mélange réglable | Format standard des outils d'étalonnage |
 
 ## Créateur de personnage (phase 32)
 

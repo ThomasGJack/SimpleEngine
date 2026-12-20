@@ -12,6 +12,7 @@ use super::crowd::{
     CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS, IMPOSTOR_ANGLES, IMPOSTOR_LEVEL,
     joint_names,
 };
+use super::post::{HDR_FORMAT, NORMAL_FORMAT, PostSettings, Tonemap};
 use super::{
     AnimationPose, Camera3d, DirectionalLight, Frame3d, ModelData, ModelInstance, Renderer3d,
 };
@@ -84,8 +85,10 @@ struct CrowdGpuModel {
 
 /// Rendu des foules : appelé par [`Renderer3d::draw`] quand [`Frame3d::crowd`] n'est pas vide.
 pub struct CrowdRenderer {
-    mesh_pipeline: wgpu::RenderPipeline,
-    impostor_pipeline: wgpu::RenderPipeline,
+    /// (échantillons MSAA, pipeline des maillages, pipeline des imposteurs).
+    main_pipelines: Vec<(u32, wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    shader: wgpu::ShaderModule,
+    main_layout: wgpu::PipelineLayout,
     shadow_pipeline: wgpu::RenderPipeline,
     model_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -139,7 +142,7 @@ fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEnt
 
 fn pipeline(
     device: &wgpu::Device,
-    label: &str,
+    (label, samples): (&str, u32),
     layout: &wgpu::PipelineLayout,
     vertex: wgpu::VertexState<'_>,
     fragment: Option<wgpu::FragmentState<'_>>,
@@ -162,7 +165,10 @@ fn pipeline(
             stencil: wgpu::StencilState::default(),
             bias,
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
         fragment,
         multiview_mask: None,
         cache: None,
@@ -245,12 +251,11 @@ fn resize_layer(image: &ImageData, size: u32) -> Vec<u8> {
 }
 
 impl CrowdRenderer {
-    /// Crée les pipelines (cible `target_format`) ; `scene_layout` / `shadow_layout` sont
-    /// ceux du [`Renderer3d`] (scène, carte d'ombre).
+    /// Crée les pipelines (cibles HDR + normales de la passe principale, phase 19) ;
+    /// `scene_layout` / `shadow_layout` sont ceux du [`Renderer3d`] (scène, carte d'ombre).
     #[must_use]
     pub(crate) fn new(
         gpu: &GpuContext,
-        target_format: wgpu::TextureFormat,
         scene_layout: &wgpu::BindGroupLayout,
         shadow_layout: &wgpu::BindGroupLayout,
     ) -> Self {
@@ -328,51 +333,11 @@ impl CrowdRenderer {
                 bind_group_layouts: &[Some(shadow_layout), Some(&model_layout)],
                 immediate_size: 0,
             });
-        let targets = [Some(wgpu::ColorTargetState {
-            format: target_format,
-            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
         let layouts = crowd_vertex_layouts();
-        let instance_only = [Some(instance_layout())];
         let options = wgpu::PipelineCompilationOptions::default;
-        let fragment = |entry| {
-            Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(entry),
-                compilation_options: options(),
-                targets: &targets,
-            })
-        };
-        let mesh_pipeline = pipeline(
-            device,
-            "se_render.crowd_mesh_pipeline",
-            &main_layout,
-            wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_crowd"),
-                compilation_options: options(),
-                buffers: &layouts,
-            },
-            fragment("fs_crowd"),
-            wgpu::DepthBiasState::default(),
-        );
-        let impostor_pipeline = pipeline(
-            device,
-            "se_render.crowd_impostor_pipeline",
-            &main_layout,
-            wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_impostor"),
-                compilation_options: options(),
-                buffers: &instance_only,
-            },
-            fragment("fs_impostor"),
-            wgpu::DepthBiasState::default(),
-        );
         let shadow_pipeline = pipeline(
             device,
-            "se_render.crowd_shadow_pipeline",
+            ("se_render.crowd_shadow_pipeline", 1),
             &shadow_pipeline_layout,
             wgpu::VertexState {
                 module: &shadow_shader,
@@ -394,9 +359,10 @@ impl CrowdRenderer {
             ..Default::default()
         });
         let instance_capacity = 256;
-        Self {
-            mesh_pipeline,
-            impostor_pipeline,
+        let mut crowd = Self {
+            main_pipelines: Vec::new(),
+            shader,
+            main_layout,
             shadow_pipeline,
             model_layout,
             sampler,
@@ -409,7 +375,74 @@ impl CrowdRenderer {
             stats: CrowdFrameStats::default(),
             bounds: None,
             shadows: false,
+        };
+        crowd.ensure_samples(device, 1);
+        crowd
+    }
+
+    /// Crée au besoin les pipelines de la passe principale pour `samples` échantillons.
+    pub(crate) fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        if self.main_pipelines.iter().any(|(n, _, _)| *n == samples) {
+            return;
         }
+        let target = |normals: bool| {
+            [
+                Some(wgpu::ColorTargetState {
+                    format: HDR_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                Some(wgpu::ColorTargetState {
+                    format: NORMAL_FORMAT,
+                    blend: None,
+                    // Les imposteurs n'ont pas de normale : celles du fond restent.
+                    write_mask: if normals {
+                        wgpu::ColorWrites::ALL
+                    } else {
+                        wgpu::ColorWrites::empty()
+                    },
+                }),
+            ]
+        };
+        let (mesh_targets, impostor_targets) = (target(true), target(false));
+        let layouts = crowd_vertex_layouts();
+        let instance_only = [Some(instance_layout())];
+        let options = wgpu::PipelineCompilationOptions::default;
+        let fragment = |entry, targets| {
+            Some(wgpu::FragmentState {
+                module: &self.shader,
+                entry_point: Some(entry),
+                compilation_options: options(),
+                targets,
+            })
+        };
+        let mesh = pipeline(
+            device,
+            ("se_render.crowd_mesh_pipeline", samples),
+            &self.main_layout,
+            wgpu::VertexState {
+                module: &self.shader,
+                entry_point: Some("vs_crowd"),
+                compilation_options: options(),
+                buffers: &layouts,
+            },
+            fragment("fs_crowd", &mesh_targets[..]),
+            wgpu::DepthBiasState::default(),
+        );
+        let impostor = pipeline(
+            device,
+            ("se_render.crowd_impostor_pipeline", samples),
+            &self.main_layout,
+            wgpu::VertexState {
+                module: &self.shader,
+                entry_point: Some("vs_impostor"),
+                compilation_options: options(),
+                buffers: &instance_only,
+            },
+            fragment("fs_impostor", &impostor_targets[..]),
+            wgpu::DepthBiasState::default(),
+        );
+        self.main_pipelines.push((samples, mesh, impostor));
     }
 
     /// Réglages courants.
@@ -863,7 +896,17 @@ impl CrowdRenderer {
 
     /// Passe principale : maillages (un appel par modèle et par LOD) puis imposteurs (un appel
     /// par modèle).
-    pub(crate) fn draw_main(&self, pass: &mut wgpu::RenderPass<'_>, scene_group: &wgpu::BindGroup) {
+    pub(crate) fn draw_main(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        scene_group: &wgpu::BindGroup,
+        samples: u32,
+    ) {
+        let Some((_, mesh_pipeline, impostor_pipeline)) =
+            self.main_pipelines.iter().find(|(n, _, _)| *n == samples)
+        else {
+            return;
+        };
         if self.draws.is_empty() {
             return;
         }
@@ -874,11 +917,11 @@ impl CrowdRenderer {
             };
             pass.set_bind_group(1, &model.group, &[]);
             if *level == IMPOSTOR_LEVEL {
-                pass.set_pipeline(&self.impostor_pipeline);
+                pass.set_pipeline(impostor_pipeline);
                 pass.set_vertex_buffer(0, self.instances.slice(..));
                 pass.draw(0..6, range.clone());
             } else if let Some(lod) = model.lods.get(*level) {
-                pass.set_pipeline(&self.mesh_pipeline);
+                pass.set_pipeline(mesh_pipeline);
                 pass.set_vertex_buffer(0, lod.vertices.slice(..));
                 pass.set_vertex_buffer(1, self.instances.slice(..));
                 pass.set_index_buffer(lod.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -979,9 +1022,15 @@ fn bake_impostors(
                 shadows: false,
                 ..base_light
             };
+            // Sans post-traitement ni tone mapping : l'atlas garde la couleur linéaire et la
+            // transparence du fond ; la passe HDR et le post-traitement de la scène s'en chargent.
             let frame = Frame3d {
                 light,
                 clear_color: [0.0; 4],
+                post: PostSettings {
+                    tonemap: Tonemap::None,
+                    ..PostSettings::off()
+                },
                 ..Frame3d::new(camera, &instances)
             };
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {

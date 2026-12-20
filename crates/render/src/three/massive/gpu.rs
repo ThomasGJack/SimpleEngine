@@ -9,6 +9,7 @@ use super::{
     StreamGrid,
 };
 use crate::error::format_ids;
+use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
 use crate::{Camera3d, DirectionalLight, GpuContext, ModelData, RenderError};
 
 /// Nombre d'angles pré-rendus par imposteur.
@@ -108,8 +109,11 @@ struct Field {
 /// Dessine des champs d'occurrences massifs (voir le module).
 pub struct MassiveRenderer {
     cull_pipeline: wgpu::ComputePipeline,
-    mesh_pipeline: wgpu::RenderPipeline,
-    impostor_pipeline: wgpu::RenderPipeline,
+    shader: wgpu::ShaderModule,
+    mesh_layout: wgpu::PipelineLayout,
+    impostor_layout: wgpu::PipelineLayout,
+    /// Pipelines (maillages, imposteurs) par nombre d'échantillons MSAA.
+    pipelines: Vec<(u32, wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     bake_pipeline: wgpu::RenderPipeline,
     cull_layout: wgpu::BindGroupLayout,
     draw_layout: wgpu::BindGroupLayout,
@@ -186,6 +190,76 @@ fn depth_state() -> wgpu::DepthStencilState {
     }
 }
 
+/// Pipelines de dessin (maillages, imposteurs) pour la passe HDR de la scène : cible HDR
+/// + normales (non écrites), `samples` échantillons MSAA.
+fn draw_pipelines(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    (mesh_layout, impostor_layout): (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
+    samples: u32,
+) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
+    let target = [
+        Some(wgpu::ColorTargetState {
+            format: HDR_FORMAT,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        Some(wgpu::ColorTargetState {
+            format: NORMAL_FORMAT,
+            blend: None,
+            write_mask: wgpu::ColorWrites::empty(),
+        }),
+    ];
+    let vertex_layouts = [Some(lod_vertex_layout())];
+    let multisample = wgpu::MultisampleState {
+        count: samples,
+        ..Default::default()
+    };
+    let mesh = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("se_render.massive_mesh"),
+        layout: Some(mesh_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_mesh"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &vertex_layouts,
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(depth_state()),
+        multisample,
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_mesh"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &target,
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let impostor = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("se_render.massive_impostor"),
+        layout: Some(impostor_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_impostor"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(depth_state()),
+        multisample,
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_impostor"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &target,
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    (mesh, impostor)
+}
+
 /// Plans du cône de vue (normales vers l'intérieur, normalisées), profondeur 0..1.
 fn frustum_planes(view_proj: Mat4) -> [[f32; 4]; 6] {
     let r0 = view_proj.row(0);
@@ -199,9 +273,10 @@ fn frustum_planes(view_proj: Mat4) -> [[f32; 4]; 6] {
 }
 
 impl MassiveRenderer {
-    /// Crée les pipelines pour une cible de couleur `target_format` (profondeur `Depth32Float`).
+    /// Crée les pipelines. Les champs sont dessinés dans la passe HDR de la scène (phase 19 :
+    /// couleur linéaire `Rgba16Float` + normales, profondeur `Depth32Float`), sans tone mapping.
     #[must_use]
-    pub fn new(gpu: &GpuContext, target_format: wgpu::TextureFormat) -> Self {
+    pub fn new(gpu: &GpuContext) -> Self {
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.massive_shader"),
@@ -266,64 +341,18 @@ impl MassiveRenderer {
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             cache: None,
         });
-        let target = [Some(wgpu::ColorTargetState {
-            format: target_format,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
         let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.massive_mesh_layout"),
             bind_group_layouts: &[Some(&scene_layout), Some(&draw_layout)],
             immediate_size: 0,
-        });
-        let vertex_layouts = [Some(lod_vertex_layout())];
-        let mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("se_render.massive_mesh"),
-            layout: Some(&mesh_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_mesh"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &vertex_layouts,
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(depth_state()),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_mesh"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &target,
-            }),
-            multiview_mask: None,
-            cache: None,
         });
         let impostor_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.massive_impostor_layout"),
             bind_group_layouts: &[Some(&scene_layout), Some(&draw_layout), Some(&atlas_layout)],
             immediate_size: 0,
         });
-        let impostor_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("se_render.massive_impostor"),
-            layout: Some(&impostor_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_impostor"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(depth_state()),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_impostor"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &target,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let draw_pipelines = draw_pipelines(device, &shader, (&mesh_layout, &impostor_layout), 1);
+        let vertex_layouts = [Some(lod_vertex_layout())];
         let bake_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("se_render.impostor_bake"),
             layout: Some(
@@ -382,8 +411,10 @@ impl MassiveRenderer {
         });
         Self {
             cull_pipeline,
-            mesh_pipeline,
-            impostor_pipeline,
+            shader,
+            mesh_layout,
+            impostor_layout,
+            pipelines: vec![(1, draw_pipelines.0, draw_pipelines.1)],
             bake_pipeline,
             cull_layout,
             draw_layout,
@@ -853,13 +884,32 @@ impl MassiveRenderer {
         }
     }
 
-    /// Dessine les champs dans une passe qui a une profondeur `Depth32Float`.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Prépare les pipelines pour une passe à `samples` échantillons MSAA.
+    pub fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        if !self.pipelines.iter().any(|(n, _, _)| *n == samples) {
+            let (mesh, impostor) = draw_pipelines(
+                device,
+                &self.shader,
+                (&self.mesh_layout, &self.impostor_layout),
+                samples,
+            );
+            self.pipelines.push((samples, mesh, impostor));
+        }
+    }
+
+    /// Dessine les champs dans la passe HDR de la scène (`samples` échantillons, préparés par
+    /// [`Self::ensure_samples`]).
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
+        let Some((_, mesh_pipeline, impostor_pipeline)) =
+            self.pipelines.iter().find(|(n, _, _)| *n == samples)
+        else {
+            return;
+        };
         if self.fields.is_empty() {
             return;
         }
         pass.set_bind_group(0, &self.scene_group, &[]);
-        pass.set_pipeline(&self.mesh_pipeline);
+        pass.set_pipeline(mesh_pipeline);
         for (_, field) in &self.fields {
             for (level, lod) in field.lods.iter().enumerate() {
                 pass.set_bind_group(1, &field.draw_groups[level], &[]);
@@ -868,7 +918,7 @@ impl MassiveRenderer {
                 pass.draw_indexed_indirect(&field.args, level as u64 * 20);
             }
         }
-        pass.set_pipeline(&self.impostor_pipeline);
+        pass.set_pipeline(impostor_pipeline);
         pass.set_index_buffer(self.quad_indices.slice(..), wgpu::IndexFormat::Uint32);
         for (_, field) in &self.fields {
             pass.set_bind_group(1, &field.draw_groups[2], &[]);

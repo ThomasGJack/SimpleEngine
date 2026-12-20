@@ -111,9 +111,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc F — Rendu haut de gamme
 
-### [ ] Phase 19 — Pipeline HDR et post-traitement
+### [x] Phase 19 — Pipeline HDR et post-traitement
 - **Livrables :** rendu HDR, bloom, LUT, vignette, grain, aberration, profondeur de champ, flou de mouvement, exposition auto, SSAO, SSR ; TAA / FXAA / SMAA / MSAA ; préréglages bas → ultra, détection auto du PC, échelle de rendu.
 - **Validé si :** la scène village tourne à 60 FPS en « bas » sur l'iGPU Radeon, chaque effet se règle via MCP, captures avant/après.
+- **Validation (19/12/2026) :** iGPU AMD Radeon (Vulkan), 1080p, village : bas 115 FPS, moyen 100, haut 89, ultra 58 (`post3d -- bench`) ; `crates/client/tests/post_process.rs` règle chaque effet par MCP et compare les captures.
 
 ### [ ] Phase 20 — Ombres et éclairage global
 - **Livrables :** ombres en cascade, PCSS, ombres des lumières ponctuelles, ombres de contact ; probes de lumière et de réflexion ; GI temps réel par sondes (DDGI) ; cycle jour/nuit.
@@ -269,7 +270,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [x] Phase 50 — Survie
 - **Validé si :** un bot survit 3 jours de jeu en récoltant, cultivant et chassant.
 
-### [ ] Phase 51 — RP
+### [x] Phase 51 — RP
 - **Validé si :** un serveur RP de démo avec police, médecin, téléphone et propriétés tourne avec 200 bots.
 
 ### [ ] Phase 52 — Life sim

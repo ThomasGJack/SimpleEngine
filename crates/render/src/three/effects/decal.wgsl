@@ -18,7 +18,7 @@ struct Decal {
 
 @group(0) @binding(0) var<uniform> scene: DecalScene;
 @group(0) @binding(1) var<storage, read> decals: array<Decal>;
-@group(0) @binding(2) var depth_tex: texture_depth_2d;
+@group(0) @binding(2) var depth_tex: texture_2d<f32>;
 
 struct DecalOut {
     @builtin(position) clip: vec4<f32>,
@@ -111,7 +111,7 @@ fn shape_mask(uv: vec2<f32>, shape: u32, seed: f32) -> f32 {
 @fragment
 fn fs_decal(in: DecalOut) -> @location(0) vec4<f32> {
     let pixel = vec2<i32>(in.clip.xy);
-    let depth = textureLoad(depth_tex, pixel, 0);
+    let depth = textureLoad(depth_tex, pixel, 0).r;
     if depth >= 1.0 {
         discard;
     }

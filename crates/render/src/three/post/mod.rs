@@ -1,0 +1,990 @@
+//! Pipeline HDR et post-traitement (phase 19).
+//!
+//! La scène est rendue en HDR (`Rgba16Float`) à la résolution interne (échelle de rendu),
+//! avec un second tampon de normales + rugosité, puis traverse une chaîne de passes plein
+//! écran : SSAO → éclairage écran (AO, SSR) → TAA → profondeur de champ → flou de mouvement
+//! → exposition auto → bloom → composition (tone mapping, étalonnage, LUT, vignette, grain,
+//! aberration) → FXAA / SMAA → mise à l'échelle vers la cible.
+//!
+//! Toutes les passes partagent une seule disposition de groupe (voir `common.wgsl`).
+
+mod settings;
+
+pub use settings::{
+    AntiAliasing, Bloom, ColorGrading, DepthOfField, EFFECT_NAMES, Exposure, MotionBlur,
+    PostSettings, Quality, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+};
+
+use glam::{Mat4, Vec3, Vec4};
+
+use crate::{GpuContext, ImageData, RenderError};
+
+/// Format du tampon HDR de la scène.
+pub(crate) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Format du tampon des normales (xyz monde) + rugosité (w).
+pub(crate) const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const LDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+const DEPTH_COPY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+const COMMON: &str = include_str!("common.wgsl");
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct PostUniform {
+    view_proj: [[f32; 4]; 4],
+    inv_view_proj: [[f32; 4]; 4],
+    prev_view_proj: [[f32; 4]; 4],
+    proj: [[f32; 4]; 4],
+    inv_proj: [[f32; 4]; 4],
+    view: [[f32; 4]; 4],
+    size: [f32; 4],
+    out_size: [f32; 4],
+    frame: [f32; 4],
+    jitter: [f32; 4],
+    exposure: [f32; 4],
+    exposure2: [f32; 4],
+    bloom: [f32; 4],
+    grading: [f32; 4],
+    grading2: [f32; 4],
+    fx: [f32; 4],
+    dof: [f32; 4],
+    motion: [f32; 4],
+    ssao: [f32; 4],
+    ssr: [f32; 4],
+    misc: [f32; 4],
+    pub(crate) light: [f32; 4],
+    pub(crate) extra: [f32; 4],
+}
+
+/// Matrices et temps d'une image, fournis par [`super::Renderer3d`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PostFrame {
+    pub view: Mat4,
+    pub proj: Mat4,
+    pub dt: f32,
+    pub time: f32,
+    pub reset: bool,
+    pub jitter_uv: [f32; 2],
+    /// Phase 20 : direction de la lumière (monde) et ombres de contact.
+    pub light_dir: Vec3,
+    pub contact_shadows: Option<f32>,
+    pub gi_strength: f32,
+    /// Garde l'alpha de la scène jusqu'à la cible (fond transparent demandé).
+    pub keep_alpha: bool,
+}
+
+fn flag(b: bool) -> f32 {
+    if b { 1.0 } else { 0.0 }
+}
+
+fn tex_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn texture(
+    device: &wgpu::Device,
+    label: &str,
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
+    samples: u32,
+    mips: u32,
+) -> wgpu::Texture {
+    let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+    if samples == 1 {
+        usage |= wgpu::TextureUsages::TEXTURE_BINDING;
+    }
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: size.0.max(1),
+            height: size.1.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: mips,
+        sample_count: samples,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+    })
+}
+
+fn view(texture: &wgpu::Texture) -> wgpu::TextureView {
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// Tampons dimensionnés à la résolution interne (recréés quand elle change).
+pub(crate) struct Targets {
+    pub size: (u32, u32),
+    pub msaa: u32,
+    pub hdr_ms: Option<wgpu::TextureView>,
+    pub normal_ms: Option<wgpu::TextureView>,
+    pub depth: wgpu::TextureView,
+    depth_copy: Option<wgpu::TextureView>,
+    pub hdr: [wgpu::TextureView; 2],
+    pub normal: wgpu::TextureView,
+    history: [wgpu::TextureView; 2],
+    ao: [wgpu::TextureView; 2],
+    ldr: [wgpu::TextureView; 2],
+    edges: wgpu::TextureView,
+    weights: wgpu::TextureView,
+    bloom_mips: Vec<wgpu::TextureView>,
+    exposure: [wgpu::TextureView; 2],
+    _textures: Vec<wgpu::Texture>,
+}
+
+impl Targets {
+    fn new(device: &wgpu::Device, size: (u32, u32), msaa: u32, bloom_levels: u32) -> Self {
+        let mut keep = Vec::new();
+        let depth_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.depth"),
+            size: wgpu::Extent3d {
+                width: size.0.max(1),
+                height: size.1.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: msaa,
+            dimension: wgpu::TextureDimension::D2,
+            format: super::renderer::DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let depth = depth_texture.create_view(&wgpu::TextureViewDescriptor {
+            aspect: wgpu::TextureAspect::DepthOnly,
+            ..Default::default()
+        });
+        keep.push(depth_texture);
+        let mut make = |label: &str, s: (u32, u32), f: wgpu::TextureFormat, n: u32, mips: u32| {
+            let t = texture(device, label, s, f, n, mips);
+            let v = view(&t);
+            keep.push(t);
+            v
+        };
+        let (hdr_ms, normal_ms) = if msaa > 1 {
+            (
+                Some(make("se_render.hdr_ms", size, HDR_FORMAT, msaa, 1)),
+                Some(make("se_render.normal_ms", size, NORMAL_FORMAT, msaa, 1)),
+            )
+        } else {
+            (None, None)
+        };
+        let depth_copy =
+            (msaa > 1).then(|| make("se_render.depth_copy", size, DEPTH_COPY_FORMAT, 1, 1));
+        let hdr = [
+            make("se_render.hdr_a", size, HDR_FORMAT, 1, 1),
+            make("se_render.hdr_b", size, HDR_FORMAT, 1, 1),
+        ];
+        let normal = make("se_render.normal", size, NORMAL_FORMAT, 1, 1);
+        let history = [
+            make("se_render.taa_a", size, HDR_FORMAT, 1, 1),
+            make("se_render.taa_b", size, HDR_FORMAT, 1, 1),
+        ];
+        let ao = [
+            make("se_render.ao_raw", size, AO_FORMAT, 1, 1),
+            make("se_render.ao", size, AO_FORMAT, 1, 1),
+        ];
+        let ldr = [
+            make("se_render.ldr_a", size, LDR_FORMAT, 1, 1),
+            make("se_render.ldr_b", size, LDR_FORMAT, 1, 1),
+        ];
+        let edges = make("se_render.smaa_edges", size, LDR_FORMAT, 1, 1);
+        let weights = make("se_render.smaa_weights", size, LDR_FORMAT, 1, 1);
+        let exposure = [
+            make("se_render.exposure_a", (1, 1), EXPOSURE_FORMAT, 1, 1),
+            make("se_render.exposure_b", (1, 1), EXPOSURE_FORMAT, 1, 1),
+        ];
+        // Bloom à mi-résolution, un niveau de mip par étage.
+        let half = ((size.0 / 2).max(1), (size.1 / 2).max(1));
+        let max_mips = 32 - half.0.min(half.1).max(1).leading_zeros();
+        let levels = bloom_levels.min(max_mips).max(1);
+        let bloom = texture(device, "se_render.bloom", half, HDR_FORMAT, 1, levels);
+        let bloom_mips = (0..levels)
+            .map(|level| {
+                bloom.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        keep.push(bloom);
+        Self {
+            size,
+            msaa,
+            hdr_ms,
+            normal_ms,
+            depth,
+            depth_copy,
+            hdr,
+            normal,
+            history,
+            ao,
+            ldr,
+            edges,
+            weights,
+            bloom_mips,
+            exposure,
+            _textures: keep,
+        }
+    }
+
+    pub(crate) fn post_depth(&self) -> &wgpu::TextureView {
+        self.depth_copy.as_ref().unwrap_or(&self.depth)
+    }
+}
+
+struct Pipelines {
+    ssao: wgpu::RenderPipeline,
+    ssao_blur: wgpu::RenderPipeline,
+    lighting: wgpu::RenderPipeline,
+    taa: wgpu::RenderPipeline,
+    dof: wgpu::RenderPipeline,
+    motion: wgpu::RenderPipeline,
+    exposure: wgpu::RenderPipeline,
+    bloom_prefilter: wgpu::RenderPipeline,
+    bloom_down: wgpu::RenderPipeline,
+    bloom_up: wgpu::RenderPipeline,
+    composite: wgpu::RenderPipeline,
+    fxaa: wgpu::RenderPipeline,
+    smaa_edges: wgpu::RenderPipeline,
+    smaa_weights: wgpu::RenderPipeline,
+    smaa_blend: wgpu::RenderPipeline,
+    final_pass: wgpu::RenderPipeline,
+}
+
+/// Où se trouve l'image courante dans la chaîne.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Hdr(usize),
+    History(usize),
+}
+
+/// Chaîne de post-traitement et tampons de la scène.
+pub(crate) struct PostProcessor {
+    layout: wgpu::BindGroupLayout,
+    uniform: wgpu::Buffer,
+    lin: wgpu::Sampler,
+    point: wgpu::Sampler,
+    pipelines: Pipelines,
+    depth_copy_layout: wgpu::BindGroupLayout,
+    depth_copy: wgpu::RenderPipeline,
+    dummy: wgpu::TextureView,
+    _dummy_texture: wgpu::Texture,
+    lut: Option<(wgpu::TextureView, u32)>,
+    _lut_texture: Option<wgpu::Texture>,
+    lut_key: Option<String>,
+    pub targets: Option<Targets>,
+    srgb_target: bool,
+    frame_index: u32,
+    prev_view_proj: Option<Mat4>,
+    exposure_cur: usize,
+    history_cur: usize,
+    msaa_supported: Vec<u32>,
+    /// Derniers réglages effectivement appliqués (après bornage).
+    pub last_settings: PostSettings,
+}
+
+impl PostProcessor {
+    pub fn new(gpu: &GpuContext, target_format: wgpu::TextureFormat) -> Result<Self, RenderError> {
+        let device = &gpu.device;
+        let mut entries = vec![
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            tex_entry(3, false),
+        ];
+        entries.extend((4..=8).map(|b| tex_entry(b, true)));
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.post_layout"),
+            entries: &entries,
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.post_pipeline_layout"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let module = |label: &str, source: &str| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(format!("{COMMON}\n{source}").into()),
+            })
+        };
+        let ssao = module("se_render.ssao", include_str!("ssao.wgsl"));
+        let lighting = module("se_render.lighting", include_str!("lighting.wgsl"));
+        let taa = module("se_render.taa", include_str!("taa.wgsl"));
+        let dof = module("se_render.dof", include_str!("dof.wgsl"));
+        let motion = module("se_render.motion", include_str!("motion.wgsl"));
+        let exposure = module("se_render.exposure", include_str!("exposure.wgsl"));
+        let bloom = module("se_render.bloom", include_str!("bloom.wgsl"));
+        let composite = module("se_render.composite", include_str!("composite.wgsl"));
+        let aa = module("se_render.aa", include_str!("aa.wgsl"));
+        let final_module = module("se_render.final", include_str!("final.wgsl"));
+        let pipe = |m: &wgpu::ShaderModule,
+                    entry: &str,
+                    format: wgpu::TextureFormat,
+                    blend: Option<wgpu::BlendState>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: m,
+                    entry_point: Some("vs_full"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: m,
+                    entry_point: Some(entry),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let additive = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::REPLACE,
+        };
+        let pipelines = Pipelines {
+            ssao: pipe(&ssao, "fs_ssao", AO_FORMAT, None),
+            ssao_blur: pipe(&ssao, "fs_ssao_blur", AO_FORMAT, None),
+            lighting: pipe(&lighting, "fs_lighting", HDR_FORMAT, None),
+            taa: pipe(&taa, "fs_taa", HDR_FORMAT, None),
+            dof: pipe(&dof, "fs_dof", HDR_FORMAT, None),
+            motion: pipe(&motion, "fs_motion", HDR_FORMAT, None),
+            exposure: pipe(&exposure, "fs_exposure", EXPOSURE_FORMAT, None),
+            bloom_prefilter: pipe(&bloom, "fs_prefilter", HDR_FORMAT, None),
+            bloom_down: pipe(&bloom, "fs_down", HDR_FORMAT, None),
+            bloom_up: pipe(&bloom, "fs_up", HDR_FORMAT, Some(additive)),
+            composite: pipe(&composite, "fs_composite", LDR_FORMAT, None),
+            fxaa: pipe(&aa, "fs_fxaa", LDR_FORMAT, None),
+            smaa_edges: pipe(&aa, "fs_smaa_edges", LDR_FORMAT, None),
+            smaa_weights: pipe(&aa, "fs_smaa_weights", LDR_FORMAT, None),
+            smaa_blend: pipe(&aa, "fs_smaa_blend", LDR_FORMAT, None),
+            final_pass: pipe(&final_module, "fs_final", target_format, None),
+        };
+
+        let depth_copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.depth_copy_layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: true,
+                },
+                count: None,
+            }],
+        });
+        let copy_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.depth_copy"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("depth_copy.wgsl").into()),
+        });
+        let copy_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.depth_copy_pipeline_layout"),
+            bind_group_layouts: &[Some(&depth_copy_layout)],
+            immediate_size: 0,
+        });
+        let depth_copy = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("se_render.depth_copy"),
+            layout: Some(&copy_layout),
+            vertex: wgpu::VertexState {
+                module: &copy_module,
+                entry_point: Some("vs_copy"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &copy_module,
+                entry_point: Some("fs_copy"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(DEPTH_COPY_FORMAT.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.post_uniform"),
+            size: std::mem::size_of::<PostUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sampler = |label: &str, filter: wgpu::FilterMode| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some(label),
+                mag_filter: filter,
+                min_filter: filter,
+                ..Default::default()
+            })
+        };
+        let dummy_texture = texture(device, "se_render.post_dummy", (1, 1), HDR_FORMAT, 1, 1);
+        let dummy = view(&dummy_texture);
+        let msaa_supported = [1u32, 2, 4]
+            .into_iter()
+            .filter(|&n| {
+                n == 1
+                    || [HDR_FORMAT, NORMAL_FORMAT, super::renderer::DEPTH_FORMAT]
+                        .iter()
+                        .all(|f| {
+                            gpu.adapter
+                                .get_texture_format_features(*f)
+                                .flags
+                                .sample_count_supported(n)
+                        })
+            })
+            .collect();
+        Ok(Self {
+            layout,
+            uniform,
+            lin: sampler("se_render.post_linear", wgpu::FilterMode::Linear),
+            point: sampler("se_render.post_point", wgpu::FilterMode::Nearest),
+            pipelines,
+            depth_copy_layout,
+            depth_copy,
+            dummy,
+            _dummy_texture: dummy_texture,
+            lut: None,
+            _lut_texture: None,
+            lut_key: None,
+            targets: None,
+            srgb_target: target_format.is_srgb(),
+            frame_index: 0,
+            prev_view_proj: None,
+            exposure_cur: 0,
+            history_cur: 0,
+            msaa_supported,
+            last_settings: PostSettings::default(),
+        })
+    }
+
+    /// MSAA réellement utilisable (le plus grand nombre supporté ≤ demandé).
+    pub fn msaa_for(&self, requested: u32) -> u32 {
+        self.msaa_supported
+            .iter()
+            .copied()
+            .filter(|&n| n <= requested)
+            .max()
+            .unwrap_or(1)
+    }
+
+    /// Numéro de l'image courante (gigue TAA).
+    pub fn frame_index(&self) -> u32 {
+        self.frame_index
+    }
+
+    /// Clé de la LUT chargée (chemin), `None` sans LUT.
+    pub fn lut_key(&self) -> Option<&str> {
+        self.lut_key.as_deref()
+    }
+
+    /// Charge (ou retire avec `None`) la LUT d'étalonnage : bande de N tuiles N×N.
+    pub fn set_lut(
+        &mut self,
+        gpu: &GpuContext,
+        key: Option<&str>,
+        image: Option<&ImageData>,
+    ) -> Result<(), RenderError> {
+        let Some(image) = image else {
+            self.lut = None;
+            self._lut_texture = None;
+            self.lut_key = None;
+            return Ok(());
+        };
+        let n = image.height();
+        if n < 2 || image.width() != n * n {
+            return Err(RenderError::InvalidLut {
+                width: image.width(),
+                height: image.height(),
+            });
+        }
+        let texture = super::renderer::upload_rgba_format(
+            gpu,
+            "se_render.lut",
+            image,
+            wgpu::TextureFormat::Rgba8Unorm,
+        )?;
+        self.lut = Some((view(&texture), n));
+        self._lut_texture = Some(texture);
+        self.lut_key = key.map(str::to_owned);
+        Ok(())
+    }
+
+    /// Prépare les tampons pour une résolution interne et un MSAA donnés.
+    pub fn ensure_targets(
+        &mut self,
+        device: &wgpu::Device,
+        size: (u32, u32),
+        msaa: u32,
+        bloom: u32,
+    ) {
+        let levels_ok = |t: &Targets| {
+            let half = ((size.0 / 2).max(1), (size.1 / 2).max(1));
+            let max_mips = 32 - half.0.min(half.1).max(1).leading_zeros();
+            t.bloom_mips.len() as u32 == bloom.min(max_mips).max(1)
+        };
+        if self
+            .targets
+            .as_ref()
+            .is_none_or(|t| t.size != size || t.msaa != msaa || !levels_ok(t))
+        {
+            self.targets = Some(Targets::new(device, size, msaa, bloom));
+            self.prev_view_proj = None;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn group(
+        &self,
+        device: &wgpu::Device,
+        targets: &Targets,
+        src: &wgpu::TextureView,
+        aux1: Option<&wgpu::TextureView>,
+        aux2: Option<&wgpu::TextureView>,
+        aux3: Option<&wgpu::TextureView>,
+    ) -> wgpu::BindGroup {
+        fn tex(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+            wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(v),
+            }
+        }
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.post_group"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.lin),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.point),
+                },
+                tex(3, targets.post_depth()),
+                tex(4, &targets.normal),
+                tex(5, src),
+                tex(6, aux1.unwrap_or(&self.dummy)),
+                tex(7, aux2.unwrap_or(&self.dummy)),
+                tex(8, aux3.unwrap_or(&self.dummy)),
+            ],
+        })
+    }
+
+    fn pass(
+        encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::RenderPipeline,
+        target: &wgpu::TextureView,
+        group: &wgpu::BindGroup,
+        load: bool,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.post_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: if load {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                    },
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    fn uniform(
+        &self,
+        s: &PostSettings,
+        f: &PostFrame,
+        size: (u32, u32),
+        out: (u32, u32),
+        reset: bool,
+    ) -> PostUniform {
+        let view_proj = f.proj * f.view;
+        let prev = self.prev_view_proj.unwrap_or(view_proj);
+        let m = |m: Mat4| m.to_cols_array_2d();
+        let sz = |s: (u32, u32)| {
+            let (w, h) = (s.0.max(1) as f32, s.1.max(1) as f32);
+            [w, h, 1.0 / w, 1.0 / h]
+        };
+        let light_view = (f.view * f.light_dir.normalize_or(Vec3::NEG_Y).extend(0.0)).truncate();
+        PostUniform {
+            view_proj: m(view_proj),
+            inv_view_proj: m(view_proj.inverse()),
+            prev_view_proj: m(prev),
+            proj: m(f.proj),
+            inv_proj: m(f.proj.inverse()),
+            view: m(f.view),
+            size: sz(size),
+            out_size: sz(out),
+            frame: [f.time, f.dt.max(0.0), self.frame_index as f32, flag(reset)],
+            jitter: [f.jitter_uv[0], f.jitter_uv[1], 0.0, 0.0],
+            exposure: [
+                flag(s.exposure.auto),
+                s.exposure.compensation,
+                s.exposure.min_ev,
+                s.exposure.max_ev,
+            ],
+            exposure2: [s.exposure.speed, 0.0, 0.0, 0.0],
+            bloom: [
+                s.bloom.intensity,
+                s.bloom.threshold,
+                s.bloom.radius,
+                flag(s.bloom.enabled),
+            ],
+            grading: [
+                s.color_grading.contrast,
+                s.color_grading.saturation,
+                s.color_grading.temperature,
+                s.color_grading.tint,
+            ],
+            grading2: [
+                flag(s.color_grading.enabled),
+                flag(self.lut.is_some() && s.color_grading.lut.is_some()),
+                s.color_grading.lut_strength,
+                match s.tonemap {
+                    Tonemap::None => 0.0,
+                    Tonemap::Reinhard => 1.0,
+                    Tonemap::Aces => 2.0,
+                    Tonemap::Agx => 3.0,
+                },
+            ],
+            fx: [
+                if s.vignette.enabled {
+                    s.vignette.intensity.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                s.vignette.smoothness.clamp(0.0, 1.0),
+                if s.grain.enabled {
+                    s.grain.intensity.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                if s.chromatic_aberration.enabled {
+                    s.chromatic_aberration.intensity.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+            ],
+            dof: [
+                s.depth_of_field.focus_distance,
+                s.depth_of_field.focus_range,
+                s.depth_of_field.max_blur,
+                flag(s.depth_of_field.enabled),
+            ],
+            motion: [
+                s.motion_blur.intensity,
+                s.motion_blur.samples as f32,
+                flag(s.motion_blur.enabled),
+                0.0,
+            ],
+            ssao: [
+                s.ssao.radius,
+                s.ssao.intensity.clamp(0.0, 4.0),
+                s.ssao.samples as f32,
+                flag(s.ssao.enabled),
+            ],
+            ssr: [
+                s.ssr.intensity.clamp(0.0, 1.0),
+                s.ssr.max_distance,
+                s.ssr.steps as f32,
+                flag(s.ssr.enabled),
+            ],
+            misc: [
+                s.sharpen,
+                flag(self.srgb_target),
+                flag(f.keep_alpha),
+                self.lut.as_ref().map_or(16.0, |(_, n)| *n as f32),
+            ],
+            light: Vec4::from((light_view, flag(f.contact_shadows.is_some()))).to_array(),
+            extra: [f.contact_shadows.unwrap_or(0.0), f.gi_strength, 0.0, 0.0],
+        }
+    }
+
+    /// Copie la profondeur MSAA de la scène en R32Float (no-op sans MSAA).
+    pub(crate) fn copy_depth(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
+        let Some(targets) = self.targets.as_ref() else {
+            return;
+        };
+        if targets.msaa > 1
+            && let Some(copy) = targets.depth_copy.as_ref()
+        {
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.depth_copy_group"),
+                layout: &self.depth_copy_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&targets.depth),
+                }],
+            });
+            Self::pass(encoder, &self.depth_copy, copy, &group, false);
+        }
+    }
+
+    /// Profondeur de la scène lisible comme flottant (copie R32Float en MSAA) et image HDR
+    /// résolue, pour les passes qui se dessinent par-dessus la scène (brouillard, pluie).
+    pub(crate) fn scene_views(&self) -> Option<(&wgpu::TextureView, &wgpu::TextureView)> {
+        self.targets.as_ref().map(|t| (t.post_depth(), &t.hdr[0]))
+    }
+
+    /// Enregistre toute la chaîne, de l'image HDR de la scène jusqu'à `target`.
+    pub fn run(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+        settings: &PostSettings,
+        frame: &PostFrame,
+    ) {
+        let Some(targets) = self.targets.take() else {
+            return;
+        };
+        let device = &gpu.device;
+        let reset = frame.reset || self.prev_view_proj.is_none();
+        let uniform = self.uniform(settings, frame, targets.size, target_size, reset);
+        gpu.queue
+            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+
+        self.copy_depth(device, encoder);
+
+        let mut history_cur = self.history_cur;
+        let mut exposure_cur = self.exposure_cur;
+        let p = &self.pipelines;
+        let mut slot = Slot::Hdr(0);
+        let view_of = |t: &Targets, s: Slot| -> wgpu::TextureView {
+            match s {
+                Slot::Hdr(i) => t.hdr[i].clone(),
+                Slot::History(i) => t.history[i].clone(),
+            }
+        };
+        let free_hdr = |s: Slot| match s {
+            Slot::Hdr(0) => 1,
+            _ => 0,
+        };
+
+        if settings.ssao.enabled {
+            let g = self.group(device, &targets, &targets.hdr[0], None, None, None);
+            Self::pass(encoder, &p.ssao, &targets.ao[0], &g, false);
+            let g = self.group(device, &targets, &targets.ao[0], None, None, None);
+            Self::pass(encoder, &p.ssao_blur, &targets.ao[1], &g, false);
+        }
+        if settings.ssao.enabled || settings.ssr.enabled {
+            let g = self.group(
+                device,
+                &targets,
+                &targets.hdr[0],
+                Some(&targets.ao[1]),
+                None,
+                None,
+            );
+            Self::pass(encoder, &p.lighting, &targets.hdr[1], &g, false);
+            slot = Slot::Hdr(1);
+        }
+        if settings.anti_aliasing == AntiAliasing::Taa {
+            let prev = history_cur;
+            let cur = 1 - prev;
+            let src = view_of(&targets, slot);
+            let g = self.group(
+                device,
+                &targets,
+                &src,
+                Some(&targets.history[prev]),
+                None,
+                None,
+            );
+            Self::pass(encoder, &p.taa, &targets.history[cur], &g, false);
+            history_cur = cur;
+            slot = Slot::History(cur);
+        }
+        if settings.depth_of_field.enabled {
+            let src = view_of(&targets, slot);
+            let out = free_hdr(slot);
+            let g = self.group(device, &targets, &src, None, None, None);
+            Self::pass(encoder, &p.dof, &targets.hdr[out], &g, false);
+            slot = Slot::Hdr(out);
+        }
+        if settings.motion_blur.enabled && !reset {
+            let src = view_of(&targets, slot);
+            let out = free_hdr(slot);
+            let g = self.group(device, &targets, &src, None, None, None);
+            Self::pass(encoder, &p.motion, &targets.hdr[out], &g, false);
+            slot = Slot::Hdr(out);
+        }
+        let color = view_of(&targets, slot);
+        if settings.exposure.auto {
+            let prev = exposure_cur;
+            let cur = 1 - prev;
+            let g = self.group(
+                device,
+                &targets,
+                &color,
+                Some(&targets.exposure[prev]),
+                None,
+                None,
+            );
+            Self::pass(encoder, &p.exposure, &targets.exposure[cur], &g, false);
+            exposure_cur = cur;
+        }
+        let bloom_on = settings.bloom.enabled && settings.bloom.intensity > 0.0;
+        if bloom_on {
+            let mips = &targets.bloom_mips;
+            let g = self.group(device, &targets, &color, None, None, None);
+            Self::pass(encoder, &p.bloom_prefilter, &mips[0], &g, false);
+            for i in 1..mips.len() {
+                let g = self.group(device, &targets, &mips[i - 1], None, None, None);
+                Self::pass(encoder, &p.bloom_down, &mips[i], &g, false);
+            }
+            for i in (0..mips.len().saturating_sub(1)).rev() {
+                let g = self.group(device, &targets, &mips[i + 1], None, None, None);
+                Self::pass(encoder, &p.bloom_up, &mips[i], &g, true);
+            }
+        }
+        let lut = self.lut.as_ref().map(|(v, _)| v);
+        let g = self.group(
+            device,
+            &targets,
+            &color,
+            bloom_on.then(|| &targets.bloom_mips[0]),
+            settings
+                .exposure
+                .auto
+                .then(|| &targets.exposure[exposure_cur]),
+            lut,
+        );
+        Self::pass(encoder, &p.composite, &targets.ldr[0], &g, false);
+        let mut ldr = 0;
+        match settings.anti_aliasing {
+            AntiAliasing::Fxaa => {
+                let g = self.group(device, &targets, &targets.ldr[0], None, None, None);
+                Self::pass(encoder, &p.fxaa, &targets.ldr[1], &g, false);
+                ldr = 1;
+            }
+            AntiAliasing::Smaa => {
+                let g = self.group(device, &targets, &targets.ldr[0], None, None, None);
+                Self::pass(encoder, &p.smaa_edges, &targets.edges, &g, false);
+                let g = self.group(device, &targets, &targets.edges, None, None, None);
+                Self::pass(encoder, &p.smaa_weights, &targets.weights, &g, false);
+                let g = self.group(
+                    device,
+                    &targets,
+                    &targets.ldr[0],
+                    Some(&targets.weights),
+                    None,
+                    None,
+                );
+                Self::pass(encoder, &p.smaa_blend, &targets.ldr[1], &g, false);
+                ldr = 1;
+            }
+            AntiAliasing::None | AntiAliasing::Taa => {}
+        }
+        let g = self.group(device, &targets, &targets.ldr[ldr], None, None, None);
+        Self::pass(encoder, &p.final_pass, target, &g, false);
+
+        self.history_cur = history_cur;
+        self.exposure_cur = exposure_cur;
+        self.prev_view_proj = Some(frame.proj * frame.view);
+        self.frame_index = self.frame_index.wrapping_add(1);
+        self.last_settings = settings.clone();
+        self.targets = Some(targets);
+    }
+}
+
+/// Gigue sous-pixel de la TAA (suite de Halton 2, 3 sur 8 images), en pixels (−0.5..0.5).
+#[must_use]
+pub(crate) fn taa_jitter(frame: u32) -> [f32; 2] {
+    fn halton(mut i: u32, base: u32) -> f32 {
+        let mut f = 1.0;
+        let mut r = 0.0;
+        while i > 0 {
+            f /= base as f32;
+            r += f * (i % base) as f32;
+            i /= base;
+        }
+        r
+    }
+    let i = frame % 8 + 1;
+    [halton(i, 2) - 0.5, halton(i, 3) - 0.5]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uniform_matches_wgsl_size() {
+        // 6 matrices + 17 vecteurs, comme `struct Post` dans common.wgsl.
+        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 17 * 16);
+    }
+
+    #[test]
+    fn jitter_stays_inside_pixel() {
+        for f in 0..16 {
+            let [x, y] = taa_jitter(f);
+            assert!((-0.5..0.5).contains(&x) && (-0.5..0.5).contains(&y));
+        }
+        assert_ne!(taa_jitter(0), taa_jitter(1));
+    }
+}

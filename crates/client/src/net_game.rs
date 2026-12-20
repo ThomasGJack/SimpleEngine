@@ -698,6 +698,7 @@ impl NetApp {
                 &self.session.engine.registry,
                 1.0,
                 &mut self.models,
+                dt.as_secs_f32(),
             )?;
             self.finish_frame(event_loop);
             return Ok(());

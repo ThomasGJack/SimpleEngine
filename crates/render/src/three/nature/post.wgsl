@@ -1,7 +1,7 @@
 // Après les objets (phase 22) : brouillard de hauteur + pluie / neige + éclair.
 // Couleur prémultipliée, mélangée par-dessus l'image (One, OneMinusSrcAlpha).
 
-@group(1) @binding(0) var depth_tex: texture_depth_2d;
+@group(1) @binding(0) var depth_tex: texture_2d<f32>;
 
 struct PostOut {
     @builtin(position) clip: vec4<f32>,
@@ -63,7 +63,7 @@ fn precip_layer(rd: vec3<f32>, d: f32, scene_dist: f32, snowing: bool, seed: f32
 @fragment
 fn fs_post(in: PostOut) -> @location(0) vec4<f32> {
     let coord = vec2<i32>(in.clip.xy);
-    let depth = textureLoad(depth_tex, coord, 0);
+    let depth = textureLoad(depth_tex, coord, 0).r;
     let far = nature.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
     let near = nature.inv_view_proj * vec4<f32>(in.ndc, 0.0, 1.0);
     let cam = nature.camera.xyz;
