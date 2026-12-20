@@ -276,12 +276,12 @@ impl OffscreenRenderer {
         self.read_back(encoder)
     }
 
-    /// Rend une image 3D sans relire les pixels et attend la fin du GPU (mesure de
-    /// performance : le temps de cet appel ≈ temps GPU d'une image).
+    /// Rend une image 3D et la soumet au GPU sans relire les pixels (mesures de
+    /// performance : `GpuContext::wait_idle` pour attendre la fin du rendu).
     ///
     /// # Errors
-    /// Voir [`Self::render_3d`].
-    pub fn render_3d_wait(&mut self, frame: &Frame3d<'_>) -> Result<(), RenderError> {
+    /// [`RenderError::UnknownModel`].
+    pub fn draw_3d(&mut self, frame: &Frame3d<'_>) -> Result<(), RenderError> {
         self.renderer_3d()?;
         let view = self
             .target
@@ -290,7 +290,7 @@ impl OffscreenRenderer {
             .gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("se_render.offscreen_encoder_bench"),
+                label: Some("se_render.offscreen_encoder_3d"),
             });
         if let Some(three) = self.three.as_mut() {
             three.draw(
@@ -302,8 +302,17 @@ impl OffscreenRenderer {
             )?;
         }
         self.gpu.queue.submit([encoder.finish()]);
-        let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
         Ok(())
+    }
+
+    /// Rend une image 3D sans relire les pixels et attend la fin du GPU (mesure de
+    /// performance : le temps de cet appel ≈ temps GPU d'une image).
+    ///
+    /// # Errors
+    /// Voir [`Self::render_3d`].
+    pub fn render_3d_wait(&mut self, frame: &Frame3d<'_>) -> Result<(), RenderError> {
+        self.draw_3d(frame)?;
+        self.gpu.wait_idle()
     }
 
     /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels.

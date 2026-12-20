@@ -109,5 +109,10 @@ fn fs_composite(in: FsIn) -> @location(0) vec4<f32> {
         let n = hash12(in.pos.xy + fract(post.frame.x * 13.37) * 1000.0) - 0.5;
         g += n * post.fx.z * 0.15;
     }
-    return vec4<f32>(clamp(g, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    // Alpha de la scène conservé seulement si un fond transparent est demandé (imposteurs).
+    var alpha = 1.0;
+    if post.misc.z > 0.5 {
+        alpha = textureSampleLevel(src_tex, point_sampler, in.uv, 0.0).a;
+    }
+    return vec4<f32>(clamp(g, vec3<f32>(0.0), vec3<f32>(1.0)), alpha);
 }

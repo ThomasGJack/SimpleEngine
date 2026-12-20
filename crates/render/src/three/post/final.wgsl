@@ -3,7 +3,8 @@
 
 @fragment
 fn fs_final(in: FsIn) -> @location(0) vec4<f32> {
-    var c = textureSampleLevel(src_tex, lin_sampler, in.uv, 0.0).rgb;
+    let src = textureSampleLevel(src_tex, lin_sampler, in.uv, 0.0);
+    var c = src.rgb;
     let s = post.misc.x;
     if s > 0.0 {
         let t = post.size.zw;
@@ -16,5 +17,5 @@ fn fs_final(in: FsIn) -> @location(0) vec4<f32> {
     if post.misc.y > 0.5 {
         c = srgb_to_linear(c);
     }
-    return vec4<f32>(c, 1.0);
+    return vec4<f32>(c, select(1.0, src.a, post.misc.z > 0.5));
 }

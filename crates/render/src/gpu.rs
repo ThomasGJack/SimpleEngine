@@ -92,6 +92,17 @@ impl GpuContext {
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
     }
 
+    /// Attend que le GPU ait fini tout le travail soumis (mesure du temps GPU, `--bench`).
+    ///
+    /// # Errors
+    /// [`RenderError::Readback`] si le périphérique est perdu.
+    pub fn wait_idle(&self) -> Result<(), RenderError> {
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map(|_| ())
+            .map_err(|e| RenderError::Readback(format!("attente du GPU impossible : {e}")))
+    }
+
     /// Taille maximale d'un côté de texture 2D sur ce périphérique.
     #[must_use]
     pub fn max_texture_size(&self) -> u32 {

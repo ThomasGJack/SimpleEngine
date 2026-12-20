@@ -82,6 +82,8 @@ impl ComponentRegistry {
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
         let _ = registry.register::<Animator>("Animator");
         let _ = registry.register::<RenderSettings>("RenderSettings");
+        let _ = registry.register::<crate::CrowdPriority>("CrowdPriority");
+        let _ = registry.register::<crate::CrowdOutfit>("CrowdOutfit");
         let _ = registry.register::<crate::ScatterField>("ScatterField");
         // Phase 25 : 2D avancée.
         let _ = registry.register::<Lighting2d>("Lighting2d");

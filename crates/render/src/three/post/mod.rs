@@ -70,6 +70,8 @@ pub(crate) struct PostFrame {
     pub light_dir: Vec3,
     pub contact_shadows: Option<f32>,
     pub gi_strength: f32,
+    /// Garde l'alpha de la scène jusqu'à la cible (fond transparent demandé).
+    pub keep_alpha: bool,
 }
 
 fn flag(b: bool) -> f32 {
@@ -753,7 +755,7 @@ impl PostProcessor {
             misc: [
                 s.sharpen,
                 flag(self.srgb_target),
-                0.0,
+                flag(f.keep_alpha),
                 self.lut.as_ref().map_or(16.0, |(_, n)| *n as f32),
             ],
             light: Vec4::from((light_view, flag(f.contact_shadows.is_some()))).to_array(),

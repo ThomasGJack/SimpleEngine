@@ -1,0 +1,15 @@
+# Réglages du rendu de foule (phase 33). Distances en mètres pour un personnage de
+# 1,8 m vu avec un champ de 50° (converties en taille à l'écran par le moteur).
+# Modifiable par MCP (crowd_settings_get / crowd_settings_set), relu à chaud par le jeu.
+version = 1
+enabled = true
+lod_distances = [15.0, 35.0]
+impostor_distance = 70.0
+impostors = true
+hysteresis = 0.1
+fade_band = 0.08
+detailed_budget = 100
+anim_rates = [0.0, 30.0, 15.0, 10.0]
+max_distance = 400.0
+shadows = true
+debug_colors = false
