@@ -339,6 +339,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Code",
         mcp: tools(&["check_script"]),
     },
+    // Débogueur Luau (phase 58)
+    EditorAction {
+        label: "(clic dans la marge du Code) point d'arrêt",
+        place: "Code",
+        mcp: tools(&["debug_set_breakpoint", "debug_clear_breakpoint", "debug_lines"]),
+    },
+    EditorAction {
+        label: "Continuer",
+        place: "Code (débogueur)",
+        mcp: tools(&["debug_continue", "debug_state"]),
+    },
+    EditorAction {
+        label: "Pas à pas",
+        place: "Code (débogueur)",
+        mcp: tools(&["debug_step", "debug_state"]),
+    },
+    EditorAction {
+        label: "Ouvrir le script arrêté",
+        place: "Code (débogueur)",
+        mcp: tools(&["debug_state", "debug_eval"]),
+    },
     // Git (phase 58)
     EditorAction {
         label: "Actualiser Git",

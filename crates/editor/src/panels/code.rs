@@ -46,6 +46,8 @@ pub struct CodePanel {
     completion_index: usize,
     /// Lignes marquées dans la gouttière (points d'arrêt, branchés au débogueur).
     pub marked_lines: BTreeSet<u32>,
+    /// Arrêt du débogueur en cours (tous scripts), relu à chaque image.
+    pub paused: Option<se_script::DebugPause>,
     tests: Option<TestReport>,
     new_name: String,
     cursor: usize,
@@ -233,11 +235,109 @@ impl Viewer<'_> {
         }
     }
 
-    /// Clic dans la gouttière : marque la ligne (le débogueur Luau s'y branche).
+    /// Clic dans la gouttière : pose ou retire un point d'arrêt du débogueur Luau
+    /// (mêmes appels que les outils MCP `debug_set_breakpoint` / `debug_clear_breakpoint`).
     pub(super) fn gutter_click(&mut self, line: u32) {
-        let marks = &mut self.ui_state.code.marked_lines;
-        if !marks.remove(&line) {
-            marks.insert(line);
+        let Some(rel) = self.ui_state.code.open.clone() else {
+            return;
+        };
+        let Some(mut host) = self.state.engine.world.get_non_send_mut::<se_script::ScriptHost>()
+        else {
+            return;
+        };
+        let result = if self.ui_state.code.marked_lines.contains(&line) {
+            host.clear_breakpoint(&rel, line);
+            Ok(format!("débogueur : point d'arrêt retiré ({rel}:{line})"))
+        } else {
+            host.set_breakpoint(&rel, line)
+                .map(|l| format!("débogueur : point d'arrêt posé ({rel}:{l})"))
+                .map_err(|e| e.to_string())
+        };
+        drop(host);
+        match result {
+            Ok(msg) => self.state.say(Severity::Info, msg),
+            Err(e) => self.state.say(Severity::Warn, format!("débogueur : {e}")),
+        }
+        self.debug_refresh();
+    }
+
+    /// Relit les points d'arrêt et l'arrêt en cours du fichier ouvert depuis l'hôte Luau
+    /// (seule source de vérité : l'IA peut les changer par MCP).
+    fn debug_refresh(&mut self) {
+        let open = self.ui_state.code.open.clone();
+        let host = self.state.engine.world.get_non_send::<se_script::ScriptHost>();
+        let p = &mut self.ui_state.code;
+        p.marked_lines.clear();
+        p.paused = None;
+        if let Some(host) = host {
+            if let Some(open) = &open {
+                p.marked_lines.extend(
+                    host.breakpoints()
+                        .into_iter()
+                        .filter(|(f, _)| f == open)
+                        .map(|(_, l)| l),
+                );
+            }
+            p.paused = host.paused().cloned();
+        }
+    }
+
+    /// Barre du débogueur : où le script est arrêté, Continuer / Pas à pas.
+    fn debug_bar(&mut self, ui: &mut Ui) {
+        let Some(pause) = self.ui_state.code.paused.clone() else {
+            return;
+        };
+        let mut action = None;
+        egui::Frame::NONE
+            .fill(color::SELECTION)
+            .corner_radius(6.0)
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let why = if pause.reason == "step" { "pas à pas" } else { "point d'arrêt" };
+                    ui.label(
+                        RichText::new(format!("⏸ {}:{} ({why})", pause.file, pause.line))
+                            .color(color::WARN),
+                    );
+                    if let Some(id) = pause.entity {
+                        ui.label(RichText::new(format!("entité #{id}")).color(color::MUTED));
+                    }
+                    if ui.button("Continuer").clicked() {
+                        action = Some(false);
+                    }
+                    if ui.button("Pas à pas").clicked() {
+                        action = Some(true);
+                    }
+                    if pause.file != self.ui_state.code.open.clone().unwrap_or_default()
+                        && ui.button("Ouvrir le script arrêté").clicked()
+                    {
+                        action = None;
+                        self.code_open(&pause.file);
+                    }
+                });
+                let stack: Vec<String> = pause
+                    .stack
+                    .iter()
+                    .map(|f| {
+                        let name = if f.function.is_empty() { "?" } else { f.function.as_str() };
+                        format!("{name} ({}:{})", f.source, f.line)
+                    })
+                    .collect();
+                ui.label(
+                    RichText::new(format!("pile : {}", stack.join(" ← ")))
+                        .color(color::MUTED)
+                        .small(),
+                );
+            });
+        if let Some(step) = action
+            && let Some(mut host) =
+                self.state.engine.world.get_non_send_mut::<se_script::ScriptHost>()
+        {
+            if step {
+                host.debug_step();
+            } else {
+                host.debug_continue();
+            }
         }
     }
 
@@ -303,6 +403,7 @@ impl Viewer<'_> {
     }
 
     pub(super) fn code_ui(&mut self, ui: &mut Ui) {
+        self.debug_refresh();
         let files = self.code_files();
         ui.horizontal(|ui| {
             let label = self
@@ -405,6 +506,7 @@ impl Viewer<'_> {
         let row_h = ui.fonts_mut(|f| f.row_height(&font));
         let error_line = self.ui_state.code.error.as_ref().and_then(|e| e.line);
         let line_count = self.ui_state.code.buffer.lines().count().max(1) + 1;
+        self.debug_bar(ui);
         let bottom = if self.ui_state.code.tests.is_some() || self.ui_state.code.error.is_some() {
             110.0
         } else {
@@ -423,7 +525,12 @@ impl Viewer<'_> {
                         ui.add_space(2.0);
                         for line in 1..=line_count as u32 {
                             let marked = self.ui_state.code.marked_lines.contains(&line);
-                            let text = if marked {
+                            let here = self.ui_state.code.paused.as_ref().is_some_and(|p| {
+                                p.line == line && self.ui_state.code.open.as_deref() == Some(p.file.as_str())
+                            });
+                            let text = if here {
+                                RichText::new(format!("▶ {line:>3}")).color(color::WARN)
+                            } else if marked {
                                 RichText::new(format!("● {line:>3}")).color(color::ACCENT)
                             } else if error_line == Some(line) {
                                 RichText::new(format!("  {line:>3}")).color(color::ERROR)
