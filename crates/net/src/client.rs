@@ -304,6 +304,18 @@ pub struct NetClient {
     /// Messages du serveur reçus (les 20 derniers).
     notices: VecDeque<ServerNotice>,
     chat: VecDeque<(String, String)>,
+    /// Environnement reçu du serveur, pas encore appliqué au monde (phase 22).
+    environment: Option<se_ecs::Environment>,
+    environment_pending: bool,
+    /// Phase 36 : messages de chat riches et trames de voix reçus, pas encore lus.
+    social: SocialInbox,
+}
+
+/// Phase 36 : chat et voix reçus par le client.
+#[derive(Debug, Default)]
+struct SocialInbox {
+    chat: Vec<serde_json::Value>,
+    voice: Vec<Vec<u8>>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -341,8 +353,8 @@ impl NetClient {
         true
     }
 
-    /// Envoie un message du chat (phase 41) ; le serveur le filtre avant de le diffuser.
-    /// Renvoie `false` hors jeu.
+    /// Envoie un message du chat (phase 41) ; le serveur le modère, puis `se_chat` l'analyse
+    /// (commandes `/me`, `/w`…) et le route (phase 36). Renvoie `false` hors jeu.
     pub fn send_chat(&mut self, text: &str) -> bool {
         self.send_reliable_message(&ClientMessage::Chat {
             text: text.to_owned(),
@@ -390,6 +402,26 @@ impl NetClient {
         std::mem::take(&mut self.resources)
     }
 
+    /// Phase 36 : envoie une trame de voix (charge utile `se_voice`, sans l'octet de type).
+    pub fn send_voice(&mut self, payload: &[u8]) {
+        if self.state == ClientState::Connected {
+            let mut bytes = Vec::with_capacity(payload.len() + 1);
+            bytes.push(crate::protocol::KIND_VOICE_UP);
+            bytes.extend_from_slice(payload);
+            self.client.send_message(CHANNEL_UNRELIABLE, bytes);
+        }
+    }
+
+    /// Phase 36 : messages de chat reçus depuis le dernier appel (JSON `se_chat`).
+    pub fn drain_chat(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.social.chat)
+    }
+
+    /// Phase 36 : trames de voix reçues depuis le dernier appel (sans l'octet de type).
+    pub fn drain_voice(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.social.voice)
+    }
+
     /// Ouvre une socket UDP locale et lance la connexion.
     ///
     /// # Errors
@@ -420,6 +452,9 @@ impl NetClient {
             connecting_for: Duration::ZERO,
             attempts: 1,
             resources: Vec::new(),
+            social: SocialInbox::default(),
+            environment: None,
+            environment_pending: false,
             update: None,
             reconnect_since: None,
             reconnect_wait: Duration::ZERO,
@@ -766,7 +801,9 @@ impl NetClient {
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
             let bytes = self.codec.unpack_unreliable(&bytes).unwrap_or_default();
-            if let Ok(snapshot) = Snapshot::decode(&bytes) {
+            if let Some((&crate::protocol::KIND_VOICE_DOWN, payload)) = bytes.split_first() {
+                self.social.voice.push(payload.to_vec());
+            } else if let Ok(snapshot) = Snapshot::decode(&bytes) {
                 self.silence = Duration::ZERO;
                 self.on_snapshot(&snapshot);
             }
@@ -970,6 +1007,21 @@ impl NetClient {
                 self.entities.remove(&net_id);
             }
             ServerMessage::Resource { bundle } => self.resources.push(bundle),
+            ServerMessage::Environment { environment } => {
+                self.environment = Some(environment);
+                self.environment_pending = true;
+            }
+            ServerMessage::ChatMessage { message } => {
+                // Vue simple (auteur, texte) de la phase 41, en plus du message complet.
+                let field = |k: &str| message.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+                if let (Some(from), Some(text)) = (field("from_name"), field("text")) {
+                    self.chat.push_back((from, text));
+                    while self.chat.len() > 50 {
+                        self.chat.pop_front();
+                    }
+                }
+                self.social.chat.push(message);
+            }
             ServerMessage::UpdateAnnounce {
                 seconds_left,
                 message,
@@ -1176,6 +1228,14 @@ impl NetClient {
         }
     }
 
+    /// Tick serveur (fractionnaire) affiché pour les entités interpolées : horloge serveur
+    /// estimée moins le délai d'interpolation. Phase 31 : horloge commune des animations
+    /// synchronisées (interactions à deux).
+    #[must_use]
+    pub fn display_tick(&self) -> Option<f64> {
+        self.render_tick()
+    }
+
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
     /// moins le délai d'interpolation (envoyé avec les tirs, phase 35).
     #[must_use]
@@ -1184,9 +1244,34 @@ impl NetClient {
         self.clock.now().map(|now| now - delay_ticks)
     }
 
+    /// Dernier environnement (heure, météo…) reçu du serveur.
+    #[must_use]
+    pub fn environment(&self) -> Option<se_ecs::Environment> {
+        self.environment
+    }
+
+    /// Recopie l'environnement reçu dans le monde (une entité `Environment`, créée au
+    /// besoin) ; ensuite le moteur l'avance seul à chaque tick.
+    fn apply_environment(&mut self, world: &mut World) {
+        if !std::mem::take(&mut self.environment_pending) {
+            return;
+        }
+        let Some(env) = self.environment else {
+            return;
+        };
+        let mut query = world.query::<&mut se_ecs::Environment>();
+        if let Some(mut current) = query.iter_mut(world).next() {
+            *current = env;
+        } else {
+            world.spawn((env, se_ecs::Name("environnement (serveur)".to_owned())));
+        }
+    }
+
     /// Recopie les entités répliquées dans `world` (monde miroir pour le rendu) : apparitions,
     /// disparitions, composants, et `Transform` affiché.
+    /// Phase 22 : applique aussi l'environnement reçu du serveur.
     pub fn sync_world(&mut self, world: &mut World, registry: &ComponentRegistry) {
+        self.apply_environment(world);
         if std::mem::take(&mut self.mirror_reset) {
             for (_, entity) in self.mirror.drain() {
                 world.despawn(entity);
@@ -1214,6 +1299,11 @@ impl NetClient {
             };
             for (name, value) in &remote.components {
                 if name == TRANSFORM || name == TRANSFORM3D {
+                    continue;
+                }
+                // `null` : composant retiré par le serveur (phase 31).
+                if value.is_null() {
+                    let _ = registry.remove(&mut entity_mut, name);
                     continue;
                 }
                 // Réécrit seulement si la valeur a changé (évite des allocations inutiles) ;

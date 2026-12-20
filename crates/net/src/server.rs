@@ -160,7 +160,7 @@ pub enum ServerEvent {
         command: String,
     },
     /// Message du chat d'un joueur (phase 41) : **pas encore diffusé**, le serveur de jeu
-    /// le modère puis appelle [`NetServer::broadcast_chat`].
+    /// le modère puis le confie à `se_chat` ([`NetServer::queue_chat`], phase 36).
     Chat {
         /// Connexion.
         client_id: u64,
@@ -464,6 +464,17 @@ pub struct NetServer {
     secure_key: Option<[u8; NET_KEY_BYTES]>,
     /// Adresses annoncées dans les jetons de connexion.
     public_addresses: Vec<SocketAddr>,
+    /// Dernier environnement envoyé et ticks depuis (phase 22).
+    environment_sent: Option<(se_ecs::Environment, u32)>,
+    /// Phase 36 : chat et voix reçus des joueurs, lus par `se_chat` / `se_voice`.
+    social: SocialInbox,
+}
+
+/// Phase 36 : lignes de chat et trames de voix reçues, par entité du joueur.
+#[derive(Debug, Default)]
+struct SocialInbox {
+    chat: Vec<(u32, String)>,
+    voice: Vec<(u32, Vec<u8>)>,
 }
 
 /// Variable d'environnement de la clé du mode sécurisé (phase 41).
@@ -510,6 +521,9 @@ pub fn new_net_key() -> String {
         .map(|b| format!("{b:02x}"))
         .collect()
 }
+
+/// Envoi régulier de l'environnement pour recaler l'heure (en ticks).
+pub const ENVIRONMENT_RESYNC_TICKS: u32 = 100;
 
 fn now_since_epoch() -> Duration {
     SystemTime::now()
@@ -708,11 +722,13 @@ impl NetServer {
             legacy: false,
             compress_snapshots: true,
             fire_requests: Vec::new(),
+            social: SocialInbox::default(),
             lobby,
             join_filter: None,
             input_counts: HashMap::new(),
             secure_key: key,
             public_addresses: token_addresses,
+            environment_sent: None,
         })
     }
 
@@ -899,7 +915,11 @@ impl NetServer {
                 self.on_reliable(client_id, &bytes, world);
             }
             while let Some(bytes) = self.server.receive_message(client_id, CHANNEL_UNRELIABLE) {
-                if let Ok(frame) = InputFrame::decode(&bytes) {
+                if bytes.first() == Some(&crate::protocol::KIND_VOICE_UP) {
+                    if let Some(net_id) = self.playing_net_id(client_id) {
+                        self.social.voice.push((net_id, bytes[1..].to_vec()));
+                    }
+                } else if let Ok(frame) = InputFrame::decode(&bytes) {
                     self.on_inputs(client_id, &frame);
                 } else if let Some(SlotState::Playing { net_id, .. }) =
                     self.clients.get(&client_id).map(|s| &s.state)
@@ -975,6 +995,49 @@ impl NetServer {
         });
     }
 
+    fn playing_net_id(&self, client_id: u64) -> Option<u32> {
+        match self.clients.get(&client_id).map(|s| &s.state) {
+            Some(SlotState::Playing { net_id, .. }) => Some(*net_id),
+            _ => None,
+        }
+    }
+
+    /// Phase 36 : lignes de chat reçues depuis le dernier appel (entité du joueur, texte).
+    pub fn drain_chat(&mut self) -> Vec<(u32, String)> {
+        std::mem::take(&mut self.social.chat)
+    }
+
+    /// Phase 36 : trames de voix reçues depuis le dernier appel (entité du joueur, charge
+    /// utile `se_voice` sans l'octet de type).
+    pub fn drain_voice(&mut self) -> Vec<(u32, Vec<u8>)> {
+        std::mem::take(&mut self.social.voice)
+    }
+
+    /// Phase 36 : envoie un message de chat (JSON `se_chat`) à une connexion.
+    pub fn send_chat(&mut self, client_id: u64, message: &serde_json::Value) {
+        self.send_reliable(
+            client_id,
+            &ServerMessage::ChatMessage {
+                message: message.clone(),
+            },
+        );
+    }
+
+    /// Phase 36 : confie à `se_chat` une ligne de chat acceptée par la modération (phase
+    /// 41). Elle est lue au tick suivant par [`NetServer::drain_chat`].
+    pub fn queue_chat(&mut self, net_id: u32, text: &str) {
+        self.social.chat.push((net_id, text.to_owned()));
+    }
+
+    /// Phase 36 : envoie une trame de voix (canal non fiable) à une connexion.
+    pub fn send_voice(&mut self, client_id: u64, payload: &[u8]) {
+        let mut bytes = Vec::with_capacity(payload.len() + 1);
+        bytes.push(crate::protocol::KIND_VOICE_DOWN);
+        bytes.extend_from_slice(payload);
+        self.server
+            .send_message(client_id, CHANNEL_UNRELIABLE, bytes);
+    }
+
     /// Envoie un paquet de ressource (JSON d'un `se_resources::ResourceBundle`) à un joueur.
     pub fn send_resource(&mut self, client_id: u64, bundle: &serde_json::Value) {
         let message = ServerMessage::Resource {
@@ -989,6 +1052,59 @@ impl NetServer {
         self.broadcast(&ServerMessage::Resource {
             bundle: bundle.clone(),
         })
+    }
+
+    /// Envoie l'`Environment` du monde (heure, météo…) à tous les joueurs quand il a changé
+    /// (autre chose que l'heure et la neige qui avancent seules) ou toutes les
+    /// [`ENVIRONMENT_RESYNC_TICKS`] ticks. À appeler après chaque tick (`step` = durée d'un
+    /// tick en secondes). Renvoie `true` si un envoi a eu lieu.
+    pub fn sync_environment(&mut self, world: &mut World, step: f32) -> bool {
+        let Some(env) = world
+            .query::<&se_ecs::Environment>()
+            .iter(world)
+            .next()
+            .copied()
+        else {
+            self.environment_sent = None;
+            return false;
+        };
+        let due = match &mut self.environment_sent {
+            Some((last, ticks)) => {
+                *ticks += 1;
+                let changed = last.weather != env.weather
+                    || last.season != env.season
+                    || last.wind != env.wind
+                    || last.day_length != env.day_length
+                    || (last.snow - env.snow).abs() > 0.1
+                    // Heure changée à la main (pas seulement avancée).
+                    || {
+                        let expected = *ticks as f32 * step * 24.0
+                            / last.day_length.max(1e-3);
+                        let delta = (env.time_of_day - last.time_of_day - expected).rem_euclid(24.0);
+                        last.day_length > 0.0 && delta.min(24.0 - delta) > 0.05
+                            || last.day_length <= 0.0 && last.time_of_day != env.time_of_day
+                    };
+                changed || *ticks >= ENVIRONMENT_RESYNC_TICKS
+            }
+            None => true,
+        };
+        if due {
+            self.environment_sent = Some((env, 0));
+            self.broadcast(&ServerMessage::Environment { environment: env });
+        }
+        due
+    }
+
+    /// Envoie l'`Environment` actuel du monde à un joueur qui vient d'arriver.
+    pub fn send_environment(&mut self, client_id: u64, world: &mut World) {
+        if let Some(env) = world
+            .query::<&se_ecs::Environment>()
+            .iter(world)
+            .next()
+            .copied()
+        {
+            self.send_reliable(client_id, &ServerMessage::Environment { environment: env });
+        }
     }
 
     fn broadcast(&mut self, message: &ServerMessage) -> usize {
@@ -2300,11 +2416,17 @@ impl NetServer {
                 .replication
                 .serialize(world, registry, tracked.entity, false);
             if current != tracked.components {
-                let changed: SerializedComponents = current
+                let mut changed: SerializedComponents = current
                     .iter()
                     .filter(|(k, v)| tracked.components.get(*k) != Some(*v))
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
+                // Phase 31 : composant retiré (fin d'interaction, d'émote…) → `null`.
+                for k in tracked.components.keys() {
+                    if !current.contains_key(k) {
+                        changed.insert(k.clone(), serde_json::Value::Null);
+                    }
+                }
                 tracked.components = current;
                 if !first && !changed.is_empty() {
                     updated.insert(*net_id, changed);

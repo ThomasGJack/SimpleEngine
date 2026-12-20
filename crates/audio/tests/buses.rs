@@ -76,3 +76,13 @@ fn sound_info_measures_assets() {
     assert!(info.peak > 0.1 && info.rms > 0.01, "{info:?}");
     assert!(se_audio::sound_info(asset("absent.ogg")).is_err());
 }
+
+#[test]
+fn pcm_blocks_play_on_a_bus() {
+    let mut audio = AudioEngine::new_silent().unwrap();
+    let block: Vec<f32> = (0..160).map(|i| (i as f32 * 0.3).sin() * 0.5).collect();
+    audio.play_pcm(Bus::Effects, &block, 8000).unwrap();
+    audio.play_pcm(Bus::Effects, &[], 8000).unwrap();
+    assert_eq!(audio.played_count(Bus::Effects), 1);
+    assert!(audio.play_pcm(Bus::Effects, &block, 0).is_err());
+}

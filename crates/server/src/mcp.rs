@@ -25,7 +25,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     let mut defs = vec![
         ToolDef {
             name: "list_players",
-            description: "Liste les joueurs connectés et les bots : nom, ID d'entité, bot ou non, position (m), débit envoyé (octets/s), entités visibles (zone d'intérêt), RTT (ms, vrais joueurs). `bots: false` masque les bots ; 200 lignes au plus.",
+            description: "Liste les joueurs connectés et les bots : nom, ID réseau (`id`), ID d'entité stable (`entity_id`, pour set_component et les outils anim_*), bot ou non, position (m), débit envoyé (octets/s), entités visibles (zone d'intérêt), RTT (ms, vrais joueurs). `bots: false` masque les bots ; 200 lignes au plus.",
             schema: object(json!({ "bots": { "type": "boolean" } }), &[]),
             permission: Permission::Read,
         },
@@ -118,6 +118,8 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::shard_tools::defs());
     // Phase 37 : file d'attente, liste blanche, liste de serveurs.
     defs.extend(crate::lobby::tool_defs());
+    // Phase 36 : chat et voix.
+    defs.extend(crate::social::social_tool_defs());
     defs
 }
 
@@ -212,6 +214,9 @@ fn arg_count(args: &Map<String, Value>, required: bool) -> Result<Option<u64>, S
 /// # Errors
 /// Message lisible : outil inconnu, argument manquant ou invalide.
 pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out {
+    if let Some(out) = crate::social::call(game, tool, args) {
+        return out;
+    }
     match tool {
         "bot_goto" => {
             let id = args
@@ -241,6 +246,16 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
         }
         "list_players" => {
             let with_bots = args.get("bots").and_then(Value::as_bool).unwrap_or(true);
+            // ID stable (`EntityId`) de chaque avatar, pour les outils de scène (phase 31).
+            se_command::assign_ids(&mut game.engine.world, &game.engine.registry);
+            let mut ids = game
+                .engine
+                .world
+                .query::<(&se_net::NetId, &se_command::EntityId)>();
+            let entity_ids: std::collections::HashMap<u32, u64> = ids
+                .iter(&game.engine.world)
+                .map(|(n, e)| (n.0, e.0))
+                .collect();
             let stats = game.net.viewer_stats(&game.engine.world);
             let total = stats.len();
             let rows: Vec<Value> = stats
@@ -251,6 +266,7 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
                     json!({
                         "name": s.name,
                         "id": s.net_id,
+                        "entity_id": entity_ids.get(&s.net_id),
                         "bot": s.bot,
                         "client_id": s.client_id,
                         "position": [round1(s.position.x), round1(s.position.y)],

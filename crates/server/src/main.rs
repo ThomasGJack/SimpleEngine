@@ -560,6 +560,7 @@ fn main() -> Result<()> {
         );
     }
     game.mcp = start_mcp(&options)?;
+    game.social.load_files(&assets_root())?;
     if let Some(master) = &options.master {
         server::lobby::start_registration(&mut game, master, options.public_address.clone())?;
         println!("liste de serveurs : battements de cœur vers {master}");

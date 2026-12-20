@@ -6,16 +6,22 @@
 //!
 //! Phase 17 : composants 3D [`Transform3d`], [`Model3d`], [`Camera3d`], [`DirectionalLight`].
 //!
+//! Phase 21 : [`ScatterField`] (champ d'occurrences massif : forêt d'un million d'arbres
+//! en un seul composant).
 //! Phase 25 : composants 2D avancés ([`Light2d`], [`Occluder2d`], [`Tilemap`],
 //! [`ParallaxLayer`], [`Weather2d`], [`PixelStyle`], [`Billboard`]…).
+//!
+//! Phase 22 : [`Environment`] (heure, météo, vent, saison, neige), [`Water`], [`GrassField`].
 //!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
 mod components;
 mod components2d;
 mod components3d;
+mod environment;
 mod error;
 mod registry;
+mod scatter;
 mod ui_label;
 
 pub use bevy_ecs;
@@ -26,6 +32,8 @@ pub use components2d::{
     TileShape, Tilemap, Weather2d, Weather2dKind,
 };
 pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
+pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
 pub use registry::{ComponentRegistry, SerializedComponents};
+pub use scatter::ScatterField;
 pub use ui_label::UiLabel;

@@ -4,20 +4,139 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_core::{interpolated_transform3d, scene_entities};
-use se_ecs::{Animator, Billboard, BillboardMode, ComponentRegistry, Model3d, Transform3d};
+use se_ecs::{
+    Animator, Billboard, BillboardMode, ComponentRegistry, Model3d, ScatterField, Transform3d,
+};
 use se_render::{
-    AnimationPose, Camera3d, DirectionalLight, FrameStatus, ModelData, ModelId, ModelInstance,
-    OffscreenRenderer, Renderer3d, WindowRenderer,
+    AnimationPose, Camera3d, DirectionalLight, FieldId, FieldSettings, FrameStatus, GrassPatch,
+    ModelData, ModelId, ModelInstance, OffscreenRenderer, RenderError, Renderer3d, ScatterInstance,
+    ScatterSettings, Sky, WaterSurface, WindowRenderer,
 };
 use se_render2d::{Facing, billboard_matrix};
 
-/// Modèles chargés, par chemin `.glb` de la scène.
+/// Modèles chargés, par chemin `.glb` de la scène, et champs d'occurrences massifs.
 pub struct SceneModels {
     asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
+    /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
+    fields: HashMap<Entity, (String, FieldId)>,
+}
+
+/// Moteur de rendu qui accepte des champs d'occurrences (fenêtre ou hors écran).
+pub trait FieldHost {
+    /// Ajoute un champ.
+    ///
+    /// # Errors
+    /// Modèle vide, erreur GPU.
+    fn add_field(
+        &mut self,
+        model: &ModelData,
+        instances: Vec<ScatterInstance>,
+        settings: FieldSettings,
+    ) -> Result<FieldId, RenderError>;
+    /// Retire un champ.
+    fn remove_field(&mut self, id: FieldId);
+}
+
+macro_rules! field_host {
+    ($t:ty) => {
+        impl FieldHost for $t {
+            fn add_field(
+                &mut self,
+                model: &ModelData,
+                instances: Vec<ScatterInstance>,
+                settings: FieldSettings,
+            ) -> Result<FieldId, RenderError> {
+                <$t>::add_field(self, model, instances, settings)
+            }
+            fn remove_field(&mut self, id: FieldId) {
+                if let Ok(three) = self.renderer_3d() {
+                    three.massive_mut().remove_field(id);
+                }
+            }
+        }
+    };
+}
+field_host!(WindowRenderer);
+field_host!(OffscreenRenderer);
+
+/// Envoie au moteur 3D les `ScatterField` du monde : ajout des nouveaux, remplacement des
+/// modifiés (graine, nombre, position…), retrait des disparus. Renvoie le nombre de champs.
+///
+/// # Errors
+/// Champ invalide (message de [`ScatterField::validate`]) ou modèle introuvable.
+pub fn sync_fields(
+    world: &mut World,
+    models: &mut SceneModels,
+    host: &mut impl FieldHost,
+) -> Result<usize> {
+    let mut current: Vec<(Entity, ScatterField, Vec3)> = world
+        .query::<(Entity, &ScatterField, Option<&Transform3d>)>()
+        .iter(world)
+        .map(|(e, f, t)| (e, f.clone(), t.map_or(Vec3::ZERO, |t| t.translation)))
+        .collect();
+    current.sort_by_key(|(e, _, _)| *e);
+    let alive: std::collections::HashSet<Entity> = current.iter().map(|(e, _, _)| *e).collect();
+    let gone: Vec<Entity> = models
+        .fields
+        .keys()
+        .filter(|e| !alive.contains(e))
+        .copied()
+        .collect();
+    for entity in gone {
+        if let Some((_, id)) = models.fields.remove(&entity) {
+            host.remove_field(id);
+        }
+    }
+    for (entity, field, center) in current {
+        let key = format!(
+            "{}@{center}",
+            serde_json::to_string(&field).unwrap_or_default()
+        );
+        if models.fields.get(&entity).is_some_and(|(k, _)| *k == key) {
+            continue;
+        }
+        if let Some((_, old)) = models.fields.remove(&entity) {
+            host.remove_field(old);
+        }
+        field
+            .validate()
+            .map_err(|e| anyhow::anyhow!("entité {entity} : {e}"))?;
+        let path = if field.model.starts_with('@') {
+            PathBuf::from(&field.model)
+        } else {
+            models.asset_root.join(&field.model)
+        };
+        let model = load_model_data(&path).with_context(|| {
+            format!(
+                "ScatterField de l'entité {entity} : modèle « {} » (dossier d'assets : « {} »)",
+                field.model,
+                models.asset_root.display()
+            )
+        })?;
+        let instances = ScatterSettings {
+            count: field.count as usize,
+            center,
+            area: glam::Vec2::from(field.area),
+            seed: field.seed,
+            scale: (field.scale[0], field.scale[1]),
+        }
+        .generate();
+        let settings = FieldSettings {
+            draw_distance: field.draw_distance,
+            cell_size: field.cell_size,
+            lod1_distance: field.lod1_distance,
+            impostor_distance: field.impostor_distance,
+            ..FieldSettings::default()
+        };
+        let id = host.add_field(&model, instances, settings)?;
+        models.fields.insert(entity, (key, id));
+    }
+    Ok(models.fields.len())
 }
 
 impl SceneModels {
@@ -27,6 +146,7 @@ impl SceneModels {
         Self {
             asset_root: asset_root.into(),
             by_path: HashMap::new(),
+            fields: HashMap::new(),
         }
     }
 
@@ -57,7 +177,11 @@ impl SceneModels {
         if let Some(id) = self.by_path.get(path) {
             return Ok(*id);
         }
-        let full = self.asset_root.join(path);
+        let full = if path.starts_with('@') {
+            PathBuf::from(path)
+        } else {
+            self.asset_root.join(path)
+        };
         let id = load(&full).with_context(|| {
             format!(
                 "modèle « {path} » introuvable ou invalide (dossier d'assets : « {} »)",
@@ -79,8 +203,17 @@ pub struct Scene3d {
     pub instances: Vec<ModelInstance>,
     /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
     pub animations: Vec<(usize, String, f32, bool)>,
+    /// Phase 31 : matrices d'os calculées sur le CPU (graphes, émotes, IK, ragdoll,
+    /// interactions), désignées par `ModelInstance::joints`.
+    pub palette: Vec<glam::Mat4>,
     /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
     pub billboards: Vec<BillboardItem>,
+    /// Ciel et météo (phase 22), si la scène a un `Environment`.
+    pub sky: Option<Sky>,
+    /// Étendues d'eau.
+    pub water: Vec<WaterSurface>,
+    /// Zones d'herbe.
+    pub grass: Vec<GrassPatch>,
 }
 
 /// Sprite 2.5D à placer face à la caméra.
@@ -100,11 +233,23 @@ pub struct BillboardItem {
     pub tint: [f32; 4],
 }
 
-/// Charge un modèle : `.png` = sprite 2.5D (silhouette), sinon fichier `.glb`.
+/// Charge un modèle : intégré (`@sapin`, `@arbre`…), `.png` = sprite 2.5D (silhouette),
+/// sinon fichier `.glb`.
 ///
 /// # Errors
-/// Fichier absent ou invalide, image entièrement transparente.
+/// Fichier absent ou invalide, image entièrement transparente, nom intégré inconnu (la
+/// liste des noms possibles est donnée).
 pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError> {
+    let text = path.to_string_lossy();
+    if text.starts_with('@') {
+        return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
+            origin: text.to_string(),
+            message: format!(
+                "modèle intégré inconnu ; modèles intégrés : {}",
+                se_render::BUILTIN_MODELS.join(", ")
+            ),
+        });
+    }
     if path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("png"))
@@ -121,6 +266,27 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
         });
     }
     ModelData::from_glb_file(path)
+}
+
+/// Ciel du moteur de rendu à partir de l'`Environment` du monde ; `time` anime nuages,
+/// vagues, herbe et pluie.
+#[must_use]
+pub fn sky_from_environment(env: &se_ecs::Environment, time: f32) -> Sky {
+    use se_ecs::Weather;
+    let weather = env.weather;
+    Sky {
+        sun_direction: Vec3::from(env.sun_direction()),
+        cloud_cover: weather.cloud_cover(),
+        fog_density: weather.fog_density(),
+        fog_height: if weather == Weather::Fog { 80.0 } else { 400.0 },
+        precipitation: weather.precipitation(),
+        snowing: weather == Weather::Snow,
+        snow_cover: env.snow,
+        wind: glam::Vec2::from(env.wind),
+        foliage_tint: Vec3::from(env.season.foliage_tint()),
+        time,
+        lightning: weather == Weather::Storm,
+    }
 }
 
 impl Scene3d {
@@ -175,12 +341,13 @@ impl Scene3d {
             transform: billboard_matrix(b.position, b.size, b.facing, b.rotation, eye),
             tint: b.tint,
             pose: None,
+            joints: None,
         }));
         out
     }
 }
 
-/// `true` si la scène contient au moins un `Model3d`, une `Camera3d` ou un `Billboard` :
+/// `true` si la scène contient au moins un `Model3d`, une `Camera3d` un `Billboard` ou un `ScatterField` :
 /// elle s'affiche en 3D.
 #[must_use]
 pub fn has_3d(world: &mut World) -> bool {
@@ -188,7 +355,11 @@ pub fn has_3d(world: &mut World) -> bool {
         .query_filtered::<(), bevy_ecs::query::Or<(
             bevy_ecs::query::With<Model3d>,
             bevy_ecs::query::With<se_ecs::Camera3d>,
+            bevy_ecs::query::With<ScatterField>,
             bevy_ecs::query::With<Billboard>,
+            bevy_ecs::query::With<se_ecs::Environment>,
+            bevy_ecs::query::With<se_ecs::Water>,
+            bevy_ecs::query::With<se_ecs::GrassField>,
         )>>()
         .iter(world)
         .next()
@@ -215,7 +386,15 @@ where
         instances: Vec::new(),
         billboards: Vec::new(),
         animations: Vec::new(),
+        palette: Vec::new(),
+        sky: None,
+        water: Vec::new(),
+        grass: Vec::new(),
     };
+    let time = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0) as f32
+        * world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.05, |s| s.0);
     let step = world
         .get_resource::<se_core::FixedStep>()
         .map_or(0.05, |s| s.0);
@@ -227,13 +406,31 @@ where
         let transform = interpolated_transform3d(&entity_ref, alpha).unwrap_or_default();
         if let Some(model) = entity_ref.get::<Model3d>() {
             let id = models.get_or_load(&model.model, load)?;
+            let extra = alpha.clamp(0.0, 1.0) * step;
+            // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
+            let joints = if se_anim::has_advanced_anim(&entity_ref) {
+                se_anim::entity_palette(world, entity, extra, Some(transform.matrix()))
+                    .filter(|p| !p.is_empty())
+                    .and_then(|p| {
+                        let start = u32::try_from(scene.palette.len()).ok()?;
+                        let count = u32::try_from(p.len()).ok()?;
+                        scene.palette.extend(p);
+                        Some([start, count])
+                    })
+            } else {
+                None
+            };
             scene.instances.push(ModelInstance {
                 model: id,
                 transform: transform.matrix(),
                 tint: model.tint,
                 pose: None,
+                joints,
             });
-            if let Some(animator) = entity_ref.get::<Animator>() {
+            // Sans palette CPU, le GPU échantillonne l'`Animator`.
+            if joints.is_none()
+                && let Some(animator) = entity_ref.get::<Animator>()
+            {
                 // Temps interpolé entre deux ticks, comme les positions.
                 let time = animator.time + alpha.clamp(0.0, 1.0) * step * animator.speed;
                 scene.animations.push((
@@ -266,6 +463,31 @@ where
         {
             scene.camera = Some(to_render_camera(&transform, camera));
         }
+        if scene.sky.is_none()
+            && let Some(env) = entity_ref.get::<se_ecs::Environment>()
+        {
+            scene.sky = Some(sky_from_environment(env, time));
+        }
+        if let Some(water) = entity_ref.get::<se_ecs::Water>() {
+            scene.water.push(WaterSurface {
+                center: transform.translation,
+                size: glam::Vec2::from(water.size),
+                river: water.kind == se_ecs::WaterKind::River,
+                wave_height: water.wave_height,
+                flow: glam::Vec2::from(water.flow),
+                color: Vec3::from(water.color),
+            });
+        }
+        if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
+            scene.grass.push(GrassPatch {
+                center: transform.translation,
+                area: glam::Vec2::from(grass.area),
+                density: grass.density,
+                height: grass.height,
+                radius: grass.radius,
+                color: Vec3::from(grass.color),
+            });
+        }
         if !light_found && let Some(light) = entity_ref.get::<se_ecs::DirectionalLight>() {
             light_found = true;
             scene.light = DirectionalLight {
@@ -276,6 +498,10 @@ where
                 shadows: light.shadows,
             };
         }
+    }
+    // L'environnement décide du soleil (heure, saison, nuages).
+    if let Some(sky) = &scene.sky {
+        scene.light = sky.light();
     }
     Ok(scene)
 }
@@ -312,6 +538,7 @@ pub fn render_window(
     alpha: f32,
     models: &mut SceneModels,
 ) -> Result<(FrameStatus, usize)> {
+    sync_fields(world, models, renderer)?;
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
@@ -321,6 +548,10 @@ pub fn render_window(
     let instances = scene.all_instances(camera.position);
     let frame = se_render::Frame3d {
         light: scene.light,
+        joint_palette: &scene.palette,
+        sky: scene.sky,
+        water: &scene.water,
+        grass: &scene.grass,
         ..se_render::Frame3d::new(camera, &instances)
     };
     Ok((renderer.render_3d(&frame)?, instances.len()))
@@ -341,6 +572,7 @@ pub fn render_offscreen(
     (eye, look_at): (Option<Vec3>, Option<Vec3>),
 ) -> Result<se_render::ImageData> {
     let alpha = engine.alpha();
+    sync_fields(&mut engine.world, models, renderer)?;
     let mut load =
         |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
     let mut scene = collect_3d(
@@ -369,6 +601,10 @@ pub fn render_offscreen(
     let instances = scene.all_instances(camera.position);
     let frame = se_render::Frame3d {
         light: scene.light,
+        joint_palette: &scene.palette,
+        sky: scene.sky,
+        water: &scene.water,
+        grass: &scene.grass,
         ..se_render::Frame3d::new(camera, &instances)
     };
     Ok(renderer.render_3d(&frame)?)
