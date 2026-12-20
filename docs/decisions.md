@@ -16,6 +16,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Plateforme | Windows (client), cible Steam ; serveur Windows + Linux |
 | Distribution du moteur | Installeur maison **SimpleEngine Setup** (Rust, made by SimpleGames, écrans Braise + Atelier + Hub retenus le 2026-12-20) ; releases GitHub par tag `vX.Y.Z` avec installeur, version portable, zip des sources et `SHA256SUMS.txt` |
 | Dépôt | `main` protégée, fusion par pull request uniquement, seuls le mainteneur et son assistant IA fusionnent, via le contournement administrateur ; les autres PR exigent son approbation (2026-12-20) |
+| Signature de code | Aucune pour l'instant (2026-12-20) : certificat jugé trop cher (100 à 300 € par an). L'avertissement SmartScreen est documenté (README, wiki) et chaque release publie `SHA256SUMS.txt` |
 
 ## Moteur
 
