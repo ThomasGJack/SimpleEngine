@@ -660,7 +660,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         // (personnages, loin des surfaces) : sondes du cache de radiance.
         var li = lueur_surface_irradiance(in.world_pos, n);
         if li.a < 0.25 {
-            let probes = lueur_irradiance(in.world_pos, n, normalize(n * 0.6 + v * 0.4), 0.75);
+            let probes = lueur_irradiance(in.world_pos, n, normalize(n * 0.6 + v * 0.4), -1.0);
             li = vec4<f32>(mix(probes.rgb, li.rgb, li.a * 4.0), probes.a);
         }
         if li.a > 0.0 {

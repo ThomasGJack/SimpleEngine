@@ -355,7 +355,7 @@ fn lueur_cascade_irradiance(c: i32, p: vec3<f32>, n: vec3<f32>, bias_dir: vec3<f
             continue;
         }
         let probe = lueur_probe_center(c, i) + state.offset.xyz;
-        if !lueur_segment_open(p + n * (lueur_voxel(c) * 0.5), probe, lueur_voxel(c), grace) {
+        if grace >= 0.0 && !lueur_segment_open(p + n * (lueur_voxel(c) * 0.5), probe, lueur_voxel(c), grace) {
             continue;
         }
         let tri = mix(vec3<f32>(1.0) - f, f, vec3<f32>(o));
@@ -395,8 +395,8 @@ fn lueur_cascade_irradiance(c: i32, p: vec3<f32>, n: vec3<f32>, bias_dir: vec3<f
 
 // Irradiance indirecte (W/m²) au point `p` de normale `n` ; alpha 0 = hors des cascades.
 // Fondu vers la cascade suivante près des bords.
-// `grace` : 0 dans le cache monde (strict, sinon la lumière fuit par rebonds), 0,75 pour
-// l'image (pas de trait sombre dans les angles).
+// `grace` : 0 dans le cache monde (strict, sinon la lumière fuit par rebonds) ; négatif :
+// pas de test de segment (repli de l'image pour les objets loin des surfaces, moins cher).
 fn lueur_irradiance(p: vec3<f32>, n: vec3<f32>, bias_dir: vec3<f32>, grace: f32) -> vec4<f32> {
     let c = lueur_cascade_at(p, PROBE_STEP);
     if c < 0 {

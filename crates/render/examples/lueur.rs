@@ -12,6 +12,7 @@
 //!   secondes ne comptent pas) ;
 //! - `--hour H` (défaut 9) : heure du soleil ; `--day` : le soleil fait un tour en 20 s ;
 //! - `--no-vsync`, `--size LxH` (défaut 1920x1080), `--no-sky` ;
+//! - `--rays N`, `--cascades N` : surcharges des réglages de Lueur (mesures) ;
 //! - `--fsr S` : rendu à l'échelle S (ex. 0.67) puis FSR 1 (phase 24) ;
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre).
 
@@ -40,6 +41,8 @@ struct Options {
     sky: bool,
     png: Option<String>,
     fsr: Option<f32>,
+    rays: Option<u32>,
+    cascades: Option<u32>,
 }
 
 fn options() -> Result<Options> {
@@ -54,6 +57,8 @@ fn options() -> Result<Options> {
         sky: true,
         png: None,
         fsr: None,
+        rays: None,
+        cascades: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -87,6 +92,8 @@ fn options() -> Result<Options> {
             "--no-sky" => o.sky = false,
             "--png" => o.png = Some(args.next().context("--png FICHIER")?),
             "--fsr" => o.fsr = Some(args.next().context("--fsr S")?.parse()?),
+            "--rays" => o.rays = Some(args.next().context("--rays N")?.parse()?),
+            "--cascades" => o.cascades = Some(args.next().context("--cascades N")?.parse()?),
             "--size" => {
                 let text = args.next().context("--size LxH")?;
                 let (w, h) = text.split_once('x').context("--size LxH, ex. 1920x1080")?;
@@ -94,7 +101,7 @@ fn options() -> Result<Options> {
             }
             other => bail!(
                 "option inconnue « {other} » ; options : --lueur off|auto|software|hardware, \
-                 --quality Q, --seconds S, --hour H, --day, --no-vsync, --no-sky, --size LxH, --fsr S, --png F"
+                 --quality Q, --seconds S, --hour H, --day, --no-vsync, --no-sky, --size LxH, --fsr S, --rays N, --cascades N, --png F"
             ),
         }
     }
@@ -166,6 +173,12 @@ fn post(o: &Options) -> PostSettings {
         Some(mode) => {
             s.lueur.enabled = true;
             s.lueur.mode = mode;
+            if let Some(r) = o.rays {
+                s.lueur.rays_per_probe = r;
+            }
+            if let Some(c) = o.cascades {
+                s.lueur.cascades = c;
+            }
         }
         None => {
             s.lueur.enabled = false;
