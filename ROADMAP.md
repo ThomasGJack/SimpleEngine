@@ -253,8 +253,9 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** 1000 bots échangent pendant une heure sans aucune duplication d'objet.
 - **Validé par :** `crates/gameplay/tests/economy_bots.rs` (1000 bots, 72 000 ticks : ~146 000 échanges, ~466 000 actions réussies, triches refusées, audit propre toutes les 5 min). Crate `se_gameplay`, ressource officielle `assets/resources/inventaire`.
 
-### [ ] Phase 49 — Quêtes, dialogues, compétences et métiers
+### [x] Phase 49 — Quêtes, dialogues, compétences et métiers
 - **Validé si :** une chaîne de quêtes à embranchements écrite par l'IA se joue de bout en bout.
+- **Validé par :** `crates/mcp/tests/quest_chain.rs` (l'IA définit objets, compétences, recette, métier, 4 quêtes et un dialogue par MCP ; un joueur joue la branche « garde » jusqu'au bout, la branche « voleurs » est fermée). Ressource officielle `assets/resources/quetes`.
 
 ### [ ] Phase 50 — Survie
 - **Validé si :** un bot survit 3 jours de jeu en récoltant, cultivant et chassant.

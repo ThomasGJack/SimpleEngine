@@ -36,7 +36,7 @@ Dernière mise à jour : phase 25 (2D et 2.5D avancées), après les phases 59 e
 | `admin` (paquet `se_admin`) | Administration : rôles, sanctions, historique (rollback), alertes Discord, métriques Prometheus, console web | 39 | Phase 39 faite |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
 | `shard` (paquet `se_shard`) | Sharding : zones sur plusieurs serveurs, transferts invisibles, fantômes, instances | 34 | Phase 34 faite (`.secluster`, hystérésis, fantômes, instances à la demande, 6 outils MCP) |
-| `gameplay` (paquet `se_gameplay`) | Gameplay prêt à l'emploi des ressources officielles : transactions atomiques, actions = fonctions Luau = outils MCP | 48–54 | Phase 48 faite (inventaire, fabrication, boutiques, échanges, grand livre + audit) |
+| `gameplay` (paquet `se_gameplay`) | Gameplay prêt à l'emploi des ressources officielles : transactions atomiques, actions = fonctions Luau = outils MCP | 48–54 | Phases 48-49 faites (inventaire, fabrication, boutiques, échanges, grand livre + audit ; quêtes, dialogues, compétences, métiers) |
 | `combat` (paquet `se_combat`) | Combat serveur : compensation de lag, validation des tirs, santé | 35 | Phase 35 faite (`Combat`, `PositionHistory`, `Health`, `Weapon`) |
 | `lobby` (paquet `se_lobby`, + binaire `semaster`) | Comptes (Steam, Discord, dev), serveur maître (liste de serveurs), favoris, liste blanche, file d'attente, Steam Datagram Relay | 37 | Phase 37 faite |
 | `tilemap` (paquet `se_tilemap`) | Tilemaps carré / iso / hexagonales, auto-tiling, import Tiled `.tmx` | 25 | Phase 25 faite (CPU, sans dépendance graphique) |
@@ -739,7 +739,10 @@ Installé par le client, le serveur et l'éditeur (`se_gameplay::install(&mut en
 | `inventory` | `crates/gameplay/src/inventory.rs` | `Inventory` (`count`, `room_for`, `add`, `remove`, `add_all`, `remove_all`, `totals`, `weight`), `ItemStack`, `give`, `take`, `transfer` | Services `inventory.open/get/count/has/give/take/transfer/move` |
 | `economy` | `crates/gameplay/src/economy.rs` | `Wallet`, `Shop`, `ShopEntry` (`unit_price`), `EconomyLedger`, `exchange`, `add_coins`, `note_created`, `note_destroyed`, `audit`, `AuditReport`, `holders`, `Holder` | Services `wallet.get/grant/burn/pay`, `trade.exchange`, `shop.open/get/buy/sell`, `economy.audit` ; prix dynamiques (×0,5 à ×2 selon le stock) ; audit « présent = créé − détruit » |
 | `craft` | `crates/gameplay/src/craft.rs` | `Crafting`, `CraftJob`, `CraftingStation`, `craft_system`, `craftable`, `STATION_RANGE` | Services `craft.recipes/start/queue/cancel` ; recettes longues en file, postes à 3 m |
-| `data_services` | `crates/gameplay/src/data_services.rs` | — | Services `data.load/sources/items/shops/define_item/define_recipe`, `events.since` |
+| `data_services` | `crates/gameplay/src/data_services.rs` | — | Services `data.load/sources/items/shops/define_item/define_recipe/define_quest/define_dialogue/define_skill/define_job`, `events.since/emit` |
+| `quests` | `crates/gameplay/src/quests.rs` | `QuestDef`, `ObjectiveDef`, `ObjectiveKind` (`collect`, `craft`, `kill`, `talk`, `event`, `flag`), `Reward`, `XpReward`, `QuestLog`, `ActiveQuest`, `accept_quest`, `complete_quest`, `check_available`, `quest_system`, `QuestCursor` | Phase 49 : prérequis, embranchements exclusifs (`excludes`), progression par évènements et inventaire, quêtes à rendre (`turn_in`) ; services `quest.list/status/accept/abandon/turn_in/progress/set_flag` |
+| `dialogue` | `crates/gameplay/src/dialogue.rs` | `DialogueDef` (`validate`), `NodeDef`, `ChoiceDef`, `Condition`, `Action`, `DialogueState`, `dialogue_view` | Phase 49 : dialogues à choix conditionnels avec actions ; services `dialogue.list/start/view/choose/end` |
+| `progression` | `crates/gameplay/src/progression.rs` | `SkillDef` (`level_for`), `Skills`, `SkillProgress`, `SkillReq`, `add_xp`, `check_skill`, `JobDef`, `Job`, `join_job`, `job_system` | Phase 49 : compétences (XP, niveaux ; recettes `skill` + `xp`) et métiers (salaire créé, XP par paie) ; services `skill.list/get/add_xp`, `job.list/join/leave/get` |
 | `events` | `crates/gameplay/src/events.rs` | `GameEvents` (`push`, `since`, `last_seq`), `GameEvent`, `EVENT_CAPACITY` | Évènements de gameplay (fabrication, échange, achat…) |
 | `rng` | `crates/gameplay/src/rng.rs` | `Rng` (`new`, `next_u64`, `below`, `unit`, `chance`) | Hasard déterministe sérialisable |
 
@@ -749,7 +752,9 @@ Outils MCP : `crates/mcp/src/gameplay.rs` (`defs`, `ToolContext::call_gameplay`)
 
 Ressource officielle : `assets/resources/inventaire/` (`inventaire.seres`, `data/objets.json` : 17 objets, 9 recettes, boutiques `bazar` et `forgeron` ; `server/main.luau` ouvre les boutiques des entités `{"Data": {"shop_template": "…"}}`).
 
-Tests : `crates/gameplay/tests/economy_bots.rs` (**validation phase 48** : 1000 bots, 72 000 ticks, échanges, fabrication, boutiques, tentatives de triche, audit toutes les 5 min ; `SE_BOTS_TICKS`, `SE_BOTS_REPORT`), `crates/gameplay/tests/luau_api.rs` (script Luau qui récolte, fabrique et vend), `crates/mcp/tests/gameplay_tools.rs` (l'IA définit objets et recettes, échange, achète, annule).
+Ressource officielle phase 49 : `assets/resources/quetes/` (`data/competences.json` : 6 compétences, 6 métiers ; `data/histoire.json` : 4 quêtes dont un embranchement, dialogue `ancien`).
+
+Tests : `crates/mcp/tests/quest_chain.rs` (**validation phase 49** : chaîne à embranchements écrite par l'IA puis jouée par MCP ; `SE_QUEST_REPORT`), `crates/gameplay/tests/economy_bots.rs` (**validation phase 48** : 1000 bots, 72 000 ticks, échanges, fabrication, boutiques, tentatives de triche, audit toutes les 5 min ; `SE_BOTS_TICKS`, `SE_BOTS_REPORT`), `crates/gameplay/tests/luau_api.rs` (script Luau qui récolte, fabrique et vend), `crates/mcp/tests/gameplay_tools.rs` (l'IA définit objets et recettes, échange, achète, annule).
 ### cine (`se_cine`) — phase 59
 
 | Module | Fichier | Éléments publics | Rôle |

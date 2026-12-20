@@ -3,7 +3,10 @@
 use serde_json::{Value, json};
 
 use crate::data::{DATA_VERSION, DataFile, ItemDef, RecipeDef, safe_data_path};
+use crate::dialogue::DialogueDef;
 use crate::events::GameEvents;
+use crate::progression::{JobDef, SkillDef};
+use crate::quests::QuestDef;
 use crate::service::{Args, ServiceDef, opt, req};
 use crate::tx::Tx;
 use crate::{GameData, GameResult, GameplayError, service};
@@ -112,6 +115,59 @@ fn s_events(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     Ok(json!({ "last": events.last_seq(), "events": list }))
 }
 
+macro_rules! define_fn {
+    ($name:ident, $ty:ty, $arg:literal, $field:ident, $expected:literal) => {
+        fn $name(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
+            let def: $ty = a.parse($arg, $expected)?;
+            define(tx, a, move |f| {
+                let id = def.id.clone();
+                f.$field.retain(|x| x.id != def.id);
+                f.$field.push(def);
+                id
+            })
+        }
+    };
+}
+
+define_fn!(
+    s_define_quest,
+    QuestDef,
+    "quest",
+    quests,
+    "quête {id, name, requires, excludes, objectives, rewards, turn_in}"
+);
+define_fn!(
+    s_define_dialogue,
+    DialogueDef,
+    "dialogue",
+    dialogues,
+    "dialogue {id, start, nodes}"
+);
+define_fn!(
+    s_define_skill,
+    SkillDef,
+    "skill",
+    skills,
+    "compétence {id, name, max_level, xp_base}"
+);
+define_fn!(
+    s_define_job,
+    JobDef,
+    "job",
+    jobs,
+    "métier {id, name, skill, min_level, salary, pay_every, xp_per_pay}"
+);
+
+fn s_emit(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
+    let kind = a.str("kind")?.to_owned();
+    let data = a
+        .value("data")
+        .cloned()
+        .unwrap_or(Value::Object(serde_json::Map::new()));
+    tx.emit(&kind, data);
+    Ok(json!({ "emitted": kind }))
+}
+
 /// Services des données.
 #[must_use]
 pub fn services() -> Vec<ServiceDef> {
@@ -169,6 +225,61 @@ pub fn services() -> Vec<ServiceDef> {
                 req("recipe", "object", "définition de la recette")
             ],
             s_define_recipe
+        ),
+        service!(
+            "data",
+            "define_quest",
+            Data,
+            "Crée ou remplace une quête. Objectifs : kind = collect (objet), craft (recette), kill (genre d'ennemi, évènement killed {killer, kind}), talk (« dialogue/nœud »), event (genre d'évènement), flag. Embranchement : `excludes` = quêtes incompatibles. Ex. {\"id\": \"loups\", \"requires\": [\"arrivee\"], \"objectives\": [{\"id\": \"tuer\", \"kind\": \"kill\", \"target\": \"loup\", \"count\": 3}], \"rewards\": {\"coins\": 20, \"xp\": [{\"skill\": \"chasse\", \"xp\": 50}]}}.",
+            [
+                req("file", "string", "fichier .json relatif aux ressources"),
+                req("quest", "object", "définition de la quête")
+            ],
+            s_define_quest
+        ),
+        service!(
+            "data",
+            "define_dialogue",
+            Data,
+            "Crée ou remplace un dialogue : {id, start, nodes: [{id, speaker, text, actions, choices: [{text, next, conditions, actions}]}]}. Conditions : quest_done, not_quest_done, quest_active, quest_available, has_item {item, count}, skill {skill, level}, flag, not_flag. Actions : start_quest, turn_in, set_flag, give_item {item, count}, take_item, give_coins, join_job.",
+            [
+                req("file", "string", "fichier .json relatif aux ressources"),
+                req("dialogue", "object", "définition du dialogue")
+            ],
+            s_define_dialogue
+        ),
+        service!(
+            "data",
+            "define_skill",
+            Data,
+            "Crée ou remplace une compétence {id, name, max_level, xp_base}.",
+            [
+                req("file", "string", "fichier .json relatif aux ressources"),
+                req("skill", "object", "définition de la compétence")
+            ],
+            s_define_skill
+        ),
+        service!(
+            "data",
+            "define_job",
+            Data,
+            "Crée ou remplace un métier {id, name, skill, min_level, salary, pay_every (s), xp_per_pay}.",
+            [
+                req("file", "string", "fichier .json relatif aux ressources"),
+                req("job", "object", "définition du métier")
+            ],
+            s_define_job
+        ),
+        service!(
+            "events",
+            "emit",
+            Write,
+            "Publie un évènement de gameplay (ex. kind = \"killed\", data = {killer = id, kind = \"loup\"}) : les quêtes et l'IA le voient.",
+            [
+                req("kind", "string", "genre"),
+                opt("data", "object", "détails")
+            ],
+            s_emit
         ),
         service!(
             "events",
