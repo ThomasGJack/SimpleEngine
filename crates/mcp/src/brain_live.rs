@@ -30,7 +30,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "brain_learning_status",
-            description: "État de l'apprentissage des mini IA pendant la partie : réglages (actif, cerveaux autorisés, budget CPU, écart maximal), pause éventuelle (budget dépassé, retour automatique), et pour chaque cerveau : fenêtres jouées, écart au cerveau gelé, satisfaction des groupes « plus » et « moins ». Lecture seule.",
+            description: "État de l'apprentissage des mini IA Instinct pendant la partie : réglages (actif, cerveaux autorisés, budget CPU, écart maximal), pause éventuelle (budget dépassé, retour automatique), et pour chaque cerveau : fenêtres jouées, écart au cerveau gelé, satisfaction des groupes « plus » et « moins ». Lecture seule.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
         },

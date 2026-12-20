@@ -326,7 +326,9 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** le jeu est sur Steam (App ID réel) avec un serveur public ouvert.
 
 
-## Bloc Q — Mini IA locales entraînables
+## Bloc Q — Instinct : mini IA locales entraînables
+
+*(Nom de marque **Instinct** choisi par le mainteneur le 20 décembre 2026 : il sert dans les docs, l'éditeur et le MCP ; dans le code, les identifiants restent en anglais : `se_brain`, `brain_*`, `talk_*`.)*
 
 But : chaque développeur crée dans l'éditeur de **petites IA qui apprennent** (comportements, déplacements, rapidité d'exécution, dialogues non écrits à l'avance) et les **livre dans son jeu buildé**. Elles tournent sur CPU, sans GPU, sans Internet et sans API payante, même sur un vieux PC (cible minimale : 2 cœurs, 4 Go de RAM, pas de carte graphique dédiée).
 
