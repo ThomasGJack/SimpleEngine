@@ -122,6 +122,70 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
             schema: object(json!({ "limit": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Read,
         },
+        // Phase 41 : anti-triche, modération, RGPD.
+        ToolDef {
+            name: "anticheat_reports",
+            description: "Détections de l'anti-triche (vitesse, téléportation, hors du monde, or ou objets gagnés trop vite, stats impossibles, actions trop rapides, rafales d'entrées, paquets falsifiés, spam, chat toxique, jetons d'admin faux) : joueur, type, explication, valeur, seuil. `player` filtre ; `kind` filtre par type. Les bans automatiques (après 3 avertissements par défaut) y sont signalés.",
+            schema: object(
+                json!({
+                    "player": { "type": "string" },
+                    "kind": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1 }
+                }),
+                &[],
+            ),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "moderation_queue",
+            description: "Messages du chat à examiner : refusés par le filtre (insultes, liens) ou douteux (moqueries, cris, arnaques possibles). Pour chacun : id, joueur, texte, raison. À trancher avec moderation_decide.",
+            schema: object(json!({ "limit": { "type": "integer", "minimum": 1 } }), &[]),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "moderation_decide",
+            description: "Tranche un message de moderation_queue : `action` = ignore (rien), warn (le joueur est averti), mute (muet `seconds`, défaut 600), ban (banni `seconds`, absent = définitif). `reason` est montrée au joueur.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer" },
+                    "action": { "type": "string", "enum": ["ignore", "warn", "mute", "ban"] },
+                    "reason": { "type": "string" },
+                    "seconds": { "type": "integer", "minimum": 1 }
+                }),
+                &["id", "action"],
+            ),
+            permission: Permission::Run,
+        },
+        ToolDef {
+            name: "list_reports",
+            description: "Signalements envoyés par les joueurs (auteur, joueur signalé, raison, ses derniers messages pour le contexte). `pending: false` inclut ceux déjà traités.",
+            schema: object(json!({ "pending": { "type": "boolean" } }), &[]),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "resolve_report",
+            description: "Clôt un signalement avec une décision écrite (ex. « mute 10 min », « rien à reprocher »). Appliquer la sanction elle-même avec admin_mute / admin_ban.",
+            schema: object(
+                json!({ "id": { "type": "integer" }, "decision": { "type": "string" } }),
+                &["id", "decision"],
+            ),
+            permission: Permission::Run,
+        },
+        ToolDef {
+            name: "gdpr_export_player",
+            description: "RGPD, droit d'accès : toutes les données gardées sur un joueur (compte en base, position, sanctions, historique d'états, messages du chat, signalements faits et reçus, détections de l'anti-triche) en un JSON, aussi écrit dans <save-dir>/admin/exports/.",
+            schema: object(json!({ "player": { "type": "string" } }), &["player"]),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "gdpr_delete_player",
+            description: "RGPD, droit à l'effacement : supprime le compte d'un joueur (base de données, historique, messages, détections) et le déconnecte. Les bans en cours sont gardés sous un pseudonyme (intérêt légitime : empêcher le retour d'un tricheur). Irréversible : `confirm: true` obligatoire.",
+            schema: object(
+                json!({ "player": { "type": "string" }, "confirm": { "type": "boolean" } }),
+                &["player", "confirm"],
+            ),
+            permission: Permission::Run,
+        },
     ]
 }
 
@@ -143,6 +207,9 @@ pub fn permission_of(tool: &str) -> Option<AdminPermission> {
         "admin_mute" | "admin_unmute" => AdminPermission::Mute,
         "admin_rollback" => AdminPermission::Rollback,
         "admin_announce" => AdminPermission::Announce,
+        "anticheat_reports" | "moderation_queue" | "list_reports" => AdminPermission::View,
+        "moderation_decide" | "resolve_report" => AdminPermission::Mute,
+        "gdpr_export_player" | "gdpr_delete_player" => AdminPermission::Privacy,
         _ => return None,
     })
 }
@@ -155,7 +222,6 @@ mod tests {
     fn every_tool_has_a_permission() {
         for def in admin_tool_defs() {
             assert!(permission_of(def.name).is_some(), "{}", def.name);
-            assert!(def.name.starts_with("admin_"));
         }
     }
 }
