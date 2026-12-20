@@ -54,7 +54,7 @@ cd SimpleEngine
 cargo run -p editor
 ```
 
-Pré-requis : [rustup](https://rustup.rs) (Rust stable) et, sous Windows, Visual Studio Build Tools (C++). Le code source exact de chaque version est aussi dans la release (`SimpleEngine-<version>-sources.zip`).
+Pré-requis : [rustup](https://rustup.rs) (il installe tout seul Rust 1.100, la version épinglée par `rust-toolchain.toml`) et, sous Windows, Visual Studio Build Tools (C++). Le code source exact de chaque version est aussi dans la release (`SimpleEngine-<version>-sources.zip`).
 
 ## Configuration minimale
 

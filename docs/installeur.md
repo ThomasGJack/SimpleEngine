@@ -2,7 +2,7 @@
 
 L'installeur officiel de SimpleEngine, **made by SimpleGames**. Un seul programme (`crates/installer`, binaire `simpleengine-setup`) sert à installer, mettre à jour, réparer et désinstaller le moteur.
 
-Maquettes choisies par Thomas le 2026-12-20 : écrans **B + C + D** ([canevas de design](https://claude.ai/artifact/CUoTZ4NdqqsYMpzo9NbXpV)).
+Design retenu le 2026-12-20 : écrans **B + C + D** (Braise, Atelier, Hub).
 
 ## Les écrans
 
