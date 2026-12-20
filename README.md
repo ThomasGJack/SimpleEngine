@@ -293,6 +293,9 @@ Tous lisibles et versionnés, avec un champ `"version"`.
 
 Télécharge **`SimpleEngine-Setup-<version>-windows-x64.exe`** depuis la [dernière release](https://github.com/ThomasGJack/SimpleEngine/releases/latest) et lance-le : un clic sur **Installer**, sans droits administrateur. L'installeur **SimpleEngine Setup** (made by SimpleGames) crée les raccourcis, s'ajoute aux applications de Windows et sert ensuite de hub pour **mettre à jour**, **réparer** ou **désinstaller** le moteur.
 
+> [!IMPORTANT]
+> **Windows affiche « Windows a protégé votre ordinateur » ?** C'est normal : l'installeur n'est pas signé numériquement (un certificat coûte 100 à 300 € par an, et SimpleEngine est gratuit). Clique sur **Informations complémentaires**, puis sur **Exécuter quand même**. Pour vérifier que le fichier est bien l'officiel, compare son empreinte avec `SHA256SUMS.txt` de la release : `Get-FileHash .\SimpleEngine-Setup-*.exe` dans PowerShell.
+
 <p align="center"><img src="docs/images/installeur.jpg" alt="SimpleEngine Setup : installation en un clic, vitrine pendant la copie, hub des versions" width="100%"></p>
 
 Chaque release contient aussi la version portable (`.zip`), une version Linux, le **code source de la version** (`SimpleEngine-<version>-sources.zip`) et les empreintes `SHA256SUMS.txt`. Détails : [`docs/installeur.md`](docs/installeur.md).
