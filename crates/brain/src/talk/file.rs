@@ -37,6 +37,12 @@ pub struct TalkVersion {
     /// Catégories renforcées pour cette version.
     #[serde(default)]
     pub focus: Vec<String>,
+    /// Essais d'entraînement pour obtenir cette version.
+    #[serde(default)]
+    pub attempts: usize,
+    /// La note a dépassé celle de la version précédente.
+    #[serde(default)]
+    pub improved: bool,
 }
 
 /// Description d'un modèle de dialogue (`.setalk`).
@@ -307,7 +313,7 @@ mod tests {
 
     #[test]
     fn save_and_load_round_trip() {
-        let tok = Tokenizer::train(["bonjour le forgeron", "le forgeron vend"].into_iter(), 300);
+        let tok = Tokenizer::train(["bonjour le forgeron", "le forgeron vend"], 300);
         let cfg = TalkConfig {
             vocab: tok.vocab_size(),
             dim: 16,
@@ -344,7 +350,8 @@ mod tests {
             .iter()
             .zip(&t2.model.params)
             .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
-        assert!(err < 0.002, "erreur de quantification {err}");
+        // Demi-pas d'un bloc dont le plus grand poids vaut 1 (gains) : 1 / 254.
+        assert!(err <= 1.0 / 254.0 + 1e-6, "erreur de quantification {err}");
         // Binaire modifié → refusé.
         let w = dir.join("talk/test.setalk.bin");
         let mut bytes = std::fs::read(&w).unwrap_or_default();

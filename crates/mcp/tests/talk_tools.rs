@@ -80,8 +80,7 @@ fn tiny_base(root: &std::path::Path) {
         [
             "Bonjour voyageur, je suis forgeron.",
             "Une épée coûte douze pièces.",
-        ]
-        .into_iter(),
+        ],
         320,
     );
     let cfg = TalkConfig {

@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use super::model::TalkModel;
 use super::tokenizer::{BYTE_BASE, Special, Tokenizer};
-use super::world::{Intent, Persona, TalkWorld, Turn, candidates, fold, ground, prompt_tokens};
+use super::world::{
+    Grounding, Intent, Persona, TalkWorld, Turn, candidates, fold, ground, prompt_tokens,
+};
 use crate::math::BrainRng;
 
 /// Modèle de dialogue prêt à répondre : tokeniseur + transformeur.
@@ -95,6 +97,7 @@ impl Talker {
             prompt.drain(1..(1 + cut).min(prompt.len()));
         }
         let banned: Vec<String> = persona.banned_words.iter().map(|w| fold(w)).collect();
+        let copyable = copyable_words(&g, question);
         let mut best = None;
         for attempt in 0..=opts.retries {
             let mut session = self.model.session();
@@ -111,7 +114,8 @@ impl Talker {
             let mut first_sentence = None;
             let mut shown = 0;
             for _ in 0..max_tokens {
-                let next = sample(&session.logits, temp, opts.top_k, &mut rng);
+                let mask = copy_mask(&self.tokenizer, &self.tokenizer.decode(&out), &copyable);
+                let next = sample(&session.logits, mask.as_deref(), temp, opts.top_k, &mut rng);
                 if next == Special::Intention.id() || next == Special::Eos.id() {
                     break;
                 }
@@ -201,12 +205,155 @@ fn log_prob(logits: &[f32], id: u32) -> f32 {
         .map_or(f32::NEG_INFINITY, |&l| l - max - sum.ln())
 }
 
-/// Tire le prochain jeton : jetons spéciaux interdits sauf fin de réplique.
-fn sample(logits: &[f32], temp: f32, top_k: usize, rng: &mut BrainRng) -> u32 {
-    let allowed = |i: usize| {
-        i as u32 >= BYTE_BASE
-            || i as u32 == Special::Intention.id()
-            || i as u32 == Special::Eos.id()
+/// Mots à recopier à l'identique : noms propres (majuscule hors début de phrase) et
+/// nombres du contexte d'ancrage.
+#[must_use]
+pub fn copyable_words(g: &Grounding, question: &str) -> Vec<String> {
+    let mut texts: Vec<&str> = vec![g.fiche.as_str(), question];
+    texts.extend(g.lore.iter().map(String::as_str));
+    texts.extend(g.quests.iter().map(|q| q.1.as_str()));
+    if let Some(m) = &g.memory {
+        texts.push(m);
+    }
+    let mut out = Vec::new();
+    for t in texts {
+        let mut sentence_start = true;
+        let mut word = String::new();
+        for c in t.chars().chain(std::iter::once(' ')) {
+            if c.is_alphanumeric() {
+                word.push(c);
+                continue;
+            }
+            if !word.is_empty() {
+                let first = word.chars().next().unwrap_or(' ');
+                if first.is_ascii_digit()
+                    || (first.is_uppercase() && !sentence_start && word.chars().count() >= 3)
+                {
+                    out.push(word.clone());
+                }
+                sentence_start = false;
+                word.clear();
+            }
+            if matches!(c, '.' | '!' | '?' | ':' | '[' | ']') {
+                sentence_start = true;
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Fin de texte en cours de mot (suite de lettres ou chiffres).
+fn trailing_word(text: &str) -> String {
+    let rev: String = text
+        .chars()
+        .rev()
+        .take_while(|c| c.is_alphanumeric())
+        .collect();
+    rev.chars().rev().collect()
+}
+
+/// Copie contrainte des noms propres et des nombres : un mot en majuscule au milieu d'une
+/// phrase, ou un nombre, doit être (ou commencer) un mot du contexte d'ancrage, et un mot
+/// commencé doit être recopié fidèlement. Le modèle ne peut ni écorcher « Sombrebois », ni
+/// inventer un lieu, ni inventer un prix. `None` : aucune contrainte.
+#[must_use]
+pub fn copy_mask(tok: &Tokenizer, text: &str, words: &[String]) -> Option<Vec<bool>> {
+    let partial = trailing_word(text);
+    let prefix_of = |s: &str| words.iter().any(|w| w.starts_with(s));
+    let is_word = |s: &str| words.iter().any(|w| w == s);
+    let mut mask = vec![false; tok.vocab_size()];
+    if partial.is_empty() {
+        // Début de mot : un nom propre (hors début de phrase) ou un nombre doit venir du
+        // contexte ; tout le reste est libre.
+        let before = text.trim_end();
+        let mid = !before.is_empty() && !before.ends_with(['.', '!', '?', ':', '…']);
+        let mut restricted = false;
+        for (id, m) in mask.iter_mut().enumerate() {
+            *m = id as u32 >= BYTE_BASE
+                || id as u32 == Special::Intention.id()
+                || id as u32 == Special::Eos.id();
+            if !*m {
+                continue;
+            }
+            let Ok(piece) = std::str::from_utf8(tok.piece(id as u32)) else {
+                continue;
+            };
+            let body = piece.trim_start_matches(' ');
+            let run: String = body.chars().take_while(|c| c.is_alphanumeric()).collect();
+            let Some(first) = run.chars().next() else {
+                continue;
+            };
+            let constrained = first.is_ascii_digit() || (mid && first.is_uppercase());
+            if constrained {
+                let ok = if run.len() < body.len() {
+                    is_word(&run)
+                } else {
+                    prefix_of(&run)
+                };
+                if !ok {
+                    *m = false;
+                    restricted = true;
+                }
+            }
+        }
+        return restricted.then_some(mask);
+    }
+    let first = partial.chars().next()?;
+    // Mot en majuscule commencé au milieu d'une phrase : nom propre, à recopier.
+    let before = text[..text.len() - partial.len()].trim_end();
+    let mid = !before.is_empty() && !before.ends_with(['.', '!', '?', ':', '…']);
+    let starts = first.is_ascii_digit() || (first.is_uppercase() && mid);
+    if !starts || is_word(&partial) {
+        return None;
+    }
+    let targets: Vec<&String> = words
+        .iter()
+        .filter(|w| w.starts_with(&partial) && w.len() > partial.len())
+        .collect();
+    if targets.is_empty() {
+        return None;
+    }
+    let mut any = false;
+    for (id, m) in mask.iter_mut().enumerate().skip(BYTE_BASE as usize) {
+        let Ok(piece) = std::str::from_utf8(tok.piece(id as u32)) else {
+            continue;
+        };
+        let run: String = piece.chars().take_while(|c| c.is_alphanumeric()).collect();
+        if run.is_empty() {
+            continue;
+        }
+        let s = format!("{partial}{run}");
+        let ok = if run.len() < piece.len() {
+            targets.iter().any(|w| **w == s)
+        } else {
+            targets.iter().any(|w| w.starts_with(&s))
+        };
+        if ok {
+            *m = true;
+            any = true;
+        }
+    }
+    any.then_some(mask)
+}
+
+/// Tire le prochain jeton : jetons spéciaux interdits sauf fin de réplique ; `mask`
+/// restreint encore le choix (copie contrainte).
+fn sample(
+    logits: &[f32],
+    mask: Option<&[bool]>,
+    temp: f32,
+    top_k: usize,
+    rng: &mut BrainRng,
+) -> u32 {
+    let allowed = |i: usize| match mask {
+        Some(m) => m.get(i).copied().unwrap_or(false),
+        None => {
+            i as u32 >= BYTE_BASE
+                || i as u32 == Special::Intention.id()
+                || i as u32 == Special::Eos.id()
+        }
     };
     let mut top: Vec<(f32, u32)> = logits
         .iter()
@@ -230,4 +377,56 @@ fn sample(logits: &[f32], temp: f32, top_k: usize, rng: &mut BrainRng) -> u32 {
         r -= v;
     }
     top[0].1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_mask_forces_exact_names_and_numbers() {
+        let tok = Tokenizer::train(
+            [
+                "La forêt de Sombrebois est pleine de loups.",
+                "Une épée coûte 14 pièces.",
+                "Sombre bois b",
+            ],
+            400,
+        );
+        let g = Grounding {
+            fiche: "Je suis Brunhild, forgeron de Valbrume. Je vends : épée 14 pièces.".into(),
+            lore: vec!["La forêt de Sombrebois est pleine de loups.".into()],
+            quests: vec![],
+            memory: None,
+        };
+        let words = copyable_words(&g, "Et la forêt ?");
+        assert!(words.contains(&"Sombrebois".to_string()) && words.contains(&"14".to_string()));
+        assert!(!words.contains(&"La".to_string()) && !words.contains(&"Je".to_string()));
+        let mask = copy_mask(&tok, "La forêt de Sombreb", &words).unwrap_or_default();
+        let ok = |s: &str| tok.encode(s).first().is_some_and(|&t| mask[t as usize]);
+        assert!(!ok("b"), "« Sombrebb » doit être interdit");
+        let mask = copy_mask(&tok, "Ça coûte 1", &words).unwrap_or_default();
+        assert!(
+            mask.iter()
+                .enumerate()
+                .any(|(i, &m)| m && tok.piece(i as u32) == b"4")
+        );
+        assert!(
+            !mask[tok.encode(" ")[0] as usize],
+            "« 1 » seul n'est pas un prix du contexte"
+        );
+        assert!(copy_mask(&tok, "Quoi", &words).is_none());
+        // Nom propre inventé au milieu d'une phrase : interdit ; en début de phrase : libre.
+        let mask = copy_mask(&tok, "La forêt de ", &words).unwrap_or_default();
+        let after_s = copy_mask(&tok, "La forêt de S", &words).unwrap_or_default();
+        assert!(
+            !after_s[tok.encode("b")[0] as usize],
+            "« Sb » ne commence aucun nom du contexte"
+        );
+        let first = |s: &str| tok.encode(s)[0] as usize;
+        assert!(!mask[first("Fo")] && mask[first("So")] && mask[first("la")]);
+        let start = copy_mask(&tok, "Bon. ", &words);
+        assert!(start.is_none_or(|m| m[first("Fo")]));
+        assert!(copy_mask(&tok, "La forêt de Sombrebois", &words).is_none());
+    }
 }

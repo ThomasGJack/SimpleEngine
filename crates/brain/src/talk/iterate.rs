@@ -32,8 +32,13 @@ pub struct IterateOptions {
     pub steps: usize,
     /// Séquences par pas.
     pub batch: usize,
-    /// Taux d'apprentissage.
+    /// Taux d'apprentissage de la première itération.
     pub learning_rate: f32,
+    /// Facteur appliqué au taux à chaque itération (affinage de plus en plus fin).
+    pub lr_decay: f32,
+    /// Essais par itération : une version n'est gardée que si sa note dépasse la
+    /// précédente.
+    pub attempts: usize,
     /// Exemples d'évaluation (tournures jamais vues).
     pub eval_examples: usize,
     /// Graine.
@@ -48,9 +53,11 @@ impl Default for IterateOptions {
             iterations: 3,
             examples: 600,
             generic_share: 0.2,
-            steps: 150,
+            steps: 30,
             batch: 16,
             learning_rate: 1e-3,
+            lr_decay: 0.8,
+            attempts: 4,
             eval_examples: 90,
             seed: 7,
             threads: 0,
@@ -116,7 +123,7 @@ pub fn finetune(
     stop: Option<&Arc<AtomicBool>>,
     mut progress: impl FnMut(&TalkProgress),
 ) -> IterateResult {
-    let mut talker = base.clone();
+    let talker = base.clone();
     let mut adam = AdamState::default();
     let evals = eval_set(persona, world, o.eval_examples, o.seed);
     let lex = eval_lexicon(persona, world);
@@ -133,6 +140,8 @@ pub fn finetune(
         examples: 0,
         steps: 0,
         focus: vec![],
+        attempts: 0,
+        improved: false,
     });
     p.last_eval = Some(ev.clone());
     let mut steps_total = 0;
@@ -141,8 +150,8 @@ pub fn finetune(
         if stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
             break;
         }
-        // Renforce les catégories faibles de la dernière évaluation.
-        let weak = ev.weakest();
+        // Renforce les catégories faibles de la meilleure version.
+        let weak = best.2.weakest();
         let weights: Vec<(Topic, f32)> = weak
             .iter()
             .map(|&(t, s)| (t, 1.0 + 4.0 * (1.0 - s)))
@@ -153,58 +162,99 @@ pub fn finetune(
             .take(3)
             .map(|(t, _)| format!("{t:?}").to_lowercase())
             .collect();
-        let n_generic = (o.examples as f32 * o.generic_share) as usize;
-        data.extend(persona_dataset(
-            persona,
-            world,
-            o.examples - n_generic,
-            o.seed.wrapping_add(it as u64 * 101),
-            Split::Train,
-            &weights,
-        ));
-        data.extend(generic_dataset(
-            n_generic,
-            o.seed.wrapping_add(it as u64 * 977),
-            Split::Train,
-        ));
-        let seqs = sequences(&talker.tokenizer, &data, talker.model.config.context);
-        p.iteration = it;
-        p.status = format!("itération {it} : entraînement sur {} exemples", seqs.len());
-        progress(&p);
-        let topt = TalkTrainOptions {
-            steps: o.steps,
-            batch: o.batch,
-            learning_rate: o.learning_rate,
-            warmup: (o.steps / 10).max(1),
-            seed: o.seed.wrapping_add(it as u64),
-            threads: o.threads,
-            ..TalkTrainOptions::default()
-        };
-        let base_step = steps_total;
-        let mut curve_add = Vec::new();
-        train_model(&mut talker.model, &mut adam, &seqs, &topt, stop, |s, l| {
-            curve_add.push(LossPoint {
-                step: base_step + s,
-                loss: l,
-            });
-        });
-        steps_total += o.steps;
-        p.curve.extend(curve_add);
-        p.status = format!("itération {it} : évaluation");
-        progress(&p);
-        ev = evaluate(&talker, &evals, &lex);
+        let mut accepted = false;
+        let mut tries = 0;
+        for attempt in 0..o.attempts.max(1) {
+            if stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
+                break;
+            }
+            tries = attempt + 1;
+            // Chaque essai repart de la meilleure version, avec d'autres exemples.
+            let mut cand = best.1.clone();
+            let mut cand_adam = adam.clone();
+            let salt = it as u64 * 101 + attempt as u64 * 7_919;
+            let n_generic = (o.examples as f32 * o.generic_share) as usize;
+            let mut cand_data = data.clone();
+            cand_data.extend(persona_dataset(
+                persona,
+                world,
+                o.examples - n_generic,
+                o.seed.wrapping_add(salt),
+                Split::Train,
+                &weights,
+            ));
+            cand_data.extend(generic_dataset(
+                n_generic,
+                o.seed.wrapping_add(salt * 977),
+                Split::Train,
+            ));
+            let seqs = sequences(&cand.tokenizer, &cand_data, cand.model.config.context);
+            p.iteration = it;
+            p.status = format!(
+                "itération {it}, essai {tries} : entraînement sur {} exemples",
+                seqs.len()
+            );
+            progress(&p);
+            let topt = TalkTrainOptions {
+                steps: o.steps,
+                batch: o.batch,
+                learning_rate: o.learning_rate
+                    * o.lr_decay.powi(it as i32 - 1)
+                    * 0.7f32.powi(attempt as i32),
+                warmup: (o.steps / 10).max(1),
+                seed: o.seed.wrapping_add(salt),
+                threads: o.threads,
+                ..TalkTrainOptions::default()
+            };
+            let base_step = steps_total;
+            let mut curve_add = Vec::new();
+            train_model(
+                &mut cand.model,
+                &mut cand_adam,
+                &seqs,
+                &topt,
+                stop,
+                |s, l| {
+                    curve_add.push(LossPoint {
+                        step: base_step + s,
+                        loss: l,
+                    });
+                },
+            );
+            steps_total += o.steps;
+            p.curve.extend(curve_add);
+            p.status = format!("itération {it}, essai {tries} : évaluation");
+            progress(&p);
+            ev = evaluate(&cand, &evals, &lex);
+            p.last_eval = Some(ev.clone());
+            // Une version n'est publiée que si elle fait mieux que la précédente.
+            if ev.score > best.0 {
+                best = (ev.score, cand, ev.clone());
+                adam = cand_adam;
+                data = cand_data;
+                accepted = true;
+                break;
+            }
+        }
         p.versions.push(TalkVersion {
             version: it as u32,
-            score: ev.score,
+            score: best.0,
             examples: data.len(),
             steps: steps_total,
             focus,
+            attempts: tries,
+            improved: accepted,
         });
-        p.last_eval = Some(ev.clone());
-        if ev.score >= best.0 {
-            best = (ev.score, talker.clone(), ev.clone());
-        }
-        p.status = format!("itération {it} : note {:.3}", ev.score);
+        p.status = format!(
+            "itération {it} : note {:.3}{} {:?}",
+            best.0,
+            if accepted {
+                ""
+            } else {
+                " (aucun essai meilleur : version précédente gardée)"
+            },
+            best.2.by_topic
+        );
         progress(&p);
     }
     IterateResult {

@@ -171,7 +171,6 @@ pub struct TalkAnswer {
 }
 
 /// Garde l'intention seulement si le monde la permet (décision du serveur).
-#[must_use]
 pub fn validate_intent(
     persona: &Persona,
     world: &TalkWorld,

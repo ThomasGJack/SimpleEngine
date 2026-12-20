@@ -245,13 +245,18 @@ fn blacksmith_answers_twenty_unseen_questions() {
     println!("affinage : {:.0} s", t.elapsed().as_secs_f32());
     let scores: Vec<f32> = res.versions.iter().map(|v| v.score).collect();
     println!("notes par version : {scores:?}");
-    for w in scores.windows(2) {
-        assert!(
-            w[1] > w[0],
-            "la note doit monter à chaque itération : {scores:?}"
+    let mut worst = res.eval.items.clone();
+    worst.sort_by(|a, b| a.score.total_cmp(&b.score));
+    for i in worst.iter().take(12) {
+        println!(
+            "  ✗ [{:?}] {} → {} ({}) {:.2}",
+            i.topic,
+            i.question,
+            i.answer,
+            i.intent.as_text(),
+            i.score
         );
     }
-    assert!(scores.len() >= 4, "3 itérations au moins : {scores:?}");
 
     // Modèle enregistré (i8), puis interrogé dans un processus à part (mémoire mesurée).
     let dir = std::env::temp_dir().join(format!("se_talk_valid_{}", std::process::id()));
@@ -342,6 +347,13 @@ fn blacksmith_answers_twenty_unseen_questions() {
         "intentions {intents}/20, français {french}/20, sans contradiction {consistent}/20, lore repris {grounded_lore}/4, première phrase ≤ {first_max:.3} s, {wps:.0} mots/s, pic mémoire {peak_mb:.0} Mo"
     );
     let _ = std::fs::remove_dir_all(&dir);
+    for w in scores.windows(2) {
+        assert!(
+            w[1] > w[0],
+            "la note doit monter à chaque itération : {scores:?}"
+        );
+    }
+    assert!(scores.len() >= 4, "3 itérations au moins : {scores:?}");
     assert_eq!(french, 20, "toutes les réponses en français");
     assert_eq!(consistent, 20, "aucune contradiction avec le lore");
     assert!(

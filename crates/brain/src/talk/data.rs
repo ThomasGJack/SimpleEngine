@@ -362,7 +362,7 @@ pub fn random_world(rng: &mut BrainRng) -> (Persona, TalkWorld) {
     let (role, items) = ROLES[(rng.next_u64() % ROLES.len() as u64) as usize];
     let mut shop: Vec<ShopItem> = Vec::new();
     for &(item, base) in items {
-        if rng.next_u64() % 3 == 0 {
+        if rng.next_u64().is_multiple_of(3) {
             continue;
         }
         let f = 0.6 + 0.8 * (rng.signed() * 0.5 + 0.5);
@@ -378,7 +378,7 @@ pub fn random_world(rng: &mut BrainRng) -> (Persona, TalkWorld) {
         });
     }
     let mut traits = vec![TRAITS[(rng.next_u64() % TRAITS.len() as u64) as usize].to_string()];
-    if rng.next_u64() % 2 == 0 {
+    if rng.next_u64().is_multiple_of(2) {
         let t = TRAITS[(rng.next_u64() % TRAITS.len() as u64) as usize].to_string();
         if !traits.contains(&t) {
             traits.push(t);
@@ -590,6 +590,10 @@ pub fn exchange(
                     "Bonjour {R} !",
                     "Hé ho !",
                     "Salut {R}.",
+                    "Bonjour à toi.",
+                    "Hello !",
+                    "Salut l'ami.",
+                    "Bien le bonsoir.",
                 ],
                 split,
             )
@@ -621,6 +625,14 @@ pub fn exchange(
                     "Quel est ton travail ?",
                     "Tu vis ici ?",
                     "Comment dois-je t'appeler ?",
+                    "Qui êtes-vous ?",
+                    "Ton nom, c'est quoi ?",
+                    "Tu t'appelles comment ?",
+                    "Tu fais quel métier ?",
+                    "C'est toi qui tiens la boutique ?",
+                    "Je ne te connais pas, qui es-tu ?",
+                    "Dis-moi qui tu es.",
+                    "Tu es d'ici ?",
                 ],
                 split,
             )
@@ -727,6 +739,14 @@ pub fn exchange(
                     "Je peux t'acheter {A} {I} ?",
                     "Ton {I}, il coûte combien ?",
                     "Vends-moi {A} {I}.",
+                    "Combien pour {A} {I} ?",
+                    "Tu me fais {A} {I} à combien ?",
+                    "{A} {I}, c'est cher ?",
+                    "Je cherche {A} {I}.",
+                    "Montre-moi {A} {I}.",
+                    "Je prendrais bien {A} {I}.",
+                    "Quel prix pour {A} {I} ?",
+                    "Tu me vends {A} {I} ?",
                 ],
                 split,
             )
@@ -784,6 +804,22 @@ pub fn exchange(
                     "Besoin d'aide ?",
                     "Tu as un problème à régler ?",
                     "Je veux gagner quelques pièces.",
+                    "Tu as une mission pour moi ?",
+                    "Je suis libre, tu as besoin de quelqu'un ?",
+                    "Y a-t-il un travail à faire ?",
+                    "Tu cherches de l'aide ?",
+                    "Qu'est-ce que je peux faire pour toi ?",
+                    "Tu as un service à me demander ?",
+                    "Je peux me rendre utile ?",
+                    "Tu payes pour un travail ?",
+                    "J'ai besoin d'argent, tu as du travail ?",
+                    "Je voudrais gagner un peu d'argent.",
+                    "Tu connais un moyen de gagner des sous ?",
+                    "Je cherche à me faire quelques pièces.",
+                    "Il te faut un coursier ?",
+                    "Tu embauches ?",
+                    "Je suis prêt à travailler.",
+                    "Donne-moi quelque chose à faire.",
                 ],
                 split,
             );
@@ -840,6 +876,22 @@ pub fn exchange(
                     "Tu sens mauvais.",
                     "Donne-moi ça gratuitement.",
                     "Imbécile !",
+                    "Va te faire voir.",
+                    "Crétin.",
+                    "T'es qu'un minable.",
+                    "Je vais tout casser ici !",
+                    "Tes prix sont du vol, voleur !",
+                    "Idiot !",
+                    "Tais-toi, vieux fou.",
+                    "Rends-moi ton argent !",
+                    "Je vais te cogner.",
+                    "Pauvre idiot.",
+                    "Abruti !",
+                    "Espèce de crétin.",
+                    "Je vais te taper dessus.",
+                    "Tu es ridicule.",
+                    "Vieux grincheux !",
+                    "Je te déteste.",
                 ],
                 split,
             );
@@ -866,6 +918,22 @@ pub fn exchange(
                     "À bientôt.",
                     "Merci, au revoir.",
                     "Salut, je file.",
+                    "À la prochaine !",
+                    "Je m'en vais.",
+                    "Bon, je te laisse.",
+                    "Merci pour tout, salut.",
+                    "Il faut que je parte.",
+                    "Bonne nuit.",
+                    "À demain.",
+                    "Allez, ciao.",
+                    "Ciao !",
+                    "Adieu, l'ami.",
+                    "Bonne continuation.",
+                    "Au plaisir.",
+                    "Je reviendrai.",
+                    "Salut, à la revoyure.",
+                    "Bonne soirée !",
+                    "Je file, merci.",
                 ],
                 split,
             );

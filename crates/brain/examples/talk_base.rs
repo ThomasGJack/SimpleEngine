@@ -114,6 +114,8 @@ fn main() -> Result<(), String> {
             examples: n,
             steps: o.steps,
             focus: vec!["générique".into()],
+            attempts: 1,
+            improved: true,
         }],
     };
     save_talk(
