@@ -209,8 +209,8 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** comptes Steam + Discord, liste de serveurs avec filtres, favoris, whitelist, file d'attente, Steam Datagram Relay.
 - **Validé si :** 1200 bots, 200 en file d'attente qui entrent dans l'ordre.
 
-### [ ] Phase 38 — Client navigateur
-- **Livrables :** client WebGPU + WebTransport (et WebSocket de secours). *(Hors décisions actuelles : demander l'accord de Thomas avant de commencer.)*
+### [ ] Phase 38 — Toile (client navigateur et builds WebGPU)
+- **Livrables :** client WebGPU + WebTransport (et WebSocket de secours) ; export d'un jeu en build WebGPU en un clic depuis l'éditeur. *(Accord de Thomas donné le 20 décembre 2026.)*
 - **Validé si :** un joueur navigateur et un joueur PC se voient sur le même serveur.
 
 ## Bloc K — Exploitation et sécurité
@@ -360,6 +360,80 @@ Principes communs au bloc :
 - **Livrables :** cerveaux et modèles de dialogue empaquetés dans le `.sepak`, diffusés par manifeste (niveau 2) et remplaçables à chaud (`restart <ressource>` recharge un cerveau sans déconnexion) ; ressource officielle **`mini-vie`** (PNJ qui ont des besoins, apprennent leurs routines, se déplacent et parlent) ; **apprentissage pendant la partie** optionnel et borné (réglage dans `.seserver` : désactivé par défaut, budget CPU, pas d'apprentissage hors des limites définies, retour au cerveau gelé en un clic) ; détection de machine faible (choix auto micro / petit / dialogues écrits) ; banc d'essai `brain_bench` ; documentation « créer sa première mini IA en 10 minutes ».
 - **Validé si :** un jeu de démo buildé avec 200 PNJ « mini vie » tourne à 60 i/s sur un PC de 2 cœurs / 4 Go sans GPU dédié, sans Internet, et un cerveau réentraîné est poussé sur un serveur en cours de partie sans déconnecter les joueurs.
 
+## Bloc R — Technologies maison : rendu nouvelle génération
+
+*(Ajouté le 20 décembre 2026, validé par Thomas : nos propres technologies, avec nos noms, libres et forkables sous la licence du moteur. Aucun code ni nom repris d'Epic. Dans le code, les identifiants restent en anglais ; le nom de marque sert dans les docs, l'éditeur et le MCP.)*
+
+### [ ] Phase 70 — Lueur (éclairage global dynamique)
+- **Livrables :** GI logicielle temps réel sans carte RT (scène simplifiée en champs de distance + traçage écran), **cache de radiance** (rebonds multiples stables), **cache monde** (éclairage des zones hors écran et lointaines), reflets diffus et brillants ; utilise le RT matériel s'il existe (phase 24) ; repli sur les sondes DDGI (phase 20) sur petit PC ; réglages et état par MCP.
+- **Validé si :** un intérieur éclairé seulement par une fenêtre suit le cycle jour/nuit sans précalcul, une porte qui s'ouvre change la lumière en moins d'une seconde, 60 FPS en « moyen » sur GPU moyen.
+
+### [ ] Phase 71 — Myriade (des milliers de lumières ombrées)
+- **Livrables :** lumières en grappes (clustered), échantillonnage stochastique des lumières, ombres par lancer de rayons ou cartes virtuelles, débruitage temporel ; plus de limite de 8 lumières ponctuelles ; lumières pilotées par MCP et Luau.
+- **Validé si :** une ville de nuit avec 1000 lumières qui projettent des ombres tourne à 60 FPS en « moyen » sur GPU moyen.
+
+### [ ] Phase 72 — Maille (géométrie virtualisée)
+- **Livrables :** découpe des maillages en clusters, LOD continu sans saut visible, culling GPU par cluster, rastérisation logicielle des petits triangles, streaming des clusters, import automatique (.glb → Maille).
+- **Validé si :** une scène de 500 millions de triangles affichée à 60 FPS sur GPU moyen sans popping visible.
+
+### [ ] Phase 73 — Maille Sylve (forêts denses)
+- **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
+- **Validé si :** une forêt dense de 1 million d'arbres en vraie géométrie, avec vent, à 60 FPS sur GPU moyen.
+
+### [ ] Phase 74 — Alliage (matériaux en couches)
+- **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
+- **Validé si :** l'IA crée « voiture rouge vernie, rouillée sur le bas, couverte de poussière » via MCP et la vérifie par capture.
+
+### [ ] Phase 75 — Vitrail (transparence sans tri)
+- **Livrables :** transparence indépendante de l'ordre (OIT) par voxels, repli « weighted blended » sur petit PC, verre, eau, fumée et feuillage translucide qui se croisent sans erreur.
+- **Validé si :** 1000 objets transparents qui se croisent s'affichent sans erreur d'ordre, à 60 FPS en « moyen ».
+
+### [ ] Phase 76 — Trait (rendu stylisé)
+- **Livrables :** contours, cel-shading, hachures, aquarelle, encre, réglables par objet et mélangeables avec le PBR dans une même scène ; regroupe les styles toon / PS1 / peint de la phase 23 ; styles créés par l'IA depuis un texte.
+- **Validé si :** une même scène rendue en 4 styles réglés par MCP, et une scène qui mélange PBR et objets stylisés.
+
+## Bloc S — Technologies maison : personnages et animation
+
+### [ ] Phase 77 — Figure (créateur de personnage réaliste)
+- **Livrables :** morphologie complète, visage par curseurs et mélanges, peau (pores, rides, maquillage), cheveux par mèches, yeux et dents réalistes, LOD automatiques ; étend le créateur de la phase 32 ; personnages créés par l'IA depuis une description.
+- **Validé si :** 50 personnages réalistes tous différents générés par l'IA, sauvegardés et rechargés.
+
+### [ ] Phase 78 — Miroir (capture faciale)
+- **Livrables :** animation du visage depuis une webcam, une vidéo ou la voix seule, entièrement en local (pas de cloud) ; enregistrement en clip d'animation ; en direct en jeu (option) ; appliqué à n'importe quelle Figure.
+- **Validé si :** une vidéo d'un visage qui parle anime une Figure avec un lip sync juste, et la voix seule suffit en mode dégradé.
+
+### [ ] Phase 79 — Allure (motion matching)
+- **Livrables :** base de mouvements, recherche de la meilleure pose selon la trajectoire voulue, transitions automatiques, compatible IK (phase 31) et ragdoll actif ; prédiction réseau du joueur local ; outils MCP.
+- **Validé si :** un personnage qui court, tourne et s'arrête sans glisser ni pose cassée, de façon identique sur deux clients en réseau.
+
+### [ ] Phase 80 — Pantin (animer dans l'éditeur)
+- **Livrables :** rig de contrôle, clés sur les os, courbes, couches d'animation, IK/FK, miroir, enregistrement de pose, retarget en un clic ; timeline unifiée avec les cinématiques `.secine` ; animations créées et corrigées par l'IA via MCP.
+- **Validé si :** une animation de 10 s créée entièrement dans l'éditeur, exportée et jouée en jeu, et l'IA en crée une depuis un texte.
+
+### [ ] Phase 81 — Cohue (foules de personnages uniques)
+- **Livrables :** foules de Figures toutes différentes (variations automatiques de corps, visage, habits), Allure simplifié pour les foules, LOD et imposteurs animés (phase 33).
+- **Validé si :** 1000 personnages réalistes tous différents animés à l'écran à 60 FPS sur GPU moyen.
+
+## Bloc T — Technologies maison : monde procédural
+
+### [ ] Phase 82 — Semis (génération procédurale)
+- **Livrables :** graphes de nœuds procéduraux (éditeur visuel), exécution déterministe au serveur, graphes écrits par l'IA ; outils MCP dédiés, un par contenu : `proc_terrain` (montagnes, îles, canyons, plaines), `proc_forest` (essences, densité, clairières, lisières), `proc_maze` (labyrinthe 2D ou 3D, taille, difficulté, sorties), `proc_dungeon` (salles, couloirs, étages, portes et clés), `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d` (tilemaps), et `proc_graph_run` pour enchaîner un graphe complet ; graine pour retrouver le même résultat, capture d'aperçu, tout passe par `Command` (annulable). S'appuie sur la phase 26 (terrain) et la phase 28 (végétation, villes).
+- **Validé si :** depuis un seul texte (« île avec forêt, un labyrinthe et un donjon sous la montagne »), l'IA génère la zone par MCP et la vérifie par capture ; la même graine redonne le même monde.
+
+### [ ] Phase 83 — Relief (terrain en maillage)
+- **Livrables :** terrain en maillage avec surplombs, arches, falaises verticales et tunnels, sculpture volumique, streaming par tuiles (phase 27), conversion depuis une heightmap (phase 26), compatible navigation et construction.
+- **Validé si :** une région de 4 km² avec arches et surplombs sculptés, traversable à pied et en véhicule sans trou ni saccade.
+
+## Bloc U — Technologies maison : plateformes et outils
+
+### [ ] Phase 84 — Immersion (VR / XR)
+- **Livrables :** OpenXR (Steam Frame et autres casques), rendu stéréo, suivi tête et mains, manettes branchées sur les actions `se_input`, saisie à la main, options de confort (téléportation, vignette).
+- **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
+
+### [ ] Phase 85 — Sillage (enregistrements de trajets)
+- **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
+- **Validé si :** une poursuite enregistrée rejouée à l'identique sur deux clients, avec un obstacle évité puis le trajet rejoint.
+
 ---
 
 ## Jalons
@@ -378,3 +452,4 @@ Principes communs au bloc :
 | Moteur complet | 64 | Tous les systèmes prêts à l'emploi |
 | Premier jeu public | 65 | Un vrai jeu en ligne |
 | Mini vies | 69 | Des PNJ qui apprennent, livrés dans le jeu, sur un vieux PC |
+| Technos maison | 85 | Nos équivalents libres des technologies AAA |
