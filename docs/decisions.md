@@ -9,7 +9,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 |---|---|
 | Nom | SimpleEngine, par SimpleGames |
 | Extensions | Préfixe `.se` |
-| Licence | PolyForm Noncommercial 1.0.0 (2026-12-20, dépôt public) : code public, contributions bienvenues, usage commercial interdit, gratuit. Thomas garde le droit de relicencier (voir `CONTRIBUTING.md`) |
+| Licence | Logiciel libre, modèle Blender (2026-12-20) : GNU GPL v3 ou ultérieure (`LICENSE`) + exception « Jeux libres » 1.0 (`EXCEPTION-JEUX.md`). Jeux et contenus créés : à leurs auteurs, vendables sans redevance, Steam/consoles autorisés ; modifications du moteur distribuées : publiées sous la même licence. Forks permis mais attribution « Basé sur SimpleEngine » obligatoire et nom/logo réservés (`TRADEMARK.md`). Thomas garde le droit de relicencier (voir `CONTRIBUTING.md`) |
 | Vision | Moteur assisté par IA pour créer facilement des jeux multijoueur massifs, 2D et 3D, optimisés et jolis |
 | Cible | 1000 joueurs par serveur |
 | Genres | Rythme lent : MMO, survie, RP, Life, type Sims |

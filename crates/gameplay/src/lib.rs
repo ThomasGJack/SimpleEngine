@@ -25,6 +25,7 @@ mod inventory;
 mod progression;
 mod quests;
 mod rng;
+mod rp;
 mod service;
 mod survival;
 mod tx;
@@ -52,6 +53,10 @@ pub use quests::{
     accept as accept_quest, check_available, complete as complete_quest, quest_system,
 };
 pub use rng::Rng;
+pub use rp::{
+    CriminalRecord, Dispatch, EmergencyCall, Estate, MEDIC_JOB, POLICE_JOB, Phone, PhoneMessage,
+    rp_system,
+};
 pub use service::{
     Args, Param, ServiceDef, ServiceKind, ServiceRun, call_direct, find_service,
     install_script_services, opt, req, run_direct, run_for_command, services,
@@ -116,6 +121,10 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<Crop>(registry)?;
     reg::<Creature>(registry)?;
     reg::<CreatureSpawner>(registry)?;
+    reg::<Estate>(registry)?;
+    reg::<Phone>(registry)?;
+    reg::<Dispatch>(registry)?;
+    reg::<CriminalRecord>(registry)?;
     Ok(())
 }
 
@@ -137,6 +146,15 @@ pub fn install(
         .world
         .insert_resource(GameplayRegistry(engine.registry.clone()));
     install_script_services(&mut engine.world);
-    engine.add_fixed_systems((craft_system, job_system, survival_system, quest_system).chain());
+    engine.add_fixed_systems(
+        (
+            craft_system,
+            job_system,
+            survival_system,
+            rp_system,
+            quest_system,
+        )
+            .chain(),
+    );
     Ok(errors)
 }
