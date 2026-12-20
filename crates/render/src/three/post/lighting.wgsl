@@ -60,6 +60,39 @@ fn ssr(uv: vec2<f32>, depth: f32, n_world: vec3<f32>, roughness: f32) -> vec4<f3
     return hit;
 }
 
+// Ombres de contact : petit rayon en espace écran vers la lumière (détails que la carte
+// d'ombre rate : pieds, objets posés). Renvoie 1 si éclairé, 0 si occulté.
+fn contact_shadow(uv: vec2<f32>, depth: f32) -> f32 {
+    let p = view_pos(uv, depth);
+    let to_light = -normalize(post.light.xyz);
+    let steps = 12;
+    let step_len = post.extra.x / f32(steps);
+    let jitter = ign(uv * post.size.xy);
+    // Départ légèrement décollé de la surface (pas d'auto-ombrage).
+    let start = p + to_light * step_len * 0.5;
+    for (var i = 0; i < steps; i++) {
+        let q = start + to_light * step_len * (f32(i) + jitter);
+        if q.z > -0.05 {
+            break;
+        }
+        let proj = project_view(q);
+        if any(proj.xy < vec2<f32>(0.0)) || any(proj.xy > vec2<f32>(1.0)) {
+            break;
+        }
+        let scene_depth = depth_at(proj.xy);
+        if scene_depth >= 1.0 {
+            continue;
+        }
+        let scene_z = view_pos(proj.xy, scene_depth).z;
+        // Occulté si la surface est devant le rayon, sur une épaisseur limitée.
+        let delta = scene_z - q.z;
+        if delta > 0.02 && delta < 0.4 {
+            return 1.0 - smoothstep(0.6, 1.0, f32(i) / f32(steps));
+        }
+    }
+    return 1.0;
+}
+
 @fragment
 fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
     let base = textureSampleLevel(src_tex, point_sampler, in.uv, 0.0);
@@ -70,6 +103,14 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
     }
     if post.ssao.w > 0.5 {
         color *= textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).r;
+    }
+    if post.light.w > 0.5 {
+        let nr = normal_at(in.uv);
+        let n = normalize((post.view * vec4<f32>(nr.xyz, 0.0)).xyz);
+        // Seulement les surfaces tournées vers la lumière (les autres sont déjà dans l'ombre).
+        let facing = clamp(dot(n, -normalize(post.light.xyz)) * 4.0, 0.0, 1.0);
+        let lit = contact_shadow(in.uv, depth);
+        color *= 1.0 - post.extra.z * (1.0 - lit) * facing;
     }
     if post.ssr.w > 0.5 {
         let nr = normal_at(in.uv);

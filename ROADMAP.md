@@ -116,9 +116,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** la scène village tourne à 60 FPS en « bas » sur l'iGPU Radeon, chaque effet se règle via MCP, captures avant/après.
 - **Validation (19/12/2026) :** iGPU AMD Radeon (Vulkan), 1080p, village : bas 115 FPS, moyen 100, haut 89, ultra 58 (`post3d -- bench`) ; `crates/client/tests/post_process.rs` règle chaque effet par MCP et compare les captures.
 
-### [ ] Phase 20 — Ombres et éclairage global
+### [x] Phase 20 — Ombres et éclairage global
 - **Livrables :** ombres en cascade, PCSS, ombres des lumières ponctuelles, ombres de contact ; probes de lumière et de réflexion ; GI temps réel par sondes (DDGI) ; cycle jour/nuit.
 - **Validé si :** un cycle jour/nuit complet sans précalcul, 60 FPS en « moyen » sur GPU moyen.
+- **Validation (20/12/2026, choix de Thomas) :** iGPU AMD Radeon (Vulkan), 1080p, village, cycle jour/nuit complet pendant la mesure (`post3d -- bench`) : « moyen » 68 FPS sans le ciel volumétrique de la phase 22, 46 FPS avec (le ciel coûte 6,8 ms ; piste suivante : calculer le ciel à demi-résolution) ; bas 62-67 FPS. `crates/client/tests/day_night.rs` pilote le cycle 0 → 24 h par MCP (`set_time_of_day`) et règle chaque effet.
 
 ### [x] Phase 21 — Géométrie massive
 - **Livrables :** culling GPU, instancing massif, LOD auto, imposteurs, streaming de géométrie (première étape vers un équivalent de Nanite).

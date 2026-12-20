@@ -11,8 +11,9 @@
 mod settings;
 
 pub use settings::{
-    AntiAliasing, Bloom, ColorGrading, DepthOfField, EFFECT_NAMES, Exposure, MotionBlur,
-    PostSettings, Quality, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
+    MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
+    Tonemap, Vignette,
 };
 
 use glam::{Mat4, Vec3, Vec4};
@@ -68,7 +69,8 @@ pub(crate) struct PostFrame {
     pub jitter_uv: [f32; 2],
     /// Phase 20 : direction de la lumière (monde) et ombres de contact.
     pub light_dir: Vec3,
-    pub contact_shadows: Option<f32>,
+    /// Ombres de contact : (longueur du rayon en mètres, intensité).
+    pub contact_shadows: Option<(f32, f32)>,
     pub gi_strength: f32,
     /// Garde l'alpha de la scène jusqu'à la cible (fond transparent demandé).
     pub keep_alpha: bool,
@@ -759,7 +761,10 @@ impl PostProcessor {
                 self.lut.as_ref().map_or(16.0, |(_, n)| *n as f32),
             ],
             light: Vec4::from((light_view, flag(f.contact_shadows.is_some()))).to_array(),
-            extra: [f.contact_shadows.unwrap_or(0.0), f.gi_strength, 0.0, 0.0],
+            extra: {
+                let (length, intensity) = f.contact_shadows.unwrap_or((0.0, 0.0));
+                [length, f.gi_strength, intensity, 0.0]
+            },
         }
     }
 
@@ -831,7 +836,7 @@ impl PostProcessor {
             let g = self.group(device, &targets, &targets.ao[0], None, None, None);
             Self::pass(encoder, &p.ssao_blur, &targets.ao[1], &g, false);
         }
-        if settings.ssao.enabled || settings.ssr.enabled {
+        if settings.ssao.enabled || settings.ssr.enabled || frame.contact_shadows.is_some() {
             let g = self.group(
                 device,
                 &targets,
