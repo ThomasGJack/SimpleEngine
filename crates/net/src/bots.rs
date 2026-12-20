@@ -15,7 +15,12 @@ pub struct BotBrain {
     ticks_left: u32,
     area_min: Vec2,
     area_max: Vec2,
+    /// Phase 43 : but donné par une IA (outil MCP `bot_goto`) ; `None` = marche au hasard.
+    goal: Option<Vec2>,
 }
+
+/// Distance (m) à laquelle un bot considère son but atteint.
+pub const GOAL_REACHED: f32 = 0.4;
 
 impl BotBrain {
     /// Bot n° `seed` qui reste dans `[area_min, area_max]`.
@@ -27,7 +32,20 @@ impl BotBrain {
             ticks_left: 0,
             area_min,
             area_max,
+            goal: None,
         }
+    }
+
+    /// Donne un but au bot (piloté par une IA) ou le rend à la marche au hasard (`None`).
+    pub fn set_goal(&mut self, goal: Option<Vec2>) {
+        self.goal = goal;
+        self.ticks_left = 0;
+    }
+
+    /// But actuel.
+    #[must_use]
+    pub fn goal(&self) -> Option<Vec2> {
+        self.goal
     }
 
     /// Nombre pseudo-aléatoire (xorshift64*).
@@ -47,6 +65,23 @@ impl BotBrain {
 
     /// Entrée du tick, sachant la position actuelle du bot.
     pub fn next_input(&mut self, position: Vec2) -> MoveInput {
+        if let Some(goal) = self.goal {
+            // Piloté par une IA : va droit au but puis s'arrête (le but reste affiché).
+            let to = goal - position;
+            let axis = |d: f32| {
+                if d.abs() < GOAL_REACHED * 0.5 {
+                    0
+                } else {
+                    d.signum() as i8
+                }
+            };
+            self.input = if to.length() <= GOAL_REACHED {
+                MoveInput::default()
+            } else {
+                MoveInput::new(axis(to.x), axis(to.y))
+            };
+            return self.input;
+        }
         let outside_x = position.x < self.area_min.x || position.x > self.area_max.x;
         let outside_y = position.y < self.area_min.y || position.y > self.area_max.y;
         if outside_x || outside_y {
