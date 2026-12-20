@@ -1,13 +1,14 @@
 //! Outils MCP de l'animation avancée (phase 31) : graphes `.seanimgraph`, paramètres,
-//! émotes, ragdoll, IK des pieds, interactions à deux, retargeting.
+//! émotes, ragdoll, IK des pieds, interactions à deux, retargeting ; ragdoll actif
+//! (phase 33 bis) : `ragdoll_push`, `ragdoll_trip`, `ragdoll_settings`, `ragdoll_state`.
 //!
 //! Toute modification passe par `Command` (annulable, journal IA) : `WriteFile` pour les
 //! graphes, `SetComponent` pour les composants.
 
 use bevy_ecs::entity::Entity;
 use se_anim::{
-    AnimAssets, AnimGraph, AnimGraphAsset, BoneMap, Emote, FootIk, Interaction, Ragdoll,
-    entity_joint_positions,
+    ActiveRagdoll, AnimAssets, AnimGraph, AnimGraphAsset, BoneMap, Emote, FootIk, Interaction,
+    Ragdoll, entity_joint_positions,
 };
 use se_command::{Command, EntityId, assign_ids, entity_by_id};
 use se_ecs::Model3d;
@@ -87,6 +88,44 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
             permission: Scenes,
         },
         ToolDef {
+            name: "ragdoll_push",
+            description: "Pousse un personnage (ragdoll actif, façon GTA 4) : « velocity » = vitesse donnée [x, y, z] en m/s, « bone » = os touché (vide = tout le corps). Poussée légère : il titube et se rattrape en quelques pas ; forte : il tombe, se protège avec les mains puis se relève. Décidé au serveur, répliqué. Annulable.",
+            schema: object(
+                json!({ "id": id_prop("Entité"),
+                        "velocity": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                        "bone": { "type": "string" } }),
+                &["id", "velocity"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "ragdoll_trip",
+            description: "Fait trébucher un personnage (croc-en-jambe) : pieds balayés dans le sens « direction » [x, y, z] (m/s), haut du corps vers l'arrière. Il tombe, se protège puis se relève. Annulable.",
+            schema: object(
+                json!({ "id": id_prop("Entité"),
+                        "direction": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 } }),
+                &["id", "direction"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "ragdoll_settings",
+            description: "Règle le ragdoll actif d'un personnage (l'ajoute s'il manque) : « strength » tonus (0 pantin, 1 normal, 2 solide), « fall_lean » penché max avant chute (m), « protect » réflexe des mains, « down_time » temps au sol avant relevé (s). Annulable.",
+            schema: object(
+                json!({ "id": id_prop("Entité"), "strength": { "type": "number", "minimum": 0 },
+                        "fall_lean": { "type": "number", "minimum": 0 }, "protect": { "type": "boolean" },
+                        "down_time": { "type": "number", "minimum": 0 } }),
+                &["id"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "ragdoll_state",
+            description: "État du ragdoll actif d'un personnage : standing / stumbling / falling / down / getting_up, temps dans l'état, nombre de chutes, poids de la physique, réglages.",
+            schema: object(json!({ "id": id_prop("Entité") }), &["id"]),
+            permission: Read,
+        },
+        ToolDef {
             name: "anim_foot_ik",
             description: "Active ou coupe l'IK des pieds d'une entité (pieds posés sur le sol réel, bassin abaissé, pieds plantés sans glissement). Annulable.",
             schema: object(
@@ -148,6 +187,10 @@ impl ToolContext<'_> {
             "anim_foot_ik" => self.anim_foot_ik(client, args),
             "anim_start_interaction" => self.anim_start_interaction(client, args),
             "anim_retarget" => self.anim_retarget(args),
+            "ragdoll_push" | "ragdoll_trip" | "ragdoll_settings" => {
+                self.ragdoll_write(client, tool, args)
+            }
+            "ragdoll_state" => self.ragdoll_state(args),
             _ => return None,
         })
     }
@@ -374,6 +417,105 @@ impl ToolContext<'_> {
             if active { "activé" } else { "coupé" }
         );
         Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn ragdoll_current(&mut self, id: EntityId) -> Result<Option<ActiveRagdoll>, String> {
+        let (entity, _) = self.anim_entity(id)?;
+        if !self.engine.registry.contains("ActiveRagdoll") {
+            return Err("ragdoll actif non installé dans ce moteur (se_anim::install_anim)".into());
+        }
+        Ok(self.engine.world.get::<ActiveRagdoll>(entity).cloned())
+    }
+
+    fn ragdoll_write(&mut self, client: &str, tool: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_id_of(args, "id")?;
+        let mut rag = self.ragdoll_current(id)?.unwrap_or_default();
+        let vec3 = |name: &str| -> Result<[f32; 3], String> {
+            let v = args
+                .get(name)
+                .and_then(Value::as_array)
+                .filter(|v| v.len() == 3)
+                .ok_or_else(|| {
+                    format!("argument « {name} » manquant : tableau [x, y, z] en m/s")
+                })?;
+            let mut out = [0.0_f32; 3];
+            for (slot, x) in out.iter_mut().zip(v) {
+                *slot = x
+                    .as_f64()
+                    .ok_or_else(|| format!("« {name} » : nombres attendus"))?
+                    as f32;
+            }
+            Ok(out)
+        };
+        let summary = match tool {
+            "ragdoll_push" => {
+                rag.push = vec3("velocity")?;
+                rag.push_bone = args
+                    .get("bone")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let speed = glam::Vec3::from(rag.push).length();
+                format!(
+                    "entité {id} poussée à {speed:.2} m/s (état actuel : {})",
+                    rag.state.name()
+                )
+            }
+            "ragdoll_trip" => {
+                rag.trip = vec3("direction")?;
+                format!(
+                    "entité {id} : croc-en-jambe (état actuel : {})",
+                    rag.state.name()
+                )
+            }
+            _ => {
+                let num = |name: &str| args.get(name).and_then(Value::as_f64).map(|x| x as f32);
+                if let Some(x) = num("strength") {
+                    rag.strength = x.max(0.0);
+                }
+                if let Some(x) = num("fall_lean") {
+                    rag.fall_lean = x.max(0.0);
+                }
+                if let Some(x) = num("down_time") {
+                    rag.down_time = x.max(0.0);
+                }
+                if let Some(b) = args.get("protect").and_then(Value::as_bool) {
+                    rag.protect = b;
+                }
+                format!(
+                    "entité {id} : tonus {}, penché max {} m, protection {}, au sol {} s",
+                    rag.strength, rag.fall_lean, rag.protect, rag.down_time
+                )
+            }
+        };
+        self.set_component_cmd(client, tool, id, "ActiveRagdoll", to_value(&rag)?)?;
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn ragdoll_state(&mut self, args: &Map<String, Value>) -> Out {
+        let id = arg_id_of(args, "id")?;
+        let Some(rag) = self.ragdoll_current(id)? else {
+            return Err(format!(
+                "l'entité {id} n'a pas de ragdoll actif ; l'ajouter avec ragdoll_settings"
+            ));
+        };
+        let value = json!({
+            "state": rag.state.name(),
+            "timer": rag.timer,
+            "falls": rag.falls,
+            "physics_weight": rag.physics_weight,
+            "strength": rag.strength,
+            "fall_lean": rag.fall_lean,
+            "protect": rag.protect,
+            "down_time": rag.down_time,
+        });
+        let summary = format!(
+            "entité {id} : {} depuis {:.2} s, {} chute(s)",
+            rag.state.name(),
+            rag.timer,
+            rag.falls
+        );
+        Ok((vec![json_text(&value)], summary))
     }
 
     fn anim_foot_ik(&mut self, client: &str, args: &Map<String, Value>) -> Out {
