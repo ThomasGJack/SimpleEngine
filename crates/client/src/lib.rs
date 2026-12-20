@@ -22,4 +22,5 @@ pub mod net_game;
 pub mod pong;
 pub mod update_screen;
 pub mod view;
+pub mod view2d;
 pub mod view3d;
