@@ -273,7 +273,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [x] Phase 51 — RP
 - **Validé si :** un serveur RP de démo avec police, médecin, téléphone et propriétés tourne avec 200 bots.
 
-### [ ] Phase 52 — Life sim
+### [x] Phase 52 — Life sim
 - **Validé si :** 50 personnages avec besoins, humeurs et relations vivent une semaine de jeu.
 
 ### [ ] Phase 53 — MMO
