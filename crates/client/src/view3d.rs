@@ -79,6 +79,9 @@ pub struct Scene3d {
     pub instances: Vec<ModelInstance>,
     /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
     pub animations: Vec<(usize, String, f32, bool)>,
+    /// Phase 31 : matrices d'os calculées sur le CPU (graphes, émotes, IK, ragdoll,
+    /// interactions), désignées par `ModelInstance::joints`.
+    pub palette: Vec<glam::Mat4>,
     /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
     pub billboards: Vec<BillboardItem>,
 }
@@ -175,6 +178,7 @@ impl Scene3d {
             transform: billboard_matrix(b.position, b.size, b.facing, b.rotation, eye),
             tint: b.tint,
             pose: None,
+            joints: None,
         }));
         out
     }
@@ -215,6 +219,7 @@ where
         instances: Vec::new(),
         billboards: Vec::new(),
         animations: Vec::new(),
+        palette: Vec::new(),
     };
     let step = world
         .get_resource::<se_core::FixedStep>()
@@ -227,13 +232,31 @@ where
         let transform = interpolated_transform3d(&entity_ref, alpha).unwrap_or_default();
         if let Some(model) = entity_ref.get::<Model3d>() {
             let id = models.get_or_load(&model.model, load)?;
+            let extra = alpha.clamp(0.0, 1.0) * step;
+            // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
+            let joints = if se_anim::has_advanced_anim(&entity_ref) {
+                se_anim::entity_palette(world, entity, extra, Some(transform.matrix()))
+                    .filter(|p| !p.is_empty())
+                    .and_then(|p| {
+                        let start = u32::try_from(scene.palette.len()).ok()?;
+                        let count = u32::try_from(p.len()).ok()?;
+                        scene.palette.extend(p);
+                        Some([start, count])
+                    })
+            } else {
+                None
+            };
             scene.instances.push(ModelInstance {
                 model: id,
                 transform: transform.matrix(),
                 tint: model.tint,
                 pose: None,
+                joints,
             });
-            if let Some(animator) = entity_ref.get::<Animator>() {
+            // Sans palette CPU, le GPU échantillonne l'`Animator`.
+            if joints.is_none()
+                && let Some(animator) = entity_ref.get::<Animator>()
+            {
                 // Temps interpolé entre deux ticks, comme les positions.
                 let time = animator.time + alpha.clamp(0.0, 1.0) * step * animator.speed;
                 scene.animations.push((
@@ -321,6 +344,7 @@ pub fn render_window(
     let instances = scene.all_instances(camera.position);
     let frame = se_render::Frame3d {
         light: scene.light,
+        joint_palette: &scene.palette,
         ..se_render::Frame3d::new(camera, &instances)
     };
     Ok((renderer.render_3d(&frame)?, instances.len()))
@@ -369,6 +393,7 @@ pub fn render_offscreen(
     let instances = scene.all_instances(camera.position);
     let frame = se_render::Frame3d {
         light: scene.light,
+        joint_palette: &scene.palette,
         ..se_render::Frame3d::new(camera, &instances)
     };
     Ok(renderer.render_3d(&frame)?)

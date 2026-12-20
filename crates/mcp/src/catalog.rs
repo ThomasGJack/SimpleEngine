@@ -148,6 +148,20 @@ const GROUPS: &[(&str, &[&str])] = &[
             "bot_goto",
         ],
     ),
+    (
+        "animation",
+        &[
+            "anim_graph_create",
+            "anim_graph_set",
+            "anim_inspect",
+            "anim_set_param",
+            "anim_play_emote",
+            "anim_ragdoll",
+            "anim_foot_ik",
+            "anim_start_interaction",
+            "anim_retarget",
+        ],
+    ),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.

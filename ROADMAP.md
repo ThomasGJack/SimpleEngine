@@ -166,7 +166,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc I — Personnages
 
-### [ ] Phase 31 — Animation avancée
+### [x] Phase 31 — Animation avancée
 - **Livrables :** machine à états, blend trees, IK pieds et mains, ragdoll, retargeting, émotes, interactions à deux, import Mixamo.
 - **Validé si :** un personnage marche sur un escalier sans glisser, et deux joueurs se serrent la main en réseau.
 

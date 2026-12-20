@@ -1,0 +1,487 @@
+//! Outils MCP de l'animation avancée (phase 31) : graphes `.seanimgraph`, paramètres,
+//! émotes, ragdoll, IK des pieds, interactions à deux, retargeting.
+//!
+//! Toute modification passe par `Command` (annulable, journal IA) : `WriteFile` pour les
+//! graphes, `SetComponent` pour les composants.
+
+use bevy_ecs::entity::Entity;
+use se_anim::{
+    AnimAssets, AnimGraph, AnimGraphAsset, BoneMap, Emote, FootIk, Interaction, Ragdoll,
+    entity_joint_positions,
+};
+use se_command::{Command, EntityId, assign_ids, entity_by_id};
+use se_ecs::Model3d;
+use serde_json::{Map, Value, json};
+
+use crate::bridge::ToolContent;
+use crate::config::Permission;
+use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path};
+use crate::tools::{ToolDef, object};
+
+fn id_prop(what: &str) -> Value {
+    json!({ "type": "integer", "minimum": 1, "description": what })
+}
+
+/// Définitions des outils d'animation.
+#[must_use]
+pub fn anim_tool_defs() -> Vec<ToolDef> {
+    use Permission::{Read, Scenes};
+    vec![
+        ToolDef {
+            name: "anim_graph_create",
+            description: "Crée un graphe d'animation .seanimgraph (machine à états) depuis le modèle « locomotion » : paramètre float « vitesse » (blend 1D repos → marche → course), float « dir_x »/« dir_y » (blend 2D), trigger « saluer ». À modifier ensuite avec anim_graph_set. Annulable.",
+            schema: object(
+                json!({ "path": { "type": "string", "description": "Chemin .seanimgraph relatif aux assets (ex. anim/joueur.seanimgraph)" },
+                        "confirm": { "type": "boolean", "description": "true pour écraser un fichier existant" } }),
+                &["path"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "anim_graph_set",
+            description: "Écrit un graphe .seanimgraph complet après validation : {version: 1, parameters: {nom: {kind: float|bool|trigger, default}}, entry, states: {nom: {motion: {clip: {name, looping}} | {blend1d: {parameter, children: [{clip, at}]}} | {blend2d: {parameters: [x, y], children: [{clip, at: [x, y]}]}}, speed}}, transitions: [{from (ou \"*\"), to, conditions: [{parameter, op: true|false|>|<|>=|<=, value}], duration, exit_time}]}. Clip « chemin.glb#clip » = clip d'un autre modèle reciblé (Mixamo). Rechargé à chaud. Annulable.",
+            schema: object(
+                json!({ "path": { "type": "string" },
+                        "graph": { "type": "object", "description": "Contenu du graphe" },
+                        "model": { "type": "string", "description": "Facultatif : .glb dont les clips sont vérifiés" },
+                        "confirm": { "type": "boolean" } }),
+                &["path", "graph"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "anim_inspect",
+            description: "État d'animation d'une entité : graphe (état, paramètres, fondu), émote, interaction, IK des pieds (appuis, bassin), ragdoll, et position monde de chaque os (vérification après step).",
+            schema: object(json!({ "id": id_prop("Entité avec Model3d") }), &["id"]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "anim_set_param",
+            description: "Règle un paramètre du graphe d'animation d'une entité (float, bool 0/1, trigger 1 = déclencher). Ajoute le composant AnimGraph avec « graph » si l'entité n'en a pas. Annulable.",
+            schema: object(
+                json!({ "id": id_prop("Entité"), "name": { "type": "string" }, "value": { "type": "number" },
+                        "graph": { "type": "string", "description": "Chemin .seanimgraph si l'entité n'a pas encore d'AnimGraph" } }),
+                &["id", "name", "value"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "anim_play_emote",
+            description: "Joue une émote (clip ponctuel par-dessus l'animation, fondu d'entrée/sortie, retirée à la fin). « mask » : os racines de la couche (ex. [\"torse\"] = haut du corps). Annulable.",
+            schema: object(
+                json!({ "id": id_prop("Entité"), "clip": { "type": "string" },
+                        "mask": { "type": "array", "items": { "type": "string" } },
+                        "speed": { "type": "number" } }),
+                &["id", "clip"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "anim_ragdoll",
+            description: "Active (ou coupe) le ragdoll d'une entité : chute physique déterministe des os depuis la pose actuelle, « impulse » = vitesse initiale [x, y, z] en m/s. Annulable.",
+            schema: object(
+                json!({ "id": id_prop("Entité"), "active": { "type": "boolean" },
+                        "impulse": { "type": "array", "items": { "type": "number" } } }),
+                &["id"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "anim_foot_ik",
+            description: "Active ou coupe l'IK des pieds d'une entité (pieds posés sur le sol réel, bassin abaissé, pieds plantés sans glissement). Annulable.",
+            schema: object(
+                json!({ "id": id_prop("Entité"), "enabled": { "type": "boolean" } }),
+                &["id", "enabled"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "anim_start_interaction",
+            description: "Démarre une interaction à deux décidée par le serveur (défaut : poignée de main) : les deux personnages sont placés face à face, jouent le même clip au même tick (répliqué), mains amenées au point de prise par IK, puis libérés. Annulable.",
+            schema: object(
+                json!({ "a": id_prop("Premier personnage"), "b": id_prop("Second personnage"),
+                        "clip": { "type": "string", "description": "Défaut : poignee_de_main" },
+                        "duration": { "type": "number" }, "distance": { "type": "number" } }),
+                &["a", "b"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "anim_retarget",
+            description: "Correspondance d'os entre un modèle source (ex. export Mixamo « mixamorig:* ») et un modèle cible : paires, os non reliés, inversion gauche/droite, échelle. Les clips source s'utilisent ensuite sous le nom « source.glb#clip » (Emote, graphe).",
+            schema: object(
+                json!({ "source": { "type": "string" }, "target": { "type": "string" } }),
+                &["source", "target"],
+            ),
+            permission: Read,
+        },
+    ]
+}
+
+fn arg_id_of(args: &Map<String, Value>, name: &str) -> Result<EntityId, String> {
+    args.get(name)
+        .and_then(Value::as_u64)
+        .filter(|id| *id >= 1)
+        .map(EntityId)
+        .ok_or_else(|| format!("argument « {name} » manquant ou invalide (entier ≥ 1 attendu)"))
+}
+
+fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, String> {
+    serde_json::to_value(value).map_err(|e| e.to_string())
+}
+
+impl ToolContext<'_> {
+    /// Outils d'animation ; `None` si `tool` n'en est pas un.
+    pub(crate) fn call_anim(
+        &mut self,
+        client: &str,
+        tool: &str,
+        args: &Map<String, Value>,
+    ) -> Option<Out> {
+        Some(match tool {
+            "anim_graph_create" => self.anim_graph_write(client, tool, args, true),
+            "anim_graph_set" => self.anim_graph_write(client, tool, args, false),
+            "anim_inspect" => self.anim_inspect(args),
+            "anim_set_param" => self.anim_set_param(client, args),
+            "anim_play_emote" => self.anim_play_emote(client, args),
+            "anim_ragdoll" => self.anim_ragdoll(client, args),
+            "anim_foot_ik" => self.anim_foot_ik(client, args),
+            "anim_start_interaction" => self.anim_start_interaction(client, args),
+            "anim_retarget" => self.anim_retarget(args),
+            _ => return None,
+        })
+    }
+
+    /// Cache temporaire sur le dossier d'assets : relit les fichiers (graphe tout juste
+    /// écrit, modèle réexporté).
+    fn anim_assets(&self) -> AnimAssets {
+        AnimAssets::new(self.assets_root)
+    }
+
+    fn anim_entity(&mut self, id: EntityId) -> Result<(Entity, String), String> {
+        assign_ids(&mut self.engine.world, &self.engine.registry);
+        if !self.engine.registry.contains("AnimGraph") {
+            return Err(
+                "animation avancée non installée dans ce moteur (se_anim::install_anim)".into(),
+            );
+        }
+        let world = &mut self.engine.world;
+        let entity = entity_by_id(world, id).map_err(|e| e.to_string())?;
+        let model = world
+            .get::<Model3d>(entity)
+            .map(|m| m.model.clone())
+            .ok_or_else(|| format!("l'entité {id} n'a pas de Model3d (modèle .glb à squelette)"))?;
+        Ok((entity, model))
+    }
+
+    fn set_component_cmd(
+        &mut self,
+        client: &str,
+        tool: &str,
+        id: EntityId,
+        name: &str,
+        value: Value,
+    ) -> Result<Value, String> {
+        self.execute(
+            client,
+            tool,
+            Command::SetComponent {
+                id,
+                name: name.to_owned(),
+                value,
+            },
+        )
+    }
+
+    fn anim_graph_write(
+        &mut self,
+        client: &str,
+        tool: &str,
+        args: &Map<String, Value>,
+        template: bool,
+    ) -> Out {
+        let rel = arg_str(args, "path")?;
+        let path = safe_path(self.assets_root, rel, se_anim::GRAPH_EXTENSION)?;
+        if path.exists() && !confirmed(args) {
+            return Err(format!(
+                "confirmation requise : « {rel} » existe déjà. Rappelez {tool} avec \"confirm\": true pour l'écraser"
+            ));
+        }
+        let graph = if template {
+            AnimGraphAsset::locomotion_template()
+        } else {
+            let value = args
+                .get("graph")
+                .cloned()
+                .ok_or("argument « graph » manquant (objet .seanimgraph attendu)")?;
+            AnimGraphAsset::from_json(&value.to_string())?
+        };
+        let mut warnings = Vec::new();
+        if let Some(model) = args.get("model").and_then(Value::as_str) {
+            let assets = self.anim_assets();
+            for clip in graph.clips() {
+                if let Err(e) = assets.clip(model, clip) {
+                    warnings.push(e.to_string());
+                }
+            }
+        }
+        self.execute(
+            client,
+            tool,
+            Command::WriteFile {
+                path: path.display().to_string(),
+                contents: Some(graph.to_json().into_bytes()),
+            },
+        )?;
+        let summary = format!("graphe « {rel} » écrit ({} états)", graph.states.len());
+        let out = json!({
+            "path": rel,
+            "states": graph.states.keys().collect::<Vec<_>>(),
+            "parameters": graph.parameters,
+            "clips": graph.clips(),
+            "warnings": warnings,
+            "hint": "Attacher : set_component AnimGraph {\"graph\": chemin} sur une entité Model3d, puis anim_set_param.",
+        });
+        Ok((vec![json_text(&out)], summary))
+    }
+
+    fn anim_inspect(&mut self, args: &Map<String, Value>) -> Out {
+        let id = arg_id_of(args, "id")?;
+        let (entity, model) = self.anim_entity(id)?;
+        let world = &self.engine.world;
+        let joints: Option<Map<String, Value>> = if world.contains_resource::<AnimAssets>() {
+            entity_joint_positions(world, entity).map(|j| {
+                j.into_iter()
+                    .map(|(n, p)| (n, json!([p.x, p.y, p.z])))
+                    .collect()
+            })
+        } else {
+            None
+        };
+        let assets = self.anim_assets();
+        let clips: Vec<String> = assets
+            .skeleton(&model)
+            .map(|s| s.clip_names().into_iter().map(str::to_owned).collect())
+            .unwrap_or_default();
+        let out = json!({
+            "id": id.0,
+            "model": model,
+            "clips": clips,
+            "graph": world.get::<AnimGraph>(entity).map(to_value).transpose()?,
+            "emote": world.get::<Emote>(entity).map(to_value).transpose()?,
+            "interaction": world.get::<Interaction>(entity).map(to_value).transpose()?,
+            "foot_ik": world.get::<FootIk>(entity).map(to_value).transpose()?,
+            "ragdoll_active": world.get::<Ragdoll>(entity).map(|r| r.active),
+            "joints_world": joints,
+        });
+        Ok((
+            vec![json_text(&out)],
+            format!("animation de l'entité {id} lue"),
+        ))
+    }
+
+    fn anim_set_param(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_id_of(args, "id")?;
+        let name = arg_str(args, "name")?;
+        let value = args
+            .get("value")
+            .and_then(Value::as_f64)
+            .ok_or("argument « value » manquant (nombre attendu)")? as f32;
+        let (entity, _) = self.anim_entity(id)?;
+        let current = self.engine.world.get::<AnimGraph>(entity).cloned();
+        let mut graph = match (current, args.get("graph").and_then(Value::as_str)) {
+            (Some(g), Some(path)) if g.graph == path => g,
+            (_, Some(path)) => AnimGraph::new(path),
+            (Some(g), None) => g,
+            (None, None) => {
+                return Err(format!(
+                    "l'entité {id} n'a pas d'AnimGraph ; passer « graph » (chemin .seanimgraph) pour l'ajouter"
+                ));
+            }
+        };
+        let asset = self
+            .anim_assets()
+            .graph(&graph.graph)
+            .map_err(|e| e.to_string())?;
+        if !asset.parameters.contains_key(name) {
+            return Err(format!(
+                "paramètre « {name} » inconnu dans « {} » ; paramètres : {}",
+                graph.graph,
+                asset
+                    .parameters
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        graph.params.insert(name.to_owned(), value);
+        self.set_component_cmd(client, "anim_set_param", id, "AnimGraph", to_value(&graph)?)?;
+        let summary = format!("entité {id} : {name} = {value}");
+        Ok((
+            vec![json_text(
+                &json!({ "summary": summary, "params": graph.params }),
+            )],
+            summary,
+        ))
+    }
+
+    fn anim_play_emote(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_id_of(args, "id")?;
+        let clip = arg_str(args, "clip")?;
+        let (_, model) = self.anim_entity(id)?;
+        let assets = self.anim_assets();
+        let found = assets.clip(&model, clip).map_err(|e| e.to_string())?;
+        let mut emote = Emote::new(clip);
+        if let Some(mask) = args.get("mask").and_then(Value::as_array) {
+            emote.mask = mask
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            let skeleton = assets.skeleton(&model).map_err(|e| e.to_string())?;
+            se_anim::BoneMask::from_roots(&skeleton, &emote.mask, &model)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(speed) = args.get("speed").and_then(Value::as_f64) {
+            emote.speed = speed as f32;
+        }
+        self.set_component_cmd(client, "anim_play_emote", id, "Emote", to_value(&emote)?)?;
+        let summary = format!(
+            "entité {id} : émote « {clip} » ({:.2} s)",
+            found.duration / emote.speed.max(1e-3)
+        );
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn anim_ragdoll(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_id_of(args, "id")?;
+        self.anim_entity(id)?;
+        let active = args.get("active").and_then(Value::as_bool).unwrap_or(true);
+        let mut impulse = [0.0_f32; 3];
+        if let Some(v) = args.get("impulse").and_then(Value::as_array) {
+            for (slot, x) in impulse.iter_mut().zip(v) {
+                *slot = x.as_f64().unwrap_or(0.0) as f32;
+            }
+        }
+        let rag = Ragdoll {
+            active,
+            ..Ragdoll::with_impulse(impulse)
+        };
+        self.set_component_cmd(client, "anim_ragdoll", id, "Ragdoll", to_value(&rag)?)?;
+        let summary = format!(
+            "entité {id} : ragdoll {}",
+            if active { "activé" } else { "coupé" }
+        );
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn anim_foot_ik(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_id_of(args, "id")?;
+        let (entity, _) = self.anim_entity(id)?;
+        let enabled = args
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .ok_or("argument « enabled » manquant (booléen attendu)")?;
+        let mut fik = self
+            .engine
+            .world
+            .get::<FootIk>(entity)
+            .cloned()
+            .unwrap_or_default();
+        fik.enabled = enabled;
+        self.set_component_cmd(client, "anim_foot_ik", id, "FootIk", to_value(&fik)?)?;
+        let summary = format!(
+            "entité {id} : IK des pieds {}",
+            if enabled { "activée" } else { "coupée" }
+        );
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn anim_start_interaction(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let a = arg_id_of(args, "a")?;
+        let b = arg_id_of(args, "b")?;
+        if a == b {
+            return Err("« a » et « b » doivent être deux entités différentes".into());
+        }
+        let (_, model_a) = self.anim_entity(a)?;
+        self.anim_entity(b)?;
+        let make = |partner: EntityId| {
+            let mut i = Interaction::handshake(partner.0);
+            if let Some(clip) = args.get("clip").and_then(Value::as_str) {
+                clip.clone_into(&mut i.clip);
+                clip.clone_into(&mut i.kind);
+            }
+            if let Some(d) = args.get("duration").and_then(Value::as_f64) {
+                i.duration = d as f32;
+            }
+            if let Some(d) = args.get("distance").and_then(Value::as_f64) {
+                i.distance = d as f32;
+            }
+            i
+        };
+        let (ia, ib) = (make(b), make(a));
+        let mut warnings = Vec::new();
+        if let Err(e) = self.anim_assets().clip(&model_a, &ia.clip) {
+            warnings.push(format!("{e} (pose de repos + IK des mains)"));
+        }
+        self.execute(
+            client,
+            "anim_start_interaction",
+            Command::Batch {
+                label: format!("interaction « {} » entre {a} et {b}", ia.kind),
+                commands: vec![
+                    Command::SetComponent {
+                        id: a,
+                        name: "Interaction".into(),
+                        value: to_value(&ia)?,
+                    },
+                    Command::SetComponent {
+                        id: b,
+                        name: "Interaction".into(),
+                        value: to_value(&ib)?,
+                    },
+                ],
+            },
+        )?;
+        let summary = format!(
+            "interaction « {} » entre {a} et {b} : placées face à face au prochain tick, {:.1} s",
+            ia.kind, ia.duration
+        );
+        Ok((
+            vec![json_text(
+                &json!({ "summary": summary, "warnings": warnings }),
+            )],
+            summary,
+        ))
+    }
+
+    fn anim_retarget(&mut self, args: &Map<String, Value>) -> Out {
+        let source = arg_str(args, "source")?;
+        let target = arg_str(args, "target")?;
+        safe_path(self.assets_root, source, "glb")?;
+        safe_path(self.assets_root, target, "glb")?;
+        let assets = self.anim_assets();
+        let s = assets.skeleton(source).map_err(|e| e.to_string())?;
+        let t = assets.skeleton(target).map_err(|e| e.to_string())?;
+        let map = BoneMap::auto(&s, &t);
+        let usable: Vec<String> = s
+            .clip_names()
+            .iter()
+            .map(|c| format!("{source}#{c}"))
+            .collect();
+        let summary = format!(
+            "{} os reliés de « {source} » vers « {target} »",
+            map.pairs.len()
+        );
+        let out = json!({
+            "pairs": map.names,
+            "mirrored": map.mirrored,
+            "scale": map.scale,
+            "unmapped_target": map.unmapped_target,
+            "clips": usable,
+            "summary": summary,
+        });
+        Ok((vec![json_text(&out)], summary))
+    }
+}
