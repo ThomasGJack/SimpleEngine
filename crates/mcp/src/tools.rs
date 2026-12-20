@@ -251,6 +251,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::game_data::defs());
     defs.extend(crate::pixel::pixel_tool_defs());
     defs.extend(crate::crowd::defs());
+    defs.extend(crate::character::defs());
     defs.extend(crate::anim::anim_tool_defs());
     // Phase 25 : 2D avancée.
     defs.extend(crate::twod::defs());
@@ -276,5 +277,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 44 : voir la réflexion de l'IA.
     defs.extend(crate::flow_tools::defs());
     defs.extend(crate::populate::defs());
+    // Phase 22 : environnement (heure, météo, saison, vent).
+    defs.extend(crate::environment::defs());
     defs
 }

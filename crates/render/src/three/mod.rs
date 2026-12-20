@@ -2,6 +2,7 @@
 //! matériaux PBR simples et ombres.
 //! Phase 33 : foules (animation sur GPU, LOD, imposteurs, fusion des équipements).
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
+//! Phase 22 : ciel, nuages, brouillard, pluie / neige, eau, herbe ([`Sky`]).
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
 
 mod animation;
@@ -12,6 +13,7 @@ mod crowd_gpu;
 mod light;
 mod massive;
 mod model;
+mod nature;
 mod renderer;
 
 pub use animation::{
@@ -31,5 +33,11 @@ pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
 };
-pub use model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
-pub use renderer::{AnimationPose, Frame3d, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE};
+pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
+pub use nature::{
+    FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
+    sun_transmittance,
+};
+pub use renderer::{
+    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
+};

@@ -10,11 +10,16 @@
 //! Phase 39 : panneau d'admin en jeu et messages du serveur ([`admin_panel`]).
 //! Phase 11 : ressources (`--resources`) et console (`restart <ressource>`).
 //! Phase 33 : foules ([`crowd_view`] : animation sur GPU, LOD, imposteurs, amis).
+//! Phase 36 : chat (journal, bulles, saisie) et voix mixée ([`chat_overlay`]).
 //! Phase 16 : jeu distribué (`data.sepak` à côté de l'exécutable), services Steam.
 
 pub mod admin_panel;
 pub mod capture;
+pub mod character_view;
+pub mod chat_overlay;
+pub mod cloth_view;
 pub mod console;
+pub mod creator;
 pub mod crowd_view;
 pub mod demo;
 pub mod game;

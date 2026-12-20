@@ -10,7 +10,7 @@ struct Scene {
     // rgb × intensité.
     light_color: vec4<f32>,
     ambient: vec4<f32>,
-    // x : 1 / taille de la carte d'ombre.
+    // x : 1 / taille de la carte d'ombre ; y : neige accumulée (phase 22).
     shadow: vec4<f32>,
 };
 
@@ -26,6 +26,19 @@ struct Material {
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
 // Matrices des os de toutes les instances animées (une pose par instance, à la suite).
 @group(0) @binding(3) var<storage, read> joints: array<mat4x4<f32>>;
+// Poids des blend shapes de toutes les instances (phase 32) ; `joint_info.y` = premier poids.
+@group(0) @binding(4) var<storage, read> morph_weights: array<f32>;
+
+// Blend shapes d'un maillage (pipelines « morph » seulement).
+struct MorphInfo {
+    // x : nombre de sommets ; y : nombre de blend shapes du maillage.
+    counts: vec4<u32>,
+    // Indice du poids (dans les poids du modèle) de chaque blend shape du maillage.
+    map: array<vec4<u32>, 16>,
+};
+@group(2) @binding(0) var<uniform> morph: MorphInfo;
+// Par blend shape puis par sommet : décalage de position, puis décalage de normale.
+@group(2) @binding(1) var<storage, read> morph_deltas: array<vec4<f32>>;
 
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
@@ -88,6 +101,48 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
         + joints[base + skin.joint_ids.w] * skin.weights.w;
     let position = (m * vec4<f32>(in.position, 1.0)).xyz;
     let normal = (m * vec4<f32>(in.normal, 0.0)).xyz;
+    return transform_vertex(in, position, normal);
+}
+
+struct Morphed {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+};
+
+// Ajoute les blend shapes pondérées (avant le skinning).
+fn apply_morphs(in: VertexIn, vertex: u32) -> Morphed {
+    var out: Morphed;
+    out.position = in.position;
+    out.normal = in.normal;
+    let base = in.joint_info.y;
+    let count = morph.counts.x;
+    for (var t = 0u; t < morph.counts.y; t++) {
+        let w = morph_weights[base + morph.map[t / 4u][t % 4u]];
+        if w != 0.0 {
+            let i = (t * count + vertex) * 2u;
+            out.position += morph_deltas[i].xyz * w;
+            out.normal += morph_deltas[i + 1u].xyz * w;
+        }
+    }
+    return out;
+}
+
+@vertex
+fn vs_morph(in: VertexIn, @builtin(vertex_index) vertex: u32) -> VertexOut {
+    let m = apply_morphs(in, vertex);
+    return transform_vertex(in, m.position, m.normal);
+}
+
+@vertex
+fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u32) -> VertexOut {
+    let morphed = apply_morphs(in, vertex);
+    let base = in.joint_info.x;
+    let m = joints[base + skin.joint_ids.x] * skin.weights.x
+        + joints[base + skin.joint_ids.y] * skin.weights.y
+        + joints[base + skin.joint_ids.z] * skin.weights.z
+        + joints[base + skin.joint_ids.w] * skin.weights.w;
+    let position = (m * vec4<f32>(morphed.position, 1.0)).xyz;
+    let normal = (m * vec4<f32>(morphed.normal, 0.0)).xyz;
     return transform_vertex(in, position, normal);
 }
 
@@ -159,6 +214,9 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) ve
         // Faces arrière (plans à une seule face) : on éclaire le côté visible.
         n = -n;
     }
+    // Neige accumulée (phase 22) : les surfaces tournées vers le ciel blanchissent.
+    let snow = scene.shadow.y * smoothstep(0.55, 0.9, n.y);
+    base = vec4<f32>(mix(base.rgb, vec3<f32>(0.92, 0.94, 0.97), snow), base.a);
     let v = normalize(scene.camera_pos.xyz - in.world_pos);
     let l = normalize(-scene.light_dir.xyz);
     let h = normalize(v + l);

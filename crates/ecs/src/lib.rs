@@ -12,12 +12,15 @@
 //! Phase 25 : composants 2D avancés ([`Light2d`], [`Occluder2d`], [`Tilemap`],
 //! [`ParallaxLayer`], [`Weather2d`], [`PixelStyle`], [`Billboard`]…).
 //!
+//! Phase 22 : [`Environment`] (heure, météo, vent, saison, neige), [`Water`], [`GrassField`].
+//!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
 mod components;
 mod components2d;
 mod components3d;
 mod crowd;
+mod environment;
 mod error;
 mod registry;
 mod scatter;
@@ -35,6 +38,7 @@ pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdOutfit, CrowdPriority, CrowdPriorityLevel,
     CrowdSettings, CrowdStats,
 };
+pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
 pub use registry::{ComponentRegistry, SerializedComponents};
 pub use scatter::ScatterField;

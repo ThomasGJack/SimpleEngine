@@ -56,6 +56,7 @@ use se_script::{ScriptHost, register_script_component};
 
 use crate::admin_panel::AdminPanel;
 use crate::capture::Capturer;
+use crate::chat_overlay::ChatOverlay;
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
@@ -303,6 +304,8 @@ pub struct NetSession {
     started: Instant,
     last_state: ClientState,
     last_notice: Option<(bool, u32)>,
+    /// Phase 36 : chat reçu (journal, bulles) et voix mixée.
+    pub chat: ChatOverlay,
     /// Caméra 3D locale qui suit le joueur (monde 3D seulement).
     camera3d: Option<Entity>,
     /// Véhicule conduit (phase 30) : prédiction et réconciliation lissée, habillage des
@@ -353,7 +356,9 @@ impl NetSession {
             PathBuf::from(".simpleengine/resource_cache").join(safe)
         });
         let scripts = NetScripts::new(cache, &engine)?;
+        let chat = ChatOverlay::new(options.assets.clone());
         Ok(Self {
+            chat,
             net,
             engine,
             scripts,
@@ -387,6 +392,7 @@ impl NetSession {
         );
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
+        self.chat.receive(&mut self.net, dt.as_secs_f64());
         self.update_3d(dt);
         let notice = self
             .net
@@ -599,6 +605,7 @@ struct NetApp {
     textures: SceneTextures,
     models: SceneModels,
     update_screen: UpdateScreen,
+    audio: Option<se_audio::AudioEngine>,
     admin_panel: AdminPanel,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
@@ -662,8 +669,22 @@ impl NetApp {
         let now = Instant::now();
         let dt = (now - self.last_frame).min(Duration::from_millis(250));
         self.last_frame = now;
-        let keys = self.keys();
+        let keys = if self.session.chat.typing() {
+            MoveInput::default()
+        } else {
+            self.keys()
+        };
         self.session.frame(dt, keys);
+        let voice = self.session.chat.voice_samples(dt.as_secs_f64());
+        if !voice.is_empty() {
+            if self.audio.is_none() {
+                self.audio = se_audio::AudioEngine::new_or_silent().ok();
+            }
+            if let Some(audio) = &mut self.audio {
+                // Carte son saturée : le bloc de voix est perdu, le suivant repart.
+                let _ = audio.play_pcm(se_audio::Bus::Effects, &voice, se_voice::SAMPLE_RATE);
+            }
+        }
         if let Some(position) = self.session.player_position() {
             self.camera = Camera2d::new(position, self.session.options.view_height);
         }
@@ -706,6 +727,13 @@ impl NetApp {
             &self.camera,
             size,
         )?);
+        let net = &self.session.net;
+        let position_of = |id: u32| net.display_transform(id).map(|t| t.translation);
+        sprites.extend(
+            self.session
+                .chat
+                .sprites(renderer, &self.camera, size, &position_of)?,
+        );
         renderer.render(&self.camera, &sprites)?;
         self.finish_frame(event_loop);
         Ok(())
@@ -740,6 +768,39 @@ impl ApplicationHandler for NetApp {
             WindowEvent::Resized(size) => {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize(size.width, size.height);
+                }
+            }
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        physical_key: PhysicalKey::Code(code),
+                        state,
+                        ref text,
+                        ..
+                    },
+                ..
+            } if self.session.chat.typing() || code == KeyCode::Enter => {
+                // Phase 36 : saisie du chat (Entrée ouvre / envoie, Échap annule).
+                if state == ElementState::Pressed {
+                    match code {
+                        KeyCode::Enter | KeyCode::NumpadEnter => {
+                            if self.session.chat.typing() {
+                                if let Some(line) = self.session.chat.submit() {
+                                    self.session.net.send_chat(&line);
+                                }
+                            } else {
+                                self.pressed.clear();
+                                self.session.chat.start_typing();
+                            }
+                        }
+                        KeyCode::Escape => self.session.chat.cancel_typing(),
+                        KeyCode::Backspace => self.session.chat.backspace(),
+                        _ => {
+                            if let Some(text) = text {
+                                self.session.chat.type_text(text);
+                            }
+                        }
+                    }
                 }
             }
             WindowEvent::KeyboardInput {
@@ -792,6 +853,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         window: None,
         renderer: None,
         update_screen: UpdateScreen::new(assets.clone()),
+        audio: None,
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
         textures: SceneTextures::new(assets.clone()),
         models: SceneModels::new(assets),
