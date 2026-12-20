@@ -8,6 +8,8 @@
 //! - [`ik`] : IK analytique à deux os ; [`foot_ik`] : pieds sur le sol, bassin abaissé,
 //!   pieds plantés ([`FootIk`], [`GroundQuery`]).
 //! - [`ragdoll`] : physique verlet des os ([`Ragdoll`]).
+//! - [`active_ragdoll`] : ragdoll actif (phase 33 bis) : se rattrape, protège avec les bras,
+//!   tombe puis se relève ([`ActiveRagdoll`]).
 //! - [`retarget`] : correspondance des noms d'os (Mixamo) et correction des proportions.
 //! - [`emote`] : clips ponctuels par-dessus ([`Emote`]).
 //! - [`interaction`] : interactions à deux, ex. poignée de main ([`Interaction`]).
@@ -17,6 +19,7 @@
 //!
 //! L'état vit dans l'ECS (composants sérialisables) et avance à pas fixe : déterministe.
 
+pub mod active_ragdoll;
 pub mod assets;
 pub mod blend_tree;
 pub mod emote;
@@ -32,6 +35,7 @@ pub mod retarget;
 pub mod skeleton;
 pub mod system;
 
+pub use active_ragdoll::{ActiveRagdoll, RagdollState};
 pub use assets::AnimAssets;
 pub use blend_tree::{weights_1d, weights_2d};
 pub use emote::Emote;

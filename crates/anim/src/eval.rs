@@ -9,6 +9,7 @@ use bevy_ecs::world::{EntityRef, World};
 use glam::{Mat4, Vec3};
 use se_ecs::{Animator, Model3d, Transform3d};
 
+use crate::active_ragdoll::{self, ActiveRagdoll};
 use crate::assets::AnimAssets;
 use crate::emote::Emote;
 use crate::foot_ik::{self, FootIk};
@@ -56,6 +57,7 @@ pub fn has_advanced_anim(entity: &EntityRef<'_>) -> bool {
         || entity.contains::<FootIk>()
         || entity.contains::<Ragdoll>()
         || entity.contains::<Interaction>()
+        || entity.contains::<ActiveRagdoll>()
 }
 
 /// Animation de base + émote, sans IK. `extra` : secondes d'avance (interpolation).
@@ -142,7 +144,13 @@ pub fn evaluate_entity(
     if let Some(fik) = entity.get::<FootIk>() {
         foot_ik::apply(fik, &skeleton, &mut pose, root);
     }
-    let globals = pose.globals(&skeleton, root);
+    let mut globals = pose.globals(&skeleton, root);
+    // Ragdoll actif (phase 33 bis) : pose physique mélangée à l'animation.
+    if let Some(rag) = entity.get::<ActiveRagdoll>().filter(|r| r.drives_pose())
+        && let Some(mixed) = active_ragdoll::globals(rag, &skeleton, root, &globals)
+    {
+        globals = mixed;
+    }
     Some(PoseResult {
         skeleton,
         root,
