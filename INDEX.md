@@ -44,6 +44,7 @@ Dernière mise à jour : phase 25 (2D et 2.5D avancées), après les phases 59 e
 | `agents` (paquet `se_agents`) | Agents IA spécialisés, branches de scène, sessions rejouables, coût en tokens, mode nuit, passerelle MCP de flotte (OAuth) | 45 | Phase 45 faite |
 | `gen` (paquet `se_gen`) | Génération de contenu : texte / image → 3D (retopologie, UV, LOD, squelette), textures, sons, musique, voix, guide de style | 46 | Phase 46 faite |
 | `gamegen` (paquet `se_gamegen`) | Un jeu en une conversation : modèles de projets (MMO, survie, RP, life, ferme), niveau, PNJ, quêtes, économie équilibrée, script serveur Luau généré | 47 | Phase 47 faite |
+| `terrain` (paquet `se_terrain`) | Terrain : heightmap sculptable, couches peintes, bruit + érosion, recette ou texte → terrain, routes/rivières par splines, grottes, cuisson `.glb` | 26 | Phase 26 faite (`.seterrain`, région 2 km × 2 km créée par l'IA via MCP) |
 | `world` (paquet `se_world`) | Streaming de monde (World Partition) : tuiles, chargement asynchrone, intérieurs, instances, plusieurs cartes | 27 | Phase 27 faite (`.seworld`, `WorldStreamer`, traversée de 16 km² validée) |
 | `nav` (paquet `se_nav`) | Navigation des PNJ : sol (`Ground`), navmesh auto et dynamique, A* + entonnoir, flow fields, foule à 20 Hz | 28 | Phase 28 faite |
 | `populate` (paquet `se_populate`) | Remplir le monde : kits modulaires `.sekit` (+ `.glb` générés), végétation (Poisson disk, pinceau), villes procédurales | 28 | Phase 28 faite |
@@ -164,6 +165,7 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Démo : `cargo run -p 
 | `play` | `crates/mcp/src/play.rs` | `MAX_PLAY_TICKS`, `MAX_VIDEO_FRAMES` ; (interne) `defs`, `call_play` | Phase 43 : l'IA voit et joue — `view_from` (vues `top` / `character`, 2D et 3D), `record_video` (GIF + planche PNG), `read_ui` (composants `UiLabel`), `observe` (entités autour, distance, direction), `press_action` (tient des actions d'`input.toml` N ticks), `playtest_report` (rapport Markdown + erreurs relevées automatiquement) |
 | `flow_tools` | `crates/mcp/src/flow_tools.rs` | (interne) `defs`, `call_flow` | Phase 44 : `explain_script` (l'IA écrit le déroulé d'un script en français, validé contre le code, lié au journal IA, annulable) et `get_script_flow` (déroulé + étapes en cours pendant le jeu) |
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
+| `terrain` | `crates/mcp/src/terrain.rs` | `terrain_tool_defs`, `TerrainCache`, (interne) `call_terrain` | Phase 26 : outils `terrain_create` (texte `description` ou `recipe` JSON, `confirm` pour écraser ; renvoie la recette), `terrain_sculpt`, `terrain_paint`, `terrain_add_spline` (route / rivière), `terrain_add_cave`, `terrain_info`, `terrain_height_at`, `terrain_bake` (chunks `.glb` + entités `Model3d` par `Command`) |
 | `world` | `crates/mcp/src/world.rs` | `world_tool_defs`, (interne) `call_world` | Phase 27 : outils `world_*` (streamer créé au premier besoin + système `stream_world` au pas fixe ; fichiers via `Command::WriteFile`, sources et instances = entités, donc annulables) |
 | `populate` | `crates/mcp/src/populate.rs` | `install_populate` (composants + systèmes de navigation et de peuplement, appelé par l'éditeur et le client), `DEFAULT_KIT_PATH` ; (interne) `defs`, `call_populate` | Phase 28 : `city_generate`, `vegetation_scatter`, `vegetation_brush` (un `Command::Batch` par appel : `.sekit` + `.glb` manquants écrits par `WriteFile`, entités créées/supprimées) |
 | `nav` | `crates/mcp/src/nav.rs` | (interne) `defs`, `call_nav` | Phase 28 : `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` |
@@ -202,6 +204,28 @@ Phase 42 : `crates/mcp/tests/catalog.rs` — chaque outil déclaré est réellem
 
 Fonctionnalité `device` (cpal, carte son) : activée par le client, pas par le serveur ni `se_mcp`. Test : `crates/audio/tests/buses.rs`. Sons de démo (générés) : `assets/audio/*.ogg`.
 Phase 55 — validation : `crates/audio/tests/house.rs` (scène `assets/scenes/maison_audio.sescene` : occlusion, réverbération par pièce, musique de combat ; `SE_AUDIO_MAP_OUT=<dossier>` écrit la carte du son). Musiques de démo `music_exploration.ogg`, `music_combat.ogg`, son `radio.ogg` (générés avec ffmpeg). Luau : `audio.music_state(nom, durée?)`, `audio.release_music_state(nom)`.
+
+### terrain (`se_terrain`)
+
+Pur CPU. Repère : x = est, z = sud (nord = −z), y = haut, 1 u = 1 m.
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `terrain` | `crates/terrain/src/terrain.rs` | `Terrain` (`height_at`, `normal_at`, `is_cave`, `ground_below`, `sample`, `apply_dig`, `chunk_grid`, `chunk_rect`, `chunk_at`), `ChunkCoord`, `SurfaceSample` | Terrain complet ; API pour streaming, navigation, construction |
+| `heightmap` | `crates/terrain/src/heightmap.rs` | `Heightmap` | Grille de hauteurs, échantillonnage bilinéaire, normales |
+| `brush` | `crates/terrain/src/brush.rs` | `Brush`, `BrushKind` (relever, abaisser, lisser, aplatir, bruit), `Falloff` | Sculpture |
+| `layers` | `crates/terrain/src/layers.rs` | `Layers`, `LayerDef`, `PaintRules`, `default_layers` | Couches peintes (herbe, roche, sable, terre, neige, route), règles pente/altitude |
+| `noise`, `erosion` | `crates/terrain/src/noise.rs`, `erosion.rs` | `ErosionSettings` | Bruit maison déterministe (fbm, ridged, domain warp), érosion |
+| `recipe` | `crates/terrain/src/recipe.rs` | `TerrainRecipe`, `Feature`, `Side`, `RECIPE_VERSION` | Recette JSON écrite par l'IA (reliefs positionnés) |
+| `describe` | `crates/terrain/src/describe.rs` | `recipe_from_text`, `Interpretation` | Texte libre FR/EN → recette (déterministe) |
+| `spline` | `crates/terrain/src/spline.rs` | `TerrainSpline`, `SplineKind` | Routes (aplanit + peint) et rivières (creuse), Catmull-Rom |
+| `cave` | `crates/terrain/src/cave.rs` | `Cave` | Tunnels spline + rayon, maillage tube, trou dans le terrain |
+| `file` | `crates/terrain/src/file.rs` | `TerrainFile`, `TERRAIN_VERSION`, `TERRAIN_EXTENSION`, `stem_of` | `.seterrain` (JSON) + PNG 16 bits (hauteurs) + PNG (poids) |
+| `mesh`, `bake`, `glb` | `crates/terrain/src/mesh.rs`, `bake.rs`, `glb.rs` | `TerrainMesh`, `chunk_mesh`, `chunk_mesh_skirted`, `water_mesh`, `bake`, `bake_color`, `BakeOptions`, `BakeOutput`, `BakedChunk` | Chunks `.glb` (écrivain maison, texture cuite, LOD), plan d'eau, lus par `se_render::ModelData` |
+| `component` | `crates/terrain/src/component.rs` | `TerrainComponent`, `TERRAIN_COMPONENT`, `register_terrain_components` | Composant « Terrain » (enregistré dans l'éditeur et le client) |
+| `error` | `crates/terrain/src/error.rs` | `TerrainError` | Erreurs lisibles |
+
+Validation : `crates/mcp/tests/terrain_tools.rs` (l'IA crée par MCP une région 2 km × 2 km depuis un texte, cuit, capture aérienne, vérifie reliefs, lac, route plate, grotte).
 
 ### world (`se_world`)
 
@@ -549,6 +573,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `<langue>.json` | `se_i18n::Translator::load_dir` | — | `crates/i18n/src/translator.rs` |
 | réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
 | `audio/music.toml` (musique dynamique) | `se_audio::MusicConfig::load` | `MusicConfig::save` | `crates/audio/src/music.rs` |
+| `.seterrain` (+ PNG hauteurs / poids) | `se_terrain::TerrainFile` | `TerrainFile` | `crates/terrain/src/file.rs` |
 | `.seworld` (+ tuiles `.sescene`) | `se_world::WorldFile::load` | `WorldFile::to_json`, `Partition::write`, `WorldStreamer::write_back` | `crates/world/src/format.rs` |
 | `.seserver` | `se_net::ServerConfig::load` | (à la main) | `crates/net/src/config.rs` |
 | `.sedeploy` | `se_deploy::DeployTarget::load` | `DeployTarget::to_toml` (outil MCP `set_deploy_target`) | `crates/deploy/src/target.rs` |
