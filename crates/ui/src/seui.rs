@@ -12,6 +12,7 @@
 //! facultative après `@` (`accent@0.16`). Dimensions : nombre (unités virtuelles, écran de 1280 × 720)
 //! ou pourcentage (`"50%"`).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -45,6 +46,10 @@ pub struct ScreenDoc {
     /// Écran dessiné par-dessus le précédent (pause sur le HUD) au lieu de le remplacer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overlay: bool,
+    /// Préréglages : quand le choix `clé` prend la valeur `libellé`, les widgets listés reçoivent
+    /// leur valeur d'un coup (ex. `options.graphics.preset` = « Bas » → ombres, distance…).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub presets: BTreeMap<String, BTreeMap<String, BTreeMap<String, UiValue>>>,
     /// Racine.
     pub root: Node,
 }

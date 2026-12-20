@@ -62,7 +62,7 @@ fn list_brains(root: &Path) -> Vec<String> {
     out
 }
 
-fn json_of(content: &[se_mcp::ToolContent]) -> Value {
+pub(super) fn json_of(content: &[se_mcp::ToolContent]) -> Value {
     content
         .iter()
         .find_map(|c| match c {

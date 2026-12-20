@@ -123,6 +123,8 @@ const GROUPS: &[(&str, &[&str])] = &[
             "ui_open",
             "ui_get_screen",
             "ui_write_screen",
+            "ui_list_templates",
+            "ui_import_template",
         ],
     ),
     ("éditeur", &["select_entity", "focus_view", "clear_console"]),
@@ -231,6 +233,7 @@ const GROUPS: &[(&str, &[&str])] = &[
 const KEYWORDS: &[(&str, &str)] = &[
     // Phase 66 : mini IA locales.
     ("brain_", "mini IA"),
+    ("talk_", "mini IA"),
     // Phases 48+ : services de se_gameplay (préfixe = espace de noms Luau).
     ("inventory_", "gameplay"),
     ("wallet_", "gameplay"),
