@@ -8,6 +8,9 @@
 //! Phase 23 : matériaux étendus ([`MaterialOverride`]), shaders WGSL personnalisés,
 //! particules GPU, décals, styles d'image ([`EffectsRenderer`]).
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
+//!
+//! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
+//! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
 
 mod animation;
 mod builtin;
@@ -16,6 +19,8 @@ mod crowd;
 mod crowd_gpu;
 mod effects;
 mod light;
+mod lighting;
+mod lights_gpu;
 mod massive;
 mod material;
 mod model;
@@ -42,6 +47,10 @@ pub use effects::{
     StyleMode, StyleSettings,
 };
 pub use light::DirectionalLight;
+pub use lighting::{
+    MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
+    ProbeGrid, ReflectionProbe,
+};
 pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
@@ -53,8 +62,9 @@ pub use nature::{
     sun_transmittance,
 };
 pub use post::{
-    AntiAliasing, Bloom, ColorGrading, DepthOfField, EFFECT_NAMES, Exposure, MotionBlur,
-    PostSettings, Quality, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
+    MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
+    Tonemap, Vignette,
 };
 pub use raytrace::PathTraceSettings;
 pub use renderer::{

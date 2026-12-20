@@ -1,5 +1,5 @@
-// Phase 24 : ombre du soleil par requête de rayon (TLAS de la scène, groupe 0, liaison 6).
-@group(0) @binding(6) var tlas: acceleration_structure;
+// Phase 24 : ombre du soleil par requête de rayon (TLAS de la scène, groupe 0, liaison 12).
+@group(0) @binding(12) var tlas: acceleration_structure;
 
 fn rt_shadow(p: vec3<f32>, n_dot_l: f32) -> f32 {
     let dir = -normalize(scene.light_dir.xyz);

@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    Camera3d, Frame3d, ImageData, ModelData, ModelInstance, OffscreenRenderer, PathTraceSettings,
-    RenderError, Sky, Upscaling,
+    Camera3d, DirectionalLight, Frame3d, ImageData, ModelData, ModelInstance, OffscreenRenderer,
+    PathTraceSettings, PostSettings, Quality, RenderError, Sky, Upscaling,
 };
 
 fn save(name: &str, image: &ImageData) {
@@ -67,8 +67,15 @@ fn fsr_gives_forty_percent_more_fps_on_pixel_bound_scene() {
         ..Camera3d::look_at(Vec3::new(0.0, 3.0, 0.0), Vec3::new(10.0, 4.0, -30.0))
     };
     let sky = sky();
+    // Scène limitée par les pixels : préréglage « bas » (sans sondes de GI ni de reflets,
+    // dont le coût fixe ne dépend pas de la résolution) et sans cascades d'ombre.
+    let light = DirectionalLight {
+        shadows: false,
+        ..sky.light()
+    };
     let full = Frame3d {
-        light: sky.light(),
+        light,
+        post: PostSettings::preset(Quality::Low),
         sky: Some(sky),
         ..Frame3d::new(camera, &ground)
     };
@@ -79,6 +86,7 @@ fn fsr_gives_forty_percent_more_fps_on_pixel_bound_scene() {
     let fsr = Frame3d {
         light: full.light,
         sky: full.sky,
+        post: full.post.clone(),
         ..fsr
     };
     let t_full = frame_time(&mut renderer, &full);

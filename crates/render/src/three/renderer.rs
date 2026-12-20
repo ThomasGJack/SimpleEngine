@@ -1,19 +1,29 @@
 //! Moteur de rendu 3D : modèles sur le GPU, passe d'ombre, passe PBR en HDR, post-traitement.
 
 use std::collections::HashMap;
+use std::num::NonZeroU64;
 
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::crowd_gpu::CrowdRenderer;
 use super::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
+use super::lighting::{
+    self, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
+    ProbeGrid, ReflectionProbe,
+};
+use super::lights_gpu::{
+    DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture, LightsUniform,
+    MAIN_VIEW, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, VIEW_SLOTS,
+    fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer, write_slots,
+};
 use super::material::{MaterialOverride, OverrideGpu, ShaderId};
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
 use super::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
-    taa_jitter,
+    ShadowFilter, taa_jitter,
 };
 use super::raytrace::{PathTraceSettings, PathTracer, RayTracer, TraceInstance, TraceView};
 use super::upscale::{UpscaleMode, Upscaler, Upscaling};
@@ -25,7 +35,8 @@ use crate::{GpuContext, ImageData, RenderError};
 
 /// Format du tampon de profondeur (caméra et carte d'ombre).
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// Côté de la carte d'ombre, en pixels.
+/// Côté par défaut d'une cascade d'ombre du soleil, en pixels (réglable par
+/// `PostSettings::shadows.resolution`).
 pub const SHADOW_MAP_SIZE: u32 = 2048;
 
 /// Identifiant d'un modèle chargé dans un [`Renderer3d`].
@@ -125,6 +136,11 @@ pub struct Frame3d<'a> {
     pub upscaling: Upscaling,
     /// Phase 24 : ombres du soleil ray tracées (ignoré sur un GPU sans ray tracing).
     pub ray_traced_shadows: bool,
+    /// Lumières ponctuelles (phase 20) : les [`MAX_POINT_LIGHTS`] premières sont utilisées,
+    /// les [`MAX_SHADOWED_POINT_LIGHTS`] premières avec `shadows` projettent des ombres.
+    pub point_lights: &'a [PointLight],
+    /// Position de la sonde de réflexion (phase 20) ; `None` : au centre de la scène.
+    pub reflection_probe: Option<ReflectionProbe>,
 }
 
 impl<'a> Frame3d<'a> {
@@ -151,6 +167,8 @@ impl<'a> Frame3d<'a> {
             style: StyleSettings::default(),
             upscaling: Upscaling::default(),
             ray_traced_shadows: false,
+            point_lights: &[],
+            reflection_probe: None,
         }
     }
 }
@@ -275,6 +293,9 @@ struct DrawGroup {
     range: std::ops::Range<u32>,
 }
 
+/// Liaison de la TLAS dans le groupe 0 des pipelines à ombres RT (après celles de la scène).
+const RT_TLAS_BINDING: u32 = 12;
+
 /// Ray tracing matériel : structures d'accélération, pipelines PBR à ombres RT (par nombre
 /// d'échantillons MSAA), path tracer.
 struct RtState {
@@ -316,11 +337,35 @@ pub struct Renderer3d {
     joints: wgpu::Buffer,
     joint_capacity: usize,
     material_layout: wgpu::BindGroupLayout,
-    scene_buffer: wgpu::Buffer,
-    scene_group: wgpu::BindGroup,
+    /// Vues des passes (caméra principale, faces des sondes) : un [`SceneUniform`] par
+    /// emplacement, à décalage dynamique.
+    view_buffer: wgpu::Buffer,
+    lights_buffer: wgpu::Buffer,
+    /// Matrices des passes d'ombre (cascades, faces des lumières ponctuelles).
     shadow_buffer: wgpu::Buffer,
-    shadow_group: wgpu::BindGroup,
-    shadow_view: wgpu::TextureView,
+    groups: Groups,
+    groups_dirty: bool,
+    sun_shadows: DepthArray,
+    point_shadows: DepthArray,
+    sh_view: wgpu::TextureView,
+    _sh_texture: wgpu::Texture,
+    env: Option<EnvCube>,
+    dummy_cube: wgpu::TextureView,
+    _dummy_cube_texture: wgpu::Texture,
+    env_sampler: wgpu::Sampler,
+    /// Pipelines PBR des captures de sondes (statique, avec squelette) : une seule cible
+    /// HDR, sans MSAA.
+    capture_pipelines: [wgpu::RenderPipeline; 2],
+    gi_capture: Option<GiCapture>,
+    gi_project: wgpu::RenderPipeline,
+    gi_project_layout: wgpu::BindGroupLayout,
+    gi_params: wgpu::Buffer,
+    env_mip: wgpu::RenderPipeline,
+    env_mip_layout: wgpu::BindGroupLayout,
+    gi_grid: Option<ProbeGrid>,
+    gi_cursor: u32,
+    env_position: Option<Vec3>,
+    env_cursor: usize,
     sampler: wgpu::Sampler,
     white: wgpu::TextureView,
     _white_texture: wgpu::Texture,
@@ -366,29 +411,39 @@ fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
     ]
 }
 
-/// Liaisons du groupe 0 de la passe PBR (la variante RT ajoute la TLAS en liaison 6).
+/// Entrée de texture de profondeur.
+fn depth(binding: u32, view_dimension: wgpu::TextureViewDimension) -> wgpu::BindGroupLayoutEntry {
+    texture_entry(binding, wgpu::TextureSampleType::Depth, view_dimension)
+}
+
+/// Liaisons du groupe 0 de la passe PBR (la variante RT ajoute la TLAS en liaison 12).
 fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
     vec![
-        uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-        wgpu::BindGroupLayoutEntry {
-            binding: 1,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        },
-        wgpu::BindGroupLayoutEntry {
-            binding: 2,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-            count: None,
-        },
+        dynamic_entry(
+            0,
+            wgpu::ShaderStages::VERTEX_FRAGMENT,
+            std::mem::size_of::<SceneUniform>() as u64,
+        ),
+        depth(1, wgpu::TextureViewDimension::D2),
+        sampler_entry(2, wgpu::SamplerBindingType::Comparison),
         storage_entry(3),
         storage_entry(4),
         storage_entry_for(5, wgpu::ShaderStages::VERTEX_FRAGMENT),
+        // Phase 20 : lumières, cascades, ombres ponctuelles, sondes, reflets.
+        uniform_entry(6, wgpu::ShaderStages::FRAGMENT),
+        depth(7, wgpu::TextureViewDimension::D2Array),
+        depth(8, wgpu::TextureViewDimension::D2Array),
+        texture_entry(
+            9,
+            wgpu::TextureSampleType::Float { filterable: false },
+            wgpu::TextureViewDimension::D2,
+        ),
+        texture_entry(
+            10,
+            wgpu::TextureSampleType::Float { filterable: true },
+            wgpu::TextureViewDimension::Cube,
+        ),
+        sampler_entry(11, wgpu::SamplerBindingType::Filtering),
     ]
 }
 
@@ -499,23 +554,6 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGrou
     }
 }
 
-fn depth_texture(device: &wgpu::Device, label: &str, size: (u32, u32)) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width: size.0.max(1),
-            height: size.1.max(1),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    })
-}
-
 fn upload_rgba(
     gpu: &GpuContext,
     label: &str,
@@ -560,64 +598,303 @@ pub(crate) fn upload_rgba_format(
     ))
 }
 
-/// Groupes de liaison de la scène (passe PBR) et de la passe d'ombre.
-fn make_groups(
-    device: &wgpu::Device,
-    (scene_layout, shadow_layout): (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
-    (scene_buffer, shadow_buffer, joints, morph_weights): (
-        &wgpu::Buffer,
-        &wgpu::Buffer,
-        &wgpu::Buffer,
-        &wgpu::Buffer,
-    ),
-    (shadow_view, shadow_sampler): (&wgpu::TextureView, &wgpu::Sampler),
-    overrides: &wgpu::Buffer,
-) -> (wgpu::BindGroup, wgpu::BindGroup) {
-    let scene = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("se_render.scene3d_group"),
-        layout: scene_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: scene_buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(shadow_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(shadow_sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: joints.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: morph_weights.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 5,
-                resource: overrides.as_entire_binding(),
-            },
-        ],
-    });
+/// Uniforme à décalage dynamique (un emplacement de `size` octets par passe).
+fn dynamic_entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    size: u64,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: true,
+            min_binding_size: NonZeroU64::new(size),
+        },
+        count: None,
+    }
+}
+
+fn texture_entry(
+    binding: u32,
+    sample_type: wgpu::TextureSampleType,
+    view_dimension: wgpu::TextureViewDimension,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn sampler_entry(binding: u32, ty: wgpu::SamplerBindingType) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(ty),
+        count: None,
+    }
+}
+
+/// Liaison d'un emplacement de `size` octets d'un tampon à décalage dynamique.
+fn slot_binding(buffer: &wgpu::Buffer, size: u64) -> wgpu::BindingResource<'_> {
+    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+        buffer,
+        offset: 0,
+        size: NonZeroU64::new(size),
+    })
+}
+
+/// Décalage dynamique de l'emplacement `slot`.
+fn slot_offset(slot: u32) -> u32 {
+    slot * SLOT_STRIDE as u32
+}
+
+/// Groupes de liaison de la passe PBR, des captures de sondes et des passes d'ombre.
+struct Groups {
+    scene: wgpu::BindGroup,
+    /// Comme `scene`, mais avec une cubemap vide (on ne lit pas la sonde qu'on dessine).
+    capture: wgpu::BindGroup,
+    shadow: wgpu::BindGroup,
+}
+
+/// Ce que les groupes de liaison référencent.
+struct GroupInputs<'a> {
+    scene_layout: &'a wgpu::BindGroupLayout,
+    shadow_layout: &'a wgpu::BindGroupLayout,
+    view_buffer: &'a wgpu::Buffer,
+    lights_buffer: &'a wgpu::Buffer,
+    shadow_buffer: &'a wgpu::Buffer,
+    joints: &'a wgpu::Buffer,
+    morph_weights: &'a wgpu::Buffer,
+    overrides: &'a wgpu::Buffer,
+    sun_shadows: &'a DepthArray,
+    point_shadows: &'a wgpu::TextureView,
+    shadow_sampler: &'a wgpu::Sampler,
+    sh: &'a wgpu::TextureView,
+    env: &'a wgpu::TextureView,
+    dummy_cube: &'a wgpu::TextureView,
+    env_sampler: &'a wgpu::Sampler,
+}
+
+/// Liaisons du groupe 0 de la passe PBR (`env` : cubemap de la sonde de réflexion).
+fn scene_group_entries<'a>(
+    i: &GroupInputs<'a>,
+    env: &'a wgpu::TextureView,
+) -> Vec<wgpu::BindGroupEntry<'a>> {
+    // Liaison 1 : dernière cascade seule (ombre simple des shaders de foule).
+    let last_cascade = i
+        .sun_shadows
+        .layer_views
+        .last()
+        .unwrap_or(&i.sun_shadows.view);
+    let texture = wgpu::BindingResource::TextureView;
+    vec![
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: slot_binding(i.view_buffer, std::mem::size_of::<SceneUniform>() as u64),
+        },
+        wgpu::BindGroupEntry {
+            binding: 1,
+            resource: texture(last_cascade),
+        },
+        wgpu::BindGroupEntry {
+            binding: 2,
+            resource: wgpu::BindingResource::Sampler(i.shadow_sampler),
+        },
+        wgpu::BindGroupEntry {
+            binding: 3,
+            resource: i.joints.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 4,
+            resource: i.morph_weights.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 5,
+            resource: i.overrides.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 6,
+            resource: i.lights_buffer.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 7,
+            resource: texture(&i.sun_shadows.view),
+        },
+        wgpu::BindGroupEntry {
+            binding: 8,
+            resource: texture(i.point_shadows),
+        },
+        wgpu::BindGroupEntry {
+            binding: 9,
+            resource: texture(i.sh),
+        },
+        wgpu::BindGroupEntry {
+            binding: 10,
+            resource: texture(env),
+        },
+        wgpu::BindGroupEntry {
+            binding: 11,
+            resource: wgpu::BindingResource::Sampler(i.env_sampler),
+        },
+    ]
+}
+
+/// Groupes de liaison de la scène (passe PBR), des captures et des passes d'ombre.
+fn make_groups(device: &wgpu::Device, i: &GroupInputs<'_>) -> Groups {
+    let scene_group = |label: &str, env| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: i.scene_layout,
+            entries: &scene_group_entries(i, env),
+        })
+    };
     let shadow = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("se_render.shadow_group"),
-        layout: shadow_layout,
+        layout: i.shadow_layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: shadow_buffer.as_entire_binding(),
+                resource: slot_binding(i.shadow_buffer, 64),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: joints.as_entire_binding(),
+                resource: i.joints.as_entire_binding(),
             },
         ],
     });
-    (scene, shadow)
+    Groups {
+        scene: scene_group("se_render.scene3d_group", i.env),
+        capture: scene_group("se_render.capture3d_group", i.dummy_cube),
+        shadow,
+    }
+}
+
+/// Texture cube 1×1 noire (liaison quand la sonde de réflexion est éteinte).
+fn dummy_cube(device: &wgpu::Device) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("se_render.dummy_cube"),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 6,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: HDR_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::Cube),
+        ..Default::default()
+    });
+    (texture, view)
+}
+
+/// Texture des harmoniques sphériques des sondes (colonne = sonde, 3 lignes R, G, B).
+fn sh_texture(device: &wgpu::Device) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("se_render.gi_sh"),
+        size: wgpu::Extent3d {
+            width: MAX_GI_PROBES,
+            height: 3,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: SH_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    (texture, view)
+}
+
+/// Une passe de dessin de la scène vers une face de sonde.
+struct CapturePass<'a> {
+    color: &'a wgpu::TextureView,
+    depth: &'a wgpu::TextureView,
+    view_slot: u32,
+}
+
+/// La grille de sondes doit-elle être refaite (scène agrandie ou déplacée) ?
+fn grid_changed(old: Option<&ProbeGrid>, new: &ProbeGrid) -> bool {
+    match old {
+        None => true,
+        Some(old) => {
+            let tolerance = old.spacing.min_element() * 0.25;
+            old.counts != new.counts
+                || (old.origin - new.origin).abs().max_element() > tolerance
+                || (old.spacing - new.spacing).abs().max_element() > tolerance
+        }
+    }
+}
+
+/// Pipelines des captures de sondes (statique, avec squelette) : couleur HDR seule, sans
+/// MSAA (les sondes ne passent pas par le post-traitement).
+fn capture_set(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+) -> [wgpu::RenderPipeline; 2] {
+    let targets = [
+        Some(wgpu::ColorTargetState {
+            format: HDR_FORMAT,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        None,
+    ];
+    let make = |label: &str, vs: &str, skinned: bool| {
+        make_pipeline(
+            device,
+            label,
+            layout,
+            (shader, vs),
+            (skinned, 1),
+            Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &targets,
+            }),
+            (wgpu::DepthBiasState::default(), true, None),
+        )
+    };
+    [
+        make("se_render.probe_capture", "vs_main", false),
+        make("se_render.probe_capture_skinned", "vs_skinned", true),
+    ]
+}
+
+/// Éclairage préparé pour une image (phase 20).
+struct LightingPlan {
+    uniform: LightsUniform,
+    /// (emplacement, matrice) des passes d'ombre.
+    shadow_views: Vec<(u32, [[f32; 4]; 4])>,
+    cascade_count: u32,
+    /// Matrice de la dernière cascade (ombre simple des foules).
+    last_cascade: Mat4,
+    /// (couche de la carte des lumières ponctuelles, emplacement de la matrice).
+    point_passes: Vec<(u32, u32)>,
+    gi_on: bool,
+    /// Sondes à recapturer, triées.
+    gi_probes: Vec<u32>,
+    /// Constante d'hystérésis (part de l'ancienne valeur).
+    gi_blend: f32,
+    /// Remise à zéro des sondes avant la mise à jour.
+    gi_reset: bool,
+    env_faces: Vec<usize>,
 }
 
 fn override_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
@@ -797,6 +1074,14 @@ impl Renderer3d {
             source: wgpu::ShaderSource::Wgsl(include_str!("shadow.wgsl").into()),
         });
 
+        let gi_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.gi_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("gi.wgsl").into()),
+        });
+        let env_mip_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.env_mip_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("env_mip.wgsl").into()),
+        });
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.scene3d_layout"),
             entries: &scene_entries(),
@@ -833,8 +1118,30 @@ impl Renderer3d {
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.shadow_layout"),
             entries: &[
-                uniform_entry(0, wgpu::ShaderStages::VERTEX),
+                dynamic_entry(0, wgpu::ShaderStages::VERTEX, 64),
                 storage_entry(1),
+            ],
+        });
+        let gi_project_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.gi_project_layout"),
+            entries: &[
+                dynamic_entry(0, wgpu::ShaderStages::FRAGMENT, 16),
+                texture_entry(
+                    1,
+                    wgpu::TextureSampleType::Float { filterable: false },
+                    wgpu::TextureViewDimension::D2Array,
+                ),
+            ],
+        });
+        let env_mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.env_mip_layout"),
+            entries: &[
+                texture_entry(
+                    0,
+                    wgpu::TextureSampleType::Float { filterable: true },
+                    wgpu::TextureViewDimension::D2,
+                ),
+                sampler_entry(1, wgpu::SamplerBindingType::Filtering),
             ],
         });
 
@@ -883,24 +1190,48 @@ impl Renderer3d {
             (shadow_bias, true, None),
         );
 
-        let scene_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("se_render.scene3d_uniform"),
-            size: std::mem::size_of::<SceneUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let shadow_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("se_render.shadow_uniform"),
-            size: 64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let shadow_texture = depth_texture(
+        // Hystérésis : nouvelle valeur × (1 − h) + ancienne × h, h = constante de mélange.
+        let hysteresis = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::OneMinusConstant,
+            dst_factor: wgpu::BlendFactor::Constant,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let gi_project = fullscreen_pipeline(
             device,
-            "se_render.shadow_map",
-            (SHADOW_MAP_SIZE, SHADOW_MAP_SIZE),
+            "se_render.gi_project",
+            &gi_project_layout,
+            (&gi_shader, "fs_project"),
+            wgpu::ColorTargetState {
+                format: SH_FORMAT,
+                blend: Some(wgpu::BlendState {
+                    color: hysteresis,
+                    alpha: hysteresis,
+                }),
+                write_mask: wgpu::ColorWrites::ALL,
+            },
         );
-        let shadow_view = shadow_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let env_mip = fullscreen_pipeline(
+            device,
+            "se_render.env_mip",
+            &env_mip_layout,
+            (&env_mip_shader, "fs_downsample"),
+            wgpu::ColorTargetState {
+                format: HDR_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            },
+        );
+        let view_buffer = slot_buffer(device, "se_render.views3d", VIEW_SLOTS);
+        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", SHADOW_SLOTS);
+        let gi_params = slot_buffer(device, "se_render.gi_params", MAX_GI_PROBES / GI_CHUNK);
+        let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.lights3d"),
+            size: std::mem::size_of::<LightsUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sun_shadows = DepthArray::new(device, "se_render.sun_shadows", 1, 1);
+        let point_shadows = DepthArray::new(device, "se_render.point_shadows", 1, 6);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.shadow_sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -908,25 +1239,47 @@ impl Renderer3d {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
+        let env_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.env_sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let (sh_texture, sh_view) = sh_texture(device);
+        let (dummy_cube_texture, dummy_cube) = dummy_cube(device);
         let joint_capacity = 256;
         let joints = joint_buffer(device, joint_capacity);
         let override_capacity = 64;
         let overrides = override_buffer(device, override_capacity);
         let morph_weight_capacity = 1024;
         let morph_weights = weight_buffer(device, morph_weight_capacity);
-        let (scene_group, shadow_group) = make_groups(
+        let groups = make_groups(
             device,
-            (&scene_layout, &shadow_layout),
-            (&scene_buffer, &shadow_buffer, &joints, &morph_weights),
-            (&shadow_view, &shadow_sampler),
-            &overrides,
+            &GroupInputs {
+                scene_layout: &scene_layout,
+                shadow_layout: &shadow_layout,
+                view_buffer: &view_buffer,
+                lights_buffer: &lights_buffer,
+                shadow_buffer: &shadow_buffer,
+                joints: &joints,
+                morph_weights: &morph_weights,
+                overrides: &overrides,
+                sun_shadows: &sun_shadows,
+                point_shadows: &point_shadows.view,
+                shadow_sampler: &shadow_sampler,
+                sh: &sh_view,
+                env: &dummy_cube,
+                dummy_cube: &dummy_cube,
+                env_sampler: &env_sampler,
+            },
         );
         let rt = {
             let support = gpu.ray_tracing();
             support.ray_query.then(|| {
                 let mut entries = scene_entries();
                 entries.push(wgpu::BindGroupLayoutEntry {
-                    binding: 6,
+                    binding: RT_TLAS_BINDING,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::AccelerationStructure {
                         vertex_return: false,
@@ -992,6 +1345,7 @@ impl Renderer3d {
             ),
         )];
         let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
+        let capture_pipelines = capture_set(device, &pipeline_layout, &shader);
         let post = PostProcessor::new(gpu, target_format)?;
         Ok(Self {
             base_module: shader,
@@ -1019,11 +1373,30 @@ impl Renderer3d {
             joints,
             joint_capacity,
             material_layout,
-            scene_buffer,
-            scene_group,
+            view_buffer,
+            lights_buffer,
             shadow_buffer,
-            shadow_group,
-            shadow_view,
+            groups,
+            groups_dirty: false,
+            sun_shadows,
+            point_shadows,
+            sh_view,
+            _sh_texture: sh_texture,
+            env: None,
+            dummy_cube,
+            _dummy_cube_texture: dummy_cube_texture,
+            env_sampler,
+            capture_pipelines,
+            gi_capture: None,
+            gi_project,
+            gi_project_layout,
+            gi_params,
+            env_mip,
+            env_mip_layout,
+            gi_grid: None,
+            gi_cursor: 0,
+            env_position: None,
+            env_cursor: 0,
             sampler,
             white,
             _white_texture: white_texture,
@@ -1036,6 +1409,33 @@ impl Renderer3d {
             massive: MassiveRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
         })
+    }
+
+    /// Refait les groupes de liaison (après le changement d'une texture ou d'un tampon).
+    fn rebuild_groups(&mut self, device: &wgpu::Device) {
+        self.groups = make_groups(device, &self.group_inputs());
+        self.groups_dirty = false;
+    }
+
+    /// Ressources des groupes de liaison de la scène.
+    fn group_inputs(&self) -> GroupInputs<'_> {
+        GroupInputs {
+            scene_layout: &self.scene_layout,
+            shadow_layout: &self.shadow_layout,
+            view_buffer: &self.view_buffer,
+            lights_buffer: &self.lights_buffer,
+            shadow_buffer: &self.shadow_buffer,
+            joints: &self.joints,
+            morph_weights: &self.morph_weights,
+            overrides: &self.overrides,
+            sun_shadows: &self.sun_shadows,
+            point_shadows: &self.point_shadows.view,
+            shadow_sampler: &self.shadow_sampler,
+            sh: &self.sh_view,
+            env: self.env.as_ref().map_or(&self.dummy_cube, |e| &e.cube_view),
+            dummy_cube: &self.dummy_cube,
+            env_sampler: &self.env_sampler,
+        }
     }
 
     /// Niveau de qualité conseillé pour le GPU courant (détection automatique).
@@ -1666,18 +2066,7 @@ impl Renderer3d {
             regroup = true;
         }
         if regroup {
-            (self.scene_group, self.shadow_group) = make_groups(
-                &gpu.device,
-                (&self.scene_layout, &self.shadow_layout),
-                (
-                    &self.scene_buffer,
-                    &self.shadow_buffer,
-                    &self.joints,
-                    &self.morph_weights,
-                ),
-                (&self.shadow_view, &self.shadow_sampler),
-                &self.overrides,
-            );
+            self.groups_dirty = true;
         }
         gpu.queue
             .write_buffer(&self.morph_weights, 0, bytemuck::cast_slice(&weights));
@@ -1733,11 +2122,7 @@ impl Renderer3d {
                 existing: "aucun modèle de foule (Renderer3d::load_crowd_model)".to_owned(),
             });
         }
-        let (center, radius) = bounds.map_or((Vec3::ZERO, 10.0), |(min, max)| {
-            ((min + max) * 0.5, (max - min).length() * 0.5)
-        });
-        let light_vp = light.shadow_view_projection(center, radius);
-        let shadows = light.shadows && (!raw.is_empty() || crowd_shadows);
+        let empty = raw.is_empty();
         let view = frame.camera.view();
         let proj = frame.camera.projection(aspect);
         // TAA : décalage sous-pixel de la projection, différent à chaque image.
@@ -1752,79 +2137,75 @@ impl Renderer3d {
             -jitter_px[1] * 2.0 / size.1 as f32,
             0.0,
         ));
-        let uniform = SceneUniform {
+
+        // Phase 20 : cascades, lumières ponctuelles, sondes de GI et de réflexion.
+        let plan = self.plan_lighting(
+            gpu,
+            frame,
+            &settings,
+            (aspect, bounds, empty && !crowd_shadows),
+        );
+        if self.groups_dirty {
+            self.rebuild_groups(&gpu.device);
+        }
+        let main_view = SceneUniform {
             view_proj: (jitter_ndc * proj * view).to_cols_array_2d(),
-            light_view_proj: light_vp.to_cols_array_2d(),
-            camera_pos: frame.camera.position.extend(1.0).to_array(),
-            light_dir: light
-                .direction
-                .normalize_or(Vec3::NEG_Y)
-                .extend(if shadows { 1.0 } else { 0.0 })
+            light_view_proj: plan.last_cascade.to_cols_array_2d(),
+            // w : 0 pour la caméra principale, 1 pendant la capture d'une sonde.
+            camera_pos: frame.camera.position.extend(0.0).to_array(),
+            light_dir: plan.uniform.sun_dir,
+            light_color: (light.color * light.intensity.max(0.0))
+                .extend(1.0)
                 .to_array(),
-            light_color: (light.color * light.intensity).extend(1.0).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
             shadow: [
-                1.0 / SHADOW_MAP_SIZE as f32,
+                1.0 / self.sun_shadows.size as f32,
                 frame.sky.map_or(0.0, |s| s.snow_cover),
                 frame.time,
                 0.0,
             ],
         };
-        gpu.queue
-            .write_buffer(&self.scene_buffer, 0, bytemuck::bytes_of(&uniform));
-        gpu.queue.write_buffer(
-            &self.shadow_buffer,
-            0,
-            bytemuck::bytes_of(&light_vp.to_cols_array_2d()),
-        );
-
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("se_render.shadow_pass"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.shadow_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            if shadows {
-                pass.set_bind_group(0, &self.shadow_group, &[]);
-                pass.set_vertex_buffer(1, self.instances.slice(..));
-                for g in &groups {
-                    if let Some(model) = self.models.get(g.model.0 as usize) {
-                        for mesh in &model.meshes {
-                            match &mesh.skin {
-                                Some(skin) => {
-                                    pass.set_pipeline(&self.skinned_shadow_pipeline);
-                                    pass.set_vertex_buffer(2, skin.slice(..));
-                                }
-                                None => pass.set_pipeline(&self.shadow_pipeline),
-                            }
-                            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                            pass.set_index_buffer(
-                                mesh.indices.slice(..),
-                                wgpu::IndexFormat::Uint32,
-                            );
-                            pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
-                        }
-                    }
-                }
-                if let Some(crowd) = &self.crowd {
-                    crowd.draw_shadow(&mut pass, &self.shadow_group);
+        let capture_view = |view_proj: Mat4, position: Vec3| SceneUniform {
+            view_proj: view_proj.to_cols_array_2d(),
+            camera_pos: position.extend(1.0).to_array(),
+            ..main_view
+        };
+        let mut views = vec![(MAIN_VIEW, main_view)];
+        if let Some(grid) = &self.gi_grid {
+            for &probe in &plan.gi_probes {
+                let position = grid.position(probe);
+                let faces = lighting::cube_faces(position, 0.05, 200.0);
+                for (face, vp) in faces.iter().enumerate() {
+                    views.push((
+                        gi_view_slot(probe, face as u32),
+                        capture_view(*vp, position),
+                    ));
                 }
             }
         }
+        if let Some(position) = self.env_position {
+            let faces = lighting::cube_faces(position, 0.05, 500.0);
+            for &face in &plan.env_faces {
+                views.push((
+                    ENV_VIEW_BASE + face as u32,
+                    capture_view(faces[face], position),
+                ));
+            }
+        }
+        views.sort_by_key(|(slot, _)| *slot);
+        write_slots(&gpu.queue, &self.view_buffer, &views);
+        write_slots(&gpu.queue, &self.shadow_buffer, &plan.shadow_views);
+        gpu.queue
+            .write_buffer(&self.lights_buffer, 0, bytemuck::bytes_of(&plan.uniform));
+
+        self.shadow_passes(encoder, &groups, &plan, crowd_shadows);
+        self.gi_passes(gpu, encoder, frame, &groups, &plan);
+        self.env_passes(gpu, encoder, frame, &groups, &plan);
 
         // Phase 24 : TLAS de la scène pour les ombres ray tracées.
         self.rt_used = false;
-        let rt_group = if frame.ray_traced_shadows && shadows {
+        let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
+        let rt_group = if frame.ray_traced_shadows && sun_shadows {
             self.build_tlas(gpu, encoder, &order)
                 .and_then(|()| self.rt_scene_group(gpu))
         } else {
@@ -1857,7 +2238,7 @@ impl Renderer3d {
             encoder,
             frame,
             &groups,
-            raw.is_empty(),
+            empty,
             (msaa, late),
             rt_group.as_ref(),
         );
@@ -1884,8 +2265,18 @@ impl Renderer3d {
             reset: !frame.continuous,
             jitter_uv: [jitter_px[0] / size.0 as f32, jitter_px[1] / size.1 as f32],
             light_dir: light.direction,
-            contact_shadows: None,
-            gi_strength: 0.0,
+            contact_shadows: (settings.contact_shadows.enabled
+                && light.intensity > 0.0
+                && light.direction.y < 0.0)
+                .then_some((
+                    settings.contact_shadows.length,
+                    settings.contact_shadows.intensity,
+                )),
+            gi_strength: if plan.gi_on {
+                settings.gi.intensity
+            } else {
+                0.0
+            },
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
         };
@@ -1920,6 +2311,568 @@ impl Renderer3d {
             );
         }
         Ok(())
+    }
+
+    /// Prépare l'éclairage de l'image : cascades, lumières ponctuelles, textures d'ombre,
+    /// sondes à mettre à jour, uniforme des lumières.
+    fn plan_lighting(
+        &mut self,
+        gpu: &GpuContext,
+        frame: &Frame3d<'_>,
+        settings: &PostSettings,
+        (aspect, bounds, empty): (f32, Option<(Vec3, Vec3)>, bool),
+    ) -> LightingPlan {
+        let device = &gpu.device;
+        let light = &frame.light;
+        let sh = &settings.shadows;
+        let (min, max) = bounds.unwrap_or((Vec3::splat(-5.0), Vec3::splat(5.0)));
+        let center = (min + max) * 0.5;
+        let radius = ((max - min).length() * 0.5).max(1.0);
+        let sun_dir = light.direction.normalize_or(Vec3::NEG_Y);
+
+        // Soleil : cascades.
+        let sun_on = sh.enabled && light.shadows && !empty && light.intensity > 0.0;
+        let cascades = if sun_on {
+            lighting::cascades(
+                &frame.camera,
+                aspect,
+                sun_dir,
+                (sh.distance, sh.cascades as usize, sh.resolution),
+                radius,
+            )
+        } else {
+            Vec::new()
+        };
+        let sun_size = if sun_on {
+            (sh.resolution, sh.cascades)
+        } else {
+            (1, 1)
+        };
+        if (self.sun_shadows.size, self.sun_shadows.layers) != sun_size {
+            self.sun_shadows =
+                DepthArray::new(device, "se_render.sun_shadows", sun_size.0, sun_size.1);
+            self.groups_dirty = true;
+        }
+
+        // Lumières ponctuelles : les premières avec `shadows` reçoivent une cubemap d'ombre.
+        let points: Vec<&PointLight> = frame
+            .point_lights
+            .iter()
+            .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+            .take(MAX_POINT_LIGHTS)
+            .collect();
+        let point_shadows_on = sh.enabled && sh.point_shadows && !empty;
+        let mut shadowed: Vec<usize> = Vec::new();
+        let mut raw_points = [PointLightRaw::default(); MAX_POINT_LIGHTS];
+        for (i, p) in points.iter().enumerate() {
+            let slot =
+                if point_shadows_on && p.shadows && shadowed.len() < MAX_SHADOWED_POINT_LIGHTS {
+                    shadowed.push(i);
+                    (shadowed.len() - 1) as f32
+                } else {
+                    -1.0
+                };
+            raw_points[i] = PointLightRaw {
+                pos_range: p.position.extend(p.range).to_array(),
+                color_shadow: (p.color * p.intensity).extend(slot).to_array(),
+            };
+        }
+        let point_size = if shadowed.is_empty() {
+            (1, 6)
+        } else {
+            (sh.point_resolution, shadowed.len() as u32 * 6)
+        };
+        if (self.point_shadows.size, self.point_shadows.layers) != point_size {
+            self.point_shadows = DepthArray::new(
+                device,
+                "se_render.point_shadows",
+                point_size.0,
+                point_size.1,
+            );
+            self.groups_dirty = true;
+        }
+        let mut point_vp = [[[0.0; 4]; 4]; MAX_SHADOWED_POINT_LIGHTS * 6];
+        let mut shadow_views: Vec<(u32, [[f32; 4]; 4])> = cascades
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (i as u32, c.view_proj.to_cols_array_2d()))
+            .collect();
+        let mut point_passes = Vec::new();
+        for (slot, &index) in shadowed.iter().enumerate() {
+            let p = points[index];
+            for (face, vp) in lighting::point_faces(p.position, p.range)
+                .iter()
+                .enumerate()
+            {
+                let cols = vp.to_cols_array_2d();
+                point_vp[slot * 6 + face] = cols;
+                shadow_views.push((point_shadow_slot(slot, face), cols));
+                point_passes.push(((slot * 6 + face) as u32, point_shadow_slot(slot, face)));
+            }
+        }
+
+        // GI par sondes : grille ajustée à la scène, mise à jour progressive.
+        let gi_on = settings.gi.enabled && !empty;
+        let mut gi_probes = Vec::new();
+        let mut gi_blend = 0.0;
+        let mut gi_reset = false;
+        if gi_on {
+            let grid = ProbeGrid::fit(min, max, settings.gi.probe_spacing);
+            let changed = grid_changed(self.gi_grid.as_ref(), &grid);
+            if changed {
+                self.gi_grid = Some(grid);
+                self.gi_cursor = 0;
+            }
+            let count = self.gi_grid.map_or(0, |g| g.len());
+            if changed || !frame.continuous {
+                gi_probes = (0..count).collect();
+                gi_reset = true;
+            } else {
+                let n = settings.gi.probes_per_frame.clamp(1, count.max(1));
+                gi_probes = (0..n).map(|i| (self.gi_cursor + i) % count).collect();
+                gi_probes.sort_unstable();
+                gi_probes.dedup();
+                self.gi_cursor = (self.gi_cursor + n) % count;
+                gi_blend = settings.gi.hysteresis;
+            }
+            if self.gi_capture.is_none() {
+                self.gi_capture = Some(GiCapture::new(device));
+            }
+        } else {
+            self.gi_grid = None;
+        }
+
+        // Sonde de réflexion.
+        let reflections_on = settings.reflections.enabled && !empty;
+        let mut env_faces = Vec::new();
+        if reflections_on {
+            let size = settings.reflections.resolution.clamp(8, 1024);
+            if self.env.as_ref().is_none_or(|e| e.size != size) {
+                self.env = Some(EnvCube::new(device, size));
+                self.groups_dirty = true;
+            }
+            let position = frame
+                .reflection_probe
+                .map_or(Vec3::new(center.x, min.y + 1.5, center.z), |p| p.position);
+            let moved = self
+                .env_position
+                .is_none_or(|old| old.distance(position) > 0.25);
+            if moved {
+                self.env_position = Some(position);
+            }
+            let all_captured = self
+                .env
+                .as_ref()
+                .is_some_and(|e| e.captured.iter().all(|c| *c));
+            if moved || !frame.continuous || !all_captured {
+                env_faces = (0..6).collect();
+            } else {
+                env_faces = vec![self.env_cursor];
+                self.env_cursor = (self.env_cursor + 1) % 6;
+            }
+        } else if self.env.is_some() {
+            self.env = None;
+            self.env_position = None;
+            self.groups_dirty = true;
+        }
+
+        let forward = (frame.camera.target - frame.camera.position).normalize_or(Vec3::NEG_Z);
+        let mut cascade_vp = [[[0.0; 4]; 4]; MAX_CASCADES];
+        let mut cascade_far = [0.0; 4];
+        let mut cascade_texel = [0.0; 4];
+        for (i, c) in cascades.iter().enumerate() {
+            cascade_vp[i] = c.view_proj.to_cols_array_2d();
+            cascade_far[i] = c.far;
+            cascade_texel[i] = c.texel;
+        }
+        let grid = self.gi_grid.filter(|_| gi_on);
+        // Couleur du ciel (reflets sans sonde) : brouillard du ciel physique, sinon le fond.
+        let [r, g, b] = frame.sky.map_or(
+            [
+                frame.clear_color[0] as f32,
+                frame.clear_color[1] as f32,
+                frame.clear_color[2] as f32,
+            ],
+            |s| s.fog_color().to_array(),
+        );
+        let uniform = LightsUniform {
+            sun_dir: sun_dir.extend(f32::from(u8::from(sun_on))).to_array(),
+            sun_color: (light.color * light.intensity.max(0.0))
+                .extend(1.0)
+                .to_array(),
+            ambient: light
+                .ambient
+                .extend(f32::from(u8::from(grid.is_some())))
+                .to_array(),
+            sky: [
+                r,
+                g,
+                b,
+                if reflections_on {
+                    settings.reflections.intensity
+                } else {
+                    0.0
+                },
+            ],
+            main_cam_pos: frame
+                .camera
+                .position
+                .extend(cascades.len() as f32)
+                .to_array(),
+            main_cam_fwd: forward
+                .extend(if sh.filter == ShadowFilter::Pcss {
+                    1.0
+                } else {
+                    0.0
+                })
+                .to_array(),
+            cascade_vp,
+            cascade_far,
+            cascade_texel,
+            shadow: [
+                1.0 / self.sun_shadows.size as f32,
+                sh.softness,
+                points.len() as f32,
+                1.0 / self.point_shadows.size as f32,
+            ],
+            points: raw_points,
+            point_vp,
+            gi_origin: grid
+                .map_or(Vec3::ZERO, |g| g.origin)
+                .extend(settings.gi.intensity)
+                .to_array(),
+            gi_spacing: grid.map_or(Vec3::ONE, |g| g.spacing).extend(0.0).to_array(),
+            gi_counts: {
+                let [x, y, z] = grid.map_or([1, 1, 1], |g| g.counts);
+                [x as f32, y as f32, z as f32, 0.0]
+            },
+            probe: self
+                .env_position
+                .unwrap_or(Vec3::ZERO)
+                .extend(self.env.as_ref().map_or(0.0, |e| (e.mips - 1) as f32))
+                .to_array(),
+        };
+        LightingPlan {
+            uniform,
+            shadow_views,
+            cascade_count: cascades.len() as u32,
+            last_cascade: cascades.last().map_or(Mat4::IDENTITY, |c| c.view_proj),
+            point_passes,
+            gi_on: grid.is_some(),
+            gi_probes,
+            gi_blend,
+            gi_reset,
+            env_faces,
+        }
+    }
+
+    /// Dessine les maillages des groupes (ombres : sans matériau ; captures : opaques).
+    fn draw_models(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        groups: &[DrawGroup],
+        [pipeline, skinned]: [&wgpu::RenderPipeline; 2],
+        materials: bool,
+    ) {
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        for g in groups.iter().filter(|g| !materials || !g.transparent) {
+            let Some(model) = self.models.get(g.model.0 as usize) else {
+                continue;
+            };
+            for mesh in &model.meshes {
+                match &mesh.skin {
+                    Some(skin) => {
+                        pass.set_pipeline(skinned);
+                        pass.set_vertex_buffer(2, skin.slice(..));
+                    }
+                    None => pass.set_pipeline(pipeline),
+                }
+                if materials {
+                    let Some(material) = model.materials.get(mesh.material) else {
+                        continue;
+                    };
+                    pass.set_bind_group(1, material, &[]);
+                }
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+            }
+        }
+    }
+
+    /// Cartes d'ombre : une passe par cascade du soleil (foule comprise) et par face de
+    /// lumière ponctuelle.
+    fn shadow_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        groups: &[DrawGroup],
+        plan: &LightingPlan,
+        crowd_shadows: bool,
+    ) {
+        let sun =
+            (0..plan.cascade_count).map(|i| (&self.sun_shadows.layer_views[i as usize], i, true));
+        let points = plan
+            .point_passes
+            .iter()
+            .map(|&(layer, slot)| (&self.point_shadows.layer_views[layer as usize], slot, false));
+        for (view, slot, is_sun) in sun.chain(points) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.shadow_pass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
+            self.draw_models(
+                &mut pass,
+                groups,
+                [&self.shadow_pipeline, &self.skinned_shadow_pipeline],
+                false,
+            );
+            if is_sun
+                && crowd_shadows
+                && let Some(crowd) = &self.crowd
+            {
+                crowd.draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+            }
+        }
+    }
+
+    /// Dessine la scène vers une face de sonde (couleur HDR seule).
+    fn capture_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        groups: &[DrawGroup],
+        target: &CapturePass<'_>,
+    ) {
+        // Fond vu par les sondes : couleur du ciel physique (brouillard) s'il y en a un.
+        let [r, g, b, a] = frame.sky.map_or(frame.clear_color, |sky| {
+            let c = sky.fog_color().as_dvec3();
+            [c.x, c.y, c.z, 1.0]
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.probe_capture"),
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: target.color,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                }),
+                None,
+            ],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: target.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.groups.capture, &[slot_offset(target.view_slot)]);
+        let [pipeline, skinned] = &self.capture_pipelines;
+        self.draw_models(&mut pass, groups, [pipeline, skinned], true);
+    }
+
+    /// Sondes de GI : capture des 6 faces par lots, puis projection en harmoniques sphériques.
+    fn gi_passes(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        groups: &[DrawGroup],
+        plan: &LightingPlan,
+    ) {
+        let Some(capture) = self.gi_capture.as_ref().filter(|_| plan.gi_on) else {
+            return;
+        };
+        if plan.gi_reset {
+            // Repart de zéro : rendu déterministe (une capture isolée ne dépend pas des
+            // images précédentes).
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.gi_clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.sh_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        }
+        // Lots de sondes consécutives (une colonne SH par sonde, une couche par face).
+        let mut chunks: Vec<&[u32]> = Vec::new();
+        let mut start = 0;
+        for i in 1..=plan.gi_probes.len() {
+            let split = i == plan.gi_probes.len()
+                || plan.gi_probes[i] != plan.gi_probes[i - 1] + 1
+                || i - start == GI_CHUNK as usize;
+            if split {
+                chunks.push(&plan.gi_probes[start..i]);
+                start = i;
+            }
+        }
+        chunks.truncate((MAX_GI_PROBES / GI_CHUNK) as usize);
+        let params: Vec<(u32, [u32; 4])> = chunks
+            .iter()
+            .enumerate()
+            .map(|(i, chunk)| (i as u32, [chunk[0], GI_CAPTURE_SIZE, 0, 0]))
+            .collect();
+        write_slots(&gpu.queue, &self.gi_params, &params);
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.gi_project_group"),
+            layout: &self.gi_project_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: slot_binding(&self.gi_params, 16),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&capture.array_view),
+                },
+            ],
+        });
+        for (chunk_index, chunk) in chunks.iter().enumerate() {
+            // Les sondes d'un lot doivent être consécutives (une colonne par sonde).
+            let first = chunk[0];
+            for &probe in chunk.iter() {
+                for face in 0..6 {
+                    let layer = ((probe - first) * 6 + face) as usize;
+                    let Some(color) = capture.layer_views.get(layer) else {
+                        continue;
+                    };
+                    self.capture_pass(
+                        encoder,
+                        frame,
+                        groups,
+                        &CapturePass {
+                            color,
+                            depth: &capture.depth,
+                            view_slot: gi_view_slot(probe, face),
+                        },
+                    );
+                }
+            }
+            let last = chunk[chunk.len() - 1];
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.gi_project"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.sh_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.gi_project);
+            pass.set_blend_constant(wgpu::Color {
+                r: f64::from(plan.gi_blend),
+                g: f64::from(plan.gi_blend),
+                b: f64::from(plan.gi_blend),
+                a: f64::from(plan.gi_blend),
+            });
+            pass.set_bind_group(0, &group, &[slot_offset(chunk_index as u32)]);
+            pass.set_viewport(first as f32, 0.0, (last - first + 1) as f32, 3.0, 0.0, 1.0);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// Sonde de réflexion : capture des faces demandées puis chaîne de mips de ces faces.
+    fn env_passes(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        groups: &[DrawGroup],
+        plan: &LightingPlan,
+    ) {
+        let Some(env) = self.env.as_ref() else {
+            return;
+        };
+        for &face in &plan.env_faces {
+            self.capture_pass(
+                encoder,
+                frame,
+                groups,
+                &CapturePass {
+                    color: &env.face_mips[face][0],
+                    depth: &env.depth,
+                    view_slot: ENV_VIEW_BASE + face as u32,
+                },
+            );
+            for mip in 1..env.mips as usize {
+                let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("se_render.env_mip_group"),
+                    layout: &self.env_mip_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(
+                                &env.face_mips[face][mip - 1],
+                            ),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.env_sampler),
+                        },
+                    ],
+                });
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("se_render.env_mip"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &env.face_mips[face][mip],
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&self.env_mip);
+                pass.set_bind_group(0, &group, &[]);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        if let Some(env) = self.env.as_mut() {
+            for &face in &plan.env_faces {
+                env.captured[face] = true;
+            }
+        }
     }
 
     /// Cibles couleur HDR + normales de la scène (multiéchantillonnées si MSAA, avec leur
@@ -2004,7 +2957,7 @@ impl Renderer3d {
         }
         self.massive.draw(&mut pass, msaa);
         if let Some(crowd) = &self.crowd {
-            crowd.draw_main(&mut pass, &self.scene_group, msaa);
+            crowd.draw_main(&mut pass, &self.groups.scene, msaa);
         }
         if !empty {
             self.draw_groups(&mut pass, groups, false, rt_group, msaa);
@@ -2098,39 +3051,16 @@ impl Renderer3d {
     fn rt_scene_group(&self, gpu: &GpuContext) -> Option<wgpu::BindGroup> {
         let rt = self.rt.as_ref()?;
         let tlas = rt.tracer.tlas()?;
+        let inputs = self.group_inputs();
+        let mut entries = scene_group_entries(&inputs, inputs.env);
+        entries.push(wgpu::BindGroupEntry {
+            binding: RT_TLAS_BINDING,
+            resource: wgpu::BindingResource::AccelerationStructure(tlas),
+        });
         Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.scene3d_rt_group"),
             layout: &rt.scene_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.scene_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&self.shadow_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.shadow_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.joints.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: self.morph_weights.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: self.overrides.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::AccelerationStructure(tlas),
-                },
-            ],
+            entries: &entries,
         }))
     }
 
@@ -2215,7 +3145,12 @@ impl Renderer3d {
                 }
                 _ => None,
             };
-            pass.set_bind_group(0, rt.map_or(&self.scene_group, |(group, _)| group), &[]);
+            let offset = [slot_offset(MAIN_VIEW)];
+            pass.set_bind_group(
+                0,
+                rt.map_or(&self.groups.scene, |(group, _)| group),
+                &offset,
+            );
             let set = match rt {
                 Some((_, set)) => set,
                 None => g
@@ -2248,12 +3183,12 @@ impl Renderer3d {
                 pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
                 if g.outline && !transparent {
                     if rt.is_some() {
-                        pass.set_bind_group(0, &self.scene_group, &[]);
+                        pass.set_bind_group(0, &self.groups.scene, &offset);
                     }
                     pass.set_pipeline(if skinned { outline_skinned } else { outline });
                     pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
                     if let Some((group, _)) = rt {
-                        pass.set_bind_group(0, group, &[]);
+                        pass.set_bind_group(0, group, &offset);
                     }
                 }
             }
@@ -2361,6 +3296,9 @@ mod tests {
         assert_eq!(std::mem::size_of::<SkinVertex>(), 32);
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
         assert_eq!(std::mem::size_of::<MaterialUniform>(), 48);
+        // Un emplacement de vue (décalage dynamique) par passe.
+        assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
+        assert!(std::mem::size_of::<SceneUniform>() as u64 <= SLOT_STRIDE);
         assert_eq!(std::mem::size_of::<MorphInfo>(), 272);
     }
 }
