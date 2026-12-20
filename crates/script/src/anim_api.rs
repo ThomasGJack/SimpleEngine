@@ -8,6 +8,11 @@
 //! - `anim.play_emote(id, clip, masque?)` : émote, masque = liste d'os racines.
 //! - `anim.ragdoll(id, impulsion?)` : ragdoll, impulsion = `{x, y, z}` en m/s.
 //! - `anim.start_interaction(a, b, clip?)` : interaction à deux (défaut : poignée de main).
+//! - `anim.push(id, vitesse, os?)` : poussée du ragdoll actif (phase 33 bis), vitesse =
+//!   `{x, y, z}` en m/s ; il titube, se rattrape ou tombe en se protégeant, puis se relève.
+//! - `anim.trip(id, sens)` : croc-en-jambe (pieds balayés dans `sens`).
+//! - `anim.ragdoll_state(id)` : `"standing"`, `"stumbling"`, `"falling"`, `"down"` ou
+//!   `"getting_up"` (`"standing"` sans ragdoll actif).
 
 use mlua::{Lua, Scope, Table, Value as LuaValue};
 use se_command::Command;
@@ -64,6 +69,51 @@ fn set_param(ctx: &ApiContext<'_>, id: &LuaValue, name: &str, value: f64) -> mlu
     set(ctx, id, "AnimGraph", graph)
 }
 
+fn vec3(t: Option<Table>) -> mlua::Result<[f64; 3]> {
+    Ok(match t {
+        Some(t) => [
+            t.get::<Option<f64>>("x")?.unwrap_or(0.0),
+            t.get::<Option<f64>>("y")?.unwrap_or(0.0),
+            t.get::<Option<f64>>("z")?.unwrap_or(0.0),
+        ],
+        None => [0.0; 3],
+    })
+}
+
+/// Composant `ActiveRagdoll` actuel (objet vide s'il manque : valeurs par défaut).
+fn active_ragdoll(ctx: &ApiContext<'_>, id: &LuaValue) -> mlua::Result<Value> {
+    let eid = to_id(id)?;
+    let mut world = ctx.world.borrow_mut();
+    let e = se_command::entity_by_id(&mut world, eid).map_err(runtime)?;
+    if !ctx.registry.contains("ActiveRagdoll") {
+        return Err(mlua::Error::runtime(
+            "anim : ragdoll actif non installé (se_anim::install_anim)",
+        ));
+    }
+    Ok(ctx
+        .registry
+        .get(&world, e, "ActiveRagdoll")
+        .map_err(runtime)?
+        .unwrap_or_else(|| json!({})))
+}
+
+fn ragdoll_impulse(
+    ctx: &ApiContext<'_>,
+    id: &LuaValue,
+    field: &str,
+    v: [f64; 3],
+    bone: Option<String>,
+) -> mlua::Result<()> {
+    let mut rag = active_ragdoll(ctx, id)?;
+    if let Some(o) = rag.as_object_mut() {
+        o.insert(field.to_owned(), json!(v));
+        if let Some(b) = bone {
+            o.insert("push_bone".into(), json!(b));
+        }
+    }
+    set(ctx, id, "ActiveRagdoll", rag)
+}
+
 /// Table `anim`, valable le temps d'un tick.
 pub(crate) fn anim_table<'scope, 'env: 'scope, 'w>(
     lua: &Lua,
@@ -106,6 +156,31 @@ pub(crate) fn anim_table<'scope, 'env: 'scope, 'w>(
                 None => [0.0; 3],
             };
             set(ctx, &id, "Ragdoll", json!({ "active": true, "impulse": v }))
+        })?,
+    )?;
+    anim.set(
+        "push",
+        scope.create_function(
+            |_, (id, v, bone): (LuaValue, Option<Table>, Option<String>)| {
+                ragdoll_impulse(ctx, &id, "push", vec3(v)?, bone)
+            },
+        )?,
+    )?;
+    anim.set(
+        "trip",
+        scope.create_function(|_, (id, v): (LuaValue, Option<Table>)| {
+            ragdoll_impulse(ctx, &id, "trip", vec3(v)?, None)
+        })?,
+    )?;
+    anim.set(
+        "ragdoll_state",
+        scope.create_function(|_, id: LuaValue| {
+            let rag = active_ragdoll(ctx, &id)?;
+            Ok(rag
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("standing")
+                .to_owned())
         })?,
     )?;
     anim.set(

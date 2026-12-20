@@ -4,7 +4,8 @@
 //! 1. relit les graphes modifiés sur le disque ;
 //! 2. côté autorité (serveur, jeu local) : place et avance les interactions à deux ;
 //! 3. avance les graphes d'animation et les émotes (émote retirée à la fin du clip) ;
-//! 4. met à jour l'IK des pieds (verrous, bassin) et le ragdoll d'après la pose du tick.
+//! 4. met à jour l'IK des pieds (verrous, bassin), le ragdoll et le ragdoll actif (autorité
+//!    seulement : il déplace le personnage quand il se relève) d'après la pose du tick.
 //!
 //! Entités traitées dans l'ordre des [`EntityId`] (puis des `Entity`) : déterministe.
 
@@ -17,6 +18,7 @@ use se_command::EntityId;
 use se_core::{Engine, FixedStep, Tick};
 use se_ecs::{ComponentRegistry, EcsError, Model3d, Transform3d};
 
+use crate::active_ragdoll::{self, ActiveRagdoll};
 use crate::assets::AnimAssets;
 use crate::emote::Emote;
 use crate::eval::base_pose;
@@ -40,7 +42,7 @@ impl Default for AnimSettings {
 }
 
 /// Enregistre les composants de l'animation avancée (scènes, MCP, réplication) :
-/// `AnimGraph`, `Emote`, `FootIk`, `Ragdoll`, `Interaction`.
+/// `AnimGraph`, `Emote`, `FootIk`, `Ragdoll`, `Interaction`, `ActiveRagdoll`.
 ///
 /// # Errors
 /// [`EcsError::DuplicateName`] si déjà enregistrés.
@@ -49,7 +51,8 @@ pub fn register_anim_components(registry: &mut ComponentRegistry) -> Result<(), 
     registry.register::<Emote>("Emote")?;
     registry.register::<FootIk>("FootIk")?;
     registry.register::<Ragdoll>("Ragdoll")?;
-    registry.register::<Interaction>("Interaction")
+    registry.register::<Interaction>("Interaction")?;
+    registry.register::<ActiveRagdoll>("ActiveRagdoll")
 }
 
 /// Installe l'animation avancée : composants, cache [`AnimAssets`] (dossier `assets_root`,
@@ -79,6 +82,7 @@ type Animated = Or<(
     With<FootIk>,
     With<Ragdoll>,
     With<Interaction>,
+    With<ActiveRagdoll>,
 )>;
 
 /// Entités animées (avec `Model3d`), dans l'ordre des `EntityId`.
@@ -124,6 +128,20 @@ pub fn advance_local(world: &mut World, dt: f32, server_tick: Option<f64>) {
     }
     if dt > 0.0 {
         step_world(world, dt, false);
+    }
+}
+
+/// Sol du monde, sinon plan à la hauteur du personnage (scène sans `Collider3d` sous lui).
+struct OrFlat<'a> {
+    world: WorldGround<'a>,
+    flat: FlatGround,
+}
+
+impl GroundQuery for OrFlat<'_> {
+    fn ground_height(&self, x: f32, z: f32, from_y: f32) -> Option<f32> {
+        self.world
+            .ground_height(x, z, from_y)
+            .or_else(|| self.flat.ground_height(x, z, from_y))
     }
 }
 
@@ -184,6 +202,7 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
     let provider = world.get_resource::<GroundProvider>().copied();
     let mut feet: Vec<(Entity, FootIk)> = Vec::new();
     let mut rags: Vec<(Entity, Ragdoll)> = Vec::new();
+    let mut actives: Vec<(Entity, ActiveRagdoll, Option<glam::Vec3>)> = Vec::new();
     if let Some(assets) = world.get_resource::<AnimAssets>() {
         for &e in &entities {
             let Ok(entity) = world.get_entity(e) else {
@@ -197,7 +216,10 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
             };
             let root = root_of(world, e);
             let flat = FlatGround(root.w_axis.y);
-            let world_ground = WorldGround { world, provider };
+            let world_ground = OrFlat {
+                world: WorldGround { world, provider },
+                flat,
+            };
             let ground: &dyn GroundQuery = if provider.is_some() {
                 &world_ground
             } else {
@@ -223,6 +245,19 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
                     continue;
                 }
             }
+            // Ragdoll actif : décidé par l'autorité seule, les clients affichent la réplique.
+            if authority && let Some(rag) = entity.get::<ActiveRagdoll>() {
+                let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
+                let targets = pose.globals(&skeleton, root);
+                let mut next = rag.clone();
+                let outcome = active_ragdoll::step(&mut next, &skeleton, &targets, ground, dt);
+                if next != *rag || outcome.new_root.is_some() {
+                    actives.push((e, next.clone(), outcome.new_root));
+                }
+                if next.drives_pose() {
+                    continue;
+                }
+            }
             if let Some(fik) = entity.get::<FootIk>() {
                 let base = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
                 let mut next = fik.clone();
@@ -240,6 +275,16 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
     }
     for (e, r) in rags {
         if let Ok(mut entity) = world.get_entity_mut(e) {
+            entity.insert(r);
+        }
+    }
+    for (e, r, new_root) in actives {
+        if let Ok(mut entity) = world.get_entity_mut(e) {
+            if let Some(root) = new_root
+                && let Some(mut t) = entity.get_mut::<Transform3d>()
+            {
+                t.translation = root;
+            }
             entity.insert(r);
         }
     }

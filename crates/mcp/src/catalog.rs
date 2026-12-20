@@ -162,6 +162,10 @@ const GROUPS: &[(&str, &[&str])] = &[
             "anim_foot_ik",
             "anim_start_interaction",
             "anim_retarget",
+            "ragdoll_push",
+            "ragdoll_trip",
+            "ragdoll_settings",
+            "ragdoll_state",
         ],
     ),
     (
