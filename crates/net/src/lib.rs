@@ -29,19 +29,22 @@ pub use bots::BotBrain;
 pub use client::{ClientOptions, ClientState, NetClient, RemoteEntity, UpdateNotice};
 pub use config::{RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, ServerConfig};
 pub use error::NetError;
-pub use interpolation::{InterpolationBuffer, ServerClock};
+pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
 pub use lag::{LagSettings, LaggySocket};
 pub use layer::{DEFAULT_LAYER, Layer};
 pub use movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, apply_input, player_color,
+    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, apply_input, apply_input_facing,
+    from_plane, plane_of, player_color, yaw_towards,
 };
 pub use protocol::{
-    ClientMessage, InputFrame, NETCODE_PROTOCOL_ID, PROTOCOL_VERSION, RejectReason, ServerMessage,
+    ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind,
+    PROTOCOL_VERSION, RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, ServerMessage,
     Snapshot, SnapshotEntity, connection_config,
 };
-pub use replication::ReplicationRegistry;
+pub use replication::{LOCAL_FIELDS, ReplicationRegistry, TRANSFORM3D};
 pub use server::handoff::{Arrival, ExportedKind, ExportedViewer, NET_ID_STRIDE, OwnedViewer};
 pub use server::{
-    Bot, NetServer, PlayerSession, ServerEvent, SessionLoader, SessionToken, ViewerStats,
+    Bot, JoinFilter, NetServer, PlayerSession, ServerEvent, SessionLoader, SessionToken,
+    ViewerInfo, ViewerStats,
 };
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};
