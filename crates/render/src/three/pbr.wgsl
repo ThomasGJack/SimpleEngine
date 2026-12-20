@@ -656,7 +656,13 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         // Lueur (phase 70) : irradiance du cache de radiance (reflets diffus), décalée vers
         // la normale et la caméra contre les fuites de lumière.
         let kd_amb = (vec3<f32>(1.0) - fresnel_schlick(n_dot_v, f0)) * (1.0 - metallic);
-        let li = lueur_irradiance(in.world_pos, n, normalize(n * 0.6 + v * 0.4), 0.75);
+        // Surfaces de la scène : irradiance du cache monde (8 voxels). Objets sans champ
+        // (personnages, loin des surfaces) : sondes du cache de radiance.
+        var li = lueur_surface_irradiance(in.world_pos, n);
+        if li.a < 0.25 {
+            let probes = lueur_irradiance(in.world_pos, n, normalize(n * 0.6 + v * 0.4), 0.75);
+            li = vec4<f32>(mix(probes.rgb, li.rgb, li.a * 4.0), probes.a);
+        }
         if li.a > 0.0 {
             ambient_diffuse = (li.rgb * lueur.settings.w / PI + scene.ambient.rgb * 0.05) * base.rgb * kd_amb;
         }

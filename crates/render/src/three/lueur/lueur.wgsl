@@ -169,6 +169,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     if field.r > voxel * 1.5 {
         for (var face = 0; face < 6; face++) {
             textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(0u));
+            textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(LUEUR_BURIED));
         }
         return;
     }
@@ -184,6 +185,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
         // face (de l'autre côté du mur) fuirait par elle. Marquée pour être ignorée.
         if lueur_distance(start).x < -voxel * 0.25 {
             textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(LUEUR_BURIED));
+            textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(LUEUR_BURIED));
             continue;
         }
         var e = vec3<f32>(0.0);
@@ -212,6 +214,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
         // Lumière indirecte (image précédente) : un rebond de plus à chaque image.
         let irr = lueur_irradiance(p + n * voxel * 0.5, n, n, 0.0);
         e += irr.rgb;
+        textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(lueur_pack_rgb9e5(irr.rgb)));
         let radiance = albedo * e / LUEUR_PI;
         textureStore(cache_out, lueur_cache_texel(c, v, face), vec4<u32>(lueur_pack_rgb9e5(radiance)));
     }

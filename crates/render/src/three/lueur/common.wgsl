@@ -199,6 +199,7 @@ fn lueur_cache_face(c: i32, v: vec3<i32>, face: i32, w: f32, acc: ptr<function, 
     *acc += vec4<f32>(lueur_unpack_rgb9e5(raw) * w, w);
 }
 
+// Faces 0 à 5 : radiance sortante ; 6 à 11 : irradiance indirecte de la même face.
 fn lueur_cache_texel(c: i32, v: vec3<i32>, face: i32) -> vec3<i32> {
     return vec3<i32>(v.x + FIELD_X * (face % 3), v.y + FIELD_Y * c, v.z + FIELD_Z * (face / 3));
 }
@@ -428,4 +429,34 @@ fn lueur_reflection(p: vec3<f32>, n: vec3<f32>, r: vec3<f32>) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     return vec4<f32>(lueur_cache_radiance(origin + r * t, r), 1.0);
+}
+
+// Irradiance indirecte lue dans le cache monde (faces 6 à 11), interpolée entre les 8
+// voxels voisins ; alpha = poids des voxels valides (0 loin des surfaces : objet mobile).
+// Bien moins cher que les sondes pour chaque pixel ; le test de fuite est déjà fait.
+fn lueur_surface_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    let c = lueur_cascade_at(p, 1.0);
+    if c < 0 {
+        return vec4<f32>(0.0);
+    }
+    let voxel = lueur_voxel(c);
+    let q = (p + n * (voxel * 0.5) - lueur.cascades[c].xyz) / voxel - vec3<f32>(0.5);
+    let base = vec3<i32>(floor(q));
+    let f = q - vec3<f32>(base);
+    let nw = n * n;
+    let fx = select(9, 6, n.x >= 0.0);
+    let fy = select(10, 7, n.y >= 0.0);
+    let fz = select(11, 8, n.z >= 0.0);
+    let hi = vec3<i32>(FIELD_X - 1, FIELD_Y - 1, FIELD_Z - 1);
+    var acc = vec4<f32>(0.0);
+    for (var k = 0; k < 8; k++) {
+        let o = vec3<i32>(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+        let v = clamp(base + o, vec3<i32>(0), hi);
+        let tri = mix(vec3<f32>(1.0) - f, f, vec3<f32>(o));
+        let w = tri.x * tri.y * tri.z;
+        lueur_cache_face(c, v, fx, w * nw.x, &acc);
+        lueur_cache_face(c, v, fy, w * nw.y, &acc);
+        lueur_cache_face(c, v, fz, w * nw.z, &acc);
+    }
+    return vec4<f32>(acc.rgb / max(acc.a, 1e-4), acc.a);
 }

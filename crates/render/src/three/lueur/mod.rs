@@ -702,7 +702,8 @@ impl Resources {
         let (cache, cache_view) = make_texture(
             device,
             "se_render.lueur_cache",
-            (fx * 3, fy * LUEUR_MAX_CASCADES, fz * 2),
+            // 6 faces de radiance puis 6 faces d'irradiance indirecte (lue par le PBR).
+            (fx * 3, fy * LUEUR_MAX_CASCADES, fz * 4),
             wgpu::TextureDimension::D3,
             CACHE_FORMAT,
             wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
