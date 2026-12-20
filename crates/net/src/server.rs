@@ -53,11 +53,11 @@ use crate::movement::{
 use crate::packed::{self, PACKED_HEADER_BYTES};
 use crate::priority::{NetImportance, default_importance, keep_most_important, priority_gain};
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, FLAG_AVATAR, FLAG_MOVING,
-    InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, POSITION_STEP, PROTOCOL_VERSION, RejectReason,
-    SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES, SNAPSHOT_HEADER_BYTES_3D,
-    ServerMessage, Snapshot, SnapshotEntity, connection_config, decode_json, encode_json,
-    entry_size_for, quantize_angle, quantize_coord,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR,
+    FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, POSITION_STEP, PROTOCOL_VERSION,
+    RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES,
+    SNAPSHOT_HEADER_BYTES_3D, ServerMessage, Snapshot, SnapshotEntity, connection_config,
+    decode_json, encode_json, entry_size_for, quantize_angle, quantize_coord,
 };
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
@@ -226,6 +226,23 @@ pub struct PlayerSession {
 /// Cherche une session inconnue en mémoire (base de données…) quand un client présente un
 /// jeton. Appelé pendant le handshake : doit rester rapide.
 pub type SessionLoader = Box<dyn FnMut(&str) -> Option<PlayerSession>>;
+
+/// Contrôle d'une autre entité que l'avatar (phase 30 : véhicules, montures), branché par
+/// le gameplay avec [`NetServer::set_control_hook`] sans que le réseau en dépende.
+///
+/// Le crochet voit **chaque** entrée d'un vrai joueur, dans l'ordre de leur numéro, avant
+/// la marche de l'avatar : s'il la consomme (le joueur conduit), l'avatar ne marche pas.
+/// L'entité pilotée doit avancer d'un pas exactement par entrée consommée : c'est ce que le
+/// client rejoue pour sa prédiction, à partir de [`ControlHook::control_state`].
+pub trait ControlHook: Send {
+    /// Applique `input` (une entrée de `dt` secondes) du joueur dont l'avatar est `avatar`.
+    /// Renvoie `true` si l'entrée est consommée (l'avatar ne marche pas).
+    fn apply_input(&mut self, world: &mut World, avatar: Entity, input: MoveInput, dt: f32)
+    -> bool;
+
+    /// État complet de l'entité pilotée par `avatar` (joint à son instantané), ou `None`.
+    fn control_state(&mut self, world: &World, avatar: Entity) -> Option<ControlState>;
+}
 
 /// Demande de tir reçue d'un joueur (phase 35), à valider par `se_combat`.
 #[derive(Debug, Clone, PartialEq)]
@@ -431,6 +448,8 @@ pub struct NetServer {
     departed: Vec<PlayerSession>,
     /// Phase 34 : joueurs transférés depuis un autre shard, attendus avec leur jeton.
     arrivals: HashMap<SessionToken, handoff::Arrival>,
+    /// Contrôle des véhicules / montures (phase 30), s'il est branché.
+    control_hook: Option<Box<dyn ControlHook>>,
     /// Phase 35 : compression zstd, mode phase 9 (comparaison), demandes de tir reçues.
     codec: PacketCodec,
     legacy: bool,
@@ -684,6 +703,7 @@ impl NetServer {
             session_loader: None,
             departed: Vec::new(),
             arrivals: HashMap::new(),
+            control_hook: None,
             codec: PacketCodec::new(),
             legacy: false,
             compress_snapshots: true,
@@ -717,6 +737,11 @@ impl NetServer {
     /// données). Sans elle, un jeton inconnu (serveur redémarré) donne une nouvelle session.
     pub fn set_session_loader(&mut self, loader: SessionLoader) {
         self.session_loader = Some(loader);
+    }
+
+    /// Branche le contrôle d'entités pilotées (phase 30 : véhicules), voir [`ControlHook`].
+    pub fn set_control_hook(&mut self, hook: Box<dyn ControlHook>) {
+        self.control_hook = Some(hook);
     }
 
     /// Sessions des joueurs en jeu, avec leur position actuelle (sauvegarde par lots).
@@ -1583,7 +1608,7 @@ impl NetServer {
             apply_input
         };
         for viewer in self.viewers.values_mut() {
-            let Some((start, _)) = plane_pose(world, viewer.entity) else {
+            let Some((mut start, _)) = plane_pose(world, viewer.entity) else {
                 continue;
             };
             let mut transform = start;
@@ -1599,6 +1624,17 @@ impl NetServer {
                             break;
                         };
                         viewer.last_applied = seq;
+                        if let Some(hook) = self.control_hook.as_mut()
+                            && hook.apply_input(world, viewer.entity, input, dt)
+                        {
+                            // Entrée consommée (conduite) : l'avatar a pu être déplacé par le
+                            // crochet (descente du véhicule), on repart de sa pose réelle.
+                            if let Some((now, _)) = plane_pose(world, viewer.entity) {
+                                start = now;
+                                transform = now;
+                            }
+                            continue;
+                        }
                         transform = step(transform, input, dt, speed);
                     }
                 }
@@ -1669,6 +1705,12 @@ impl NetServer {
         }
         // Le format compact (phase 35) est 2D ; la 3D (phase 18) garde le format type 3.
         let packed_ok = self.dimension == SNAPSHOT_DIMENSION_2D;
+        // Entité pilotée (véhicule, phase 30) : état complet pour la prédiction, et pas de
+        // doublon quantifié dans les entités de l'instantané.
+        let control = match (&viewer.kind, self.control_hook.as_mut()) {
+            (ViewerKind::Remote { .. }, Some(hook)) => hook.control_state(world, viewer.entity),
+            _ => None,
+        };
         let cell = self.grid.cell_of(my_position);
         let origin = self.grid.cell_center(cell);
         let mut reliable: Vec<Vec<u8>> = Vec::new();
@@ -1797,20 +1839,21 @@ impl NetServer {
             reliable_out = reliable;
         }
 
-        let (snapshot, snapshot_raw, entity_count, entity_bytes) = if optimized && packed_ok {
-            available =
-                available.saturating_sub(wire_bytes + PACKET_OVERHEAD + PACKED_HEADER_BYTES);
-            self.packed_snapshot(
-                viewer_id,
-                viewer,
-                my_position,
-                my_rotation,
-                origin,
-                available,
-            )
-        } else {
-            self.legacy_snapshot(viewer_id, viewer, my_position, my_rotation, origin)
-        };
+        let (snapshot, snapshot_raw, entity_count, entity_bytes) =
+            if optimized && packed_ok && control.is_none() {
+                available =
+                    available.saturating_sub(wire_bytes + PACKET_OVERHEAD + PACKED_HEADER_BYTES);
+                self.packed_snapshot(
+                    viewer_id,
+                    viewer,
+                    my_position,
+                    my_rotation,
+                    origin,
+                    available,
+                )
+            } else {
+                self.legacy_snapshot(viewer_id, viewer, my_position, my_rotation, origin, control)
+            };
         raw_bytes += snapshot_raw + PACKET_OVERHEAD;
         wire_bytes += snapshot.len() + PACKET_OVERHEAD;
         if optimized {
@@ -2002,6 +2045,7 @@ impl NetServer {
                 rotation: my_rotation,
             }),
             entities,
+            control: None,
         });
         let raw_len = raw.len();
         let wire = if self.compress_snapshots && viewer.zstd_backoff == 0 {
@@ -2026,7 +2070,9 @@ impl NetServer {
         my_position: Vec2,
         my_rotation: f32,
         origin: Vec2,
+        control: Option<ControlState>,
     ) -> (Vec<u8>, usize, usize, usize) {
+        let controlled = control.as_ref().map(|c| c.net_id);
         let near = self.grid.cell_size();
         let tick = self.tick;
         let dimension = self.dimension;
@@ -2036,7 +2082,7 @@ impl NetServer {
             .map_or((0.0, 0), |t| (t.height, t.flags));
         let mut candidates: Vec<(f32, u32)> = Vec::new();
         for (net_id, known) in &viewer.known {
-            if *net_id == viewer_id {
+            if *net_id == viewer_id || Some(*net_id) == controlled {
                 continue;
             }
             let Some(t) = self.tracked.get(net_id) else {
@@ -2103,6 +2149,7 @@ impl NetServer {
                 flags: my_flags,
             }),
             entities,
+            control,
         }
         .encode();
         let header = if dimension == SNAPSHOT_DIMENSION_3D {
@@ -2110,7 +2157,9 @@ impl NetServer {
         } else {
             SNAPSHOT_HEADER_BYTES
         };
-        debug_assert!(snapshot.len() <= header + SNAPSHOT_BUDGET);
+        debug_assert!(
+            snapshot.len() <= header + SNAPSHOT_BUDGET + 5 + crate::protocol::CONTROL_STATE_MAX
+        );
         let len = snapshot.len();
         (snapshot, len, count, len.saturating_sub(header))
     }

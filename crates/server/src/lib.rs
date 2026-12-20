@@ -158,9 +158,14 @@ impl GameServer {
         let admin = ServerAdmin::start(&admin, &config.name)?;
         // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
         let building = BuildingState::start(&mut engine, world_persistence)?;
+        // Véhicules et montures (phase 30) : pas fixe serveur, réplication du composant
+        // `Vehicle`, conduite par les entrées des joueurs (crochet de contrôle).
+        se_vehicle::install_server(&mut engine)?;
         let mut replication = ReplicationRegistry::base();
         replication.add("Health", &engine.registry)?;
+        se_vehicle::add_replication(&mut replication, &engine.registry)?;
         let mut net = NetServer::bind(config, replication)?;
+        se_vehicle::install_net_server(&mut net);
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
         if let Some(p) = &persistence {

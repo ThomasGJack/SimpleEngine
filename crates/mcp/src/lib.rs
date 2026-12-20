@@ -36,6 +36,7 @@ mod server;
 mod terrain;
 mod tools;
 mod twod;
+mod vehicle;
 mod world;
 
 pub use bridge::{McpRequest, ToolContent, ToolReply};

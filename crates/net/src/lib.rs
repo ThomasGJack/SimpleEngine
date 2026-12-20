@@ -35,7 +35,9 @@ pub mod snapshot;
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
 pub use bandwidth::{BandwidthBudget, BandwidthStats, BandwidthSummary, DEFAULT_CLIENT_BUDGET};
 pub use bots::BotBrain;
-pub use client::{ClientOptions, ClientState, NetClient, QueueStatus, RemoteEntity, UpdateNotice};
+pub use client::{
+    ClientOptions, ClientState, ControlUpdate, NetClient, QueueStatus, RemoteEntity, UpdateNotice,
+};
 pub use compress::PacketCodec;
 pub use config::{RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, ServerConfig};
 pub use error::NetError;
@@ -48,15 +50,16 @@ pub use movement::{
 };
 pub use priority::NetImportance;
 pub use protocol::{
-    ClientMessage, CombatEvent, FLAG_AVATAR, FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID,
-    NoticeKind, PROTOCOL_VERSION, RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D,
-    ServerMessage, Snapshot, SnapshotEntity, connection_config,
+    CONTROL_STATE_MAX, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR, FLAG_MOVING,
+    InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION, RejectReason,
+    SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, SnapshotEntity,
+    connection_config,
 };
 pub use replication::{LOCAL_FIELDS, ReplicationRegistry, TRANSFORM3D};
 pub use server::handoff::{Arrival, ExportedKind, ExportedViewer, NET_ID_STRIDE, OwnedViewer};
 pub use server::{
-    Admission, Bot, CONNECT_TOKEN_SECONDS, FireRequest, JoinFilter, JoinReport, LobbyEvent,
-    NET_KEY_BYTES, NET_KEY_ENV, NetServer, PlayerSession, QueueMember, QueueRow, ServerEvent,
-    SessionLoader, SessionToken, ViewerInfo, ViewerStats, new_net_key, parse_net_key,
+    Admission, Bot, CONNECT_TOKEN_SECONDS, ControlHook, FireRequest, JoinFilter, JoinReport,
+    LobbyEvent, NET_KEY_BYTES, NET_KEY_ENV, NetServer, PlayerSession, QueueMember, QueueRow,
+    ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats, new_net_key, parse_net_key,
 };
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

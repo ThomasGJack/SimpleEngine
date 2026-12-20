@@ -215,6 +215,9 @@ pub fn decode_packed(bytes: &[u8]) -> Result<Snapshot, NetError> {
         origin,
         own,
         entities,
+        // Le format compact ne porte pas d'entité pilotée (phase 30) : le serveur repasse au
+        // format type 3 quand le joueur conduit.
+        control: None,
     })
 }
 
@@ -249,6 +252,7 @@ mod tests {
                 rotation: 0.5,
             }),
             entities,
+            control: None,
         }
     }
 
@@ -294,6 +298,7 @@ mod tests {
             origin: Vec2::ZERO,
             own: None,
             entities: Vec::new(),
+            control: None,
         };
         let bytes = encode_packed(&snap);
         assert!(bytes.len() <= PACKED_HEADER_BYTES);

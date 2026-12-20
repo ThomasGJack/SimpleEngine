@@ -31,6 +31,7 @@ se_render2d.workspace = true
 se_tilemap.workspace = true
 image.workspace = true
 se_resources.workspace = true
+se_vehicle.workspace = true
 bevy_ecs.workspace = true
 serde_json.workspace = true
 glam.workspace = true
@@ -52,6 +53,11 @@ required-features = ["mcp"]
 
 [[test]]
 name = "cine_video"
+required-features = ["mcp"]
+
+# Phase 30 : l'IA crée les véhicules par MCP et en fait une capture.
+[[test]]
+name = "vehicles_capture"
 required-features = ["mcp"]
 
 [lints]

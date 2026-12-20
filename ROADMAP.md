@@ -160,7 +160,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** construction modulaire, meubles, creuser, planter, abattre, permissions (clés, colocataires), tout persisté en base.
 - **Validé si :** 200 bots construisent en même temps et tout revient après un redémarrage.
 
-### [ ] Phase 30 — Véhicules et montures
+### [x] Phase 30 — Véhicules et montures
 - **Livrables :** voitures, motos, bateaux, avions, montures ; physique serveur + prédiction du conducteur.
 - **Validé si :** 100 véhicules en réseau fluides à 150 ms de latence.
 

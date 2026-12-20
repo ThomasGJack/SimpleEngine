@@ -772,6 +772,7 @@ dependencies = [
  "se_terrain",
  "se_tilemap",
  "se_ui",
+ "se_vehicle",
  "serde",
  "serde_json",
  "toml",
@@ -4665,6 +4666,7 @@ dependencies = [
  "se_script",
  "se_terrain",
  "se_tilemap",
+ "se_vehicle",
  "se_world",
  "serde",
  "serde_json",
@@ -4887,6 +4889,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_vehicle"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_net",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_world"
 version = "0.1.0"
 dependencies = [
@@ -5034,6 +5052,7 @@ dependencies = [
  "se_resources",
  "se_script",
  "se_shard",
+ "se_vehicle",
  "serde",
  "serde_json",
 ]
