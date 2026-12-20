@@ -25,6 +25,10 @@ pub struct CommandHistory {
     limit: usize,
     /// Journal de toutes les exécutions (réussies ou non).
     pub journal: Journal,
+    /// Phase 58 : garder les commandes réellement appliquées (IDs résolus), pour les
+    /// diffuser aux autres éditeurs (édition à plusieurs).
+    record_applied: bool,
+    applied: Vec<Command>,
 }
 
 impl Default for CommandHistory {
@@ -42,6 +46,8 @@ impl CommandHistory {
             redo: Vec::new(),
             limit: limit.max(1),
             journal: Journal::default(),
+            record_applied: false,
+            applied: Vec::new(),
         }
     }
 
@@ -55,10 +61,16 @@ impl CommandHistory {
         world: &mut World,
         registry: &ComponentRegistry,
         source: CommandSource,
-        command: Command,
+        mut command: Command,
     ) -> Result<CommandOutput, CommandError> {
+        if self.record_applied {
+            crate::command::resolve_ids(&mut command, world);
+        }
         match command.clone().apply(world, registry) {
             Ok((output, inverse)) => {
+                if self.record_applied {
+                    self.applied.push(command.clone());
+                }
                 self.journal.push(
                     source.clone(),
                     JournalAction::Execute,
@@ -101,6 +113,9 @@ impl CommandHistory {
             .ok_or(CommandError::NothingTo("rien à annuler"))?;
         match done.inverse.clone().apply(world, registry) {
             Ok((output, inverse)) => {
+                if self.record_applied {
+                    self.applied.push(done.inverse.clone());
+                }
                 self.journal.push(
                     source,
                     JournalAction::Undo,
@@ -139,6 +154,9 @@ impl CommandHistory {
         // `done.inverse` est ici la commande d'origine, avec les IDs déjà attribués.
         match done.inverse.clone().apply(world, registry) {
             Ok((output, inverse)) => {
+                if self.record_applied {
+                    self.applied.push(done.inverse.clone());
+                }
                 self.journal.push(
                     source,
                     JournalAction::Redo,
@@ -158,6 +176,21 @@ impl CommandHistory {
                 Err(e)
             }
         }
+    }
+
+    /// Active (ou coupe) l'enregistrement des commandes appliquées ([`Self::take_applied`]).
+    /// Les créations reçoivent alors leur ID avant exécution, pour être rejouables ailleurs.
+    pub fn set_record_applied(&mut self, on: bool) {
+        self.record_applied = on;
+        if !on {
+            self.applied.clear();
+        }
+    }
+
+    /// Commandes appliquées (exécutions, annulations, rétablissements) depuis le dernier
+    /// appel, dans l'ordre, IDs compris. Vide si l'enregistrement est coupé.
+    pub fn take_applied(&mut self) -> Vec<Command> {
+        std::mem::take(&mut self.applied)
     }
 
     /// Nombre de commandes annulables.

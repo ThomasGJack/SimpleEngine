@@ -37,6 +37,18 @@ impl Default for IdAllocator {
 }
 
 impl IdAllocator {
+    /// Allocateur dont le prochain ID sera `next` (plages d'IDs par éditeur, phase 58).
+    #[must_use]
+    pub fn starting_at(next: u64) -> Self {
+        Self { next: next.max(1) }
+    }
+
+    /// Prochain ID qui sera distribué.
+    #[must_use]
+    pub fn peek(&self) -> u64 {
+        self.next
+    }
+
     /// Réserve un nouvel identifiant.
     pub fn allocate(&mut self) -> EntityId {
         let id = EntityId(self.next);

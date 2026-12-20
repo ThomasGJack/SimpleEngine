@@ -14,7 +14,7 @@ mod history;
 mod id;
 mod journal;
 
-pub use command::{Command, CommandOutput};
+pub use command::{Command, CommandOutput, resolve_ids};
 pub use error::CommandError;
 pub use history::{CommandHistory, DEFAULT_HISTORY_LIMIT};
 pub use id::{
