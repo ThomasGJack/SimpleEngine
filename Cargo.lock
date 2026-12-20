@@ -1363,6 +1363,7 @@ dependencies = [
  "se_mcp",
  "se_physics",
  "se_pixel",
+ "se_proc",
  "se_render",
  "se_script",
  "se_terrain",
@@ -4853,6 +4854,7 @@ dependencies = [
  "se_nav",
  "se_pixel",
  "se_populate",
+ "se_proc",
  "se_render",
  "se_resources",
  "se_script",
@@ -4967,6 +4969,22 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_nav",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_proc"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "image 0.25.9",
+ "se_ecs",
+ "se_nav",
+ "se_populate",
+ "se_terrain",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

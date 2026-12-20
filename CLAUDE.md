@@ -87,6 +87,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.sebrain` | Mini IA : sens, actions, architecture, hash des poids (+ `.sebrain.bin`) | TOML |
 | `.sedemo` | Démonstrations enregistrées pour l'imitation d'une mini IA | JSON |
 | `.seflow` | Déroulé expliqué d'un script, à côté du `.luau` | JSON |
+| `.seproc` | Graphe de génération procédurale Semis (nœuds, graine) | JSON |
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 

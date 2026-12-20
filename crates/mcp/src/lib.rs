@@ -39,6 +39,7 @@ mod nav;
 mod pixel;
 mod play;
 mod populate;
+mod proc;
 mod quality;
 mod render;
 mod server;

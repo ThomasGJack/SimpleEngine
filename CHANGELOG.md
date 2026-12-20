@@ -6,6 +6,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Ajouté
+- **Semis** (phase 82, crate `se_proc`) : génération procédurale par graphes `.seproc`, déterministe (même graine, même monde). Terrains (île, montagnes, canyon, plaines), forêts (essences, densité, clairières, lisières), labyrinthes 2D ou 3D (difficulté, sorties), donjons (salles, couloirs, étages, portes verrouillées et clés, toujours solubles, sous la montagne avec tunnel d'accès), réseaux de grottes, rivières et routes reliant des repères, villages, niveaux 2D en tilemap (plateforme, donjon, labyrinthe, grottes). Une phrase suffit (« île avec forêt, un labyrinthe et un donjon sous la montagne »).
+- Outils MCP `proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d` et `proc_graph_run` : graine, aperçu de dessus, points de vue suggérés pour `screenshot`, un seul undo par appel, confirmation avant remplacement.
+- Éditeur : panneau « Semis » (graphe en nœuds déplaçables, réglages, exécution, aperçu).
+
 ## [0.1.0] - 2026-12-20
 
 Première version publique : phases 0 à 60 de la [feuille de route](ROADMAP.md) (fondations, multijoueur 1000 joueurs, ressources à chaud, éditeur, pixel art, 3D, rendu HDR, monde ouvert, personnages, IA pilote via MCP, gameplay, éditeur pro).
