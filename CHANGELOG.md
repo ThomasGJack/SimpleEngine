@@ -6,6 +6,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Ajouté
+
+- Phase 69 — mini vies livrées dans le jeu : ressource officielle `mini-vie` (PNJ avec besoins, routine apprise, déplacements et dialogues), cerveaux et modèles de dialogue embarqués dans le `.sepak` (`resources` dans le `.seproj`) et remplaçables à chaud (`brain.reload`, `talk.reload`, `restart <ressource>`), apprentissage pendant la partie borné (section `[brain_learning]` du `.seserver`, désactivé par défaut, retour au cerveau gelé en un clic), détection de machine faible (modèle micro, petit ou dialogues écrits), banc d'essai `brain_bench` (outil MCP, éditeur, exemple), jeu de démo `examples/mini-vie` et guide « Créer sa première mini IA en 10 minutes ».
+
 ## [0.1.0] - 2026-12-20
 
 Première version publique : phases 0 à 60 de la [feuille de route](ROADMAP.md) (fondations, multijoueur 1000 joueurs, ressources à chaud, éditeur, pixel art, 3D, rendu HDR, monde ouvert, personnages, IA pilote via MCP, gameplay, éditeur pro).

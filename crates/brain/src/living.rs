@@ -36,6 +36,8 @@ pub const DEFAULT_NEEDS: [&str; 3] = ["faim", "energie", "social"];
 pub const DEFAULT_LOSS: [f32; 3] = [12.0, 8.0, 10.0];
 /// Préfixe des variables écrites dans [`BrainVars`] (`besoin_faim`…).
 pub const NEED_VAR_PREFIX: &str = "besoin_";
+/// Préfixe des variables « sur place » écrites dans [`BrainVars`] (`ici_Cantine`…).
+pub const HERE_VAR_PREFIX: &str = "ici_";
 
 /// Une mini vie : besoins (0 = vide, 100 = comblé) et satisfaction accumulée.
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,13 +83,21 @@ impl Living {
         })
     }
 
-    /// Satisfaction moyenne (0 à 1).
+    /// Satisfaction (0 à 1) : moyenne de `1 − (1 − v/100)²` par besoin. Un besoin délaissé
+    /// coûte bien plus qu'un besoin à moitié comblé : ignorer la faim ne paie jamais.
     #[must_use]
     pub fn satisfaction(&self) -> f32 {
         if self.needs.is_empty() {
             return 1.0;
         }
-        self.needs.values().sum::<f32>() / (100.0 * self.needs.len() as f32)
+        self.needs
+            .values()
+            .map(|v| {
+                let lack = 1.0 - v / 100.0;
+                1.0 - lack * lack
+            })
+            .sum::<f32>()
+            / self.needs.len() as f32
     }
 }
 
@@ -141,11 +151,26 @@ pub fn living_tick(
         .iter()
         .find(|(_, p, place)| p.distance_squared(pos) <= place.radius * place.radius);
     living.at = here.map(|(n, _, _)| n.clone());
+    // `ici_<lieu>` = 1 sur place : le cerveau peut apprendre à rester jusqu'à être comblé.
+    for (name, _, _) in places {
+        let v = if living.at.as_deref() == Some(name.as_str()) {
+            1.0
+        } else {
+            0.0
+        };
+        let key = format!("{HERE_VAR_PREFIX}{name}");
+        match vars.values.get_mut(&key) {
+            Some(x) => *x = v,
+            None => {
+                vars.values.insert(key, v);
+            }
+        }
+    }
     let needs: Vec<String> = living.needs.keys().cloned().collect();
     for need in needs {
         let loss = living.loss_of(&need);
         let gain = here
-            .filter(|(_, _, place)| place.satisfies.iter().any(|s| *s == need))
+            .filter(|(_, _, place)| place.satisfies.contains(&need))
             .map_or(0.0, |(_, _, place)| place.gain_per_min);
         if let Some(v) = living.needs.get_mut(&need) {
             *v = (*v + (gain - loss) * minutes).clamp(0.0, 100.0);
@@ -223,7 +248,11 @@ pub fn install_living(engine: &mut se_core::Engine) -> Result<(), EcsError> {
     Ok(())
 }
 
-fn entity_arg(world: &mut World, args: &Value, call: &str) -> Result<bevy_ecs::entity::Entity, String> {
+fn entity_arg(
+    world: &mut World,
+    args: &Value,
+    call: &str,
+) -> Result<bevy_ecs::entity::Entity, String> {
     let id = args
         .get("entity")
         .and_then(Value::as_u64)
@@ -310,7 +339,20 @@ fn spawn(world: &mut World, args: &Value) -> Result<Value, String> {
     let Some(brain) = args.get("brain").and_then(Value::as_str) else {
         return Err("living.spawn : brain = \"<ressource>/data/x.sebrain\" attendu".into());
     };
+    // Besoins de départ et rythme propres à chacun (déterministes, tirés de l'identifiant) :
+    // sans cela, toutes les mini vies feraient la même chose au même moment.
+    let id = args.get("entity").and_then(Value::as_u64).unwrap_or(0);
+    let mut rng = crate::math::BrainRng::new(id.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let mut living = Living::default();
+    for (i, need) in DEFAULT_NEEDS.iter().enumerate() {
+        living
+            .needs
+            .insert((*need).to_owned(), 65.0 + rng.signed() * 30.0);
+        living.loss_per_min.insert(
+            (*need).to_owned(),
+            DEFAULT_LOSS[i] * (1.0 + rng.signed() * 0.35),
+        );
+    }
     if let Some(Value::Object(m)) = args.get("needs") {
         for (k, v) in m {
             if let Some(v) = v.as_f64() {
@@ -359,9 +401,8 @@ pub fn install_living_script_api(world: &mut World) {
     type Call = fn(&mut World, &Value) -> Result<Value, String>;
     let calls: [(&str, Call); 3] = [("setup", setup), ("place", place), ("spawn", spawn)];
     for (name, f) in calls {
-        let call = Arc::new(move |world: &mut World, _: &ComponentRegistry, args: Value| {
-            f(world, &args)
-        });
+        let call =
+            Arc::new(move |world: &mut World, _: &ComponentRegistry, args: Value| f(world, &args));
         let _ = ext.add("living", name, call);
     }
     world.insert_resource(ext);

@@ -38,6 +38,8 @@ pub struct BrainPanel {
     compare: Option<Value>,
     ghost: Option<Ghost>,
     ghost_map: u64,
+    /// Phase 69 : dernier banc d'essai ou retour au cerveau gelé.
+    live: Option<Value>,
 }
 
 fn list_brains(root: &Path) -> Vec<String> {
@@ -340,6 +342,17 @@ impl Viewer<'_> {
                 self.brain_ghost(&rel, map);
             }
         });
+        // Phase 69 : banc d'essai de la machine et retour au cerveau gelé.
+        ui.horizontal(|ui| {
+            if ui.button("Banc d'essai").clicked() {
+                self.ui_state.brain.live =
+                    self.brain_tool("brain_bench", json!({ "brain": rel }), false);
+            }
+            if ui.button("Revenir au cerveau gelé").clicked() {
+                self.ui_state.brain.live =
+                    self.brain_tool("brain_learning_reset", json!({}), false);
+            }
+        });
         if let Some(j) = &job {
             let p = &j["progress"];
             ui.label(format!(
@@ -357,6 +370,15 @@ impl Viewer<'_> {
         }
         if running {
             ui.ctx().request_repaint_after(Duration::from_millis(500));
+        }
+        if let Some(l) = &self.ui_state.brain.live {
+            if let Some(advice) = l["advice"].as_array() {
+                for a in advice.iter().filter_map(Value::as_str) {
+                    ui.label(a);
+                }
+            } else if let Some(n) = l["npcs_reset"].as_u64() {
+                ui.label(format!("{n} PNJ revenus au cerveau gelé"));
+            }
         }
         if let Some(c) = &self.ui_state.brain.compare {
             ui.label(format!(

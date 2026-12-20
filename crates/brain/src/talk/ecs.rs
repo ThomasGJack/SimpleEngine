@@ -23,8 +23,8 @@ use serde_json::{Value, json};
 
 use super::file::load_talk;
 use super::infer::{GenOptions, Talker};
-use crate::machine::{MachineProfile, TalkTier, choose_tier};
 use super::world::{Intent, Persona, TalkWorld, Turn};
+use crate::machine::{MachineProfile, TalkTier, choose_tier};
 
 /// PNJ qui parle avec un modèle de dialogue.
 #[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -480,10 +480,11 @@ pub fn install_talk(world: &mut World, root: &Path) {
         match args.get("tier").and_then(Value::as_str) {
             None | Some("auto") => {}
             Some(t) => {
-                s.tier = Some(
-                    serde_json::from_value(json!(t))
-                        .map_err(|_| format!("talk.configure : tier « {t} » inconnu ; permis : auto, petit, micro, ecrit"))?,
-                );
+                s.tier = Some(serde_json::from_value(json!(t)).map_err(|_| {
+                    format!(
+                        "talk.configure : tier « {t} » inconnu ; permis : auto, petit, micro, ecrit"
+                    )
+                })?);
             }
         }
         let tier = s.tier.map_or("auto", TalkTier::as_str);

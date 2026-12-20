@@ -15,7 +15,7 @@ fn main() -> Result<(), String> {
     let generations = std::env::var("GENERATIONS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(60);
+        .unwrap_or(100);
     let names: Vec<&str> = BENCH_PLACES.iter().map(|p| p.0).collect();
     let places: Vec<(String, Vec2, LivingPlace)> = BENCH_PLACES
         .iter()

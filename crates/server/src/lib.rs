@@ -161,7 +161,10 @@ impl GameServer {
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.
         let data_root =
             resources.map_or_else(|| PathBuf::from("assets/resources"), Path::to_path_buf);
-        for e in se_gameplay::install(&mut engine, se_gameplay::GameplayConfig::new(data_root.clone()))? {
+        for e in se_gameplay::install(
+            &mut engine,
+            se_gameplay::GameplayConfig::new(data_root.clone()),
+        )? {
             println!("données de gameplay : {e}");
         }
         // Phase 69 : mini IA (cerveaux sur le navmesh, mini vies, dialogues, apprentissage

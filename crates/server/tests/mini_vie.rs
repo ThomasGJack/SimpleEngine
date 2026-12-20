@@ -22,8 +22,8 @@ use se_brain::talk::ecs::{TalkNpc, talk_ask};
 use se_brain::{BrainLibrary, BrainSettings, load_brain, save_brain};
 use se_build::{ProjectFile, mount_pak, stage_resources, write_pak};
 use se_command::EntityId;
-use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig, ServerEvent};
 use se_nav::NavAgent;
+use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig, ServerEvent};
 use se_resources::ResourceManager;
 use server::{GameServer, ServerSetup};
 
@@ -55,7 +55,10 @@ fn build_and_mount(tmp: &Path) -> (PathBuf, PathBuf) {
         &staging,
     )
     .unwrap();
-    assert!(added.contains(&"resources/mini-vie".to_owned()), "{added:?}");
+    assert!(
+        added.contains(&"resources/mini-vie".to_owned()),
+        "{added:?}"
+    );
     let pak = tmp.join("data.sepak");
     let report = write_pak(&project, &staging, &pak).unwrap();
     for f in [
@@ -173,7 +176,11 @@ fn built_mini_vie_runs_200_npcs_and_swaps_brain_live() {
         |_, c| all_connected(c),
     );
     assert_eq!(lost, 0);
-    assert_eq!(living_count(&mut game), 200, "200 mini vies créées par la ressource");
+    assert_eq!(
+        living_count(&mut game),
+        200,
+        "200 mini vies créées par la ressource"
+    );
 
     // 30 s de jeu (600 ticks) au pas fixe, mesurées.
     let (sat0, _, pos0) = village(&mut game);
@@ -211,7 +218,13 @@ fn built_mini_vie_runs_200_npcs_and_swaps_brain_live() {
         q.iter(&game.engine.world).map(|(id, _)| *id).min().unwrap()
     };
     let player = EntityId(1);
-    let a = talk_ask(&mut game.engine.world, npc, player, "Bonjour, tu fais quoi ici ?").unwrap();
+    let a = talk_ask(
+        &mut game.engine.world,
+        npc,
+        player,
+        "Bonjour, tu fais quoi ici ?",
+    )
+    .unwrap();
     println!("dialogue ({} / {}) : {}", a.tier, a.model, a.text);
     assert!(!a.text.trim().is_empty());
 
@@ -273,7 +286,10 @@ fn built_mini_vie_runs_200_npcs_and_swaps_brain_live() {
             ticks > 100 && all_connected(c) && g.engine.tick_count() > 0
         },
     );
-    assert_eq!(lost, 0, "aucune déconnexion pendant le remplacement du cerveau");
+    assert_eq!(
+        lost, 0,
+        "aucune déconnexion pendant le remplacement du cerveau"
+    );
     assert!(all_connected(&clients));
     let lib = game.engine.world.resource::<BrainLibrary>();
     let live = lib.get(BRAIN).unwrap();

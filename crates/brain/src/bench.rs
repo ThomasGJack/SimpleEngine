@@ -86,7 +86,8 @@ pub struct BenchReport {
     pub advice: Vec<String>,
 }
 
-/// Cerveau de mini vie intégré : besoins et horloge → lieu à rejoindre.
+/// Cerveau de mini vie intégré : besoins → lieu à rejoindre (sans horloge : chacun suit
+/// ses propres besoins au lieu d'un horaire commun à tout le village).
 #[must_use]
 pub fn mini_vie_spec(places: &[&str]) -> BrainSpec {
     BrainSpec {
@@ -101,7 +102,7 @@ pub fn mini_vie_spec(places: &[&str]) -> BrainSpec {
         weights: String::new(),
         weights_sha256: String::new(),
         training: None,
-        senses: vec![
+        senses: [
             Sense::Var {
                 name: "besoin_faim".into(),
                 scale: 100.0,
@@ -114,9 +115,14 @@ pub fn mini_vie_spec(places: &[&str]) -> BrainSpec {
                 name: "besoin_social".into(),
                 scale: 100.0,
             },
-            Sense::Clock { period_s: 600.0 },
-            Sense::Bias,
-        ],
+        ]
+        .into_iter()
+        .chain(places.iter().map(|p| Sense::Var {
+            name: format!("ici_{p}"),
+            scale: 1.0,
+        }))
+        .chain([Sense::Bias])
+        .collect(),
         actions: vec![Action::MoveTo {
             targets: places
                 .iter()

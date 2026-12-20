@@ -19,6 +19,7 @@
 - [L'IA et le MCP](IA-et-MCP)
 - [Rendu 2D et 3D](Rendu-2D-et-3D)
 - [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud)
+- [Créer sa première mini IA en 10 minutes](Creer-sa-premiere-mini-IA)
 
 **En ligne**
 - [Multijoueur](Multijoueur)

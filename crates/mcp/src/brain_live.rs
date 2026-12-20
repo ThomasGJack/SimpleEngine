@@ -119,7 +119,10 @@ impl ToolContext<'_> {
             "brains": brains,
         });
         let summary = if settings.enabled {
-            format!("apprentissage actif sur {} cerveau(x)", settings.brains.len())
+            format!(
+                "apprentissage actif sur {} cerveau(x)",
+                settings.brains.len()
+            )
         } else {
             "apprentissage désactivé".to_owned()
         };
@@ -134,7 +137,10 @@ impl ToolContext<'_> {
             .get_resource::<OnlineLearning>()
             .cloned()
             .unwrap_or_default();
-        s.enabled = args.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+        s.enabled = args
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         if let Some(b) = args.get("brains").and_then(Value::as_array) {
             s.brains = b
                 .iter()
@@ -182,11 +188,7 @@ impl ToolContext<'_> {
         ))
     }
 
-    pub(crate) fn call_brain_live(
-        &mut self,
-        tool: &str,
-        args: &Map<String, Value>,
-    ) -> Option<Out> {
+    pub(crate) fn call_brain_live(&mut self, tool: &str, args: &Map<String, Value>) -> Option<Out> {
         Some(match tool {
             "brain_bench" => self.brain_bench(args),
             "brain_learning_status" => self.brain_learning_status(),

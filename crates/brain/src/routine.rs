@@ -10,7 +10,10 @@ use glam::Vec2;
 use serde::Serialize;
 
 use crate::component::BrainVars;
-use crate::living::{Living, LivingPlace, living_tick};
+use crate::grad::{ActionTarget, Sample, imitate};
+use crate::living::{
+    DEFAULT_NEEDS, HERE_VAR_PREFIX, Living, LivingPlace, NEED_VAR_PREFIX, living_tick,
+};
 use crate::math::{BrainRng, floor_fast, sin_turn};
 use crate::net::{Network, Scratch};
 use crate::spec::{Action, BrainSpec, Sense, Target};
@@ -34,12 +37,15 @@ pub struct RoutineOptions {
     pub speed: f32,
     /// Graine.
     pub seed: u64,
+    /// Démarrage par imitation d'une règle simple (« aller combler le besoin le plus
+    /// urgent, rester jusqu'à être comblé ») avant les stratégies d'évolution.
+    pub warm_start: bool,
 }
 
 impl Default for RoutineOptions {
     fn default() -> Self {
         Self {
-            generations: 60,
+            generations: 100,
             pairs: 12,
             npcs: 12,
             episode_s: 900.0,
@@ -47,6 +53,7 @@ impl Default for RoutineOptions {
             learning_rate: 0.05,
             speed: 1.4,
             seed: 69,
+            warm_start: true,
         }
     }
 }
@@ -77,7 +84,10 @@ pub struct RoutineResult {
 ///
 /// # Errors
 /// Sens ou action non pris en charge, lieu inconnu.
-pub fn check_routine(spec: &BrainSpec, places: &[(String, Vec2, LivingPlace)]) -> Result<(), String> {
+pub fn check_routine(
+    spec: &BrainSpec,
+    places: &[(String, Vec2, LivingPlace)],
+) -> Result<(), String> {
     for s in &spec.senses {
         if !matches!(s, Sense::Var { .. } | Sense::Clock { .. } | Sense::Bias) {
             return Err(format!(
@@ -147,6 +157,13 @@ pub fn routine_score(
             for v in l.needs.values_mut() {
                 *v = 50.0 + rng.signed() * 40.0;
             }
+            // Rythmes variés, comme `living.spawn` en jeu.
+            for (i, need) in crate::living::DEFAULT_NEEDS.iter().enumerate() {
+                l.loss_per_min.insert(
+                    (*need).to_owned(),
+                    crate::living::DEFAULT_LOSS[i] * (1.0 + rng.signed() * 0.35),
+                );
+            }
             let pos = Vec2::new(rng.signed() * 40.0, rng.signed() * 25.0);
             (pos, l, BrainVars::default(), None)
         })
@@ -183,6 +200,70 @@ pub fn routine_score(
     total / (steps as f32 * opts.npcs.max(1) as f32)
 }
 
+/// Exemples de la règle de départ : besoins et lieu tirés au hasard → lieu à rejoindre
+/// (rester sur place tant que le besoin du lieu n'est pas comblé, sinon le plus urgent).
+#[must_use]
+pub fn rule_samples(
+    spec: &BrainSpec,
+    places: &[(String, Vec2, LivingPlace)],
+    count: usize,
+    seed: u64,
+) -> Vec<Sample> {
+    let Some(Action::MoveTo { targets }) = spec.actions.first() else {
+        return Vec::new();
+    };
+    let target_names: Vec<String> = targets.iter().map(Target::label).collect();
+    let mut rng = BrainRng::new(seed);
+    (0..count)
+        .map(|_| {
+            let urgency: Vec<f32> = DEFAULT_NEEDS
+                .iter()
+                .map(|_| (rng.signed() + 1.0) * 0.5)
+                .collect();
+            let here = (rng.next_u64() % (places.len() as u64 + 1)) as usize;
+            let mut inputs = Vec::new();
+            for s in &spec.senses {
+                match s {
+                    Sense::Var { name, scale } => {
+                        let v = if let Some(need) = name.strip_prefix(NEED_VAR_PREFIX) {
+                            DEFAULT_NEEDS
+                                .iter()
+                                .position(|n| *n == need)
+                                .map_or(0.0, |i| urgency[i] * 100.0)
+                        } else if let Some(place) = name.strip_prefix(HERE_VAR_PREFIX) {
+                            f32::from(places.get(here).is_some_and(|p| p.0 == place))
+                        } else {
+                            0.0
+                        };
+                        inputs.push(v / scale);
+                    }
+                    Sense::Clock { .. } => inputs.extend([rng.signed(), rng.signed()]),
+                    _ => inputs.push(1.0),
+                }
+            }
+            let place_for = |need: &str| {
+                places
+                    .iter()
+                    .find(|p| p.2.satisfies.iter().any(|s| s == need))
+                    .and_then(|p| target_names.iter().position(|t| *t == p.0))
+            };
+            let staying = places.get(here).and_then(|p| {
+                let need = p.2.satisfies.first()?;
+                let i = DEFAULT_NEEDS.iter().position(|n| n == need)?;
+                (urgency[i] > 0.05).then(|| target_names.iter().position(|t| *t == p.0))?
+            });
+            let most = (0..urgency.len())
+                .max_by(|a, b| urgency[*a].total_cmp(&urgency[*b]))
+                .and_then(|i| place_for(DEFAULT_NEEDS[i]))
+                .unwrap_or(0);
+            Sample {
+                inputs,
+                targets: vec![ActionTarget::Index(staying.unwrap_or(most))],
+            }
+        })
+        .collect()
+}
+
 /// Entraîne `net` (repris tel quel : point de départ) pour la routine de `spec`.
 ///
 /// # Errors
@@ -196,6 +277,10 @@ pub fn train_routine(
 ) -> Result<RoutineResult, String> {
     check_routine(spec, places)?;
     let mut work = net.to_f32();
+    if opts.warm_start {
+        let samples = rule_samples(spec, places, 4000, opts.seed ^ 0xD0);
+        imitate(&mut work, spec, &samples, 40, 0.01, opts.seed)?;
+    }
     let mut theta = work.params();
     let eval_seeds = [opts.seed ^ 0xE1, opts.seed ^ 0xE2];
     let score_of = |w: &Network| {

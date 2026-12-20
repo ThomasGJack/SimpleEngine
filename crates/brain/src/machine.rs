@@ -131,10 +131,22 @@ mod tests {
             cores: 2,
             memory_mb: Some(4_000),
         };
-        assert_eq!(choose_tier(&strong, Some(60.0), Some(200.0), 15.0), TalkTier::Petit);
-        assert_eq!(choose_tier(&weak, Some(20.0), Some(80.0), 15.0), TalkTier::Micro);
-        assert_eq!(choose_tier(&weak, Some(40.0), Some(80.0), 15.0), TalkTier::Petit);
-        assert_eq!(choose_tier(&weak, Some(5.0), Some(9.0), 15.0), TalkTier::Ecrit);
+        assert_eq!(
+            choose_tier(&strong, Some(60.0), Some(200.0), 15.0),
+            TalkTier::Petit
+        );
+        assert_eq!(
+            choose_tier(&weak, Some(20.0), Some(80.0), 15.0),
+            TalkTier::Micro
+        );
+        assert_eq!(
+            choose_tier(&weak, Some(40.0), Some(80.0), 15.0),
+            TalkTier::Petit
+        );
+        assert_eq!(
+            choose_tier(&weak, Some(5.0), Some(9.0), 15.0),
+            TalkTier::Ecrit
+        );
         assert_eq!(choose_tier(&weak, Some(20.0), None, 15.0), TalkTier::Petit);
         assert_eq!(choose_tier(&weak, None, None, 15.0), TalkTier::Ecrit);
     }
