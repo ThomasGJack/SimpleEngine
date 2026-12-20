@@ -1,0 +1,107 @@
+//! Historique des positions par tick, pour rembobiner le monde au moment vu par un tireur.
+
+use std::collections::{HashMap, VecDeque};
+
+use glam::Vec2;
+
+/// Positions des entités combattantes à chacun des derniers ticks (≈ 1 s).
+#[derive(Debug, Clone, Default)]
+pub struct PositionHistory {
+    frames: VecDeque<(u32, HashMap<u32, Vec2>)>,
+    capacity: usize,
+}
+
+impl PositionHistory {
+    /// Historique de `capacity` ticks.
+    #[must_use]
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            frames: VecDeque::with_capacity(capacity.max(2)),
+            capacity: capacity.max(2),
+        }
+    }
+
+    /// Enregistre les positions du tick `tick` (un tick plus ancien ou égal au dernier
+    /// remplace l'historique à partir de lui).
+    pub fn record(&mut self, tick: u32, positions: impl IntoIterator<Item = (u32, Vec2)>) {
+        while self.frames.back().is_some_and(|(t, _)| *t >= tick) {
+            self.frames.pop_back();
+        }
+        self.frames
+            .push_back((tick, positions.into_iter().collect()));
+        while self.frames.len() > self.capacity {
+            self.frames.pop_front();
+        }
+    }
+
+    /// Plus ancien et plus récent ticks enregistrés.
+    #[must_use]
+    pub fn range(&self) -> Option<(u32, u32)> {
+        Some((self.frames.front()?.0, self.frames.back()?.0))
+    }
+
+    /// Ticks enregistrés.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.frames.len()
+    }
+
+    /// `true` si vide.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.frames.is_empty()
+    }
+
+    /// Identifiants présents au tick (entier) le plus proche de `tick`.
+    #[must_use]
+    pub fn ids_near(&self, tick: f64) -> Vec<u32> {
+        let frame = self.frames.iter().min_by(|a, b| {
+            (f64::from(a.0) - tick)
+                .abs()
+                .total_cmp(&(f64::from(b.0) - tick).abs())
+        });
+        frame.map_or_else(Vec::new, |(_, m)| m.keys().copied().collect())
+    }
+
+    /// Position de `id` au tick fractionnaire `tick`, interpolée entre les deux ticks
+    /// encadrants (comme l'interpolation du client). Hors historique : la valeur la plus
+    /// proche. `None` si l'entité n'y figure pas.
+    #[must_use]
+    pub fn sample(&self, id: u32, tick: f64) -> Option<Vec2> {
+        let mut before: Option<(f64, Vec2)> = None;
+        for (t, frame) in &self.frames {
+            let Some(p) = frame.get(&id) else {
+                continue;
+            };
+            let t = f64::from(*t);
+            if t >= tick {
+                return Some(match before {
+                    Some((t0, p0)) if t > t0 => p0.lerp(*p, ((tick - t0) / (t - t0)) as f32),
+                    _ => *p,
+                });
+            }
+            before = Some((t, *p));
+        }
+        before.map(|(_, p)| p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interpolates_and_forgets() {
+        let mut h = PositionHistory::new(3);
+        for tick in 10..14u32 {
+            h.record(tick, [(1, Vec2::new(tick as f32, 0.0))]);
+        }
+        assert_eq!(h.range(), Some((11, 13)));
+        assert_eq!(h.sample(1, 12.25), Some(Vec2::new(12.25, 0.0)));
+        assert_eq!(h.sample(1, 5.0), Some(Vec2::new(11.0, 0.0)));
+        assert_eq!(h.sample(1, 99.0), Some(Vec2::new(13.0, 0.0)));
+        assert_eq!(h.sample(2, 12.0), None);
+        h.record(12, [(1, Vec2::ZERO)]);
+        assert_eq!(h.range(), Some((11, 12)));
+    }
+}

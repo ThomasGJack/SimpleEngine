@@ -4,21 +4,141 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_core::{interpolated_transform3d, scene_entities};
-use se_ecs::{Animator, ComponentRegistry, Model3d, Transform3d};
-use se_render::{
-    AnimationPose, Camera3d, DirectionalLight, FrameStatus, ModelData, ModelId, ModelInstance,
-    OffscreenRenderer, Renderer3d, WindowRenderer,
+use se_ecs::{
+    Animator, Billboard, BillboardMode, ComponentRegistry, Model3d, ScatterField, Transform3d,
 };
+use se_render::{
+    AnimationPose, Camera3d, DirectionalLight, FieldId, FieldSettings, FrameStatus, ModelData,
+    ModelId, ModelInstance, OffscreenRenderer, RenderError, Renderer3d, ScatterInstance,
+    ScatterSettings, WindowRenderer,
+};
+use se_render2d::{Facing, billboard_matrix};
 
-/// Modèles chargés, par chemin `.glb` de la scène.
+/// Modèles chargés, par chemin `.glb` de la scène, et champs d'occurrences massifs.
 pub struct SceneModels {
     asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
+    /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
+    fields: HashMap<Entity, (String, FieldId)>,
+}
+
+/// Moteur de rendu qui accepte des champs d'occurrences (fenêtre ou hors écran).
+pub trait FieldHost {
+    /// Ajoute un champ.
+    ///
+    /// # Errors
+    /// Modèle vide, erreur GPU.
+    fn add_field(
+        &mut self,
+        model: &ModelData,
+        instances: Vec<ScatterInstance>,
+        settings: FieldSettings,
+    ) -> Result<FieldId, RenderError>;
+    /// Retire un champ.
+    fn remove_field(&mut self, id: FieldId);
+}
+
+macro_rules! field_host {
+    ($t:ty) => {
+        impl FieldHost for $t {
+            fn add_field(
+                &mut self,
+                model: &ModelData,
+                instances: Vec<ScatterInstance>,
+                settings: FieldSettings,
+            ) -> Result<FieldId, RenderError> {
+                <$t>::add_field(self, model, instances, settings)
+            }
+            fn remove_field(&mut self, id: FieldId) {
+                if let Ok(three) = self.renderer_3d() {
+                    three.massive_mut().remove_field(id);
+                }
+            }
+        }
+    };
+}
+field_host!(WindowRenderer);
+field_host!(OffscreenRenderer);
+
+/// Envoie au moteur 3D les `ScatterField` du monde : ajout des nouveaux, remplacement des
+/// modifiés (graine, nombre, position…), retrait des disparus. Renvoie le nombre de champs.
+///
+/// # Errors
+/// Champ invalide (message de [`ScatterField::validate`]) ou modèle introuvable.
+pub fn sync_fields(
+    world: &mut World,
+    models: &mut SceneModels,
+    host: &mut impl FieldHost,
+) -> Result<usize> {
+    let mut current: Vec<(Entity, ScatterField, Vec3)> = world
+        .query::<(Entity, &ScatterField, Option<&Transform3d>)>()
+        .iter(world)
+        .map(|(e, f, t)| (e, f.clone(), t.map_or(Vec3::ZERO, |t| t.translation)))
+        .collect();
+    current.sort_by_key(|(e, _, _)| *e);
+    let alive: std::collections::HashSet<Entity> = current.iter().map(|(e, _, _)| *e).collect();
+    let gone: Vec<Entity> = models
+        .fields
+        .keys()
+        .filter(|e| !alive.contains(e))
+        .copied()
+        .collect();
+    for entity in gone {
+        if let Some((_, id)) = models.fields.remove(&entity) {
+            host.remove_field(id);
+        }
+    }
+    for (entity, field, center) in current {
+        let key = format!(
+            "{}@{center}",
+            serde_json::to_string(&field).unwrap_or_default()
+        );
+        if models.fields.get(&entity).is_some_and(|(k, _)| *k == key) {
+            continue;
+        }
+        if let Some((_, old)) = models.fields.remove(&entity) {
+            host.remove_field(old);
+        }
+        field
+            .validate()
+            .map_err(|e| anyhow::anyhow!("entité {entity} : {e}"))?;
+        let path = if field.model.starts_with('@') {
+            PathBuf::from(&field.model)
+        } else {
+            models.asset_root.join(&field.model)
+        };
+        let model = load_model_data(&path).with_context(|| {
+            format!(
+                "ScatterField de l'entité {entity} : modèle « {} » (dossier d'assets : « {} »)",
+                field.model,
+                models.asset_root.display()
+            )
+        })?;
+        let instances = ScatterSettings {
+            count: field.count as usize,
+            center,
+            area: glam::Vec2::from(field.area),
+            seed: field.seed,
+            scale: (field.scale[0], field.scale[1]),
+        }
+        .generate();
+        let settings = FieldSettings {
+            draw_distance: field.draw_distance,
+            cell_size: field.cell_size,
+            lod1_distance: field.lod1_distance,
+            impostor_distance: field.impostor_distance,
+            ..FieldSettings::default()
+        };
+        let id = host.add_field(&model, instances, settings)?;
+        models.fields.insert(entity, (key, id));
+    }
+    Ok(models.fields.len())
 }
 
 impl SceneModels {
@@ -30,6 +150,7 @@ impl SceneModels {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
+            fields: HashMap::new(),
         }
     }
 
@@ -60,7 +181,11 @@ impl SceneModels {
         if let Some(id) = self.by_path.get(path) {
             return Ok(*id);
         }
-        let full = self.asset_root.join(path);
+        let full = if path.starts_with('@') {
+            PathBuf::from(path)
+        } else {
+            self.asset_root.join(path)
+        };
         let id = load(&full).with_context(|| {
             format!(
                 "modèle « {path} » introuvable ou invalide (dossier d'assets : « {} »)",
@@ -86,6 +211,63 @@ pub struct Scene3d {
     pub entities: Vec<bevy_ecs::entity::Entity>,
     /// Boîte englobante des personnages passés au chemin foule (cadrage automatique).
     pub crowd_bounds: Option<(Vec3, Vec3)>,
+    /// Phase 31 : matrices d'os calculées sur le CPU (graphes, émotes, IK, ragdoll,
+    /// interactions), désignées par `ModelInstance::joints`.
+    pub palette: Vec<glam::Mat4>,
+    /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
+    pub billboards: Vec<BillboardItem>,
+}
+
+/// Sprite 2.5D à placer face à la caméra.
+#[derive(Debug, Clone, Copy)]
+pub struct BillboardItem {
+    /// Modèle (silhouette du sprite).
+    pub model: ModelId,
+    /// Bas du sprite.
+    pub position: Vec3,
+    /// Taille en mètres.
+    pub size: [f32; 2],
+    /// Orientation.
+    pub facing: Facing,
+    /// Rotation du `Transform3d` (mode fixe).
+    pub rotation: glam::Quat,
+    /// Teinte.
+    pub tint: [f32; 4],
+}
+
+/// Charge un modèle : intégré (`@sapin`, `@arbre`…), `.png` = sprite 2.5D (silhouette),
+/// sinon fichier `.glb`.
+///
+/// # Errors
+/// Fichier absent ou invalide, image entièrement transparente, nom intégré inconnu (la
+/// liste des noms possibles est donnée).
+pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError> {
+    let text = path.to_string_lossy();
+    if text.starts_with('@') {
+        return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
+            origin: text.to_string(),
+            message: format!(
+                "modèle intégré inconnu ; modèles intégrés : {}",
+                se_render::BUILTIN_MODELS.join(", ")
+            ),
+        });
+    }
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+    {
+        let image = se_render::ImageData::from_png_file(path)?;
+        let name = path.display().to_string();
+        return se_render2d::billboard_model(&image, &name)?.ok_or_else(|| {
+            se_render::RenderError::Model {
+                origin: name.clone(),
+                message: "sprite 2.5D : image entièrement transparente, rien à afficher \
+                          (pixels opaques = alpha ≥ 128)"
+                    .to_owned(),
+            }
+        });
+    }
+    ModelData::from_glb_file(path)
 }
 
 impl Scene3d {
@@ -121,7 +303,7 @@ impl Scene3d {
     /// Boîte englobante des instances et des personnages de foule.
     #[must_use]
     pub fn bounds(&self, renderer: &Renderer3d) -> Option<(Vec3, Vec3)> {
-        let classic = renderer.scene_bounds(&self.instances);
+        let classic = renderer.scene_bounds(&self.all_instances(Vec3::new(0.0, 0.0, 1e6)));
         match (classic, self.crowd_bounds) {
             (Some((a, b)), Some((c, d))) => Some((a.min(c), b.max(d))),
             (one, other) => one.or(other),
@@ -140,13 +322,32 @@ impl Scene3d {
     }
 }
 
-/// `true` si la scène contient au moins un `Model3d` ou une `Camera3d` : elle s'affiche en 3D.
+impl Scene3d {
+    /// Modèles + sprites 2.5D tournés vers une caméra placée en `eye`.
+    #[must_use]
+    pub fn all_instances(&self, eye: Vec3) -> Vec<ModelInstance> {
+        let mut out = self.instances.clone();
+        out.extend(self.billboards.iter().map(|b| ModelInstance {
+            model: b.model,
+            transform: billboard_matrix(b.position, b.size, b.facing, b.rotation, eye),
+            tint: b.tint,
+            pose: None,
+            joints: None,
+        }));
+        out
+    }
+}
+
+/// `true` si la scène contient au moins un `Model3d`, une `Camera3d` un `Billboard` ou un `ScatterField` :
+/// elle s'affiche en 3D.
 #[must_use]
 pub fn has_3d(world: &mut World) -> bool {
     world
         .query_filtered::<(), bevy_ecs::query::Or<(
             bevy_ecs::query::With<Model3d>,
             bevy_ecs::query::With<se_ecs::Camera3d>,
+            bevy_ecs::query::With<ScatterField>,
+            bevy_ecs::query::With<Billboard>,
         )>>()
         .iter(world)
         .next()
@@ -171,9 +372,11 @@ where
         camera: None,
         light: DirectionalLight::default(),
         instances: Vec::new(),
+        billboards: Vec::new(),
         animations: Vec::new(),
         entities: Vec::new(),
         crowd_bounds: None,
+        palette: Vec::new(),
     };
     let step = world
         .get_resource::<se_core::FixedStep>()
@@ -186,15 +389,32 @@ where
         let transform = interpolated_transform3d(&entity_ref, alpha).unwrap_or_default();
         if let Some(model) = entity_ref.get::<Model3d>() {
             let id = models.get_or_load(&model.model, load)?;
+            let extra = alpha.clamp(0.0, 1.0) * step;
+            // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
+            let joints = if se_anim::has_advanced_anim(&entity_ref) {
+                se_anim::entity_palette(world, entity, extra, Some(transform.matrix()))
+                    .filter(|p| !p.is_empty())
+                    .and_then(|p| {
+                        let start = u32::try_from(scene.palette.len()).ok()?;
+                        let count = u32::try_from(p.len()).ok()?;
+                        scene.palette.extend(p);
+                        Some([start, count])
+                    })
+            } else {
+                None
+            };
             scene.instances.push(ModelInstance {
                 model: id,
                 transform: transform.matrix(),
                 tint: model.tint,
                 pose: None,
-                joints: None,
+                joints,
             });
             scene.entities.push(entity);
-            if let Some(animator) = entity_ref.get::<Animator>() {
+            // Sans palette CPU, le GPU échantillonne l'`Animator`.
+            if joints.is_none()
+                && let Some(animator) = entity_ref.get::<Animator>()
+            {
                 // Temps interpolé entre deux ticks, comme les positions.
                 let time = animator.time + alpha.clamp(0.0, 1.0) * step * animator.speed;
                 scene.animations.push((
@@ -204,6 +424,23 @@ where
                     animator.looping,
                 ));
             }
+        }
+        if let Some(b) = entity_ref.get::<Billboard>()
+            && !b.image.is_empty()
+        {
+            let id = models.get_or_load(&b.image, load)?;
+            scene.billboards.push(BillboardItem {
+                model: id,
+                position: transform.translation,
+                size: [b.size[0] * transform.scale.x, b.size[1] * transform.scale.y],
+                facing: match b.mode {
+                    BillboardMode::Cylindrical => Facing::Cylindrical,
+                    BillboardMode::Spherical => Facing::Spherical,
+                    BillboardMode::Fixed => Facing::Fixed,
+                },
+                rotation: transform.quat(),
+                tint: b.color,
+            });
         }
         if scene.camera.is_none()
             && let Some(camera) = entity_ref.get::<se_ecs::Camera3d>()
@@ -242,7 +479,7 @@ fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Camer
 fn window_loader(
     renderer: &mut WindowRenderer,
 ) -> impl FnMut(&Path) -> Result<ModelId, se_render::RenderError> + '_ {
-    |path| ModelData::from_glb_file(path).and_then(|model| renderer.load_model(&model))
+    |path| load_model_data(path).and_then(|model| renderer.load_model(&model))
 }
 
 /// Dessine la scène 3D du monde dans la fenêtre.
@@ -256,6 +493,7 @@ pub fn render_window(
     alpha: f32,
     models: &mut SceneModels,
 ) -> Result<(FrameStatus, usize)> {
+    sync_fields(world, models, renderer)?;
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
@@ -266,17 +504,19 @@ pub fn render_window(
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let camera = scene.camera_or_framing(renderer.renderer_3d()?, aspect);
+    let instances = scene.all_instances(camera.position);
     let frame = se_render::Frame3d {
         light: scene.light,
+        joint_palette: &scene.palette,
         crowd: &agents,
-        ..se_render::Frame3d::new(camera, &scene.instances)
+        ..se_render::Frame3d::new(camera, &instances)
     };
     let status = renderer.render_3d(&frame)?;
     if !agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
     }
-    Ok((status, scene.instances.len() + agents.len()))
+    Ok((status, instances.len() + agents.len()))
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).
@@ -324,8 +564,9 @@ fn offscreen_frame<T>(
     ) -> Result<T, se_render::RenderError>,
 ) -> Result<T> {
     let alpha = engine.alpha();
+    sync_fields(&mut engine.world, models, renderer)?;
     let mut load =
-        |path: &Path| ModelData::from_glb_file(path).and_then(|model| renderer.load_model(&model));
+        |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
     let mut scene = collect_3d(
         &mut engine.world,
         &engine.registry,
@@ -353,10 +594,12 @@ fn offscreen_frame<T>(
             ..Camera3d::look_at(eye, target)
         };
     }
+    let instances = scene.all_instances(camera.position);
     let frame = se_render::Frame3d {
         light: scene.light,
+        joint_palette: &scene.palette,
         crowd: &agents,
-        ..se_render::Frame3d::new(camera, &scene.instances)
+        ..se_render::Frame3d::new(camera, &instances)
     };
     let image = render(renderer, &frame)?;
     if !agents.is_empty() {

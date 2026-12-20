@@ -1,6 +1,16 @@
-"""Génère un personnage articulé (squelette + animations « marche » et « repos ») et l'exporte en .glb.
+"""Génère un personnage articulé (squelette + animations) et l'exporte en .glb.
 
-Sert à tester les animations squelettiques (phase 18) et les bots 3D.
+Phase 18 : squelette et clips « marche » / « repos » (bots 3D).
+Phase 31 : os ajoutés (aucun os existant renommé) pour l'IK — « avant-bras.G/D »,
+« main.G/D », « pied.G/D » — et clips calculés analytiquement :
+  - « repos » (respiration), « marche » (1,1 m/s), « course » (2,3 m/s), « recul »
+    (marche à reculons), « salut » (main levée, 2 s), « poignee_de_main » (3 s).
+Pendant l'appui, la cheville recule exactement à la vitesse annoncée : un personnage qui
+avance à cette vitesse a les pieds immobiles au sol (aucun glissement), ce que l'IK des
+pieds verrouille ensuite.
+
+Convention du moteur : le personnage regarde −Z en glTF (+Y dans Blender) ; les os « .G »
+sont du côté +X.
 
 Usage (Blender 4.2+ ou module Python « bpy ») :
     blender --background --python tools/blender/personnage.py -- assets/models/personnage.glb
@@ -17,7 +27,8 @@ from mathutils import Matrix, Vector
 out = sys.argv[-1] if sys.argv[-1].endswith(".glb") else "personnage.glb"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-scene.render.fps = 24
+FPS = 30
+scene.render.fps = FPS
 
 
 def material(name, color, roughness=0.7):
@@ -32,49 +43,81 @@ def material(name, color, roughness=0.7):
 skin = material("peau", (0.8, 0.55, 0.42))
 shirt = material("chemise", (0.15, 0.32, 0.65))
 pants = material("pantalon", (0.18, 0.18, 0.22))
+shoes = material("chaussures", (0.25, 0.14, 0.08))
 
-# --- Squelette (Blender : Z vers le haut, 1 unité = 1 m, personnage de 1,8 m) ---
+# --- Dimensions (Blender : Z vers le haut, 1 unité = 1 m, personnage de 1,8 m) ---
+HIP_Z = 0.95  # hanches = tête du bassin
+ANKLE_Z = 0.08  # cheville au repos (semelle à 0)
+THIGH = HIP_Z - 0.5
+SHIN = 0.5 - ANKLE_Z
+SHOULDER = (0.24, 1.45)  # (x, z)
+UPPER_ARM = 0.28
+FOREARM = 0.27
+HAND = 0.08
+FOOT = Vector((0.0, 0.14, -0.05))  # cheville → orteils
+
+# --- Squelette ---
 arm_data = bpy.data.armatures.new("squelette")
 rig = bpy.data.objects.new("personnage", arm_data)
 scene.collection.objects.link(rig)
 bpy.context.view_layer.objects.active = rig
 bpy.ops.object.mode_set(mode="EDIT")
+sx, sz = SHOULDER
+elbow_z = sz - UPPER_ARM
+wrist_z = elbow_z - FOREARM
 bones = {
-    # nom : (tête, queue, parent)
-    "bassin": ((0, 0, 0.95), (0, 0, 1.1), None),
+    # nom : (tête, queue, parent) — ordre : parents d'abord
+    "bassin": ((0, 0, HIP_Z), (0, 0, 1.1), None),
     "torse": ((0, 0, 1.1), (0, 0, 1.5), "bassin"),
     "tete": ((0, 0, 1.5), (0, 0, 1.8), "torse"),
-    "bras.G": ((0.24, 0, 1.45), (0.24, 0, 1.0), "torse"),
-    "bras.D": ((-0.24, 0, 1.45), (-0.24, 0, 1.0), "torse"),
-    "cuisse.G": ((0.1, 0, 0.95), (0.1, 0, 0.5), "bassin"),
-    "cuisse.D": ((-0.1, 0, 0.95), (-0.1, 0, 0.5), "bassin"),
-    "tibia.G": ((0.1, 0, 0.5), (0.1, 0, 0.05), "cuisse.G"),
-    "tibia.D": ((-0.1, 0, 0.5), (-0.1, 0, 0.05), "cuisse.D"),
+    "bras.G": ((sx, 0, sz), (sx, 0, elbow_z), "torse"),
+    "bras.D": ((-sx, 0, sz), (-sx, 0, elbow_z), "torse"),
+    "cuisse.G": ((0.1, 0, HIP_Z), (0.1, 0, 0.5), "bassin"),
+    "cuisse.D": ((-0.1, 0, HIP_Z), (-0.1, 0, 0.5), "bassin"),
+    "tibia.G": ((0.1, 0, 0.5), (0.1, 0, ANKLE_Z), "cuisse.G"),
+    "tibia.D": ((-0.1, 0, 0.5), (-0.1, 0, ANKLE_Z), "cuisse.D"),
+    # Phase 31
+    "avant-bras.G": ((sx, 0, elbow_z), (sx, 0, wrist_z), "bras.G"),
+    "avant-bras.D": ((-sx, 0, elbow_z), (-sx, 0, wrist_z), "bras.D"),
+    "main.G": ((sx, 0, wrist_z), (sx, 0, wrist_z - HAND), "avant-bras.G"),
+    "main.D": ((-sx, 0, wrist_z), (-sx, 0, wrist_z - HAND), "avant-bras.D"),
+    "pied.G": ((0.1, 0, ANKLE_Z), tuple(Vector((0.1, 0, ANKLE_Z)) + FOOT), "tibia.G"),
+    "pied.D": ((-0.1, 0, ANKLE_Z), tuple(Vector((-0.1, 0, ANKLE_Z)) + FOOT), "tibia.D"),
 }
 for name, (head, tail, parent) in bones.items():
     b = arm_data.edit_bones.new(name)
     b.head, b.tail = head, tail
+    b.roll = 0.0
     if parent:
         b.parent = arm_data.edit_bones[parent]
 bpy.ops.object.mode_set(mode="OBJECT")
 
 # --- Corps : une boîte par os, chaque sommet attaché à 100 % à son os ---
+arm_mid = (sz + elbow_z) / 2
+fore_mid = (elbow_z + wrist_z) / 2
 parts = [
     # os, centre, taille, matériau
     ("bassin", (0, 0, 1.0), (0.34, 0.2, 0.2), pants),
     ("torse", (0, 0, 1.3), (0.4, 0.22, 0.42), shirt),
     ("tete", (0, 0, 1.64), (0.24, 0.24, 0.26), skin),
-    ("bras.G", (0.27, 0, 1.22), (0.1, 0.1, 0.48), shirt),
-    ("bras.D", (-0.27, 0, 1.22), (0.1, 0.1, 0.48), shirt),
+    ("tete", (0, 0.13, 1.63), (0.05, 0.05, 0.06), skin),  # nez : montre l'avant
+    ("bras.G", (0.27, 0, arm_mid), (0.1, 0.1, UPPER_ARM), shirt),
+    ("bras.D", (-0.27, 0, arm_mid), (0.1, 0.1, UPPER_ARM), shirt),
+    ("avant-bras.G", (0.27, 0, fore_mid), (0.085, 0.085, FOREARM), skin),
+    ("avant-bras.D", (-0.27, 0, fore_mid), (0.085, 0.085, FOREARM), skin),
+    ("main.G", (0.26, 0, wrist_z - 0.05), (0.06, 0.09, 0.1), skin),
+    ("main.D", (-0.26, 0, wrist_z - 0.05), (0.06, 0.09, 0.1), skin),
     ("cuisse.G", (0.1, 0, 0.72), (0.13, 0.14, 0.46), pants),
     ("cuisse.D", (-0.1, 0, 0.72), (0.13, 0.14, 0.46), pants),
-    ("tibia.G", (0.1, 0.02, 0.27), (0.12, 0.16, 0.46), pants),
-    ("tibia.D", (-0.1, 0.02, 0.27), (0.12, 0.16, 0.46), pants),
+    ("tibia.G", (0.1, 0, 0.29), (0.12, 0.14, 0.42), pants),
+    ("tibia.D", (-0.1, 0, 0.29), (0.12, 0.14, 0.42), pants),
+    ("pied.G", (0.1, 0.05, 0.04), (0.1, 0.24, 0.08), shoes),
+    ("pied.D", (-0.1, 0.05, 0.04), (0.1, 0.24, 0.08), shoes),
 ]
 mesh = bpy.data.meshes.new("corps")
 body = bpy.data.objects.new("corps", mesh)
 scene.collection.objects.link(body)
-for mat in (skin, shirt, pants):
+for mat in (skin, shirt, pants, shoes):
     mesh.materials.append(mat)
 bm = bmesh.new()
 groups = {}
@@ -83,9 +126,8 @@ for bone, center, size, mat in parts:
     res = bmesh.ops.create_cube(bm, size=1.0, matrix=m)
     for f in {f for v in res["verts"] for f in v.link_faces}:
         f.material_index = list(mesh.materials).index(mat)
-    groups[bone] = [v.index for v in res["verts"]]
     bm.verts.index_update()
-    groups[bone] = [v.index for v in res["verts"]]
+    groups.setdefault(bone, []).extend(v.index for v in res["verts"])
 bm.to_mesh(mesh)
 bm.free()
 for bone, verts in groups.items():
@@ -96,53 +138,165 @@ mod = body.modifiers.new("squelette", "ARMATURE")
 mod.object = rig
 
 
-# --- Animations ---
-def key(action_name, frames, poses):
-    """poses : liste de (frame, {os: (rx, ry, rz) en degrés})."""
+# --- Outils de pose : positions des articulations → matrices d'os ---
+def two_bone(root, target, l1, l2, pole):
+    """Position du coude / genou : chaîne root → milieu → target, pliée vers `pole`."""
+    to = target - root
+    d = min(max(to.length, abs(l1 - l2) + 1e-4), l1 + l2 - 1e-4)
+    axis = to.normalized()
+    bend = pole - axis * pole.dot(axis)
+    if bend.length < 1e-6:
+        bend = Vector((0, 1, 0))
+    bend.normalize()
+    a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+    h = math.sqrt(max(l1 * l1 - a * a, 0.0))
+    return root + axis * a + bend * h, root + axis * d
+
+
+def apply_pose(joints):
+    """joints : {os: (tête, queue)} en repère armature. Pose les os, parents d'abord."""
+    for name in bones:
+        pb = rig.pose.bones[name]
+        rest = rig.data.bones[name]
+        h0 = rest.head_local
+        d0 = (rest.tail_local - h0).normalized()
+        head, tail = joints[name]
+        d = (tail - head).normalized()
+        rot = d0.rotation_difference(d).to_matrix().to_4x4() @ rest.matrix_local.to_3x3().to_4x4()
+        pb.matrix = Matrix.Translation(head) @ rot
+        bpy.context.view_layer.update()
+
+
+def body_pose(pelvis, ankles, arms, torso_pitch=0.0, head_yaw=0.0):
+    """Construit toutes les articulations.
+
+    pelvis : position du bassin ; ankles : (cheville G, cheville D) ;
+    arms : (main G, main D) positions des poignets (IK, coude vers le bas et l'arrière).
+    """
+    up = Vector((0, math.sin(torso_pitch), math.cos(torso_pitch)))
+    j = {}
+    torso0 = pelvis + Vector((0, 0, 0.15))
+    j["bassin"] = (pelvis, torso0)
+    j["torse"] = (torso0, torso0 + up * 0.4)
+    head_dir = Vector((math.sin(head_yaw) * 0.2, math.sin(torso_pitch), 1.0)).normalized()
+    j["tete"] = (torso0 + up * 0.4, torso0 + up * 0.4 + head_dir * 0.3)
+    for side, sign, ankle, wrist in (("G", 1, ankles[0], arms[0]), ("D", -1, ankles[1], arms[1])):
+        hip = pelvis + Vector((0.1 * sign, 0, 0))
+        knee, ankle_reached = two_bone(hip, ankle, THIGH, SHIN, Vector((0, 1, 0)))
+        j[f"cuisse.{side}"] = (hip, knee)
+        j[f"tibia.{side}"] = (knee, ankle_reached)
+        j[f"pied.{side}"] = (ankle_reached, ankle_reached + FOOT)
+        shoulder = torso0 + up * 0.35 + Vector((sx * sign, 0, 0))
+        pole = Vector((0.4 * sign, -1.0, -0.6))
+        elbow, wrist_reached = two_bone(shoulder, wrist, UPPER_ARM, FOREARM, pole)
+        j[f"bras.{side}"] = (shoulder, elbow)
+        j[f"avant-bras.{side}"] = (elbow, wrist_reached)
+        hand_dir = (wrist_reached - elbow).normalized()
+        j[f"main.{side}"] = (wrist_reached, wrist_reached + hand_dir * HAND)
+    return j
+
+
+def hanging_wrist(pelvis, sign, swing=0.0, bend=0.15, out=0.0):
+    """Poignet d'un bras ballant : `swing` (rad, + vers l'avant), coude plié de `bend`."""
+    shoulder = pelvis + Vector((sx * sign, 0, 0.5))
+    upper = Vector((out * sign, math.sin(swing), -math.cos(swing))).normalized()
+    elbow = shoulder + upper * UPPER_ARM
+    fore = Vector((out * sign, math.sin(swing + bend), -math.cos(swing + bend))).normalized()
+    return elbow + fore * FOREARM
+
+
+def record(action_name, duration, pose_at):
+    """Clé à chaque image de `pose_at(t)` → joints, pour t ∈ [0, duration]."""
     action = bpy.data.actions.new(action_name)
     rig.animation_data_create()
     rig.animation_data.action = action
-    for frame, pose in poses:
+    frames = round(duration * FPS)
+    for f in range(frames + 1):
+        t = f / FPS
+        apply_pose(pose_at(t))
         for name in bones:
             pb = rig.pose.bones[name]
-            pb.rotation_mode = "XYZ"
-            rx, ry, rz = pose.get(name, (0, 0, 0))
-            pb.rotation_euler = (math.radians(rx), math.radians(ry), math.radians(rz))
-            pb.keyframe_insert("rotation_euler", frame=frame)
+            pb.rotation_mode = "QUATERNION"
+            pb.keyframe_insert("rotation_quaternion", frame=1 + f)
+            pb.keyframe_insert("location", frame=1 + f)
     track = rig.animation_data.nla_tracks.new()
     track.name = action_name
     track.strips.new(action_name, 1, action)
     rig.animation_data.action = None
+    for pb in rig.pose.bones:
+        pb.matrix_basis = Matrix.Identity(4)
 
 
-swing = 30
-walk = []
-for i, phase in enumerate([0, 1, 2, 3, 4]):
-    s = math.sin(phase * math.pi / 2)
-    walk.append(
-        (
-            1 + i * 6,
-            {
-                "cuisse.G": (swing * s, 0, 0),
-                "cuisse.D": (-swing * s, 0, 0),
-                "tibia.G": (-25 * max(0.0, -s), 0, 0),
-                "tibia.D": (-25 * max(0.0, s), 0, 0),
-                "bras.G": (-swing * s, 0, 0),
-                "bras.D": (swing * s, 0, 0),
-                "torse": (0, 4 * s, 0),
-            },
-        )
-    )
-key("marche", 25, walk)
-key(
-    "repos",
-    49,
-    [
-        (1, {"torse": (0, 0, 0), "tete": (0, 0, 0)}),
-        (25, {"torse": (3, 0, 0), "tete": (-4, 10, 0), "bras.G": (0, 0, 4), "bras.D": (0, 0, -4)}),
-        (49, {"torse": (0, 0, 0), "tete": (0, 0, 0)}),
-    ],
-)
+def gait(speed, period, stance, lift, drop, arm_swing, backward=False):
+    """Cycle de locomotion : appui = fraction `stance` du cycle, cheville au sol qui recule
+    exactement à `speed` (m/s)."""
+    reach = speed * period * stance / 2  # demi-longueur d'appui
+
+    def foot(u):
+        u %= 1.0
+        if u < stance:  # appui : de +reach à −reach, au sol
+            return Vector((0, reach - 2 * reach * u / stance, ANKLE_Z))
+        s = (u - stance) / (1 - stance)  # vol : de −reach à +reach, levé
+        y = -reach + 2 * reach * (0.5 - 0.5 * math.cos(math.pi * s))
+        return Vector((0, y, ANKLE_Z + lift * math.sin(math.pi * s)))
+
+    def pose(t):
+        u = t / period
+        if backward:
+            u = -u
+        bob = 0.015 * math.cos(4 * math.pi * u)
+        pelvis = Vector((0, 0, HIP_Z - drop + bob))
+        fl = foot(u) + Vector((0.1, 0, 0))
+        fr = foot(u + 0.5) + Vector((-0.1, 0, 0))
+        phase = math.sin(2 * math.pi * (u + 0.25 - stance / 2))
+        wl = hanging_wrist(pelvis, 1, -arm_swing * phase, 0.25)
+        wr = hanging_wrist(pelvis, -1, arm_swing * phase, 0.25)
+        return body_pose(pelvis, (fl, fr), (wl, wr), torso_pitch=0.04 * speed)
+
+    return pose
+
+
+def standing(t, breath=True):
+    b = 0.01 * math.sin(2 * math.pi * t / 2.0) if breath else 0.0
+    pelvis = Vector((0, 0, HIP_Z - 0.01))
+    ankles = (Vector((0.1, 0, ANKLE_Z)), Vector((-0.1, 0, ANKLE_Z)))
+    wrists = (hanging_wrist(pelvis, 1, 0.0, 0.1, 0.08), hanging_wrist(pelvis, -1, 0.0, 0.1, 0.08))
+    return pelvis, ankles, wrists, b
+
+
+def idle(t):
+    pelvis, ankles, wrists, b = standing(t)
+    return body_pose(pelvis, ankles, wrists, torso_pitch=b, head_yaw=0.3 * math.sin(math.pi * t / 2))
+
+
+def wave(t):
+    """Salut de la main +X (« .G ») : bras levé, main qui oscille."""
+    pelvis, ankles, wrists, _ = standing(t, False)
+    up = min(t / 0.4, (2.0 - t) / 0.4, 1.0)
+    rest = wrists[0]
+    raised = Vector((0.42 + 0.08 * math.sin(2 * math.pi * 2 * t), 0.08, 1.72))
+    wl = rest.lerp(raised, max(up, 0.0))
+    return body_pose(pelvis, ankles, (wl, wrists[1]), head_yaw=0.2)
+
+
+def handshake(t):
+    """Poignée de main (main +X) : bras tendu vers l'avant, à hauteur de taille ; l'IK de
+    l'interaction l'amène ensuite sur le point de prise exact."""
+    pelvis, ankles, wrists, _ = standing(t, False)
+    w = min(t / 0.4, (3.0 - t) / 0.4, 1.0)
+    pump = 0.04 * math.sin(2 * math.pi * 2 * t)
+    grip = Vector((0.03, 0.28, 1.08 + pump))
+    wl = wrists[0].lerp(grip, max(w, 0.0))
+    return body_pose(pelvis, ankles, (wl, wrists[1]), torso_pitch=0.05 * max(w, 0.0))
+
+
+# Le « repos » au tout début : le squelette lié est celui des os de repos.
+record("repos", 2.0, idle)
+record("marche", 1.0, gait(1.1, 1.0, 0.6, 0.1, 0.06, 0.35))
+record("course", 0.7, gait(2.3, 0.7, 0.4, 0.2, 0.1, 0.7))
+record("recul", 1.2, gait(0.7, 1.2, 0.6, 0.08, 0.05, 0.2, backward=True))
+record("salut", 2.0, wave)
+record("poignee_de_main", 3.0, handshake)
 
 bpy.ops.export_scene.gltf(
     filepath=out,

@@ -4,6 +4,7 @@ use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::crowd_gpu::CrowdRenderer;
+use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::{
     Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
 };
@@ -191,6 +192,7 @@ pub struct Renderer3d {
     /// Chemin foule (phase 33), créé au premier modèle de foule.
     crowd: Option<CrowdRenderer>,
     target_format: wgpu::TextureFormat,
+    massive: MassiveRenderer,
 }
 
 fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
@@ -608,6 +610,7 @@ impl Renderer3d {
             models: Vec::new(),
             crowd: None,
             target_format,
+            massive: MassiveRenderer::new(gpu, target_format),
         })
     }
 
@@ -780,6 +783,31 @@ impl Renderer3d {
     /// Chemin foule modifiable (réglages), s'il a été créé.
     pub fn crowd_mut(&mut self) -> Option<&mut CrowdRenderer> {
         self.crowd.as_mut()
+    }
+
+    /// Géométrie massive (phase 21) : champs d'occurrences dessinés à chaque image.
+    #[must_use]
+    pub fn massive(&self) -> &MassiveRenderer {
+        &self.massive
+    }
+
+    /// Géométrie massive, modifiable (retirer un champ…).
+    pub fn massive_mut(&mut self) -> &mut MassiveRenderer {
+        &mut self.massive
+    }
+
+    /// Ajoute un champ d'occurrences massif (forêt, rochers…), dessiné à chaque image.
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] si le modèle est vide.
+    pub fn add_field(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        instances: Vec<ScatterInstance>,
+        settings: FieldSettings,
+    ) -> Result<FieldId, RenderError> {
+        self.massive.add_field(gpu, model, instances, settings)
     }
 
     /// Nombre de modèles chargés.
@@ -1036,6 +1064,9 @@ impl Renderer3d {
             }
         }
 
+        self.massive
+            .prepare(gpu, encoder, &frame.camera, aspect, &frame.light);
+
         let Some(depth) = self.depth.as_ref() else {
             return Ok(());
         };
@@ -1066,6 +1097,7 @@ impl Renderer3d {
         if let Some(crowd) = &self.crowd {
             crowd.draw_main(&mut pass, &self.scene_group);
         }
+        self.massive.draw(&mut pass);
         if raw.is_empty() {
             return Ok(());
         }

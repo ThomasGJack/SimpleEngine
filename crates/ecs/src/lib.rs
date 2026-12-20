@@ -7,17 +7,29 @@
 //! Phase 17 : composants 3D [`Transform3d`], [`Model3d`], [`Camera3d`], [`DirectionalLight`].
 //!
 //! Phase 33 : foules ([`CrowdSettings`], [`CrowdPriority`], [`CrowdOutfit`], [`CrowdStats`]).
+//! Phase 21 : [`ScatterField`] (champ d'occurrences massif : forêt d'un million d'arbres
+//! en un seul composant).
+//! Phase 25 : composants 2D avancés ([`Light2d`], [`Occluder2d`], [`Tilemap`],
+//! [`ParallaxLayer`], [`Weather2d`], [`PixelStyle`], [`Billboard`]…).
 //!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
 mod components;
+mod components2d;
 mod components3d;
 mod crowd;
 mod error;
 mod registry;
+mod scatter;
+mod ui_label;
 
 pub use bevy_ecs;
 pub use components::{Name, Sprite, SpriteFilter, Transform};
+pub use components2d::{
+    AutoTileRule, Billboard, BillboardMode, Light2d, Light2dKind, Lighting2d, Occluder2d,
+    ParallaxLayer, PixelStyle, SpriteNormal, TILE_FLIP_D, TILE_FLIP_H, TILE_FLIP_V, TILE_ID_MASK,
+    TileShape, Tilemap, Weather2d, Weather2dKind,
+};
 pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
 pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdOutfit, CrowdPriority, CrowdPriorityLevel,
@@ -25,3 +37,5 @@ pub use crowd::{
 };
 pub use error::EcsError;
 pub use registry::{ComponentRegistry, SerializedComponents};
+pub use scatter::ScatterField;
+pub use ui_label::UiLabel;

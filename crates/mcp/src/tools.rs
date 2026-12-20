@@ -187,12 +187,13 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "build_game",
-            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; remplacer un build existant demande `confirm: true`.",
+            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; remplacer un build existant demande `confirm: true`.",
             schema: object(
                 json!({
                     "project": { "type": "string" },
                     "out": { "type": "string" },
                     "steam": { "type": "boolean" },
+                    "optimize": { "type": "boolean" },
                     "confirm": { "type": "boolean" }
                 }),
                 &[],
@@ -250,5 +251,30 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::game_data::defs());
     defs.extend(crate::pixel::pixel_tool_defs());
     defs.extend(crate::crowd::defs());
+    defs.extend(crate::anim::anim_tool_defs());
+    // Phase 25 : 2D avancée.
+    defs.extend(crate::twod::defs());
+    defs.extend(crate::audio::audio_tool_defs());
+    defs.extend(crate::generation::defs());
+    defs.extend(crate::gamegen::defs());
+    defs.extend(crate::world::world_tool_defs());
+    defs.extend(crate::terrain::terrain_tool_defs());
+    defs.extend(crate::building::defs());
+    defs.extend(crate::vehicle::vehicle_tool_defs());
+    // Phase 42 : édition manquante + catalogue.
+    defs.extend(crate::editing::defs());
+    // Phases 48+ : gameplay prêt à l'emploi (inventaire, économie, fabrication…).
+    defs.extend(crate::gameplay::defs());
+    // Phase 43 : l'IA voit et joue.
+    defs.extend(crate::play::defs());
+    // Phase 40 : déploiement et sauvegardes.
+    defs.extend(crate::deploy::defs());
+    // Phase 59 : cinématiques, mode photo, replays.
+    defs.extend(crate::cine::cine_tool_defs());
+    // Phase 60 : pipeline d'assets et prefabs.
+    defs.extend(crate::assetpipe::assetpipe_tool_defs());
+    // Phase 44 : voir la réflexion de l'IA.
+    defs.extend(crate::flow_tools::defs());
+    defs.extend(crate::populate::defs());
     defs
 }

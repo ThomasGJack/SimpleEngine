@@ -115,6 +115,40 @@ impl OffscreenRenderer {
         self.read_back(encoder)
     }
 
+    /// Format de la cible (pour créer un pipeline externe, ex. `se_render2d`).
+    #[must_use]
+    pub fn format(&self) -> wgpu::TextureFormat {
+        OFFSCREEN_FORMAT
+    }
+
+    /// Taille de la cible en pixels.
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// Rend une image dessinée par `draw` (encodeur, vue de la cible, taille) et relit les
+    /// pixels.
+    ///
+    /// # Errors
+    /// Erreur renvoyée par `draw`, ou [`RenderError::Readback`].
+    pub fn render_custom(
+        &mut self,
+        draw: &mut crate::CustomDraw<'_>,
+    ) -> Result<ImageData, RenderError> {
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_encoder_custom"),
+            });
+        draw(&self.gpu, &mut encoder, &view, (self.width, self.height))?;
+        self.read_back(encoder)
+    }
+
     /// Moteur 3D, créé à la première demande.
     ///
     /// # Errors
@@ -137,6 +171,36 @@ impl OffscreenRenderer {
         match self.three.as_mut() {
             Some(three) => Ok((&self.gpu, three)),
             None => Err(RenderError::Readback("moteur 3D indisponible".to_owned())),
+        }
+    }
+
+    /// Ajoute un champ d'occurrences massif (phase 21).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::add_field`].
+    pub fn add_field(
+        &mut self,
+        model: &ModelData,
+        instances: Vec<crate::ScatterInstance>,
+        settings: crate::FieldSettings,
+    ) -> Result<crate::FieldId, RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => three.add_field(&self.gpu, model, instances, settings),
+            None => Err(RenderError::Readback("moteur 3D indisponible".to_owned())),
+        }
+    }
+
+    /// Occurrences dessinées à la dernière image, par champ (relecture GPU bloquante).
+    ///
+    /// # Errors
+    /// [`RenderError::Readback`] si la relecture échoue.
+    pub fn massive_visible_counts(
+        &mut self,
+    ) -> Result<Vec<(crate::FieldId, [u32; 3])>, RenderError> {
+        match self.three.as_ref() {
+            Some(three) => three.massive().visible_counts(&self.gpu),
+            None => Ok(Vec::new()),
         }
     }
 

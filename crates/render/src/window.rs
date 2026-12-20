@@ -9,11 +9,11 @@ use crate::{
     SpriteRenderer,
 };
 
-/// Contenu d'une image : sprites 2D ou scène 3D.
-#[derive(Clone, Copy)]
+/// Contenu d'une image : sprites 2D, scène 3D ou dessin fourni par un autre crate.
 enum Content<'a> {
     Sprites(&'a Camera2d, &'a [Sprite]),
     Scene3d(&'a Frame3d<'a>),
+    Custom(&'a mut crate::CustomDraw<'a>),
 }
 
 /// Résultat d'une tentative de rendu d'image.
@@ -216,9 +216,39 @@ impl WindowRenderer {
         self.renderer_3d()?;
         match self.three.as_mut() {
             Some(three) => Ok((&self.gpu, three)),
+            None => Err(RenderError::Readback("moteur 3D indisponible".to_owned())),
+        }
+    }
+
+    /// Ajoute un champ d'occurrences massif (phase 21).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::add_field`].
+    pub fn add_field(
+        &mut self,
+        model: &ModelData,
+        instances: Vec<crate::ScatterInstance>,
+        settings: crate::FieldSettings,
+    ) -> Result<crate::FieldId, RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => three.add_field(&self.gpu, model, instances, settings),
             None => Err(RenderError::SurfaceLost(
                 "moteur 3D indisponible".to_owned(),
             )),
+        }
+    }
+
+    /// Occurrences dessinées à la dernière image, par champ (relecture GPU bloquante).
+    ///
+    /// # Errors
+    /// [`RenderError::Readback`] si la relecture échoue.
+    pub fn massive_visible_counts(
+        &mut self,
+    ) -> Result<Vec<(crate::FieldId, [u32; 3])>, RenderError> {
+        match self.three.as_ref() {
+            Some(three) => three.massive().visible_counts(&self.gpu),
+            None => Ok(Vec::new()),
         }
     }
 
@@ -244,6 +274,23 @@ impl WindowRenderer {
     pub fn render_3d(&mut self, frame: &Frame3d<'_>) -> Result<FrameStatus, RenderError> {
         self.renderer_3d()?;
         self.render_content(Content::Scene3d(frame))
+    }
+
+    /// Format de la surface (pour créer un pipeline externe, ex. `se_render2d`).
+    #[must_use]
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.config.format
+    }
+
+    /// Rend et présente une image dessinée par `draw` (encodeur, vue de la surface, taille).
+    ///
+    /// # Errors
+    /// Erreur renvoyée par `draw`, ou [`RenderError::SurfaceLost`].
+    pub fn render_custom<'a>(
+        &mut self,
+        draw: &'a mut crate::CustomDraw<'a>,
+    ) -> Result<FrameStatus, RenderError> {
+        self.render_content(Content::Custom(draw))
     }
 
     fn render_content(&mut self, content: Content<'_>) -> Result<FrameStatus, RenderError> {
@@ -303,6 +350,7 @@ impl WindowRenderer {
                     three.draw(&self.gpu, &mut encoder, &view, size, scene)?;
                 }
             }
+            Content::Custom(draw) => draw(&self.gpu, &mut encoder, &view, size)?,
         }
         self.gpu.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();

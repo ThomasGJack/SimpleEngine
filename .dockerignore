@@ -1,0 +1,9 @@
+# Contexte de build Docker (phase 40) : seulement les sources nécessaires au serveur.
+target/
+dist/
+.git/
+.github/
+.simpleengine/
+**/*.rs.bk
+*.local.toml
+.env

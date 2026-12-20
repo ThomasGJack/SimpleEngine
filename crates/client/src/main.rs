@@ -381,12 +381,26 @@ fn build_engine(options: &Options) -> Result<Engine> {
     register_script_component(&mut engine.registry)?;
     register_physics_components(&mut engine.registry)?;
     se_physics::register_physics3d_components(&mut engine.registry)?;
+    // Animation avancée (phase 31) : composants connus des scripts et des scènes.
+    se_anim::register_anim_components(&mut engine.registry)?;
     // Pixel art : animations de spritesheets (.seanim relus à chaud).
     register_pixel_components(&mut engine.registry)?;
+    se_audio::register_audio_components(&mut engine.registry)?;
+    // Phase 28 : PNJ (navigation), villes et végétation.
+    se_mcp::install_populate(&mut engine)?;
+    se_terrain::register_terrain_components(&mut engine.registry)?;
     engine
         .world
         .insert_resource(AnimLibrary::new(asset_root(options)));
     engine.add_fixed_systems(animate_sprites);
+    // Gameplay prêt à l'emploi (phases 48+) : définitions lues dans les ressources.
+    let data_root = options
+        .resources
+        .clone()
+        .unwrap_or_else(|| asset_root(options).join("resources"));
+    for e in se_gameplay::install(&mut engine, se_gameplay::GameplayConfig::new(data_root))? {
+        say!("données de gameplay : {e}");
+    }
     if let Some(dir) = &options.resources {
         // Ressources : les scripts vivent dans les ressources, l'hôte a leur dossier pour racine.
         let mut manager = ResourceManager::scan(dir.clone(), Side::Local)?;
@@ -428,6 +442,11 @@ fn build_engine(options: &Options) -> Result<Engine> {
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+    // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
+    se_anim::install_anim(&mut engine, asset_root(options), true)?;
+    engine
+        .world
+        .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
     say!(
@@ -689,10 +708,14 @@ struct App {
     engine: Engine,
     textures: SceneTextures,
     models: SceneModels,
+    /// Phase 25 : rendu 2D éclairé (lumières, tilemaps, parallax, météo, pixel art).
+    lit2d: Option<(se_render2d::Renderer2d, client::view2d::Scene2d)>,
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
     camera: Camera2d,
     camera_fitted: bool,
+    /// Phase 43 : textes `UiLabel` par-dessus la scène.
+    hud: client::hud::Hud,
     last_frame: Instant,
     started: Instant,
     fps_window: Instant,
@@ -769,7 +792,9 @@ impl App {
             options,
             engine,
             textures,
-            models: SceneModels::new(asset_root),
+            models: SceneModels::new(asset_root.clone()),
+            lit2d: None,
+            hud: client::hud::Hud::new(asset_root.clone()),
             window: None,
             renderer: None,
             camera: Camera2d::default(),
@@ -921,6 +946,46 @@ impl App {
         self.camera.view_height = (self.camera.view_height * factor).clamp(0.5, 1000.0);
     }
 
+    /// Image d'une scène 2D avancée (phase 25) avec `se_render2d`.
+    fn render_lit_2d(&mut self, alpha: f32) -> Result<FrameStatus> {
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(FrameStatus::Skipped);
+        };
+        let filter = self.options.filter;
+        let root = self.textures.asset_root().to_path_buf();
+        let (r2d, scene) = self.lit2d.get_or_insert_with(|| {
+            let mut r2d = se_render2d::Renderer2d::new(renderer.gpu(), renderer.format());
+            r2d.set_default_filter(filter);
+            (r2d, client::view2d::Scene2d::new(root))
+        });
+        let now = Instant::now();
+        if now.duration_since(self.last_reload_check) >= TEXTURE_RELOAD_INTERVAL {
+            self.last_reload_check = now;
+            scene.reload_changed(r2d, renderer.gpu());
+        }
+        let time = client::view2d::scene_time(&self.engine);
+        let content = scene.collect(
+            &mut self.engine.world,
+            &self.engine.registry,
+            alpha,
+            time,
+            r2d,
+            renderer.gpu(),
+        )?;
+        let (w, h) = renderer.size();
+        let aspect = w.max(1) as f32 / h.max(1) as f32;
+        if !self.camera_fitted {
+            self.camera = client::view2d::fit_camera(&content, aspect, None, None);
+            self.camera_fitted = true;
+        }
+        let sprites = content.sprites(&self.camera, aspect);
+        self.sprite_count = sprites.len();
+        let frame = content.frame(&self.camera, &sprites, [0.05, 0.05, 0.08, 1.0]);
+        Ok(renderer.render_custom(&mut |gpu, encoder, view, size| {
+            r2d.draw(gpu, encoder, view, size, &frame)
+        })?)
+    }
+
     fn render_sprites(&mut self, alpha: f32) -> Result<FrameStatus> {
         let Some(renderer) = &mut self.renderer else {
             return Ok(FrameStatus::Skipped);
@@ -964,7 +1029,7 @@ impl App {
             let size = (img.width(), img.height());
             renderer.load_texture(&img).map(|id| (id, size))
         };
-        let sprites = collect_sprites(
+        let mut sprites = collect_sprites(
             &mut self.engine.world,
             &self.engine.registry,
             alpha,
@@ -983,6 +1048,9 @@ impl App {
             }
             self.camera_fitted = true;
         }
+        let labels = client::hud::visible_labels(&mut self.engine);
+        let size = renderer.size();
+        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
         Ok(renderer.render(&self.camera, &sprites)?)
     }
 
@@ -1023,6 +1091,8 @@ impl App {
             )?;
             self.sprite_count = count;
             status
+        } else if client::view2d::has_advanced_2d(&mut self.engine.world) {
+            self.render_lit_2d(alpha)?
         } else {
             self.render_sprites(alpha)?
         };

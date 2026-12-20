@@ -9,11 +9,15 @@
 //! Phase 17 : rendu 3D ([`Renderer3d`]) — modèles `.glb` ([`ModelData`]), caméra perspective
 //! ([`Camera3d`]), lumière directionnelle avec ombre ([`DirectionalLight`]), PBR simple.
 //! [`WindowRenderer::render_3d`] et [`OffscreenRenderer::render_3d`] le branchent.
+//!
+//! Phase 21 : géométrie massive ([`MassiveRenderer`]) — culling GPU, instancing, LOD auto,
+//! imposteurs, streaming par cellules. Accessible par [`Renderer3d::massive_mut`].
 
 mod camera;
 mod error;
 mod filter;
 mod gpu;
+pub mod ktx2;
 mod offscreen;
 mod sprite;
 mod texture;
@@ -28,9 +32,11 @@ pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
-    AnimChannel, AnimProperty, AnimationClip, AnimationPose, Camera3d, DirectionalLight, Frame3d,
-    Interpolation, MaterialData, MeshData, ModelData, ModelId, ModelInstance, NodeData, Renderer3d,
-    SHADOW_MAP_SIZE, Skeleton, SkinData, SkinVertex, Vertex3d,
+    AnimChannel, AnimProperty, AnimationClip, AnimationPose, BUILTIN_MODELS, Camera3d,
+    DirectionalLight, FieldId, FieldSettings, Frame3d, Interpolation, LodChain, LodMesh, LodVertex,
+    MassiveRenderer, MassiveStats, MaterialData, MeshData, ModelData, ModelId, ModelInstance,
+    NodeData, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, Skeleton, SkinData,
+    SkinVertex, Vertex3d,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
@@ -39,3 +45,13 @@ pub use three::{
     impostor_fade, joint_names, quantize_time, select_level,
 };
 pub use window::{FrameStatus, WindowRenderer};
+
+/// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,
+/// l'encodeur de l'image, la vue de la cible et sa taille en pixels.
+pub type CustomDraw<'a> = dyn FnMut(
+        &GpuContext,
+        &mut wgpu::CommandEncoder,
+        &wgpu::TextureView,
+        (u32, u32),
+    ) -> Result<(), RenderError>
+    + 'a;

@@ -1,4 +1,5 @@
-//! API moteur exposée aux scripts : `entity`, `world`, `input`, `audio`, `i18n`, `log`.
+//! API moteur exposée aux scripts : `entity`, `world`, `input`, `audio`, `i18n`, `log`,
+//! `anim` (phase 31, voir `anim_api`).
 //!
 //! Les fonctions sont créées pour la durée d'un tick (`Lua::scope`) : elles empruntent le
 //! monde ECS sans copie, et un script qui garderait une référence vers elles ne peut plus
@@ -25,7 +26,7 @@ pub(crate) struct ApiContext<'a> {
     pub current: RefCell<String>,
 }
 
-fn to_id(value: &LuaValue) -> mlua::Result<EntityId> {
+pub(crate) fn to_id(value: &LuaValue) -> mlua::Result<EntityId> {
     let n = match value {
         LuaValue::Integer(i) => *i as f64,
         LuaValue::Number(n) => *n,
@@ -45,11 +46,11 @@ fn to_id(value: &LuaValue) -> mlua::Result<EntityId> {
     Ok(EntityId(n as u64))
 }
 
-fn runtime<E: std::fmt::Display>(e: E) -> mlua::Error {
+pub(crate) fn runtime<E: std::fmt::Display>(e: E) -> mlua::Error {
     mlua::Error::runtime(e.to_string())
 }
 
-fn apply(ctx: &ApiContext<'_>, command: Command) -> mlua::Result<Option<EntityId>> {
+pub(crate) fn apply(ctx: &ApiContext<'_>, command: Command) -> mlua::Result<Option<EntityId>> {
     let mut world = ctx.world.borrow_mut();
     command
         .apply(&mut world, ctx.registry)
@@ -328,6 +329,36 @@ pub(crate) fn with_api<R>(
             })?,
         )?;
         audio.set(
+            "music_state",
+            scope.create_function(|_, (state, hold): (String, Option<f64>)| {
+                #[allow(clippy::cast_possible_truncation)]
+                let hold_secs = hold.map(|h| h.max(0.0) as f32);
+                push_audio(
+                    ctx,
+                    AudioRequest::MusicState {
+                        state,
+                        hold_secs,
+                        release: false,
+                    },
+                );
+                Ok(())
+            })?,
+        )?;
+        audio.set(
+            "release_music_state",
+            scope.create_function(|_, state: String| {
+                push_audio(
+                    ctx,
+                    AudioRequest::MusicState {
+                        state,
+                        hold_secs: None,
+                        release: true,
+                    },
+                );
+                Ok(())
+            })?,
+        )?;
+        audio.set(
             "stop_music",
             scope.create_function(|_, ()| {
                 push_audio(ctx, AudioRequest::StopMusic);
@@ -423,13 +454,54 @@ pub(crate) fn with_api<R>(
         }
         log.set_readonly(true);
 
+        // Extensions (gameplay, IA…) : une table par espace de noms.
+        let extensions = ctx
+            .world
+            .borrow()
+            .get_resource::<crate::ScriptExtensions>()
+            .map(|e| e.entries().to_vec())
+            .unwrap_or_default();
+        let mut namespaces: std::collections::BTreeMap<String, Table> =
+            std::collections::BTreeMap::new();
+        for ext in extensions {
+            let table = match namespaces.get(&ext.namespace) {
+                Some(t) => t.clone(),
+                None => {
+                    let t = lua.create_table()?;
+                    namespaces.insert(ext.namespace.clone(), t.clone());
+                    t
+                }
+            };
+            let call = ext.call.clone();
+            let full = format!("{}.{}", ext.namespace, ext.function);
+            table.set(
+                ext.function.as_str(),
+                scope.create_function(move |lua, args: Option<LuaValue>| {
+                    let args = match args {
+                        Some(v) => lua_to_json(&v, 0)?,
+                        None => serde_json::Value::Object(serde_json::Map::new()),
+                    };
+                    let mut world = ctx.world.borrow_mut();
+                    match call(&mut world, ctx.registry, args) {
+                        Ok(v) => json_to_lua(lua, &v),
+                        Err(e) => Err(runtime(format!("{full} : {e}"))),
+                    }
+                })?,
+            )?;
+        }
+
         api.set_readonly(false);
+        for (name, table) in namespaces {
+            table.set_readonly(true);
+            api.raw_set(name, table)?;
+        }
         api.raw_set("entity", entity)?;
         api.raw_set("world", world_t)?;
         api.raw_set("log", log)?;
         api.raw_set("input", input)?;
         api.raw_set("audio", audio)?;
         api.raw_set("i18n", i18n)?;
+        api.raw_set("anim", crate::anim_api::anim_table(lua, scope, ctx)?)?;
         api.set_readonly(true);
         Ok(f())
     })

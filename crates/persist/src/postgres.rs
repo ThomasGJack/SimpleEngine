@@ -19,8 +19,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Stockage des joueurs dans PostgreSQL.
 pub struct PostgresStore {
-    runtime: Runtime,
-    pool: PgPool,
+    pub(crate) runtime: Runtime,
+    pub(crate) pool: PgPool,
     url: String,
 }
 
@@ -54,7 +54,7 @@ pub fn redact_url(url: &str) -> String {
     }
 }
 
-fn query_error(query: &str, err: &sqlx::Error) -> PersistError {
+pub(crate) fn query_error(query: &str, err: &sqlx::Error) -> PersistError {
     PersistError::Query {
         query: query.to_owned(),
         reason: err.to_string(),
@@ -167,6 +167,10 @@ impl PostgresStore {
 }
 
 impl PlayerStore for PostgresStore {
+    fn delete(&mut self, token: &str) -> Result<bool, PersistError> {
+        PostgresStore::delete(self, token)
+    }
+
     fn load(&mut self, token: &str) -> Result<Option<PlayerRecord>, PersistError> {
         let row = self
             .runtime

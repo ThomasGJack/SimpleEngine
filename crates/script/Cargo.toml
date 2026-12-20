@@ -18,5 +18,8 @@ thiserror.workspace = true
 mlua.workspace = true
 notify.workspace = true
 
+[dev-dependencies]
+se_anim.workspace = true
+
 [lints]
 workspace = true

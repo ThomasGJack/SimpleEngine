@@ -109,6 +109,15 @@ pub enum RenderError {
         existing: String,
     },
 
+    /// Un champ d'occurrences massif (phase 21) n'existe pas.
+    #[error("champ d'occurrences {requested} introuvable ; champs chargés : {existing}")]
+    UnknownField {
+        /// Identifiant demandé.
+        requested: u32,
+        /// Identifiants existants, déjà formatés.
+        existing: String,
+    },
+
     /// La surface de la fenêtre est perdue et n'a pas pu être recréée.
     #[error("surface de la fenêtre perdue : {0}")]
     SurfaceLost(String),

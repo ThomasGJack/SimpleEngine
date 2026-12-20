@@ -2,18 +2,22 @@
 //! matériaux PBR simples et ombres.
 //! Phase 33 : foules (animation sur GPU, LOD, imposteurs, fusion des équipements).
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
+//! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
 
 mod animation;
+mod builtin;
 mod camera;
 mod crowd;
 mod crowd_gpu;
 mod light;
+mod massive;
 mod model;
 mod renderer;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
+pub use builtin::BUILTIN_MODELS;
 pub use camera::Camera3d;
 pub use crowd::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
@@ -23,5 +27,9 @@ pub use crowd::{
 };
 pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
 pub use light::DirectionalLight;
+pub use massive::{
+    FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
+    ScatterInstance, ScatterSettings,
+};
 pub use model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
 pub use renderer::{AnimationPose, Frame3d, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE};

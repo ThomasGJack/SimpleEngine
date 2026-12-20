@@ -30,23 +30,40 @@ pub struct Player {
     pub name: String,
 }
 
-/// Entrée de déplacement d'un tick : chaque axe vaut -1, 0 ou 1.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Entrée de déplacement d'un tick : chaque axe vaut -1, 0 ou 1, plus 8 boutons.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MoveInput {
     /// Axe horizontal (droite = 1).
     pub x: i8,
     /// Axe vertical (haut = 1, Y vers le haut).
     pub y: i8,
+    /// Boutons tenus (phase 30), un bit chacun. Le réseau ne les interprète pas : leur
+    /// sens est donné par le gameplay (ex. `se_vehicle` : monter / descendre, frein à main,
+    /// galop, gaz de l'avion…). 0 = aucun bouton.
+    pub buttons: u8,
 }
 
 impl MoveInput {
-    /// Entrée bornée à [-1, 1] sur chaque axe.
+    /// Entrée bornée à [-1, 1] sur chaque axe, sans bouton.
     #[must_use]
     pub fn new(x: i8, y: i8) -> Self {
         Self {
             x: x.clamp(-1, 1),
             y: y.clamp(-1, 1),
+            buttons: 0,
         }
+    }
+
+    /// La même entrée avec les boutons `buttons` tenus.
+    #[must_use]
+    pub fn with_buttons(self, buttons: u8) -> Self {
+        Self { buttons, ..self }
+    }
+
+    /// `true` si tous les bits de `button` sont tenus.
+    #[must_use]
+    pub fn pressed(self, button: u8) -> bool {
+        button != 0 && self.buttons & button == button
     }
 
     /// Direction normalisée (diagonale à la même vitesse qu'un axe).
