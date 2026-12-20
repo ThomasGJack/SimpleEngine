@@ -13,6 +13,7 @@
 mod anim;
 mod assetpipe;
 mod audio;
+mod brain;
 mod bridge;
 mod build;
 mod building;
