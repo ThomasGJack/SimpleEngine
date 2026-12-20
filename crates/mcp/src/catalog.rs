@@ -178,6 +178,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "lipsync_say",
         ],
     ),
+    ("environnement", crate::environment::TOOLS),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.

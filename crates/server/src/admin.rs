@@ -494,7 +494,8 @@ fn on_chat(game: &mut GameServer, net_id: u32, name: &str, text: &str) {
     };
     match record.verdict {
         ChatVerdict::Allowed | ChatVerdict::Review { .. } => {
-            game.net.broadcast_chat(name, &record.text);
+            // Phase 36 : `se_chat` analyse la ligne (commandes, canaux, portée) et la route.
+            game.net.queue_chat(net_id, &record.text);
         }
         ChatVerdict::RateLimited { retry_in } => {
             game.admin.counters.chat_blocked += 1;

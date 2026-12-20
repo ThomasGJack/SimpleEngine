@@ -12,6 +12,9 @@
 //!
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]) — culling GPU, instancing, LOD auto,
 //! imposteurs, streaming par cellules. Accessible par [`Renderer3d::massive_mut`].
+//!
+//! Phase 22 : ciel physique, nuages volumétriques, brouillard, pluie / neige, eau, herbe dense,
+//! vent, neige accumulée, saisons : [`Frame3d::sky`], [`Frame3d::water`], [`Frame3d::grass`].
 
 mod camera;
 mod error;
@@ -33,10 +36,11 @@ pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, BUILTIN_MODELS, Camera3d,
-    DirectionalLight, FieldId, FieldSettings, Frame3d, Interpolation, LodChain, LodMesh, LodVertex,
-    MAX_MORPH_TARGETS, MassiveRenderer, MassiveStats, MaterialData, MeshData, ModelData, ModelId,
-    ModelInstance, MorphTarget, NodeData, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance,
-    ScatterSettings, Skeleton, SkinData, SkinVertex, Vertex3d,
+    DirectionalLight, FieldId, FieldSettings, FoliageParams, Frame3d, GrassPatch, Interpolation,
+    LodChain, LodMesh, LodVertex, MAX_MORPH_TARGETS, MassiveRenderer, MassiveStats, MaterialData,
+    MeshData, ModelData, ModelId, ModelInstance, MorphTarget, NatureRenderer, NodeData, Renderer3d,
+    SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, Skeleton, SkinData, SkinVertex, Sky,
+    Vertex3d, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use window::{FrameStatus, WindowRenderer};
 

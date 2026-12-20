@@ -30,6 +30,15 @@ pub struct PressedKeys(pub std::collections::BTreeSet<String>);
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct FixedStep(pub f32);
 
+/// Avance l'[`se_ecs::Environment`] (heure, neige) de `dt` secondes : fait à chaque tick, sur
+/// le serveur comme sur les clients (qui sont recalés par le serveur).
+pub fn advance_environment(world: &mut World, dt: f32) {
+    let mut query = world.query::<&mut se_ecs::Environment>();
+    for mut env in query.iter_mut(world) {
+        env.advance(dt);
+    }
+}
+
 /// Monde ECS et boucle logique à pas fixe.
 ///
 /// La logique est déterministe : les systèmes s'exécutent sur un seul fil, dans l'ordre
@@ -90,6 +99,7 @@ impl Engine {
     /// Exécute exactement un tick logique.
     pub fn tick(&mut self) {
         snapshot_previous_transforms(&mut self.world);
+        advance_environment(&mut self.world, self.clock.step().as_secs_f32());
         self.fixed.run(&mut self.world);
         let mut tick = self.world.get_resource_or_insert_with(Tick::default);
         tick.0 += 1;

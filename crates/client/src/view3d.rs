@@ -12,9 +12,9 @@ use se_ecs::{
     Animator, Billboard, BillboardMode, ComponentRegistry, Model3d, ScatterField, Transform3d,
 };
 use se_render::{
-    AnimationPose, Camera3d, DirectionalLight, FieldId, FieldSettings, FrameStatus, ModelData,
-    ModelId, ModelInstance, OffscreenRenderer, RenderError, Renderer3d, ScatterInstance,
-    ScatterSettings, WindowRenderer,
+    AnimationPose, Camera3d, DirectionalLight, FieldId, FieldSettings, FrameStatus, GrassPatch,
+    ModelData, ModelId, ModelInstance, OffscreenRenderer, RenderError, Renderer3d, ScatterInstance,
+    ScatterSettings, Sky, WaterSurface, WindowRenderer,
 };
 use se_render2d::{Facing, billboard_matrix};
 
@@ -227,6 +227,12 @@ pub struct Scene3d {
     pub morph_weights: Vec<f32>,
     /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
     pub billboards: Vec<BillboardItem>,
+    /// Ciel et météo (phase 22), si la scène a un `Environment`.
+    pub sky: Option<Sky>,
+    /// Étendues d'eau.
+    pub water: Vec<WaterSurface>,
+    /// Zones d'herbe.
+    pub grass: Vec<GrassPatch>,
 }
 
 /// Sprite 2.5D à placer face à la caméra.
@@ -279,6 +285,27 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
         });
     }
     ModelData::from_glb_file(path)
+}
+
+/// Ciel du moteur de rendu à partir de l'`Environment` du monde ; `time` anime nuages,
+/// vagues, herbe et pluie.
+#[must_use]
+pub fn sky_from_environment(env: &se_ecs::Environment, time: f32) -> Sky {
+    use se_ecs::Weather;
+    let weather = env.weather;
+    Sky {
+        sun_direction: Vec3::from(env.sun_direction()),
+        cloud_cover: weather.cloud_cover(),
+        fog_density: weather.fog_density(),
+        fog_height: if weather == Weather::Fog { 80.0 } else { 400.0 },
+        precipitation: weather.precipitation(),
+        snowing: weather == Weather::Snow,
+        snow_cover: env.snow,
+        wind: glam::Vec2::from(env.wind),
+        foliage_tint: Vec3::from(env.season.foliage_tint()),
+        time,
+        lightning: weather == Weather::Storm,
+    }
 }
 
 impl Scene3d {
@@ -388,6 +415,9 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_character::Character>,
             bevy_ecs::query::With<ScatterField>,
             bevy_ecs::query::With<Billboard>,
+            bevy_ecs::query::With<se_ecs::Environment>,
+            bevy_ecs::query::With<se_ecs::Water>,
+            bevy_ecs::query::With<se_ecs::GrassField>,
         )>>()
         .iter(world)
         .next()
@@ -417,7 +447,14 @@ where
         characters: Vec::new(),
         joint_palette: Vec::new(),
         morph_weights: Vec::new(),
+        sky: None,
+        water: Vec::new(),
+        grass: Vec::new(),
     };
+    let time = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0) as f32
+        * world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.05, |s| s.0);
     let step = world
         .get_resource::<se_core::FixedStep>()
         .map_or(0.05, |s| s.0);
@@ -506,6 +543,31 @@ where
         {
             scene.camera = Some(to_render_camera(&transform, camera));
         }
+        if scene.sky.is_none()
+            && let Some(env) = entity_ref.get::<se_ecs::Environment>()
+        {
+            scene.sky = Some(sky_from_environment(env, time));
+        }
+        if let Some(water) = entity_ref.get::<se_ecs::Water>() {
+            scene.water.push(WaterSurface {
+                center: transform.translation,
+                size: glam::Vec2::from(water.size),
+                river: water.kind == se_ecs::WaterKind::River,
+                wave_height: water.wave_height,
+                flow: glam::Vec2::from(water.flow),
+                color: Vec3::from(water.color),
+            });
+        }
+        if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
+            scene.grass.push(GrassPatch {
+                center: transform.translation,
+                area: glam::Vec2::from(grass.area),
+                density: grass.density,
+                height: grass.height,
+                radius: grass.radius,
+                color: Vec3::from(grass.color),
+            });
+        }
         if !light_found && let Some(light) = entity_ref.get::<se_ecs::DirectionalLight>() {
             light_found = true;
             scene.light = DirectionalLight {
@@ -516,6 +578,10 @@ where
                 shadows: light.shadows,
             };
         }
+    }
+    // L'environnement décide du soleil (heure, saison, nuages).
+    if let Some(sky) = &scene.sky {
+        scene.light = sky.light();
     }
     Ok(scene)
 }
@@ -566,6 +632,9 @@ pub fn render_window(
         light: scene.light,
         joint_palette: &scene.joint_palette,
         morph_weights: &scene.morph_weights,
+        sky: scene.sky,
+        water: &scene.water,
+        grass: &scene.grass,
         ..se_render::Frame3d::new(camera, &instances)
     };
     Ok((renderer.render_3d(&frame)?, instances.len()))
@@ -619,6 +688,9 @@ pub fn render_offscreen(
         light: scene.light,
         joint_palette: &scene.joint_palette,
         morph_weights: &scene.morph_weights,
+        sky: scene.sky,
+        water: &scene.water,
+        grass: &scene.grass,
         ..se_render::Frame3d::new(camera, &instances)
     };
     Ok(renderer.render_3d(&frame)?)
