@@ -2,13 +2,17 @@
 //! matériaux PBR simples et ombres.
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
 //! Phase 22 : ciel, nuages, brouillard, pluie / neige, eau, herbe ([`Sky`]).
+//! Phase 23 : matériaux étendus ([`MaterialOverride`]), shaders WGSL personnalisés,
+//! particules GPU, décals, styles d'image ([`EffectsRenderer`]).
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
 
 mod animation;
 mod builtin;
 mod camera;
+mod effects;
 mod light;
 mod massive;
+mod material;
 mod model;
 mod nature;
 mod renderer;
@@ -18,11 +22,16 @@ pub use animation::{
 };
 pub use builtin::BUILTIN_MODELS;
 pub use camera::Camera3d;
+pub use effects::{
+    DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
+    StyleMode, StyleSettings,
+};
 pub use light::DirectionalLight;
 pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
 };
+pub use material::{MaterialOverride, ShaderId, ShadingModel, SurfacePattern};
 pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,

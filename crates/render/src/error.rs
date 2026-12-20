@@ -42,6 +42,15 @@ pub enum RenderError {
         message: String,
     },
 
+    /// Shader de matériau WGSL invalide (phase 23).
+    #[error("shader de matériau « {name} » invalide : {message}")]
+    Shader {
+        /// Nom (chemin) du shader.
+        name: String,
+        /// Erreur avec ligne et colonne dans le fichier.
+        message: String,
+    },
+
     /// Encodage PNG impossible (capture d'écran).
     #[error("encodage PNG impossible : {0}")]
     EncodeImage(String),

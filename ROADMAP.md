@@ -129,7 +129,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** 100 clients voient la même météo et la même heure, captures de chaque météo.
 - **Mesuré :** `crates/server/tests/environment.rs` : 100 vrais clients UDP reçoivent l'heure, la météo, la saison et le vent changés par l'IA via MCP (8 vérifications, < 0,5 h d'écart, 5 s) ; `crates/client/tests/weather.rs` capture les 6 météos, la nuit et l'automne.
 
-### [ ] Phase 23 — Matériaux, shaders et particules
+### [x] Phase 23 — Matériaux, shaders et particules
 - **Livrables :** PBR étendu (SSS, tissu, cheveux, verre, décals), shaders WGSL avec hot reload, styles toon / outline / PS1 / peint, particules GPU + éditeur, matériaux et effets créés par l'IA depuis un texte.
 - **Validé si :** l'IA crée « feu magique bleu » et « métal rouillé » via MCP et les vérifie par capture.
 

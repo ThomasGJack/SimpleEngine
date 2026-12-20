@@ -96,6 +96,10 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Environment>("Environment");
         let _ = registry.register::<crate::Water>("Water");
         let _ = registry.register::<crate::GrassField>("GrassField");
+        let _ = registry.register::<crate::Material3d>("Material3d");
+        let _ = registry.register::<crate::Decal3d>("Decal3d");
+        let _ = registry.register::<crate::ParticleEmitter>("ParticleEmitter");
+        let _ = registry.register::<crate::RenderStyle>("RenderStyle");
         registry
     }
 
@@ -271,7 +275,9 @@ mod tests {
             err.starts_with("composant « Health » inconnu ; composants enregistrés : ")
                 && [
                     "Model3d",
+                    "Material3d",
                     "Name",
+                    "ParticleEmitter",
                     "Occluder2d",
                     "ScatterField",
                     "Sprite",
