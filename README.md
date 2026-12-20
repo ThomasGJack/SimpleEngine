@@ -328,7 +328,7 @@ Ou en une commande : `scripts/ci.sh` (Linux, macOS) et `scripts/ci.ps1` (Windows
 
 ## 🗺️ Feuille de route
 
-Le moteur avance par **phases**, chacune validée par un critère mesurable. **52 phases sur 71** sont terminées.
+Le moteur avance par **phases**, chacune validée par un critère mesurable. **53 phases sur 71** sont terminées.
 
 | Bloc | Contenu | État |
 |---|---|---|
@@ -337,7 +337,7 @@ Le moteur avance par **phases**, chacune validée par un critère mesurable. **5
 | G à I | 2D avancée, monde ouvert, personnages | ✅ terminé |
 | J et K | Réseau au-delà de 1000 joueurs, exploitation et sécurité | 🟡 client navigateur à venir |
 | L | L'IA pilote tout | 🟡 couverture MCP à 100 % en cours |
-| M | Gameplay prêt à l'emploi (RP, life sim, MMO, PNJ) | 🟡 en cours |
+| M | Gameplay prêt à l'emploi (inventaire, quêtes, survie, RP ; life sim, MMO, PNJ à venir) | 🟡 en cours |
 | N et O | Éditeur pro, plateformes, langues, accessibilité | 🟡 en cours |
 | P | Premier jeu de démo public | ⏳ à venir |
 | Q | Mini IA locales entraînables | 🟡 en cours |
