@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_gameplay::{GameplayConfig, install};
-use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request, tool_defs};
+use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use serde_json::{Value, json};
 
 struct Rig {
