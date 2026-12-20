@@ -27,21 +27,10 @@
             "gap": 12,
             "children": [
               {
-                "type": "panel",
-                "background": "accent",
-                "radius": 8,
+                "type": "image",
+                "path": "branding/png/icone/icone_128.png",
                 "width": 40,
-                "height": 40,
-                "align": "center",
-                "justify": "center",
-                "children": [
-                  {
-                    "type": "text",
-                    "text": "S",
-                    "size": 18,
-                    "color": "on_accent"
-                  }
-                ]
+                "height": 40
               },
               {
                 "type": "text",
