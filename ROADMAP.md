@@ -277,10 +277,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [x] Phase 52 — Life sim
 - **Validé si :** 50 personnages avec besoins, humeurs et relations vivent une semaine de jeu.
 
-### [ ] Phase 53 — MMO
+### [x] Phase 53 — MMO
 - **Validé si :** un raid de 20 bots termine un donjon instancié, et l'hôtel des ventes fonctionne.
 
-### [ ] Phase 54 — PNJ et directeur IA
+### [x] Phase 54 — PNJ et directeur IA
 - **Livrables :** arbres de comportement, utility AI, GOAP, routines, LOD d'IA, PNJ LLM avec mémoire, directeur IA d'événements.
 - **Validé si :** 10 000 PNJ simulés sur un serveur à 20 Hz.
 

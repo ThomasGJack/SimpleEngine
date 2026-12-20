@@ -23,6 +23,8 @@ mod error;
 mod events;
 mod inventory;
 mod life;
+mod mmo;
+mod npc;
 mod progression;
 mod quests;
 mod rng;
@@ -48,6 +50,17 @@ pub use inventory::{INVENTORY_HINT, Inventory, ItemStack, give, take, transfer};
 pub use life::{
     ActiveMoodlet, ActivityDef, Autonomy, InteractionDef, LifeActivity, LifeObject, LifeRng, Mood,
     MoodletDef, NEEDS, Needs, Relation, Relationships, interact, life_system,
+};
+pub use mmo::{
+    AuctionHouse, ClassDef, Combatant, DungeonDef, DungeonInstance, EncounterDef, Listing, Monster,
+    MonsterDef, Party, hold_auctions, mmo_system,
+};
+pub use npc::{
+    BrainKind, BtNode, CmpOp, Consideration, Curve, Director, DirectorEventDef, GOAP_MAX_DEPTH,
+    GoapGoal, LOD0_RANGE, LOD1_RANGE, MEMORY_CAPACITY, MemoryEntry, Npc, NpcActionDef, NpcBrainDef,
+    NpcMemory, NpcObserver, NpcPlace, NpcStats, NpcVarEffect, RoutineSlot, THINK_INTERVAL,
+    UtilityOption, VarCondition, director_system, eval_bt, eval_utility, npc_system, plan_goap,
+    tension_of,
 };
 pub use progression::{
     Job, JobDef, SkillDef, SkillProgress, SkillReq, Skills, add_xp, check_skill, job_system,
@@ -136,6 +149,16 @@ pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<
     reg::<LifeActivity>(registry)?;
     reg::<LifeObject>(registry)?;
     reg::<Autonomy>(registry)?;
+    reg::<Party>(registry)?;
+    reg::<Combatant>(registry)?;
+    reg::<Monster>(registry)?;
+    reg::<DungeonInstance>(registry)?;
+    reg::<AuctionHouse>(registry)?;
+    reg::<Npc>(registry)?;
+    reg::<NpcPlace>(registry)?;
+    reg::<NpcObserver>(registry)?;
+    reg::<NpcMemory>(registry)?;
+    reg::<Director>(registry)?;
     Ok(())
 }
 
@@ -164,6 +187,9 @@ pub fn install(
             survival_system,
             rp_system,
             life_system,
+            mmo_system,
+            npc_system,
+            director_system,
             quest_system,
         )
             .chain(),
