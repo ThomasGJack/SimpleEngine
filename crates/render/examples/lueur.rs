@@ -22,7 +22,7 @@ use anyhow::{Context, Result, bail};
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
     Camera3d, DirectionalLight, Frame3d, FrameStatus, LueurMode, ModelData, ModelId, ModelInstance,
-    OffscreenRenderer, PostSettings, Quality, Sky, WindowRenderer,
+    OffscreenRenderer, PostSettings, Quality, Sky, Upscaling, WindowRenderer,
 };
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
