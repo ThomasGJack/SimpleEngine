@@ -1,5 +1,5 @@
-//! MCP du serveur de jeu : les outils du moteur (scène, scripts, logs…) plus quatre outils
-//! propres au serveur. Tout est traité sur le fil du serveur, entre deux ticks.
+//! MCP du serveur de jeu : les outils du moteur (scène, scripts, logs…) plus les outils
+//! propres au serveur (phase 9 : joueurs, mesures, bots ; phase 35 : bande passante, combat). Tout est traité sur le fil du serveur, entre deux ticks.
 
 use std::path::PathBuf;
 
@@ -57,6 +57,46 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
             name: "kick_bots",
             description: "Retire des bots : les `n` plus récents, ou tous si `n` est absent. Les vrais joueurs ne sont jamais touchés.",
             schema: object(json!({ "n": { "type": "integer", "minimum": 1 } }), &[]),
+            permission: Permission::Run,
+        },
+        ToolDef {
+            name: "bandwidth_report",
+            description: "Bande passante par client sur la dernière seconde (phase 35) : octets/s envoyés (après zstd, surcoût UDP compris) et avant compression, taux de compression, entités mises à jour par seconde, octets par entité, budget (octets/s), apparitions en attente. Moyenne / max / budget global, mode (`optimized` ou `legacy` phase 9). `bots: false` masque les bots ; trié du plus servi au moins servi, `limit` lignes (défaut 20).",
+            schema: object(
+                json!({ "bots": { "type": "boolean" }, "limit": { "type": "integer", "minimum": 1, "maximum": 500 } }),
+                &[],
+            ),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "set_bandwidth_budget",
+            description: "Change le budget d'envoi (octets/s, 2000 à 1000000) d'un joueur / bot (`id` = ID d'entité) ou de tous et des suivants (sans `id`). Quand le budget est atteint, les entités les plus importantes passent d'abord (joueurs > PNJ > décor, proches, beaucoup bougé, pas envoyées depuis longtemps). Lire bandwidth_report quelques secondes après.",
+            schema: object(
+                json!({ "bytes_per_sec": { "type": "integer", "minimum": 2000, "maximum": 1000000 }, "id": { "type": "integer", "minimum": 1 } }),
+                &["bytes_per_sec"],
+            ),
+            permission: Permission::Run,
+        },
+        ToolDef {
+            name: "combat_stats",
+            description: "Statistiques du combat validé par le serveur (phase 35) : tirs, touches, ratés, bloqués (ligne de vue), refus par raison (cooldown = cadence trichée, out_of_range = portée, bad_tick = rembobinage au-delà du plafond, no_ammo…), morts, rembobinage moyen / max (ms), plafond de rembobinage, et les `last` derniers tirs (défaut 10) avec la position rembobinée de la cible et sa position actuelle.",
+            schema: object(
+                json!({ "last": { "type": "integer", "minimum": 0, "maximum": 256 } }),
+                &[],
+            ),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "combat_fire",
+            description: "Fait tirer l'entité `shooter` (ID d'entité d'un joueur, bot ou PNJ avec NetId) vers le point `aim` [x, y] (m), comme si le tireur voyait le monde `rewind_ms` ms dans le passé (défaut 0 ; plafond 300 ms). Passe par la même validation que les vrais clients (cadence, munitions, portée, ligne de vue, cible vivante) : sert à tester le combat. Renvoie le résultat (touché, cible, dégâts, santé restante ou raison du refus).",
+            schema: object(
+                json!({
+                    "shooter": { "type": "integer", "minimum": 1 },
+                    "aim": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "rewind_ms": { "type": "number", "minimum": 0 }
+                }),
+                &["shooter", "aim"],
+            ),
             permission: Permission::Run,
         },
         ToolDef {
@@ -283,6 +323,79 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
             let value = json!({ "removed": removed, "bots": game.net.bot_count() });
             Ok((vec![ToolContent::Json(value)], summary))
         }
+        "bandwidth_report" => bandwidth_report(game, args),
+        "set_bandwidth_budget" => {
+            let bytes = args
+                .get("bytes_per_sec")
+                .and_then(Value::as_u64)
+                .ok_or("argument « bytes_per_sec » manquant (entier de 2000 à 1000000 attendu)")?;
+            let id = match args.get("id") {
+                None => None,
+                Some(v) => Some(
+                    v.as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .ok_or_else(|| format!("argument « id » invalide : {v}"))?,
+                ),
+            };
+            let bytes = u32::try_from(bytes).unwrap_or(u32::MAX);
+            let touched = game
+                .net
+                .set_client_budget(bytes, id)
+                .map_err(|e| e.to_string())?;
+            let summary = format!("budget {bytes} o/s pour {touched} client(s)");
+            let value = json!({ "bytes_per_sec": bytes, "clients": touched, "id": id });
+            Ok((vec![ToolContent::Json(value)], summary))
+        }
+        "combat_stats" => {
+            let last = args.get("last").and_then(Value::as_u64).unwrap_or(10) as usize;
+            let stats = game.combat.stats();
+            let shots: Vec<&se_combat::ShotRecord> = game.combat.recent_shots().collect();
+            let recent = &shots[shots.len().saturating_sub(last)..];
+            let summary = format!(
+                "{} tirs, {} touches, {} refus",
+                stats.shots,
+                stats.hits,
+                stats.refused.values().sum::<u64>()
+            );
+            let value = json!({
+                "stats": stats,
+                "max_rewind_allowed_ms": game.combat.config.max_rewind_ms,
+                "recent": recent,
+            });
+            Ok((vec![ToolContent::Json(value)], summary))
+        }
+        "combat_fire" => {
+            let shooter = args
+                .get("shooter")
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or("argument « shooter » manquant (ID d'entité attendu)")?;
+            let aim = args
+                .get("aim")
+                .and_then(Value::as_array)
+                .filter(|a| a.len() == 2)
+                .and_then(|a| Some([a[0].as_f64()? as f32, a[1].as_f64()? as f32]))
+                .ok_or("argument « aim » invalide : [x, y] en mètres attendu")?;
+            let rewind_ms = args.get("rewind_ms").and_then(Value::as_f64).unwrap_or(0.0);
+            let now = game.net.tick();
+            let request = se_net::FireRequest {
+                shooter,
+                client_id: 0,
+                seq: 0,
+                aim: aim.into(),
+                render_tick: f64::from(now) - rewind_ms * game.combat.config.tick_rate / 1000.0,
+                received_tick: now,
+            };
+            let event = game.combat.resolve(&mut game.engine.world, &request, now);
+            game.net.send_combat_event(&event);
+            let summary = if event.hit {
+                format!("touché : entité {:?}", event.target)
+            } else {
+                format!("raté : {}", event.reason.clone().unwrap_or_default())
+            };
+            let value = serde_json::to_value(&event).map_err(|e| e.to_string())?;
+            Ok((vec![ToolContent::Json(value)], summary))
+        }
         other if crate::lobby::is_tool(other) => crate::lobby::call(game, other, args),
         other => Err(format!(
             "outil serveur « {other} » inconnu ; outils : {}",
@@ -293,6 +406,62 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
                 .join(", ")
         )),
     }
+}
+
+fn bandwidth_report(game: &GameServer, args: &Map<String, Value>) -> Out {
+    let with_bots = args.get("bots").and_then(Value::as_bool).unwrap_or(true);
+    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+    let mut stats = game.net.viewer_stats(&game.engine.world);
+    stats.sort_by_key(|s| std::cmp::Reverse(s.bandwidth.bytes_per_sec));
+    let n = stats.len().max(1) as f64;
+    let avg = |f: &dyn Fn(&se_net::ViewerStats) -> f64| stats.iter().map(f).sum::<f64>() / n;
+    let avg_bytes = avg(&|s| s.bandwidth.bytes_per_sec as f64);
+    let avg_raw = avg(&|s| s.bandwidth.raw_bytes_per_sec as f64);
+    let max_bytes = stats.first().map_or(0, |s| s.bandwidth.bytes_per_sec);
+    let rows: Vec<Value> = stats
+        .iter()
+        .filter(|s| with_bots || !s.bot)
+        .take(limit)
+        .map(|s| {
+            json!({
+                "name": s.name,
+                "id": s.net_id,
+                "bot": s.bot,
+                "budget_bytes_per_sec": s.budget_bytes_per_sec,
+                "visible": s.visible,
+                "pending_spawns": s.pending_spawns,
+                "bandwidth": s.bandwidth,
+            })
+        })
+        .collect();
+    let mode = if game.net.legacy_replication() {
+        "legacy"
+    } else {
+        "optimized"
+    };
+    let summary = format!(
+        "{:.2} Ko/s par client en moyenne ({mode}), {} clients",
+        avg_bytes / 1000.0,
+        stats.len()
+    );
+    let value = json!({
+        "mode": mode,
+        "clients": stats.len(),
+        "kb_per_client_avg": round2(avg_bytes / 1000.0),
+        "kb_per_client_max": round2(max_bytes as f64 / 1000.0),
+        "raw_kb_per_client_avg": round2(avg_raw / 1000.0),
+        "compression_ratio": if avg_bytes > 0.0 { round2(avg_raw / avg_bytes) } else { 1.0 },
+        "entity_updates_per_sec_avg": round1(avg(&|s| s.bandwidth.entity_updates_per_sec as f64)),
+        "bytes_per_entity_avg": round2(avg(&|s| s.bandwidth.bytes_per_entity)),
+        "default_budget_bytes_per_sec": game.net.config().client_budget_bytes_per_sec,
+        "shown": rows.len(),
+        "per_client": rows,
+    });
+    Ok((vec![ToolContent::Json(value)], summary))
+}
+
+fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
 }
 
 fn round1(v: impl Into<f64>) -> f64 {
