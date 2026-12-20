@@ -13,7 +13,7 @@ pub mod metrics;
 pub mod persistence;
 pub mod resources;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -118,6 +118,12 @@ impl GameServer {
         se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
+        // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.
+        let data_root =
+            resources.map_or_else(|| PathBuf::from("assets/resources"), Path::to_path_buf);
+        for e in se_gameplay::install(&mut engine, se_gameplay::GameplayConfig::new(data_root))? {
+            println!("données de gameplay : {e}");
+        }
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);

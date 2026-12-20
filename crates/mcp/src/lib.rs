@@ -24,6 +24,7 @@ mod editing;
 mod flow_tools;
 mod game_data;
 mod gamegen;
+mod gameplay;
 mod generation;
 mod journal;
 mod model_info;

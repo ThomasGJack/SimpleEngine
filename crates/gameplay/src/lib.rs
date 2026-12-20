@@ -1,0 +1,112 @@
+//! `se_gameplay` — systèmes de gameplay prêts à l'emploi (bloc M de la roadmap), utilisés par
+//! les ressources officielles (`assets/resources/inventaire`…).
+//!
+//! Principes :
+//!
+//! - **L'état vit dans l'ECS** : inventaires, porte-monnaie, boutiques, fabrications… sont des
+//!   composants sérialisables (scènes, sauvegardes, réplication).
+//! - **Une action = une transaction** ([`Tx`]) : tout ou rien, jamais de duplication.
+//! - **Une action = une fonction Luau = un outil MCP** ([`ServiceDef`]) : l'IA pilote tout
+//!   avec exactement les mêmes actions que les scripts ; côté MCP, chaque action passe par
+//!   `se_command` (annulable, journal IA).
+//! - **Définitions en JSON** ([`GameData`]) dans les ressources, rechargées à chaud.
+//!
+//! Installation : `se_gameplay::install(&mut engine, GameplayConfig::new("assets/resources"))?`
+//! avant de créer l'hôte de scripts.
+
+mod craft;
+mod data;
+mod data_services;
+mod economy;
+mod error;
+mod events;
+mod inventory;
+mod rng;
+mod service;
+mod tx;
+
+pub use craft::{CraftJob, Crafting, CraftingStation, STATION_RANGE, craft_system, craftable};
+pub use data::{
+    DATA_VERSION, DataFile, GameData, ItemDef, RecipeDef, ShopDef, is_valid_id, safe_data_path,
+};
+pub use economy::{
+    AuditReport, EconomyLedger, Holder, Shop, ShopEntry, Wallet, add_coins, audit, exchange,
+    holders, note_created, note_destroyed,
+};
+pub use error::{GameResult, GameplayError};
+pub use events::{EVENT_CAPACITY, GameEvent, GameEvents};
+pub use inventory::{INVENTORY_HINT, Inventory, ItemStack, give, take, transfer};
+pub use rng::Rng;
+pub use service::{
+    Args, Param, ServiceDef, ServiceKind, ServiceRun, call_direct, find_service,
+    install_script_services, opt, req, run_direct, run_for_command, services,
+};
+pub use tx::{EntityIndex, GameComponent, Pending, Staged, Tx, find_entity, publish, staged};
+
+use std::path::PathBuf;
+
+use bevy_ecs::resource::Resource;
+use se_core::Engine;
+use se_ecs::{ComponentRegistry, EcsError};
+
+/// Copie du registre des composants, pour les systèmes qui appliquent des transactions.
+#[derive(Resource, Clone, Default)]
+pub struct GameplayRegistry(pub ComponentRegistry);
+
+/// Options d'installation.
+#[derive(Debug, Clone)]
+pub struct GameplayConfig {
+    /// Dossier des ressources : ses `<nom>/data/*.json` sont chargés.
+    pub data_root: PathBuf,
+}
+
+impl GameplayConfig {
+    /// Données cherchées sous `data_root`.
+    pub fn new(data_root: impl Into<PathBuf>) -> Self {
+        Self {
+            data_root: data_root.into(),
+        }
+    }
+}
+
+/// Enregistre les composants de gameplay (scènes, MCP, Luau).
+///
+/// # Errors
+/// Nom déjà enregistré.
+pub fn register_gameplay_components(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
+    fn reg<T: GameComponent>(r: &mut ComponentRegistry) -> Result<(), EcsError> {
+        if r.contains(T::NAME) {
+            return Ok(());
+        }
+        r.register::<T>(T::NAME)
+    }
+    reg::<Inventory>(registry)?;
+    reg::<Wallet>(registry)?;
+    reg::<Shop>(registry)?;
+    reg::<EconomyLedger>(registry)?;
+    reg::<Crafting>(registry)?;
+    reg::<CraftingStation>(registry)?;
+    Ok(())
+}
+
+/// Installe le gameplay : composants, définitions (`<data_root>/*/data/*.json`), systèmes à
+/// pas fixe et services Luau. Renvoie les erreurs de chargement des définitions (non bloquantes).
+///
+/// # Errors
+/// Composant déjà enregistré sous un autre type.
+pub fn install(
+    engine: &mut Engine,
+    config: GameplayConfig,
+) -> Result<Vec<GameplayError>, EcsError> {
+    register_gameplay_components(&mut engine.registry)?;
+    let mut data = GameData::new(config.data_root);
+    let errors = data.load_all();
+    engine.world.insert_resource(data);
+    engine.world.init_resource::<GameEvents>();
+    engine
+        .world
+        .insert_resource(GameplayRegistry(engine.registry.clone()));
+    install_script_services(&mut engine.world);
+    engine.add_fixed_systems(craft_system);
+    Ok(errors)
+}
