@@ -28,9 +28,9 @@ use crate::movement::MoveInput;
 /// 5 = phase 39 (`notice`, `admin`, refus `banned`) ; 6 = phase 37 (`hello.account`,
 /// `hello.password`, message `queued`, refus serveur plein / liste blanche / compte / mot de
 /// passe) ; 7 = phase 41 (`chat`, `report`) ; 8 = phase 35 (instantanés compacts, lots zstd,
-/// `fire` / `combat`) ; 9 = phase 30 (boutons dans
-/// les entrées, état de l'entité pilotée dans l'instantané).
-pub const PROTOCOL_VERSION: u32 = 9;
+/// `fire` / `combat`) ; 9 = phase 30 (boutons dans les entrées, état de l'entité pilotée
+/// dans l'instantané) ; 10 = phase 34 (`transfer` : changement de shard invisible).
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -346,6 +346,15 @@ pub enum ServerMessage {
         total: u32,
         /// Places de jeu du serveur.
         slots: u32,
+    },
+    /// Phase 34 : le joueur passe sur un autre serveur (frontière de zone, instance). Le
+    /// client se connecte à `addr` avec `session_token` en gardant son monde miroir et sa
+    /// prédiction : aucun écran de chargement, aucun saut.
+    Transfer {
+        /// Adresse UDP du nouveau serveur.
+        addr: std::net::SocketAddr,
+        /// Jeton à présenter au nouveau serveur (il l'attend déjà).
+        session_token: String,
     },
 }
 

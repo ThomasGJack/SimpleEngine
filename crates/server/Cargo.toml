@@ -20,6 +20,7 @@ se_persist.workspace = true
 se_building.workspace = true
 se_resources.workspace = true
 se_script.workspace = true
+se_shard.workspace = true
 se_vehicle.workspace = true
 serde_json.workspace = true
 bevy_ecs.workspace = true
