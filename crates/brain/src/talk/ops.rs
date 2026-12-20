@@ -5,6 +5,15 @@
 
 /// `out[m×n] = a[m×k] · b[n×k]ᵀ` (chaque sortie est un produit scalaire de deux lignes).
 pub fn mm_nt(a: &[f32], m: usize, k: usize, b: &[f32], n: usize, out: &mut [f32]) {
+    if m >= 8 {
+        // Plusieurs lignes : on transpose `b` une fois et on combine des lignes (bien plus
+        // rapide que des produits scalaires sur les processeurs sans FMA).
+        let mut bt = vec![0.0f32; k * n];
+        transpose_into(b, n, k, &mut bt);
+        out[..m * n].fill(0.0);
+        mm_nn_add(a, m, k, &bt, n, out);
+        return;
+    }
     let mut i = 0;
     while i + 4 <= m {
         let (a0, a1, a2, a3) = (
@@ -104,6 +113,20 @@ pub fn mm_tn_add(a: &[f32], k: usize, m: usize, b: &[f32], n: usize, out: &mut [
                 }
             }
             p += 1;
+        }
+    }
+}
+
+/// `out[c×r] = a[r×c]ᵀ`.
+pub fn transpose_into(a: &[f32], r: usize, c: usize, out: &mut [f32]) {
+    const B: usize = 32;
+    for i0 in (0..r).step_by(B) {
+        for j0 in (0..c).step_by(B) {
+            for i in i0..(i0 + B).min(r) {
+                for j in j0..(j0 + B).min(c) {
+                    out[j * r + i] = a[i * c + j];
+                }
+            }
         }
     }
 }
@@ -271,5 +294,52 @@ mod tests {
             let fd = (gelu(x + h) - gelu(x - h)) / (2.0 * h);
             assert!((fd - gelu_grad(x)).abs() < 1e-3, "{x}");
         }
+    }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    #[test]
+    #[ignore = "mesure"]
+    fn ops_bench() {
+        let (t, d, f) = (200usize, 256usize, 768usize);
+        let a = vec![0.5f32; t * d];
+        let w = vec![0.25f32; f * d];
+        let dy = vec![0.1f32; t * f];
+        let flops = (2 * t * d * f) as f32;
+        let mut out = vec![0.0f32; t * f];
+        let s = std::time::Instant::now();
+        for _ in 0..10 {
+            mm_nt(&a, t, d, &w, f, &mut out);
+        }
+        println!(
+            "nt {:.1} GFLOPS",
+            flops * 10.0 / s.elapsed().as_secs_f32() / 1e9
+        );
+        let mut dx = vec![0.0f32; t * d];
+        let s = std::time::Instant::now();
+        for _ in 0..10 {
+            mm_nn_add(&dy, t, f, &w, d, &mut dx);
+        }
+        println!(
+            "nn {:.1} GFLOPS",
+            flops * 10.0 / s.elapsed().as_secs_f32() / 1e9
+        );
+        let mut dw = vec![0.0f32; f * d];
+        let s = std::time::Instant::now();
+        for _ in 0..10 {
+            mm_tn_add(&dy, t, f, &a, d, &mut dw);
+        }
+        println!(
+            "tn {:.1} GFLOPS",
+            flops * 10.0 / s.elapsed().as_secs_f32() / 1e9
+        );
+        let s = std::time::Instant::now();
+        let mut acc = 0.0;
+        for i in 0..1_000_000 {
+            acc += gelu(i as f32 * 1e-6);
+        }
+        println!("gelu {:.1} ns ({acc})", s.elapsed().as_secs_f32() * 1e3);
     }
 }

@@ -324,31 +324,49 @@ impl TalkModel {
         let mut dx = vec![0.0f32; t_len * d];
         let mut loss = 0.0f32;
         let mut count = 0usize;
-        let mut hf = vec![0.0f32; d];
-        let mut logits = vec![0.0f32; c.vocab];
-        let mut dh = vec![0.0f32; d];
-        let mut dgn = vec![0.0f32; d];
         let positions: Vec<usize> = (first..t_len).collect();
-        let weight = 1.0 / positions.len().max(1) as f32;
-        for &t in &positions {
-            let xt = &x[t * d..(t + 1) * d];
-            let inv = rmsnorm(xt, gn, &mut hf);
-            mm_nt(&hf, 1, d, emb, c.vocab, &mut logits);
-            softmax(&mut logits);
+        let np = positions.len();
+        let weight = 1.0 / np.max(1) as f32;
+        let mut hf = vec![0.0f32; np * d];
+        let mut invf = vec![0.0f32; np];
+        for (r, &t) in positions.iter().enumerate() {
+            invf[r] = rmsnorm(&x[t * d..(t + 1) * d], gn, &mut hf[r * d..(r + 1) * d]);
+        }
+        let mut logits = vec![0.0f32; np * c.vocab];
+        mm_nt(&hf, np, d, emb, c.vocab, &mut logits);
+        for (r, &t) in positions.iter().enumerate() {
+            let row = &mut logits[r * c.vocab..(r + 1) * c.vocab];
+            softmax(row);
             let target = toks[t + 1] as usize;
-            loss -= logits[target].max(1e-9).ln();
+            loss -= row[target].max(1e-9).ln();
             count += 1;
             // dlogits = (p − 1ₜ) · poids
-            logits[target] -= 1.0;
-            for v in &mut logits {
+            row[target] -= 1.0;
+            for v in row.iter_mut() {
                 *v *= weight;
             }
-            // dh = dlogits · E ; dE += dlogitsᵀ · h
-            dh.fill(0.0);
-            mm_nn_add(&logits, 1, c.vocab, emb, d, &mut dh);
-            let gemb_all = &mut grad[l.emb..l.emb + c.vocab * d];
-            mm_tn_add(&logits, 1, c.vocab, &hf, d, gemb_all);
-            rmsnorm_back(xt, gn, inv, &dh, &mut dx[t * d..(t + 1) * d], &mut dgn);
+        }
+        // dh = dlogits · E ; dE += dlogitsᵀ · h
+        let mut dh = vec![0.0f32; np * d];
+        mm_nn_add(&logits, np, c.vocab, emb, d, &mut dh);
+        mm_tn_add(
+            &logits,
+            np,
+            c.vocab,
+            &hf,
+            d,
+            &mut grad[l.emb..l.emb + c.vocab * d],
+        );
+        let mut dgn = vec![0.0f32; d];
+        for (r, &t) in positions.iter().enumerate() {
+            rmsnorm_back(
+                &x[t * d..(t + 1) * d],
+                gn,
+                invf[r],
+                &dh[r * d..(r + 1) * d],
+                &mut dx[t * d..(t + 1) * d],
+                &mut dgn,
+            );
         }
         for (g, v) in grad[l.norm..l.norm + d].iter_mut().zip(&dgn) {
             *g += v;
