@@ -27,6 +27,7 @@ use crate::dialogue::DialogueDef;
 use crate::economy::ShopEntry;
 use crate::inventory::ItemStack;
 use crate::life::{ActivityDef, InteractionDef, MoodletDef};
+use crate::mmo::{ClassDef, DungeonDef, MonsterDef};
 use crate::progression::{JobDef, SkillDef, SkillReq};
 use crate::quests::QuestDef;
 use crate::survival::{ConsumableDef, CreatureDef, CropDef, ResourceNodeDef};
@@ -159,6 +160,15 @@ pub struct DataFile {
     /// Humeurs passagères (phase 52).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moodlets: Vec<MoodletDef>,
+    /// Classes (phase 53).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classes: Vec<ClassDef>,
+    /// Monstres de donjon (phase 53).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monsters: Vec<MonsterDef>,
+    /// Donjons instanciés (phase 53).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dungeons: Vec<DungeonDef>,
 }
 
 /// Toutes les définitions chargées (ressource ECS).
@@ -194,6 +204,12 @@ pub struct GameData {
     pub interactions: Arc<BTreeMap<String, InteractionDef>>,
     /// Humeurs passagères par identifiant.
     pub moodlets: Arc<BTreeMap<String, MoodletDef>>,
+    /// Classes par identifiant.
+    pub classes: Arc<BTreeMap<String, ClassDef>>,
+    /// Monstres par identifiant.
+    pub monsters: Arc<BTreeMap<String, MonsterDef>>,
+    /// Donjons par identifiant.
+    pub dungeons: Arc<BTreeMap<String, DungeonDef>>,
     /// Fichiers chargés (chemins relatifs à `root`).
     pub sources: Vec<String>,
 }
@@ -319,7 +335,10 @@ impl GameData {
             .chain(file.creatures.iter().map(|x| x.id.as_str()))
             .chain(file.activities.iter().map(|x| x.id.as_str()))
             .chain(file.interactions.iter().map(|x| x.id.as_str()))
-            .chain(file.moodlets.iter().map(|x| x.id.as_str()));
+            .chain(file.moodlets.iter().map(|x| x.id.as_str()))
+            .chain(file.classes.iter().map(|x| x.id.as_str()))
+            .chain(file.monsters.iter().map(|x| x.id.as_str()))
+            .chain(file.dungeons.iter().map(|x| x.id.as_str()));
         for id in ids {
             check(id)?;
         }
@@ -374,6 +393,15 @@ impl GameData {
         for m in file.moodlets {
             Arc::make_mut(&mut self.moodlets).insert(m.id.clone(), m);
         }
+        for c in file.classes {
+            Arc::make_mut(&mut self.classes).insert(c.id.clone(), c);
+        }
+        for m in file.monsters {
+            Arc::make_mut(&mut self.monsters).insert(m.id.clone(), m);
+        }
+        for d in file.dungeons {
+            Arc::make_mut(&mut self.dungeons).insert(d.id.clone(), d);
+        }
         if !self.sources.iter().any(|s| s == source) {
             self.sources.push(source.to_owned());
         }
@@ -393,7 +421,7 @@ impl GameData {
         let file: DataFile = serde_json::from_str(&text).map_err(|e| GameplayError::Data {
             path: rel.to_owned(),
             message: format!(
-                "JSON invalide : {e} (sections connues : version, items, recipes, shops, quests, dialogues, skills, jobs, consumables, nodes, crops, creatures, activities, interactions, moodlets)"
+                "JSON invalide : {e} (sections connues : version, items, recipes, shops, quests, dialogues, skills, jobs, consumables, nodes, crops, creatures, activities, interactions, moodlets, classes, monsters, dungeons)"
             ),
         })?;
         self.merge(file, rel)
