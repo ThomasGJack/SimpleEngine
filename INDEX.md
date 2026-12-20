@@ -3,9 +3,7 @@
 À lire **en premier** à chaque session. Dit où se trouve chaque crate, module et fonction publique.
 **À mettre à jour dans le même commit** que tout ajout, renommage ou déplacement.
 
-Dernière mise à jour : phase 32 (après les phases 6 à 12, 14 à 18)
-Dernière mise à jour : phase 25 (2D et 2.5D avancées), après les phases 59 et 60
-Dernière mise à jour : phase 31 (animation avancée), après les phases 25, 34, 59 et 60
+Dernière mise à jour : phase 32 (créateur de personnage), après les phases 25, 31, 34, 59 et 60
 
 ---
 
