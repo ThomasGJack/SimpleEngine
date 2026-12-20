@@ -25,6 +25,15 @@ pub enum ScriptError {
         loaded: String,
     },
 
+    /// Fichier de tests Luau introuvable.
+    #[error("fichier de tests « {name} » introuvable ; fichiers de tests : {available}")]
+    TestFileNotFound {
+        /// Fichier demandé.
+        name: String,
+        /// Fichiers `*.test.luau` existants, ou explication.
+        available: String,
+    },
+
     /// Chargement refusé par le filtre de l'hôte (ex. script serveur sur un client,
     /// ressource arrêtée).
     #[error("script « {name} » refusé : {reason}")]
@@ -34,6 +43,10 @@ pub enum ScriptError {
         /// Raison donnée par le filtre.
         reason: String,
     },
+
+    /// Débogueur : ligne sans instruction, aucun script arrêté…
+    #[error("{0}")]
+    Debug(String),
 
     /// Surveillance des fichiers impossible.
     #[error("surveillance du dossier « {path} » impossible : {message}")]

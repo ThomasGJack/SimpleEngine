@@ -1355,6 +1355,7 @@ dependencies = [
  "se_audio",
  "se_brain",
  "se_cine",
+ "se_collab",
  "se_command",
  "se_core",
  "se_deploy",
@@ -1367,6 +1368,7 @@ dependencies = [
  "se_script",
  "se_terrain",
  "se_ui",
+ "se_vcs",
  "serde",
  "serde_json",
  "wgpu",
@@ -4667,6 +4669,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_collab"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_combat"
 version = "0.1.0"
 dependencies = [
@@ -4860,6 +4875,7 @@ dependencies = [
  "se_terrain",
  "se_tilemap",
  "se_ui",
+ "se_vcs",
  "se_vehicle",
  "se_world",
  "serde",
@@ -5097,6 +5113,14 @@ dependencies = [
  "serde",
  "serde_json",
  "taffy",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_vcs"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "thiserror 2.0.21",
 ]
 

@@ -1,0 +1,652 @@
+//! Session de collaboration : hôte ou invité.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
+use se_command::{Command, CommandHistory, EntityId, IdAllocator, world_snapshot};
+use se_ecs::ComponentRegistry;
+
+use crate::wire::{Msg, PROTOCOL_VERSION, PeerInfo, PeerKind, Snapshot, read_loop, send};
+use crate::{CollabError, shareable};
+
+/// Port par défaut d'une session (TCP).
+pub const DEFAULT_COLLAB_PORT: u16 = 7979;
+
+/// Taille de la plage d'IDs de chaque éditeur : l'éditeur n° `p` crée ses entités à
+/// partir de `p × ID_RANGE + 1` (l'hôte, n° 0, garde les IDs de la scène).
+pub const ID_RANGE: u64 = 1 << 40;
+
+const JOIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Ce qui s'est passé pendant un [`CollabSession::pump`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum CollabEvent {
+    /// Un éditeur a rejoint la session.
+    PeerJoined(PeerInfo),
+    /// Un éditeur est parti.
+    PeerLeft(PeerInfo),
+    /// Scène reçue de l'hôte (à l'arrivée) : l'historique local doit être vidé.
+    Synced {
+        /// Nombre d'entités reçues.
+        entities: usize,
+    },
+    /// Commande d'un autre éditeur appliquée ici.
+    Applied {
+        /// Éditeur d'origine.
+        origin: u32,
+        /// Type de commande (`set_component`…).
+        kind: &'static str,
+    },
+    /// (Hôte) commande d'un éditeur refusée ; il a reçu la scène de référence.
+    Rejected {
+        /// Éditeur concerné.
+        peer: u32,
+        /// Raison (erreur de la commande).
+        reason: String,
+    },
+    /// (Invité) une de nos commandes a été refusée : scène de l'hôte rechargée.
+    Resynced {
+        /// Raison donnée par l'hôte.
+        reason: String,
+    },
+    /// Connexion perdue.
+    Disconnected(String),
+    /// Message illisible ou refus.
+    Error(String),
+}
+
+enum Incoming {
+    Connected(u64, TcpStream),
+    Msg(u64, Result<Msg, String>),
+    Closed(u64),
+}
+
+struct Conn {
+    stream: TcpStream,
+    peer: Option<u32>,
+}
+
+enum Role {
+    Host {
+        token: String,
+        conns: BTreeMap<u64, Conn>,
+        next_peer: u32,
+    },
+    Guest {
+        stream: TcpStream,
+        connected: bool,
+    },
+}
+
+/// Une session d'édition à plusieurs, vue d'un éditeur.
+///
+/// À chaque image de l'éditeur : [`Self::before_local`], puis les modifications locales
+/// (interface, MCP) par le [`CommandHistory`], puis [`Self::after_local`] et
+/// [`Self::pump`].
+pub struct CollabSession {
+    role: Role,
+    rx: Receiver<Incoming>,
+    addr: SocketAddr,
+    me: u32,
+    peers: Vec<PeerInfo>,
+    own_next: Option<u64>,
+    /// `before_local` a posé notre allocateur d'IDs (et `after_local` doit le relire).
+    local_open: bool,
+    pending_snapshot: Option<Snapshot>,
+    /// (Invité) pour chacune de nos commandes pas encore relayées : nombre de commandes
+    /// étrangères appliquées au moment de l'envoi.
+    own_unacked: VecDeque<u64>,
+    foreign_count: u64,
+    stop: Arc<AtomicBool>,
+}
+
+fn io_err(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> CollabError {
+    let what = what.into();
+    move |e| CollabError::Io {
+        what,
+        message: e.to_string(),
+    }
+}
+
+fn snapshot(world: &mut World, registry: &ComponentRegistry) -> Snapshot {
+    world_snapshot(world, registry)
+        .map(|s| s.into_iter().collect())
+        .unwrap_or_default()
+}
+
+/// Remplace toutes les entités identifiées du monde par la photographie.
+fn apply_snapshot(world: &mut World, registry: &ComponentRegistry, snap: Snapshot) -> usize {
+    let mut q = world.query::<(Entity, &EntityId)>();
+    let old: Vec<Entity> = q.iter(world).map(|(e, _)| e).collect();
+    for e in old {
+        world.despawn(e);
+    }
+    let mut n = 0;
+    for (id, components) in snap {
+        let create = Command::CreateEntity {
+            id: Some(id),
+            components,
+            scene_order: None,
+        };
+        if create.apply(world, registry).is_ok() {
+            n += 1;
+        }
+    }
+    n
+}
+
+impl CollabSession {
+    /// Héberge une session sur `addr` (ex. `127.0.0.1:7979`, ou `0.0.0.0:7979` pour le
+    /// réseau local) ; les invités doivent donner `token`.
+    ///
+    /// # Errors
+    /// [`CollabError::Io`] si l'adresse est prise ou invalide.
+    pub fn host(addr: &str, token: &str, name: &str, kind: PeerKind) -> Result<Self, CollabError> {
+        let listener = TcpListener::bind(addr).map_err(io_err(format!("écoute sur {addr}")))?;
+        let local = listener.local_addr().map_err(io_err("adresse locale"))?;
+        listener
+            .set_nonblocking(true)
+            .map_err(io_err("écoute non bloquante"))?;
+        let (tx, rx) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_accept = Arc::clone(&stop);
+        thread::Builder::new()
+            .name("collab-accept".into())
+            .spawn(move || accept_loop(&listener, &tx, &stop_accept))
+            .map_err(io_err("fil d'écoute"))?;
+        Ok(Self {
+            role: Role::Host {
+                token: token.to_owned(),
+                conns: BTreeMap::new(),
+                next_peer: 1,
+            },
+            rx,
+            addr: local,
+            me: 0,
+            peers: vec![PeerInfo {
+                id: 0,
+                name: name.to_owned(),
+                kind,
+                selected: None,
+                edits: 0,
+            }],
+            own_next: None,
+            local_open: false,
+            pending_snapshot: None,
+            own_unacked: VecDeque::new(),
+            foreign_count: 0,
+            stop,
+        })
+    }
+
+    /// Rejoint la session de `addr` ; attend la scène de l'hôte (appliquée au prochain
+    /// [`Self::pump`]).
+    ///
+    /// # Errors
+    /// [`CollabError::Io`] (hôte injoignable), [`CollabError::Refused`] (jeton, version),
+    /// [`CollabError::Timeout`].
+    pub fn join(addr: &str, token: &str, name: &str, kind: PeerKind) -> Result<Self, CollabError> {
+        let target = addr
+            .to_socket_addrs()
+            .map_err(io_err(format!("adresse « {addr} »")))?
+            .next()
+            .ok_or_else(|| CollabError::Timeout(addr.to_owned()))?;
+        let mut stream = TcpStream::connect_timeout(&target, JOIN_TIMEOUT)
+            .map_err(io_err(format!("connexion à {addr}")))?;
+        let _ = stream.set_nodelay(true);
+        send(
+            &mut stream,
+            &Msg::Hello {
+                protocol: PROTOCOL_VERSION,
+                token: token.to_owned(),
+                name: name.to_owned(),
+                kind,
+            },
+        )
+        .map_err(io_err("envoi du bonjour"))?;
+        let (tx, rx) = channel();
+        let reader = stream.try_clone().map_err(io_err("flux"))?;
+        let tx_read = tx.clone();
+        thread::Builder::new()
+            .name("collab-read".into())
+            .spawn(move || {
+                read_loop(reader, |m| tx_read.send(Incoming::Msg(0, m)).is_ok());
+                let _ = tx_read.send(Incoming::Closed(0));
+            })
+            .map_err(io_err("fil de lecture"))?;
+        drop(tx);
+        let deadline = Instant::now() + JOIN_TIMEOUT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(Incoming::Msg(
+                    _,
+                    Ok(Msg::Welcome {
+                        peer,
+                        snapshot,
+                        peers,
+                    }),
+                )) => {
+                    return Ok(Self {
+                        role: Role::Guest {
+                            stream,
+                            connected: true,
+                        },
+                        rx,
+                        addr: target,
+                        me: peer,
+                        peers,
+                        own_next: Some(u64::from(peer) * ID_RANGE + 1),
+                        local_open: false,
+                        pending_snapshot: Some(snapshot),
+                        own_unacked: VecDeque::new(),
+                        foreign_count: 0,
+                        stop: Arc::new(AtomicBool::new(false)),
+                    });
+                }
+                Ok(Incoming::Msg(_, Ok(Msg::Refused { reason }))) => {
+                    return Err(CollabError::Refused(reason));
+                }
+                Ok(Incoming::Closed(_)) => {
+                    return Err(CollabError::Refused("connexion fermée par l'hôte".into()));
+                }
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                    return Err(CollabError::Timeout(addr.to_owned()));
+                }
+            }
+        }
+    }
+
+    /// Adresse d'écoute (hôte) ou de l'hôte (invité).
+    #[must_use]
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// `true` pour l'hôte.
+    #[must_use]
+    pub fn is_host(&self) -> bool {
+        matches!(self.role, Role::Host { .. })
+    }
+
+    /// Numéro de cet éditeur dans la session (0 = hôte).
+    #[must_use]
+    pub fn peer_id(&self) -> u32 {
+        self.me
+    }
+
+    /// `false` si l'invité a perdu l'hôte.
+    #[must_use]
+    pub fn connected(&self) -> bool {
+        match &self.role {
+            Role::Host { .. } => true,
+            Role::Guest { connected, .. } => *connected,
+        }
+    }
+
+    /// Éditeurs de la session (celui-ci compris).
+    #[must_use]
+    pub fn peers(&self) -> &[PeerInfo] {
+        &self.peers
+    }
+
+    /// Indique l'entité sélectionnée ici (présence vue par les autres).
+    pub fn set_selected(&mut self, selected: Option<EntityId>) {
+        let me = self.me;
+        let Some(info) = self.peers.iter_mut().find(|p| p.id == me) else {
+            return;
+        };
+        if info.selected == selected {
+            return;
+        }
+        info.selected = selected;
+        match &mut self.role {
+            Role::Host { .. } => self.broadcast_roster(),
+            Role::Guest { stream, .. } => {
+                let _ = send(stream, &Msg::Presence { selected });
+            }
+        }
+    }
+
+    /// À appeler avant les modifications locales : les créations prendront leurs IDs dans
+    /// la plage de cet éditeur.
+    pub fn before_local(&mut self, world: &mut World) {
+        let next = *self.own_next.get_or_insert_with(|| {
+            // Hôte : à la suite des IDs de la scène (hors plages des invités).
+            let mut q = world.query::<&EntityId>();
+            q.iter(world)
+                .map(|id| id.0)
+                .filter(|id| *id < ID_RANGE)
+                .max()
+                .unwrap_or(0)
+                + 1
+        });
+        world.insert_resource(IdAllocator::starting_at(next));
+        self.local_open = true;
+    }
+
+    /// À appeler après les modifications locales : envoie les commandes appliquées par
+    /// `history` (enregistrement activé ici au besoin).
+    pub fn after_local(&mut self, world: &mut World, history: &mut CommandHistory) {
+        history.set_record_applied(true);
+        // Sans `before_local` avant (premier appel, juste après `join`), l'allocateur du
+        // monde est celui de la scène locale : ne pas le prendre pour le nôtre.
+        if std::mem::take(&mut self.local_open)
+            && let Some(alloc) = world.get_resource::<IdAllocator>()
+        {
+            self.own_next = Some(alloc.peek());
+        }
+        let commands: Vec<Command> = history
+            .take_applied()
+            .into_iter()
+            .filter_map(shareable)
+            .collect();
+        if commands.is_empty() {
+            return;
+        }
+        let me = self.me;
+        if let Some(info) = self.peers.iter_mut().find(|p| p.id == me) {
+            info.edits += commands.len() as u64;
+        }
+        match &mut self.role {
+            Role::Host { conns, .. } => {
+                for command in commands {
+                    let msg = Msg::Apply { origin: 0, command };
+                    broadcast(conns, &msg);
+                }
+            }
+            Role::Guest { stream, connected } => {
+                for _ in &commands {
+                    self.own_unacked.push_back(self.foreign_count);
+                }
+                if send(stream, &Msg::Commands { commands }).is_err() {
+                    *connected = false;
+                }
+            }
+        }
+    }
+
+    fn broadcast_roster(&mut self) {
+        if let Role::Host { conns, .. } = &mut self.role {
+            let msg = Msg::Roster {
+                peers: self.peers.clone(),
+            };
+            broadcast(conns, &msg);
+        }
+    }
+
+    /// Traite les messages reçus : arrivées, commandes des autres, présence.
+    pub fn pump(&mut self, world: &mut World, registry: &ComponentRegistry) -> Vec<CollabEvent> {
+        let mut events = Vec::new();
+        if let Some(snap) = self.pending_snapshot.take() {
+            let entities = apply_snapshot(world, registry, snap);
+            events.push(CollabEvent::Synced { entities });
+        }
+        while let Ok(incoming) = self.rx.try_recv() {
+            if self.is_host() {
+                self.host_message(incoming, world, registry, &mut events);
+            } else {
+                self.guest_message(incoming, world, registry, &mut events);
+            }
+        }
+        events
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn host_message(
+        &mut self,
+        incoming: Incoming,
+        world: &mut World,
+        registry: &ComponentRegistry,
+        events: &mut Vec<CollabEvent>,
+    ) {
+        let Role::Host {
+            token,
+            conns,
+            next_peer,
+        } = &mut self.role
+        else {
+            return;
+        };
+        match incoming {
+            Incoming::Connected(conn, stream) => {
+                conns.insert(conn, Conn { stream, peer: None });
+            }
+            Incoming::Closed(conn) => {
+                if let Some(Conn {
+                    peer: Some(peer), ..
+                }) = conns.remove(&conn)
+                    && let Some(pos) = self.peers.iter().position(|p| p.id == peer)
+                {
+                    let info = self.peers.remove(pos);
+                    events.push(CollabEvent::PeerLeft(info));
+                    broadcast(
+                        conns,
+                        &Msg::Roster {
+                            peers: self.peers.clone(),
+                        },
+                    );
+                }
+            }
+            Incoming::Msg(_, Err(e)) => events.push(CollabEvent::Error(e)),
+            Incoming::Msg(conn, Ok(msg)) => {
+                let Some(c) = conns.get_mut(&conn) else {
+                    return;
+                };
+                match (msg, c.peer) {
+                    (
+                        Msg::Hello {
+                            protocol,
+                            token: given,
+                            name,
+                            kind,
+                        },
+                        None,
+                    ) => {
+                        let refusal = if protocol != PROTOCOL_VERSION {
+                            Some(format!(
+                                "protocole {protocol} ; l'hôte parle le protocole {PROTOCOL_VERSION} (mettre l'éditeur à jour)"
+                            ))
+                        } else if given != *token {
+                            Some("jeton de session invalide".to_owned())
+                        } else {
+                            None
+                        };
+                        if let Some(reason) = refusal {
+                            let _ = send(
+                                &mut c.stream,
+                                &Msg::Refused {
+                                    reason: reason.clone(),
+                                },
+                            );
+                            let _ = c.stream.shutdown(Shutdown::Both);
+                            events.push(CollabEvent::Error(format!("{name} refusé : {reason}")));
+                            return;
+                        }
+                        let peer = *next_peer;
+                        *next_peer += 1;
+                        c.peer = Some(peer);
+                        let info = PeerInfo {
+                            id: peer,
+                            name,
+                            kind,
+                            selected: None,
+                            edits: 0,
+                        };
+                        self.peers.push(info.clone());
+                        let welcome = Msg::Welcome {
+                            peer,
+                            snapshot: snapshot(world, registry),
+                            peers: self.peers.clone(),
+                        };
+                        let _ = send(&mut c.stream, &welcome);
+                        events.push(CollabEvent::PeerJoined(info));
+                        broadcast(
+                            conns,
+                            &Msg::Roster {
+                                peers: self.peers.clone(),
+                            },
+                        );
+                    }
+                    (Msg::Commands { commands }, Some(peer)) => {
+                        for command in commands {
+                            let kind = command.kind();
+                            match command.clone().apply(world, registry) {
+                                Ok(_) => {
+                                    if let Some(p) = self.peers.iter_mut().find(|p| p.id == peer) {
+                                        p.edits += 1;
+                                    }
+                                    broadcast(
+                                        conns,
+                                        &Msg::Apply {
+                                            origin: peer,
+                                            command,
+                                        },
+                                    );
+                                    events.push(CollabEvent::Applied { origin: peer, kind });
+                                }
+                                Err(e) => {
+                                    let reason = e.to_string();
+                                    if let Some(c) = conns.get_mut(&conn) {
+                                        let _ = send(
+                                            &mut c.stream,
+                                            &Msg::Resync {
+                                                reason: reason.clone(),
+                                                snapshot: snapshot(world, registry),
+                                            },
+                                        );
+                                    }
+                                    events.push(CollabEvent::Rejected { peer, reason });
+                                }
+                            }
+                        }
+                    }
+                    (Msg::Presence { selected }, Some(peer)) => {
+                        if let Some(p) = self.peers.iter_mut().find(|p| p.id == peer) {
+                            p.selected = selected;
+                        }
+                        broadcast(
+                            conns,
+                            &Msg::Roster {
+                                peers: self.peers.clone(),
+                            },
+                        );
+                    }
+                    (other, _) => {
+                        let _ = other;
+                        events.push(CollabEvent::Error(format!(
+                            "message inattendu de la connexion {conn}"
+                        )));
+                    }
+                }
+            }
+        }
+    }
+
+    fn guest_message(
+        &mut self,
+        incoming: Incoming,
+        world: &mut World,
+        registry: &ComponentRegistry,
+        events: &mut Vec<CollabEvent>,
+    ) {
+        match incoming {
+            Incoming::Msg(_, Ok(Msg::Apply { origin, command })) => {
+                if origin == self.me {
+                    // Notre commande, relayée dans l'ordre de l'hôte : déjà appliquée ici,
+                    // sauf si une commande d'un autre est passée entre-temps.
+                    let sent_at = self.own_unacked.pop_front();
+                    if sent_at != Some(self.foreign_count) {
+                        let _ = command.apply(world, registry);
+                    }
+                } else {
+                    let kind = command.kind();
+                    let _ = command.apply(world, registry);
+                    self.foreign_count += 1;
+                    events.push(CollabEvent::Applied { origin, kind });
+                }
+            }
+            Incoming::Msg(_, Ok(Msg::Resync { reason, snapshot })) => {
+                apply_snapshot(world, registry, snapshot);
+                self.own_unacked.clear();
+                events.push(CollabEvent::Resynced { reason });
+            }
+            Incoming::Msg(_, Ok(Msg::Roster { peers })) => self.peers = peers,
+            Incoming::Msg(_, Ok(Msg::Refused { reason })) => {
+                events.push(CollabEvent::Error(reason))
+            }
+            Incoming::Msg(_, Ok(_)) | Incoming::Connected(..) => {}
+            Incoming::Msg(_, Err(e)) => events.push(CollabEvent::Error(e)),
+            Incoming::Closed(_) => {
+                if let Role::Guest { connected, .. } = &mut self.role {
+                    *connected = false;
+                }
+                events.push(CollabEvent::Disconnected(format!(
+                    "l'hôte {} a fermé la session",
+                    self.addr
+                )));
+            }
+        }
+    }
+}
+
+fn broadcast(conns: &mut BTreeMap<u64, Conn>, msg: &Msg) {
+    for c in conns.values_mut().filter(|c| c.peer.is_some()) {
+        let _ = send(&mut c.stream, msg);
+    }
+}
+
+fn accept_loop(listener: &TcpListener, tx: &Sender<Incoming>, stop: &AtomicBool) {
+    let mut next = 1u64;
+    while !stop.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_nodelay(true);
+                let conn = next;
+                next += 1;
+                let (Ok(reader), Ok(writer)) = (stream.try_clone(), stream.try_clone()) else {
+                    continue;
+                };
+                if tx.send(Incoming::Connected(conn, writer)).is_err() {
+                    return;
+                }
+                let tx = tx.clone();
+                let _ = thread::Builder::new()
+                    .name(format!("collab-peer-{conn}"))
+                    .spawn(move || {
+                        read_loop(reader, |m| tx.send(Incoming::Msg(conn, m)).is_ok());
+                        let _ = tx.send(Incoming::Closed(conn));
+                    });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => thread::sleep(Duration::from_millis(100)),
+        }
+    }
+}
+
+impl Drop for CollabSession {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        match &mut self.role {
+            Role::Host { conns, .. } => {
+                for c in conns.values() {
+                    let _ = c.stream.shutdown(Shutdown::Both);
+                }
+            }
+            Role::Guest { stream, .. } => {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
+        }
+    }
+}

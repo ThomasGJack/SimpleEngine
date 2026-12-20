@@ -17,16 +17,20 @@ use crate::viewport::Viewport;
 
 mod brain;
 mod cine;
+mod code;
+mod collab;
 mod deploy;
 mod particles;
 mod pixel;
 mod talk;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
+pub use collab::CollabWindow;
 pub use deploy::DeployWindow;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
 mod reflection;
+pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
 pub use reflection::{ReflectionPanel, load_flow};
 mod ui_editor;
@@ -57,6 +61,10 @@ pub enum Tab {
     Particles,
     /// Phase 67 : mini IA (entraînement, courbe, vue fantôme).
     Brains,
+    /// Éditeur de code Luau (phase 58).
+    Code,
+    /// Git intégré (phase 58).
+    Git,
     /// Éditeur visuel des écrans d'UI en jeu (`.seui`).
     UiEditor,
 }
@@ -75,6 +83,8 @@ impl Tab {
             Self::Reflection => "Réflexion IA",
             Self::Particles => "Particules",
             Self::Brains => "Mini IA",
+            Self::Code => "Code",
+            Self::Git => "Git",
             Self::UiEditor => "Éditeur d'UI",
         }
     }
@@ -91,12 +101,17 @@ pub fn default_layout() -> DockState<Tab> {
         Tab::Reflection,
         Tab::Particles,
         Tab::Brains,
+        Tab::Code,
         Tab::UiEditor,
     ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
     let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector]);
-    surface.split_below(center, 0.7, vec![Tab::Console, Tab::Journal, Tab::Assets]);
+    surface.split_below(
+        center,
+        0.7,
+        vec![Tab::Console, Tab::Journal, Tab::Assets, Tab::Git],
+    );
     dock
 }
 
@@ -186,6 +201,12 @@ pub struct EditorUi {
     pub particles: ParticlesPanel,
     /// Panneau « Mini IA » (phase 67).
     pub brain: BrainPanel,
+    /// Panneau Code (Luau).
+    pub code: CodePanel,
+    /// Panneau Git.
+    pub git: GitPanel,
+    /// Fenêtre Collaboration (phase 58).
+    pub collab: CollabWindow,
     /// Onglet « Dialogue » du panneau Mini IA (phase 68).
     pub talk: TalkPanel,
     /// Mini IA : vue dialogue (sinon cerveaux).
@@ -240,6 +261,9 @@ impl Default for EditorUi {
             reflection: ReflectionPanel::default(),
             particles: ParticlesPanel::default(),
             brain: BrainPanel::default(),
+            code: CodePanel::default(),
+            git: GitPanel::default(),
+            collab: CollabWindow::default(),
             talk: TalkPanel::default(),
             brain_dialogue: false,
             ui_editor: UiEditorPanel::default(),
@@ -334,6 +358,7 @@ impl EditorUi {
             self.settings_window(ui.ctx(), state);
         }
         self.deploy.show(ui.ctx(), state);
+        self.collab.show(ui.ctx(), state);
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
         }
@@ -657,6 +682,10 @@ impl EditorUi {
                 }
                 if ui.button("Enregistrer          Ctrl+S").clicked() {
                     state.save_scene();
+                    ui.close();
+                }
+                if ui.button("Collaboration…").clicked() {
+                    self.collab.open = true;
                     ui.close();
                 }
                 ui.label(
@@ -1076,6 +1105,8 @@ impl TabViewer for Viewer<'_> {
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
+            Tab::Code => self.code_ui(ui),
+            Tab::Git => self.git_ui(ui),
             Tab::UiEditor => self.ui_editor_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
@@ -1107,7 +1138,7 @@ impl TabViewer for Viewer<'_> {
 
     fn scroll_bars(&self, tab: &Tab) -> [bool; 2] {
         match tab {
-            Tab::Viewport | Tab::PixelArt => [false, false],
+            Tab::Viewport | Tab::PixelArt | Tab::Code | Tab::Git => [false, false],
             _ => [false, true],
         }
     }
@@ -1410,14 +1441,21 @@ impl Viewer<'_> {
                     } else {
                         name.as_str()
                     };
+                    // Présence (phase 58) : qui d'autre a sélectionné cette entité.
+                    let watchers = self.state.collab_watchers(id);
+                    let right = if watchers.is_empty() {
+                        RichText::new(format!("#{id}"))
+                            .monospace()
+                            .color(color::MUTED)
+                            .small()
+                    } else {
+                        RichText::new(format!("{} · #{id}", watchers.join(", ")))
+                            .color(color::ACCENT)
+                            .small()
+                    };
                     let r = ui.add(
                         egui::Button::selectable(selected, RichText::new(label))
-                            .right_text(
-                                RichText::new(format!("#{id}"))
-                                    .monospace()
-                                    .color(color::MUTED)
-                                    .small(),
-                            )
+                            .right_text(right)
                             .min_size(egui::vec2(ui.available_width(), 22.0)),
                     );
                     if r.clicked() {
