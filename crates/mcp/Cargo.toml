@@ -30,6 +30,7 @@ se_nav.workspace = true
 se_populate.workspace = true
 se_terrain.workspace = true
 se_building.workspace = true
+se_vehicle.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true

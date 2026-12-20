@@ -402,6 +402,18 @@ fn guard_pass(game: &mut GameServer) {
     let viewers = game.net.viewers_info();
     let mut verdicts = Vec::new();
     for v in &viewers {
+        // Phase 30 : un joueur assis dans un véhicule est déplacé par la physique du
+        // serveur (autoritaire), pas par ses entrées : sa vitesse n'est pas contrôlée, et
+        // le suivi repart de zéro à la descente (pas de faux « téléport »).
+        if game
+            .engine
+            .world
+            .get::<se_vehicle::Seated>(v.entity)
+            .is_some()
+        {
+            game.admin.guard.reset_motion(&v.name);
+            continue;
+        }
         if let Some(pos) = plane_position(game, v.entity) {
             verdicts.extend(game.admin.guard.observe_motion(
                 now,
