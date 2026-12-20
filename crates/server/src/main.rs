@@ -38,6 +38,7 @@
 //!   --admin-port N        port de la console web d'admin (127.0.0.1 ; défaut : admin.toml)
 //!   --no-admin-web        pas de console web
 //!   --hash-admin-token J  affiche l'empreinte SHA-256 du jeton J (pour admin.toml) et quitte
+//!   --new-net-key         affiche une nouvelle clé du mode sécurisé (SE_NET_KEY) et quitte
 //! ```
 //!
 //! Phase 40 : `restart_schedule = ["04:00"]` dans le `.seserver` lance le même compte à
@@ -69,7 +70,7 @@ const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bo
                             --resources, --save-dir, --restore, --update-exit, --database, \
                             --no-database, --health-file, --check-health, --backup-every, \
                             --admin-config, --admin-port, --no-admin-web, \
-                            --hash-admin-token";
+                            --hash-admin-token, --new-net-key";
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
@@ -430,6 +431,11 @@ fn main() -> Result<()> {
             .context("--check-health attend le fichier écrit par --health-file")?;
         std::process::exit(ops::check_health(std::path::Path::new(file)));
     }
+    if args.iter().any(|a| a == "--new-net-key") {
+        // Phase 41 : clé du mode sécurisé (`secure = true`), à mettre dans SE_NET_KEY.
+        println!("{}", se_net::new_net_key());
+        return Ok(());
+    }
     if let Some(i) = args.iter().position(|a| a == "--hash-admin-token") {
         let token = args
             .get(i + 1)
@@ -564,6 +570,13 @@ fn main() -> Result<()> {
                 }
                 ServerEvent::Rejected { client_id, reason } => {
                     println!("refus du client {client_id} : {}", reason.message());
+                }
+                ServerEvent::Chat { name, text, .. } => println!("[chat] {name} : {text}"),
+                ServerEvent::Report { name, target, .. } => {
+                    println!("[signalement] {name} signale {target}");
+                }
+                ServerEvent::Suspicious { name, what, .. } => {
+                    println!("[anti-triche] {name} : {what}");
                 }
                 ServerEvent::Disconnected {
                     client_id,

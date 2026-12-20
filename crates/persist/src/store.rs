@@ -32,4 +32,15 @@ pub trait PlayerStore: Send + 'static {
     /// # Errors
     /// Erreur d'accès au stockage.
     fn count(&mut self) -> Result<u64, PersistError>;
+
+    /// Supprime un joueur (RGPD, phase 41). Renvoie `true` s'il existait.
+    ///
+    /// # Errors
+    /// Erreur d'accès au stockage, ou stockage qui ne sait pas supprimer.
+    fn delete(&mut self, token: &str) -> Result<bool, PersistError> {
+        Err(PersistError::InvalidRecord {
+            token: token.to_owned(),
+            reason: "ce stockage ne sait pas supprimer un joueur".to_owned(),
+        })
+    }
 }

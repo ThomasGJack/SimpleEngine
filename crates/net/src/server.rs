@@ -131,6 +131,38 @@ pub enum ServerEvent {
         /// Ligne de commande.
         command: String,
     },
+    /// Message du chat d'un joueur (phase 41) : **pas encore diffusé**, le serveur de jeu
+    /// le modère puis appelle [`NetServer::broadcast_chat`].
+    Chat {
+        /// Connexion.
+        client_id: u64,
+        /// Entité du joueur.
+        net_id: u32,
+        /// Nom du joueur.
+        name: String,
+        /// Texte.
+        text: String,
+    },
+    /// Signalement d'un joueur par un autre (phase 41).
+    Report {
+        /// Entité de l'auteur.
+        net_id: u32,
+        /// Nom de l'auteur.
+        name: String,
+        /// Joueur signalé.
+        target: String,
+        /// Raison.
+        reason: String,
+    },
+    /// Message illisible ou inattendu d'un joueur en jeu (anti-triche, phase 41).
+    Suspicious {
+        /// Entité du joueur.
+        net_id: u32,
+        /// Nom du joueur.
+        name: String,
+        /// Ce qui a été reçu.
+        what: String,
+    },
     /// Handshake refusé.
     Rejected {
         /// Connexion.
@@ -306,6 +338,57 @@ pub struct NetServer {
     session_loader: Option<SessionLoader>,
     departed: Vec<PlayerSession>,
     join_filter: Option<JoinFilter>,
+    /// Paquets d'entrées reçus par joueur (anti-triche, phase 41).
+    input_counts: HashMap<u32, u32>,
+    /// Clé du mode sécurisé (phase 41).
+    secure_key: Option<[u8; NET_KEY_BYTES]>,
+    /// Adresses annoncées dans les jetons de connexion.
+    public_addresses: Vec<SocketAddr>,
+}
+
+/// Variable d'environnement de la clé du mode sécurisé (phase 41).
+pub const NET_KEY_ENV: &str = "SE_NET_KEY";
+/// Taille de la clé du mode sécurisé.
+pub const NET_KEY_BYTES: usize = 32;
+/// Durée de validité d'un jeton de connexion (s).
+pub const CONNECT_TOKEN_SECONDS: u64 = 300;
+
+/// Lit une clé de 32 octets écrite en hexadécimal (64 caractères).
+///
+/// # Errors
+/// Longueur ou caractère invalide.
+pub fn parse_net_key(hex: &str) -> Result<[u8; NET_KEY_BYTES], NetError> {
+    let hex = hex.trim();
+    let bad = |reason: String| NetError::Config {
+        path: NET_KEY_ENV.to_owned(),
+        reason,
+    };
+    if hex.len() != NET_KEY_BYTES * 2 {
+        return Err(bad(format!(
+            "{} caractères au lieu de {} (32 octets en hexadécimal)",
+            hex.len(),
+            NET_KEY_BYTES * 2
+        )));
+    }
+    let mut key = [0u8; NET_KEY_BYTES];
+    for (i, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| {
+            bad(format!(
+                "caractère non hexadécimal vers la position {}",
+                i * 2
+            ))
+        })?;
+    }
+    Ok(key)
+}
+
+/// Nouvelle clé aléatoire, en hexadécimal (à mettre dans [`NET_KEY_ENV`]).
+#[must_use]
+pub fn new_net_key() -> String {
+    renet2_netcode::generate_random_bytes::<NET_KEY_BYTES>()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn now_since_epoch() -> Duration {
@@ -367,6 +450,31 @@ impl NetServer {
     /// # Errors
     /// [`NetError::Bind`] si le port est pris, [`NetError::Transport`] sinon.
     pub fn bind(config: &ServerConfig, replication: ReplicationRegistry) -> Result<Self, NetError> {
+        let key = if config.secure {
+            let hex = std::env::var(NET_KEY_ENV).map_err(|_| NetError::Config {
+                path: "secure = true".to_owned(),
+                reason: format!(
+                    "la variable {NET_KEY_ENV} (clé de 32 octets en hexadécimal) est absente ; \
+                     en créer une avec `server --new-net-key`"
+                ),
+            })?;
+            Some(parse_net_key(&hex)?)
+        } else {
+            None
+        };
+        Self::bind_with_key(config, replication, key)
+    }
+
+    /// Comme [`Self::bind`], avec la clé du mode sécurisé donnée directement (`None` = mode
+    /// non sécurisé, quel que soit `config.secure`).
+    ///
+    /// # Errors
+    /// [`NetError::Bind`] si le port est pris, [`NetError::Transport`] sinon.
+    pub fn bind_with_key(
+        config: &ServerConfig,
+        replication: ReplicationRegistry,
+        key: Option<[u8; NET_KEY_BYTES]>,
+    ) -> Result<Self, NetError> {
         let addr = SocketAddr::new(config.bind, config.port);
         let socket = UdpSocket::bind(addr).map_err(|e| NetError::Bind {
             addr,
@@ -392,8 +500,11 @@ impl NetServer {
             max_token_lifetime: 30,
             max_clients: config.slots,
             protocol_id: NETCODE_PROTOCOL_ID,
-            socket_addresses: vec![public],
-            authentication: ServerAuthentication::Unsecure,
+            socket_addresses: vec![public.clone()],
+            authentication: match key {
+                Some(private_key) => ServerAuthentication::Secure { private_key },
+                None => ServerAuthentication::Unsecure,
+            },
         };
         let native = NativeSocket::new(socket).map_err(NetError::transport)?;
         let transport = NetcodeServerTransport::new(setup, native).map_err(NetError::transport)?;
@@ -421,6 +532,9 @@ impl NetServer {
             session_loader: None,
             departed: Vec::new(),
             join_filter: None,
+            input_counts: HashMap::new(),
+            secure_key: key,
+            public_addresses: public,
         })
     }
 
@@ -600,6 +714,20 @@ impl NetServer {
             while let Some(bytes) = self.server.receive_message(client_id, CHANNEL_UNRELIABLE) {
                 if let Ok(frame) = InputFrame::decode(&bytes) {
                     self.on_inputs(client_id, &frame);
+                } else if let Some(SlotState::Playing { net_id, .. }) =
+                    self.clients.get(&client_id).map(|s| &s.state)
+                {
+                    let net_id = *net_id;
+                    let name = self
+                        .viewers
+                        .get(&net_id)
+                        .map(|v| v.name.clone())
+                        .unwrap_or_default();
+                    self.events.push(ServerEvent::Suspicious {
+                        net_id,
+                        name,
+                        what: format!("paquet d'entrées illisible ({} octets)", bytes.len()),
+                    });
                 }
             }
         }
@@ -730,21 +858,44 @@ impl NetServer {
             _ => return,
         };
         if let Some(net_id) = playing {
-            // En jeu : seul le message `admin` (panneau d'admin) est attendu.
-            if let Ok(ClientMessage::Admin { token, command }) = decode_json(bytes, "admin") {
-                let name = self
-                    .viewers
-                    .get(&net_id)
-                    .map(|v| v.name.clone())
-                    .unwrap_or_default();
-                self.events.push(ServerEvent::AdminCommand {
+            // En jeu : panneau d'admin, chat et signalements (phase 41).
+            let name = self
+                .viewers
+                .get(&net_id)
+                .map(|v| v.name.clone())
+                .unwrap_or_default();
+            let event = match decode_json::<ClientMessage>(bytes, "message") {
+                Ok(ClientMessage::Admin { token, command }) => ServerEvent::AdminCommand {
                     client_id,
                     net_id,
                     name,
                     token,
                     command: command.chars().take(500).collect(),
-                });
-            }
+                },
+                Ok(ClientMessage::Chat { text }) => ServerEvent::Chat {
+                    client_id,
+                    net_id,
+                    name,
+                    text: text.chars().take(1000).collect(),
+                },
+                Ok(ClientMessage::Report { target, reason }) => ServerEvent::Report {
+                    net_id,
+                    name,
+                    target: target.chars().take(64).collect(),
+                    reason: reason.chars().take(300).collect(),
+                },
+                Ok(ClientMessage::Hello { .. }) => ServerEvent::Suspicious {
+                    net_id,
+                    name,
+                    what: "second hello".to_owned(),
+                },
+                Err(err) => ServerEvent::Suspicious {
+                    net_id,
+                    name,
+                    what: format!("message illisible ({} octets) : {err}", bytes.len()),
+                },
+            };
+            self.events.push(event);
             return;
         }
         let hello: ClientMessage = match decode_json(bytes, "hello") {
@@ -930,6 +1081,7 @@ impl NetServer {
         else {
             return;
         };
+        *self.input_counts.entry(*net_id).or_default() += 1;
         let Some(viewer) = self.viewers.get_mut(net_id) else {
             return;
         };
@@ -1083,6 +1235,67 @@ impl NetServer {
             },
         );
         true
+    }
+
+    /// `true` si le serveur tourne en mode sécurisé (chiffré, jetons obligatoires).
+    #[must_use]
+    pub fn is_secure(&self) -> bool {
+        self.secure_key.is_some()
+    }
+
+    /// Émet un jeton de connexion pour un client (mode sécurisé) : à remettre au client par
+    /// un canal sûr (service de connexion, Steam…), valable [`CONNECT_TOKEN_SECONDS`] s.
+    /// Il contient les clés de chiffrement de la session, signées par la clé du serveur.
+    ///
+    /// # Errors
+    /// Serveur non sécurisé, génération impossible.
+    pub fn issue_connect_token(&self, client_id: u64) -> Result<Vec<u8>, NetError> {
+        let Some(key) = &self.secure_key else {
+            return Err(NetError::Transport(
+                "serveur non sécurisé : pas besoin de jeton (mettre `secure = true`)".to_owned(),
+            ));
+        };
+        let token = renet2_netcode::ConnectToken::generate(
+            now_since_epoch(),
+            NETCODE_PROTOCOL_ID,
+            CONNECT_TOKEN_SECONDS,
+            client_id,
+            15,
+            0,
+            self.public_addresses.clone(),
+            None,
+            key,
+        )
+        .map_err(NetError::transport)?;
+        let mut bytes = Vec::new();
+        token.write(&mut bytes).map_err(NetError::transport)?;
+        Ok(bytes)
+    }
+
+    /// Oublie la session d'un jeton (effacement RGPD, phase 41) : le joueur ne pourra plus
+    /// la reprendre et elle ne sera pas sauvegardée à sa déconnexion. Renvoie `true` si
+    /// elle existait.
+    pub fn forget_session(&mut self, token: &str) -> bool {
+        self.departed.retain(|s| s.token != token);
+        self.sessions.remove(token).is_some()
+    }
+
+    /// Diffuse un message du chat accepté par la modération (phase 41). Renvoie le nombre
+    /// de destinataires.
+    pub fn broadcast_chat(&mut self, from: &str, text: &str) -> usize {
+        self.broadcast(&ServerMessage::Chat {
+            from: from.to_owned(),
+            text: text.to_owned(),
+        })
+    }
+
+    /// Paquets d'entrées reçus par joueur depuis le dernier appel (anti-triche : rafales).
+    pub fn take_input_counts(&mut self) -> Vec<(u32, String, u32)> {
+        let counts = std::mem::take(&mut self.input_counts);
+        counts
+            .into_iter()
+            .filter_map(|(net_id, n)| Some((net_id, self.viewers.get(&net_id)?.name.clone(), n)))
+            .collect()
     }
 
     /// Annonce à tous les joueurs en jeu. Renvoie le nombre de destinataires.

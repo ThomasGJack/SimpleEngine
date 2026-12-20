@@ -41,7 +41,7 @@ pub use protocol::{
 };
 pub use replication::{LOCAL_FIELDS, ReplicationRegistry, TRANSFORM3D};
 pub use server::{
-    Bot, JoinFilter, NetServer, PlayerSession, ServerEvent, SessionLoader, SessionToken,
-    ViewerInfo, ViewerStats,
+    Bot, CONNECT_TOKEN_SECONDS, JoinFilter, NET_KEY_BYTES, NET_KEY_ENV, NetServer, PlayerSession,
+    ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats, new_net_key, parse_net_key,
 };
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

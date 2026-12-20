@@ -23,11 +23,13 @@ pub enum AdminPermission {
     Announce,
     /// Donner un rôle à quelqu'un.
     ManageRoles,
+    /// Exporter / supprimer les données d'un joueur (RGPD, phase 41).
+    Privacy,
 }
 
 impl AdminPermission {
     /// Toutes les permissions.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::View,
         Self::Kick,
         Self::Ban,
@@ -35,6 +37,7 @@ impl AdminPermission {
         Self::Rollback,
         Self::Announce,
         Self::ManageRoles,
+        Self::Privacy,
     ];
 
     /// Nom dans les fichiers (`kick`, `ban`…).
@@ -48,6 +51,7 @@ impl AdminPermission {
             Self::Rollback => "rollback",
             Self::Announce => "announce",
             Self::ManageRoles => "manage_roles",
+            Self::Privacy => "privacy",
         }
     }
 }
