@@ -144,6 +144,22 @@ impl Ground for HeightGrid {
     }
 }
 
+/// Le terrain de la phase 26 sert directement de sol aux PNJ : l'eau et les trous
+/// (entrées de grottes) sont infranchissables.
+impl Ground for se_terrain::Terrain {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        self.height_at(x, z)
+    }
+
+    fn is_blocked(&self, x: f32, z: f32) -> bool {
+        self.water_surface_at(x, z).is_some() || self.is_hole(x, z)
+    }
+
+    fn normal(&self, x: f32, z: f32) -> Vec3 {
+        self.normal_at(x, z)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,5 +187,14 @@ mod tests {
         assert!(!g.is_blocked(3.0, 4.0));
         // Hors grille : bord le plus proche.
         assert!((g.height(-5.0, 0.0)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn terrain_is_nav_ground() {
+        let mut t = se_terrain::Terrain::flat("t", Vec2::splat(64.0), 1.0, 3.0).expect("terrain");
+        assert!((Ground::height(&t, 1.0, 2.0) - 3.0).abs() < 1e-4);
+        assert!(!t.is_blocked(0.0, 0.0));
+        t.water_level = 10.0;
+        assert!(t.is_blocked(0.0, 0.0), "sous l'eau = bloqué");
     }
 }

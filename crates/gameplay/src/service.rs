@@ -320,6 +320,9 @@ fn all_services() -> &'static [ServiceDef] {
         all.extend(crate::inventory::services());
         all.extend(crate::economy::services());
         all.extend(crate::craft::services());
+        all.extend(crate::progression::services());
+        all.extend(crate::quests::services());
+        all.extend(crate::dialogue::services());
         all
     })
 }

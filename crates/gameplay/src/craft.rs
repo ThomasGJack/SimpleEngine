@@ -110,6 +110,9 @@ pub fn start(
     let data = data(tx);
     let recipe = data.recipe(recipe_id)?.clone();
     check_station(tx, crafter, &recipe, station)?;
+    if let Some(need) = &recipe.skill {
+        crate::progression::check_skill(tx, crafter, need)?;
+    }
     let inputs = scaled(&recipe.inputs, times);
     let mut inv = inventory(tx, crafter)?;
     inv.remove_all(&inputs).map_err(|e| {
@@ -123,6 +126,7 @@ pub fn start(
         inv.add_all(&outputs, &data)?;
         tx.set(crafter, inv)?;
         note_created(tx, &outputs, 0);
+        grant_xp(tx, crafter, &recipe, times)?;
         tx.emit(
             "item_crafted",
             json!({ "entity": crafter.0, "recipe": recipe_id, "times": times, "outputs": outputs }),
@@ -147,6 +151,13 @@ pub fn start(
     Ok(
         json!({ "recipe": recipe_id, "times": times, "done": false, "seconds": recipe.duration * times as f32, "queue": queued }),
     )
+}
+
+fn grant_xp(tx: &mut Tx<'_>, id: EntityId, recipe: &RecipeDef, times: u32) -> GameResult<()> {
+    if let (Some(s), true) = (&recipe.skill, recipe.xp > 0) {
+        crate::progression::add_xp(tx, id, &s.skill, u64::from(recipe.xp) * u64::from(times))?;
+    }
+    Ok(())
 }
 
 /// Combien de fois l'entité peut fabriquer chaque recette avec son inventaire.
@@ -217,6 +228,7 @@ fn deliver(tx: &mut Tx<'_>, id: EntityId) -> GameResult<()> {
     }
     tx.set(id, inv)?;
     note_created(tx, &recipe.outputs, 0);
+    grant_xp(tx, id, &recipe, 1)?;
     tx.emit(
         "item_crafted",
         json!({ "entity": id.0, "recipe": recipe.id, "times": 1, "outputs": recipe.outputs }),

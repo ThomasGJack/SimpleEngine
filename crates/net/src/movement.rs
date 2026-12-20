@@ -31,7 +31,7 @@ pub struct Player {
 }
 
 /// Entrée de déplacement d'un tick : chaque axe vaut -1, 0 ou 1, plus 8 boutons.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MoveInput {
     /// Axe horizontal (droite = 1).
     pub x: i8,
