@@ -307,6 +307,15 @@ pub struct NetClient {
     /// Environnement reçu du serveur, pas encore appliqué au monde (phase 22).
     environment: Option<se_ecs::Environment>,
     environment_pending: bool,
+    /// Phase 36 : messages de chat riches et trames de voix reçus, pas encore lus.
+    social: SocialInbox,
+}
+
+/// Phase 36 : chat et voix reçus par le client.
+#[derive(Debug, Default)]
+struct SocialInbox {
+    chat: Vec<serde_json::Value>,
+    voice: Vec<Vec<u8>>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -344,8 +353,8 @@ impl NetClient {
         true
     }
 
-    /// Envoie un message du chat (phase 41) ; le serveur le filtre avant de le diffuser.
-    /// Renvoie `false` hors jeu.
+    /// Envoie un message du chat (phase 41) ; le serveur le modère, puis `se_chat` l'analyse
+    /// (commandes `/me`, `/w`…) et le route (phase 36). Renvoie `false` hors jeu.
     pub fn send_chat(&mut self, text: &str) -> bool {
         self.send_reliable_message(&ClientMessage::Chat {
             text: text.to_owned(),
@@ -393,6 +402,26 @@ impl NetClient {
         std::mem::take(&mut self.resources)
     }
 
+    /// Phase 36 : envoie une trame de voix (charge utile `se_voice`, sans l'octet de type).
+    pub fn send_voice(&mut self, payload: &[u8]) {
+        if self.state == ClientState::Connected {
+            let mut bytes = Vec::with_capacity(payload.len() + 1);
+            bytes.push(crate::protocol::KIND_VOICE_UP);
+            bytes.extend_from_slice(payload);
+            self.client.send_message(CHANNEL_UNRELIABLE, bytes);
+        }
+    }
+
+    /// Phase 36 : messages de chat reçus depuis le dernier appel (JSON `se_chat`).
+    pub fn drain_chat(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.social.chat)
+    }
+
+    /// Phase 36 : trames de voix reçues depuis le dernier appel (sans l'octet de type).
+    pub fn drain_voice(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.social.voice)
+    }
+
     /// Ouvre une socket UDP locale et lance la connexion.
     ///
     /// # Errors
@@ -423,6 +452,7 @@ impl NetClient {
             connecting_for: Duration::ZERO,
             attempts: 1,
             resources: Vec::new(),
+            social: SocialInbox::default(),
             environment: None,
             environment_pending: false,
             update: None,
@@ -771,7 +801,9 @@ impl NetClient {
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
             let bytes = self.codec.unpack_unreliable(&bytes).unwrap_or_default();
-            if let Ok(snapshot) = Snapshot::decode(&bytes) {
+            if let Some((&crate::protocol::KIND_VOICE_DOWN, payload)) = bytes.split_first() {
+                self.social.voice.push(payload.to_vec());
+            } else if let Ok(snapshot) = Snapshot::decode(&bytes) {
                 self.silence = Duration::ZERO;
                 self.on_snapshot(&snapshot);
             }
@@ -978,6 +1010,17 @@ impl NetClient {
             ServerMessage::Environment { environment } => {
                 self.environment = Some(environment);
                 self.environment_pending = true;
+            }
+            ServerMessage::ChatMessage { message } => {
+                // Vue simple (auteur, texte) de la phase 41, en plus du message complet.
+                let field = |k: &str| message.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+                if let (Some(from), Some(text)) = (field("from_name"), field("text")) {
+                    self.chat.push_back((from, text));
+                    while self.chat.len() > 50 {
+                        self.chat.pop_front();
+                    }
+                }
+                self.social.chat.push(message);
             }
             ServerMessage::UpdateAnnounce {
                 seconds_left,

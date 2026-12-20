@@ -118,6 +118,8 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::shard_tools::defs());
     // Phase 37 : file d'attente, liste blanche, liste de serveurs.
     defs.extend(crate::lobby::tool_defs());
+    // Phase 36 : chat et voix.
+    defs.extend(crate::social::social_tool_defs());
     defs
 }
 
@@ -212,6 +214,9 @@ fn arg_count(args: &Map<String, Value>, required: bool) -> Result<Option<u64>, S
 /// # Errors
 /// Message lisible : outil inconnu, argument manquant ou invalide.
 pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out {
+    if let Some(out) = crate::social::call(game, tool, args) {
+        return out;
+    }
     match tool {
         "bot_goto" => {
             let id = args

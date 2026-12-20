@@ -29,9 +29,10 @@ use crate::movement::MoveInput;
 /// `hello.password`, message `queued`, refus serveur plein / liste blanche / compte / mot de
 /// passe) ; 7 = phase 41 (`chat`, `report`) ; 8 = phase 35 (instantanés compacts, lots zstd,
 /// `fire` / `combat`) ; 9 = phase 30 (boutons dans les entrées, état de l'entité pilotée
-/// dans l'instantané) ; 10 = phase 34 (`transfer` : changement de shard invisible) ; 11 = phase 22 (`environment` : heure et météo du
-/// serveur).
-pub const PROTOCOL_VERSION: u32 = 11;
+/// dans l'instantané) ; 10 = phase 34 (`transfer` : changement de shard invisible) ; 11 =
+/// phase 22 (`environment` : heure et météo du serveur) ; 12 = phase 36 (`chat_message` riche
+/// venu de `se_chat`, trames de voix binaires).
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -46,6 +47,11 @@ pub const INPUT_REDUNDANCY: usize = 8;
 
 const KIND_INPUT: u8 = 1;
 const KIND_SNAPSHOT: u8 = 3;
+/// Phase 36 : premier octet d'une trame de voix client → serveur (canal non fiable). Le
+/// reste est opaque pour le réseau (format défini par `se_voice`).
+pub const KIND_VOICE_UP: u8 = 6;
+/// Phase 36 : premier octet d'une trame de voix serveur → client (canal non fiable).
+pub const KIND_VOICE_DOWN: u8 = 7;
 
 /// Configuration des canaux `renet2`, identique côté serveur et client.
 #[must_use]
@@ -363,6 +369,13 @@ pub enum ServerMessage {
         addr: std::net::SocketAddr,
         /// Jeton à présenter au nouveau serveur (il l'attend déjà).
         session_token: String,
+    },
+    /// Phase 36 : message de chat routé par `se_chat` (canal, portée, langue…), un
+    /// `se_chat::ChatMessage` en JSON gardé opaque ici pour que le réseau ne dépende pas du
+    /// chat. Les lignes passent d'abord par la modération de la phase 41.
+    ChatMessage {
+        /// Message.
+        message: serde_json::Value,
     },
 }
 

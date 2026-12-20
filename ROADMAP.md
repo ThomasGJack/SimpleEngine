@@ -191,7 +191,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** < 10 Ko/s par joueur dans une foule de 1000, combat juste à 150 ms.
 - **Validé par :** `crates/server/tests/bandwidth.rs` en release : foule de 1000 bots serrés (tout le monde voit tout le monde) + 4 vrais clients UDP, mesuré par `bandwidth_report` : phase 9 16,04 Ko/s → phase 35 8,00 Ko/s par joueur (max 8,02 ; 4,47 o/entité au lieu de 6,91). `crates/server/tests/combat.rs` en release : tireur à 150 ms de RTT sur cible mobile, 45/45 touches valides (100 %, rembobinage ≈ 220 ms ; 0/45 sans compensation), 10/10 tirs à côté ratés, triches de cadence / portée / rembobinage refusées. Capture : `phase35.png` (exemple `phase35_chart`).
 
-### [ ] Phase 36 — Voix et chat
+### [x] Phase 36 — Voix et chat
 - **Livrables :** voix de proximité, radio / téléphone, canaux ; chat proximité / global / guilde / privé, /me /do, bulles, filtre, traduction IA.
 - **Validé si :** 100 bots parlent en même temps, le son baisse avec la distance.
 
