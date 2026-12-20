@@ -140,6 +140,10 @@ impl GameServer {
         let resources = resources.is_some();
         // Animation avancée (phase 31) : interactions à deux décidées ici, graphes, émotes.
         se_anim::install_anim(&mut engine, asset_root_of(config), true)?;
+        // Sol réel (boîtes `Collider3d`) pour l'IK, le ragdoll et le ragdoll actif (phase 33 bis).
+        engine
+            .world
+            .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;

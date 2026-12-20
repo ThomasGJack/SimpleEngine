@@ -274,6 +274,11 @@ pub fn step(
                 rag.timer = 0.0;
                 rag.calm = 0.0;
                 rag.step_offset = [0.0; 3];
+                // Croc-en-jambe : pieds balayés, aucun pas possible, chute vers l'arrière.
+                if horizontal(trip).length() > 0.5 {
+                    let pelvis = bones.pelvis.map_or(Vec3::ZERO, |i| v3(&rag.points[i]));
+                    start_fall(rag, pelvis, -horizontal(trip).normalize_or_zero());
+                }
             }
             return outcome;
         }
@@ -456,10 +461,6 @@ pub fn step(
                 || lean_now > rag.fall_lean * capacity
                 || rag.timer > 2.0
             {
-                rag.state = RagdollState::Falling;
-                rag.timer = 0.0;
-                rag.calm = 0.0;
-                rag.falls += 1;
                 // Sens de la chute : celui de l'élan, sinon celui du penché.
                 let vel = horizontal(com_now - com);
                 let dir = vel
@@ -467,7 +468,7 @@ pub fn step(
                     .or_else(|| horizontal(upper_now - feet_center).try_normalize())
                     .unwrap_or(Vec3::Z);
                 let pelvis = bones.pelvis.map_or(com_now, |i| next[i]);
-                rag.impact = (horizontal(pelvis) + dir * 0.9).to_array();
+                start_fall(rag, pelvis, dir);
             } else if speed < 0.25 && lean_now < 0.15 && rag.timer > 0.3 {
                 // Rattrapé : l'animation reprend sous les pieds actuels.
                 rag.state = RagdollState::GettingUp;
@@ -500,6 +501,15 @@ pub fn step(
         _ => {}
     }
     outcome
+}
+
+/// Passe en chute dans le sens `dir` : les mains visent le sol à 0,9 m devant le bassin.
+fn start_fall(rag: &mut ActiveRagdoll, pelvis: Vec3, dir: Vec3) {
+    rag.state = RagdollState::Falling;
+    rag.timer = 0.0;
+    rag.calm = 0.0;
+    rag.falls += 1;
+    rag.impact = (horizontal(pelvis) + dir * 0.9).to_array();
 }
 
 /// Applique une poussée (vitesse) et un croc-en-jambe aux points.

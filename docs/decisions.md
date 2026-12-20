@@ -478,3 +478,11 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Fréquence | `rate_hz` par cerveau (défaut 20), décalé par `EntityId` ; `lod` ralentit les PNJ loin de toute entité `BrainFocus` | Lisse la charge, coûte peu loin des joueurs |
 | Performance | Critère tenu : 1000 PNJ × 4 871 paramètres = 1,85 ms par tick sur un cœur (conteneur de test) | Test `--release`, ignoré en mode debug |
 | Outils MCP | 7 outils `brain_*` ; changer les sens ou les actions refait les poids, donc `confirm: true` | Confirmation avant écrasement |
+
+## Ragdoll actif (phase 33 bis) — 2026-12-20
+
+- **Points Verlet + muscles, pas de corps rigides rapier3d par os.** Le ragdoll actif réutilise le Verlet déterministe de la phase 31 (un point par os, longueurs d'os en contraintes) et ajoute des « muscles » : chaque point est rappelé vers la pose animée déplacée avec le corps. Raisons : déterminisme exact (même résultat serveur/test, sans dépendre du solveur rapier), coût faible (un PNJ = ~20 points), état entièrement sérialisable dans le composant répliqué. Passage à rapier3d possible plus tard si on veut des collisions corps-décor plus riches (murs, meubles) : à valider avec Thomas.
+- **Décision au serveur, pose répliquée.** Seul le serveur fait `step` ; le composant `ActiveRagdoll` (état + points) est répliqué et le client affiche la pose reçue mélangée à l'animation (`physics_weight`). Aucune décision côté client.
+- **Règle de chute lisible.** Le personnage tombe si sa vitesse horizontale dépasse 1,1 m/s × tonus (des pas ne suffisent plus), s'il penche plus que `fall_lean`, ou après 2 s de titubation ; un croc-en-jambe fait toujours tomber. Les mains visent un point du sol fixé au début de la chute (0,9 m devant le bassin) puis se relâchent au contact.
+- **Relevé = mélange de 1,2 s** de la pose au sol vers l'animation, à l'endroit où le bassin s'est arrêté (pas encore de clip de relevé dédié).
+

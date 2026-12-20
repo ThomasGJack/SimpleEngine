@@ -131,6 +131,20 @@ pub fn advance_local(world: &mut World, dt: f32, server_tick: Option<f64>) {
     }
 }
 
+/// Sol du monde, sinon plan à la hauteur du personnage (scène sans `Collider3d` sous lui).
+struct OrFlat<'a> {
+    world: WorldGround<'a>,
+    flat: FlatGround,
+}
+
+impl GroundQuery for OrFlat<'_> {
+    fn ground_height(&self, x: f32, z: f32, from_y: f32) -> Option<f32> {
+        self.world
+            .ground_height(x, z, from_y)
+            .or_else(|| self.flat.ground_height(x, z, from_y))
+    }
+}
+
 fn step_world(world: &mut World, dt: f32, authority: bool) {
     if let Some(assets) = world.get_resource::<AnimAssets>() {
         assets.refresh();
@@ -202,7 +216,10 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
             };
             let root = root_of(world, e);
             let flat = FlatGround(root.w_axis.y);
-            let world_ground = WorldGround { world, provider };
+            let world_ground = OrFlat {
+                world: WorldGround { world, provider },
+                flat,
+            };
             let ground: &dyn GroundQuery = if provider.is_some() {
                 &world_ground
             } else {

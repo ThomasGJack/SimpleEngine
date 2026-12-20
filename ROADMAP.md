@@ -181,10 +181,11 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** 1000 joueurs animés à l'écran à 60 FPS sur GPU moyen.
 - *Validé le 20 décembre 2026 : 1000 personnages à ~200 FPS sur l'iGPU AMD Radeon 780M de Thomas (Vulkan, 1280x720, fenêtre et hors écran, `crowd_bench.json`).*
 
-### [ ] Phase 33 bis — Ragdoll actif réaliste
+### [x] Phase 33 bis — Ragdoll actif réaliste
 *(Ajoutée le 20 décembre 2026 à la demande de Thomas : chutes façon GTA 4.)*
 - **Livrables :** ragdoll actif (corps rigides rapier3d par os, articulations avec limites et moteurs qui suivent l'animation), mélange animation ↔ physique, réactions : se rattraper, bras en avant pour se protéger, rester debout sous une poussée légère, chute puis relevé animé ; poussées et chocs, PNJ et joueurs ; décision au serveur et répliqué ; outils MCP (`ragdoll_push`, `ragdoll_trip`, `ragdoll_settings`…) et Luau.
 - **Validé si :** un personnage poussé dans un escalier se rattrape avec les bras, tombe, puis se relève, de façon identique sur deux clients en réseau, et l'IA déclenche la scène par MCP.
+- *Validé le 20 décembre 2026 (`crates/server/tests/ragdoll_net.rs`). Réalisé avec des points Verlet et des muscles plutôt que des corps rigides rapier3d : voir `docs/decisions.md`.*
 
 ## Bloc J — Réseau au-delà de 1000
 

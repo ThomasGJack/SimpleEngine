@@ -56,3 +56,43 @@ fn luau_drives_animation_components() {
     assert!(ia.started());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const PUSH: &str = r#"--!strict
+function on_tick(self: number, dt: number)
+    if world.tick() == 1 then
+        anim.push(self, {x = 0, y = 0, z = 3})
+    end
+    if world.tick() == 30 then
+        log.info("état : " .. anim.ragdoll_state(self))
+    end
+end
+"#;
+
+/// Phase 33 bis : `anim.push` fait tomber le personnage ; l'état vit dans l'ECS.
+#[test]
+fn luau_pushes_active_ragdoll() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let dir = std::env::temp_dir().join(format!("se_script_push_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("push.luau"), PUSH).unwrap();
+    let mut engine = Engine::new(20.0).unwrap();
+    register_script_component(&mut engine.registry).unwrap();
+    se_anim::register_anim_components(&mut engine.registry).unwrap();
+    let host = ScriptHost::new(dir.clone(), engine.registry.clone()).unwrap();
+    engine.world.insert_non_send(host);
+    engine.add_fixed_systems(run_scripts);
+    install_anim(&mut engine, &assets, true).unwrap();
+    engine.world.spawn((
+        Model3d::new("models/personnage.glb"),
+        Transform3d::IDENTITY,
+        AnimGraph::new("anim/locomotion.seanimgraph"),
+        Script::new("push.luau"),
+    ));
+    engine.run_ticks(30);
+    let e = entity_by_id(&mut engine.world, EntityId(1)).unwrap();
+    let rag = engine.world.get::<se_anim::ActiveRagdoll>(e).unwrap();
+    assert_eq!(rag.falls, 1, "{:?}", rag.state);
+    assert_ne!(rag.state, se_anim::RagdollState::Standing);
+    let _ = std::fs::remove_dir_all(&dir);
+}
