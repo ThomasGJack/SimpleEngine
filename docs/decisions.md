@@ -9,7 +9,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 |---|---|
 | Nom | SimpleEngine, par SimpleGames |
 | Extensions | Préfixe `.se` |
-| Licence | Privé pour le moment (réévaluer après le MVP) |
+| Licence | PolyForm Noncommercial 1.0.0 (2026-12-20, dépôt public) : code public, contributions bienvenues, usage commercial interdit, gratuit. Thomas garde le droit de relicencier (voir `CONTRIBUTING.md`) |
 | Vision | Moteur assisté par IA pour créer facilement des jeux multijoueur massifs, 2D et 3D, optimisés et jolis |
 | Cible | 1000 joueurs par serveur |
 | Genres | Rythme lent : MMO, survie, RP, Life, type Sims |
