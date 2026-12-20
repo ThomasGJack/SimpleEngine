@@ -33,10 +33,19 @@
 //!   --check-health F      vérifie que F a moins de 30 s (code 0) puis quitte
 //!   --backup-every MIN    sauvegarde zip (+ S3 si SE_S3_*) toutes les MIN minutes
 //!                         (remplace `backup_every` du .seserver ; 0 = désactivée)
+//!   --admin-config F      administration (phase 39) : rôles, administrateurs, console web,
+//!                         alertes (défaut : admin.toml à côté du .seserver)
+//!   --admin-port N        port de la console web d'admin (127.0.0.1 ; défaut : admin.toml)
+//!   --no-admin-web        pas de console web
+//!   --hash-admin-token J  affiche l'empreinte SHA-256 du jeton J (pour admin.toml) et quitte
 //! ```
 //!
 //! Phase 40 : `restart_schedule = ["04:00"]` dans le `.seserver` lance le même compte à
 //! rebours que `update` à heure fixe ; la commande console `backup` sauvegarde tout de suite.
+
+//!
+//! Console : les commandes d'admin du panneau en jeu marchent aussi (`/kick nom raison`,
+//! `/ban nom 2h raison`, `/unban`, `/mute`, `/unmute`, `/rollback nom 5m`, `/announce …`).
 //!
 //! Console (entrée standard) : `update <secondes> [message]` annonce une mise à jour du
 //! cœur (phase 13) : compte à rebours chez les joueurs, puis sauvegarde du monde, message
@@ -58,13 +67,16 @@ mod ops;
 const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
                             --seconds, --mcp, --mcp-config, --mcp-port, --mcp-stdio, --headless, \
                             --resources, --save-dir, --restore, --update-exit, --database, \
-                            --no-database, --health-file, --check-health, --backup-every";
+                            --no-database, --health-file, --check-health, --backup-every, \
+                            --admin-config, --admin-port, --no-admin-web, \
+                            --hash-admin-token";
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
 
 struct Options {
     config: ServerConfig,
+    admin: server::AdminSetup,
     bots: usize,
     ticks: Option<u64>,
     seconds: Option<f64>,
@@ -106,6 +118,10 @@ impl Options {
             .transpose()?
             .map(PathBuf::from);
         let default_path = assets_root().join("server.seserver");
+        let admin_default = config_path
+            .as_ref()
+            .and_then(|p| p.parent().map(|d| d.join("admin.toml")))
+            .unwrap_or_else(|| assets_root().join("admin.toml"));
         let mut config = match config_path {
             Some(path) => ServerConfig::load(&path)?,
             None if default_path.is_file() => ServerConfig::load(default_path)?,
@@ -113,6 +129,10 @@ impl Options {
         };
         let mut options = Self {
             config: ServerConfig::default(),
+            admin: server::AdminSetup {
+                config: Some(admin_default),
+                ..server::AdminSetup::default()
+            },
             bots: 0,
             ticks: None,
             seconds: None,
@@ -172,6 +192,17 @@ impl Options {
                 "--backup-every" => {
                     options.backup_every = Some(parse_value("--backup-every", it.next())?);
                 }
+                "--admin-config" => {
+                    options.admin.config = Some(
+                        it.next()
+                            .context("--admin-config attend un fichier")?
+                            .into(),
+                    );
+                }
+                "--admin-port" => {
+                    options.admin.web_port = Some(parse_value("--admin-port", it.next())?);
+                }
+                "--no-admin-web" => options.admin.no_web = true,
                 "--resources" => {
                     options.resources =
                         Some(it.next().context("--resources attend un dossier")?.into());
@@ -182,7 +213,19 @@ impl Options {
             }
         }
         options.config = config;
+        options.admin.data_dir = Some(server::admin::default_data_dir(&options.save_dir));
         Ok(options)
+    }
+}
+
+/// Commande d'admin tapée dans la console du serveur (accès local = tous les droits).
+fn console_admin(game: &mut GameServer, line: &str) -> String {
+    match se_admin::AdminCommand::parse(line) {
+        Ok(command) => match server::admin::call(game, "console", command.tool, &command.args) {
+            Ok((_, summary)) => summary,
+            Err(e) => format!("erreur : {e}"),
+        },
+        Err(e) => e,
     }
 }
 
@@ -387,6 +430,13 @@ fn main() -> Result<()> {
             .context("--check-health attend le fichier écrit par --health-file")?;
         std::process::exit(ops::check_health(std::path::Path::new(file)));
     }
+    if let Some(i) = args.iter().position(|a| a == "--hash-admin-token") {
+        let token = args
+            .get(i + 1)
+            .context("--hash-admin-token attend le jeton à hacher")?;
+        println!("{}", se_admin::hash_token(token));
+        return Ok(());
+    }
     let options = Options::parse()?;
     let config = &options.config;
     let restore = options.restore.then_some(options.save_dir.as_path());
@@ -397,8 +447,15 @@ fn main() -> Result<()> {
             resources: options.resources.as_deref(),
             restore,
             persistence,
+            admin: options.admin.clone(),
         },
     )?;
+    if let Some(web) = &game.admin.web {
+        println!(
+            "console web d'admin : {} (jeton d'un administrateur d'admin.toml)",
+            web.url()
+        );
+    }
     game.mcp = start_mcp(&options)?;
     let console = spawn_console();
     if options.bots > 0 {
@@ -439,6 +496,9 @@ fn main() -> Result<()> {
                     if let Err(e) = start_backup(&options, &mut game, &mut backups) {
                         println!("sauvegarde impossible : {e:#}");
                     }
+                }
+                None if line.trim_start().starts_with('/') => {
+                    println!("{}", console_admin(&mut game, &line));
                 }
                 None if game.resources => println!("{}", game.console_line(&line)),
                 None => println!(
@@ -498,6 +558,9 @@ fn main() -> Result<()> {
                         "+ {name} (client {client_id}, entité {net_id}){}",
                         if resumed { ", session reprise" } else { "" }
                     );
+                }
+                ServerEvent::AdminCommand { name, command, .. } => {
+                    println!("[admin] {name} : {command}");
                 }
                 ServerEvent::Rejected { client_id, reason } => {
                     println!("refus du client {client_id} : {}", reason.message());

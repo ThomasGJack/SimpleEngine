@@ -113,6 +113,7 @@ Préfixe d'extension : **`.se`**. Contenu toujours lisible (JSON/TOML), sauf `.s
 | `.sesprite` | Sprite pixel art éditable (calques, frames, palette) | JSON |
 | `.seanim` | Animations d'une spritesheet | JSON |
 | `.sepalette` | Palette du projet | JSON |
+| `.seflow` | Déroulé expliqué d'un script (étapes, lignes, liens journal IA), à côté du `.luau` | JSON |
 
 Scripts : `.luau`. Assets standards : `.png`, `.ogg`, `.glb`.
 

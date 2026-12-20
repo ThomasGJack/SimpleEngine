@@ -20,6 +20,7 @@ mod config;
 mod deploy;
 mod dispatch;
 mod editing;
+mod flow_tools;
 mod game_data;
 mod gamegen;
 mod generation;
@@ -32,6 +33,7 @@ mod populate;
 mod server;
 mod tools;
 mod twod;
+mod world;
 
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{BuildJobs, build_running, last_build, start_build};
