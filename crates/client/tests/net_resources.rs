@@ -127,7 +127,7 @@ impl Server {
                 }
                 ServerEvent::Disconnected { .. } => self.disconnects += 1,
                 ServerEvent::Rejected { .. } => panic!("client refusé"),
-                ServerEvent::AdminCommand { .. } => {}
+                _ => {}
             }
         }
     }

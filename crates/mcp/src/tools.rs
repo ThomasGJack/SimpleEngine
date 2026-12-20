@@ -256,6 +256,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::generation::defs());
     defs.extend(crate::gamegen::defs());
     defs.extend(crate::world::world_tool_defs());
+    defs.extend(crate::terrain::terrain_tool_defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
     // Phase 43 : l'IA voit et joue.
@@ -268,5 +269,6 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::assetpipe::assetpipe_tool_defs());
     // Phase 44 : voir la réflexion de l'IA.
     defs.extend(crate::flow_tools::defs());
+    defs.extend(crate::populate::defs());
     defs
 }

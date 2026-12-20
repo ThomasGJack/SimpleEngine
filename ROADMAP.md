@@ -143,7 +143,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc H — Monde ouvert
 
-### [ ] Phase 26 — Terrain
+### [x] Phase 26 — Terrain
 - **Livrables :** heightmap sculptable, peinture de textures, grottes, terrain procédural, terrain généré par l'IA depuis une description, routes et rivières par splines.
 - **Validé si :** l'IA crée une région de 4 km² via MCP depuis un texte.
 
@@ -152,7 +152,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** traverser 16 km² sans écran de chargement ni saccade.
 - **Fait :** crate `se_world` + 7 outils MCP `world_*`. Validation : `crates/world/tests/traverse.rs` (release : aucune tuile manquante, fil principal max < 4 ms et p99 < 2 ms, mémoire bornée).
 
-### [ ] Phase 28 — Remplir le monde et navigation
+### [x] Phase 28 — Remplir le monde et navigation
 - **Livrables :** pinceau de végétation, placement procédural, villes procédurales, kits modulaires ; NavMesh auto et dynamique, flow fields pour les foules.
 - **Validé si :** une ville générée avec 500 PNJ qui s'y déplacent.
 
@@ -212,9 +212,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** un serveur neuf en ligne en moins de 5 minutes depuis l'éditeur.
 - **Fait :** `crates/editor/tests/deploy_docker.rs` : en ligne en 13 s (image en cache), 2 min après une modification du code ; voir `docs/deploiement.md`.
 
-### [ ] Phase 41 — Anti-triche, modération et RGPD
+### [x] Phase 41 — Anti-triche, modération et RGPD
 - **Livrables :** détection de vitesse / téléportation / gains anormaux, limitation des messages, chiffrement, modération IA du chat, signalements, export et suppression de compte.
 - **Validé si :** 10 types de triches simulées par des bots sont tous détectés.
+- **Fait :** `se_admin::guard` (12 types de triche, ban automatique après 3 avertissements), `se_admin::moderation` (limite, filtre, file d'examen tranchée par l'IA, signalements), chat et signalements dans le protocole 6, mode `secure` (netcode chiffré + jetons de connexion, clé `SE_NET_KEY`), outils MCP `anticheat_reports`, `moderation_*`, `list_reports`, `resolve_report`, `gdpr_export_player`, `gdpr_delete_player`. Test `crates/server/tests/anticheat.rs` : 12/12 détectés.
 
 ## Bloc L — L'IA pilote tout
 

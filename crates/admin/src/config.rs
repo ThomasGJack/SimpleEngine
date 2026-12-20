@@ -17,6 +17,15 @@
 //! role = "owner"
 //! token_sha256 = "…"        # empreinte du jeton : `server --hash-admin-token JETON`
 //!
+//! [anticheat]               # phase 41 (voir se_admin::guard, tout est facultatif)
+//! teleport_distance = 8.0
+//! bounds = [-600.0, -600.0, 600.0, 600.0]
+//! ban_after = 3
+//!
+//! [moderation]              # phase 41 (voir se_admin::moderation)
+//! messages_per_window = 5
+//! window_seconds = 10.0
+//!
 //! [[roles]]                 # rôles en plus des rôles intégrés (owner, admin, moderator, support)
 //! name = "animateur"
 //! permissions = ["view", "announce"]
@@ -30,6 +39,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::AdminError;
+use crate::guard::GuardSettings;
+use crate::moderation::ModerationSettings;
 use crate::roles::{AdminPermission, Role};
 
 /// Version du format `admin.toml`.
@@ -132,6 +143,12 @@ pub struct AdminConfig {
     /// Rôles ajoutés aux rôles intégrés.
     #[serde(default)]
     pub roles: Vec<Role>,
+    /// Anti-triche (phase 41).
+    #[serde(default)]
+    pub anticheat: GuardSettings,
+    /// Modération du chat (phase 41).
+    #[serde(default)]
+    pub moderation: ModerationSettings,
 }
 
 impl Default for AdminConfig {
@@ -145,6 +162,8 @@ impl Default for AdminConfig {
             discord: DiscordSettings::default(),
             admins: Vec::new(),
             roles: Vec::new(),
+            anticheat: GuardSettings::default(),
+            moderation: ModerationSettings::default(),
         }
     }
 }

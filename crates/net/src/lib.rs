@@ -44,7 +44,8 @@ pub use protocol::{
 pub use replication::{LOCAL_FIELDS, ReplicationRegistry, TRANSFORM3D};
 pub use server::handoff::{Arrival, ExportedKind, ExportedViewer, NET_ID_STRIDE, OwnedViewer};
 pub use server::{
-    Admission, Bot, JoinFilter, JoinReport, LobbyEvent, NetServer, PlayerSession, QueueMember,
-    QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats,
+    Admission, Bot, CONNECT_TOKEN_SECONDS, JoinFilter, JoinReport, LobbyEvent, NET_KEY_BYTES,
+    NET_KEY_ENV, NetServer, PlayerSession, QueueMember, QueueRow, ServerEvent, SessionLoader,
+    SessionToken, ViewerInfo, ViewerStats, new_net_key, parse_net_key,
 };
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

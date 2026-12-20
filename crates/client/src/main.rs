@@ -384,6 +384,9 @@ fn build_engine(options: &Options) -> Result<Engine> {
     // Pixel art : animations de spritesheets (.seanim relus à chaud).
     register_pixel_components(&mut engine.registry)?;
     se_audio::register_audio_components(&mut engine.registry)?;
+    // Phase 28 : PNJ (navigation), villes et végétation.
+    se_mcp::install_populate(&mut engine)?;
+    se_terrain::register_terrain_components(&mut engine.registry)?;
     engine
         .world
         .insert_resource(AnimLibrary::new(asset_root(options)));

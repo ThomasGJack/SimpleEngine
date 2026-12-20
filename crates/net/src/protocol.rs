@@ -27,10 +27,9 @@ use crate::movement::MoveInput;
 /// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés) ;
 /// 5 = phase 39 (`notice`, `admin`, refus `banned`) ; 6 = phase 37 (`hello.account`,
 /// `hello.password`, message `queued`, refus serveur plein / liste blanche / compte / mot de
-/// passe).
-/// 7 = phase 35 (instantanés compacts, lots zstd, `fire` / `combat`) ; 8 = phase 34
-/// (`transfer` : changement de shard invisible).
-pub const PROTOCOL_VERSION: u32 = 8;
+/// passe) ; 7 = phase 41 (`chat`, `report`) ; 8 = phase 35 (instantanés compacts, lots zstd,
+/// `fire` / `combat`) ; 9 = phase 34 (`transfer` : changement de shard invisible).
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -95,6 +94,18 @@ pub enum ClientMessage {
         token: String,
         /// Ligne de commande.
         command: String,
+    },
+    /// Message du chat (phase 41) : filtré et limité par le serveur avant diffusion.
+    Chat {
+        /// Texte.
+        text: String,
+    },
+    /// Signalement d'un joueur (phase 41), examiné par l'IA ou un modérateur.
+    Report {
+        /// Nom du joueur signalé.
+        target: String,
+        /// Raison donnée par le joueur.
+        reason: String,
     },
 }
 
@@ -274,6 +285,13 @@ pub enum ServerMessage {
         kind: NoticeKind,
         /// Texte.
         message: String,
+    },
+    /// Message du chat accepté par la modération (phase 41).
+    Chat {
+        /// Auteur.
+        from: String,
+        /// Texte.
+        text: String,
     },
     /// Phase 37 : le serveur est plein, le client attend dans la file. Renvoyé à chaque
     /// changement de position ; `welcome` suit quand une place se libère.
