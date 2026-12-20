@@ -1,0 +1,61 @@
+//! Animation avancée (phase 31), CPU pur (aucune dépendance GPU) : utilisable par le client,
+//! le serveur headless, l'éditeur et les outils MCP.
+//!
+//! - [`skeleton`] : squelettes et clips glTF (déplacés de `se_render`, ré-exportés là-bas).
+//! - [`pose`] : poses locales (TRS par nœud), mélanges, masques par os.
+//! - [`blend_tree`] : poids des blend trees 1D et 2D.
+//! - [`graph`] : machine à états `.seanimgraph` et composant [`AnimGraph`].
+//! - [`ik`] : IK analytique à deux os ; [`foot_ik`] : pieds sur le sol, bassin abaissé,
+//!   pieds plantés ([`FootIk`], [`GroundQuery`]).
+//! - [`ragdoll`] : physique verlet des os ([`Ragdoll`]).
+//! - [`active_ragdoll`] : ragdoll actif (phase 33 bis) : se rattrape, protège avec les bras,
+//!   tombe puis se relève ([`ActiveRagdoll`]).
+//! - [`retarget`] : correspondance des noms d'os (Mixamo) et correction des proportions.
+//! - [`emote`] : clips ponctuels par-dessus ([`Emote`]).
+//! - [`interaction`] : interactions à deux, ex. poignée de main ([`Interaction`]).
+//! - [`assets`] : cache des squelettes, clips et graphes ([`AnimAssets`]).
+//! - [`eval`] : pose finale d'une entité (palette d'os pour le rendu).
+//! - [`system`] : installation dans le moteur ([`install_anim`]) et pas fixe.
+//!
+//! L'état vit dans l'ECS (composants sérialisables) et avance à pas fixe : déterministe.
+
+pub mod active_ragdoll;
+pub mod assets;
+pub mod blend_tree;
+pub mod emote;
+pub mod error;
+pub mod eval;
+pub mod foot_ik;
+pub mod graph;
+pub mod ik;
+pub mod interaction;
+pub mod pose;
+pub mod ragdoll;
+pub mod retarget;
+pub mod skeleton;
+pub mod system;
+
+pub use active_ragdoll::{ActiveRagdoll, RagdollState};
+pub use assets::AnimAssets;
+pub use blend_tree::{weights_1d, weights_2d};
+pub use emote::Emote;
+pub use error::AnimError;
+pub use eval::{
+    PoseResult, entity_joint_positions, entity_palette, evaluate_entity, has_advanced_anim,
+};
+pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
+pub use graph::{
+    AnimGraph, AnimGraphAsset, Blending, CondOp, Condition, GRAPH_EXTENSION, GRAPH_VERSION, Motion,
+    ParamDef, ParamKind, StateDef, Transition,
+};
+pub use ik::two_bone_ik;
+pub use interaction::{HANDSHAKE, Interaction};
+pub use interaction::{step_interactions, sync_interaction_clock};
+pub use pose::{BoneMask, LocalPose, Trs, palette};
+pub use ragdoll::Ragdoll;
+pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip};
+pub use skeleton::{
+    AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
+    load_skeleton_glb,
+};
+pub use system::{AnimSettings, advance_local, anim_step, install_anim, register_anim_components};

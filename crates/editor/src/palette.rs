@@ -164,6 +164,9 @@ pub const TABS: [Tab; 8] = [
     Tab::UiEditor,
 ];
 
+/// Autres panneaux, sans raccourci (ouvrables depuis la palette).
+pub const EXTRA_TABS: [Tab; 4] = [Tab::Cinematic, Tab::Reflection, Tab::Particles, Tab::Brains];
+
 fn shortcut_of(label: &str) -> &'static str {
     SHORTCUTS
         .iter()
@@ -226,6 +229,18 @@ pub fn base_entries() -> Vec<PaletteEntry> {
             &format!("Détacher : {}", tab.title()),
             "Fenêtre",
             A::Detach(*tab),
+        ));
+    }
+    for tab in EXTRA_TABS {
+        v.push(entry(
+            &format!("Afficher : {}", tab.title()),
+            "Fenêtre",
+            A::Focus(tab),
+        ));
+        v.push(entry(
+            &format!("Détacher : {}", tab.title()),
+            "Fenêtre",
+            A::Detach(tab),
         ));
     }
     v

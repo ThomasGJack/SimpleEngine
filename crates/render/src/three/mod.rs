@@ -1,17 +1,73 @@
 //! Rendu 3D (phase 17) : modèles `.glb`, caméra perspective, lumière directionnelle,
 //! matériaux PBR simples et ombres.
+//! Phase 33 : foules (animation sur GPU, LOD, imposteurs, fusion des équipements).
 //! Phase 18 : animations squelettiques (peaux glTF, clips, déformation sur le GPU).
+//!
+//! Phase 19 : pipeline HDR et post-traitement ([`PostSettings`], préréglages [`Quality`]).
+//! Phase 22 : ciel, nuages, brouillard, pluie / neige, eau, herbe ([`Sky`]).
+//! Phase 23 : matériaux étendus ([`MaterialOverride`]), shaders WGSL personnalisés,
+//! particules GPU, décals, styles d'image ([`EffectsRenderer`]).
+//! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
+//!
+//! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
+//! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
 
 mod animation;
+mod builtin;
 mod camera;
+mod crowd;
+mod crowd_gpu;
+mod effects;
 mod light;
+mod lighting;
+mod lights_gpu;
+mod massive;
+mod material;
 mod model;
+mod nature;
+mod post;
+mod raytrace;
 mod renderer;
+mod upscale;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
+pub use builtin::BUILTIN_MODELS;
 pub use camera::Camera3d;
+pub use crowd::{
+    BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
+    CrowdModelId, CrowdPlanner, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
+    IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, PlannedInstance, impostor_fade, joint_names,
+    quantize_time, select_level,
+};
+pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
+pub use effects::{
+    DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
+    StyleMode, StyleSettings,
+};
 pub use light::DirectionalLight;
-pub use model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
-pub use renderer::{AnimationPose, Frame3d, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE};
+pub use lighting::{
+    MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
+    ProbeGrid, ReflectionProbe,
+};
+pub use massive::{
+    FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
+    ScatterInstance, ScatterSettings,
+};
+pub use material::{MaterialOverride, ShaderId, ShadingModel, SurfacePattern};
+pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
+pub use nature::{
+    FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
+    sun_transmittance,
+};
+pub use post::{
+    AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
+    MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
+    Tonemap, Vignette,
+};
+pub use raytrace::PathTraceSettings;
+pub use renderer::{
+    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
+};
+pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};

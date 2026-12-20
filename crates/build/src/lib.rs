@@ -15,5 +15,8 @@ pub mod project;
 
 pub use dist::{BuildOptions, BuildReport, DIST_PAK_NAME, build, default_workspace};
 pub use error::BuildError;
-pub use pak::{MountedPak, PakReport, mount_pak, write_pak};
-pub use project::{PROJECT_EXTENSION, PROJECT_VERSION, ProjectFile, SteamSettings};
+pub use pak::{MountedPak, PakCompression, PakReport, mount_pak, write_pak, write_pak_with};
+pub use project::{
+    PROJECT_EXTENSION, PROJECT_VERSION, PipelineSettings, ProjectFile, SteamSettings,
+};
+pub use se_assetpipe::{PipelineReport, TextureMode};

@@ -1,0 +1,736 @@
+//! Ciel, eau et nature (phase 22) : atmosphère physique (Rayleigh + Mie), nuages
+//! volumétriques, brouillard de hauteur, pluie et neige, éclairs, océan (Gerstner), rivières,
+//! herbe dense, vent, neige accumulée, saisons.
+//!
+//! Tout est décrit par un [`Sky`] (calculé depuis le composant ECS `Environment`) et des
+//! listes d'eau ([`WaterSurface`]) et d'herbe ([`GrassPatch`]) passées dans `Frame3d`.
+
+mod atmosphere;
+
+use glam::{Vec2, Vec3};
+use wgpu::util::DeviceExt;
+
+pub use atmosphere::{sky_radiance_cpu, sun_transmittance};
+
+use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
+use crate::{Camera3d, DirectionalLight, GpuContext};
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// Sommets par côté de la grille d'une étendue d'eau.
+const WATER_GRID: u32 = 160;
+
+/// État du ciel et de la nature pour une image.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sky {
+    /// Direction de propagation de la lumière du soleil (vers le bas le jour).
+    pub sun_direction: Vec3,
+    /// Couverture nuageuse (0 à 1).
+    pub cloud_cover: f32,
+    /// Densité du brouillard (par mètre).
+    pub fog_density: f32,
+    /// Hauteur caractéristique du brouillard (mètres).
+    pub fog_height: f32,
+    /// Précipitations (0 à 1).
+    pub precipitation: f32,
+    /// `true` : il neige (sinon il pleut, si `precipitation` > 0).
+    pub snowing: bool,
+    /// Neige accumulée au sol et sur la végétation (0 à 1).
+    pub snow_cover: f32,
+    /// Vent (X, Z) en m/s.
+    pub wind: Vec2,
+    /// Teinte saisonnière du feuillage (RGB linéaire).
+    pub foliage_tint: Vec3,
+    /// Temps en secondes (animation des nuages, vagues, herbe, pluie).
+    pub time: f32,
+    /// Orage : éclairs.
+    pub lightning: bool,
+}
+
+impl Default for Sky {
+    fn default() -> Self {
+        Self {
+            sun_direction: Vec3::new(-0.4, -0.8, -0.3).normalize(),
+            cloud_cover: 0.2,
+            fog_density: 0.0004,
+            fog_height: 400.0,
+            precipitation: 0.0,
+            snowing: false,
+            snow_cover: 0.0,
+            wind: Vec2::new(2.0, 1.0),
+            foliage_tint: Vec3::ONE,
+            time: 0.0,
+            lightning: false,
+        }
+    }
+}
+
+impl Sky {
+    /// Direction vers le soleil (unitaire).
+    #[must_use]
+    pub fn to_sun(&self) -> Vec3 {
+        (-self.sun_direction).normalize_or(Vec3::Y)
+    }
+
+    /// 1 la nuit, 0 le jour (transition au crépuscule).
+    #[must_use]
+    pub fn night(&self) -> f32 {
+        ((0.08 - self.to_sun().y) / 0.16).clamp(0.0, 1.0)
+    }
+
+    /// Intensité de l'éclair à cet instant (0 à 1).
+    #[must_use]
+    pub fn flash(&self) -> f32 {
+        if !self.lightning {
+            return 0.0;
+        }
+        // Un éclair toutes les ~6 s en moyenne, bref (0,15 s).
+        let slot = (self.time / 0.15).floor();
+        let h = ((slot * 12.9898).sin() * 43_758.547).fract().abs();
+        if h > 0.975 { 1.0 } else { 0.0 }
+    }
+
+    /// Lumière du soleil au sol (couleur, intensité, ambiante) déduite de l'atmosphère, des
+    /// nuages et de l'heure : la même lumière éclaire les objets, l'eau, l'herbe et les arbres.
+    #[must_use]
+    pub fn light(&self) -> DirectionalLight {
+        let to_sun = self.to_sun();
+        let day = (to_sun.y * 6.0 + 0.3).clamp(0.0, 1.0);
+        let transmit = sun_transmittance(to_sun);
+        let clouds = 1.0 - 0.75 * self.cloud_cover.powf(1.5);
+        let night = self.night();
+        // Nuages d'orage : bien plus sombres qu'un ciel de pluie (l'éclair rallume tout).
+        let gloom = if self.lightning { 0.55 } else { 1.0 };
+        let zenith = sky_radiance_cpu(Vec3::Y, to_sun);
+        let ambient = (zenith * 0.12 * (1.0 - 0.4 * self.cloud_cover)
+            + Vec3::new(0.012, 0.016, 0.03) * night
+            + Vec3::splat(self.cloud_cover * 0.05 * day))
+            * gloom
+            * (1.0 + self.flash() * 4.0 / gloom);
+        let color = transmit / transmit.max_element().max(1e-4);
+        DirectionalLight {
+            // La nuit, la « lumière » vient du dessus (lune) pour que les ombres restent
+            // cohérentes ; très faible.
+            direction: if to_sun.y > -0.02 {
+                self.sun_direction
+            } else {
+                Vec3::new(0.3, -1.0, 0.2)
+            },
+            color: if to_sun.y > -0.02 {
+                color
+            } else {
+                Vec3::new(0.6, 0.7, 1.0)
+            },
+            intensity: if to_sun.y > -0.02 {
+                3.4 * day * clouds * gloom * transmit.max_element().min(1.0)
+            } else {
+                0.08
+            },
+            ambient,
+            shadows: self.cloud_cover < 0.8 && day > 0.05,
+        }
+    }
+
+    /// Couleur du brouillard (HDR) : horizon dans la direction opposée au soleil, grisée par
+    /// les nuages.
+    #[must_use]
+    pub fn fog_color(&self) -> Vec3 {
+        let to_sun = self.to_sun();
+        let horizon_dir = Vec3::new(-to_sun.x, 0.05, -to_sun.z).normalize_or(Vec3::X);
+        let horizon = sky_radiance_cpu(horizon_dir, to_sun);
+        let gray = Vec3::splat(horizon.dot(Vec3::new(0.3, 0.5, 0.2)));
+        let base = horizon.lerp(
+            gray,
+            (self.cloud_cover * 0.8 + self.precipitation * 0.3).min(1.0),
+        );
+        base * (1.0 - 0.3 * self.precipitation) + Vec3::new(0.004, 0.006, 0.012) * self.night()
+    }
+}
+
+/// Une étendue d'eau.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WaterSurface {
+    /// Centre (la hauteur est le niveau de l'eau).
+    pub center: Vec3,
+    /// Taille (X, Z) en mètres.
+    pub size: Vec2,
+    /// `true` : rivière (courant, pas de houle).
+    pub river: bool,
+    /// Hauteur des vagues (mètres).
+    pub wave_height: f32,
+    /// Courant (m/s).
+    pub flow: Vec2,
+    /// Couleur de l'eau profonde.
+    pub color: Vec3,
+}
+
+/// Une zone d'herbe dense.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GrassPatch {
+    /// Centre (la hauteur est celle du sol).
+    pub center: Vec3,
+    /// Taille (X, Z) en mètres.
+    pub area: Vec2,
+    /// Brins par mètre carré.
+    pub density: f32,
+    /// Hauteur moyenne des brins.
+    pub height: f32,
+    /// Rayon d'affichage autour de la caméra.
+    pub radius: f32,
+    /// Couleur d'été.
+    pub color: Vec3,
+}
+
+impl GrassPatch {
+    /// (écart entre brins, brins par côté de la grille autour de la caméra).
+    #[must_use]
+    pub fn grid(&self) -> (f32, u32) {
+        let density = self.density.clamp(0.5, 400.0);
+        let spacing = 1.0 / density.sqrt();
+        let radius = self.radius.clamp(1.0, 200.0);
+        // Au plus ~1 million de brins par zone.
+        let side = ((radius * 2.0 / spacing).ceil() as u32).clamp(2, 1024);
+        (radius * 2.0 / side as f32, side)
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct NatureUniform {
+    view_proj: [[f32; 4]; 4],
+    inv_view_proj: [[f32; 4]; 4],
+    camera: [f32; 4],
+    sun: [f32; 4],
+    sun_color: [f32; 4],
+    params: [f32; 4],
+    wind: [f32; 4],
+    tint: [f32; 4],
+    fog_color: [f32; 4],
+    ambient: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct WaterUniform {
+    center: [f32; 4],
+    size: [f32; 4],
+    flow: [f32; 4],
+    color: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct GrassUniform {
+    center: [f32; 4],
+    size: [f32; 4],
+    color: [f32; 4],
+}
+
+/// Paramètres de nature passés aux arbres massifs (vent, saison, neige).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FoliageParams {
+    /// Vent (X, Z) en m/s.
+    pub wind: Vec2,
+    /// Temps (s).
+    pub time: f32,
+    /// Neige au sol (0 à 1).
+    pub snow: f32,
+    /// Teinte saisonnière.
+    pub tint: Vec3,
+}
+
+impl From<&Sky> for FoliageParams {
+    fn from(sky: &Sky) -> Self {
+        Self {
+            wind: sky.wind,
+            time: sky.time,
+            snow: sky.snow_cover,
+            tint: sky.foliage_tint,
+        }
+    }
+}
+
+/// Pipelines de la passe HDR de la scène pour un nombre d'échantillons.
+struct ScenePipelines {
+    sky: wgpu::RenderPipeline,
+    water: wgpu::RenderPipeline,
+    grass: wgpu::RenderPipeline,
+}
+
+impl ScenePipelines {
+    fn new(
+        device: &wgpu::Device,
+        [sky, water, grass]: &[wgpu::ShaderModule; 3],
+        [sky_layout, item_layout]: &[wgpu::PipelineLayout; 2],
+        samples: u32,
+    ) -> Self {
+        Self {
+            sky: nature_pipeline(
+                device,
+                ("se_render.sky", sky_layout),
+                (sky, "vs_sky", "fs_sky"),
+                (
+                    Some(depth_state(false, wgpu::CompareFunction::LessEqual)),
+                    None,
+                ),
+                (samples, true),
+            ),
+            water: nature_pipeline(
+                device,
+                ("se_render.water", item_layout),
+                (water, "vs_water", "fs_water"),
+                (
+                    Some(depth_state(true, wgpu::CompareFunction::Less)),
+                    Some(wgpu::BlendState::ALPHA_BLENDING),
+                ),
+                (samples, true),
+            ),
+            grass: nature_pipeline(
+                device,
+                ("se_render.grass", item_layout),
+                (grass, "vs_grass", "fs_grass"),
+                (Some(depth_state(true, wgpu::CompareFunction::Less)), None),
+                (samples, true),
+            ),
+        }
+    }
+}
+
+fn depth_state(write: bool, compare: wgpu::CompareFunction) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        depth_write_enabled: Some(write),
+        depth_compare: Some(compare),
+        stencil: wgpu::StencilState::default(),
+        bias: wgpu::DepthBiasState::default(),
+    }
+}
+
+/// Pipeline plein écran ou de surface. `scene` : cibles de la passe HDR de la scène
+/// (couleur + normales non écrites), sinon cible HDR seule.
+fn nature_pipeline(
+    device: &wgpu::Device,
+    (label, layout): (&str, &wgpu::PipelineLayout),
+    (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
+    (depth, blend): (Option<wgpu::DepthStencilState>, Option<wgpu::BlendState>),
+    (samples, scene): (u32, bool),
+) -> wgpu::RenderPipeline {
+    let color = Some(wgpu::ColorTargetState {
+        format: HDR_FORMAT,
+        blend,
+        write_mask: wgpu::ColorWrites::ALL,
+    });
+    let normals = Some(wgpu::ColorTargetState {
+        format: NORMAL_FORMAT,
+        blend: None,
+        write_mask: wgpu::ColorWrites::empty(),
+    });
+    let targets = [color, normals];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: depth,
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fs),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: if scene { &targets } else { &targets[..1] },
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Dessine le ciel, l'eau, l'herbe et les effets d'après-rendu.
+pub struct NatureRenderer {
+    /// Ciel, eau, herbe (passe HDR de la scène) par nombre d'échantillons MSAA.
+    scene_pipelines: Vec<(u32, ScenePipelines)>,
+    shaders: [wgpu::ShaderModule; 3],
+    layouts: [wgpu::PipelineLayout; 2],
+    post_pipeline: wgpu::RenderPipeline,
+    uniform: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    item_layout: wgpu::BindGroupLayout,
+    depth_layout: wgpu::BindGroupLayout,
+    items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+}
+
+fn source(main: &str) -> String {
+    format!("{}\n{main}", include_str!("common.wgsl"))
+}
+
+impl NatureRenderer {
+    /// Crée les pipelines. Tout est dessiné en couleur linéaire dans le tampon HDR de la scène
+    /// (phase 19) : le tone mapping est fait par le post-traitement.
+    #[must_use]
+    pub fn new(gpu: &GpuContext) -> Self {
+        let device = &gpu.device;
+        let module = |label: &str, main: &str| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(source(main).into()),
+            })
+        };
+        let sky = module("se_render.sky_shader", include_str!("sky.wgsl"));
+        let water = module("se_render.water_shader", include_str!("water.wgsl"));
+        let grass = module("se_render.grass_shader", include_str!("grass.wgsl"));
+        let post = module("se_render.nature_post_shader", include_str!("post.wgsl"));
+        let uniform_entry = |visibility| wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.nature_layout"),
+            entries: &[uniform_entry(wgpu::ShaderStages::VERTEX_FRAGMENT)],
+        });
+        let item_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.nature_item_layout"),
+            entries: &[uniform_entry(wgpu::ShaderStages::VERTEX_FRAGMENT)],
+        });
+        let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.nature_depth_layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    // Profondeur lue comme flottant (`Depth32Float` ou sa copie R32Float
+                    // quand la scène est en MSAA).
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.sky"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let item_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.nature_items"),
+            bind_group_layouts: &[Some(&layout), Some(&item_layout)],
+            immediate_size: 0,
+        });
+        let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.nature_post"),
+            bind_group_layouts: &[Some(&layout), Some(&depth_layout)],
+            immediate_size: 0,
+        });
+        // Brouillard et pluie : par-dessus l'image HDR résolue (pas de MSAA).
+        let post_pipeline = nature_pipeline(
+            device,
+            ("se_render.nature_post", &post_layout),
+            (&post, "vs_post", "fs_post"),
+            (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            (1, false),
+        );
+        let shaders = [sky, water, grass];
+        let layouts = [sky_layout, item_pipeline_layout];
+        let first = ScenePipelines::new(device, &shaders, &layouts, 1);
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.nature_uniform"),
+            size: std::mem::size_of::<NatureUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.nature_group"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            }],
+        });
+        Self {
+            scene_pipelines: vec![(1, first)],
+            shaders,
+            layouts,
+            post_pipeline,
+            uniform,
+            group,
+            item_layout,
+            depth_layout,
+            items: Vec::new(),
+        }
+    }
+
+    /// Prépare l'image : uniformes du ciel, de chaque étendue d'eau et zone d'herbe.
+    pub fn prepare(
+        &mut self,
+        gpu: &GpuContext,
+        sky: &Sky,
+        camera: &Camera3d,
+        aspect: f32,
+        water: &[WaterSurface],
+        grass: &[GrassPatch],
+    ) {
+        let view_proj = camera.view_projection(aspect);
+        let light = sky.light();
+        let to_sun = sky.to_sun();
+        let sun_color = sun_transmittance(to_sun);
+        let fog = sky.fog_color();
+        let uniform = NatureUniform {
+            view_proj: view_proj.to_cols_array_2d(),
+            inv_view_proj: view_proj.inverse().to_cols_array_2d(),
+            camera: camera.position.extend(sky.time).to_array(),
+            sun: to_sun.extend(sky.night()).to_array(),
+            sun_color: [
+                sun_color.x,
+                sun_color.y,
+                sun_color.z,
+                if to_sun.y > -0.02 {
+                    light.intensity
+                } else {
+                    0.0
+                },
+            ],
+            params: [
+                sky.cloud_cover,
+                sky.fog_density,
+                sky.precipitation,
+                sky.snow_cover,
+            ],
+            wind: [
+                sky.wind.x,
+                sky.wind.y,
+                if sky.snowing { 1.0 } else { 0.0 },
+                sky.flash(),
+            ],
+            tint: sky.foliage_tint.extend(0.0).to_array(),
+            fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
+            ambient: light.ambient.extend(0.0).to_array(),
+        };
+        gpu.queue
+            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        let mut bytes: Vec<Vec<u8>> = Vec::new();
+        for w in water {
+            bytes.push(
+                bytemuck::bytes_of(&WaterUniform {
+                    center: w.center.extend(if w.river { 1.0 } else { 0.0 }).to_array(),
+                    size: [w.size.x, w.size.y, w.wave_height, WATER_GRID as f32],
+                    flow: [w.flow.x, w.flow.y, 0.0, 0.0],
+                    color: w.color.extend(1.0).to_array(),
+                })
+                .to_vec(),
+            );
+        }
+        for g in grass {
+            let (spacing, side) = g.grid();
+            bytes.push(
+                bytemuck::bytes_of(&GrassUniform {
+                    center: g.center.extend(g.radius.clamp(1.0, 200.0)).to_array(),
+                    size: [g.area.x, g.area.y, spacing, g.height],
+                    color: g.color.extend(side as f32).to_array(),
+                })
+                .to_vec(),
+            );
+        }
+        // Un petit tampon par objet (WaterUniform 64 o, GrassUniform 48 o) : recréé si la
+        // taille change.
+        for (i, data) in bytes.iter().enumerate() {
+            let fits = self
+                .items
+                .get(i)
+                .is_some_and(|(b, _)| b.size() == data.len() as u64);
+            if fits {
+                if let Some((buffer, _)) = self.items.get(i) {
+                    gpu.queue.write_buffer(buffer, 0, data);
+                }
+            } else {
+                let buffer = gpu
+                    .device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("se_render.nature_item"),
+                        contents: data,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    });
+                let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("se_render.nature_item_group"),
+                    layout: &self.item_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
+                });
+                if i < self.items.len() {
+                    self.items[i] = (buffer, group);
+                } else {
+                    self.items.push((buffer, group));
+                }
+            }
+        }
+    }
+
+    /// Prépare les pipelines pour une passe à `samples` échantillons MSAA.
+    pub fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        if !self.scene_pipelines.iter().any(|(n, _)| *n == samples) {
+            let pipelines = ScenePipelines::new(device, &self.shaders, &self.layouts, samples);
+            self.scene_pipelines.push((samples, pipelines));
+        }
+    }
+
+    fn scene(&self, samples: u32) -> Option<&ScenePipelines> {
+        self.scene_pipelines
+            .iter()
+            .find(|(n, _)| *n == samples)
+            .map(|(_, p)| p)
+    }
+
+    /// Ciel : à dessiner en premier dans la passe principale (`samples` échantillons).
+    pub fn draw_sky(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
+        let Some(pipelines) = self.scene(samples) else {
+            return;
+        };
+        pass.set_pipeline(&pipelines.sky);
+        pass.set_bind_group(0, &self.group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Herbe puis eau : à dessiner après les objets opaques.
+    pub fn draw_surfaces(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        water: &[WaterSurface],
+        grass: &[GrassPatch],
+        samples: u32,
+    ) {
+        let Some(pipelines) = self.scene(samples) else {
+            return;
+        };
+        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_pipeline(&pipelines.grass);
+        for (i, g) in grass.iter().enumerate() {
+            if let Some((_, group)) = self.items.get(water.len() + i) {
+                let (_, side) = g.grid();
+                pass.set_bind_group(1, group, &[]);
+                pass.draw(0..15, 0..side * side);
+            }
+        }
+        pass.set_pipeline(&pipelines.water);
+        for (i, _) in water.iter().enumerate() {
+            if let Some((_, group)) = self.items.get(i) {
+                pass.set_bind_group(1, group, &[]);
+                pass.draw(0..WATER_GRID * WATER_GRID * 6, 0..1);
+            }
+        }
+    }
+
+    /// Brouillard + pluie / neige, dans une passe à part qui lit la profondeur `depth`.
+    pub fn draw_post(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+    ) {
+        let depth_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.nature_depth_group"),
+            layout: &self.depth_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(depth),
+            }],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.nature_post_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.post_pipeline);
+        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_bind_group(1, &depth_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uniform_sizes_are_16_byte_aligned() {
+        assert_eq!(std::mem::size_of::<NatureUniform>(), 256);
+        assert_eq!(std::mem::size_of::<WaterUniform>(), 64);
+        assert_eq!(std::mem::size_of::<GrassUniform>(), 48);
+    }
+
+    #[test]
+    fn sunset_light_is_warm_and_dim() {
+        let noon = Sky {
+            sun_direction: Vec3::new(0.2, -1.0, 0.1).normalize(),
+            ..Sky::default()
+        };
+        let sunset = Sky {
+            sun_direction: Vec3::new(-1.0, -0.04, 0.0).normalize(),
+            ..Sky::default()
+        };
+        let (a, b) = (noon.light(), sunset.light());
+        assert!(
+            a.intensity > b.intensity * 2.0,
+            "{} {}",
+            a.intensity,
+            b.intensity
+        );
+        assert!(b.color.x > b.color.z * 1.5, "coucher orangé : {}", b.color);
+        let night = Sky {
+            sun_direction: Vec3::new(0.0, 1.0, 0.0),
+            ..Sky::default()
+        };
+        assert!(night.night() > 0.99);
+        assert!(night.light().intensity < 0.2);
+    }
+
+    #[test]
+    fn overcast_dims_the_sun() {
+        let clear = Sky::default().light();
+        let storm = Sky {
+            cloud_cover: 1.0,
+            ..Sky::default()
+        }
+        .light();
+        assert!(storm.intensity < clear.intensity * 0.5);
+        assert!(!storm.shadows);
+    }
+
+    #[test]
+    fn grass_grid_is_bounded() {
+        let g = GrassPatch {
+            center: Vec3::ZERO,
+            area: Vec2::splat(100.0),
+            density: 10_000.0,
+            height: 0.5,
+            radius: 1000.0,
+            color: Vec3::ONE,
+        };
+        let (_, side) = g.grid();
+        assert!(side <= 1024);
+    }
+}

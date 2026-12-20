@@ -63,3 +63,32 @@ en mètres, ce qui tombe bien avec notre convention 1 unité = 1 m.
 Sources : page de code <https://github.com/zhojyu/nedo>, résumés techniques
 <https://cellcog.ai/blog/nvidia-nedo-cloth-solver/> et
 <https://magica.com/news/nedo-learned-cloth-solver-collision-checks>.
+
+## Réalisé en phase 32 (décembre 2026)
+
+- **Vrais poids** : le checkpoint officiel `checkpoints/2026-12-05.pt` (Apache 2.0) a été converti
+  par `tools/nedo/convert.py` en `assets/nedo/nedo-2026-12-05.senedo` (113 574 paramètres,
+  `width` 96, `depth` 1, ouverture `weights_only=True`). Ce n'est pas un repli.
+- **Référence PyTorch** : `tools/nedo/reference.py` (transcription indépendante du
+  `LearnedOptimizer`, chargement `strict=True`) écrit `crates/cloth/tests/data/nedo_reference.json`
+  (grille 6×5, deux itérations enchaînées). L'inférence CPU de `se_cloth` égale PyTorch à
+  **< 1e-4** (relatif) ; GELU exacte via `erf` (erreur < 1,2e-7).
+- **WGSL** (`crates/cloth/src/cloth.wgsl`) : prédiction, énergie + gradient (inertie, étirement
+  néo-hookéen, flexion, gravité, contact), rassemblement par sommet, statistiques du gradient,
+  réseau (encodeur, bloc de graphe, têtes), application, fin du sous-pas, écriture des sommets
+  rendus. Écart WGSL / CPU après 20 sous-pas sur un carré : ~2e-5 m (classique et NeDO, test
+  < 1e-4).
+- **Collisions** : capsules sur les os (projection + énergie de contact) ; un tissu lâché sur une
+  capsule ne la traverse pas (CPU et GPU) ; la cape d'un personnage qui marche reste à > 3 mm des
+  capsules du corps (`crates/client/tests/character_cloth.rs`).
+- **Repli** : sans fichier `.senedo` (ou `solver = "classique"`), descente de gradient
+  préconditionnée (Jacobi) avec les mêmes énergies.
+
+Non fait / limites honnêtes :
+
+- Le BVH + « Divide and Truncate » de NeDO (collisions maillage contre maillage et
+  auto-collisions) n'est **pas** porté : seules les capsules du corps sont gérées ; le plafond du
+  pas appris reprend la valeur de NeDO (0,5 × 0,85 × 0,02 m) mais sans la vérification DAT.
+- Pas de LOD par distance ni de repli automatique selon le budget d'image (le composant a
+  `enabled` et `iterations` réglables par MCP).
+- Mesures de performance sur l'iGPU AMD de Thomas non faites (seulement lavapipe, en debug).

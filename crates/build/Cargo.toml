@@ -12,11 +12,16 @@ name = "sebuild"
 path = "src/main.rs"
 
 [dependencies]
+se_assetpipe.workspace = true
 serde.workspace = true
 toml.workspace = true
 zip.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
+
+[dev-dependencies]
+se_render.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

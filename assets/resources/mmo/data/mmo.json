@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "items": [
+    { "id": "os", "name": "Os", "max_stack": 50, "value": 1, "weight": 0.2, "tags": ["butin"] },
+    { "id": "fragment_ame", "name": "Fragment d'âme", "max_stack": 20, "value": 25, "weight": 0.1, "tags": ["butin", "rare"] },
+    { "id": "couronne_liche", "name": "Couronne de la liche", "max_stack": 1, "value": 400, "weight": 1.0, "tags": ["butin", "légendaire"] },
+    { "id": "croc_loup", "name": "Croc de loup", "max_stack": 30, "value": 3, "weight": 0.1, "tags": ["butin"] }
+  ],
+  "classes": [
+    { "id": "tank", "health": 450, "attack": 8, "taunt": true },
+    { "id": "soigneur", "health": 180, "attack": 4, "heal": 32 },
+    { "id": "guerrier", "health": 220, "attack": 18 },
+    { "id": "mage", "health": 160, "attack": 22 }
+  ],
+  "monsters": [
+    { "id": "squelette", "health": 600, "damage": 20, "attack_every": 2, "drops": [{ "item": "os", "count": 2 }] },
+    { "id": "goule", "health": 900, "damage": 28, "attack_every": 2, "drops": [{ "item": "os", "count": 1 }, { "item": "fragment_ame", "count": 1 }] },
+    { "id": "esprit_glacial", "health": 1500, "damage": 8, "attack_every": 3, "cleave": true, "drops": [{ "item": "fragment_ame", "count": 2 }] },
+    { "id": "liche", "health": 6000, "damage": 55, "attack_every": 2, "drops": [{ "item": "couronne_liche", "count": 1 }, { "item": "fragment_ame", "count": 5 }] },
+    { "id": "loup", "health": 250, "damage": 10, "attack_every": 2, "drops": [{ "item": "croc_loup", "count": 1 }] },
+    { "id": "loup_alpha", "health": 900, "damage": 18, "attack_every": 2, "drops": [{ "item": "croc_loup", "count": 3 }] }
+  ],
+  "dungeons": [
+    {
+      "id": "crypte", "name": "Crypte de la liche", "min_party": 10, "max_party": 25, "reward_coins": 120,
+      "encounters": [
+        { "name": "Ossuaire", "monsters": ["squelette", "squelette", "squelette", "squelette", "squelette", "squelette"] },
+        { "name": "Salle des goules", "monsters": ["goule", "goule", "goule", "goule"] },
+        { "name": "Trône de la liche", "monsters": ["liche", "esprit_glacial"] }
+      ]
+    },
+    {
+      "id": "caverne", "name": "Caverne aux loups", "min_party": 1, "max_party": 5, "reward_coins": 30,
+      "encounters": [
+        { "name": "Meute", "monsters": ["loup", "loup", "loup"] },
+        { "name": "Alpha", "monsters": ["loup_alpha"] }
+      ]
+    }
+  ]
+}

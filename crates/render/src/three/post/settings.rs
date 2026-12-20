@@ -1,0 +1,790 @@
+//! Réglages du pipeline HDR et du post-traitement (phase 19) : valeurs concrètes,
+//! préréglages bas → ultra, détection automatique du PC.
+//!
+//! Tout est sérialisable : l'IA lit les réglages effectifs en JSON (outil MCP
+//! `get_render_settings`) et les surcharge champ par champ.
+
+use serde::{Deserialize, Serialize};
+
+/// Niveau de qualité global.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Quality {
+    /// PC modeste / iGPU : effets bon marché seulement.
+    Low,
+    /// GPU moyen.
+    #[default]
+    Medium,
+    /// Bon GPU.
+    High,
+    /// Tout au maximum.
+    Ultra,
+}
+
+impl Quality {
+    /// Tous les niveaux, du plus léger au plus lourd.
+    pub const ALL: [Self; 4] = [Self::Low, Self::Medium, Self::High, Self::Ultra];
+
+    /// Nom en minuscules (« low », « medium »…).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Ultra => "ultra",
+        }
+    }
+
+    /// Lit « low » / « medium » / « high » / « ultra » (aussi « bas », « moyen », « haut »).
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_lowercase().as_str() {
+            "low" | "bas" => Some(Self::Low),
+            "medium" | "moyen" => Some(Self::Medium),
+            "high" | "haut" | "élevé" => Some(Self::High),
+            "ultra" => Some(Self::Ultra),
+            _ => None,
+        }
+    }
+
+    /// Niveau conseillé pour un adaptateur : iGPU et rendu logiciel → bas, GPU dédié → haut.
+    #[must_use]
+    pub fn detect(info: &wgpu::AdapterInfo) -> Self {
+        match info.device_type {
+            wgpu::DeviceType::Cpu | wgpu::DeviceType::IntegratedGpu => Self::Low,
+            wgpu::DeviceType::DiscreteGpu => Self::High,
+            wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Other => Self::Medium,
+        }
+    }
+}
+
+/// Anticrénelage en post-traitement (cumulable avec le MSAA).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AntiAliasing {
+    /// Aucun.
+    None,
+    /// FXAA : très bon marché, un peu flou.
+    #[default]
+    Fxaa,
+    /// SMAA (version simplifiée sans tables précalculées) : contours nets.
+    Smaa,
+    /// TAA : accumulation temporelle avec gigue de la projection.
+    Taa,
+}
+
+/// Courbe de tone mapping (HDR → écran).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tonemap {
+    /// Aucune (valeurs coupées à 1).
+    None,
+    /// Reinhard étendu.
+    Reinhard,
+    /// ACES (approximation Narkowicz), contrasté.
+    #[default]
+    Aces,
+    /// AgX (approximation), couleurs plus naturelles dans les hautes lumières.
+    Agx,
+}
+
+/// Exposition (manuelle ou automatique, façon œil humain).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Exposure {
+    /// `true` : s'adapte à la luminosité moyenne de l'image.
+    pub auto: bool,
+    /// Correction en EV (+1 = deux fois plus clair).
+    pub compensation: f32,
+    /// EV minimale de l'exposition auto (scènes sombres) ; -1 (×2 au plus) garde les nuits sombres.
+    pub min_ev: f32,
+    /// EV maximale de l'exposition auto (scènes très claires).
+    pub max_ev: f32,
+    /// Vitesse d'adaptation (1/s).
+    pub speed: f32,
+}
+
+impl Default for Exposure {
+    fn default() -> Self {
+        Self {
+            auto: true,
+            compensation: 0.0,
+            min_ev: -1.0,
+            max_ev: 3.0,
+            speed: 2.0,
+        }
+    }
+}
+
+/// Halo autour des zones très lumineuses.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Bloom {
+    /// Actif.
+    pub enabled: bool,
+    /// Force du halo.
+    pub intensity: f32,
+    /// Luminance à partir de laquelle un pixel « bave ».
+    pub threshold: f32,
+    /// Étendue du halo (1 = normal).
+    pub radius: f32,
+    /// Nombre de niveaux de flou (2 à 7) : plus = plus large et plus cher.
+    pub levels: u32,
+}
+
+impl Default for Bloom {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            intensity: 0.08,
+            threshold: 1.0,
+            radius: 1.0,
+            levels: 5,
+        }
+    }
+}
+
+/// Étalonnage des couleurs, avec LUT optionnelle.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ColorGrading {
+    /// Actif.
+    pub enabled: bool,
+    /// Contraste (1 = neutre).
+    pub contrast: f32,
+    /// Saturation (1 = neutre, 0 = noir et blanc).
+    pub saturation: f32,
+    /// Température (−1 froid … +1 chaud).
+    pub temperature: f32,
+    /// Teinte (−1 vert … +1 magenta).
+    pub tint: f32,
+    /// LUT PNG (bande de N tuiles N×N, ex. 256×16), chemin relatif aux assets.
+    pub lut: Option<String>,
+    /// Mélange de la LUT (0 = sans, 1 = complète).
+    pub lut_strength: f32,
+}
+
+impl Default for ColorGrading {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: 0.0,
+            tint: 0.0,
+            lut: None,
+            lut_strength: 1.0,
+        }
+    }
+}
+
+/// Assombrissement des bords.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Vignette {
+    /// Actif.
+    pub enabled: bool,
+    /// Force (0..1).
+    pub intensity: f32,
+    /// Douceur du dégradé (0..1).
+    pub smoothness: f32,
+}
+
+impl Default for Vignette {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intensity: 0.3,
+            smoothness: 0.5,
+        }
+    }
+}
+
+/// Effet simple activable avec une intensité (grain, aberration chromatique).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SimpleEffect {
+    /// Actif.
+    pub enabled: bool,
+    /// Force (0..1).
+    pub intensity: f32,
+}
+
+impl Default for SimpleEffect {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intensity: 0.3,
+        }
+    }
+}
+
+/// Profondeur de champ (flou hors de la zone de netteté).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct DepthOfField {
+    /// Actif.
+    pub enabled: bool,
+    /// Distance nette, en mètres depuis la caméra.
+    pub focus_distance: f32,
+    /// Profondeur de la zone nette, en mètres.
+    pub focus_range: f32,
+    /// Flou maximal, en pixels.
+    pub max_blur: f32,
+}
+
+impl Default for DepthOfField {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            focus_distance: 10.0,
+            focus_range: 5.0,
+            max_blur: 8.0,
+        }
+    }
+}
+
+/// Flou de mouvement (dû au déplacement de la caméra).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MotionBlur {
+    /// Actif.
+    pub enabled: bool,
+    /// Durée d'obturation relative (0..1).
+    pub intensity: f32,
+    /// Échantillons le long du mouvement (4 à 32).
+    pub samples: u32,
+}
+
+impl Default for MotionBlur {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intensity: 0.5,
+            samples: 8,
+        }
+    }
+}
+
+/// Occlusion ambiante en espace écran.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Ssao {
+    /// Actif.
+    pub enabled: bool,
+    /// Rayon de recherche, en mètres.
+    pub radius: f32,
+    /// Force (0..2).
+    pub intensity: f32,
+    /// Échantillons par pixel (4 à 32).
+    pub samples: u32,
+}
+
+impl Default for Ssao {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            radius: 0.6,
+            intensity: 1.0,
+            samples: 12,
+        }
+    }
+}
+
+/// Reflets en espace écran.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Ssr {
+    /// Actif.
+    pub enabled: bool,
+    /// Force (0..1).
+    pub intensity: f32,
+    /// Longueur maximale d'un rayon, en mètres.
+    pub max_distance: f32,
+    /// Pas de marche (8 à 128).
+    pub steps: u32,
+}
+
+impl Default for Ssr {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intensity: 0.5,
+            max_distance: 20.0,
+            steps: 32,
+        }
+    }
+}
+
+/// Filtrage des ombres du soleil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShadowFilter {
+    /// PCF : bords adoucis de largeur fixe.
+    #[default]
+    Pcf,
+    /// PCSS : pénombre qui s'élargit avec la distance à l'objet qui fait de l'ombre.
+    Pcss,
+}
+
+/// Ombres (phase 20) : soleil en cascades, lumières ponctuelles.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Shadows {
+    /// Ombres actives (en plus de `shadows` sur la lumière).
+    pub enabled: bool,
+    /// Nombre de cascades du soleil (1 à 4).
+    pub cascades: u32,
+    /// Côté d'une carte de cascade, en pixels (512 à 4096).
+    pub resolution: u32,
+    /// Distance couverte par les cascades, en mètres.
+    pub distance: f32,
+    /// Filtrage : `pcf` ou `pcss`.
+    pub filter: ShadowFilter,
+    /// Taille apparente de la source (PCSS) / rayon du flou (PCF), 0..1.
+    pub softness: f32,
+    /// Ombres des lumières ponctuelles (4 lumières au plus).
+    pub point_shadows: bool,
+    /// Côté d'une face de carte d'ombre ponctuelle (128 à 1024).
+    pub point_resolution: u32,
+}
+
+impl Default for Shadows {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            cascades: 3,
+            resolution: 2048,
+            distance: 60.0,
+            filter: ShadowFilter::Pcf,
+            softness: 0.3,
+            point_shadows: true,
+            point_resolution: 256,
+        }
+    }
+}
+
+/// Ombres de contact : petite marche en espace écran vers le soleil (détails fins).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ContactShadows {
+    /// Actif.
+    pub enabled: bool,
+    /// Longueur du rayon, en mètres.
+    pub length: f32,
+    /// Force (0..1).
+    pub intensity: f32,
+}
+
+impl Default for ContactShadows {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            length: 0.5,
+            intensity: 0.6,
+        }
+    }
+}
+
+/// Éclairage global temps réel par sondes (sans précalcul).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Gi {
+    /// Actif.
+    pub enabled: bool,
+    /// Force de la lumière indirecte.
+    pub intensity: f32,
+    /// Écart entre deux sondes, en mètres.
+    pub probe_spacing: f32,
+    /// Sondes remises à jour par image (temps réel).
+    pub probes_per_frame: u32,
+    /// Part de l'ancienne valeur gardée à chaque mise à jour (0..0.99) : stabilité.
+    pub hysteresis: f32,
+}
+
+impl Default for Gi {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intensity: 1.0,
+            probe_spacing: 4.0,
+            probes_per_frame: 2,
+            hysteresis: 0.7,
+        }
+    }
+}
+
+/// Sonde de réflexion (cubemap de la scène, mise à jour en continu).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Reflections {
+    /// Actif (sinon reflet approximatif du ciel).
+    pub enabled: bool,
+    /// Force des reflets.
+    pub intensity: f32,
+    /// Côté d'une face de la cubemap (32 à 512).
+    pub resolution: u32,
+}
+
+impl Default for Reflections {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intensity: 1.0,
+            resolution: 64,
+        }
+    }
+}
+
+/// Tous les réglages effectifs du pipeline HDR.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct PostSettings {
+    /// Préréglage dont ces valeurs sont issues (information).
+    pub quality: Quality,
+    /// Échelle de la résolution interne (0.5 = moitié, 1 = native, 2 = suréchantillonnage).
+    pub render_scale: f32,
+    /// Anticrénelage de post-traitement.
+    pub anti_aliasing: AntiAliasing,
+    /// Échantillons MSAA (1, 2 ou 4 ; ramené à ce que le GPU accepte).
+    pub msaa: u32,
+    /// Netteté ajoutée à la mise à l'échelle finale (0..1).
+    pub sharpen: f32,
+    /// Courbe HDR → écran.
+    pub tonemap: Tonemap,
+    /// Exposition.
+    pub exposure: Exposure,
+    /// Halo lumineux.
+    pub bloom: Bloom,
+    /// Étalonnage et LUT.
+    pub color_grading: ColorGrading,
+    /// Vignettage.
+    pub vignette: Vignette,
+    /// Grain de pellicule.
+    pub grain: SimpleEffect,
+    /// Aberration chromatique.
+    pub chromatic_aberration: SimpleEffect,
+    /// Profondeur de champ.
+    pub depth_of_field: DepthOfField,
+    /// Flou de mouvement.
+    pub motion_blur: MotionBlur,
+    /// Occlusion ambiante.
+    pub ssao: Ssao,
+    /// Reflets en espace écran.
+    pub ssr: Ssr,
+    /// Ombres (phase 20).
+    pub shadows: Shadows,
+    /// Ombres de contact (phase 20).
+    pub contact_shadows: ContactShadows,
+    /// Éclairage global par sondes (phase 20).
+    pub gi: Gi,
+    /// Sonde de réflexion (phase 20).
+    pub reflections: Reflections,
+}
+
+impl Default for PostSettings {
+    fn default() -> Self {
+        Self::preset(Quality::Medium)
+    }
+}
+
+/// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
+pub const EFFECT_NAMES: [&str; 15] = [
+    "exposure",
+    "bloom",
+    "color_grading",
+    "vignette",
+    "grain",
+    "chromatic_aberration",
+    "depth_of_field",
+    "motion_blur",
+    "ssao",
+    "ssr",
+    "anti_aliasing",
+    "shadows",
+    "contact_shadows",
+    "gi",
+    "reflections",
+];
+
+impl PostSettings {
+    /// Réglages d'un préréglage.
+    #[must_use]
+    pub fn preset(quality: Quality) -> Self {
+        let base = Self {
+            quality,
+            render_scale: 1.0,
+            anti_aliasing: AntiAliasing::Fxaa,
+            msaa: 1,
+            sharpen: 0.0,
+            tonemap: Tonemap::Aces,
+            exposure: Exposure::default(),
+            bloom: Bloom::default(),
+            color_grading: ColorGrading::default(),
+            vignette: Vignette::default(),
+            grain: SimpleEffect::default(),
+            chromatic_aberration: SimpleEffect {
+                enabled: false,
+                intensity: 0.2,
+            },
+            depth_of_field: DepthOfField::default(),
+            motion_blur: MotionBlur::default(),
+            ssao: Ssao::default(),
+            ssr: Ssr::default(),
+            shadows: Shadows::default(),
+            contact_shadows: ContactShadows::default(),
+            gi: Gi::default(),
+            reflections: Reflections::default(),
+        };
+        match quality {
+            Quality::Low => Self {
+                bloom: Bloom {
+                    levels: 4,
+                    ..base.bloom
+                },
+                shadows: Shadows {
+                    cascades: 2,
+                    resolution: 1024,
+                    distance: 40.0,
+                    point_shadows: false,
+                    ..base.shadows
+                },
+                ..base
+            },
+            Quality::Medium => Self {
+                contact_shadows: ContactShadows {
+                    enabled: true,
+                    ..base.contact_shadows
+                },
+                gi: Gi {
+                    enabled: true,
+                    ..base.gi
+                },
+                reflections: Reflections {
+                    enabled: true,
+                    ..base.reflections
+                },
+                anti_aliasing: AntiAliasing::Smaa,
+                ssao: Ssao {
+                    enabled: true,
+                    samples: 8,
+                    ..base.ssao
+                },
+                vignette: Vignette {
+                    enabled: true,
+                    ..base.vignette
+                },
+                ..base
+            },
+            Quality::High => Self {
+                shadows: Shadows {
+                    cascades: 4,
+                    distance: 80.0,
+                    filter: ShadowFilter::Pcss,
+                    point_resolution: 512,
+                    ..base.shadows
+                },
+                contact_shadows: ContactShadows {
+                    enabled: true,
+                    ..base.contact_shadows
+                },
+                gi: Gi {
+                    enabled: true,
+                    probes_per_frame: 4,
+                    ..base.gi
+                },
+                reflections: Reflections {
+                    enabled: true,
+                    resolution: 128,
+                    ..base.reflections
+                },
+                anti_aliasing: AntiAliasing::Taa,
+                ssao: Ssao {
+                    enabled: true,
+                    samples: 12,
+                    ..base.ssao
+                },
+                ssr: Ssr {
+                    enabled: true,
+                    steps: 24,
+                    ..base.ssr
+                },
+                vignette: Vignette {
+                    enabled: true,
+                    ..base.vignette
+                },
+                bloom: Bloom {
+                    levels: 6,
+                    ..base.bloom
+                },
+                ..base
+            },
+            Quality::Ultra => Self {
+                shadows: Shadows {
+                    cascades: 4,
+                    resolution: 4096,
+                    distance: 120.0,
+                    filter: ShadowFilter::Pcss,
+                    point_resolution: 1024,
+                    ..base.shadows
+                },
+                contact_shadows: ContactShadows {
+                    enabled: true,
+                    ..base.contact_shadows
+                },
+                gi: Gi {
+                    enabled: true,
+                    probes_per_frame: 8,
+                    probe_spacing: 3.0,
+                    ..base.gi
+                },
+                reflections: Reflections {
+                    enabled: true,
+                    resolution: 256,
+                    ..base.reflections
+                },
+                anti_aliasing: AntiAliasing::Taa,
+                msaa: 4,
+                ssao: Ssao {
+                    enabled: true,
+                    samples: 16,
+                    ..base.ssao
+                },
+                ssr: Ssr {
+                    enabled: true,
+                    steps: 48,
+                    max_distance: 40.0,
+                    ..base.ssr
+                },
+                vignette: Vignette {
+                    enabled: true,
+                    ..base.vignette
+                },
+                motion_blur: MotionBlur {
+                    enabled: true,
+                    intensity: 0.35,
+                    samples: 12,
+                },
+                bloom: Bloom {
+                    levels: 7,
+                    ..base.bloom
+                },
+                ..base
+            },
+        }
+    }
+
+    /// Aucun effet : seulement le tone mapping ACES à exposition fixe (rendu de la phase 17).
+    /// Sert de référence « avant » pour les captures.
+    #[must_use]
+    pub fn off() -> Self {
+        let mut s = Self::preset(Quality::Low);
+        s.shadows.cascades = 1;
+        s.anti_aliasing = AntiAliasing::None;
+        s.exposure.auto = false;
+        s.bloom.enabled = false;
+        s.color_grading.enabled = false;
+        s.vignette.enabled = false;
+        s
+    }
+
+    /// Réglages bornés à des valeurs sûres (l'IA peut envoyer n'importe quoi).
+    #[must_use]
+    pub fn sanitized(&self) -> Self {
+        let mut s = self.clone();
+        s.render_scale = finite_or(s.render_scale, 1.0).clamp(0.25, 2.0);
+        s.msaa = match s.msaa {
+            0 | 1 => 1,
+            2 | 3 => 2,
+            _ => 4,
+        };
+        s.sharpen = finite_or(s.sharpen, 0.0).clamp(0.0, 1.0);
+        s.bloom.levels = s.bloom.levels.clamp(2, 7);
+        s.bloom.intensity = finite_or(s.bloom.intensity, 0.0).clamp(0.0, 4.0);
+        s.bloom.threshold = finite_or(s.bloom.threshold, 1.0).max(0.0);
+        s.bloom.radius = finite_or(s.bloom.radius, 1.0).clamp(0.1, 4.0);
+        s.exposure.speed = finite_or(s.exposure.speed, 2.0).max(0.01);
+        if s.exposure.min_ev > s.exposure.max_ev {
+            std::mem::swap(&mut s.exposure.min_ev, &mut s.exposure.max_ev);
+        }
+        s.color_grading.lut_strength = finite_or(s.color_grading.lut_strength, 1.0).clamp(0.0, 1.0);
+        s.depth_of_field.focus_range = finite_or(s.depth_of_field.focus_range, 5.0).max(0.01);
+        s.depth_of_field.max_blur = finite_or(s.depth_of_field.max_blur, 8.0).clamp(0.0, 32.0);
+        s.motion_blur.samples = s.motion_blur.samples.clamp(4, 32);
+        s.motion_blur.intensity = finite_or(s.motion_blur.intensity, 0.5).clamp(0.0, 1.0);
+        s.ssao.samples = s.ssao.samples.clamp(4, 32);
+        s.ssao.radius = finite_or(s.ssao.radius, 0.6).clamp(0.05, 5.0);
+        s.ssr.steps = s.ssr.steps.clamp(8, 128);
+        s.ssr.max_distance = finite_or(s.ssr.max_distance, 20.0).clamp(1.0, 500.0);
+        s.shadows.cascades = s.shadows.cascades.clamp(1, 4);
+        s.shadows.resolution = s.shadows.resolution.clamp(512, 4096).next_power_of_two();
+        s.shadows.distance = finite_or(s.shadows.distance, 60.0).clamp(5.0, 2000.0);
+        s.shadows.softness = finite_or(s.shadows.softness, 0.3).clamp(0.0, 1.0);
+        s.shadows.point_resolution = s
+            .shadows
+            .point_resolution
+            .clamp(128, 1024)
+            .next_power_of_two();
+        s.contact_shadows.length = finite_or(s.contact_shadows.length, 0.5).clamp(0.05, 5.0);
+        s.contact_shadows.intensity = finite_or(s.contact_shadows.intensity, 0.6).clamp(0.0, 1.0);
+        s.gi.intensity = finite_or(s.gi.intensity, 1.0).clamp(0.0, 8.0);
+        s.gi.probe_spacing = finite_or(s.gi.probe_spacing, 4.0).clamp(0.5, 64.0);
+        s.gi.probes_per_frame = s.gi.probes_per_frame.clamp(1, 32);
+        s.gi.hysteresis = finite_or(s.gi.hysteresis, 0.7).clamp(0.0, 0.99);
+        s.reflections.intensity = finite_or(s.reflections.intensity, 1.0).clamp(0.0, 4.0);
+        s.reflections.resolution = s.reflections.resolution.clamp(32, 512).next_power_of_two();
+        s
+    }
+}
+
+fn finite_or(v: f32, fallback: f32) -> f32 {
+    if v.is_finite() { v } else { fallback }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_grow_in_cost() {
+        let low = PostSettings::preset(Quality::Low);
+        let ultra = PostSettings::preset(Quality::Ultra);
+        assert!(!low.ssao.enabled && !low.ssr.enabled);
+        assert!(ultra.ssao.enabled && ultra.ssr.enabled);
+        assert_eq!(ultra.anti_aliasing, AntiAliasing::Taa);
+        assert_eq!(low.anti_aliasing, AntiAliasing::Fxaa);
+    }
+
+    #[test]
+    fn json_roundtrip_and_unknown_field_is_rejected() {
+        let s = PostSettings::preset(Quality::High);
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["ssr"]["enabled"], true);
+        let back: PostSettings = serde_json::from_value(json).unwrap();
+        assert_eq!(back, s);
+        let err = serde_json::from_str::<Bloom>(r#"{"intensiti": 1.0}"#).unwrap_err();
+        assert!(err.to_string().contains("intensity"), "{err}");
+    }
+
+    #[test]
+    fn sanitize_clamps_values() {
+        let mut s = PostSettings::preset(Quality::Low);
+        s.render_scale = 10.0;
+        s.msaa = 16;
+        s.bloom.levels = 99;
+        s.ssr.steps = 0;
+        let s = s.sanitized();
+        assert_eq!(s.render_scale, 2.0);
+        assert_eq!(s.msaa, 4);
+        assert_eq!(s.bloom.levels, 7);
+        assert_eq!(s.ssr.steps, 8);
+    }
+
+    #[test]
+    fn quality_parse_accepts_french() {
+        assert_eq!(Quality::parse("bas"), Some(Quality::Low));
+        assert_eq!(Quality::parse("Ultra"), Some(Quality::Ultra));
+        assert_eq!(Quality::parse("max"), None);
+    }
+}

@@ -15,9 +15,19 @@ use crate::state::{EditorState, PlayMode, Severity};
 use crate::theme::{self, color};
 use crate::viewport::Viewport;
 
+mod brain;
+mod cine;
+mod deploy;
+mod particles;
 mod pixel;
-mod ui_editor;
+pub use brain::BrainPanel;
+pub use cine::CinePanel;
+pub use deploy::DeployWindow;
+pub use particles::ParticlesPanel;
+mod reflection;
 pub use pixel::PixelPanel;
+pub use reflection::{ReflectionPanel, load_flow};
+mod ui_editor;
 pub use ui_editor::UiEditorPanel;
 
 /// Panneaux ancrables.
@@ -37,6 +47,14 @@ pub enum Tab {
     Assets,
     /// Éditeur pixel art (`.sesprite`).
     PixelArt,
+    /// Cinématiques, mode photo, replays (`.secine`, `.sereplay`).
+    Cinematic,
+    /// Phase 44 : déroulé des scripts écrits par l'IA.
+    Reflection,
+    /// Phase 23 : réglage des émetteurs de particules.
+    Particles,
+    /// Phase 67 : mini IA (entraînement, courbe, vue fantôme).
+    Brains,
     /// Éditeur visuel des écrans d'UI en jeu (`.seui`).
     UiEditor,
 }
@@ -51,6 +69,10 @@ impl Tab {
             Self::Journal => "Journal IA",
             Self::Assets => "Assets",
             Self::PixelArt => "Pixel art",
+            Self::Cinematic => "Cinématique",
+            Self::Reflection => "Réflexion IA",
+            Self::Particles => "Particules",
+            Self::Brains => "Mini IA",
             Self::UiEditor => "Éditeur d'UI",
         }
     }
@@ -60,7 +82,15 @@ impl Tab {
 /// avec Console / Journal IA / Assets en dessous.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
-    let mut dock = DockState::new(vec![Tab::Viewport, Tab::PixelArt, Tab::UiEditor]);
+    let mut dock = DockState::new(vec![
+        Tab::Viewport,
+        Tab::PixelArt,
+        Tab::Cinematic,
+        Tab::Reflection,
+        Tab::Particles,
+        Tab::Brains,
+        Tab::UiEditor,
+    ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
     let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector]);
@@ -144,6 +174,16 @@ pub struct EditorUi {
     want_frame_all: bool,
     /// Panneau pixel art.
     pub pixel: PixelPanel,
+    /// Fenêtre Déploiement (phase 40).
+    pub deploy: DeployWindow,
+    /// Panneau cinématique.
+    pub cine: CinePanel,
+    /// Panneau « Réflexion IA » (phase 44).
+    pub reflection: ReflectionPanel,
+    /// Panneau « Particules » (phase 23).
+    pub particles: ParticlesPanel,
+    /// Panneau « Mini IA » (phase 67).
+    pub brain: BrainPanel,
     /// Éditeur d'UI (écrans `.seui`).
     pub ui_editor: UiEditorPanel,
     /// Palette de commandes (Ctrl+K).
@@ -189,6 +229,11 @@ impl Default for EditorUi {
             frame_times: std::collections::VecDeque::new(),
             want_frame_all: true,
             pixel: PixelPanel::default(),
+            deploy: DeployWindow::default(),
+            cine: CinePanel::default(),
+            reflection: ReflectionPanel::default(),
+            particles: ParticlesPanel::default(),
+            brain: BrainPanel::default(),
             ui_editor: UiEditorPanel::default(),
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
@@ -280,6 +325,7 @@ impl EditorUi {
         if self.show_settings {
             self.settings_window(ui.ctx(), state);
         }
+        self.deploy.show(ui.ctx(), state);
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
         }
@@ -783,6 +829,23 @@ impl EditorUi {
             {
                 state.build();
             }
+            let deploying = state
+                .deploy_status()
+                .is_some_and(|s| s.phase == se_deploy::DeployPhase::Running);
+            if ui
+                .button(if deploying {
+                    "Déployer…"
+                } else {
+                    "Déployer"
+                })
+                .on_hover_text(
+                    "Met le serveur de jeu en ligne (Docker local ou distant, SSH + systemd) \
+                     selon la cible .sedeploy du projet ; étapes et journal dans la fenêtre",
+                )
+                .clicked()
+            {
+                self.deploy.open();
+            }
         });
     }
 
@@ -1002,6 +1065,10 @@ impl TabViewer for Viewer<'_> {
             Tab::Journal => self.journal_ui(ui),
             Tab::Assets => self.assets_ui(ui),
             Tab::PixelArt => self.pixel_ui(ui),
+            Tab::Cinematic => self.cine_ui(ui),
+            Tab::Reflection => self.reflection_ui(ui),
+            Tab::Particles => self.particles_ui(ui),
+            Tab::Brains => self.brain_ui(ui),
             Tab::UiEditor => self.ui_editor_ui(ui),
         }
     }

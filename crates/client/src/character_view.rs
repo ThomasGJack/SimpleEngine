@@ -1,0 +1,280 @@
+//! Dessin des personnages modulaires (phase 32) : chaque pièce est un modèle à part, toutes
+//! partagent **une seule palette d'os** (calculée une fois depuis le squelette du corps et
+//! désignée par `ModelInstance::joints`), avec les poids de blend shapes propres à l'instance
+//! (`ModelInstance::morph_weights`) : morphs du personnage + bouche du lip sync.
+
+use glam::{Mat4, Vec3};
+use se_character::{Catalog, Character, LipSync, MOUTH_MORPHS, PartDraw};
+use se_render::{ModelId, ModelInstance, Renderer3d};
+
+/// Un personnage en attente de sa palette d'os (rempli par `collect_3d`).
+#[derive(Debug, Clone)]
+pub struct CharacterSlot {
+    /// Première instance (le corps) dans `Scene3d::instances`.
+    pub first: usize,
+    /// Nombre d'instances (pièces).
+    pub count: usize,
+    /// Pièces, dans l'ordre des instances.
+    pub parts: Vec<PartDraw>,
+    /// Clip, temps, boucle (`Animator`) ; `None` = pose de repos.
+    pub clip: Option<(String, f32, bool)>,
+    /// Bouche du lip sync (ordre de [`MOUTH_MORPHS`]).
+    pub mouth: Option<[f32; 5]>,
+    /// Échelle de l'os « tete ».
+    pub head_scale: f32,
+    /// Entité du personnage (vêtements simulés).
+    pub entity: Option<bevy_ecs::entity::Entity>,
+    /// Vêtement simulé (composant `Cloth`).
+    pub cloth: Option<se_character::Cloth>,
+}
+
+/// Prépare les instances d'un personnage (une par pièce, sans palette pour l'instant).
+///
+/// # Errors
+/// Pièce dont le modèle ne se charge pas (`load`).
+pub fn push_character(
+    instances: &mut Vec<ModelInstance>,
+    catalog: &Catalog,
+    character: &Character,
+    transform: Mat4,
+    lip: Option<&LipSync>,
+    load: &mut dyn FnMut(&str) -> anyhow::Result<ModelId>,
+) -> anyhow::Result<CharacterSlot> {
+    let parts = character.draw_parts(catalog);
+    let p = character.proportions;
+    let scaled = transform * Mat4::from_scale(Vec3::new(p.largeur, p.taille, p.largeur));
+    let first = instances.len();
+    for part in &parts {
+        let model = load(&part.model)?;
+        instances.push(ModelInstance {
+            tint: part.tint,
+            ..ModelInstance::new(model, scaled)
+        });
+    }
+    Ok(CharacterSlot {
+        first,
+        count: parts.len(),
+        parts,
+        clip: None,
+        mouth: lip.map(|l| l.weights_at(l.time)),
+        head_scale: p.tete,
+        entity: None,
+        cloth: None,
+    })
+}
+
+/// Calcule la palette d'os partagée et les poids de blend shapes de chaque personnage.
+/// Ajoute à `palette` / `weights` et renseigne `joints` / `morph_weights` des instances.
+/// Renvoie les messages d'erreur (clip inconnu…) ; le personnage est alors au repos.
+pub fn resolve_characters(
+    renderer: &Renderer3d,
+    slots: &[CharacterSlot],
+    instances: &mut [ModelInstance],
+    palette: &mut Vec<Mat4>,
+    weights: &mut Vec<f32>,
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    for slot in slots {
+        let Some(body) = instances.get(slot.first).map(|i| i.model) else {
+            continue;
+        };
+        let joints = renderer.skeleton(body).map(|skeleton| {
+            let clip = slot.clip.as_ref().and_then(|(name, time, looping)| {
+                match skeleton.clip_index(name) {
+                    Some(i) => Some((i, *time, *looping)),
+                    None => {
+                        errors.push(format!(
+                            "Animator : clip « {name} » inconnu ; clips : {}",
+                            skeleton.clip_names().join(", ")
+                        ));
+                        None
+                    }
+                }
+            });
+            let start = palette.len();
+            let (clip, time, looping) = clip.map_or((None, 0.0, true), |(i, t, l)| (Some(i), t, l));
+            skeleton.sample_pose(clip, time, looping, palette);
+            scale_head(skeleton, &mut palette[start..], slot.head_scale);
+            [start as u32, (palette.len() - start) as u32]
+        });
+        for (k, part) in slot.parts.iter().enumerate() {
+            let Some(instance) = instances.get_mut(slot.first + k) else {
+                continue;
+            };
+            instance.joints = joints;
+            let names = renderer.morph_names(instance.model);
+            if names.is_empty() {
+                continue;
+            }
+            let start = weights.len();
+            for name in names {
+                let mouth = MOUTH_MORPHS
+                    .iter()
+                    .position(|m| m == name)
+                    .and_then(|i| slot.mouth.map(|w| w[i]));
+                weights
+                    .push(mouth.unwrap_or_else(|| part.morphs.get(name).copied().unwrap_or(0.0)));
+            }
+            instance.morph_weights = Some([start as u32, names.len() as u32]);
+        }
+    }
+    errors
+}
+
+/// Agrandit l'os « tete » autour de sa base (proportion `tete`).
+fn scale_head(skeleton: &se_render::Skeleton, pose: &mut [Mat4], scale: f32) {
+    if (scale - 1.0).abs() < 1e-4 {
+        return;
+    }
+    let mut index = 0;
+    for skin in &skeleton.skins {
+        for (joint, inverse_bind) in skin.joints.iter().zip(&skin.inverse_bind) {
+            if skeleton.nodes.get(*joint).is_some_and(|n| n.name == "tete")
+                && let Some(m) = pose.get_mut(index)
+            {
+                let pivot = inverse_bind.inverse().transform_point3(Vec3::ZERO);
+                *m = *m
+                    * Mat4::from_translation(pivot)
+                    * Mat4::from_scale(Vec3::splat(scale))
+                    * Mat4::from_translation(-pivot);
+            }
+            index += 1;
+        }
+    }
+}
+
+/// Rendu hors écran de personnages seuls (aperçu MCP, planches, créateur sans fenêtre).
+pub struct CharacterRenderer {
+    renderer: Option<(u32, u32, se_render::OffscreenRenderer)>,
+    models: crate::view3d::SceneModels,
+    asset_root: std::path::PathBuf,
+    /// Couleur du fond (linéaire).
+    pub clear_color: [f64; 4],
+}
+
+impl CharacterRenderer {
+    /// Moteur d'aperçu pour les assets de `asset_root` (GPU créé à la première image).
+    #[must_use]
+    pub fn new(asset_root: impl Into<std::path::PathBuf>) -> Self {
+        let asset_root = asset_root.into();
+        Self {
+            renderer: None,
+            models: crate::view3d::SceneModels::new(asset_root.clone()),
+            asset_root,
+            clear_color: [0.16, 0.18, 0.22, 1.0],
+        }
+    }
+
+    /// Rend des personnages placés par `transform`, vus de face (cadrage automatique si
+    /// `camera` est `None`). `pose` : clip et temps appliqués à tous.
+    ///
+    /// # Errors
+    /// Pas de GPU, pièce introuvable.
+    pub fn render(
+        &mut self,
+        size: (u32, u32),
+        characters: &[(Character, Mat4, Option<LipSync>)],
+        pose: Option<(&str, f32)>,
+        camera: Option<se_render::Camera3d>,
+    ) -> anyhow::Result<se_render::ImageData> {
+        if self
+            .renderer
+            .as_ref()
+            .is_none_or(|(w, h, _)| (*w, *h) != size)
+        {
+            let renderer = se_render::OffscreenRenderer::new(size.0, size.1)?;
+            self.renderer = Some((size.0, size.1, renderer));
+            self.models = crate::view3d::SceneModels::new(self.asset_root.clone());
+        }
+        let Some((_, _, renderer)) = self.renderer.as_mut() else {
+            anyhow::bail!("rendu hors écran indisponible");
+        };
+        let catalog = self.models.catalog()?.clone();
+        let mut instances = Vec::new();
+        let mut slots = Vec::new();
+        for (character, transform, lip) in characters {
+            let models = &mut self.models;
+            let mut load = |path: &str| {
+                models.get_or_load(path, &mut |full: &std::path::Path| {
+                    se_render::ModelData::from_glb_file(full).and_then(|m| renderer.load_model(&m))
+                })
+            };
+            let mut slot = push_character(
+                &mut instances,
+                &catalog,
+                character,
+                *transform,
+                lip.as_ref(),
+                &mut load,
+            )?;
+            slot.clip = pose.map(|(clip, t)| (clip.to_owned(), t, true));
+            slots.push(slot);
+        }
+        let three = renderer.renderer_3d()?;
+        let (mut palette, mut weights) = (Vec::new(), Vec::new());
+        let errors = resolve_characters(three, &slots, &mut instances, &mut palette, &mut weights);
+        if let Some(e) = errors.first() {
+            anyhow::bail!("{e}");
+        }
+        let camera = camera.unwrap_or_else(|| {
+            let aspect = size.0 as f32 / size.1.max(1) as f32;
+            match characters {
+                // Un seul personnage : portrait en pied, de face, légèrement de trois quarts.
+                [(c, t, _)] => portrait_camera(c, *t, aspect),
+                _ => {
+                    let (min, max) = three
+                        .scene_bounds(&instances)
+                        .unwrap_or((Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 1.9, 0.5)));
+                    se_render::Camera3d::framing(min, max, Vec3::new(0.25, 0.12, 1.0), aspect)
+                }
+            }
+        });
+        let frame = se_render::Frame3d {
+            joint_palette: &palette,
+            morph_weights: &weights,
+            clear_color: self.clear_color,
+            ..se_render::Frame3d::new(camera, &instances)
+        };
+        Ok(renderer.render_3d(&frame)?)
+    }
+}
+
+/// Caméra qui cadre un personnage en pied (face vers +Z), pour une image de rapport `aspect`.
+#[must_use]
+pub fn portrait_camera(character: &Character, transform: Mat4, aspect: f32) -> se_render::Camera3d {
+    let height = 1.95 * character.proportions.taille;
+    let fov = 30f32.to_radians();
+    // Demi-hauteur visible nécessaire (avec marge), en tenant compte d'une image étroite.
+    let half = (height * 0.56).max(0.45 * character.proportions.largeur / aspect.max(0.1));
+    let distance = half / (fov * 0.5).tan();
+    let target = transform.transform_point3(Vec3::new(0.0, height * 0.5, 0.0));
+    let eye =
+        target + transform.transform_vector3(Vec3::new(0.28, 0.12, 1.0).normalize() * distance);
+    se_render::Camera3d {
+        fov_y: fov,
+        near: 0.1,
+        far: distance * 4.0,
+        ..se_render::Camera3d::look_at(eye, target)
+    }
+}
+
+/// Range dans le monde l'aperçu des personnages utilisé par l'outil MCP `character_preview`.
+pub fn install_preview(
+    world: &mut bevy_ecs::world::World,
+    asset_root: impl Into<std::path::PathBuf>,
+) {
+    let mut renderer = CharacterRenderer::new(asset_root);
+    world.insert_non_send(se_character::CharacterPreviewer(Box::new(
+        move |character, w, h| {
+            renderer
+                .render(
+                    (w, h),
+                    &[(character.clone(), Mat4::IDENTITY, None)],
+                    None,
+                    None,
+                )
+                .and_then(|img| Ok(img.to_png()?))
+                .map_err(|e| format!("aperçu impossible : {e:#}"))
+        },
+    )));
+}

@@ -9,7 +9,7 @@
 //! - 3D (phase 18) : même logique dans le plan au sol (X, −Z), plus la hauteur ; le miroir
 //!   reçoit un `Transform3d`. Le temps des `Animator` est calculé ici (champ local).
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -22,15 +22,16 @@ use se_core::SceneOrder;
 use se_ecs::{Animator, ComponentRegistry, SerializedComponents, Transform, Transform3d};
 
 use crate::NetError;
+use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock};
 use crate::lag::{LagSettings, LaggySocket};
 use crate::movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, apply_input, apply_input_facing, from_plane, plane_of,
 };
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, FLAG_AVATAR, FLAG_MOVING,
-    INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, PROTOCOL_VERSION, SNAPSHOT_DIMENSION_3D,
-    ServerMessage, Snapshot, connection_config, decode_json, encode_json,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR,
+    FLAG_MOVING, INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
+    SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, connection_config, decode_json, encode_json,
 };
 use crate::replication::TRANSFORM;
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
@@ -57,6 +58,12 @@ pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 /// Silence du serveur (aucun instantané) au-delà duquel la connexion est jugée perdue,
 /// sans attendre le délai de `netcode` (15 s) : serveur tué, câble débranché…
 pub const SERVER_SILENCE: Duration = Duration::from_secs(3);
+/// Phase 34 : après un transfert de shard, les entités de l'ancien serveur que le nouveau
+/// n'a pas annoncées dans ce délai sont retirées (hors de sa zone d'intérêt).
+pub const TRANSFER_STALE_AFTER: Duration = Duration::from_secs(1);
+/// Phase 34 : nombre de ticks pendant lesquels toutes les entrées non confirmées sont
+/// renvoyées au nouveau serveur après un transfert.
+const TRANSFER_RESEND_TICKS: u8 = 3;
 
 /// Paramètres de connexion.
 #[derive(Debug, Clone)]
@@ -76,6 +83,13 @@ pub struct ClientOptions {
     /// Reconnexion automatique après une coupure : durée maximale des essais
     /// ([`RECONNECT_WINDOW`] par défaut ; zéro = désactivée).
     pub reconnect_for: Duration,
+    /// Jeton de connexion du mode sécurisé (phase 41), émis par
+    /// `NetServer::issue_connect_token` ; `None` = serveur non sécurisé.
+    pub connect_token: Option<Vec<u8>>,
+    /// Phase 37 : preuve de compte (Steam, Discord, dev) jointe au `hello`.
+    pub account: Option<se_lobby::AccountProof>,
+    /// Phase 37 : mot de passe du serveur.
+    pub password: Option<String>,
 }
 
 impl ClientOptions {
@@ -90,8 +104,22 @@ impl ClientOptions {
             lag: LagSettings::default(),
             interpolation_delay: DEFAULT_INTERPOLATION_DELAY,
             reconnect_for: RECONNECT_WINDOW,
+            connect_token: None,
+            account: None,
+            password: None,
         }
     }
+}
+
+/// Phase 37 : place dans la file d'attente du serveur (serveur plein).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueStatus {
+    /// Position (1 = prochain à entrer).
+    pub position: u32,
+    /// Personnes en file.
+    pub total: u32,
+    /// Places de jeu du serveur.
+    pub slots: u32,
 }
 
 /// État de la connexion.
@@ -151,6 +179,17 @@ impl UpdateNotice {
     }
 }
 
+/// Message du serveur à afficher (phase 39) : annonce, kick, ban, mute, réponse admin.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerNotice {
+    /// Type.
+    pub kind: NoticeKind,
+    /// Texte.
+    pub message: String,
+    /// Réception.
+    pub received: Instant,
+}
+
 /// Entité répliquée vue par le client.
 #[derive(Debug, Clone)]
 pub struct RemoteEntity {
@@ -170,6 +209,21 @@ struct Welcome {
     player_speed: f32,
     /// Animations des avatars 3D (marche, repos).
     avatar_clips: Option<(String, String)>,
+}
+
+/// Dernier état reçu de l'entité pilotée par ce client (phase 30 : véhicule, monture).
+///
+/// Le module de gameplay (ex. `se_vehicle`) le relit, rejoue
+/// [`NetClient::pending_inputs`] avec la même règle que le serveur et affiche le résultat :
+/// c'est la prédiction du conducteur.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlUpdate {
+    /// Tick serveur de l'instantané.
+    pub tick: u32,
+    /// Dernière entrée appliquée par le serveur dans cet état.
+    pub ack_input: u32,
+    /// Entité et état encodé.
+    pub state: ControlState,
 }
 
 /// Statistiques de prédiction (tests, titre de la fenêtre).
@@ -224,6 +278,44 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Phase 34 : transfert vers un autre shard en cours (début).
+    transferring: Option<Instant>,
+    /// Phase 34 : transferts réussis.
+    transfers: u32,
+    /// Phase 34 : décalage ajouté aux ticks du serveur (ticks continus d'un shard à l'autre).
+    tick_offset: i64,
+    /// Phase 34 : le prochain instantané fixe `tick_offset`.
+    rebase_ticks: bool,
+    /// Phase 34 : instant du dernier instantané reçu.
+    last_snapshot_at: Option<Instant>,
+    /// Phase 34 : entités de l'ancien shard pas encore confirmées par le nouveau.
+    stale: Option<(Instant, HashSet<u32>)>,
+    /// Phase 34 : ticks restants où toutes les entrées en attente sont renvoyées.
+    resend_all: u8,
+    /// Entité pilotée (véhicule) au dernier instantané : l'avatar n'est alors pas prédit
+    /// (il est assis), c'est le gameplay qui prédit l'entité pilotée.
+    control: Option<ControlUpdate>,
+    /// Phase 35 : décompression zstd, tirs, résultats de combat reçus.
+    codec: PacketCodec,
+    fire_seq: u32,
+    combat: Vec<CombatEvent>,
+    /// Phase 37 : position en file d'attente (effacée à l'entrée en jeu).
+    queue: Option<QueueStatus>,
+    /// Messages du serveur reçus (les 20 derniers).
+    notices: VecDeque<ServerNotice>,
+    chat: VecDeque<(String, String)>,
+    /// Environnement reçu du serveur, pas encore appliqué au monde (phase 22).
+    environment: Option<se_ecs::Environment>,
+    environment_pending: bool,
+    /// Phase 36 : messages de chat riches et trames de voix reçus, pas encore lus.
+    social: SocialInbox,
+}
+
+/// Phase 36 : chat et voix reçus par le client.
+#[derive(Debug, Default)]
+struct SocialInbox {
+    chat: Vec<serde_json::Value>,
+    voice: Vec<Vec<u8>>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -239,10 +331,95 @@ impl NetClient {
         self.update.as_ref()
     }
 
+    /// Messages du serveur reçus (annonces, sanctions, réponses du panneau d'admin), du plus
+    /// ancien au plus récent.
+    #[must_use]
+    pub fn notices(&self) -> &VecDeque<ServerNotice> {
+        &self.notices
+    }
+
+    /// Envoie une commande du panneau d'admin (`/kick nom raison`…) avec le jeton
+    /// d'administrateur. La réponse arrive dans [`Self::notices`]. Renvoie `false` hors jeu.
+    pub fn send_admin(&mut self, token: &str, command: &str) -> bool {
+        if self.state != ClientState::Connected {
+            return false;
+        }
+        let message = ClientMessage::Admin {
+            token: token.to_owned(),
+            command: command.to_owned(),
+        };
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(&message));
+        true
+    }
+
+    /// Envoie un message du chat (phase 41) ; le serveur le modère, puis `se_chat` l'analyse
+    /// (commandes `/me`, `/w`…) et le route (phase 36). Renvoie `false` hors jeu.
+    pub fn send_chat(&mut self, text: &str) -> bool {
+        self.send_reliable_message(&ClientMessage::Chat {
+            text: text.to_owned(),
+        })
+    }
+
+    /// Signale un joueur (phase 41). Renvoie `false` hors jeu.
+    pub fn send_report(&mut self, target: &str, reason: &str) -> bool {
+        self.send_reliable_message(&ClientMessage::Report {
+            target: target.to_owned(),
+            reason: reason.to_owned(),
+        })
+    }
+
+    /// Messages du chat reçus (auteur, texte), les 50 derniers.
+    #[must_use]
+    pub fn chat(&self) -> &VecDeque<(String, String)> {
+        &self.chat
+    }
+
+    /// Envoie des octets bruts, sans vérification : sert uniquement aux tests de
+    /// l'anti-triche (simuler un client modifié qui inonde ou falsifie ses paquets).
+    #[doc(hidden)]
+    pub fn send_raw(&mut self, reliable: bool, bytes: Vec<u8>) {
+        let channel = if reliable {
+            CHANNEL_RELIABLE
+        } else {
+            CHANNEL_UNRELIABLE
+        };
+        self.client.send_message(channel, bytes);
+    }
+
+    fn send_reliable_message(&mut self, message: &ClientMessage) -> bool {
+        if self.state != ClientState::Connected {
+            return false;
+        }
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(message));
+        true
+    }
+
     /// Paquets de ressources reçus depuis le dernier appel (JSON d'un
     /// `se_resources::ResourceBundle`), dans l'ordre d'envoi.
     pub fn drain_resources(&mut self) -> Vec<serde_json::Value> {
         std::mem::take(&mut self.resources)
+    }
+
+    /// Phase 36 : envoie une trame de voix (charge utile `se_voice`, sans l'octet de type).
+    pub fn send_voice(&mut self, payload: &[u8]) {
+        if self.state == ClientState::Connected {
+            let mut bytes = Vec::with_capacity(payload.len() + 1);
+            bytes.push(crate::protocol::KIND_VOICE_UP);
+            bytes.extend_from_slice(payload);
+            self.client.send_message(CHANNEL_UNRELIABLE, bytes);
+        }
+    }
+
+    /// Phase 36 : messages de chat reçus depuis le dernier appel (JSON `se_chat`).
+    pub fn drain_chat(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.social.chat)
+    }
+
+    /// Phase 36 : trames de voix reçues depuis le dernier appel (sans l'octet de type).
+    pub fn drain_voice(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.social.voice)
     }
 
     /// Ouvre une socket UDP locale et lance la connexion.
@@ -264,6 +441,7 @@ impl NetClient {
             accumulator: Duration::ZERO,
             input_seq: 0,
             pending: VecDeque::new(),
+            control: None,
             predicted: None,
             previous_predicted: None,
             correction: Vec2::ZERO,
@@ -274,19 +452,103 @@ impl NetClient {
             connecting_for: Duration::ZERO,
             attempts: 1,
             resources: Vec::new(),
+            social: SocialInbox::default(),
+            environment: None,
+            environment_pending: false,
             update: None,
             reconnect_since: None,
             reconnect_wait: Duration::ZERO,
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            transferring: None,
+            transfers: 0,
+            tick_offset: 0,
+            rebase_ticks: false,
+            last_snapshot_at: None,
+            stale: None,
+            resend_all: 0,
+            codec: PacketCodec::new(),
+            fire_seq: 0,
+            combat: Vec::new(),
+            queue: None,
+            notices: VecDeque::new(),
+            chat: VecDeque::new(),
         })
+    }
+
+    /// Phase 37 : position dans la file d'attente, tant que le serveur est plein.
+    #[must_use]
+    pub fn queue_status(&self) -> Option<QueueStatus> {
+        self.queue
     }
 
     /// Reconnexions automatiques réussies depuis le début.
     #[must_use]
     pub fn reconnects(&self) -> u32 {
         self.reconnects
+    }
+
+    /// Phase 34 : transferts de shard réussis (frontière de zone, instance).
+    #[must_use]
+    pub fn transfers(&self) -> u32 {
+        self.transfers
+    }
+
+    /// Phase 34 : `true` pendant un transfert de shard (l'état reste `Connected`).
+    #[must_use]
+    pub fn is_transferring(&self) -> bool {
+        self.transferring.is_some()
+    }
+
+    /// Adresse du serveur actuel (change après un transfert de shard).
+    #[must_use]
+    pub fn server_addr(&self) -> SocketAddr {
+        self.options.server
+    }
+
+    /// Phase 34 : passe sur un autre shard sans quitter la partie : nouvelle connexion avec
+    /// le jeton, monde miroir, prédiction et entrées en attente conservés.
+    fn start_transfer(&mut self, addr: SocketAddr, token: String) {
+        self.transport.disconnect();
+        let _ = self.transport.send_packets(&mut self.client);
+        self.options.server = addr;
+        self.options.session_token = Some(token);
+        match open_transport(&self.options) {
+            Ok(transport) => {
+                self.transport = transport;
+                self.client = RenetClient::new(connection_config(), false);
+                self.hello_sent = false;
+                self.connecting_for = Duration::ZERO;
+                self.silence = Duration::ZERO;
+                self.transferring = Some(Instant::now());
+            }
+            Err(err) => self.start_reconnect(err.to_string()),
+        }
+    }
+
+    /// Transfert : connexion `netcode` bloquée, on rouvre une socket ; entités périmées.
+    fn transfer_upkeep(&mut self, dt: Duration) {
+        if self.transferring.is_some() && !self.client.is_connected() {
+            self.connecting_for += dt;
+            if self.connecting_for >= CONNECT_RETRY
+                && let Some(token) = self.options.session_token.clone()
+            {
+                let addr = self.options.server;
+                self.start_transfer(addr, token);
+            }
+        }
+        if let Some((deadline, _)) = &self.stale
+            && Instant::now() >= *deadline
+            && let Some((_, stale)) = self.stale.take()
+        {
+            let player = self.player();
+            for net_id in stale {
+                if Some(net_id) != player {
+                    self.entities.remove(&net_id);
+                }
+            }
+        }
     }
 
     /// Passe en reconnexion automatique (si elle est permise), sinon en « déconnecté ».
@@ -369,14 +631,23 @@ fn open_transport(options: &ClientOptions) -> Result<NetcodeClientTransport, Net
             reason: e.to_string(),
         })?;
         let socket = LaggySocket::new(socket, options.lag).map_err(NetError::transport)?;
-        let client_id = u64::from_le_bytes(generate_random_bytes::<8>());
-        let authentication = ClientAuthentication::Unsecure {
-            socket_id: 0,
-            server_addr: options.server,
-            client_id,
-            user_data: None,
-            protocol_id: NETCODE_PROTOCOL_ID,
-        };
+        let authentication =
+            if let Some(bytes) = &options.connect_token {
+                let connect_token = renet2_netcode::ConnectToken::read(&mut bytes.as_slice())
+                    .map_err(|e| NetError::Decode {
+                        what: "jeton de connexion",
+                        reason: format!("{e:?}"),
+                    })?;
+                ClientAuthentication::Secure { connect_token }
+            } else {
+                ClientAuthentication::Unsecure {
+                    socket_id: 0,
+                    server_addr: options.server,
+                    client_id: u64::from_le_bytes(generate_random_bytes::<8>()),
+                    user_data: None,
+                    protocol_id: NETCODE_PROTOCOL_ID,
+                }
+            };
         NetcodeClientTransport::new(now_since_epoch(), authentication, socket)
             .map_err(NetError::transport)
     }
@@ -438,6 +709,41 @@ impl NetClient {
         Duration::from_secs_f64(1.0 / self.tick_rate())
     }
 
+    /// Entité pilotée et son dernier état serveur (phase 30), `None` si le joueur marche.
+    #[must_use]
+    pub fn control(&self) -> Option<&ControlUpdate> {
+        self.control.as_ref()
+    }
+
+    /// Entrées envoyées et pas encore confirmées par le serveur (numéro, entrée), dans l'ordre.
+    pub fn pending_inputs(&self) -> impl Iterator<Item = (u32, MoveInput)> + '_ {
+        self.pending.iter().copied()
+    }
+
+    /// Numéro de la dernière entrée envoyée (0 = aucune).
+    #[must_use]
+    pub fn last_input_seq(&self) -> u32 {
+        self.input_seq
+    }
+
+    /// Durée d'un tick logique (s), celle du serveur.
+    #[must_use]
+    pub fn step_seconds(&self) -> f32 {
+        self.step().as_secs_f32()
+    }
+
+    /// Fraction du tick client en cours, dans `[0, 1]` (interpolation de la prédiction).
+    #[must_use]
+    pub fn tick_alpha(&self) -> f32 {
+        ((self.accumulator.as_secs_f64() * self.tick_rate()) as f32).clamp(0.0, 1.0)
+    }
+
+    /// Entité du monde miroir qui représente `net_id` (après [`Self::sync_world`]).
+    #[must_use]
+    pub fn mirror_entity(&self, net_id: u32) -> Option<Entity> {
+        self.mirror.get(&net_id).copied()
+    }
+
     /// Avance le client de `dt` : réseau, entrées à pas fixe (`input` = touches tenues),
     /// envoi des paquets.
     pub fn update(&mut self, dt: Duration, input: MoveInput) {
@@ -462,6 +768,7 @@ impl NetClient {
         if let Err(err) = self.transport.update(dt, &mut self.client) {
             self.disconnected(format!("{err:?}"));
         }
+        self.transfer_upkeep(dt);
         if !self.client.is_connected() && self.state == ClientState::Connecting {
             self.connecting_for += dt;
             if self.connecting_for >= CONNECT_RETRY {
@@ -474,16 +781,29 @@ impl NetClient {
                 protocol_version: self.options.protocol_version,
                 name: self.options.name.clone(),
                 session_token: self.options.session_token.clone(),
+                account: self.options.account.clone(),
+                password: self.options.password.clone(),
             };
             self.client
                 .send_message(CHANNEL_RELIABLE, encode_json(&hello));
             self.hello_sent = true;
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_RELIABLE) {
-            self.on_reliable(&bytes);
+            // Phase 35 : un message peut être un lot (compressé ou non) de messages JSON.
+            match self.codec.unpack_reliable(&bytes) {
+                Ok(messages) => {
+                    for message in messages {
+                        self.on_reliable(&message);
+                    }
+                }
+                Err(err) => eprintln!("réseau : {err}"),
+            }
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
-            if let Ok(snapshot) = Snapshot::decode(&bytes) {
+            let bytes = self.codec.unpack_unreliable(&bytes).unwrap_or_default();
+            if let Some((&crate::protocol::KIND_VOICE_DOWN, payload)) = bytes.split_first() {
+                self.social.voice.push(payload.to_vec());
+            } else if let Ok(snapshot) = Snapshot::decode(&bytes) {
                 self.silence = Duration::ZERO;
                 self.on_snapshot(&snapshot);
             }
@@ -554,12 +874,24 @@ impl NetClient {
         }
         let dt = self.step().as_secs_f32();
         self.previous_predicted = Some(predicted);
-        self.predicted = Some(self.step_input(predicted, input, dt, speed));
+        // Au volant, l'entrée conduit le véhicule (prédit par le gameplay) : l'avatar, assis,
+        // ne marche pas.
+        if self.control.is_none() {
+            self.predicted = Some(self.step_input(predicted, input, dt, speed));
+        }
+        // Après un transfert : toutes les entrées non confirmées, pour que le nouveau shard
+        // reprenne la suite exacte.
+        let take = if self.resend_all > 0 && self.transferring.is_none() {
+            self.resend_all -= 1;
+            MAX_PENDING_INPUTS
+        } else {
+            INPUT_REDUNDANCY
+        };
         let recent: Vec<(u32, MoveInput)> = self
             .pending
             .iter()
             .rev()
-            .take(INPUT_REDUNDANCY)
+            .take(take)
             .rev()
             .copied()
             .collect();
@@ -600,7 +932,18 @@ impl NetClient {
                 idle_clip,
                 ..
             } => {
-                if self.reconnect_since.take().is_some() {
+                if self.transferring.take().is_some() {
+                    // Phase 34 : nouveau shard, même partie. Rien n'est oublié : les ticks
+                    // du nouveau serveur sont recalés, les entités qu'il n'annonce pas sont
+                    // retirées après `TRANSFER_STALE_AFTER`.
+                    self.transfers += 1;
+                    self.rebase_ticks = true;
+                    self.resend_all = TRANSFER_RESEND_TICKS;
+                    self.stale = Some((
+                        Instant::now() + TRANSFER_STALE_AFTER,
+                        self.entities.keys().copied().collect(),
+                    ));
+                } else if self.reconnect_since.take().is_some() {
                     // Nouvelle session (peut-être un nouveau serveur) : tout ce qui vient de
                     // l'ancienne est oublié ; les apparitions suivent ce message.
                     self.reconnects += 1;
@@ -608,11 +951,13 @@ impl NetClient {
                     self.mirror_reset = true;
                     self.clock = ServerClock::default();
                     self.last_snapshot_tick = 0;
+                    self.tick_offset = 0;
                     self.pending.clear();
                     self.input_seq = 0;
                     self.predicted = None;
                     self.previous_predicted = None;
                     self.correction = Vec2::ZERO;
+                    self.control = None;
                 }
                 self.welcome = Some(Welcome {
                     client_id,
@@ -625,12 +970,21 @@ impl NetClient {
                 self.state = ClientState::Connected;
                 self.silence = Duration::ZERO;
                 self.update = None;
+                self.queue = None;
             }
             ServerMessage::Reject { message, .. } => {
                 self.state = ClientState::Rejected(message);
                 self.client.disconnect();
             }
             ServerMessage::Spawn { net_id, components } => {
+                if let Some((_, stale)) = &mut self.stale {
+                    stale.remove(&net_id);
+                }
+                if let Some(entity) = self.entities.get_mut(&net_id) {
+                    // Déjà connue (transfert de shard) : l'interpolation continue.
+                    entity.components = components;
+                    return;
+                }
                 let mut buffer = InterpolationBuffer::default();
                 if let Some(pose) = pose_of(&components) {
                     buffer.push_pose(f64::from(self.last_snapshot_tick), pose);
@@ -653,6 +1007,21 @@ impl NetClient {
                 self.entities.remove(&net_id);
             }
             ServerMessage::Resource { bundle } => self.resources.push(bundle),
+            ServerMessage::Environment { environment } => {
+                self.environment = Some(environment);
+                self.environment_pending = true;
+            }
+            ServerMessage::ChatMessage { message } => {
+                // Vue simple (auteur, texte) de la phase 41, en plus du message complet.
+                let field = |k: &str| message.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+                if let (Some(from), Some(text)) = (field("from_name"), field("text")) {
+                    self.chat.push_back((from, text));
+                    while self.chat.len() > 50 {
+                        self.chat.pop_front();
+                    }
+                }
+                self.social.chat.push(message);
+            }
             ServerMessage::UpdateAnnounce {
                 seconds_left,
                 message,
@@ -664,6 +1033,27 @@ impl NetClient {
                     restarting: false,
                 });
             }
+            ServerMessage::Notice { kind, message } => {
+                if matches!(kind, NoticeKind::Kick | NoticeKind::Ban) {
+                    // Expulsé : pas de reconnexion automatique avec le jeton.
+                    self.state = ClientState::Rejected(message.clone());
+                    self.client.disconnect();
+                }
+                self.notices.push_back(ServerNotice {
+                    kind,
+                    message,
+                    received: Instant::now(),
+                });
+                while self.notices.len() > 20 {
+                    self.notices.pop_front();
+                }
+            }
+            ServerMessage::Chat { from, text } => {
+                self.chat.push_back((from, text));
+                while self.chat.len() > 50 {
+                    self.chat.pop_front();
+                }
+            }
             ServerMessage::Restarting { message } => {
                 self.update = Some(UpdateNotice {
                     message,
@@ -673,21 +1063,86 @@ impl NetClient {
                 // Le serveur s'arrête : inutile d'attendre la fin du délai de `netcode`.
                 self.start_reconnect("le serveur redémarre".to_owned());
             }
+            ServerMessage::Transfer {
+                addr,
+                session_token,
+            } => self.start_transfer(addr, session_token),
+            ServerMessage::Combat(event) => self.combat.push(event),
+            ServerMessage::Queued {
+                position,
+                total,
+                slots,
+            } => {
+                self.queue = Some(QueueStatus {
+                    position,
+                    total,
+                    slots,
+                });
+            }
         }
     }
 
+    /// Phase 35 : tire vers `aim` (m). Le serveur rembobine les cibles au tick affiché
+    /// maintenant par ce client ([`Self::render_tick`]) et décide seul du résultat
+    /// (lu avec [`Self::drain_combat_events`]). Renvoie le numéro du tir, `None` si le
+    /// client n'est pas en jeu.
+    pub fn fire(&mut self, aim: Vec2) -> Option<u32> {
+        self.fire_at_tick(aim, self.render_tick()?)
+    }
+
+    /// Comme [`Self::fire`] avec un tick affiché imposé (tests de triche).
+    pub fn fire_at_tick(&mut self, aim: Vec2, render_tick: f64) -> Option<u32> {
+        if self.state != ClientState::Connected {
+            return None;
+        }
+        self.fire_seq = self.fire_seq.wrapping_add(1);
+        let message = ClientMessage::Fire {
+            seq: self.fire_seq,
+            aim: aim.to_array(),
+            render_tick,
+        };
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(&message));
+        Some(self.fire_seq)
+    }
+
+    /// Résultats de combat reçus depuis le dernier appel (tirs de ce joueur, touches sur
+    /// les entités visibles).
+    pub fn drain_combat_events(&mut self) -> Vec<CombatEvent> {
+        std::mem::take(&mut self.combat)
+    }
+
     fn on_snapshot(&mut self, snapshot: &Snapshot) {
-        if snapshot.tick <= self.last_snapshot_tick {
+        if self.transferring.is_some() {
+            return; // reste de l'ancien shard
+        }
+        if std::mem::take(&mut self.rebase_ticks) {
+            // Premier instantané d'un nouveau shard : ses ticks prolongent ceux de l'ancien.
+            let elapsed = self
+                .last_snapshot_at
+                .map_or(1.0, |at| at.elapsed().as_secs_f64() * self.tick_rate());
+            let expected = i64::from(self.last_snapshot_tick) + (elapsed.round() as i64).max(1);
+            self.tick_offset = expected - i64::from(snapshot.tick);
+        }
+        let mapped = (i64::from(snapshot.tick) + self.tick_offset).clamp(0, i64::from(u32::MAX));
+        let snapshot_tick = mapped as u32;
+        if snapshot_tick <= self.last_snapshot_tick {
             return; // en retard ou dupliqué
         }
+        self.last_snapshot_at = Some(Instant::now());
         let previous = (self.last_snapshot_tick > 0).then(|| f64::from(self.last_snapshot_tick));
-        self.last_snapshot_tick = snapshot.tick;
+        self.last_snapshot_tick = snapshot_tick;
         self.stats.snapshots += 1;
-        let tick = f64::from(snapshot.tick);
+        let tick = f64::from(snapshot_tick);
         // Instant affiché à l'écran juste avant cet instantané (voir `push_after`).
         let shown = self.render_tick();
         self.clock.observe(tick);
         self.three_d = snapshot.dimension == SNAPSHOT_DIMENSION_3D;
+        self.control = snapshot.control.clone().map(|state| ControlUpdate {
+            tick: snapshot.tick,
+            ack_input: snapshot.ack_input,
+            state,
+        });
         let player = self.player();
         for e in snapshot.own.iter().chain(&snapshot.entities) {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
@@ -716,8 +1171,10 @@ impl NetClient {
         }
         let dt = self.step().as_secs_f32();
         let mut replayed = server;
-        for (_, input) in &self.pending {
-            replayed = self.step_input(replayed, *input, dt, speed);
+        if self.control.is_none() {
+            for (_, input) in &self.pending {
+                replayed = self.step_input(replayed, *input, dt, speed);
+            }
         }
         match self.predicted {
             None => {
@@ -771,16 +1228,50 @@ impl NetClient {
         }
     }
 
+    /// Tick serveur (fractionnaire) affiché pour les entités interpolées : horloge serveur
+    /// estimée moins le délai d'interpolation. Phase 31 : horloge commune des animations
+    /// synchronisées (interactions à deux).
+    #[must_use]
+    pub fn display_tick(&self) -> Option<f64> {
+        self.render_tick()
+    }
+
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
-    /// moins le délai d'interpolation.
-    fn render_tick(&self) -> Option<f64> {
+    /// moins le délai d'interpolation (envoyé avec les tirs, phase 35).
+    #[must_use]
+    pub fn render_tick(&self) -> Option<f64> {
         let delay_ticks = self.options.interpolation_delay.as_secs_f64() * self.tick_rate();
         self.clock.now().map(|now| now - delay_ticks)
     }
 
+    /// Dernier environnement (heure, météo…) reçu du serveur.
+    #[must_use]
+    pub fn environment(&self) -> Option<se_ecs::Environment> {
+        self.environment
+    }
+
+    /// Recopie l'environnement reçu dans le monde (une entité `Environment`, créée au
+    /// besoin) ; ensuite le moteur l'avance seul à chaque tick.
+    fn apply_environment(&mut self, world: &mut World) {
+        if !std::mem::take(&mut self.environment_pending) {
+            return;
+        }
+        let Some(env) = self.environment else {
+            return;
+        };
+        let mut query = world.query::<&mut se_ecs::Environment>();
+        if let Some(mut current) = query.iter_mut(world).next() {
+            *current = env;
+        } else {
+            world.spawn((env, se_ecs::Name("environnement (serveur)".to_owned())));
+        }
+    }
+
     /// Recopie les entités répliquées dans `world` (monde miroir pour le rendu) : apparitions,
     /// disparitions, composants, et `Transform` affiché.
+    /// Phase 22 : applique aussi l'environnement reçu du serveur.
     pub fn sync_world(&mut self, world: &mut World, registry: &ComponentRegistry) {
+        self.apply_environment(world);
         if std::mem::take(&mut self.mirror_reset) {
             for (_, entity) in self.mirror.drain() {
                 world.despawn(entity);
@@ -808,6 +1299,11 @@ impl NetClient {
             };
             for (name, value) in &remote.components {
                 if name == TRANSFORM || name == TRANSFORM3D {
+                    continue;
+                }
+                // `null` : composant retiré par le serveur (phase 31).
+                if value.is_null() {
+                    let _ = registry.remove(&mut entity_mut, name);
                     continue;
                 }
                 // Réécrit seulement si la valeur a changé (évite des allocations inutiles) ;
