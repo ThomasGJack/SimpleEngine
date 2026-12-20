@@ -5,6 +5,8 @@
 
 Dernière mise à jour : phase 32 (créateur de personnage), après les phases 25, 31, 34, 59 et 60
 
+Fichiers racine : `README.md` (présentation), `LICENSE.md` (PolyForm Noncommercial 1.0.0), `CONTRIBUTING.md` (issues, PR, licence des contributions).
+
 ---
 
 ## Crates
