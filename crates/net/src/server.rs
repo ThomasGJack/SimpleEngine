@@ -48,7 +48,7 @@ use crate::movement::{
 };
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, ControlState, FLAG_AVATAR, FLAG_MOVING,
-    InputFrame, NETCODE_PROTOCOL_ID, POSITION_STEP, PROTOCOL_VERSION, RejectReason,
+    InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, POSITION_STEP, PROTOCOL_VERSION, RejectReason,
     SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES_3D, ServerMessage,
     Snapshot, SnapshotEntity, connection_config, decode_json, encode_json, entry_size_for,
     quantize_angle,
@@ -83,6 +83,27 @@ pub const PACKET_OVERHEAD: usize = 28 + 40;
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
 pub type SessionToken = String;
 
+/// Filtre d'entrée (phase 39) : reçoit le nom et le jeton présenté, renvoie un message de
+/// refus (joueur banni) ou `None` pour laisser entrer.
+pub type JoinFilter = Box<dyn FnMut(&str, Option<&str>) -> Option<String>>;
+
+/// Ce que l'administration sait d'un joueur ou d'un bot en jeu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewerInfo {
+    /// Entité contrôlée.
+    pub net_id: u32,
+    /// Entité ECS.
+    pub entity: Entity,
+    /// Nom.
+    pub name: String,
+    /// `true` pour un bot.
+    pub bot: bool,
+    /// Connexion (vrais joueurs).
+    pub client_id: Option<u64>,
+    /// Jeton de session (vrais joueurs).
+    pub token: Option<SessionToken>,
+}
+
 /// Événements à afficher / journaliser par le binaire serveur.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ServerEvent {
@@ -96,6 +117,19 @@ pub enum ServerEvent {
         net_id: u32,
         /// Session reprise grâce au jeton.
         resumed: bool,
+    },
+    /// Commande du panneau d'admin en jeu (phase 39), à vérifier puis exécuter.
+    AdminCommand {
+        /// Connexion.
+        client_id: u64,
+        /// Entité du joueur.
+        net_id: u32,
+        /// Nom du joueur.
+        name: String,
+        /// Jeton d'administrateur présenté.
+        token: String,
+        /// Ligne de commande.
+        command: String,
     },
     /// Handshake refusé.
     Rejected {
@@ -290,6 +324,7 @@ pub struct NetServer {
     departed: Vec<PlayerSession>,
     /// Contrôle des véhicules / montures (phase 30), s'il est branché.
     control_hook: Option<Box<dyn ControlHook>>,
+    join_filter: Option<JoinFilter>,
 }
 
 fn now_since_epoch() -> Duration {
@@ -405,6 +440,7 @@ impl NetServer {
             session_loader: None,
             departed: Vec::new(),
             control_hook: None,
+            join_filter: None,
         })
     }
 
@@ -713,11 +749,27 @@ impl NetServer {
     }
 
     fn on_reliable(&mut self, client_id: u64, bytes: &[u8], world: &mut World) {
-        let awaiting = self
-            .clients
-            .get(&client_id)
-            .is_some_and(|s| matches!(s.state, SlotState::AwaitingHello { .. }));
-        if !awaiting {
+        let playing = match self.clients.get(&client_id).map(|s| &s.state) {
+            Some(SlotState::AwaitingHello { .. }) => None,
+            Some(SlotState::Playing { net_id, .. }) => Some(*net_id),
+            _ => return,
+        };
+        if let Some(net_id) = playing {
+            // En jeu : seul le message `admin` (panneau d'admin) est attendu.
+            if let Ok(ClientMessage::Admin { token, command }) = decode_json(bytes, "admin") {
+                let name = self
+                    .viewers
+                    .get(&net_id)
+                    .map(|v| v.name.clone())
+                    .unwrap_or_default();
+                self.events.push(ServerEvent::AdminCommand {
+                    client_id,
+                    net_id,
+                    name,
+                    token,
+                    command: command.chars().take(500).collect(),
+                });
+            }
             return;
         }
         let hello: ClientMessage = match decode_json(bytes, "hello") {
@@ -747,9 +799,24 @@ impl NetServer {
             protocol_version,
             name,
             session_token,
-        } = hello;
+        } = hello
+        else {
+            self.reject(
+                client_id,
+                RejectReason::InvalidHello {
+                    detail: "premier message attendu : hello".into(),
+                },
+            );
+            return;
+        };
         if protocol_version != PROTOCOL_VERSION {
             self.reject(client_id, version_reason(protocol_version));
+            return;
+        }
+        if let Some(filter) = self.join_filter.as_mut()
+            && let Some(message) = filter(name.trim(), session_token.as_deref())
+        {
+            self.reject(client_id, RejectReason::Banned { message });
             return;
         }
         self.accept(client_id, name, session_token, world);
@@ -940,6 +1007,143 @@ impl NetServer {
             ids.push(net_id);
         }
         ids
+    }
+
+    /// Phase 43 : donne un but à un bot (piloté par une IA via MCP), ou le rend à la marche au
+    /// hasard avec `None`. Renvoie le nom du bot.
+    ///
+    /// # Errors
+    /// Message lisible si `net_id` n'est pas un bot, avec les bots existants.
+    pub fn set_bot_goal(&mut self, net_id: u32, goal: Option<Vec2>) -> Result<String, String> {
+        match self.viewers.get_mut(&net_id) {
+            Some(Viewer {
+                kind: ViewerKind::Bot { brain },
+                name,
+                ..
+            }) => {
+                brain.set_goal(goal);
+                Ok(name.clone())
+            }
+            _ => {
+                let mut bots: Vec<u32> = self
+                    .viewers
+                    .iter()
+                    .filter(|(_, v)| matches!(v.kind, ViewerKind::Bot { .. }))
+                    .map(|(id, _)| *id)
+                    .collect();
+                bots.sort_unstable();
+                let shown: Vec<String> = bots.iter().take(20).map(u32::to_string).collect();
+                Err(format!(
+                    "bot {net_id} introuvable ; bots existants ({}) : {}{}",
+                    bots.len(),
+                    if shown.is_empty() {
+                        "aucun (spawn_bots d'abord)".to_owned()
+                    } else {
+                        shown.join(", ")
+                    },
+                    if bots.len() > 20 { "…" } else { "" }
+                ))
+            }
+        }
+    }
+
+    /// But actuel d'un bot (`None` : marche au hasard ou pas un bot).
+    #[must_use]
+    pub fn bot_goal(&self, net_id: u32) -> Option<Vec2> {
+        match self.viewers.get(&net_id).map(|v| &v.kind) {
+            Some(ViewerKind::Bot { brain }) => brain.goal(),
+            _ => None,
+        }
+    }
+
+    /// Branche le filtre d'entrée (bans, phase 39), appelé à chaque `hello` valide.
+    pub fn set_join_filter(&mut self, filter: JoinFilter) {
+        self.join_filter = Some(filter);
+    }
+
+    /// Joueurs et bots en jeu (administration).
+    #[must_use]
+    pub fn viewers_info(&self) -> Vec<ViewerInfo> {
+        self.viewers
+            .keys()
+            .filter_map(|id| self.viewer_info(*id))
+            .collect()
+    }
+
+    /// Un joueur ou bot en jeu.
+    #[must_use]
+    pub fn viewer_info(&self, net_id: u32) -> Option<ViewerInfo> {
+        let viewer = self.viewers.get(&net_id)?;
+        let (bot, client_id) = match viewer.kind {
+            ViewerKind::Remote { client_id } => (false, Some(client_id)),
+            ViewerKind::Bot { .. } => (true, None),
+        };
+        let token = client_id.and_then(|id| match &self.clients.get(&id)?.state {
+            SlotState::Playing { token, .. } => Some(token.clone()),
+            _ => None,
+        });
+        Some(ViewerInfo {
+            net_id,
+            entity: viewer.entity,
+            name: viewer.name.clone(),
+            bot,
+            client_id,
+            token,
+        })
+    }
+
+    /// Envoie un message à afficher à un joueur (sans effet pour un bot). Renvoie `true`
+    /// si un vrai client l'a reçu.
+    pub fn notify(&mut self, net_id: u32, kind: NoticeKind, message: &str) -> bool {
+        let Some(ViewerKind::Remote { client_id }) = self.viewers.get(&net_id).map(|v| &v.kind)
+        else {
+            return false;
+        };
+        let client_id = *client_id;
+        self.send_reliable(
+            client_id,
+            &ServerMessage::Notice {
+                kind,
+                message: message.to_owned(),
+            },
+        );
+        true
+    }
+
+    /// Annonce à tous les joueurs en jeu. Renvoie le nombre de destinataires.
+    pub fn announce(&mut self, message: &str) -> usize {
+        self.broadcast(&ServerMessage::Notice {
+            kind: NoticeKind::Announce,
+            message: message.to_owned(),
+        })
+    }
+
+    /// Retire un joueur du jeu (kick, ban) : un bot disparaît tout de suite ; un vrai
+    /// joueur reçoit `message` puis sa connexion est coupée ~0,5 s plus tard (sa session
+    /// est sauvegardée comme pour une déconnexion normale). Renvoie le nom retiré.
+    pub fn remove_viewer(
+        &mut self,
+        world: &mut World,
+        net_id: u32,
+        kind: NoticeKind,
+        message: &str,
+    ) -> Option<String> {
+        let viewer = self.viewers.get(&net_id)?;
+        let name = viewer.name.clone();
+        match viewer.kind {
+            ViewerKind::Bot { .. } => {
+                if let Some(v) = self.viewers.remove(&net_id) {
+                    world.despawn(v.entity);
+                }
+            }
+            ViewerKind::Remote { client_id } => {
+                self.notify(net_id, kind, message);
+                self.transport.send_packets(&mut self.server);
+                // `on_disconnect` (événement renet) fera le ménage habituel.
+                self.server.disconnect(client_id);
+            }
+        }
+        Some(name)
     }
 
     /// Retire `count` bots (les plus récents), ou tous si `None`. Renvoie le nombre retiré.

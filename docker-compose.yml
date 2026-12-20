@@ -1,0 +1,34 @@
+# Serveur SimpleEngine + PostgreSQL (phase 40).
+#   docker compose up -d --build
+# Sans base de données : supprimer le service `db` et ajouter `--no-database` à `command`.
+services:
+  server:
+    build: .
+    image: simpleengine-server
+    restart: unless-stopped
+    ports:
+      - "5000:5000/udp"
+    volumes:
+      - se-data:/data
+    environment:
+      SE_DATABASE_URL: postgres://simpleengine:simpleengine@db:5432/simpleengine
+      # Sauvegardes S3 (facultatif) :
+      # SE_S3_ENDPOINT: https://s3.example.com
+      # SE_S3_BUCKET: sauvegardes
+      # SE_S3_ACCESS_KEY: ...
+      # SE_S3_SECRET_KEY: ...
+    command: ["--backup-every", "60"]
+    depends_on:
+      - db
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: simpleengine
+      POSTGRES_PASSWORD: simpleengine
+      POSTGRES_DB: simpleengine
+    volumes:
+      - se-db:/var/lib/postgresql/data
+volumes:
+  se-data:
+  se-db:

@@ -25,8 +25,9 @@ use crate::movement::MoveInput;
 /// Version du protocole de jeu. À incrémenter à chaque changement incompatible des messages.
 /// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`) ; 3 = phase 13
 /// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés) ;
-/// 5 = phase 30 (boutons dans les entrées, état de l'entité pilotée dans l'instantané).
-pub const PROTOCOL_VERSION: u32 = 5;
+/// 5 = phase 39 (`notice`, `admin`, refus `banned`).
+/// 6 = phase 30 (boutons dans les entrées, état de l'entité pilotée dans l'instantané).
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -78,6 +79,32 @@ pub enum ClientMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_token: Option<String>,
     },
+    /// Commande du panneau d'admin en jeu (phase 39), ex. `/ban bot_0003 2h triche`.
+    /// Le serveur vérifie le jeton d'administrateur (`admin.toml`) et le rôle.
+    Admin {
+        /// Jeton d'administrateur (jamais stocké côté serveur, seulement son empreinte).
+        token: String,
+        /// Ligne de commande.
+        command: String,
+    },
+}
+
+/// Type d'un message [`ServerMessage::Notice`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeKind {
+    /// Annonce d'un administrateur à tous les joueurs.
+    Announce,
+    /// Le joueur est expulsé (la connexion va être coupée).
+    Kick,
+    /// Le joueur est banni (la connexion va être coupée).
+    Ban,
+    /// Le joueur est rendu muet / retrouve la parole.
+    Mute,
+    /// Réponse à une commande du panneau d'admin.
+    Admin,
+    /// Information du serveur (rollback appliqué…).
+    Info,
 }
 
 /// Raison d'un refus de connexion.
@@ -103,6 +130,11 @@ pub enum RejectReason {
         /// Détail.
         detail: String,
     },
+    /// Joueur banni (phase 39).
+    Banned {
+        /// Texte de la sanction (durée restante, raison).
+        message: String,
+    },
 }
 
 impl RejectReason {
@@ -119,6 +151,7 @@ impl RejectReason {
             Self::InvalidHello { detail } => {
                 format!("Connexion refusée par le serveur : premier message invalide ({detail}).")
             }
+            Self::Banned { message } => message.clone(),
         }
     }
 }
@@ -195,6 +228,14 @@ pub enum ServerMessage {
     /// affiche l'écran de mise à jour et se reconnecte seul.
     Restarting {
         /// Message affiché aux joueurs.
+        message: String,
+    },
+    /// Message du serveur affiché au joueur (phase 39) : annonce, expulsion, ban, mute,
+    /// réponse du panneau d'admin.
+    Notice {
+        /// Type.
+        kind: NoticeKind,
+        /// Texte.
         message: String,
     },
 }
