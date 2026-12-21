@@ -569,3 +569,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Apprentissage en partie | Désactivé par défaut ; section `[brain_learning]` du `.seserver` ; ES « en miroir » sur la population (ids pairs θ+σε, impairs θ−σε), seulement les cerveaux listés, écart des poids au gelé ≤ `max_change`, pause si le budget CPU moyen est dépassé, retour automatique au gelé si la satisfaction baisse trois fenêtres de suite ; le `.sebrain` n'est jamais réécrit ; `brain_learning_reset` revient au gelé | Demande de la roadmap : borné, sûr, réversible en un clic. Seule la pause de budget dépend de la machine (comme la mesure de vitesse des dialogues) |
 | Machine faible | ≤ 2 cœurs ou < 6 Go de mémoire (lue sans code natif : `/proc/meminfo`, `sysctl`) ; petit modèle si sa vitesse mesurée dépasse 2 × le minimum sur machine faible, sinon micro, sinon dialogues écrits (`TalkNpc.written`) | Le jeu tourne à côté des dialogues ; marche partout sans dépendance |
 | Modèle micro | `assets/talk/micro.setalk` : 0,95 M de paramètres (dim 128, 4 blocs), ≈ 1 Mo, note générique 0,77 | Pour les petites machines ; même format et même ancrage que le petit modèle |
+
+## Langues et accessibilité (phase 64)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Langues livrées | fr, en, es, de, it, pt-BR, ru, pl, ja, zh-CN ; référence des traductions = `en` | Les 10 marchés Steam principaux ; l'anglais sert de secours |
+| Traduction | Faite par l'IA connectée en MCP (`list_missing_translations` → `set_translations`), aucune API de traduction payante | Pilotage par l'IA sans clé ni coût ; les arguments `{…}` et les pluriels sont vérifiés par le moteur |
+| Pluriel | Suffixes de clé `.one/.few/.many/.other` (CLDR simplifié aux entiers), `{count}` formaté selon la langue | Lisible dans le JSON, sans format ICU à apprendre |
+| Textes du moteur | `crates/i18n/locales/*.json`, intégrés au binaire (`include_str!`) ; un jeu les complète sans les écraser (`merge_missing`) | Toujours disponibles, même sans assets |
+| Polices | Manrope (latin, cyrillique) + Noto Sans SC en secours, sous-ensemble GB2312 + JIS X 0208 + kana, graisse 600 figée (3,4 Mo, OFL) | La police complète fait 17,8 Mo ; le sous-ensemble couvre le japonais et le chinois courants |
+| Daltonisme | Matrice 3×3 dans le shader des sprites (fond inclus) : identique à un post-traitement car le mélange alpha est linéaire ; correction (daltonisation) pour les joueurs, simulation (Machado 2009) pour les créateurs et `screenshot` + `color_vision` | Aucun passage de rendu en plus ; l'IA vérifie la lisibilité d'un jeu sur une capture |
+| Dépendance ajoutée hors liste | `sys-locale` 0.3 (langue de l'interface Windows / macOS, sans `unsafe` dans notre code) | Windows n'expose pas la langue par variables d'environnement ; le workspace interdit `unsafe` |
+| Limites | Filtre de couleur sur l'image 2D et l'UI (pas encore sur le rendu 3D) ; pas de lecteur d'écran ; pas d'écriture de droite à gauche (aucune langue livrée n'en a besoin) | Hors des 10 langues et du rendu 2D actuel |

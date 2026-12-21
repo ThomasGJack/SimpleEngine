@@ -2,6 +2,8 @@
 
 struct Camera {
     view_proj: mat4x4<f32>,
+    // Filtre de couleur d'accessibilité (daltonisme…), identité par défaut.
+    color_matrix: mat3x3<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -45,5 +47,6 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return textureSample(sprite_texture, sprite_sampler, in.uv) * in.color;
+    let c = textureSample(sprite_texture, sprite_sampler, in.uv) * in.color;
+    return vec4<f32>(camera.color_matrix * c.rgb, c.a);
 }
