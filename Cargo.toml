@@ -77,6 +77,9 @@ thiserror = "2"
 # Phase 2 : ECS, scènes
 # Phase 98 : `debug` donne le vrai nom des systèmes (profil du tick, messages d'erreur).
 bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug"] }
+# Phase 98 : réserve de fils persistants du parallélisme déterministe (`se_core::par`),
+# sous-crate de bevy_ecs déjà dans l'arbre.
+bevy_tasks = { version = "0.20", default-features = false, features = ["multi_threaded"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 
