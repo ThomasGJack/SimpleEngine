@@ -11,6 +11,7 @@
 //!
 //! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
 //! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
+//! Phase 71 : Myriade, milliers de lumières ombrées ([`MyriadeStats`], réglages [`Myriade`]).
 //! Phase 70 : Lueur, éclairage global dynamique ([`LueurStats`], réglages [`Lueur`]).
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
@@ -28,6 +29,7 @@ mod maille;
 mod massive;
 mod material;
 mod model;
+mod myriade;
 mod nature;
 mod post;
 mod raytrace;
@@ -70,14 +72,19 @@ pub use massive::{
 };
 pub use material::{MaterialOverride, ShaderId, ShadingModel, SurfacePattern};
 pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
+pub use myriade::{
+    CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
+    MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, MyriadeStats, build_clusters,
+    cluster_index, depth_slice,
+};
 pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
     sun_transmittance,
 };
 pub use post::{
     AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
-    Lueur, LueurMode, MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows,
-    SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality, Reflections, ShadowFilter,
+    Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
 };
 pub use raytrace::PathTraceSettings;
 pub use renderer::{
