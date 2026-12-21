@@ -61,7 +61,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "bandwidth_report",
-            description: "Bande passante par client sur la dernière seconde (phase 35) : octets/s envoyés (après zstd, surcoût UDP compris) et avant compression, taux de compression, entités mises à jour par seconde, octets par entité, budget (octets/s), apparitions en attente. Moyenne / max / budget global, mode (`optimized` ou `legacy` phase 9). `bots: false` masque les bots ; trié du plus servi au moins servi, `limit` lignes (défaut 20).",
+            description: "Bande passante par client sur la dernière seconde (phases 35 et 100) : octets/s envoyés (après zstd, surcoût UDP compris) et avant compression, taux de compression, entités mises à jour par seconde, octets par entité, budget (octets/s), apparitions en attente ; phase 100 : part instantanés / messages fiables, mises à jour par couche d'intérêt (near = proche, visible, audible, peripheral = derrière et silencieux), octets économisés par le delta par champ des instantanés et par les correctifs de composants (`patch`), mises à jour retenues pour regroupement, facteur de congestion (1 = budget entier, baisse quand le client perd des paquets) et pertes mesurées. Moyenne / max / budget global, mode (`optimized` ou `legacy` phase 9). `bots: false` masque les bots ; trié du plus servi au moins servi, `limit` lignes (défaut 20).",
             schema: object(
                 json!({ "bots": { "type": "boolean" }, "limit": { "type": "integer", "minimum": 1, "maximum": 500 } }),
                 &[],
@@ -450,6 +450,9 @@ fn bandwidth_report(game: &GameServer, args: &Map<String, Value>) -> Out {
                 "visible": s.visible,
                 "pending_spawns": s.pending_spawns,
                 "bandwidth": s.bandwidth,
+                "detail": detail_json(&s.detail),
+                "congestion_factor": round2(f64::from(s.congestion_factor)),
+                "packet_loss": s.packet_loss.map(round2),
             })
         })
         .collect();
@@ -473,10 +476,38 @@ fn bandwidth_report(game: &GameServer, args: &Map<String, Value>) -> Out {
         "entity_updates_per_sec_avg": round1(avg(&|s| s.bandwidth.entity_updates_per_sec as f64)),
         "bytes_per_entity_avg": round2(avg(&|s| s.bandwidth.bytes_per_entity)),
         "default_budget_bytes_per_sec": game.net.config().client_budget_bytes_per_sec,
+        "field_delta_saved_kb_avg": round2(avg(&|s| s.detail.field_delta_saved_bytes_per_sec as f64) / 1000.0),
+        "patch_saved_kb_avg": round2(avg(&|s| s.detail.patch_saved_bytes_per_sec as f64) / 1000.0),
+        "layer_updates_per_sec_avg": se_net::InterestLayer::ALL
+            .iter()
+            .map(|l| (l.name().to_owned(), json!(round1(avg(&|s| s.detail.layer_updates_per_sec[l.index()] as f64)))))
+            .collect::<Map<String, Value>>(),
         "shown": rows.len(),
         "per_client": rows,
     });
     Ok((vec![ToolContent::Json(value)], summary))
+}
+
+/// Détail phase 100 d'un client, couches nommées.
+fn detail_json(d: &se_net::DetailSummary) -> Value {
+    let layers: Map<String, Value> = se_net::InterestLayer::ALL
+        .iter()
+        .map(|l| {
+            (
+                l.name().to_owned(),
+                json!(d.layer_updates_per_sec[l.index()]),
+            )
+        })
+        .collect();
+    json!({
+        "snapshot_bytes_per_sec": d.snapshot_bytes_per_sec,
+        "reliable_bytes_per_sec": d.reliable_bytes_per_sec,
+        "layer_updates_per_sec": layers,
+        "field_delta_saved_bytes_per_sec": d.field_delta_saved_bytes_per_sec,
+        "patch_saved_bytes_per_sec": d.patch_saved_bytes_per_sec,
+        "held_updates_per_sec": d.held_updates_per_sec,
+        "reliable_messages_per_sec": d.reliable_messages_per_sec,
+    })
 }
 
 fn round2(v: f64) -> f64 {

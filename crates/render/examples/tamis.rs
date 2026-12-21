@@ -3,7 +3,8 @@
 //!
 //! `cargo run --release -p se_render --example tamis -- [--scene dense|ville]
 //! [--objects N] [--low|--high] [--size 1920x1080] [--fsr 0.67] [--no-cull]
-//! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]`
+//! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]
+//! [--detail] [--no-lod] [--no-hlod] [--no-early] [--no-spread] [--latency N]`
 //!
 //! - `dense` : 1000 cubes opaques serrés devant la caméra (banc de la phase 75).
 //! - `ville` : `--objects` objets (50 000 par défaut) sur une ville de 1 km, caméra dans
@@ -11,15 +12,82 @@
 //! - `--capture` : images isolées (`continuous = false`), comme une capture d'écran :
 //!   toutes les sondes et Lueur repartent de zéro à chaque image (ancien banc Vitrail).
 //! - `--no-cull` : tout est dessiné dans chaque vue (référence « avant »).
+//! - `--detail` (phase 92) : le mobilier de la ville devient des objets détaillés (rochers
+//!   et bornes lisses de 2 000 à 4 600 triangles) au lieu de cubes.
+//! - `--no-lod` : toujours le modèle complet (référence « avant » de la phase 92).
+//! - `--no-hlod` : pas de fusion des carrés lointains (HLOD).
+//! - Phase 97 : `--no-early` coupe la soumission anticipée de Lueur, `--no-spread` met à
+//!   jour toutes les cascades de Lueur à chaque image ; `--latency N` garde N images en
+//!   vol comme un jeu (sans : attente du GPU après chaque image, temps de bout en bout).
+//!   Le temps de chaque image donne la médiane, le 99ᵉ centile et les saccades.
 
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
-    Camera3d, Frame3d, MaterialOverride, ModelData, ModelInstance, OffscreenRenderer, PointLight,
-    PostSettings, Quality, Upscaling,
+    Camera3d, Frame3d, FrameStats, MaterialOverride, MeshData, ModelData, ModelInstance,
+    OffscreenRenderer, PointLight, PostSettings, Quality, Upscaling, Vertex3d,
 };
+
+/// Objet lisse détaillé : sphère déformée (`bumps` > 0, rocher) ou colonne arrondie.
+fn detailed(rings: u32, segments: u32, column: bool) -> ModelData {
+    let mut vertices = Vec::new();
+    for r in 0..=rings {
+        let theta = std::f32::consts::PI * r as f32 / rings as f32;
+        for s in 0..segments {
+            let phi = std::f32::consts::TAU * s as f32 / segments as f32;
+            let dir = match r {
+                0 => Vec3::Y,
+                r if r == rings => Vec3::NEG_Y,
+                _ => Vec3::new(
+                    theta.sin() * phi.cos(),
+                    theta.cos(),
+                    theta.sin() * phi.sin(),
+                ),
+            };
+            let (position, normal) = if column {
+                // Colonne : rayon 0,15, hauteur 1, extrémités arrondies.
+                let y = 0.5 + 0.5 * dir.y.signum() * dir.y.abs().powf(0.2);
+                (
+                    Vec3::new(dir.x * 0.15, y.clamp(0.0, 1.0), dir.z * 0.15),
+                    dir,
+                )
+            } else {
+                let bump = 1.0 + 0.08 * (phi * 5.0).sin() * (theta * 4.0).cos();
+                (dir * 0.5 * bump + Vec3::Y * 0.5, dir)
+            };
+            vertices.push(Vertex3d {
+                position: position.to_array(),
+                normal: normal.to_array(),
+                uv: [s as f32 / segments as f32, r as f32 / rings as f32],
+            });
+        }
+    }
+    // UV en ruban (u = 0) : pas de couture, les niveaux de détail peuvent tout simplifier.
+    for v in &mut vertices {
+        v.uv = [0.0, v.uv[1]];
+    }
+    let mut indices = Vec::new();
+    for r in 0..rings {
+        for s in 0..segments {
+            let a = r * segments + s;
+            let b = r * segments + (s + 1) % segments;
+            indices.extend([a, a + segments, b, b, a + segments, b + segments]);
+        }
+    }
+    let mut model = ModelData::cube(1.0, [1.0; 4]);
+    model.origin = if column { "borne" } else { "rocher" }.to_owned();
+    model.meshes = vec![MeshData {
+        name: model.origin.clone(),
+        vertices,
+        indices,
+        material: 0,
+        skin: Vec::new(),
+        morph_targets: Vec::new(),
+    }];
+    model
+}
 
 fn lcg(state: &mut u64) -> f32 {
     *state = state
@@ -74,6 +142,7 @@ fn city(
     cube: se_render::ModelId,
     ground: se_render::ModelId,
     objects: usize,
+    props: &[se_render::ModelId],
 ) -> (Vec<ModelInstance>, Camera3d) {
     let mut instances = vec![ModelInstance::new(
         ground,
@@ -110,12 +179,20 @@ fn city(
         let z = (lcg(&mut seed) - 0.5) * 2.0 * half;
         let s = 0.1 + lcg(&mut seed) * lcg(&mut seed) * 1.5;
         let color = [lcg(&mut seed), lcg(&mut seed), lcg(&mut seed)];
+        let turn = lcg(&mut seed) * 6.3;
+        let model = if props.is_empty() {
+            cube
+        } else {
+            props[instances.len() % props.len()]
+        };
+        // Les objets détaillés ont leur base à y = 0 ; le cube est centré.
+        let lift = if props.is_empty() { s * 0.5 } else { 0.0 };
         instances.push(tinted(
-            cube,
+            model,
             Mat4::from_scale_rotation_translation(
                 Vec3::splat(s),
-                Quat::from_rotation_y(lcg(&mut seed) * 6.3),
-                Vec3::new(x, s * 0.5, z),
+                Quat::from_rotation_y(turn),
+                Vec3::new(x, lift, z),
             ),
             color,
         ));
@@ -159,6 +236,19 @@ fn main() -> Result<()> {
     if has("--no-cull") {
         post.culling.enabled = false;
     }
+    if has("--no-lod") {
+        post.culling.lod_error_px = 0.0;
+    }
+    if has("--no-hlod") {
+        post.culling.hlod_distance = 0.0;
+    }
+    if has("--no-early") {
+        post.cadence.early_submit = false;
+    }
+    if has("--no-spread") {
+        post.cadence.spread_lueur = false;
+    }
+    let latency: usize = value("--latency").and_then(|s| s.parse().ok()).unwrap_or(0);
     let scene = value("--scene").unwrap_or_else(|| "dense".to_owned());
     let objects: usize = value("--objects")
         .and_then(|s| s.parse().ok())
@@ -169,7 +259,23 @@ fn main() -> Result<()> {
     let cube = renderer.load_model(&ModelData::cube(1.0, [1.0; 4]))?;
     let ground = renderer.load_model(&ModelData::plane(60.0, [0.35, 0.36, 0.38, 1.0]))?;
     let (instances, camera) = match scene.as_str() {
-        "ville" => city(cube, ground, objects),
+        "ville" => {
+            let props = if has("--detail") {
+                let t = Instant::now();
+                let props = vec![
+                    renderer.load_model(&detailed(48, 96, false))?,
+                    renderer.load_model(&detailed(24, 48, true))?,
+                ];
+                println!(
+                    "objets détaillés chargés (niveaux de détail compris) en {:.0} ms",
+                    t.elapsed().as_secs_f64() * 1000.0
+                );
+                props
+            } else {
+                Vec::new()
+            };
+            city(cube, ground, objects, &props)
+        }
         "dense" => dense(cube, ground),
         other => anyhow::bail!("scène « {other} » inconnue, scènes existantes : dense, ville"),
     };
@@ -200,12 +306,57 @@ fn main() -> Result<()> {
         renderer.draw_3d(&frame)?;
         renderer.gpu().wait_idle()?;
     }
-    let begin = Instant::now();
-    for _ in 0..frames {
+    // Phase 92 : les carrés lointains se fusionnent (HLOD) au fil des images ; on attend
+    // qu'il n'y en ait plus de nouveaux pendant 10 images (400 images au plus).
+    if continuous && frame.post.culling.hlod_distance > 0.0 {
+        let t = Instant::now();
+        let (mut last, mut calm, mut n) = (0, 0, 0);
+        while calm < 10 && n < 400 {
+            renderer.draw_3d(&frame)?;
+            let cells = renderer.gpu_and_renderer_3d()?.1.profile().hlod_cells;
+            calm = if cells == last { calm + 1 } else { 0 };
+            last = cells;
+            n += 1;
+        }
+        renderer.gpu().wait_idle()?;
+        println!(
+            "HLOD : {last} carrés fusionnés en {n} images ({:.0} ms)",
+            t.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    // Chauffe de Lueur : en régime calme (après la convergence rapide d'une demi-seconde
+    // simulée), le travail est réparti sur plusieurs images.
+    for _ in 0..40 {
         renderer.draw_3d(&frame)?;
         renderer.gpu().wait_idle()?;
     }
+    let mut stats = FrameStats::new(frames as usize);
+    let mut in_flight = std::collections::VecDeque::new();
+    let begin = Instant::now();
+    let mut last = begin;
+    for _ in 0..frames {
+        renderer.draw_3d(&frame)?;
+        if latency == 0 {
+            renderer.gpu().wait_idle()?;
+        } else {
+            // Comme un jeu : au plus `latency` images en vol.
+            in_flight.push_back(renderer.gpu().queue.submit(std::iter::empty()));
+            if in_flight.len() > latency
+                && let Some(index) = in_flight.pop_front()
+            {
+                let _ = renderer.gpu().device.poll(wgpu::PollType::Wait {
+                    submission_index: Some(index),
+                    timeout: None,
+                });
+            }
+        }
+        let now = Instant::now();
+        stats.record((now - last).as_secs_f32() * 1000.0);
+        last = now;
+    }
+    renderer.gpu().wait_idle()?;
     let ms = begin.elapsed().as_secs_f64() * 1000.0 / f64::from(frames.max(1));
+    let cadence = stats.summary();
     let summary = renderer.gpu().adapter_summary();
     let (gpu, r3d) = renderer.gpu_and_renderer_3d()?;
     let profile = r3d.collect_profile(gpu).clone();
@@ -223,6 +374,26 @@ fn main() -> Result<()> {
             "coupé"
         },
         1000.0 / ms
+    );
+    println!(
+        "cadence : médiane {:.2} ms, 95ᵉ centile {:.2} ms, 99ᵉ centile {:.2} ms, pire {:.2} ms, écart type {:.2} ms, {} saccades ; {} ; Lueur : {} cascade(s) à la dernière image ; images en vol : {}",
+        cadence.p50_ms,
+        cadence.p95_ms,
+        cadence.p99_ms,
+        cadence.max_ms,
+        cadence.jitter_ms,
+        cadence.stutters,
+        if profile.early_submit {
+            "Lueur soumis en avance"
+        } else {
+            "un seul lot"
+        },
+        profile.lueur_cascades_updated,
+        if latency == 0 {
+            "1 (attente après chaque image)".to_owned()
+        } else {
+            latency.to_string()
+        },
     );
     println!("{}", profile.summary());
     if let Some(path) = value("--png") {

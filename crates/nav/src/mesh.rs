@@ -16,6 +16,7 @@ use std::sync::Arc;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
+use crate::hier::{Corridor, CorridorCache, PathCacheStats};
 use crate::{Footprint, Ground, NavError, Rng};
 
 /// Aucune région (cellule non marchable).
@@ -184,6 +185,8 @@ pub struct NavMesh {
     obstacles: BTreeMap<u64, Footprint>,
     version: u64,
     tiles_rebuilt: u64,
+    /// Phase 102 : corridors partagés et hiérarchie (caches, recalculables).
+    paths: CorridorCache,
 }
 
 impl std::fmt::Debug for NavMesh {
@@ -242,6 +245,7 @@ impl NavMesh {
             obstacles: obstacles.into_iter().collect(),
             version: 1,
             tiles_rebuilt: 0,
+            paths: CorridorCache::default(),
         };
         mesh.tiles = vec![Vec::new(); mesh.tiles_x * mesh.tiles_z];
         let all: Vec<Footprint> = mesh.obstacles.values().copied().collect();
@@ -543,6 +547,7 @@ impl NavMesh {
             self.tiles_rebuilt += 1;
         }
         self.version += 1;
+        self.paths.invalidate();
     }
 
     /// Appelle `f(voisine, a, b)` pour chaque portail de la région : segment `[a, b]`
@@ -600,6 +605,16 @@ impl NavMesh {
         if z1 < self.depth {
             scan_x(z1, o.y + z1 as f32 * cs, &mut f);
         }
+    }
+
+    /// `true` si le segment `a → b` reste sur des cellules marchables (échantillonné tous
+    /// les quarts de cellule).
+    #[must_use]
+    pub fn segment_walkable(&self, a: Vec2, b: Vec2) -> bool {
+        let steps = (a.distance(b) / (self.config.cell_size * 0.25))
+            .ceil()
+            .max(1.0) as usize;
+        (0..=steps).all(|i| self.is_walkable(a.lerp(b, i as f32 / steps as f32)))
     }
 
     /// Point marchable le plus proche de `p` (lui-même s'il l'est), à moins de `max_radius`.
@@ -682,12 +697,23 @@ impl NavMesh {
         })
     }
 
-    /// Chemin le plus court (approché) de `from` à `to` : A* sur les régions puis
-    /// algorithme de l'entonnoir. Les extrémités sont recalées sur le navmesh.
-    ///
-    /// # Errors
-    /// Point hors zone ou non marchable, ou points non reliés.
-    pub fn find_path(&self, from: Vec2, to: Vec2) -> Result<NavRoute, NavError> {
+    /// Taille du cache de corridors partagés (0 = pas de cache).
+    pub fn set_path_cache_capacity(&self, capacity: usize) {
+        self.paths
+            .capacity
+            .store(capacity as u64, std::sync::atomic::Ordering::Relaxed);
+        if capacity == 0 {
+            self.paths.invalidate();
+        }
+    }
+
+    /// Compteurs du cache de corridors et de la hiérarchie (MCP, bancs).
+    #[must_use]
+    pub fn path_cache_stats(&self) -> PathCacheStats {
+        self.paths.stats()
+    }
+
+    fn endpoints(&self, from: Vec2, to: Vec2) -> Result<(Vec2, Vec2, PolyId, PolyId), NavError> {
         let start = self.snap(from)?;
         let goal = self.snap(to)?;
         let (Some(sp), Some(gp)) = (self.poly_at(start), self.poly_at(goal)) else {
@@ -697,12 +723,140 @@ impl NavMesh {
                 radius: 4.0,
             });
         };
+        Ok((start, goal, sp, gp))
+    }
+
+    /// Chemin le plus court (approché) de `from` à `to`. Les extrémités sont recalées sur
+    /// le navmesh.
+    ///
+    /// Phase 102 : le corridor (suite de régions) est cherché entre les centres de la
+    /// cellule de départ et de celle d'arrivée, par la hiérarchie de grappes (HPA*) pour un
+    /// long trajet, puis gardé dans un cache partagé ; seul l'entonnoir est refait avec les
+    /// vrais points. Le résultat ne dépend que des deux points et de la version du navmesh.
+    ///
+    /// # Errors
+    /// Point hors zone ou non marchable, ou points non reliés.
+    pub fn find_path(&self, from: Vec2, to: Vec2) -> Result<NavRoute, NavError> {
+        let (start, goal, sp, gp) = self.endpoints(from, to)?;
         if sp == gp {
             return Ok(NavRoute {
                 points: vec![start, goal],
                 polys: vec![sp],
             });
         }
+        let (Some(sc), Some(gc)) = (self.cell_of(start), self.cell_of(goal)) else {
+            return Err(self.out_of_bounds(start));
+        };
+        let key = (
+            (sc.1 * self.width + sc.0) as u32,
+            (gc.1 * self.width + gc.0) as u32,
+        );
+        let corridor = match self.paths.get(key) {
+            Some(c) => c,
+            None => {
+                let (a, b) = (start, goal);
+                let c = self.corridor(sp, gp, a, b);
+                self.paths.put(key, c.clone());
+                c
+            }
+        };
+        match corridor {
+            Ok(polys) => {
+                let portals = self.corridor_portals(&polys);
+                Ok(self.funnel_route(start, goal, polys.to_vec(), portals))
+            }
+            Err(explored) => Err(NavError::NoPath {
+                from_x: from.x,
+                from_z: from.y,
+                to_x: to.x,
+                to_z: to.y,
+                explored,
+            }),
+        }
+    }
+
+    /// Chemin sans hiérarchie ni cache : A* complet guidé par les vrais points (référence
+    /// des bancs et des tests de qualité).
+    ///
+    /// # Errors
+    /// Comme [`Self::find_path`].
+    pub fn find_path_direct(&self, from: Vec2, to: Vec2) -> Result<NavRoute, NavError> {
+        let (start, goal, sp, gp) = self.endpoints(from, to)?;
+        if sp == gp {
+            return Ok(NavRoute {
+                points: vec![start, goal],
+                polys: vec![sp],
+            });
+        }
+        match self.astar(sp, gp, start, goal, None) {
+            Ok((polys, portals)) => Ok(self.funnel_route(start, goal, polys, portals)),
+            Err(explored) => Err(NavError::NoPath {
+                from_x: from.x,
+                from_z: from.y,
+                to_x: to.x,
+                to_z: to.y,
+                explored,
+            }),
+        }
+    }
+
+    /// Corridor de `sp` (point `a`) à `gp` (point `b`) : pur, même entrée, même sortie.
+    fn corridor(&self, sp: PolyId, gp: PolyId, a: Vec2, b: Vec2) -> Corridor {
+        let tiles_x = self.tiles_x as i64;
+        let (ta, tb) = (i64::from(sp.tile()), i64::from(gp.tile()));
+        let far = (ta % tiles_x - tb % tiles_x)
+            .abs()
+            .max((ta / tiles_x - tb / tiles_x).abs())
+            >= 2;
+        if far {
+            let h = self.paths.hierarchy(self);
+            if let (Some(ca), Some(cb)) = (h.cluster_of(sp), h.cluster_of(gp)) {
+                // Grappes non reliées = régions non reliées : inutile de chercher plus loin.
+                let path = h.cluster_path(ca, cb).ok_or(0usize)?;
+                self.paths
+                    .hierarchical
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let mask = h.corridor_mask(&path);
+                let allow = |p: PolyId| h.cluster_of(p).is_some_and(|c| mask[c as usize]);
+                if let Ok((polys, _)) = self.astar(sp, gp, a, b, Some(&allow)) {
+                    return Ok(polys.into());
+                }
+            }
+        }
+        self.astar(sp, gp, a, b, None)
+            .map(|(polys, _)| polys.into())
+    }
+
+    /// Portails entre régions consécutives d'un corridor (le plus long s'il y en a plusieurs).
+    fn corridor_portals(&self, polys: &[PolyId]) -> Vec<(Vec2, Vec2)> {
+        polys
+            .windows(2)
+            .map(|w| {
+                let mut best: Option<(Vec2, Vec2)> = None;
+                self.for_each_portal(w[0], |next, a, b| {
+                    if next == w[1] && best.is_none_or(|(p, q)| a.distance(b) > p.distance(q)) {
+                        best = Some((a, b));
+                    }
+                });
+                best.unwrap_or_else(|| {
+                    let c = (self.poly_center(w[0]) + self.poly_center(w[1])) * 0.5;
+                    (c, c)
+                })
+            })
+            .collect()
+    }
+
+    /// A* sur les régions (limité à `allow` s'il est donné). Renvoie les régions et les
+    /// portails traversés, ou le nombre d'expansions en cas d'échec.
+    #[allow(clippy::type_complexity)]
+    fn astar(
+        &self,
+        sp: PolyId,
+        gp: PolyId,
+        start: Vec2,
+        goal: Vec2,
+        allow: Option<&dyn Fn(PolyId) -> bool>,
+    ) -> Result<(Vec<PolyId>, Vec<(Vec2, Vec2)>), usize> {
         let mut nodes: HashMap<PolyId, Node> = HashMap::new();
         let mut open: BinaryHeap<std::cmp::Reverse<(u32, PolyId)>> = BinaryHeap::new();
         nodes.insert(
@@ -736,6 +890,9 @@ impl NavMesh {
                 break;
             }
             self.for_each_portal(poly, |next, a, b| {
+                if allow.is_some_and(|ok| !ok(next)) {
+                    return;
+                }
                 let mid = (a + b) * 0.5;
                 // Point d'entrée : le point du portail le plus proche de la droite
                 // entrée → but, borné au segment (meilleure estimation qu'un milieu).
@@ -759,13 +916,7 @@ impl NavMesh {
             });
         }
         if !found {
-            return Err(NavError::NoPath {
-                from_x: from.x,
-                from_z: from.y,
-                to_x: to.x,
-                to_z: to.y,
-                explored: expansions,
-            });
+            return Err(expansions);
         }
         // Corridor : de l'arrivée vers le départ.
         let mut polys = vec![gp];
@@ -775,17 +926,28 @@ impl NavMesh {
             let Some(parent) = node.parent else {
                 break;
             };
-            portals.push((parent, cur, node.portal));
+            portals.push(node.portal);
             polys.push(parent);
             cur = parent;
         }
         polys.reverse();
         portals.reverse();
+        Ok((polys, portals))
+    }
+
+    /// Entonnoir le long d'un corridor.
+    fn funnel_route(
+        &self,
+        start: Vec2,
+        goal: Vec2,
+        polys: Vec<PolyId>,
+        portals: Vec<(Vec2, Vec2)>,
+    ) -> NavRoute {
         let shrink = self.config.cell_size * 0.3;
         let mut funnel = Vec::with_capacity(portals.len() + 2);
         funnel.push((start, start));
-        for (a_poly, b_poly, (p, q)) in portals {
-            let (ca, cb) = (self.poly_center(a_poly), self.poly_center(b_poly));
+        for (w, (p, q)) in polys.windows(2).zip(portals) {
+            let (ca, cb) = (self.poly_center(w[0]), self.poly_center(w[1]));
             let dir = cb - ca;
             let len = p.distance(q);
             let s = shrink.min(len * 0.25);
@@ -800,10 +962,10 @@ impl NavMesh {
             }
         }
         funnel.push((goal, goal));
-        Ok(NavRoute {
+        NavRoute {
             points: string_pull(&funnel),
             polys,
-        })
+        }
     }
 
     fn poly_center(&self, poly: PolyId) -> Vec2 {

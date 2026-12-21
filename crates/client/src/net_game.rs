@@ -42,8 +42,8 @@ use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use se_core::{ENGINE_NAME, Engine};
 use se_ecs::{Animator, Camera3d, Transform3d};
-use se_mcp::ScreenshotRequest;
 use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, PROTOCOL_VERSION};
+use se_render::ScreenshotRequest;
 use se_render::{Camera2d, TextureFilter, WindowRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
@@ -669,6 +669,8 @@ struct NetApp {
     pressed: HashSet<KeyCode>,
     last_frame: Instant,
     last_title: Instant,
+    /// Rythme des images (phase 97).
+    pacing: crate::pacing::Pacing,
     error: Option<anyhow::Error>,
 }
 
@@ -799,6 +801,14 @@ impl NetApp {
     }
 
     fn finish_frame(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(renderer) = &mut self.renderer {
+            self.pacing.after_frame(
+                renderer,
+                &mut self.session.engine.world,
+                true,
+                self.session.options.vsync,
+            );
+        }
         if self.last_title.elapsed() >= Duration::from_millis(250) {
             if let Some(window) = &self.window {
                 window.set_title(&format!("{ENGINE_NAME} — {}", self.session.status()));
@@ -920,6 +930,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         pressed: HashSet::new(),
         last_frame: now,
         last_title: now,
+        pacing: crate::pacing::Pacing::new(crate::pacing::PacingOptions::default()),
         error: None,
     };
     event_loop.run_app(&mut app)?;

@@ -2,14 +2,18 @@
 //!
 //! - `get_render_capabilities` : GPU, ray tracing disponible ou pourquoi pas, réglage actuel ;
 //! - `set_upscaling` : FSR 1 / bilinéaire / aucun, échelle, netteté, résolution dynamique ;
-//! - `set_raytracing` : ombres ray tracées (coupées proprement sur un GPU sans RT) ;
-//! - `screenshot_path_traced` : capture en path tracing (GPU à RT matériel).
+//! - `set_raytracing` : mode de ray tracing (`auto`, `off`, `shadows`, `full`,
+//!   `path_tracing`), coupé proprement sur un GPU sans RT ;
+//! - `screenshot_path_traced` : capture en path tracing (GPU à RT matériel) ;
+//! - `set_frame_pacing` (phase 97) : limite de FPS, mode de présentation, latence.
 //!
 //! Le réglage vit dans le composant `AdvancedRendering` d'une seule entité, modifié par
 //! `Command` (annulable, journal IA).
 
 use se_command::{Command, EntityId, assign_ids, id_of};
-use se_ecs::{AdvancedRendering, GpuCapabilities, PathTraceRequest, RayTracing, Upscaler};
+use se_ecs::{
+    AdvancedRendering, GpuCapabilities, PathTraceRequest, PresentMode, RayTracing, Upscaler,
+};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
@@ -22,6 +26,7 @@ pub(crate) const TOOLS: &[&str] = &[
     "set_upscaling",
     "set_raytracing",
     "screenshot_path_traced",
+    "set_frame_pacing",
 ];
 
 pub(crate) fn defs() -> Vec<ToolDef> {
@@ -51,10 +56,23 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_raytracing",
-            description: "Active (`shadows`) ou coupe (`off`) les ombres ray tracées. Sur un GPU sans ray tracing matériel, le réglage est gardé mais le rendu reste en carte d'ombre ; la réponse le dit. Annulable.",
+            description: "Mode de ray tracing matériel : `auto` (le préréglage décide : high/ultra = tout en RT si le GPU le permet), `off` (rendu classique), `shadows` (ombres seulement), `full` (ombres douces + reflets + occlusion, débruités), `path_tracing` (image entière path tracée, référence très lourde). Sur un GPU sans ray tracing matériel (ou sans lecture des sommets pour le path tracing), le réglage est gardé mais le rendu se replie (carte d'ombre, SSAO, SSR) ; la réponse le dit. Détails par get_ray_tracing. Annulable.",
             schema: object(
                 json!({ "mode": { "type": "string", "enum": rt } }),
                 &["mode"],
+            ),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "set_frame_pacing",
+            description: "Rythme des images à l'écran (phase 97) : `fps_limit` (0 = aucune limite, sinon 10-1000 ; limiteur à échéances fixes, sans rafale), `present` vsync (pas de déchirure), fast (mailbox : pas de déchirure, moins de latence ; repli vsync) ou immediate (latence minimale, déchirure possible ; repli fast puis vsync), `frame_latency` 1-3 (images en attente d'affichage : 1 = latence minimale, 2 = défaut, 3 = débit maximal). Seuls les champs donnés changent ; `present` à null revient au réglage du joueur. Résultat mesuré par get_render_profile (champ cadence : médiane, 99ᵉ centile, saccades). Annulable.",
+            schema: object(
+                json!({
+                    "fps_limit": { "type": "number", "minimum": 0, "maximum": 1000 },
+                    "present": { "type": ["string", "null"], "enum": ["vsync", "fast", "immediate", null] },
+                    "frame_latency": { "type": "integer", "minimum": 1, "maximum": 3 }
+                }),
+                &[],
             ),
             permission: Permission::Scenes,
         },
@@ -216,23 +234,87 @@ impl ToolContext<'_> {
         let caps = self.gpu_capabilities();
         let (mut value, _) =
             self.edit_quality(client, "set_raytracing", |q| q.raytracing = mode)?;
-        let active = mode == RayTracing::Shadows && caps.as_ref().is_some_and(|c| c.ray_query);
-        value["active"] = json!(active);
-        let summary = match (mode, &caps) {
-            (RayTracing::Off, _) => "ombres ray tracées coupées (carte d'ombre)".to_owned(),
-            (RayTracing::Shadows, Some(c)) if c.ray_query => {
-                format!("ombres ray tracées actives sur {}", c.adapter)
+        let traced = !matches!(mode, RayTracing::Off | RayTracing::Auto);
+        let possible = caps.as_ref().is_some_and(|c| {
+            if mode == RayTracing::PathTracing {
+                c.path_tracing
+            } else {
+                c.ray_query
             }
-            (RayTracing::Shadows, Some(c)) => format!(
-                "ombres ray tracées demandées mais coupées : {} ; le rendu garde la carte d'ombre",
-                c.reason
+        });
+        value["active"] = json!(traced && possible);
+        let what = match mode {
+            RayTracing::Auto => "selon le préréglage (high / ultra : ray tracing complet)",
+            RayTracing::Off => "coupé (carte d'ombre, SSAO, SSR)",
+            RayTracing::Shadows => "ombres ray tracées",
+            RayTracing::Full => "ombres douces, reflets et occlusion ray tracés",
+            RayTracing::PathTracing => "path tracing de toute l'image",
+        };
+        let summary = match (&caps, traced) {
+            (_, false) => format!("ray tracing {what}"),
+            (Some(c), true) if possible => format!("{what} actif sur {}", c.adapter),
+            (Some(c), true) => format!(
+                "{what} demandé mais impossible ici : {} ; le rendu se replie (carte d'ombre, SSAO, SSR{})",
+                c.reason,
+                if mode == RayTracing::PathTracing && c.ray_query {
+                    " ; path tracing sans lecture des sommets : rendu hybride"
+                } else {
+                    ""
+                }
             ),
-            (RayTracing::Shadows, None) => {
-                "ombres ray tracées demandées ; pas de GPU ici, elles s'activeront sur un GPU compatible"
-                    .to_owned()
+            (None, true) => {
+                format!("{what} demandé ; pas de GPU ici, il s'activera sur un GPU compatible")
             }
         };
         value["status"] = json!(summary);
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn set_frame_pacing(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let fps = number(args, "fps_limit")?;
+        let present = match args.get("present") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(Value::String(name)) => Some(Some(PresentMode::parse(name)?)),
+            Some(v) => {
+                return Err(format!(
+                    "argument « present » : vsync, fast, immediate ou null attendu, reçu {v}"
+                ));
+            }
+        };
+        let latency =
+            match args.get("frame_latency") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(
+                    || format!("argument « frame_latency » : 1, 2 ou 3 attendu, reçu {v}"),
+                )?),
+            };
+        if fps.is_none() && present.is_none() && latency.is_none() {
+            return Err(
+                "rien à changer : donner fps_limit, present et/ou frame_latency".to_owned(),
+            );
+        }
+        let (value, q) = self.edit_quality(client, "set_frame_pacing", |q| {
+            if let Some(v) = fps {
+                q.fps_limit = v;
+            }
+            if let Some(p) = present {
+                q.present = p;
+            }
+            if let Some(n) = latency {
+                q.frame_latency = n;
+            }
+        })?;
+        let summary = format!(
+            "présentation {}, {} image(s) en attente au plus, {}",
+            q.present.map_or("du joueur", |p| p.name()),
+            q.frame_latency,
+            if q.fps_limit > 0.0 {
+                format!("limite {} FPS", q.fps_limit)
+            } else {
+                "sans limite de FPS".to_owned()
+            }
+        );
         Ok((vec![json_text(&value)], summary))
     }
 
@@ -282,6 +364,7 @@ impl ToolContext<'_> {
             "set_upscaling" => self.set_upscaling(client, args),
             "set_raytracing" => self.set_raytracing(client, args),
             "screenshot_path_traced" => self.screenshot_path_traced(args),
+            "set_frame_pacing" => self.set_frame_pacing(client, args),
             _ => return None,
         })
     }

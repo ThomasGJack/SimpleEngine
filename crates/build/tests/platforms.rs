@@ -80,6 +80,7 @@ fn linux_and_steam_deck_share_the_linux_depot() {
         let (root, report) = build_for(name, platform);
         let out = root.join("dist");
         assert!(out.join("game/data.sepak").is_file());
+        assert!(report.executable.is_file());
         assert!(out.join("game/Mon_Jeu___Co.desktop").is_file());
         assert!(out.join("steam/depot_build_482.vdf").is_file());
         let upload = std::fs::read_to_string(out.join("steam/upload.sh")).unwrap();
@@ -93,6 +94,9 @@ fn linux_and_steam_deck_share_the_linux_depot() {
                 .mode();
             assert!(mode & 0o111 != 0, "exécutable sans droit d'exécution");
         }
+        // Sous Windows, le rapport ne sert qu'au test des droits ci-dessus (Unix).
+        #[cfg(not(unix))]
+        let _ = &report;
         let checklist = out.join("game/steam_deck.txt");
         assert_eq!(checklist.is_file(), platform == DistPlatform::SteamDeck);
         let _ = std::fs::remove_dir_all(&root);
