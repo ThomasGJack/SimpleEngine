@@ -139,6 +139,39 @@ impl Engine {
         self
     }
 
+    /// Ajoute des systèmes à la logique à pas fixe, juste avant l'étape qui contient le
+    /// système nommé `before` (nom court, ex. `"vehicle_step_system"`) ; à la fin s'il n'y
+    /// en a pas.
+    ///
+    /// Chaque appel à [`Self::add_fixed_systems`] est une étape à part (profil par étape,
+    /// phase 98) : un `.before(...)` ne relie que des systèmes d'une même étape. Pour passer
+    /// avant un système déjà ajouté par un autre crate, utiliser cette méthode.
+    pub fn add_fixed_systems_before<M>(
+        &mut self,
+        systems: impl IntoScheduleConfigs<ScheduleSystem, M>,
+        before: &str,
+    ) -> &mut Self {
+        let mut index = self.stages.len();
+        for (i, stage) in self.stages.iter_mut().enumerate() {
+            if stage.schedule.initialize(&mut self.world).is_err() {
+                continue;
+            }
+            let found = stage.schedule.systems().is_ok_and(|mut systems| {
+                systems.any(|(_, system)| short_system_name(&system.name().to_string()) == before)
+            });
+            if found {
+                index = i;
+                break;
+            }
+        }
+        let mut stage = Stage::new();
+        stage.schedule.add_systems(systems);
+        self.stages.insert(index, stage);
+        // Les noms d'étapes sont recalculés au prochain tick.
+        self.stage_names.clear();
+        self
+    }
+
     /// Profil CPU du tick (étapes, moyennes, p95) : copie de la ressource [`TickProfile`].
     #[must_use]
     pub fn tick_profile(&self) -> TickProfile {
@@ -301,6 +334,36 @@ mod tests {
         engine.add_fixed_systems(move_right);
         engine.tick();
         assert_eq!(engine.tick_profile().report().stages.len(), 6);
+    }
+
+    #[derive(bevy_ecs::resource::Resource, Default)]
+    struct Order(Vec<&'static str>);
+
+    fn first(mut o: bevy_ecs::system::ResMut<Order>) {
+        o.0.push("first");
+    }
+    fn second(mut o: bevy_ecs::system::ResMut<Order>) {
+        o.0.push("second");
+    }
+    fn inserted(mut o: bevy_ecs::system::ResMut<Order>) {
+        o.0.push("inserted");
+    }
+
+    #[test]
+    fn systems_can_be_inserted_before_a_named_stage() {
+        let mut engine = Engine::new(20.0).unwrap();
+        engine.world.insert_resource(Order::default());
+        engine.add_fixed_systems(first);
+        engine.add_fixed_systems(second);
+        engine.add_fixed_systems_before(inserted, "second");
+        engine.add_fixed_systems_before(inserted, "absent");
+        engine.tick();
+        assert_eq!(
+            engine.world.resource::<Order>().0,
+            ["first", "inserted", "second", "inserted"]
+        );
+        let report = engine.tick_profile().report();
+        assert_eq!(report.stages.len(), 8);
     }
 
     #[test]
