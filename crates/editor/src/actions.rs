@@ -141,6 +141,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["build_game", "build_status"]),
     },
     EditorAction {
+        label: "Build web",
+        place: "Barre d'outils (phase 38, version navigateur)",
+        mcp: tools(&["build_game"]),
+    },
+    EditorAction {
         label: "(libellé calculé) Déployer / Déployer…",
         place: "barre d'outils",
         mcp: tools(&["deploy_server", "deploy_status"]),

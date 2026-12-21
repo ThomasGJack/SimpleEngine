@@ -16,12 +16,15 @@ pub mod aoi;
 pub mod bandwidth;
 pub mod bitpack;
 pub mod bots;
+#[cfg(feature = "native")]
 pub mod client;
 pub mod codec;
 pub mod compress;
+#[cfg(feature = "native")]
 pub mod config;
 pub mod error;
 pub mod interpolation;
+#[cfg(feature = "native")]
 pub mod lag;
 pub mod layer;
 pub mod movement;
@@ -29,21 +32,27 @@ pub mod packed;
 pub mod priority;
 pub mod protocol;
 pub mod replication;
+#[cfg(feature = "native")]
 pub mod server;
+#[cfg(feature = "native")]
 pub mod snapshot;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
 pub use bandwidth::{BandwidthBudget, BandwidthStats, BandwidthSummary, DEFAULT_CLIENT_BUDGET};
 pub use bots::BotBrain;
+#[cfg(feature = "native")]
 pub use client::{
     ClientOptions, ClientState, ControlUpdate, NetClient, QueueStatus, RemoteEntity, UpdateNotice,
 };
 pub use compress::PacketCodec;
+#[cfg(feature = "native")]
 pub use config::{
     BrainLearningConfig, RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, ServerConfig,
+    WebConfig,
 };
 pub use error::NetError;
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
+#[cfg(feature = "native")]
 pub use lag::{LagSettings, LaggySocket};
 pub use layer::{DEFAULT_LAYER, Layer};
 pub use movement::{
@@ -58,11 +67,14 @@ pub use protocol::{
     SnapshotEntity, connection_config,
 };
 pub use replication::{LOCAL_FIELDS, ReplicationRegistry, TRANSFORM3D};
+#[cfg(feature = "native")]
 pub use server::handoff::{Arrival, ExportedKind, ExportedViewer, NET_ID_STRIDE, OwnedViewer};
+#[cfg(feature = "native")]
 pub use server::{
     Admission, Bot, CONNECT_TOKEN_SECONDS, ControlHook, ExtensionMessage, FireRequest, JoinFilter,
     JoinReport, LobbyEvent, NET_KEY_BYTES, NET_KEY_ENV, NetServer, PlayerSession, QueueMember,
-    QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats, new_net_key,
-    parse_net_key,
+    QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats, WebAccess,
+    new_net_key, parse_net_key,
 };
+#[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

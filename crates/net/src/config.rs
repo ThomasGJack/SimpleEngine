@@ -32,6 +32,10 @@
 //! # Phase 41 : chiffrement netcode avec de vrais jetons de connexion (clé dans SE_NET_KEY,
 //! # 64 caractères hexadécimaux, jamais dans le fichier).
 //! secure = true
+//!
+//! [web]                               # phase 38 (Toile) : joueurs dans le navigateur
+//! websocket_port = 5001               # 0 = désactivé
+//! webtransport_port = 5002            # 0 = désactivé (certificat autosigné, 14 jours)
 //! ```
 
 use std::net::IpAddr;
@@ -47,6 +51,33 @@ use crate::movement::DEFAULT_PLAYER_SPEED;
 pub const SERVER_CONFIG_VERSION: u32 = 1;
 /// Extension des fichiers de configuration serveur.
 pub const SERVER_CONFIG_EXTENSION: &str = "seserver";
+
+/// Phase 38 (Toile) : accès des joueurs navigateur, en plus de l'UDP des joueurs PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebConfig {
+    /// Port WebSocket (TCP), secours quand le navigateur n'a pas WebTransport ; 0 = fermé.
+    #[serde(default)]
+    pub websocket_port: u16,
+    /// Port WebTransport (UDP, HTTP/3), avec un certificat autosigné dont l'empreinte est
+    /// donnée au navigateur ; 0 = fermé.
+    #[serde(default)]
+    pub webtransport_port: u16,
+}
+
+impl WebConfig {
+    /// Aucun accès navigateur.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Au moins un port ouvert.
+    #[must_use]
+    pub fn enabled(&self) -> bool {
+        self.websocket_port != 0 || self.webtransport_port != 0
+    }
+}
 
 /// Où réapparaît un joueur qui revient (reconnexion, redémarrage du serveur).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -149,6 +180,10 @@ pub struct ServerConfig {
     /// `[brain_learning]`), désactivé par défaut.
     #[serde(default, skip_serializing_if = "BrainLearningConfig::is_default")]
     pub brain_learning: BrainLearningConfig,
+    /// Phase 38 (Toile) : ports WebSocket et WebTransport pour les joueurs dans le
+    /// navigateur (section `[web]`), fermés par défaut.
+    #[serde(default, skip_serializing_if = "WebConfig::is_default")]
+    pub web: WebConfig,
 }
 
 /// Section `[brain_learning]` d'un `.seserver` (phase 69) : apprentissage borné des
@@ -218,6 +253,7 @@ impl Default for ServerConfig {
             backup_keep: Self::default_backup_keep(),
             secure: false,
             brain_learning: BrainLearningConfig::default(),
+            web: WebConfig::default(),
         }
     }
 }
