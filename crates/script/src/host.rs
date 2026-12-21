@@ -14,6 +14,8 @@ use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
 
 use crate::api::{ApiContext, with_api};
+use crate::budget::{ScriptBudget, ScriptProfiler, ScriptReport};
+use crate::bytecode::{BytecodeCache, BytecodeStats, CompileOptions, OPTIMIZATION_LEVEL};
 use crate::debug::{
     DBG_FN, DBG_HELPER, DebugPause, DebugState, StackFrame, instrument, nearest_lines,
 };
@@ -132,6 +134,12 @@ pub struct ScriptHost {
     /// Numéro du dernier tick tracé, et tick où chaque ligne a tourné pour la dernière fois.
     trace_tick: u64,
     line_ticks: BTreeMap<String, BTreeMap<u32, u64>>,
+    /// Phase 102 : bytecode des sources déjà compilées.
+    bytecode: BytecodeCache,
+    /// Phase 102 : temps de chaque script, budgets.
+    profiler: ScriptProfiler,
+    /// Compilation native demandée (fonctionnalité `luau-native`).
+    native: bool,
 }
 
 fn readonly_hint(message: String) -> String {
@@ -188,11 +196,17 @@ impl ScriptHost {
         let epoch = Instant::now();
         let deadline = Arc::new(AtomicU64::new(0));
         let watch_deadline = Arc::clone(&deadline);
+        // Phase 102 : l'horloge n'est lue qu'une interruption sur 64 (boucles serrées :
+        // quelques microsecondes de retard au pire pour couper une boucle infinie).
+        let ticks = std::sync::atomic::AtomicU32::new(0);
         lua.set_interrupt(move |_| {
             let limit = watch_deadline.load(Ordering::Relaxed);
+            if limit == 0 || !ticks.fetch_add(1, Ordering::Relaxed).is_multiple_of(64) {
+                return Ok(VmState::Continue);
+            }
             #[allow(clippy::cast_possible_truncation)]
             let now = epoch.elapsed().as_nanos() as u64;
-            if limit != 0 && now > limit {
+            if now > limit {
                 return Err(mlua::Error::runtime(
                     "script interrompu : temps maximal dépassé (boucle infinie ?)",
                 ));
@@ -204,6 +218,12 @@ impl ScriptHost {
         let api_meta = lua.create_table()?;
         api_meta.set("__index", lua.globals())?;
         api.set_metatable(Some(api_meta))?;
+        // Phase 102 : bibliothèques sûres copiées dans `api` : un niveau de recherche de
+        // moins pour `math`, `string`, `table`… (le repli sur les globales reste).
+        for pair in lua.globals().pairs::<mlua::Value, mlua::Value>() {
+            let (k, v) = pair?;
+            api.raw_set(k, v)?;
+        }
         api.raw_set(DBG_FN, dbg_fn)?;
         Ok(Self {
             lua,
@@ -232,6 +252,9 @@ impl ScriptHost {
             last_trace: BTreeMap::new(),
             trace_tick: 0,
             line_ticks: BTreeMap::new(),
+            bytecode: BytecodeCache::new(),
+            profiler: ScriptProfiler::default(),
+            native: true,
         })
     }
 
@@ -378,6 +401,7 @@ impl ScriptHost {
         self.globals.remove(name);
         self.pending_start.remove(name);
         self.failed.remove(name);
+        self.profiler.forget(name);
         self.scripts.remove(name).is_some()
     }
 
@@ -419,6 +443,92 @@ impl ScriptHost {
     #[must_use]
     pub fn reload_count(&self) -> u64 {
         self.reloads
+    }
+
+    /// Active ou coupe la compilation native de Luau pour les prochains chargements
+    /// (les scripts déjà chargés gardent leur mode jusqu'à leur rechargement).
+    pub fn set_native(&mut self, on: bool) {
+        self.native = on;
+    }
+
+    #[allow(clippy::unused_self)]
+    fn apply_native(&self, on: bool) {
+        #[cfg(feature = "luau-native")]
+        self.lua.enable_jit(on);
+        #[cfg(not(feature = "luau-native"))]
+        let _ = on;
+    }
+
+    /// `true` si les scripts sont compilés en code machine (fonctionnalité `luau-native`
+    /// et processeur pris en charge : x86-64 ou ARM64).
+    #[must_use]
+    pub fn native_enabled(&self) -> bool {
+        self.native
+            && cfg!(feature = "luau-native")
+            && cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
+    }
+
+    /// Range aussi le bytecode compilé dans `dir` (dossier de cache du moteur, jamais un
+    /// dossier de mod : Luau ne vérifie pas le bytecode qu'il charge).
+    pub fn set_bytecode_cache_dir(&mut self, dir: Option<PathBuf>) {
+        self.bytecode.set_dir(dir);
+    }
+
+    /// Compteurs du cache de bytecode.
+    #[must_use]
+    pub fn bytecode_stats(&self) -> BytecodeStats {
+        self.bytecode.stats()
+    }
+
+    /// Compile d'avance les scripts nommés (sans les exécuter) pour remplir le cache de
+    /// bytecode : un chargement ou un `restart` ultérieur n'aura plus rien à compiler.
+    /// Renvoie le nombre de scripts compilés ; les erreurs sont listées sans arrêter les autres.
+    pub fn precompile<'a>(
+        &mut self,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> (usize, Vec<ScriptError>) {
+        let options = CompileOptions::default();
+        let mut ok = 0;
+        let mut errors = Vec::new();
+        for name in names {
+            let path = self.root.join(name);
+            match std::fs::read_to_string(&path) {
+                Ok(source) => match self.bytecode.get_or_compile(&source, options) {
+                    Ok(_) => ok += 1,
+                    Err(e) => errors.push(ScriptError::Lua(format!(
+                        "{name} : {}",
+                        clean_lua_error(&e)
+                    ))),
+                },
+                Err(e) => errors.push(ScriptError::Io {
+                    path: path.display().to_string(),
+                    message: e.to_string(),
+                }),
+            }
+        }
+        (ok, errors)
+    }
+
+    /// Budgets de temps des scripts (mesure et avertissements, jamais de saut d'appel).
+    pub fn set_script_budget(&mut self, budget: ScriptBudget) {
+        self.profiler.set_budget(budget);
+    }
+
+    /// Budgets de temps des scripts.
+    #[must_use]
+    pub fn script_budget(&self) -> ScriptBudget {
+        self.profiler.budget()
+    }
+
+    /// Rapport de temps par script (outil MCP `script_budget`, éditeur, banc).
+    #[must_use]
+    pub fn script_report(&self) -> ScriptReport {
+        self.profiler.report(self.native_enabled())
+    }
+
+    /// Remet à zéro les mesures des scripts.
+    pub fn reset_script_report(&mut self) {
+        self.profiler.reset();
     }
 
     fn arm(&self) {
@@ -468,22 +578,48 @@ impl ScriptHost {
         } else {
             source.clone()
         };
+        // Phase 102 : bytecode optimisé (niveau 2) pris dans le cache, compilation native
+        // de Luau si disponible. Les scripts instrumentés (débogueur) ou tracés (couverture)
+        // restent interprétés au niveau 1 : leurs lignes doivent correspondre au texte.
+        let plain = !instrumented && !self.tracing;
+        let options = CompileOptions {
+            optimization: if plain { OPTIMIZATION_LEVEL } else { 1 },
+            coverage: if self.tracing { 2 } else { 0 },
+        };
+        let bytecode = if instrumented {
+            None
+        } else {
+            // Erreur de syntaxe : on retombe sur le chargement du texte, qui nomme le fichier.
+            self.bytecode.get_or_compile(&code, options).ok()
+        };
+        self.apply_native(plain && self.native);
         self.arm();
-        let compiler =
-            mlua::chunk::Compiler::new().set_coverage_level(if self.tracing { 2 } else { 0 });
-        let result = self
-            .lua
-            .load(&code)
+        let chunk = match &bytecode {
+            Some(b) => self.lua.load(&b[..]),
+            None => self.lua.load(&code).set_compiler(
+                mlua::chunk::Compiler::new()
+                    .set_optimization_level(options.optimization)
+                    .set_coverage_level(options.coverage),
+            ),
+        };
+        let result = chunk
             .set_name(format!("={name}"))
             .set_environment(env.clone())
-            .set_compiler(compiler)
             .into_function()
             .and_then(|f| f.call::<()>(()).map(|()| f));
+        self.apply_native(self.native);
         self.disarm();
         let main = result?;
         let on_tick: Option<Function> = env.raw_get("on_tick")?;
         let on_start: Option<Function> = env.raw_get("on_start")?;
         env.set_readonly(true);
+        // Phase 102 : environnement gelé → `safeenv` : appels directs des fonctions intégrées
+        // (`math.sin`, `string.sub`… sans recherche de nom), `pairs`/`ipairs` rapides. Les
+        // tables de l'API changent à chaque tick : l'indicateur n'est posé qu'après le
+        // chargement, si bien qu'aucune valeur d'import n'est figée.
+        if plain {
+            env.set_safeenv(true);
+        }
         self.scripts.insert(
             name.to_owned(),
             Loaded {
@@ -594,6 +730,18 @@ impl ScriptHost {
     /// d'appels réussis. Les erreurs vont dans [`Self::logs`] sans arrêter les autres scripts.
     pub fn run_tick(&mut self, world: &mut World, dt: f32) -> usize {
         let ok = self.run_tick_inner(world, dt);
+        for (name, us) in self.profiler.end_tick() {
+            let budget = self.profiler.budget().per_script.as_secs_f64() * 1e6;
+            self.logs.push(
+                LogLevel::Warn,
+                &name,
+                None,
+                format!(
+                    "script lent : {us:.0} µs ce tick pour un budget de {budget:.0} µs \
+                     (voir le rapport script_budget)"
+                ),
+            );
+        }
         if self.tracing {
             self.collect_trace();
         }
@@ -677,6 +825,7 @@ impl ScriptHost {
             let lua = &self.lua;
             let debug_files = &self.debug_files;
             let debug = &self.debug;
+            let profiler = &mut self.profiler;
             let result = with_api(&self.lua, &self.api, &ctx, || {
                 let mut queue = calls.into_iter();
                 while let Some(call) = queue.next() {
@@ -685,6 +834,7 @@ impl ScriptHost {
                         (epoch.elapsed() + budget).as_nanos() as u64,
                         Ordering::Relaxed,
                     );
+                    let started = Instant::now();
                     // Appel direct, ou dans une coroutine pour un script en mode débogage.
                     let (kind, path, outcome) = match call {
                         Pending::Fresh(kind, path, f) if !debug_files.contains(&path) => {
@@ -716,6 +866,7 @@ impl ScriptHost {
                             (kind, path, outcome)
                         }
                     };
+                    profiler.record(&path, started.elapsed());
                     match outcome {
                         Ok(None) => ok += 1,
                         Ok(Some((thread, stack))) => {

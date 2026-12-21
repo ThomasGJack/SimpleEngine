@@ -69,7 +69,7 @@ function suivi() {
 /* Feuille de route */
 function roadmap(r) {
   const zone = $("[data-blocs]");
-  if (!r || !r.blocs) { zone.innerHTML = ""; zone.append(el("p", { class: "chargement" }, "Feuille de route indisponible pour le moment : ", el("a", { href: "https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md" }, "la lire sur GitHub"), ".")); return; }
+  if (!r || !r.blocs) { zone.innerHTML = ""; zone.append(el("p", { class: "chargement" }, "Feuille de route momentanément indisponible. ", el("a", { href: "https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md" }, "Consulter ROADMAP.md sur GitHub"), ".")); return; }
   const pct = Math.round((100 * r.faites) / r.total);
   $("[data-progres-chiffre]").textContent = `${r.faites} / ${r.total}`;
   $("[data-progres-libelle]").textContent = `phases terminées (${pct} %)`;
@@ -164,7 +164,7 @@ function telechargements(rel) {
   const hist = $("[data-dl-historique]");
   hist.innerHTML = "";
   const anciennes = liste.slice(1, 8);
-  if (!anciennes.length) hist.append(el("li", { class: "petit", text: "C'est la première version publiée." }));
+  if (!anciennes.length) hist.append(el("li", { class: "petit", text: "Aucune version antérieure." }));
   anciennes.forEach((r) => hist.append(el("li", {}, el("a", { href: r.url, rel: "noopener", text: r.nom }), el("span", { class: "petit", text: dateFr(r.date) }))));
 
   const hero = $("[data-version-hero]");

@@ -26,7 +26,7 @@ use crate::component::{
 use crate::file::LoadedBrain;
 use crate::library::BrainLibrary;
 use crate::math::{floor_fast, sigmoid, sin_turn, tanh};
-use crate::net::Scratch;
+use crate::net::BatchScratch;
 use crate::spec::{Action, NearbyOf, Sense, Target};
 
 /// Côté maximal d'une cellule de la grille spatiale des sens `nearby` (m), comme l'AOI ;
@@ -45,6 +45,16 @@ pub struct BrainSettings {
     pub threads: usize,
     /// En dessous de ce nombre de décisions dans un tick, on reste sur un seul fil.
     pub parallel_min: usize,
+    /// Phase 102 : PNJ d'un même cerveau calculés ensemble (inférence groupée, résultat
+    /// identique) ; 1 = un par un (défaut : sur les petits réseaux, le regroupement
+    /// coûte plus qu'il ne rapporte, mesuré sur le portable).
+    pub batch: usize,
+    /// Phase 102 : niveau de détail par défaut des cerveaux sans `[lod]` : au-delà de
+    /// cette distance (m) de tout joueur (`BrainFocus`), ils décident à `far_rate_hz`.
+    /// 0 = désactivé.
+    pub far_distance: f32,
+    /// Fréquence des décisions lointaines (Hz) pour `far_distance`.
+    pub far_rate_hz: f32,
 }
 
 impl Default for BrainSettings {
@@ -52,6 +62,9 @@ impl Default for BrainSettings {
         Self {
             threads: 1,
             parallel_min: 256,
+            batch: 1,
+            far_distance: 0.0,
+            far_rate_hz: 2.0,
         }
     }
 }
@@ -498,47 +511,92 @@ impl Decision {
 /// Tampons d'un fil de calcul.
 #[derive(Default)]
 struct JobScratch {
-    net: Scratch,
-    inputs: Vec<f32>,
+    net: BatchScratch,
+    inputs: Vec<Vec<f32>>,
+    outputs: Vec<f32>,
 }
 
-fn run_job(
+/// Phase 102 : décisions d'un lot de PNJ qui partagent le même cerveau (inférence groupée).
+fn run_batch(
     brain: &Arc<LoadedBrain>,
-    row: &Row,
+    batch: &[&Row],
     ctx: &Ctx<'_>,
     scratch: &mut JobScratch,
     tick: u64,
-) -> Decision {
-    let mut inputs = std::mem::take(&mut scratch.inputs);
-    sense_inputs(brain, row, ctx, &mut inputs);
-    let mut memory = row.memory.clone();
-    let mut outputs = Vec::with_capacity(brain.net.outputs);
-    brain
-        .net
-        .forward(&inputs, &mut memory, &mut scratch.net, &mut outputs);
-    let (destination, speed, velocity) = decode_nav(brain, &outputs, ctx.named);
-    // Les entrées ne sont gardées que pour `decide_now` (débogage) : pas d'allocation au tick.
-    let inputs = if ctx.keep_inputs {
-        inputs
-    } else {
-        scratch.inputs = inputs;
-        Vec::new()
-    };
-    Decision {
-        entity: row.entity,
-        id: row.id,
-        brain: brain.clone(),
-        inputs,
-        outputs,
-        tick,
-        memory,
-        destination,
-        speed,
-        velocity,
+) -> Vec<Decision> {
+    let n = batch.len();
+    scratch
+        .inputs
+        .resize_with(n.max(scratch.inputs.len()), Vec::new);
+    for (row, inputs) in batch.iter().zip(scratch.inputs.iter_mut()) {
+        sense_inputs(brain, row, ctx, inputs);
     }
+    let mut memories: Vec<Vec<f32>> = batch.iter().map(|r| r.memory.clone()).collect();
+    {
+        let refs: Vec<&[f32]> = scratch.inputs[..n].iter().map(Vec::as_slice).collect();
+        brain
+            .net
+            .forward_batch(&refs, &mut memories, &mut scratch.net, &mut scratch.outputs);
+    }
+    let width = brain.net.outputs;
+    batch
+        .iter()
+        .zip(memories)
+        .enumerate()
+        .map(|(i, (row, memory))| {
+            let outputs = scratch.outputs[i * width..(i + 1) * width].to_vec();
+            let (destination, speed, velocity) = decode_nav(brain, &outputs, ctx.named);
+            // Les entrées ne sont gardées que pour `decide_now` (débogage).
+            let inputs = if ctx.keep_inputs {
+                scratch.inputs[i].clone()
+            } else {
+                Vec::new()
+            };
+            Decision {
+                entity: row.entity,
+                id: row.id,
+                brain: brain.clone(),
+                inputs,
+                outputs,
+                tick,
+                memory,
+                destination,
+                speed,
+                velocity,
+            }
+        })
+        .collect()
 }
 
-/// Position de chaque entité nommée voulue (la plus petite `EntityId` si plusieurs).
+/// Décisions de `due` (dans le même ordre) : les PNJ sont regroupés par cerveau en lots de
+/// `batch`, puis remis à leur place. Le regroupement ne change aucun résultat.
+fn run_jobs(
+    due: &[(Arc<LoadedBrain>, usize)],
+    rows: &[Row],
+    ctx: &Ctx<'_>,
+    tick: u64,
+    batch: usize,
+) -> Vec<Decision> {
+    let mut scratch = JobScratch::default();
+    let mut order: Vec<usize> = (0..due.len()).collect();
+    // Tri stable par cerveau : l'ordre de traitement n'influence jamais les résultats.
+    order.sort_by_key(|&i| Arc::as_ptr(&due[i].0) as usize);
+    let mut out: Vec<Option<Decision>> = (0..due.len()).map(|_| None).collect();
+    for group in order.chunk_by(|a, b| Arc::ptr_eq(&due[*a].0, &due[*b].0)) {
+        for part in group.chunks(batch) {
+            let brain = &due[part[0]].0;
+            let members: Vec<&Row> = part.iter().map(|&i| &rows[due[i].1]).collect();
+            for (&i, d) in part
+                .iter()
+                .zip(run_batch(brain, &members, ctx, &mut scratch, tick))
+            {
+                out[i] = Some(d);
+            }
+        }
+    }
+    out.into_iter().flatten().collect()
+}
+
 fn named_positions(world: &mut World, wanted: &BTreeSet<String>) -> BTreeMap<String, Vec3> {
     let mut best: BTreeMap<String, (u64, Vec3)> = BTreeMap::new();
     let mut q = world.query::<(&Name, &Transform3d, Option<&EntityId>)>();
@@ -644,21 +702,27 @@ fn decide_inner(
     let mut waiting = 0;
     let mut lod_slowed = 0;
     let mut due: Vec<(Arc<LoadedBrain>, usize)> = Vec::new();
+    // Phase 102 : joueurs rangés dans une grille (pas un test par couple PNJ × joueur).
+    let focus_grid = Grid::new(GRID_CELL, focus.iter().copied());
+    let default_lod = (settings.far_distance > 0.0)
+        .then_some((settings.far_distance, settings.far_rate_hz.max(0.01)));
     for (i, row) in rows.iter().enumerate() {
         let Some(brain) = &by_index[row.path] else {
             continue;
         };
         if !force {
             let mut rate = brain.spec.rate_hz;
-            if let Some(lod) = brain.spec.lod
+            let lod = brain
+                .spec
+                .lod
+                .map(|l| (l.distance, l.rate_hz))
+                .or(default_lod);
+            if let Some((distance, lod_rate)) = lod
                 && !focus.is_empty()
             {
-                let p = xz(row.pos);
-                let near = focus
-                    .iter()
-                    .any(|(_, f)| f.distance_squared(p) <= lod.distance * lod.distance);
+                let near = focus_grid.query(xz(row.pos), distance, u64::MAX).0 > 0;
                 if !near {
-                    rate = lod.rate_hz.min(rate);
+                    rate = lod_rate.min(rate);
                     lod_slowed += 1;
                 }
             }
@@ -740,25 +804,16 @@ fn decide_inner(
     };
 
     let threads = settings.threads.max(1);
+    let batch = settings.batch.max(1);
     let decisions: Vec<Decision> = if threads == 1 || due.len() < settings.parallel_min {
-        let mut scratch = JobScratch::default();
-        due.iter()
-            .map(|(b, i)| run_job(b, &rows[*i], &ctx, &mut scratch, tick))
-            .collect()
+        run_jobs(&due, &rows, &ctx, tick, batch)
     } else {
         let chunk = due.len().div_ceil(threads);
         let (rows, ctx) = (&rows, &ctx);
         std::thread::scope(|s| {
             let handles: Vec<_> = due
                 .chunks(chunk)
-                .map(|part| {
-                    s.spawn(move || {
-                        let mut scratch = JobScratch::default();
-                        part.iter()
-                            .map(|(b, i)| run_job(b, &rows[*i], ctx, &mut scratch, tick))
-                            .collect::<Vec<_>>()
-                    })
-                })
+                .map(|part| s.spawn(move || run_jobs(part, rows, ctx, tick, batch)))
                 .collect();
             // Ordre des morceaux conservé : même résultat qu'avec un seul fil.
             handles

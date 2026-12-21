@@ -1050,6 +1050,17 @@ impl EditorUi {
             {
                 state.build();
             }
+            if ui
+                .add_enabled(!building, egui::Button::new("Build web"))
+                .on_hover_text(
+                    "Version navigateur (WebGPU, WebGL2 en secours) dans dist/web : \
+                     index.html + client wasm, à servir en HTTP ; les joueurs navigateur \
+                     rejoignent un serveur dont la section [web] est ouverte",
+                )
+                .clicked()
+            {
+                state.build_web();
+            }
             let deploying = state
                 .deploy_status()
                 .is_some_and(|s| s.phase == se_deploy::DeployPhase::Running);
