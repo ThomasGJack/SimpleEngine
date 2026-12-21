@@ -258,3 +258,7 @@ pre code { background: none; padding: 0; }
 .licence__marque { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--ok); background: rgba(123, 216, 143, .12); margin-top: 1px; }
 .licence__marque--info { color: var(--accent); background: rgba(240, 138, 60, .12); }
 .carte__icone svg { display: block; }
+.blocs-groupe + .blocs-groupe { margin-top: 40px; }
+.blocs-groupe__titre { font-size: 1.15rem; margin: 0 0 4px; }
+.blocs-groupe > .petit { margin: 0 0 16px; color: var(--texte-2); }
+.bloc__lettre { min-width: 34px; width: auto !important; padding: 0 6px; }

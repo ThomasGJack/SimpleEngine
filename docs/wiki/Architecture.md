@@ -40,4 +40,4 @@ La carte complète, module par module et fonction par fonction, est dans [`INDEX
 
 ## Développé phase par phase
 
-Le moteur avance par **phases** ([`ROADMAP.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md)). Chaque phase a un **critère de validation chiffré** vérifié par un test automatisé (par exemple « 1000 bots à 20 Hz, tick moyen sous 5 ms »).
+Le moteur avance par **phases**, organisées par système (cœur, physique, rendu, animation, audio, réseau…) dans [`ROADMAP.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md), la ligne directrice actuelle ; les phases terminées sont dans [`docs/roadmap-archive.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/roadmap-archive.md). Chaque phase a un **critère de validation chiffré** vérifié par un test automatisé (par exemple « 1000 bots à 20 Hz, tick moyen sous 5 ms »), et chaque nouveauté doit pouvoir être créée et vérifiée par l'IA via MCP à partir d'une phrase simple. L'avancement est affiché sur [se.simplegames.fr](https://se.simplegames.fr/#roadmap).

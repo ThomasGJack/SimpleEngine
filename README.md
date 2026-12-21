@@ -223,7 +223,7 @@ Ou en une commande : `scripts/ci.sh` (Linux, macOS) et `scripts/ci.ps1` (Windows
 
 ## Feuille de route
 
-Le développement est découpé en phases, chacune validée par un test mesurable. L'avancement est publié en direct sur [se.simplegames.fr](https://se.simplegames.fr/#roadmap) et détaillé dans [`ROADMAP.md`](ROADMAP.md).
+Le développement est découpé en phases, chacune validée par un test mesurable. La feuille de route actuelle améliore le moteur système par système : physique, lumière, matériaux, véhicules, animation, son, réseau, éditeur. Les phases terminées sont dans [`docs/roadmap-archive.md`](docs/roadmap-archive.md). L'avancement est publié en direct sur [se.simplegames.fr](https://se.simplegames.fr/#roadmap) et détaillé dans [`ROADMAP.md`](ROADMAP.md).
 
 ## Documentation
 
@@ -231,7 +231,8 @@ Le développement est découpé en phases, chacune validée par un test mesurabl
 |---|---|
 | [Wiki](https://github.com/ThomasGJack/SimpleEngine/wiki) | Guides et tutoriels |
 | [`INDEX.md`](INDEX.md) | Carte du code : crates, modules, fonctions clés |
-| [`ROADMAP.md`](ROADMAP.md) | Phases et critères de validation |
+| [`ROADMAP.md`](ROADMAP.md) | Ligne directrice : règles, vagues, phases à venir et critères de validation |
+| [`docs/roadmap-archive.md`](docs/roadmap-archive.md) | Phases terminées et leurs mesures |
 | [`docs/decisions.md`](docs/decisions.md) | Décisions techniques |
 | [`CLAUDE.md`](CLAUDE.md) | Règles d'architecture, pour les contributeurs humains et IA |
 | [`docs/deploiement.md`](docs/deploiement.md) | Déployer un serveur |
