@@ -148,7 +148,8 @@ impl ModPolicy {
         }
     }
 
-    /// Vérifie les mods d'un client ; `Err` nomme le premier mod refusé.
+    /// Vérifie les mods d'un client ; `Err` nomme tous les mods manquants, sinon le premier
+    /// mod refusé.
     ///
     /// # Errors
     /// Mod imposé absent ou modifié, mod coupé, mod client non autorisé ou partie classée.
@@ -164,13 +165,30 @@ impl ModPolicy {
                 ));
             }
         }
+        let missing: Vec<&str> = self
+            .required
+            .keys()
+            .filter(|id| !have.contains_key(id.as_str()))
+            .map(String::as_str)
+            .collect();
+        match missing.as_slice() {
+            [] => {}
+            [id] => {
+                return Err(format!(
+                    "mod « {id} » manquant : il se télécharge automatiquement en rejoignant"
+                ));
+            }
+            ids => {
+                return Err(format!(
+                    "{} mods manquants ({}) : ils se téléchargent automatiquement en rejoignant",
+                    ids.len(),
+                    ids.join(", ")
+                ));
+            }
+        }
         for (id, hash) in &self.required {
             match have.get(id.as_str()) {
-                None => {
-                    return Err(format!(
-                        "mod « {id} » manquant : il se télécharge automatiquement en rejoignant"
-                    ));
-                }
+                None => {}
                 Some((version, h)) if h != hash => {
                     return Err(format!(
                         "mod « {id} » {version} modifié (empreinte {h}, attendue {hash}) : supprimez-le, il sera retéléchargé"

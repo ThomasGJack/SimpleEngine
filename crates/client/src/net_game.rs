@@ -256,6 +256,7 @@ impl NetOptions {
         let Some(url) = &self.mods_url else {
             return Ok(Vec::new());
         };
+        let url = &public_mods_url(url, self.server);
         let list = se_mods::fetch_mod_list(url).map_err(|e| anyhow::anyhow!("{e}"))?;
         let summary = list.join_summary(&|m| se_mods::cached_archive(cache, m).is_file());
         let got =
@@ -935,4 +936,42 @@ fn run_window(options: NetOptions) -> Result<()> {
         app.session.screenshot(path)?;
     }
     app.session.exit_status()
+}
+
+/// Un serveur qui écoute sur toutes les interfaces annonce `http://0.0.0.0:port` (ou
+/// `[::]`) : on remplace alors l'hôte par l'adresse à laquelle le client se connecte.
+#[must_use]
+pub fn public_mods_url(url: &str, server: SocketAddr) -> String {
+    for any in ["0.0.0.0", "[::]"] {
+        if let Some(rest) = url.strip_prefix(&format!("http://{any}")) {
+            let host = match server.ip() {
+                std::net::IpAddr::V4(ip) => ip.to_string(),
+                std::net::IpAddr::V6(ip) => format!("[{ip}]"),
+            };
+            return format!("http://{host}{rest}");
+        }
+    }
+    url.to_owned()
+}
+
+#[cfg(test)]
+mod mods_url_tests {
+    use super::public_mods_url;
+
+    #[test]
+    fn unspecified_host_takes_the_server_address() {
+        let server = "217.182.175.155:5000".parse().unwrap();
+        assert_eq!(
+            public_mods_url("http://0.0.0.0:5000", server),
+            "http://217.182.175.155:5000"
+        );
+        assert_eq!(
+            public_mods_url("http://[::]:5000/x", server),
+            "http://217.182.175.155:5000/x"
+        );
+        assert_eq!(
+            public_mods_url("http://exemple.fr:5000", server),
+            "http://exemple.fr:5000"
+        );
+    }
 }
