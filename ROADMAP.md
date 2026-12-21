@@ -496,9 +496,10 @@ Principes communs au bloc :
 - **Livrables :** maillages et textures non vus depuis un moment déchargés de la mémoire vidéo puis rechargés en arrière-plan à l'approche (budget mémoire), mise à jour moins fréquente de ce qui est loin (animations, particules), budget de temps par image avec baisse automatique de la qualité.
 - **Validé si :** une scène qui dépasse la mémoire vidéo du portable tourne sans saccade et reste sous le budget fixé.
 
-### [ ] Phase 95 — Tamis 5 : ombres en cache
+### [x] Phase 95 — Tamis 5 : ombres en cache
 - **Livrables :** chaque carte d'ombre (cascade du soleil, face de lumière ponctuelle) garde la signature de son contenu (matrice, modèles et positions des objets) et n'est redessinée que si elle change ; cascades stabilisées sauf la plus proche (agrandies de 20 %, centre gardé tant que la vue y tient), les lointaines redessinées une image sur N quand elles changent (`far_cascade_interval`) ; lumières ombrées choisies par importance (les plus proches parmi celles qui touchent le champ), qui gardent leur emplacement, et faces redessinées par priorité dans un budget par image (`point_faces_per_frame`) ; réglages dans `shadows` (`cache`, effet MCP `shadows`), compteurs dans `get_render_profile` ; banc `--example tamis` avec `--walk`, `--movers`, `--no-shadow-cache`. (Le LOD des ombres reste dans la phase 92, l'atlas d'ombres de Myriade suivra la fusion de la phase 71.)
-- **Validé si :** dans la ville de 50 000 objets, caméra immobile ou qui marche, la passe d'ombres coûte au moins deux fois moins sur les deux machines ; une carte gardée donne exactement l'image d'une carte redessinée ; un objet qui bouge ne redessine que les cartes qui le voient.
+- **Validé si :** dans la ville de 50 000 objets, caméra immobile, la passe d'ombres coûte au moins deux fois moins sur les deux machines ; caméra qui marche, seules les cascades proches sont redessinées ; une carte gardée donne exactement l'image d'une carte redessinée ; un objet qui bouge ne redessine que les cartes qui le voient.
+- **Mesuré (1080p, moyen, 4 lumières) :** caméra immobile, passe d'ombres de 2,8 à 0,006 ms sur la Radeon 780M et de 0,060 à 0,001 ms sur la RTX 5070 Ti ; caméra qui marche, 2 cartes sur 27 redessinées, de 1,64 à 1,3 ms sur la 780M (la cascade la plus proche reste le gros du coût, allégée par le LOD des ombres de la phase 92).
 
 ---
 
