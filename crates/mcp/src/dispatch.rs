@@ -486,6 +486,48 @@ impl ToolContext<'_> {
         Ok((vec![ToolContent::Text(text)], summary))
     }
 
+    fn get_memory_report(&mut self, args: &Map<String, Value>) -> Out {
+        let mut report = se_core::memory_report(&self.engine.world);
+        if let Some(top) = args.get("top").and_then(Value::as_u64) {
+            report
+                .components
+                .truncate(usize::try_from(top).unwrap_or(usize::MAX));
+        }
+        let mo = |b: u64| b as f64 / (1024.0 * 1024.0);
+        let mut lines = vec![format!(
+            "mémoire de l'ECS : {:.2} Mo de composants pour {} entités ({} archétypes, {} \
+             ressources)",
+            mo(report.component_bytes),
+            report.entities,
+            report.archetypes,
+            report.resources
+        )];
+        for c in &report.components {
+            lines.push(format!(
+                "{:>9.2} Mo  {:>9} × {:>4} o  {}",
+                mo(c.bytes),
+                c.entities,
+                c.size,
+                c.name
+            ));
+        }
+        // Allocations du dernier tick (si un allocateur compteur est branché).
+        let tick = self.engine.tick_profile().report();
+        if se_core::alloc_probe_installed() && tick.ticks > 0 {
+            lines.push(format!(
+                "allocations : {} au dernier tick ({} octets), {:.1} en moyenne",
+                tick.total.allocs_last, tick.total.alloc_bytes_last, tick.total.allocs_mean
+            ));
+        }
+        let text = format!(
+            "{}\n{}",
+            lines.join("\n"),
+            serde_json::to_string(&report).unwrap_or_default()
+        );
+        let summary = lines.first().cloned().unwrap_or_default();
+        Ok((vec![ToolContent::Text(text)], summary))
+    }
+
     fn get_logs(&mut self, args: &Map<String, Value>) -> Out {
         let since = args.get("since").and_then(Value::as_u64).unwrap_or(0);
         let limit = args
@@ -726,6 +768,7 @@ impl ToolContext<'_> {
             "screenshot" => self.screenshot(args),
             "get_logs" => self.get_logs(args),
             "get_tick_profile" => self.get_tick_profile(args),
+            "get_memory_report" => self.get_memory_report(args),
             "write_script" => self.write_script(args),
             "reload_script" => self.reload_script(args),
             "list_resources" => self.list_resources(),

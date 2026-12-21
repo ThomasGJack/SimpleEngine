@@ -78,7 +78,7 @@ thiserror = "2"
 # Phase 98 : `debug` donne le vrai nom des systèmes (profil du tick, messages d'erreur).
 bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
 
 # Phase 4 : scripts Luau, hot reload
 mlua = { version = "0.12", features = ["luau", "send"] }
@@ -133,6 +133,12 @@ asefile = "0.3"
 sys-locale = "0.3"
 # Phase 35 (paquets réseau) et 60 (pipeline d'assets : KTX2, archives, PSD) : zstd
 zstd = { version = "0.14", default-features = false }
+# Phase 101 : réserve de fils persistante (Élan) : lancer des fils à chaque tick coûtait
+# des allocations et ~50 µs par fil ; `join` de rayon n'alloue pas.
+rayon = "1"
+# Phase 101 : allocateur compteur (bancs et tests « zéro allocation par tick »), sans `unsafe`
+# de notre côté. Dépendance de développement seulement.
+stats_alloc = "0.1"
 psd = "0.3"
 # Phase 86 (Greffe) : versions des mods (déjà dans l'arbre), signature ed25519 des auteurs,
 # aléa du système pour leurs clés (déjà dans l'arbre).

@@ -24,6 +24,43 @@ pub type SerializedComponents = BTreeMap<String, Value>;
 type SerializeFn = fn(&EntityRef<'_>) -> Option<Result<Value, serde_json::Error>>;
 type InsertFn = fn(&mut EntityWorldMut<'_>, Value) -> Result<(), serde_json::Error>;
 type RemoveFn = fn(&mut EntityWorldMut<'_>) -> bool;
+type DecodeFn = fn(&str) -> Result<DecodedComponent, serde_json::Error>;
+
+/// Composant déjà lu depuis son JSON, prêt à être posé sur une entité.
+///
+/// Le décodage ne touche pas au monde : il peut se faire sur plusieurs fils (chargement de
+/// scène en parallèle, phase 101), puis [`DecodedComponent::insert_into`] pose le composant.
+pub struct DecodedComponent(Box<dyn DynInsert>);
+
+impl DecodedComponent {
+    /// Pose le composant sur `entity` (le remplace s'il existe déjà).
+    pub fn insert_into(self, entity: &mut EntityWorldMut<'_>) {
+        self.0.insert_boxed(entity);
+    }
+}
+
+impl std::fmt::Debug for DecodedComponent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DecodedComponent")
+    }
+}
+
+trait DynInsert: Send {
+    fn insert_boxed(self: Box<Self>, entity: &mut EntityWorldMut<'_>);
+}
+
+impl<T: Component> DynInsert for T {
+    fn insert_boxed(self: Box<Self>, entity: &mut EntityWorldMut<'_>) {
+        entity.insert(*self);
+    }
+}
+
+fn decode_component<T: Component + DeserializeOwned>(
+    raw: &str,
+) -> Result<DecodedComponent, serde_json::Error> {
+    let component: T = serde_json::from_str(raw)?;
+    Ok(DecodedComponent(Box::new(component)))
+}
 
 #[derive(Clone, Copy)]
 struct Registration {
@@ -31,6 +68,7 @@ struct Registration {
     serialize: SerializeFn,
     insert: InsertFn,
     remove: RemoveFn,
+    decode: DecodeFn,
 }
 
 fn remove_component<T: Component>(entity: &mut EntityWorldMut<'_>) -> bool {
@@ -125,6 +163,7 @@ impl ComponentRegistry {
             serialize: serialize_component::<T>,
             insert: insert_component::<T>,
             remove: remove_component::<T>,
+            decode: decode_component::<T>,
         });
         Ok(())
     }
@@ -178,6 +217,20 @@ impl ComponentRegistry {
                 name: name.to_owned(),
                 message: e.to_string(),
             })
+    }
+
+    /// Lit le composant `name` depuis son texte JSON `raw`, sans toucher au monde (utilisable
+    /// depuis plusieurs fils à la fois).
+    ///
+    /// # Errors
+    /// [`EcsError::UnknownComponent`] si `name` n'est pas enregistré,
+    /// [`EcsError::InvalidComponent`] si le JSON ne correspond pas au type.
+    pub fn decode(&self, name: &str, raw: &str) -> Result<DecodedComponent, EcsError> {
+        let entry = self.entry(name)?;
+        (entry.decode)(raw).map_err(|e| EcsError::InvalidComponent {
+            name: name.to_owned(),
+            message: e.to_string(),
+        })
     }
 
     /// Retire le composant `name` de `entity`. Renvoie `true` s'il était présent.

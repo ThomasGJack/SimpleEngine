@@ -30,6 +30,18 @@ use se_physics::{
 };
 use serde_json::{Value, json};
 
+// Phase 101 : allocateur compteur, pour les allocations de chaque étape du tick.
+#[global_allocator]
+static GLOBAL: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
+
+fn alloc_probe() -> se_core::AllocCounters {
+    let s = GLOBAL.stats();
+    se_core::AllocCounters {
+        allocations: (s.allocations + s.reallocations) as u64,
+        bytes: (s.bytes_allocated as u64).saturating_add(s.bytes_reallocated.max(0) as u64),
+    }
+}
+
 const WALKER_MODEL: &str = "models/personnage_lod0.glb";
 const COPIED_ASSETS: [&str; 4] = [
     "models/personnage_lod0.glb",
@@ -253,6 +265,7 @@ fn build(engine: &mut Engine, o: &Options) -> Result<Counts> {
 
 fn main() -> Result<()> {
     let o = parse()?;
+    se_core::set_alloc_probe(alloc_probe);
     if let Some(threads) = o.threads {
         se_core::set_worker_threads(threads);
     }
@@ -266,7 +279,8 @@ fn main() -> Result<()> {
     );
     engine.run_ticks(u64::from(o.warmup));
     let mut ticks: Vec<Duration> = Vec::with_capacity(o.ticks as usize);
-    let mut sums: Vec<(String, f64)> = Vec::new();
+    let mut sums: Vec<(String, f64, f64)> = Vec::new();
+    let mut tick_allocs = 0u64;
     for _ in 0..o.ticks {
         let t = Instant::now();
         engine.tick();
@@ -276,12 +290,14 @@ fn main() -> Result<()> {
             sums = report
                 .stages
                 .iter()
-                .map(|s| (s.name.clone(), 0.0))
+                .map(|s| (s.name.clone(), 0.0, 0.0))
                 .collect();
         }
         for (sum, stage) in sums.iter_mut().zip(&report.stages) {
             sum.1 += stage.last_ms;
+            sum.2 += stage.allocs_last as f64;
         }
+        tick_allocs += report.total.allocs_last;
     }
     ticks.sort_unstable();
     let ms = |d: Duration| d.as_secs_f64() * 1000.0;
@@ -292,16 +308,18 @@ fn main() -> Result<()> {
         .or(ticks.last())
         .map_or(0.0, |d| ms(*d));
     let max = ticks.last().map_or(0.0, |d| ms(*d));
-    let mut stages: Vec<(String, f64)> = sums
+    let mut stages: Vec<(String, f64, f64)> = sums
         .into_iter()
-        .map(|(name, sum)| (name, sum / n as f64))
+        .map(|(name, sum, allocs)| (name, sum / n as f64, allocs / n as f64))
         .collect();
     stages.sort_by(|a, b| b.1.total_cmp(&a.1));
     println!(
         "tick : moyenne {mean:.2} ms, p95 {p95:.2} ms, max {max:.2} ms (budget 50 ms à 20 Hz)"
     );
-    for (name, mean) in stages.iter().take(12) {
-        println!("  {mean:8.2} ms  {name}");
+    let allocs_per_tick = tick_allocs as f64 / n as f64;
+    println!("allocations : {allocs_per_tick:.1} par tick une fois chaud");
+    for (name, mean, allocs) in stages.iter().take(12) {
+        println!("  {mean:8.2} ms  {allocs:8.1} alloc.  {name}");
     }
     let report = json!({
         "version": 1,
@@ -311,7 +329,12 @@ fn main() -> Result<()> {
         "build_s": build_s,
         "ticks": o.ticks,
         "tick_ms": { "mean": mean, "p95": p95, "max": max },
-        "stages_ms": stages.iter().map(|(n, m)| json!({ "name": n, "mean_ms": m })).collect::<Vec<_>>(),
+        "allocs_per_tick": allocs_per_tick,
+        "stages_ms": stages
+            .iter()
+            .map(|(n, m, a)| json!({ "name": n, "mean_ms": m, "allocs_per_tick": a }))
+            .collect::<Vec<_>>(),
+        "memory": se_core::memory_report(&engine.world),
         "profile": engine.tick_profile().report(),
     });
     std::fs::write(&o.out, serde_json::to_string_pretty(&report)?)

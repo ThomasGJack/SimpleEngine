@@ -27,6 +27,7 @@ mod filter;
 mod gpu;
 pub mod ktx2;
 mod offscreen;
+mod prepared;
 mod sprite;
 mod texture;
 mod three;
@@ -38,6 +39,10 @@ pub use error::RenderError;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use offscreen::OffscreenRenderer;
+pub use prepared::{
+    PREPARED_MIN_BYTES, PreparedCacheStats, content_key, decode_png_prepared, prepared_cache_dir,
+    prepared_cache_stats, set_prepared_cache_dir,
+};
 pub use se_color::{
     ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
     apply_color_matrix,

@@ -59,7 +59,7 @@ pub use material::{
     RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
-pub use registry::{ComponentRegistry, SerializedComponents};
+pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride,
     DepthOfFieldOverride, ExposureOverride, GiOverride, LueurModeOption, LueurOverride,

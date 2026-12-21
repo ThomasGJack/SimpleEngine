@@ -3,12 +3,14 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use bevy_ecs::query::QueryState;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::{IntoScheduleConfigs, Schedule, SingleThreadedExecutor};
 use bevy_ecs::system::ScheduleSystem;
-use bevy_ecs::world::World;
+use bevy_ecs::world::{World, WorldId};
 use se_ecs::ComponentRegistry;
 
+use crate::memory::{AllocCounters, alloc_counters, alloc_probe_installed};
 use crate::profile::{TickProfile, short_system_name};
 use crate::{CoreError, FixedClock, scene, snapshot_previous_transforms};
 
@@ -98,6 +100,11 @@ pub struct Engine {
     stage_names: Vec<String>,
     /// Durées du tick en cours (réutilisé : aucune allocation par tick).
     stage_times: Vec<Duration>,
+    /// Allocations de chaque étape du tick en cours, puis du tick complet (phase 101 ; vide
+    /// sans sonde, voir [`crate::set_alloc_probe`]).
+    stage_allocs: Vec<AllocCounters>,
+    /// Requête de l'étape `advance_environment`, gardée (créer une requête alloue).
+    env_query: Option<(WorldId, QueryState<&'static mut se_ecs::Environment>)>,
 }
 
 impl Engine {
@@ -119,6 +126,8 @@ impl Engine {
             clock,
             stage_names: Vec::new(),
             stage_times: Vec::new(),
+            stage_allocs: Vec::new(),
+            env_query: None,
         };
         // Animations squelettiques : temps avancé à pas fixe (no-op sans `Animator`).
         engine.add_fixed_systems(crate::animation::advance_animators);
@@ -159,21 +168,50 @@ impl Engine {
 
     /// Exécute exactement un tick logique.
     pub fn tick(&mut self) {
+        let probe = alloc_probe_installed();
         let started = Instant::now();
+        let alloc_start = alloc_counters();
+        let mut alloc_last = alloc_start;
         self.stage_times.clear();
+        self.stage_allocs.clear();
+        let mut mark = |times: &mut Vec<Duration>, allocs: &mut Vec<AllocCounters>, d| {
+            times.push(d);
+            if probe {
+                let now = alloc_counters();
+                allocs.push(now.since(alloc_last));
+                alloc_last = now;
+            }
+        };
         snapshot_previous_transforms(&mut self.world);
         let t1 = Instant::now();
-        self.stage_times.push(t1 - started);
-        advance_environment(&mut self.world, self.clock.step().as_secs_f32());
+        mark(&mut self.stage_times, &mut self.stage_allocs, t1 - started);
+        let dt = self.clock.step().as_secs_f32();
+        // Le monde est un champ public : s'il a été remplacé, la requête est recréée.
+        let world_id = self.world.id();
+        if self
+            .env_query
+            .as_ref()
+            .is_none_or(|(id, _)| *id != world_id)
+        {
+            self.env_query = Some((world_id, self.world.query()));
+        }
+        if let Some((_, query)) = self.env_query.as_mut() {
+            for mut env in query.iter_mut(&mut self.world) {
+                env.advance(dt);
+            }
+        }
         let mut last = Instant::now();
-        self.stage_times.push(last - t1);
+        mark(&mut self.stage_times, &mut self.stage_allocs, last - t1);
         for stage in &mut self.stages {
             stage.schedule.run(&mut self.world);
             let now = Instant::now();
-            self.stage_times.push(now - last);
+            mark(&mut self.stage_times, &mut self.stage_allocs, now - last);
             last = now;
         }
         let total = last - started;
+        if probe {
+            self.stage_allocs.push(alloc_last.since(alloc_start));
+        }
         if self.stage_names.len() != BUILTIN_STAGES + self.stages.len() {
             self.stage_names = vec![
                 "snapshot_previous_transforms".to_owned(),
@@ -186,7 +224,12 @@ impl Engine {
         let mut profile = self
             .world
             .get_resource_or_insert_with(|| TickProfile::new(self.clock.step()));
-        profile.record(&self.stage_names, &self.stage_times, total);
+        profile.record_with_allocs(
+            &self.stage_names,
+            &self.stage_times,
+            &self.stage_allocs,
+            total,
+        );
         let mut tick = self.world.get_resource_or_insert_with(Tick::default);
         tick.0 += 1;
     }
