@@ -12,13 +12,14 @@ mod settings;
 
 pub use settings::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
-    EFFECT_NAMES, Exposure, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality,
-    RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Tonemap,
-    Vignette,
+    EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
+    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
+    Streaming, Tonemap, Vignette,
 };
 
 use glam::{Mat4, Vec3, Vec4};
 
+use super::profile::GpuTimer;
 use crate::{GpuContext, ImageData, RenderError};
 
 /// Format du tampon HDR de la scène.
@@ -27,6 +28,8 @@ pub(crate) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Fl
 pub(crate) const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const LDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+/// Phase 96 : AO flouté + Z caméra du texel.
+const AO_BLUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 const DEPTH_COPY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const COMMON: &str = include_str!("common.wgsl");
@@ -57,6 +60,9 @@ pub(crate) struct PostUniform {
     misc: [f32; 4],
     pub(crate) light: [f32; 4],
     pub(crate) extra: [f32; 4],
+    /// Phase 96 : taille de sortie du post-traitement (l, h, 1/l, 1/h) ; plus grande que
+    /// `size` quand l'upscaling temporel agrandit l'image.
+    post_size: [f32; 4],
 }
 
 /// Matrices et temps d'une image, fournis par [`super::Renderer3d`].
@@ -126,18 +132,60 @@ fn view(texture: &wgpu::Texture) -> wgpu::TextureView {
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
+/// Dimensions des tampons du post-traitement (phase 96).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TargetLayout {
+    /// Résolution interne (scène, profondeur, normales).
+    pub size: (u32, u32),
+    /// Résolution des passes après la TAA : la sortie quand l'upscaling temporel est actif,
+    /// sinon la résolution interne.
+    pub post_size: (u32, u32),
+    pub msaa: u32,
+    pub bloom_levels: u32,
+    /// SSAO et SSR calculés en demi-résolution.
+    pub half_res: bool,
+}
+
+impl TargetLayout {
+    fn temporal(&self) -> bool {
+        self.post_size != self.size
+    }
+
+    fn effect_size(&self) -> (u32, u32) {
+        if self.half_res {
+            (
+                self.size.0.div_ceil(2).max(1),
+                self.size.1.div_ceil(2).max(1),
+            )
+        } else {
+            self.size
+        }
+    }
+
+    fn bloom_mips(&self) -> u32 {
+        let half = ((self.post_size.0 / 2).max(1), (self.post_size.1 / 2).max(1));
+        let max_mips = 32 - half.0.min(half.1).max(1).leading_zeros();
+        self.bloom_levels.min(max_mips).max(1)
+    }
+}
+
 /// Tampons dimensionnés à la résolution interne (recréés quand elle change).
 pub(crate) struct Targets {
-    pub size: (u32, u32),
     pub msaa: u32,
+    layout: TargetLayout,
     pub hdr_ms: Option<wgpu::TextureView>,
     pub normal_ms: Option<wgpu::TextureView>,
     pub depth: wgpu::TextureView,
     depth_copy: Option<wgpu::TextureView>,
     pub hdr: [wgpu::TextureView; 2],
     pub normal: wgpu::TextureView,
+    /// Historique de la TAA, à la taille `post_size`.
     history: [wgpu::TextureView; 2],
+    /// Images HDR à la taille `post_size` (upscaling temporel seulement).
+    post_hdr: Option<[wgpu::TextureView; 2]>,
     ao: [wgpu::TextureView; 2],
+    /// Reflets en espace écran (couleur + force), calculés à part en demi-résolution.
+    ssr: Option<wgpu::TextureView>,
     ldr: [wgpu::TextureView; 2],
     edges: wgpu::TextureView,
     weights: wgpu::TextureView,
@@ -147,7 +195,13 @@ pub(crate) struct Targets {
 }
 
 impl Targets {
-    fn new(device: &wgpu::Device, size: (u32, u32), msaa: u32, bloom_levels: u32) -> Self {
+    fn new(device: &wgpu::Device, layout: TargetLayout) -> Self {
+        let TargetLayout {
+            size,
+            post_size,
+            msaa,
+            ..
+        } = layout;
         let mut keep = Vec::new();
         let depth_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("se_render.depth"),
@@ -190,27 +244,37 @@ impl Targets {
         ];
         let normal = make("se_render.normal", size, NORMAL_FORMAT, 1, 1);
         let history = [
-            make("se_render.taa_a", size, HDR_FORMAT, 1, 1),
-            make("se_render.taa_b", size, HDR_FORMAT, 1, 1),
+            make("se_render.taa_a", post_size, HDR_FORMAT, 1, 1),
+            make("se_render.taa_b", post_size, HDR_FORMAT, 1, 1),
         ];
+        let post_hdr = layout.temporal().then(|| {
+            [
+                make("se_render.post_hdr_a", post_size, HDR_FORMAT, 1, 1),
+                make("se_render.post_hdr_b", post_size, HDR_FORMAT, 1, 1),
+            ]
+        });
+        let effect = layout.effect_size();
+        // AO flouté : r = occlusion, g = Z caméra (retour guidé par la profondeur).
         let ao = [
-            make("se_render.ao_raw", size, AO_FORMAT, 1, 1),
-            make("se_render.ao", size, AO_FORMAT, 1, 1),
+            make("se_render.ao_raw", effect, AO_FORMAT, 1, 1),
+            make("se_render.ao", effect, AO_BLUR_FORMAT, 1, 1),
         ];
+        let ssr = layout
+            .half_res
+            .then(|| make("se_render.ssr", effect, HDR_FORMAT, 1, 1));
         let ldr = [
-            make("se_render.ldr_a", size, LDR_FORMAT, 1, 1),
-            make("se_render.ldr_b", size, LDR_FORMAT, 1, 1),
+            make("se_render.ldr_a", post_size, LDR_FORMAT, 1, 1),
+            make("se_render.ldr_b", post_size, LDR_FORMAT, 1, 1),
         ];
-        let edges = make("se_render.smaa_edges", size, LDR_FORMAT, 1, 1);
-        let weights = make("se_render.smaa_weights", size, LDR_FORMAT, 1, 1);
+        let edges = make("se_render.smaa_edges", post_size, LDR_FORMAT, 1, 1);
+        let weights = make("se_render.smaa_weights", post_size, LDR_FORMAT, 1, 1);
         let exposure = [
             make("se_render.exposure_a", (1, 1), EXPOSURE_FORMAT, 1, 1),
             make("se_render.exposure_b", (1, 1), EXPOSURE_FORMAT, 1, 1),
         ];
-        // Bloom à mi-résolution, un niveau de mip par étage.
-        let half = ((size.0 / 2).max(1), (size.1 / 2).max(1));
-        let max_mips = 32 - half.0.min(half.1).max(1).leading_zeros();
-        let levels = bloom_levels.min(max_mips).max(1);
+        // Bloom à mi-résolution (de la sortie du post-traitement), un niveau de mip par étage.
+        let half = ((post_size.0 / 2).max(1), (post_size.1 / 2).max(1));
+        let levels = layout.bloom_mips();
         let bloom = texture(device, "se_render.bloom", half, HDR_FORMAT, 1, levels);
         let bloom_mips = (0..levels)
             .map(|level| {
@@ -223,8 +287,8 @@ impl Targets {
             .collect();
         keep.push(bloom);
         Self {
-            size,
             msaa,
+            layout,
             hdr_ms,
             normal_ms,
             depth,
@@ -232,7 +296,9 @@ impl Targets {
             hdr,
             normal,
             history,
+            post_hdr,
             ao,
+            ssr,
             ldr,
             edges,
             weights,
@@ -264,6 +330,13 @@ struct Pipelines {
     smaa_weights: wgpu::RenderPipeline,
     smaa_blend: wgpu::RenderPipeline,
     final_pass: wgpu::RenderPipeline,
+    /// Phase 96 : reflets en espace écran seuls (demi-résolution).
+    ssr: wgpu::RenderPipeline,
+    /// Phase 96 : passe AA, ou composition sans AA, fusionnée avec la passe finale (écrit
+    /// directement dans la cible quand il n'y a ni changement de taille ni netteté).
+    composite_out: wgpu::RenderPipeline,
+    fxaa_out: wgpu::RenderPipeline,
+    smaa_blend_out: wgpu::RenderPipeline,
 }
 
 /// Où se trouve l'image courante dans la chaîne.
@@ -271,12 +344,17 @@ struct Pipelines {
 enum Slot {
     Hdr(usize),
     History(usize),
+    /// Image HDR à la taille de sortie (après la TAAU).
+    Post(usize),
 }
 
 /// Chaîne de post-traitement et tampons de la scène.
 pub(crate) struct PostProcessor {
     layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
+    /// Phase 96 : mêmes uniformes avec `size` = taille de sortie du post-traitement, pour
+    /// les passes qui suivent la TAAU.
+    uniform_post: wgpu::Buffer,
     lin: wgpu::Sampler,
     point: wgpu::Sampler,
     pipelines: Pipelines,
@@ -396,7 +474,7 @@ impl PostProcessor {
         };
         let pipelines = Pipelines {
             ssao: pipe(&ssao, "fs_ssao", AO_FORMAT, None),
-            ssao_blur: pipe(&ssao, "fs_ssao_blur", AO_FORMAT, None),
+            ssao_blur: pipe(&ssao, "fs_ssao_blur", AO_BLUR_FORMAT, None),
             lighting: pipe(&lighting, "fs_lighting", HDR_FORMAT, None),
             taa: pipe(&taa, "fs_taa", HDR_FORMAT, None),
             dof: pipe(&dof, "fs_dof", HDR_FORMAT, None),
@@ -411,6 +489,10 @@ impl PostProcessor {
             smaa_weights: pipe(&aa, "fs_smaa_weights", LDR_FORMAT, None),
             smaa_blend: pipe(&aa, "fs_smaa_blend", LDR_FORMAT, None),
             final_pass: pipe(&final_module, "fs_final", target_format, None),
+            ssr: pipe(&lighting, "fs_ssr", HDR_FORMAT, None),
+            composite_out: pipe(&composite, "fs_composite_out", target_format, None),
+            fxaa_out: pipe(&aa, "fs_fxaa_out", target_format, None),
+            smaa_blend_out: pipe(&aa, "fs_smaa_blend_out", target_format, None),
         };
 
         let depth_copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -457,12 +539,16 @@ impl PostProcessor {
             cache: None,
         });
 
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("se_render.post_uniform"),
-            size: std::mem::size_of::<PostUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let uniform_buffer = |label: &str| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: std::mem::size_of::<PostUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let uniform = uniform_buffer("se_render.post_uniform");
+        let uniform_post = uniform_buffer("se_render.post_uniform_out");
         let sampler = |label: &str, filter: wgpu::FilterMode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some(label),
@@ -490,6 +576,7 @@ impl PostProcessor {
         Ok(Self {
             layout,
             uniform,
+            uniform_post,
             lin: sampler("se_render.post_linear", wgpu::FilterMode::Linear),
             point: sampler("se_render.post_point", wgpu::FilterMode::Nearest),
             pipelines,
@@ -526,6 +613,12 @@ impl PostProcessor {
     /// Numéro de l'image courante (gigue TAA).
     pub fn frame_index(&self) -> u32 {
         self.frame_index
+    }
+
+    /// Remet le numéro d'image à 0 : une image isolée (capture) ne dépend ainsi pas du
+    /// nombre d'images rendues avant elle (gigue, bruit des ombres et de Myriade).
+    pub(crate) fn reset_frame_index(&mut self) {
+        self.frame_index = 0;
     }
 
     /// Clé de la LUT chargée (chemin), `None` sans LUT.
@@ -565,25 +658,11 @@ impl PostProcessor {
         Ok(())
     }
 
-    /// Prépare les tampons pour une résolution interne et un MSAA donnés.
-    pub fn ensure_targets(
-        &mut self,
-        device: &wgpu::Device,
-        size: (u32, u32),
-        msaa: u32,
-        bloom: u32,
-    ) {
-        let levels_ok = |t: &Targets| {
-            let half = ((size.0 / 2).max(1), (size.1 / 2).max(1));
-            let max_mips = 32 - half.0.min(half.1).max(1).leading_zeros();
-            t.bloom_mips.len() as u32 == bloom.min(max_mips).max(1)
-        };
-        if self
-            .targets
-            .as_ref()
-            .is_none_or(|t| t.size != size || t.msaa != msaa || !levels_ok(t))
-        {
-            self.targets = Some(Targets::new(device, size, msaa, bloom));
+    /// Prépare les tampons pour une disposition donnée (résolutions, MSAA, bloom).
+    pub fn ensure_targets(&mut self, device: &wgpu::Device, layout: TargetLayout) {
+        if self.targets.as_ref().is_none_or(|t| t.layout != layout) {
+            self.targets = Some(Targets::new(device, layout));
+            // Historique neuf : la TAA repart de l'image courante.
             self.prev_view_proj = None;
         }
     }
@@ -593,6 +672,7 @@ impl PostProcessor {
         &self,
         device: &wgpu::Device,
         targets: &Targets,
+        uniform: &wgpu::Buffer,
         src: &wgpu::TextureView,
         aux1: Option<&wgpu::TextureView>,
         aux2: Option<&wgpu::TextureView>,
@@ -610,7 +690,7 @@ impl PostProcessor {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.uniform.as_entire_binding(),
+                    resource: uniform.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -666,7 +746,7 @@ impl PostProcessor {
         &self,
         s: &PostSettings,
         f: &PostFrame,
-        size: (u32, u32),
+        (size, post_size): ((u32, u32), (u32, u32)),
         out: (u32, u32),
         reset: bool,
     ) -> PostUniform {
@@ -782,6 +862,7 @@ impl PostProcessor {
                 // w : phase 104, effets ray tracés (1 reflets, 2 AO, 4 mi-résolution).
                 [length, f.gi_strength, intensity, rt_flags]
             },
+            post_size: sz(post_size),
         }
     }
 
@@ -817,12 +898,12 @@ impl PostProcessor {
     )> {
         self.targets
             .as_ref()
-            .map(|t| (t.post_depth(), &t.normal, &t.hdr[0], t.size))
+            .map(|t| (t.post_depth(), &t.normal, &t.hdr[0], t.layout.size))
     }
 
     /// Taille interne des tampons (0 × 0 avant la première image).
     pub(crate) fn internal_size(&self) -> (u32, u32) {
-        self.targets.as_ref().map_or((0, 0), |t| t.size)
+        self.targets.as_ref().map_or((0, 0), |t| t.layout.size)
     }
 
     /// Phase 104 : résultats ray tracés à utiliser par la prochaine [`Self::run`].
@@ -842,7 +923,10 @@ impl PostProcessor {
     }
 
     /// Enregistre toute la chaîne, de l'image HDR de la scène jusqu'à `target`.
-    pub fn run(
+    ///
+    /// `timer` reçoit une marque après chaque groupe de passes (profil de Tamis).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
@@ -850,15 +934,48 @@ impl PostProcessor {
         target_size: (u32, u32),
         settings: &PostSettings,
         frame: &PostFrame,
+        mut timer: Option<&mut GpuTimer>,
     ) {
         let Some(targets) = self.targets.take() else {
             return;
         };
+        let mut mark = |encoder: &mut wgpu::CommandEncoder, label: &'static str| {
+            if let Some(t) = timer.as_deref_mut() {
+                t.mark(encoder, label);
+            }
+        };
         let device = &gpu.device;
         let reset = frame.reset || self.prev_view_proj.is_none();
-        let uniform = self.uniform(settings, frame, targets.size, target_size, reset);
+        let layout = targets.layout;
+        let sizes = (layout.size, layout.post_size);
+        // Le SSR à part (demi-résolution) ne sert que si des reflets ray tracés ne le remplacent
+        // pas ; `uniform` lit encore `self.rt` et `self.path_traced`, pris juste après.
+        let path_traced = self.path_traced;
+        let rt_refl_on = self.rt.as_ref().is_some_and(|r| r.reflections.is_some());
+        let ssr_split =
+            settings.ssr.enabled && !rt_refl_on && !path_traced && targets.ssr.is_some();
+        let mut uniform = self.uniform(settings, frame, sizes, target_size, reset);
+        self.path_traced = false;
+        // y : SSR calculé à part (aux2), z : AO en demi-résolution (suréchantillonnage
+        // guidé par la profondeur).
+        uniform.exposure2[1] = flag(ssr_split);
+        uniform.exposure2[2] = flag(layout.half_res);
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        let temporal = layout.temporal();
+        if temporal {
+            let mut out = uniform;
+            out.size = out.post_size;
+            gpu.queue
+                .write_buffer(&self.uniform_post, 0, bytemuck::bytes_of(&out));
+        }
+        // Uniformes des passes qui tournent à la taille de sortie du post-traitement.
+        let u_post = if temporal {
+            &self.uniform_post
+        } else {
+            &self.uniform
+        };
+        let u_in = &self.uniform;
 
         self.copy_depth(device, encoder);
 
@@ -870,39 +987,57 @@ impl PostProcessor {
             match s {
                 Slot::Hdr(i) => t.hdr[i].clone(),
                 Slot::History(i) => t.history[i].clone(),
+                Slot::Post(i) => t
+                    .post_hdr
+                    .as_ref()
+                    .map_or_else(|| t.hdr[i].clone(), |h| h[i].clone()),
             }
         };
-        let free_hdr = |s: Slot| match s {
-            Slot::Hdr(0) => 1,
-            _ => 0,
+        // Tampon libre pour la passe suivante, à la même taille que l'image courante.
+        let free_after = |s: Slot| match s {
+            Slot::Hdr(0) => Slot::Hdr(1),
+            Slot::Hdr(_) => Slot::Hdr(0),
+            Slot::Post(0) => Slot::Post(1),
+            Slot::Post(_) => Slot::Post(0),
+            Slot::History(_) if temporal => Slot::Post(0),
+            Slot::History(_) => Slot::Hdr(0),
         };
 
         // Phase 104 : l'AO et les reflets ray tracés remplacent SSAO et SSR ; une image path
         // tracée n'en reçoit aucun (sa lumière est déjà complète).
         let rt = self.rt.take();
-        let path_traced = std::mem::take(&mut self.path_traced);
         let rt_ao = rt.as_ref().and_then(|r| r.ao.clone());
         let rt_refl = rt.as_ref().and_then(|r| r.reflections.clone());
         let ssao = settings.ssao.enabled && rt_ao.is_none() && !path_traced;
         let ssr = settings.ssr.enabled && rt_refl.is_none() && !path_traced;
         let contact = frame.contact_shadows.is_some() && !path_traced;
         if ssao {
-            let g = self.group(device, &targets, &targets.hdr[0], None, None, None);
+            let g = self.group(device, &targets, u_in, &targets.hdr[0], None, None, None);
             Self::pass(encoder, &p.ssao, &targets.ao[0], &g, false);
-            let g = self.group(device, &targets, &targets.ao[0], None, None, None);
+            let g = self.group(device, &targets, u_in, &targets.ao[0], None, None, None);
             Self::pass(encoder, &p.ssao_blur, &targets.ao[1], &g, false);
+            mark(encoder, "post : SSAO");
+        }
+        if let (true, Some(ssr_tex)) = (ssr_split, targets.ssr.as_ref()) {
+            let g = self.group(device, &targets, u_in, &targets.hdr[0], None, None, None);
+            Self::pass(encoder, &p.ssr, ssr_tex, &g, false);
+            mark(encoder, "post : SSR (demi-résolution)");
         }
         if ssao || ssr || contact || rt_ao.is_some() || rt_refl.is_some() {
             let g = self.group(
                 device,
                 &targets,
+                u_in,
                 &targets.hdr[0],
                 Some(rt_ao.as_ref().unwrap_or(&targets.ao[1])),
-                rt_refl.as_ref(),
+                rt_refl
+                    .as_ref()
+                    .or(ssr_split.then_some(targets.ssr.as_ref()).flatten()),
                 rt.as_ref().map(|r| &r.meta),
             );
             Self::pass(encoder, &p.lighting, &targets.hdr[1], &g, false);
             slot = Slot::Hdr(1);
+            mark(encoder, "post : éclairage écran (AO, SSR, contact)");
         }
         if settings.anti_aliasing == AntiAliasing::Taa {
             let prev = history_cur;
@@ -911,6 +1046,7 @@ impl PostProcessor {
             let g = self.group(
                 device,
                 &targets,
+                u_in,
                 &src,
                 Some(&targets.history[prev]),
                 None,
@@ -919,20 +1055,38 @@ impl PostProcessor {
             Self::pass(encoder, &p.taa, &targets.history[cur], &g, false);
             history_cur = cur;
             slot = Slot::History(cur);
+            mark(
+                encoder,
+                if temporal {
+                    "post : TAAU (upscaling temporel)"
+                } else {
+                    "post : TAA"
+                },
+            );
         }
+        // Après la TAA(U), les passes tournent à la taille de sortie du post-traitement.
+        let u_after = if matches!(slot, Slot::History(_)) {
+            u_post
+        } else {
+            u_in
+        };
+        let blur = settings.depth_of_field.enabled || (settings.motion_blur.enabled && !reset);
         if settings.depth_of_field.enabled {
             let src = view_of(&targets, slot);
-            let out = free_hdr(slot);
-            let g = self.group(device, &targets, &src, None, None, None);
-            Self::pass(encoder, &p.dof, &targets.hdr[out], &g, false);
-            slot = Slot::Hdr(out);
+            let out = free_after(slot);
+            let g = self.group(device, &targets, u_after, &src, None, None, None);
+            Self::pass(encoder, &p.dof, &view_of(&targets, out), &g, false);
+            slot = out;
         }
         if settings.motion_blur.enabled && !reset {
             let src = view_of(&targets, slot);
-            let out = free_hdr(slot);
-            let g = self.group(device, &targets, &src, None, None, None);
-            Self::pass(encoder, &p.motion, &targets.hdr[out], &g, false);
-            slot = Slot::Hdr(out);
+            let out = free_after(slot);
+            let g = self.group(device, &targets, u_after, &src, None, None, None);
+            Self::pass(encoder, &p.motion, &view_of(&targets, out), &g, false);
+            slot = out;
+        }
+        if blur {
+            mark(encoder, "post : flous (profondeur de champ, mouvement)");
         }
         let color = view_of(&targets, slot);
         if settings.exposure.auto {
@@ -941,6 +1095,7 @@ impl PostProcessor {
             let g = self.group(
                 device,
                 &targets,
+                u_after,
                 &color,
                 Some(&targets.exposure[prev]),
                 None,
@@ -952,21 +1107,39 @@ impl PostProcessor {
         let bloom_on = settings.bloom.enabled && settings.bloom.intensity > 0.0;
         if bloom_on {
             let mips = &targets.bloom_mips;
-            let g = self.group(device, &targets, &color, None, None, None);
+            let g = self.group(device, &targets, u_after, &color, None, None, None);
             Self::pass(encoder, &p.bloom_prefilter, &mips[0], &g, false);
             for i in 1..mips.len() {
-                let g = self.group(device, &targets, &mips[i - 1], None, None, None);
+                let g = self.group(device, &targets, u_after, &mips[i - 1], None, None, None);
                 Self::pass(encoder, &p.bloom_down, &mips[i], &g, false);
             }
             for i in (0..mips.len().saturating_sub(1)).rev() {
-                let g = self.group(device, &targets, &mips[i + 1], None, None, None);
+                let g = self.group(device, &targets, u_after, &mips[i + 1], None, None, None);
                 Self::pass(encoder, &p.bloom_up, &mips[i], &g, true);
             }
         }
+        if settings.exposure.auto || bloom_on {
+            mark(encoder, "post : exposition et bloom");
+        }
+        // Phase 91 : une image isolée (capture, première image) n'a pas d'historique pour
+        // la TAA ; elle reçoit le SMAA à la place, sinon elle sortirait sans anticrénelage.
+        let aa = match settings.anti_aliasing {
+            AntiAliasing::Taa if reset => AntiAliasing::Smaa,
+            other => other,
+        };
+        // Phase 96 : sans changement de taille ni netteté, la dernière passe écrit
+        // directement dans la cible (la passe finale disparaît).
+        let post_out = if matches!(slot, Slot::History(_) | Slot::Post(_)) {
+            layout.post_size
+        } else {
+            layout.size
+        };
+        let fused = post_out == target_size && settings.sharpen <= 0.0;
         let lut = self.lut.as_ref().map(|(v, _)| v);
         let g = self.group(
             device,
             &targets,
+            u_after,
             &color,
             bloom_on.then(|| &targets.bloom_mips[0]),
             settings
@@ -975,40 +1148,59 @@ impl PostProcessor {
                 .then(|| &targets.exposure[exposure_cur]),
             lut,
         );
-        Self::pass(encoder, &p.composite, &targets.ldr[0], &g, false);
+        let no_aa = matches!(aa, AntiAliasing::None | AntiAliasing::Taa);
+        if fused && no_aa {
+            Self::pass(encoder, &p.composite_out, target, &g, false);
+        } else {
+            Self::pass(encoder, &p.composite, &targets.ldr[0], &g, false);
+        }
         let mut ldr = 0;
-        // Phase 91 : une image isolée (capture, première image) n'a pas d'historique pour
-        // la TAA ; elle reçoit le SMAA à la place, sinon elle sortirait sans anticrénelage.
-        let aa = match settings.anti_aliasing {
-            AntiAliasing::Taa if reset => AntiAliasing::Smaa,
-            other => other,
-        };
         match aa {
             AntiAliasing::Fxaa => {
-                let g = self.group(device, &targets, &targets.ldr[0], None, None, None);
-                Self::pass(encoder, &p.fxaa, &targets.ldr[1], &g, false);
+                let g = self.group(device, &targets, u_after, &targets.ldr[0], None, None, None);
+                if fused {
+                    Self::pass(encoder, &p.fxaa_out, target, &g, false);
+                } else {
+                    Self::pass(encoder, &p.fxaa, &targets.ldr[1], &g, false);
+                }
                 ldr = 1;
             }
             AntiAliasing::Smaa => {
-                let g = self.group(device, &targets, &targets.ldr[0], None, None, None);
+                let g = self.group(device, &targets, u_after, &targets.ldr[0], None, None, None);
                 Self::pass(encoder, &p.smaa_edges, &targets.edges, &g, false);
-                let g = self.group(device, &targets, &targets.edges, None, None, None);
+                let g = self.group(device, &targets, u_after, &targets.edges, None, None, None);
                 Self::pass(encoder, &p.smaa_weights, &targets.weights, &g, false);
                 let g = self.group(
                     device,
                     &targets,
+                    u_after,
                     &targets.ldr[0],
                     Some(&targets.weights),
                     None,
                     None,
                 );
-                Self::pass(encoder, &p.smaa_blend, &targets.ldr[1], &g, false);
+                if fused {
+                    Self::pass(encoder, &p.smaa_blend_out, target, &g, false);
+                } else {
+                    Self::pass(encoder, &p.smaa_blend, &targets.ldr[1], &g, false);
+                }
                 ldr = 1;
             }
             AntiAliasing::None | AntiAliasing::Taa => {}
         }
-        let g = self.group(device, &targets, &targets.ldr[ldr], None, None, None);
-        Self::pass(encoder, &p.final_pass, target, &g, false);
+        if !fused {
+            let g = self.group(
+                device,
+                &targets,
+                u_after,
+                &targets.ldr[ldr],
+                None,
+                None,
+                None,
+            );
+            Self::pass(encoder, &p.final_pass, target, &g, false);
+        }
+        mark(encoder, "post : composition, AA et sortie");
 
         self.history_cur = history_cur;
         self.exposure_cur = exposure_cur;
@@ -1019,9 +1211,11 @@ impl PostProcessor {
     }
 }
 
-/// Gigue sous-pixel de la TAA (suite de Halton 2, 3 sur 8 images), en pixels (−0.5..0.5).
+/// Gigue sous-pixel de la TAA (suite de Halton 2, 3 sur `phases` images), en pixels
+/// (−0.5..0.5). La TAAU en demande plus (phase 96) : à échelle `s`, chaque pixel de sortie
+/// doit recevoir un échantillon proche ≈ 8 / s² images.
 #[must_use]
-pub(crate) fn taa_jitter(frame: u32) -> [f32; 2] {
+pub(crate) fn taa_jitter(frame: u32, phases: u32) -> [f32; 2] {
     fn halton(mut i: u32, base: u32) -> f32 {
         let mut f = 1.0;
         let mut r = 0.0;
@@ -1032,7 +1226,7 @@ pub(crate) fn taa_jitter(frame: u32) -> [f32; 2] {
         }
         r
     }
-    let i = frame % 8 + 1;
+    let i = frame % phases.max(1) + 1;
     [halton(i, 2) - 0.5, halton(i, 3) - 0.5]
 }
 
@@ -1042,16 +1236,24 @@ mod tests {
 
     #[test]
     fn uniform_matches_wgsl_size() {
-        // 6 matrices + 17 vecteurs, comme `struct Post` dans common.wgsl.
-        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 17 * 16);
+        // 6 matrices + 18 vecteurs, comme `struct Post` dans common.wgsl.
+        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 18 * 16);
     }
 
     #[test]
     fn jitter_stays_inside_pixel() {
         for f in 0..16 {
-            let [x, y] = taa_jitter(f);
+            let [x, y] = taa_jitter(f, 8);
             assert!((-0.5..0.5).contains(&x) && (-0.5..0.5).contains(&y));
         }
-        assert_ne!(taa_jitter(0), taa_jitter(1));
+        assert_ne!(taa_jitter(0, 8), taa_jitter(1, 8));
+        // TAAU : plus de positions distinctes avant de boucler.
+        let distinct: std::collections::HashSet<_> = (0..32)
+            .map(|f| {
+                let [x, y] = taa_jitter(f, 32);
+                ((x * 1e4) as i32, (y * 1e4) as i32)
+            })
+            .collect();
+        assert_eq!(distinct.len(), 32);
     }
 }

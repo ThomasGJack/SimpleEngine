@@ -37,6 +37,10 @@ anyhow.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
 glam.workspace = true
+se_mods.workspace = true
+se_assets.workspace = true
+# Arrêt propre sur Ctrl+C / SIGTERM (fil « signaux », voir src/shutdown.rs).
+tokio.workspace = true
 
 [dev-dependencies]
 # Phase 98 : banc CPU (ville procédurale de la démo RP, sans GPU).
@@ -45,7 +49,6 @@ se_populate.workspace = true
 stats_alloc.workspace = true
 # Phase 69 : jeu de démo buildé (.sepak) et manifeste d'assets dans le test mini_vie.
 se_build.workspace = true
-se_assets.workspace = true
 image.workspace = true
 ab_glyph.workspace = true
 glam.workspace = true

@@ -54,8 +54,8 @@ pub use client::{
 pub use compress::PacketCodec;
 #[cfg(feature = "native")]
 pub use config::{
-    BrainLearningConfig, RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, ServerConfig,
-    WebConfig,
+    BrainLearningConfig, ModsServerConfig, RespawnMode, SERVER_CONFIG_EXTENSION,
+    SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
 };
 pub use error::NetError;
 pub use interest::{InterestLayer, NetAudible, ViewPoint};
@@ -70,7 +70,7 @@ pub use movement::{
 pub use priority::NetImportance;
 pub use protocol::{
     CONTROL_STATE_MAX, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR, FLAG_MOVING,
-    InputFrame, MAX_EXTENSION_BYTES, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
+    HelloMod, InputFrame, MAX_EXTENSION_BYTES, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
     RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot,
     SnapshotEntity, connection_config,
 };
@@ -80,9 +80,9 @@ pub use server::handoff::{Arrival, ExportedKind, ExportedViewer, NET_ID_STRIDE, 
 #[cfg(feature = "native")]
 pub use server::{
     Admission, Bot, CONNECT_TOKEN_SECONDS, ControlHook, ExtensionMessage, FireRequest, JoinFilter,
-    JoinReport, LobbyEvent, NET_KEY_BYTES, NET_KEY_ENV, NetServer, PlayerSession, QueueMember,
-    QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats, WebAccess,
-    new_net_key, parse_net_key,
+    JoinReport, LobbyEvent, ModCheck, NET_KEY_BYTES, NET_KEY_ENV, NetServer, PlayerSession,
+    QueueMember, QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats,
+    WebAccess, WebTransportKind, new_net_key, parse_net_key, random_client_id,
 };
 #[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};

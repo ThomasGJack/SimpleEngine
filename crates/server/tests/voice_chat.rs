@@ -283,15 +283,24 @@ fn hundred_bots_talk_over_udp_and_chat_works() {
     assert!(from_alice.iter().all(|g| *g > 0.5), "{from_alice:?}");
     let router = &stats["router"];
     assert!(router["speakers"].as_u64().unwrap() >= 100, "{stats}");
-    // Budget du tick (50 ms à 20 Hz) : 20 ms en release ; en debug, sur une machine de CI
-    // partagée, un pic isolé dépasse parfois 20 ms (moyenne ≈ 10 ms), d'où 50 ms.
-    let budget_us = if cfg!(debug_assertions) {
-        50_000.0
-    } else {
+    // Budget du tick (50 ms à 20 Hz) : 20 ms en release ; en debug, un pic isolé dépasse
+    // parfois 20 ms (moyenne ≈ 10 ms), d'où 50 ms. Sur un runner de CI (variable `CI`), le
+    // pic mesuré a atteint 53 et 74 ms quand la machine servait aussi à autre chose : on
+    // tolère 100 ms pour le pic, et la moyenne du routage reste vérifiée juste après.
+    let budget_us = if !cfg!(debug_assertions) {
         20_000.0
+    } else if std::env::var_os("CI").is_some() {
+        100_000.0
+    } else {
+        50_000.0
     };
     assert!(
         stats["social_tick_us_max"].as_f64().unwrap() < budget_us,
+        "{stats}"
+    );
+    // La moyenne, elle, ne dépend pas d'un pic : 2,4 à 5,5 ms mesurés sur les runners.
+    assert!(
+        router["route_us_avg"].as_f64().unwrap() < 20_000.0,
         "{stats}"
     );
 }

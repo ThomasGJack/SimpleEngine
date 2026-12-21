@@ -241,9 +241,9 @@ pub fn save_talk(root: &Path, rel: &str, spec: &mut TalkSpec, talker: &Talker) -
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
     }
-    std::fs::write(&path, text).map_err(|e| io(&path, e))?;
+    se_core::write_atomic(&path, text).map_err(|e| io(&path, e))?;
     let w = path.with_file_name(&spec.weights);
-    std::fs::write(&w, bytes).map_err(|e| io(&w, e))
+    se_core::write_atomic(&w, bytes).map_err(|e| io(&w, e))
 }
 
 /// Lit un `.setalk` (TOML seul).

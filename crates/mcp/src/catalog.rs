@@ -60,6 +60,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "screenshot",
             "get_logs",
             "get_tick_profile",
+            "sim_lod_config",
             "get_memory_report",
         ],
     ),
@@ -149,7 +150,16 @@ const GROUPS: &[(&str, &[&str])] = &[
             "ui_import_template",
         ],
     ),
-    ("éditeur", &["select_entity", "focus_view", "clear_console"]),
+    (
+        "éditeur",
+        &[
+            "select_entity",
+            "focus_view",
+            "clear_console",
+            "restore_autosave",
+            "discard_autosave",
+        ],
+    ),
     (
         "collaboration",
         &[
@@ -290,6 +300,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("lumières", crate::lights::TOOLS),
     ("qualité du rendu", crate::quality::TOOLS),
     ("Greffe (mods)", crate::mods::TOOLS),
+    ("Greffe : création de mods", crate::mod_tools::TOOLS),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.

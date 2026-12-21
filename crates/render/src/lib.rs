@@ -27,6 +27,7 @@ mod color_filter;
 mod error;
 mod filter;
 mod gpu;
+mod gpu_health;
 mod gpu_timer;
 pub mod ktx2;
 mod offscreen;
@@ -44,6 +45,7 @@ pub use color_filter::filter_image;
 pub use error::RenderError;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
+pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
 pub use offscreen::OffscreenRenderer;
 pub use perf_overlay::{
@@ -80,6 +82,11 @@ pub use three::{
     CrowdModelId, CrowdPlanner, CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
     impostor_fade, joint_names, look_slot_of, pack_look_color, quantize_time, select_level,
+};
+pub use three::{
+    BudgetController, BudgetStats, FrameBudget, MAX_BUDGET_LEVEL, MIN_STREAMED_SIDE, ModelNeed,
+    ResidencyAction, ResidencyLimits, ResidencyPlanner, Streaming, StreamingStats, apply_level,
+    far_update_period, half_image, image_pyramid,
 };
 pub use three::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,

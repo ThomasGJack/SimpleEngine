@@ -11,9 +11,11 @@ pub mod cluster;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
+pub mod mods;
 pub mod persistence;
 pub mod resources;
 pub mod shard_tools;
+pub mod shutdown;
 pub mod social;
 
 use std::path::{Path, PathBuf};
@@ -89,6 +91,8 @@ pub struct GameServer {
     pub admin: ServerAdmin,
     /// Monde modifiable par les joueurs (phase 29) : sauvegarde et bots bâtisseurs.
     pub building: BuildingState,
+    /// Phase 88 : mods imposés (publiés, vérifiés au handshake), s'il y en a.
+    pub mods: Option<mods::ServerModsHost>,
     /// Phase 84 : joueurs VR (poses validées, saisies, dons, téléportations).
     pub xr: se_xr::XrServer,
     next_tick: Instant,
@@ -255,6 +259,7 @@ impl GameServer {
             registrar: None,
             admin,
             building,
+            mods: None,
             xr: se_xr::XrServer::default(),
             next_tick: now,
             last_receive: now,

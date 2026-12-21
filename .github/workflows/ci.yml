@@ -1,6 +1,10 @@
 # Intégration continue : chaque pull request vers main doit passer ces vérifications
 # (elles sont « requises » dans la protection de la branche main, voir docs/depot.md).
 #
+# Une PR en brouillon ne lance AUCUN job : on travaille dans une PR d'intégration en brouillon,
+# on compile et teste en local, puis on la marque « prête » (ou « Run workflow ») pour la CI
+# complète, une seule fois avant la fusion. Voir docs/ci.md, « Flux de travail ».
+#
 # Phase 103 (Élan 6) : voir docs/ci.md.
 # - Les tests passent par cargo-nextest : tous les tests de tous les binaires en parallèle,
 #   au lieu d'un binaire de test après l'autre avec `cargo test` (24 min sur 30 avant).
@@ -15,6 +19,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -37,13 +42,26 @@ env:
 
 jobs:
   fmt:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Format
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: cargo fmt --all -- --check
 
+  audit:
+    # Failles connues (RustSec) dans les dépendances du Cargo.lock. Les avertissements
+    # « non maintenu » ou « non sûr » sont affichés sans bloquer ; une faille bloque.
+    name: Audit des dépendances
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
   web:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Client navigateur (wasm32)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -61,6 +79,7 @@ jobs:
       - run: cargo clippy -p se_web --target wasm32-unknown-unknown --locked -- -D warnings
 
   check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Clippy et tests
     runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest' }}
     timeout-minutes: 90
@@ -91,7 +110,15 @@ jobs:
           tool: cargo-nextest
       - name: cargo-nextest présent (runner interne)
         if: runner.environment == 'self-hosted'
-        run: cargo nextest --version || cargo install cargo-nextest --locked
+        # nextest installé dans un dossier propre à chaque instance de runner, ajouté au PATH :
+        # deux runners qui l'installaient en même temps dans ~/.cargo/bin se gênaient
+        # (« no such command: nextest » vu une fois sur le PC fixe).
+        run: |
+          tools='${{ runner.workspace }}/se-tools'
+          echo "$tools/bin" >> "$GITHUB_PATH"
+          export PATH="$(cygpath -u "$tools" 2>/dev/null || echo "$tools")/bin:$PATH"
+          cargo nextest --version || cargo install cargo-nextest --locked --root "$tools"
+          cargo nextest --version
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo nextest run --workspace --locked --profile ci
       - name: Tests de documentation

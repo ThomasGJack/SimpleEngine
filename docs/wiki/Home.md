@@ -2,7 +2,7 @@
 
 # Bienvenue sur le wiki de SimpleEngine
 
-**SimpleEngine** est un moteur de jeu vidéo 2D et 3D, gratuit et libre, écrit en Rust et **piloté par l'IA** : tu décris ton idée, l'IA construit le jeu avec les mêmes outils que l'éditeur, et tu testes. Il est pensé pour les jeux **multijoueur massifs** (jusqu'à 1000 joueurs par serveur) à rythme lent : MMO, survie, RP, simulation de vie.
+**SimpleEngine** est un moteur de jeu vidéo 2D et 3D, gratuit et libre, écrit en Rust. Son objectif : **permettre à tout le monde de créer un jeu vidéo**. Tu décris ton idée, l'IA intégrée construit le jeu avec les mêmes outils que l'éditeur, et tu testes. Le moteur est optimisé pour les sujets techniques pointus (multijoueur massif jusqu'à 1000 joueurs par serveur, 2D et 3D, rendu, réseau) pour qu'un débutant puisse réaliser un jeu ambitieux.
 
 <p align="center"><a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/videos/intro_simpleengine.mp4"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/intro.webp" alt="Intro SimpleEngine" width="640"></a></p>
 
@@ -12,11 +12,11 @@ Ce wiki explique le moteur pas à pas : l'installer, faire un premier jeu, compr
 
 | Tu es… | Lis d'abord |
 |---|---|
-| 🌱 **Débutant**, jamais fait de jeu | [Installer SimpleEngine](Installer-SimpleEngine) → [Premiers pas](Premiers-pas) → [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA) |
-| 🎮 **Créateur** (Unity, Godot, Roblox, FiveM…) | [Concepts du moteur](Concepts-du-moteur) → [Scripts Luau](Scripts-Luau) → [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud) |
-| 🤖 **Tu veux faire travailler une IA** | [L'IA et le MCP](IA-et-MCP) → [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA) |
-| 🌐 **Tu fais un jeu en ligne** | [Multijoueur](Multijoueur) → [Déployer un serveur](Deployer-un-serveur) |
-| 🦀 **Développeur Rust**, tu veux améliorer le moteur | [Architecture](Architecture) → [Technologies](Technologies) → [Contribuer](Contribuer) |
+| **Débutant**, jamais fait de jeu | [Installer SimpleEngine](Installer-SimpleEngine) → [Premiers pas](Premiers-pas) → [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA) |
+| **Créateur** (Unity, Godot, Roblox, FiveM…) | [Concepts du moteur](Concepts-du-moteur) → [Scripts Luau](Scripts-Luau) → [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud) |
+| **Tu veux faire travailler une IA** | [L'IA et le MCP](IA-et-MCP) → [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA) |
+| **Tu fais un jeu en ligne** | [Multijoueur](Multijoueur) → [Déployer un serveur](Deployer-un-serveur) |
+| **Développeur Rust**, tu veux améliorer le moteur | [Architecture](Architecture) → [Technologies](Technologies) → [Contribuer](Contribuer) |
 
 ## Toutes les pages
 
@@ -30,11 +30,11 @@ Ce wiki explique le moteur pas à pas : l'installer, faire un premier jeu, compr
 
 **Publier** · [Publier et vendre son jeu](Publier-et-vendre-son-jeu)
 
-**Communauté** · [FAQ](FAQ) · [Contribuer](Contribuer)
+**Communauté** · [FAQ](FAQ) · [Contribuer](Contribuer) · [Site officiel](https://se.simplegames.fr) · [Discord](https://discord.gg/WWAdCtxHwz)
 
 ## En une phrase
 
-> **Le moteur appartient à la communauté, tes jeux t'appartiennent.** SimpleEngine est sous licence GPL v3 avec l'exception « Jeux libres » : tu peux créer des jeux et les vendre partout, sans redevance. Voir [Publier et vendre son jeu](Publier-et-vendre-son-jeu).
+> **Un moteur libre, des jeux qui t'appartiennent.** SimpleEngine est sous licence GPL v3 avec l'exception « Jeux libres » : tu peux créer des jeux et les vendre partout, sans redevance. Voir [Publier et vendre son jeu](Publier-et-vendre-son-jeu).
 
 ## Logo et marque
 

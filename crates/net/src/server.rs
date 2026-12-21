@@ -71,7 +71,7 @@ mod lobby;
 mod web;
 
 pub use lobby::{Admission, JoinReport, LobbyEvent, QueueMember, QueueRow};
-pub use web::WebAccess;
+pub use web::{WebAccess, WebTransportKind};
 
 /// Délai laissé à un client pour envoyer `hello` après la connexion.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -134,6 +134,9 @@ pub type SessionToken = String;
 /// Filtre d'entrée (phase 39) : reçoit le nom et le jeton présenté, renvoie un message de
 /// refus (joueur banni) ou `None` pour laisser entrer.
 pub type JoinFilter = Box<dyn FnMut(&str, Option<&str>) -> Option<String>>;
+
+/// Phase 88 : vérification des mods annoncés par le client ; `Some(détail)` le refuse.
+pub type ModCheck = Box<dyn FnMut(&[crate::protocol::HelloMod]) -> Option<String>>;
 
 /// Ce que l'administration sait d'un joueur ou d'un bot en jeu.
 #[derive(Debug, Clone, PartialEq)]
@@ -581,6 +584,7 @@ pub struct NetServer {
     /// Phase 37 : file d'attente, liste blanche, comptes.
     lobby: lobby::LobbyState,
     join_filter: Option<JoinFilter>,
+    mod_check: Option<ModCheck>,
     /// Paquets d'entrées reçus par joueur (anti-triche, phase 41).
     input_counts: HashMap<u32, u32>,
     /// Clé du mode sécurisé (phase 41).
@@ -647,6 +651,12 @@ pub fn new_net_key() -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+/// Identifiant `netcode` aléatoire pour un jeton de connexion (jamais 0).
+#[must_use]
+pub fn random_client_id() -> u64 {
+    u64::from_le_bytes(renet2_netcode::generate_random_bytes::<8>()).max(1)
 }
 
 /// Envoi régulier de l'environnement pour recaler l'heure (en ticks).
@@ -801,13 +811,8 @@ impl NetServer {
             sockets.push(socket);
             addresses.push(public);
         }
-        // Phase 38 (Toile) : sockets WebSocket / WebTransport des joueurs navigateur.
-        if config.web.enabled() && key.is_some() {
-            return Err(NetError::Config {
-                path: "[web]".into(),
-                reason: "les joueurs navigateur se connectent sans jeton : `secure = true` et `[web]` ne vont pas encore ensemble (retirer l'un des deux)".into(),
-            });
-        }
+        // Phase 38 (Toile) : sockets WebSocket / WebTransport des joueurs navigateur (en
+        // mode sécurisé, avec un jeton : `issue_web_connect_token`).
         let lan: Vec<std::net::IpAddr> = local_interface_addrs(0)
             .unwrap_or_default()
             .into_iter()
@@ -872,6 +877,7 @@ impl NetServer {
             capture: None,
             lobby,
             join_filter: None,
+            mod_check: None,
             input_counts: HashMap::new(),
             secure_key: key,
             public_addresses: token_addresses,
@@ -1432,6 +1438,7 @@ impl NetServer {
             session_token,
             account,
             password,
+            mods,
         } = hello
         else {
             self.reject(
@@ -1450,6 +1457,12 @@ impl NetServer {
             && let Some(message) = filter(name.trim(), session_token.as_deref())
         {
             self.reject(client_id, RejectReason::Banned { message });
+            return;
+        }
+        if let Some(check) = self.mod_check.as_mut()
+            && let Some(detail) = check(&mods)
+        {
+            self.reject(client_id, RejectReason::Mods { detail });
             return;
         }
         self.on_hello(client_id, name, session_token, account, password, world);
@@ -1478,6 +1491,8 @@ impl NetServer {
             },
             Replicated,
             NetId(net_id),
+            // Les joueurs pilotent le LOD de simulation (phase 99).
+            se_core::SimViewer::default(),
         );
         let entity = match &self.config.player_model {
             // 3D : modèle posé au sol, teinté de la couleur du joueur. Son animation (marche /
@@ -1726,6 +1741,12 @@ impl NetServer {
         self.join_filter = Some(filter);
     }
 
+    /// Phase 88 : vérifie les mods annoncés dans `hello` (mods imposés, liste blanche des
+    /// mods client, partie classée) ; un refus envoie `Mods` avec le détail.
+    pub fn set_mod_check(&mut self, check: ModCheck) {
+        self.mod_check = Some(check);
+    }
+
     /// Joueurs et bots en jeu (administration).
     #[must_use]
     pub fn viewers_info(&self) -> Vec<ViewerInfo> {
@@ -1788,6 +1809,62 @@ impl NetServer {
     /// # Errors
     /// Serveur non sécurisé, génération impossible.
     pub fn issue_connect_token(&self, client_id: u64) -> Result<Vec<u8>, NetError> {
+        self.connect_token(client_id, 0, self.public_addresses.clone())
+    }
+
+    /// Jeton de connexion d'un joueur **navigateur** (phase 38, mode sécurisé) pour la socket
+    /// web `kind`. `address` : l'adresse que joindra la page (ex. l'IP publique), placée en
+    /// premier ; elle doit être une des adresses de la socket. `None` : la première.
+    ///
+    /// # Errors
+    /// Serveur non sécurisé, socket web `kind` fermée (avec les transports ouverts),
+    /// adresse inconnue (avec les adresses possibles).
+    pub fn issue_web_connect_token(
+        &self,
+        client_id: u64,
+        kind: WebTransportKind,
+        address: Option<SocketAddr>,
+    ) -> Result<Vec<u8>, NetError> {
+        let Some((socket, addresses)) = self.web.socket(kind) else {
+            let open: Vec<&str> = self.web.sockets.iter().map(|(k, _, _)| k.name()).collect();
+            return Err(NetError::Config {
+                path: "[web]".into(),
+                reason: format!(
+                    "pas de socket {} ouverte (ouvertes : {})",
+                    kind.name(),
+                    if open.is_empty() {
+                        "aucune, ajouter la section [web] au .seserver".to_owned()
+                    } else {
+                        open.join(", ")
+                    }
+                ),
+            });
+        };
+        let mut ordered = addresses.to_vec();
+        if let Some(address) = address {
+            let Some(i) = ordered.iter().position(|a| *a == address) else {
+                let known: Vec<String> = ordered.iter().map(ToString::to_string).collect();
+                return Err(NetError::Config {
+                    path: "[web]".into(),
+                    reason: format!(
+                        "adresse {address} inconnue pour {} (possibles : {} ; en ajouter avec                          `public_addresses`)",
+                        kind.name(),
+                        known.join(", ")
+                    ),
+                });
+            };
+            let first = ordered.remove(i);
+            ordered.insert(0, first);
+        }
+        self.connect_token(client_id, socket, ordered)
+    }
+
+    fn connect_token(
+        &self,
+        client_id: u64,
+        socket_id: u8,
+        addresses: Vec<SocketAddr>,
+    ) -> Result<Vec<u8>, NetError> {
         let Some(key) = &self.secure_key else {
             return Err(NetError::Transport(
                 "serveur non sécurisé : pas besoin de jeton (mettre `secure = true`)".to_owned(),
@@ -1799,8 +1876,8 @@ impl NetServer {
             CONNECT_TOKEN_SECONDS,
             client_id,
             15,
-            0,
-            self.public_addresses.clone(),
+            socket_id,
+            addresses,
             None,
             key,
         )

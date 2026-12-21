@@ -18,6 +18,36 @@ use crate::manifest::{MOD_EXTENSION, MOD_MANIFEST, ModManifest, ModSignature};
 /// Marqueur d'une extraction complète dans le cache.
 const EXTRACT_MARKER: &str = ".semod-ok";
 
+/// Plafonds d'extraction d'un `.semod` (protection contre les « bombes zip » : une petite
+/// archive qui se décompresse en dizaines de Go et remplit la RAM ou le disque).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtractLimits {
+    /// Taille maximale de l'archive elle-même, en octets.
+    pub archive_bytes: u64,
+    /// Nombre maximal d'entrées.
+    pub entries: usize,
+    /// Taille décompressée maximale d'une entrée, en octets.
+    pub entry_bytes: u64,
+    /// Taille décompressée totale maximale, en octets.
+    pub total_bytes: u64,
+    /// Rapport de compression maximal d'une entrée de plus de 1 Mo (taille / taille
+    /// compressée). Les vraies ressources (PNG, OGG, glb) sont déjà compressées.
+    pub ratio: u64,
+}
+
+impl Default for ExtractLimits {
+    fn default() -> Self {
+        const MIB: u64 = 1024 * 1024;
+        Self {
+            archive_bytes: 1024 * MIB,
+            entries: 20_000,
+            entry_bytes: 1024 * MIB,
+            total_bytes: 4096 * MIB,
+            ratio: 200,
+        }
+    }
+}
+
 /// État de la signature d'un mod.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignatureState {
@@ -243,15 +273,38 @@ pub fn write_semod(root: &Path, out: &Path) -> Result<ModManifest, ModError> {
 
 /// Extrait une archive `.semod` dans `cache/<empreinte>` (une seule fois).
 fn extract(archive: &Path, cache: &Path) -> Result<PathBuf, ModError> {
+    extract_with_limits(archive, cache, ExtractLimits::default())
+}
+
+/// [`extract`] avec des plafonds choisis.
+fn extract_with_limits(
+    archive: &Path,
+    cache: &Path,
+    limits: ExtractLimits,
+) -> Result<PathBuf, ModError> {
     if archive.extension().and_then(|e| e.to_str()) != Some(MOD_EXTENSION) {
         return Err(ModError::Io {
             path: archive.display().to_string(),
             reason: format!("ni dossier de mod ni archive .{MOD_EXTENSION}"),
         });
     }
+    let refuse = |reason: String| ModError::Io {
+        path: archive.display().to_string(),
+        reason,
+    };
+    let size = std::fs::metadata(archive)
+        .map_err(|e| ModError::io(archive, &e))?
+        .len();
+    if size > limits.archive_bytes {
+        return Err(refuse(format!(
+            "archive de {} Mo, au-delà du maximum de {} Mo",
+            size / (1024 * 1024),
+            limits.archive_bytes / (1024 * 1024)
+        )));
+    }
     let mut bytes = Vec::new();
     File::open(archive)
-        .and_then(|mut f| f.read_to_end(&mut bytes))
+        .and_then(|f| f.take(limits.archive_bytes + 1).read_to_end(&mut bytes))
         .map_err(|e| ModError::io(archive, &e))?;
     let digest = hex(&Sha256::digest(&bytes));
     let dir = cache.join(&digest[..16]);
@@ -261,26 +314,70 @@ fn extract(archive: &Path, cache: &Path) -> Result<PathBuf, ModError> {
     let _ = std::fs::remove_dir_all(&dir);
     let mut zip =
         ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| ModError::io(archive, &e))?;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(|e| ModError::io(archive, &e))?;
-        let Some(rel) = entry.enclosed_name() else {
-            return Err(ModError::Io {
-                path: archive.display().to_string(),
-                reason: format!("chemin interdit dans l'archive (entrée {i})"),
-            });
-        };
-        let dest = dir.join(rel);
-        if entry.is_dir() {
-            continue;
+    if zip.len() > limits.entries {
+        return Err(refuse(format!(
+            "{} entrées dans l'archive, au-delà du maximum de {}",
+            zip.len(),
+            limits.entries
+        )));
+    }
+    // Une archive refusée en cours de route ne laisse pas de fichiers à moitié extraits.
+    let written = (|| -> Result<(), ModError> {
+        let mut total: u64 = 0;
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).map_err(|e| ModError::io(archive, &e))?;
+            let Some(rel) = entry.enclosed_name() else {
+                return Err(ModError::Io {
+                    path: archive.display().to_string(),
+                    reason: format!("chemin interdit dans l'archive (entrée {i})"),
+                });
+            };
+            let dest = dir.join(&rel);
+            if entry.is_dir() {
+                continue;
+            }
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| ModError::io(parent, &e))?;
+            }
+            let declared = entry.size();
+            let packed = entry.compressed_size().max(1);
+            if declared > 1024 * 1024 && declared / packed > limits.ratio {
+                return Err(refuse(format!(
+                    "« {} » se décompresse {} fois (maximum {}) : archive suspecte (bombe zip)",
+                    rel.display(),
+                    declared / packed,
+                    limits.ratio
+                )));
+            }
+            // La taille annoncée peut mentir : la lecture elle-même est bornée.
+            let mut data = Vec::new();
+            entry
+                .by_ref()
+                .take(limits.entry_bytes + 1)
+                .read_to_end(&mut data)
+                .map_err(|e| ModError::io(archive, &e))?;
+            let read = data.len() as u64;
+            if read > limits.entry_bytes {
+                return Err(refuse(format!(
+                    "« {} » dépasse {} Mo une fois décompressé",
+                    rel.display(),
+                    limits.entry_bytes / (1024 * 1024)
+                )));
+            }
+            total += read;
+            if total > limits.total_bytes {
+                return Err(refuse(format!(
+                    "plus de {} Mo une fois décompressée : archive refusée",
+                    limits.total_bytes / (1024 * 1024)
+                )));
+            }
+            std::fs::write(&dest, data).map_err(|e| ModError::io(&dest, &e))?;
         }
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| ModError::io(parent, &e))?;
-        }
-        let mut data = Vec::new();
-        entry
-            .read_to_end(&mut data)
-            .map_err(|e| ModError::io(archive, &e))?;
-        std::fs::write(&dest, data).map_err(|e| ModError::io(&dest, &e))?;
+        Ok(())
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(e);
     }
     std::fs::write(dir.join(EXTRACT_MARKER), digest).map_err(|e| ModError::io(&dir, &e))?;
     Ok(dir)
@@ -317,6 +414,67 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("a.b") && e.contains("modifiés"), "{e}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn zip_with(path: &Path, entries: &[(&str, Vec<u8>)]) {
+        let file = File::create(path).unwrap();
+        let mut zip = ZipWriter::new(file);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        for (name, data) in entries {
+            zip.start_file(*name, options).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn zip_bomb_and_oversized_archives_are_refused() {
+        let tmp = std::env::temp_dir().join(format!("se_mods_bomb_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let cache = tmp.join("cache");
+
+        // 64 Mo de zéros : quelques dizaines de Ko compressés, rapport bien au-delà de 200.
+        let bomb = tmp.join("bombe.semod");
+        zip_with(&bomb, &[("assets/zero.bin", vec![0; 64 * 1024 * 1024])]);
+        let err = extract(&bomb, &cache).unwrap_err().to_string();
+        assert!(err.contains("bombe zip"), "{err}");
+        assert!(
+            std::fs::read_dir(&cache).map_or(true, |mut d| d.next().is_none()),
+            "aucun fichier à moitié extrait ne doit rester"
+        );
+
+        // Trop d'entrées, ou trop gros une fois décompressé (plafonds réduits pour le test).
+        let many = tmp.join("nombreux.semod");
+        let entries: Vec<(String, Vec<u8>)> = (0..5)
+            .map(|i| (format!("assets/{i}.txt"), vec![b'a' + i as u8; 10]))
+            .collect();
+        let refs: Vec<(&str, Vec<u8>)> = entries
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.clone()))
+            .collect();
+        zip_with(&many, &refs);
+        let small = ExtractLimits {
+            entries: 3,
+            ..ExtractLimits::default()
+        };
+        let err = extract_with_limits(&many, &cache, small)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("entrées"), "{err}");
+        let tight = ExtractLimits {
+            total_bytes: 25,
+            ..ExtractLimits::default()
+        };
+        let err = extract_with_limits(&many, &cache, tight)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("décompressée"), "{err}");
+
+        // Une archive normale passe toujours.
+        let dir = extract_with_limits(&many, &cache, ExtractLimits::default()).unwrap();
+        assert!(dir.join("assets/4.txt").exists());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

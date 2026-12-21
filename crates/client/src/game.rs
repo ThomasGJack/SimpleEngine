@@ -105,6 +105,53 @@ impl GameSource {
         .find(|pak| pak.is_file())
     }
 
+    /// Phase 89 : profil de mods du joueur (`profils/<nom>/mods/` dans ses données), avec
+    /// installation d'un modpack par code court et mise à jour depuis un dépôt. Renvoie le
+    /// dossier des mods du profil et les lignes du journal.
+    ///
+    /// # Errors
+    /// Nom de profil invalide, dépôt illisible, code inconnu, archive altérée.
+    pub fn prepare_profile(
+        &self,
+        profile: Option<&str>,
+        depot: Option<&Path>,
+        pack: Option<&str>,
+        update: bool,
+        portal: Option<(&str, &str)>,
+    ) -> Result<(PathBuf, Vec<String>)> {
+        let profiles =
+            se_mods::Profiles::new(&paths::user_data_dir(&self.project.executable_name()));
+        let profile = match profile {
+            Some(name) => profiles.set_active(name)?,
+            None => profiles.active()?,
+        };
+        let mut lines = vec![format!(
+            "profil de mods « {} » ({} mod(s))",
+            profile.name,
+            profile.installed().len()
+        )];
+        if pack.is_some() || update {
+            let depot = depot.context("--modpack et --mods-update demandent --depot DOSSIER")?;
+            let mut registry = se_mods::ModRegistry::open(depot)?;
+            if let Some(code) = pack {
+                lines.extend(registry.install_pack(code, &profile)?);
+            }
+            if update {
+                let journal = registry.update_all(&profile)?;
+                if journal.is_empty() {
+                    lines.push("mods à jour".to_owned());
+                }
+                lines.extend(journal);
+            }
+        }
+        // Phase 90 : installation depuis le portail (mod approuvé, vérifié par hash et clé).
+        if let Some((url, id)) = portal {
+            let path = se_mods::portal_install(url, id, &profile)?;
+            lines.push(format!("installé depuis le portail : {}", path.display()));
+        }
+        Ok((profile.mods_dir(), lines))
+    }
+
     /// Phase 86 : pose les mods de `mods_dir` (défaut : `mods/` à côté de l'exe) sur les
     /// assets du jeu, si le jeu les accepte. Un mod invalide est refusé avec sa raison ; un
     /// conflit entre deux mods bloque le lancement.

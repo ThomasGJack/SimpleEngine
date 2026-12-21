@@ -70,6 +70,18 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Scenes,
         },
         ToolDef {
+            name: "restore_autosave",
+            description: "Recharge la sauvegarde automatique de la scène ouverte (`<scène>.autosave`, écrite toutes les 2 min ou laissée par un plantage) à la place de la scène. La scène reste « non enregistrée » jusqu'à save_scene. Erreur si aucune sauvegarde automatique n'existe.",
+            schema: object(json!({})),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "discard_autosave",
+            description: "Supprime la sauvegarde automatique de la scène ouverte (`<scène>.autosave`). Ne touche pas à la scène elle-même.",
+            schema: object(json!({})),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
             name: "clear_console",
             description: "Vide la console de l'éditeur (les logs restent lisibles par get_logs).",
             schema: object(json!({})),
@@ -167,6 +179,31 @@ impl EditorState {
                 } else {
                     Err("aucune session de collaboration ouverte".into())
                 }
+            }
+            "restore_autosave" => {
+                let path = self.autosave_path();
+                if !path.exists() {
+                    return Err(format!(
+                        "aucune sauvegarde automatique pour cette scène (« {} » absent)",
+                        path.display()
+                    ));
+                }
+                self.autosave_offer = Some(path.clone());
+                self.restore_autosave();
+                Ok(format!(
+                    "sauvegarde automatique « {} » restaurée : save_scene pour la garder",
+                    path.display()
+                ))
+            }
+            "discard_autosave" => {
+                let path = self.autosave_path();
+                let existed = path.exists();
+                self.discard_autosave();
+                Ok(if existed {
+                    format!("sauvegarde automatique « {} » supprimée", path.display())
+                } else {
+                    "aucune sauvegarde automatique à supprimer".to_owned()
+                })
             }
             "clear_console" => {
                 let n = self.console.len();

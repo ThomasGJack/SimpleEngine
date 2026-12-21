@@ -209,6 +209,17 @@ fn ai_edits_blender_scene_through_mcp() {
     // Undo ×2 : retour à la vue d'origine et au tonneau non déplacé.
     session.call("undo", json!({})).unwrap();
     session.call("undo", json!({})).unwrap();
+    // L'undo se vérifie d'abord sur l'état : le tonneau est revenu à sa place d'origine.
+    let read = session
+        .call("get_component", json!({"id": id, "name": "Transform3d"}))
+        .unwrap();
+    let text = format!("{read:?}");
+    assert!(text.contains("1.5") && !text.contains("-3.0"), "{text}");
+    // Puis à l'image : même vue que « tonneau ajouté ». Pas d'égalité au pixel près : sur un
+    // vrai GPU, une capture garde encore un peu de l'état de la précédente (~200 px épars sur
+    // les contours en 480×270 sur la RTX 5070 Ti, aussi sur main ; 0 sous lavapipe). Une vue
+    // restée bloquée (> 10 000 px) ou un tonneau non replacé (> 300 px) dépasse ce seuil.
     let undone = session.screenshot("5_apres_undo").unwrap();
-    assert_eq!(different_pixels(&with_barrel, &undone), 0);
+    let diff = different_pixels(&with_barrel, &undone);
+    assert!(diff < 300, "{diff} px d'écart après undo");
 }

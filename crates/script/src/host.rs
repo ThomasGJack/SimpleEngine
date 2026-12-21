@@ -26,6 +26,23 @@ use crate::{LogLevel, Script, ScriptError, ScriptLogs};
 /// Temps maximal accordé à un appel de script avant de l'interrompre (boucle infinie).
 pub const DEFAULT_TICK_BUDGET: Duration = Duration::from_millis(250);
 
+/// Mémoire maximale de la machine Luau (tous les scripts et mods d'un même hôte) : au-delà,
+/// l'allocation échoue avec une erreur de script lisible au lieu de faire tomber le
+/// processus. Surchargeable par [`MEMORY_LIMIT_ENV`] ou [`ScriptHost::set_memory_limit`].
+pub const DEFAULT_MEMORY_LIMIT: usize = 512 * 1024 * 1024;
+
+/// Variable d'environnement : limite de mémoire Luau en Mo (`0` = sans limite).
+pub const MEMORY_LIMIT_ENV: &str = "SE_LUAU_MEMORY_MB";
+
+/// Limite lue dans [`MEMORY_LIMIT_ENV`], sinon [`DEFAULT_MEMORY_LIMIT`].
+#[must_use]
+pub fn memory_limit_from_env() -> usize {
+    std::env::var(MEMORY_LIMIT_ENV)
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .map_or(DEFAULT_MEMORY_LIMIT, |mb| mb.saturating_mul(1024 * 1024))
+}
+
 struct Loaded {
     source: String,
     /// Fonction principale du fichier (couverture de lignes, phase 44).
@@ -99,6 +116,8 @@ pub struct ScriptHost {
     epoch: Instant,
     deadline: Arc<AtomicU64>,
     budget: Duration,
+    /// Limite de mémoire Luau en octets (`0` = sans limite).
+    memory_limit: usize,
     reloads: u64,
     debug: Arc<Mutex<DebugState>>,
     /// Scripts compilés en mode débogage (instrumentés).
@@ -170,6 +189,10 @@ impl ScriptHost {
         lua.globals().raw_remove("coroutine")?;
         lua.globals().raw_remove("debug")?;
         lua.sandbox(true)?;
+        // Un script (ou un mod) qui alloue sans fin reçoit une erreur « not enough memory »
+        // au lieu d'épuiser la RAM du serveur.
+        let memory_limit = memory_limit_from_env();
+        lua.set_memory_limit(memory_limit)?;
         let epoch = Instant::now();
         let deadline = Arc::new(AtomicU64::new(0));
         let watch_deadline = Arc::clone(&deadline);
@@ -218,6 +241,7 @@ impl ScriptHost {
             epoch,
             deadline,
             budget: DEFAULT_TICK_BUDGET,
+            memory_limit,
             reloads: 0,
             debug,
             debug_files: BTreeSet::new(),
@@ -313,6 +337,22 @@ impl ScriptHost {
     /// Change le temps maximal d'un appel de script.
     pub fn set_budget(&mut self, budget: Duration) {
         self.budget = budget;
+    }
+
+    /// Change la mémoire maximale de la machine Luau, en octets (`0` = sans limite).
+    ///
+    /// # Errors
+    /// Limite refusée par Luau (plus basse que la mémoire déjà utilisée).
+    pub fn set_memory_limit(&mut self, bytes: usize) -> Result<(), ScriptError> {
+        self.lua.set_memory_limit(bytes)?;
+        self.memory_limit = bytes;
+        Ok(())
+    }
+
+    /// Mémoire utilisée par la machine Luau, en octets.
+    #[must_use]
+    pub fn used_memory(&self) -> usize {
+        self.lua.used_memory()
     }
 
     /// Active le rechargement à chaud : surveille le dossier des scripts.
@@ -499,6 +539,12 @@ impl ScriptHost {
 
     fn disarm(&self) {
         self.deadline.store(0, Ordering::Relaxed);
+        // Après un appel qui a beaucoup alloué (ou heurté la limite de mémoire), on récupère
+        // tout de suite la mémoire des tables devenues inaccessibles : les scripts suivants
+        // ne doivent pas payer pour celui qui a échoué.
+        if self.memory_limit != 0 && self.lua.used_memory() > self.memory_limit / 2 {
+            let _ = self.lua.gc_collect();
+        }
     }
 
     /// Compile `source` sans l'exécuter (outil MCP `check_script`).

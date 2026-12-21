@@ -858,9 +858,12 @@ fn apply_pattern(s: ptr<function, Surface>, o: Override, p: vec3<f32>) {
 
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
+    // Échantillonné hors de toute branche : WebGPU (Tint) exige un flot de contrôle
+    // uniforme pour `textureSample`, et la branche des surcharges dépend de l'instance.
+    let base_tex = textureSample(base_texture, base_sampler, in.uv);
     var base = material.base_color * in.tint;
     if material.params.z > 0.5 {
-        base = base * textureSample(base_texture, base_sampler, in.uv);
+        base = base * base_tex;
     }
     var n = normalize(in.normal);
     if !front {
@@ -886,7 +889,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         let o = overrides[in.material_index];
         var color = o.base_color * in.tint;
         if material.params.z > 0.5 {
-            color = color * textureSample(base_texture, base_sampler, in.uv);
+            color = color * base_tex;
         }
         s.base_color = color;
         s.emissive = o.emissive.rgb;

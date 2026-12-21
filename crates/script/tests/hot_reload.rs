@@ -228,3 +228,24 @@ end
     assert_eq!(q.iter(&engine.world).count(), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn runaway_allocation_hits_memory_limit_not_the_process() {
+    let dir = temp_dir("memoire");
+    let (engine, _) = engine_with_scripts(&dir);
+    std::fs::write(
+        dir.join("gourmand.luau"),
+        "local t = {} for i = 1, 100000000 do t[i] = string.rep('x', 64) .. i end",
+    )
+    .unwrap();
+    let mut h = ScriptHost::new(dir.clone(), engine.registry.clone()).unwrap();
+    h.set_budget(Duration::from_secs(30));
+    h.set_memory_limit(32 * 1024 * 1024).unwrap();
+    let err = h.reload("gourmand.luau").unwrap_err().to_string();
+    assert!(err.to_lowercase().contains("memory"), "{err}");
+    // La machine reste utilisable après l'erreur.
+    std::fs::write(dir.join("sobre.luau"), "local x = 1 + 1").unwrap();
+    h.reload("sobre.luau").unwrap();
+    assert!(h.used_memory() < 32 * 1024 * 1024);
+    let _ = std::fs::remove_dir_all(&dir);
+}

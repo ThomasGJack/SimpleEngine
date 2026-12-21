@@ -128,6 +128,9 @@ fn render_profile_and_culling_are_driven_by_mcp() {
     assert!(profile["main_drawn"].as_u64().unwrap() > 0, "{p}");
     assert!(profile["views"].as_u64().unwrap() >= 2, "{p}");
     assert_eq!(p["culling"]["enabled"], json!(true), "{p}");
+    // Phase 93 : occlusion Hi-Z active par défaut, ses compteurs sont dans le profil.
+    assert_eq!(p["culling"]["occlusion"], json!(true), "{p}");
+    assert!(profile["main_occluded"].is_u64(), "{p}");
     if profile["gpu_timing"] == json!(true) {
         assert!(!profile["passes"].as_array().unwrap().is_empty(), "{p}");
     }

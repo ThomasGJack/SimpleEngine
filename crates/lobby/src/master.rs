@@ -73,9 +73,24 @@ pub struct ServerInfo {
     /// Liste blanche active.
     #[serde(default)]
     pub whitelist: bool,
+    /// Phase 88 : nombre de mods imposés (0 = vanilla).
+    #[serde(default)]
+    pub mods: u32,
+    /// Phase 88 : taille totale des mods à télécharger, en octets.
+    #[serde(default)]
+    pub mods_bytes: u64,
+    /// Phase 88 : URL du serveur d'assets qui publie la liste des mods (`mods.json`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mods_url: Option<String>,
 }
 
 impl ServerInfo {
+    /// Phase 88 : étiquette « moddé » ou « vanilla » de la liste des serveurs.
+    #[must_use]
+    pub fn label(&self) -> &'static str {
+        if self.mods > 0 { "moddé" } else { "vanilla" }
+    }
+
     /// Valide les champs (longueurs, places).
     ///
     /// # Errors
@@ -507,6 +522,9 @@ async fn unregister_route(
         password: false,
         region: String::new(),
         whitelist: false,
+        mods: 0,
+        mods_bytes: 0,
+        mods_url: None,
     };
     match ServerRegistry::resolve_address(peer.ip(), &probe) {
         Ok(address) => {

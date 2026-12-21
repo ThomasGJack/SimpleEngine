@@ -34,6 +34,7 @@ pub mod mcp_runtime;
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]
 pub mod mcp_runtime;
+pub mod mod_browser;
 pub mod net_game;
 pub mod pacing;
 pub mod pong;

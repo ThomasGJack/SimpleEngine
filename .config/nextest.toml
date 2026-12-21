@@ -13,13 +13,34 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 status-level = "slow"
 final-status-level = "flaky"
 
-# Tests qui mesurent un temps (tick serveur sous charge, gain FPS) : ils tournent seuls, sans
-# autre test en parallèle, sinon la charge des voisins fausse la mesure (tick à 51 ms au lieu
-# de < 50 ms sur le runner interne quand tout le reste tournait en même temps).
+# Tests qui mesurent un temps (tick serveur sous charge, gain FPS, latence simulée et fluidité
+# réseau en temps réel, budget des scripts) : ils tournent seuls, sans autre test en parallèle, sinon la charge des voisins
+# fausse la mesure (tick à 51 ms au lieu de < 50 ms sur le runner interne quand tout le reste
+# tournait en même temps). Leurs seuils ne sont PAS relâchés par ce réglage : une vraie
+# régression échoue toujours.
+#
+# Tests GPU : sur les machines GitHub, ils passent par lavapipe (Vulkan logiciel), qui plante
+# parfois (SIGSEGV) quand beaucoup de processus l'utilisent en même temps. Ils tournent donc au
+# plus deux à la fois (groupe `gpu`), et en CI un test GPU qui échoue est relancé une fois :
+# nextest l'affiche alors « FLAKY » dans le résumé final, et un test cassé pour de bon échoue
+# deux fois et reste rouge.
+
+[test-groups]
+gpu = { max-threads = 2 }
+
 [[profile.default.overrides]]
-filter = '(package(server) & binary(load)) | (package(se_render) & binary(upscaling))'
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(character_cloth) | binary(render_scene) | binary(scene3d) | binary(materials) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen)))'
+test-group = "gpu"
+
+[[profile.default.overrides]]
+filter = '(package(server) & (binary(load) | binary(combat) | binary(voice_chat) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles))) | (package(se_net) & binary(two_clients)) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
 threads-required = "num-test-threads"
 
 [[profile.ci.overrides]]
-filter = '(package(server) & binary(load)) | (package(se_render) & binary(upscaling))'
+filter = 'package(se_render) | package(se_render2d) | (package(se_cloth) & binary(solver)) | (package(client) & (binary(character_creator) | binary(character_cloth) | binary(render_scene) | binary(scene3d) | binary(materials) | binary(asset_streaming) | binary(resources_demo) | binary(update_screen)))'
+test-group = "gpu"
+retries = 1
+
+[[profile.ci.overrides]]
+filter = '(package(server) & (binary(load) | binary(combat) | binary(voice_chat) | binary(anticheat) | binary(shard) | binary(admin) | binary(vehicles))) | (package(se_net) & binary(two_clients)) | (package(se_lobby) & binary(master)) | (package(se_voice) & binary(hundred_bots)) | (package(se_render) & binary(upscaling)) | (package(se_gameplay) & binary(luau_api))'
 threads-required = "num-test-threads"

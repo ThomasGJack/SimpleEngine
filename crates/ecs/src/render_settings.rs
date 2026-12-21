@@ -246,6 +246,12 @@ overrides!(
         point_shadows: bool,
         /// Côté d'une face d'ombre ponctuelle, en pixels.
         point_resolution: u32,
+        /// Ombres en cache (phase 95) : cartes inchangées non redessinées.
+        cache: bool,
+        /// Cascades lointaines redessinées une image sur N (1 à 8).
+        far_cascade_interval: u32,
+        /// Faces d'ombre ponctuelles redessinées au plus par image (0 = sans limite).
+        point_faces_per_frame: u32,
     }
 );
 
@@ -395,6 +401,39 @@ overrides!(
         /// Phase 92 : distance (m) au-delà de laquelle les objets immobiles d'un carré de
         /// 64 m sont fusionnés (HLOD ; 0 = jamais).
         hlod_distance: f32,
+        /// Occlusion Hi-Z sur le GPU (phase 93) : objets cachés non dessinés.
+        occlusion: bool,
+    }
+);
+
+overrides!(
+    /// Tamis 4 (phase 94) : modèles en mémoire vidéo sous un budget.
+    StreamingOverride {
+        /// Actif (sinon tout reste en mémoire vidéo).
+        enabled: bool,
+        /// Budget de mémoire vidéo des modèles, en Mo.
+        budget_mb: u32,
+        /// Données envoyées au GPU par image au plus, en Mo.
+        upload_mb: f32,
+        /// Un modèle non vu depuis moins longtemps (s) n'est déchargé qu'en dernier recours.
+        keep_seconds: f32,
+        /// Distance (m) en deçà de laquelle un modèle hors champ est gardé ou préchargé.
+        prefetch_m: f32,
+    }
+);
+
+overrides!(
+    /// Tamis 4 (phase 94) : budget de temps par image et mises à jour lointaines espacées.
+    FrameBudgetOverride {
+        /// Baisse automatique de la qualité.
+        enabled: bool,
+        /// Temps d'image visé, en ms.
+        target_ms: f32,
+        /// Échelle de rendu minimale atteinte par les paliers.
+        min_render_scale: f32,
+        /// Distance (m) au-delà de laquelle animations et particules sont mises à jour
+        /// moins souvent (0 = jamais).
+        far_update_m: f32,
     }
 );
 
@@ -458,10 +497,16 @@ overrides!(
         ray_tracing: RayTracingOverride,
         /// Objets écartés avant le dessin (phase 91).
         culling: CullingOverride,
+        /// Modèles en mémoire vidéo sous un budget (phase 94).
+        streaming: StreamingOverride,
+        /// Budget de temps par image (phase 94).
+        budget: FrameBudgetOverride,
         /// Travail du GPU réparti dans le temps (phase 97).
         cadence: CadenceOverride,
         /// Milliers de lumières ombrées (phase 71).
         myriade: MyriadeOverride,
+        /// SSAO et SSR en demi-résolution (phase 96).
+        half_res_effects: bool,
     }
 );
 

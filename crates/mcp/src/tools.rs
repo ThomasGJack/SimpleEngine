@@ -162,6 +162,26 @@ pub fn tool_defs() -> Vec<ToolDef> {
             permission: Read,
         },
         ToolDef {
+            name: "sim_lod_config",
+            description: "LOD de simulation (phase 99) : lit ou change les réglages (sans argument : lecture). Les entités qui portent le composant {\"SimLod\": {}} sont simulées selon leur distance au joueur le plus proche (composant SimViewer, ajouté aux joueurs réseau) : 20 Hz en deçà de `near` m, 10 Hz en deçà de `mid`, 5 Hz en deçà de `far`, 1 Hz en deçà de `freeze`, gelées au-delà ; elles rattrapent le temps écoulé à chaque passage (navigation, animation, véhicules, mini vies). `enabled: false` : tout à pleine fréquence. Renvoie les réglages et la répartition du dernier tick.",
+            schema: object(
+                json!({
+                    "enabled": { "type": "boolean" },
+                    "near": { "type": "number", "minimum": 0 },
+                    "mid": { "type": "number", "minimum": 0 },
+                    "far": { "type": "number", "minimum": 0 },
+                    "freeze": { "type": "number", "minimum": 0 },
+                    "slow_period": { "type": "integer", "minimum": 1 },
+                    "reassign_every": { "type": "integer", "minimum": 1 },
+                    "max_catch_up": { "type": "integer", "minimum": 1 },
+                    "freeze_without_viewers": { "type": "boolean" },
+                    "cell": { "type": "number", "minimum": 1 }
+                }),
+                &[],
+            ),
+            permission: Run,
+        },
+        ToolDef {
             name: "get_memory_report",
             description: "Mémoire de l'ECS (phase 101) : octets occupés par chaque type de composant (entités × taille), du plus gros au plus petit, nombre d'entités, d'archétypes et de ressources ; plus les allocations du dernier tick quand un allocateur compteur est branché. `top` : ne garder que les N composants les plus gourmands. Lecture seule ; pour voir ce qui remplit la mémoire avant d'optimiser.",
             schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
@@ -332,5 +352,6 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::platform::defs());
     // Phase 86 : Greffe, les mods.
     defs.extend(crate::mods::defs());
+    defs.extend(crate::mod_tools::defs());
     defs
 }

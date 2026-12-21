@@ -126,4 +126,19 @@ fn browser_session_and_pc_player_see_each_other() {
     assert!(status.entities.iter().any(|e| e.net_id == pc_id && !e.own));
     assert!(status.entities.iter().any(|e| e.own && e.position[0] > 0.5));
     assert!(pc.entities().contains_key(&web.session.player().unwrap()));
+    // Ce que le navigateur dessine : les deux joueurs avec le sprite répliqué du serveur,
+    // aux poses affichées (le sien prédit), en 2D.
+    let scene = web.session.scene();
+    assert!(!scene.is_3d);
+    assert_eq!(scene.entities.len(), 2);
+    for e in &scene.entities {
+        let sprite = e.sprite.as_ref().expect("sprite répliqué");
+        assert_eq!(sprite.image, se_net::ServerConfig::default().player_sprite);
+    }
+    let own = scene.own().unwrap();
+    assert!(
+        (own.transform.translation.x - status.entities.iter().find(|e| e.own).unwrap().position[0])
+            .abs()
+            < 1e-4
+    );
 }

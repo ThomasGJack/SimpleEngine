@@ -61,7 +61,7 @@ fn ssr(uv: vec2<f32>, depth: f32, n_world: vec3<f32>, roughness: f32) -> vec4<f3
             prev_t = t;
             continue;
         }
-        let scene_z = view_pos(proj.xy, scene_depth).z;
+        let scene_z = view_z(proj.xy, scene_depth);
         let thickness = max(step_len * 1.5, 0.2);
         if scene_z > q.z && scene_z - q.z < thickness {
             // Affinage binaire entre le pas précédent et celui-ci.
@@ -71,7 +71,7 @@ fn ssr(uv: vec2<f32>, depth: f32, n_world: vec3<f32>, roughness: f32) -> vec4<f3
                 let mid = (lo + hi) * 0.5;
                 let m = p + r * mid;
                 let mp = project_view(m);
-                let mz = view_pos(mp.xy, depth_at(mp.xy)).z;
+                let mz = view_z(mp.xy, depth_at(mp.xy));
                 if mz > m.z {
                     hi = mid;
                 } else {
@@ -115,7 +115,7 @@ fn contact_shadow(uv: vec2<f32>, depth: f32) -> f32 {
         if scene_depth >= 1.0 {
             continue;
         }
-        let scene_z = view_pos(proj.xy, scene_depth).z;
+        let scene_z = view_z(proj.xy, scene_depth);
         // Occulté si la surface est devant le rayon, sur une épaisseur limitée.
         let delta = scene_z - q.z;
         if delta > 0.02 && delta < 0.4 {
@@ -123,6 +123,36 @@ fn contact_shadow(uv: vec2<f32>, depth: f32) -> f32 {
         }
     }
     return 1.0;
+}
+
+// Phase 96 : AO en demi-résolution ramenée à pleine résolution. Les 4 texels voisins sont
+// pondérés par leur distance (bilinéaire) et par l'écart de profondeur avec le pixel, pour
+// ne pas baver d'un objet sur le fond.
+fn ao_upsample(uv: vec2<f32>, depth: f32) -> f32 {
+    let dims = vec2<f32>(textureDimensions(aux1_tex));
+    let p = uv * dims - 0.5;
+    let base = floor(p);
+    let f = p - base;
+    let z = view_z(uv, depth);
+    // AO (r) et Z caméra (g) des 4 texels voisins en deux lectures groupées ; ordre de
+    // textureGather : (0,1), (1,1), (1,0), (0,0).
+    let guv = (base + 1.0) / dims;
+    let ao = textureGather(0, aux1_tex, lin_sampler, guv);
+    let tz = textureGather(1, aux1_tex, lin_sampler, guv);
+    let bw = vec4<f32>((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+    let w = (bw + 1e-3) / (1.0 + abs(tz - z) * 16.0 / max(abs(z), 1.0));
+    return dot(ao, w) / max(dot(w, vec4<f32>(1.0)), 1e-4);
+}
+
+// Phase 96 : SSR seul, en demi-résolution (couleur réfléchie + force), relu par fs_lighting.
+@fragment
+fn fs_ssr(in: FsIn) -> @location(0) vec4<f32> {
+    let depth = depth_at(in.uv);
+    if depth >= 1.0 {
+        return vec4<f32>(0.0);
+    }
+    let nr = normal_at(in.uv);
+    return ssr(in.uv, depth, nr.xyz, nr.w);
 }
 
 @fragment
@@ -133,11 +163,15 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
     if depth >= 1.0 {
         return base;
     }
-    let z = -view_pos(in.uv, depth).z;
+    let z = -view_z(in.uv, depth);
     if rt_flag(2u) {
         color *= rt_fetch(aux1_tex, in.uv, z).r;
     } else if post.ssao.w > 0.5 {
-        color *= textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).r;
+        if post.exposure2.z > 0.5 {
+            color *= ao_upsample(in.uv, depth);
+        } else {
+            color *= textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).r;
+        }
     }
     if post.light.w > 0.5 {
         let nr = normal_at(in.uv);
@@ -160,7 +194,12 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
         }
     } else if post.ssr.w > 0.5 {
         let nr = normal_at(in.uv);
-        let hit = ssr(in.uv, depth, nr.xyz, nr.w);
+        var hit: vec4<f32>;
+        if post.exposure2.y > 0.5 {
+            hit = textureSampleLevel(aux2_tex, lin_sampler, in.uv, 0.0);
+        } else {
+            hit = ssr(in.uv, depth, nr.xyz, nr.w);
+        }
         if hit.a > 0.0 {
             let p = view_pos(in.uv, depth);
             let n = normalize((post.view * vec4<f32>(nr.xyz, 0.0)).xyz);

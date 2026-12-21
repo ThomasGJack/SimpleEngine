@@ -209,10 +209,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** comptes Steam + Discord, liste de serveurs avec filtres, favoris, whitelist, file d'attente, Steam Datagram Relay.
 - **Validé si :** 1200 bots, 200 en file d'attente qui entrent dans l'ordre.
 
-### [ ] Phase 38 — Toile (client navigateur et builds WebGPU)
+### [x] Phase 38 — Toile (client navigateur et builds WebGPU)
 - **Livrables :** client WebGPU + WebTransport (et WebSocket de secours) ; export d'un jeu en build WebGPU en un clic depuis l'éditeur. *(Accord du mainteneur donné le 20 décembre 2026.)*
 - **Validé si :** un joueur navigateur et un joueur PC se voient sur le même serveur.
-- **Partie 1 faite :** `[web]` du `.seserver` (WebTransport + WebSocket), client `se_web` (WebGPU, WebGL2 de secours), `sebuild --web` / bouton « Build web » / `build_game` `platform: "web"`. Validation `crates/web/tests/browser.mjs` (Chromium : WebSocket + WebGL2 puis WebTransport + WebGPU, avec un joueur PC qui voit le joueur navigateur) et `crates/web/tests/session.rs`. Reste avant de cocher : vrai rendu des sprites et des modèles 3D de la scène dans le navigateur, puis mode `secure` côté web.
+- **Fait :** `[web]` du `.seserver` (WebTransport + WebSocket), client `se_web` qui dessine le jeu avec `se_render` (sprites 2D, modèles 3D animés, WebGPU ; WebGL2 de secours pour la 2D), `sebuild --web` / bouton « Build web » / `build_game` `platform: "web"`, mode sécurisé par jeton (`admin_connect_token`, rôle `login`). Validation `crates/web/tests/browser.mjs` (Chromium : joueur PC et joueurs navigateur se voient en 2D WebSocket + WebGL2 et WebTransport + WebGPU, village 3D animé en WebGPU, serveur sécurisé avec jetons et page sans jeton refusée), `crates/web/tests/session.rs`, `crates/net/tests/web_token.rs`.
 
 ## Bloc K — Exploitation et sécurité
 
@@ -465,15 +465,15 @@ Principes communs au bloc :
 - **Livrables :** mods en Luau dans la sandbox des ressources ; hooks déclarés par le créateur, permissions par API demandées dans le manifeste ; composants et systèmes préfixés par l'id du mod ; écriture uniquement par `Command` ; exports façon FiveM et bus d'événements à espaces de noms ; API versionnée en semver avec avertissements de dépréciation ; kill switch, désactivation automatique après plantages, mode sans échec, bissection automatique du mod fautif ; erreurs qui nomment le mod, le fichier et la ligne ; conversions totales seulement si le créateur les autorise.
 - **Validé si :** 3 mods qui s'appellent entre eux tournent ; une permission refusée bloque le mod ; la bissection retrouve un mod qui plante.
 
-### [ ] Phase 88 — Greffe 3 : mods en multijoueur
+### [x] Phase 88 — Greffe 3 : mods en multijoueur
 - **Livrables :** le serveur impose ses mods ; liste des mods, taille à télécharger et étiquette moddé / vanilla avant de rejoindre ; téléchargement par hash via le streaming d'assets (niveau 2), CDN et miroirs ; vérification de hash et de signature, contrôle au handshake ; ordre de chargement par les dépendances seulement ; mise à jour d'un mod par le niveau 3 ; données des mods dans l'ECS et PostgreSQL sous leur espace de noms, migrations, nettoyage au retrait ; mods client optionnels sur liste blanche, hash vérifié par le serveur, mods désactivés en classé ; en multijoueur, seuls les mods vérifiés (portail, Workshop, serveur) sont acceptés par défaut.
 - **Validé si :** 200 bots rejoignent un serveur à 10 mods qu'ils n'ont pas, les téléchargent et jouent ; un client avec un mod modifié est refusé avec un message qui le nomme.
 
-### [ ] Phase 89 — Greffe 4 : navigateur, profils et outils IA
+### [x] Phase 89 — Greffe 4 : navigateur, profils et outils IA
 - **Livrables :** navigateur de mods en jeu (recherche, tags, notes, captures, collections, tendances, mis en avant par le créateur, installation en un clic, mises à jour automatiques avec journal) ; Steam Workshop ; profils par joueur installés à part ; modpacks `.semodpack` partageables par fichier ou code court, modpack officiel d'un serveur ; graphe des dépendances ; outils MCP `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` ; test en un clic et serveur local multi-clients ; rapport de perf du mod ; mods sans code, tutoriels et exemples officiels ; doc API et doc des hooks de chaque jeu, en français et en anglais.
 - **Validé si :** l'IA crée, teste et publie un mod en une conversation ; un joueur installe un modpack depuis un code court.
 
-### [ ] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
+### [x] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
 - **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
 - **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
 
@@ -489,13 +489,23 @@ Principes communs au bloc :
 - **Livrables :** niveaux de détail générés à l'import (simplification par contraction d'arêtes), choix par taille à l'écran avec fondu, regroupement des objets lointains d'un quartier en un seul maillage (HLOD), ombres avec un LOD plus grossier.
 - **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe et 30 FPS sur le portable.
 
-### [ ] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
+### [x] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
 - **Livrables :** tri des instances sur le GPU (compute), dessin indirect, occlusion par pyramide de profondeur (Hi-Z, en reprenant celle de Maille), objets cachés derrière les immeubles non dessinés.
 - **Validé si :** dans une rue, les objets cachés par les bâtiments ne coûtent plus rien (mesuré par le profil).
 
-### [ ] Phase 94 — Tamis 4 : déchargement hors caméra et budgets
+### [x] Phase 94 — Tamis 4 : déchargement hors caméra et budgets
 - **Livrables :** maillages et textures non vus depuis un moment déchargés de la mémoire vidéo puis rechargés en arrière-plan à l'approche (budget mémoire), mise à jour moins fréquente de ce qui est loin (animations, particules), budget de temps par image avec baisse automatique de la qualité.
 - **Validé si :** une scène qui dépasse la mémoire vidéo du portable tourne sans saccade et reste sous le budget fixé.
+
+### [x] Phase 95 — Tamis 5 : ombres en cache
+- **Livrables :** chaque carte d'ombre (cascade du soleil, face de lumière ponctuelle) garde la signature de son contenu (matrice, modèles et positions des objets) et n'est redessinée que si elle change ; cascades stabilisées sauf la plus proche (agrandies de 20 %, centre gardé tant que la vue y tient), les lointaines redessinées une image sur N quand elles changent (`far_cascade_interval`) ; lumières ombrées choisies par importance (les plus proches parmi celles qui touchent le champ), qui gardent leur emplacement, et faces redessinées par priorité dans un budget par image (`point_faces_per_frame`) ; réglages dans `shadows` (`cache`, effet MCP `shadows`), compteurs dans `get_render_profile` ; banc `--example tamis` avec `--walk`, `--movers`, `--no-shadow-cache`. (Le LOD des ombres reste dans la phase 92, l'atlas d'ombres de Myriade suivra la fusion de la phase 71.)
+- **Validé si :** dans la ville de 50 000 objets, caméra immobile, la passe d'ombres coûte au moins deux fois moins sur les deux machines ; caméra qui marche, seules les cascades proches sont redessinées ; une carte gardée donne exactement l'image d'une carte redessinée ; un objet qui bouge ne redessine que les cartes qui le voient.
+- **Mesuré (1080p, moyen, 4 lumières) :** caméra immobile, passe d'ombres de 2,8 à 0,006 ms sur la Radeon 780M et de 0,060 à 0,001 ms sur la RTX 5070 Ti ; caméra qui marche, 2 cartes sur 27 redessinées, de 1,64 à 1,3 ms sur la 780M (la cascade la plus proche reste le gros du coût, allégée par le LOD des ombres de la phase 92).
+
+### [x] Phase 96 — Tamis 6 : pixels moins chers
+- **Livrables :** upscaling temporel maison (TAAU : scène rendue plus petite, la TAA accumule les images décalées et sort à la taille de l'écran ; `upscaler = "temporal"`), TAA de meilleure qualité (reconstruction sans gigue, historique en Catmull-Rom, boîte de variance en YCoCg, mélange pondéré par la luminance), SSAO et SSR en demi-résolution avec retour à pleine résolution guidé par la profondeur (`half_res_effects`), dernière passe du post-traitement fusionnée avec la sortie, temps de chaque passe du post-traitement dans le profil, anticrénelage par défaut sur chaque préréglage (FXAA, SMAA, TAA). Le VRS attend que wgpu l'expose.
+- **Validé si :** la fusion ne change aucun pixel, les effets en demi-résolution restent à plus de 32 dB de la pleine résolution, l'upscaling temporel à 50 % est plus fidèle que FSR 1 au même rapport (référence suréchantillonnée), et le post-traitement de la ville en 1080p moyen coûte au moins 30 % de moins sur les deux machines (profil).
+- **Mesuré :** fusion ≤ 1/255 (arrondi) ; demi-résolution 42,5 dB ; TAAU 50 % 32,4 dB contre 27,2 dB pour FSR 1 (référence ×2). Post-traitement de la ville 1080p : RTX 5070 Ti moyen 0,36 → 0,25 ms (−29,5 %), haut 0,60 → 0,39 ms (−35 %) ; Radeon 780M haut 21,2 → 12,4 ms (−42 %), bas −36 % (portable chargé, mesures bruitées). En 4K haut, TAAU 50 % : GPU 4,4 → 2,1 ms sur la 5070 Ti.
 
 ### [x] Phase 97 — Tamis 7 : calcul asynchrone, travail réparti et rythme des images
 - **Livrables :** soumission anticipée de Lueur et de la TLAS dans leur propre lot de commandes, avant le tri des vues (wgpu n'expose qu'une file : forme portable du calcul asynchrone ; réglage `cadence.early_submit`) ; Lueur réparti sur plusieurs images en régime calme (cascade 1 une image sur 2, cascade 2 une sur 4, jamais ensemble ; tout est recalculé après un changement ou un glissement des volumes ; `cadence.spread_lueur`) ; rythme des images : limiteur de FPS à échéances fixes, mode de présentation (`vsync`, `fast`, `immediate`, avec repli), latence de la surface (1 à 3 images), statistiques de cadence (médiane, 95ᵉ et 99ᵉ centiles, écart type, saccades) ; options client `--fps-limit`, `--present`, `--latency` ; outil MCP `set_frame_pacing`, effet `cadence`, cadence dans `get_render_profile` ; banc `--example tamis` (`--no-early`, `--no-spread`, `--latency N`). La qualité automatique (budget de temps par image) est faite en phase 94.
@@ -510,7 +520,7 @@ Principes communs au bloc :
 - **Livrables :** profil du tick par étape (`TickProfile` : dernier, moyenne, p95, max, part du tick ; outil MCP `get_tick_profile`) ; banc headless `banc_cpu` (ville de la démo RP, 5000 piétons, 2000 caisses physiques, 1 M d'objets, rapport JSON) ; parallélisme déterministe (`se_core::par_map`, fils scopés, résultats appliqués dans l'ordre) ; copie des transforms du tick précédent limitée aux objets qui ont bougé ; foule en 5 passes (A* et déplacements sur tous les cœurs) ; obstacles du navmesh relus seulement s'ils changent ; plus d'allocation par corps et par tick dans la physique.
 - **Validé si :** le banc tient le budget de 50 ms avec 1 M d'objets, les étapes les plus chères sont nommées par le profil, et la foule donne exactement le même monde avec 1 fil et 8 fils.
 
-### [ ] Phase 99 — Élan 2 : LOD de simulation et physique
+### [x] Phase 99 — Élan 2 : LOD de simulation et physique
 - **Livrables :** fréquence de simulation par distance aux joueurs (PNJ, animation, véhicules, IA : 20 Hz près, 10 / 5 / 1 Hz loin, gel hors de toute zone d'intérêt) avec rattrapage du temps écoulé ; physique : synchronisation ECS → rapier limitée aux corps modifiés, corps endormis ignorés, îlots et sommeil réglables, requêtes spatiales groupées.
 - **Validé si :** 20 000 PNJ et 10 000 corps physiques tiennent le budget sur le portable, et un PNJ lointain arrive au même endroit qu'à pleine fréquence (à la tolérance près).
 

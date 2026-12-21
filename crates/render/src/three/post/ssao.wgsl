@@ -34,7 +34,7 @@ fn fs_ssao(in: FsIn) -> @location(0) vec4<f32> {
         if any(proj.xy < vec2<f32>(0.0)) || any(proj.xy > vec2<f32>(1.0)) {
             continue;
         }
-        let scene_z = view_pos(proj.xy, depth_at(proj.xy)).z;
+        let scene_z = view_z(proj.xy, depth_at(proj.xy));
         let range = smoothstep(0.0, 1.0, radius / max(abs(p.z - scene_z), 1e-4));
         if scene_z >= s.z + 0.02 * radius {
             occlusion += range;
@@ -48,18 +48,21 @@ fn fs_ssao(in: FsIn) -> @location(0) vec4<f32> {
 // Flou 4×4 qui respecte les bords (poids selon l'écart de profondeur).
 @fragment
 fn fs_ssao_blur(in: FsIn) -> @location(0) vec4<f32> {
-    let texel = post.size.zw;
-    let center_z = view_pos(in.uv, depth_at(in.uv)).z;
+    // Taille de l'AO (demi-résolution possible, phase 96).
+    let texel = 1.0 / vec2<f32>(textureDimensions(src_tex));
+    let center_z = view_z(in.uv, depth_at(in.uv));
     var sum = 0.0;
     var weight = 0.0;
     for (var y = -2; y < 2; y++) {
         for (var x = -2; x < 2; x++) {
             let uv = in.uv + (vec2<f32>(f32(x), f32(y)) + 0.5) * texel;
-            let z = view_pos(uv, depth_at(uv)).z;
+            let z = view_z(uv, depth_at(uv));
             let w = 1.0 / (1.0 + abs(z - center_z) * 8.0);
             sum += textureSampleLevel(src_tex, point_sampler, uv, 0.0).r * w;
             weight += w;
         }
     }
-    return vec4<f32>(sum / max(weight, 1e-4));
+    // Phase 96 : g = Z caméra du texel, relu par le retour à pleine résolution (une seule
+    // lecture groupée au lieu de quatre lectures de profondeur).
+    return vec4<f32>(sum / max(weight, 1e-4), center_z, 0.0, 1.0);
 }
