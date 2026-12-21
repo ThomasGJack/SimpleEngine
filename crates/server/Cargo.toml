@@ -22,6 +22,7 @@ se_resources.workspace = true
 se_script.workspace = true
 se_shard.workspace = true
 se_vehicle.workspace = true
+se_xr.workspace = true
 se_brain.workspace = true
 se_nav.workspace = true
 serde_json.workspace = true
