@@ -383,7 +383,7 @@ Principes communs au bloc :
 ### [x] Phase 72 — Maille (géométrie virtualisée)
 - **Livrables :** découpe des maillages en clusters, LOD continu sans saut visible, culling GPU par cluster, rastérisation logicielle des petits triangles, streaming des clusters, import automatique (.glb → Maille).
 - **Validé si :** une scène de 500 millions de triangles affichée à 60 FPS sur GPU moyen sans popping visible.
-- **Fait :** scène de 524 millions de triangles testée sur GPU réel (`crates/render/tests/maille.rs` : ~3 millions de triangles dessinés, écart LOD 1 px < 0,5 niveau de gris en moyenne) ; mesure des FPS sur le PC de référence avec `cargo run --release -p se_render --example maille -- --no-vsync`.
+- **Fait :** scène de 524 millions de triangles testée sur GPU réel (`crates/render/tests/maille.rs` : moins d'un million de triangles dessinés en 640x360, écart LOD 1 px < 1,5 niveau de gris en moyenne). Mesuré sur le PC de référence (Radeon 780M intégrée, Vulkan, 1920x1080, `cargo run --release -p se_render --example maille -- --no-vsync`) : 36 FPS en rendu natif, 57 FPS avec FSR 0,67, **81 FPS avec FSR 0,5** (pire image 15 ms), 115 FPS avec `--threshold 2` et FSR 0,67. Critère validé avec FSR, comme pour Lueur ; une vraie carte graphique « moyenne » dédiée n'a pas été mesurée.
 
 ### [ ] Phase 73 — Maille Sylve (forêts denses)
 - **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
