@@ -36,6 +36,7 @@ mod gamegen;
 mod gameplay;
 mod generation;
 mod journal;
+mod lights;
 mod locale;
 mod materials;
 mod model_info;
