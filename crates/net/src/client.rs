@@ -1236,6 +1236,13 @@ impl NetClient {
         self.render_tick()
     }
 
+    /// Tick serveur estimé maintenant (fractionnaire), sans délai d'interpolation : horloge
+    /// de la prédiction du joueur local (phase 79 : Allure prédit).
+    #[must_use]
+    pub fn predicted_tick(&self) -> Option<f64> {
+        self.clock.now()
+    }
+
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
     /// moins le délai d'interpolation (envoyé avec les tirs, phase 35).
     #[must_use]
