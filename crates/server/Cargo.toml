@@ -26,6 +26,8 @@ se_vehicle.workspace = true
 se_xr.workspace = true
 se_brain.workspace = true
 se_nav.workspace = true
+# Phase 65 : ville vivante de la démo publique.
+se_living_city.workspace = true
 serde_json.workspace = true
 bevy_ecs.workspace = true
 se_mcp.workspace = true

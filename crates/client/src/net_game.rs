@@ -21,6 +21,7 @@
 //!   --screenshot F.png    capture PNG (hors écran) en quittant
 //!   --view-height M       hauteur visible de la caméra (défaut 14 m)
 //!   --mods-url URL        mods du serveur à télécharger par hash avant de rejoindre (phase 88)
+//!   --quality Q           rendu 3D de la ville : auto, low, medium, high, ultra
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
 //!                         (défaut : .simpleengine/resource_cache/<nom>)
@@ -29,6 +30,9 @@
 //! Phase 11 : le serveur envoie les scripts `client/` + `shared/` de ses ressources ; le
 //! client les exécute sur son monde miroir et les recharge à chaud (`restart <ressource>`
 //! côté serveur) sans se déconnecter.
+//!
+//! Phase 65 : si le serveur est une ville vivante (`se_living_city`), le client en calcule le
+//! décor lui-même (voir [`crate::city_view`]). `--quality` choisit le préréglage de rendu.
 //!
 //! Touches : ZQSD / WASD (position physique) ou flèches pour se déplacer, `Échap` quitte.
 
@@ -59,6 +63,8 @@ use se_script::{ScriptHost, register_script_component};
 use crate::admin_panel::AdminPanel;
 use crate::capture::Capturer;
 use crate::chat_overlay::ChatOverlay;
+use crate::city_view::CityView;
+use crate::hud::Hud;
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
@@ -67,7 +73,7 @@ const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss,
                            --bot, --protocol-version, --token, --connect-token, --seconds, \
                            --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
-                           --view-height, --admin-token, --mods-url";
+                           --view-height, --admin-token, --mods-url, --quality";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -132,6 +138,8 @@ pub struct NetOptions {
     pub resource_cache: Option<PathBuf>,
     /// Hauteur visible de la caméra (m).
     pub view_height: f32,
+    /// Préréglage de rendu d'une ville vivante (`None` : celui du moteur).
+    pub quality: Option<se_ecs::RenderQuality>,
     /// Jeton d'administrateur (panneau d'admin en jeu, F10) ; défaut : `SE_ADMIN_TOKEN`.
     pub admin_token: Option<String>,
     /// Phase 88 : URL des mods du serveur (`mods_url` du navigateur de serveurs) ; les mods
@@ -139,6 +147,16 @@ pub struct NetOptions {
     pub mods_url: Option<String>,
     /// Mods téléchargés, annoncés dans `hello`.
     pub mods: Vec<se_net::HelloMod>,
+}
+
+/// Dossier d'assets par défaut : `assets/` à côté de l'exécutable (jeu distribué), sinon celui
+/// du dépôt.
+fn default_assets() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("assets")))
+        .filter(|dir| dir.is_dir())
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"))
 }
 
 fn value(flag: &str, v: Option<String>) -> Result<String> {
@@ -170,11 +188,12 @@ impl NetOptions {
             seconds: None,
             headless: false,
             screenshot: None,
-            assets: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"),
+            assets: default_assets(),
             filter: TextureFilter::Nearest,
             vsync: true,
             resource_cache: None,
             view_height: VIEW_HEIGHT,
+            quality: None,
             admin_token: std::env::var("SE_ADMIN_TOKEN").ok(),
             mods_url: None,
             mods: Vec::new(),
@@ -244,6 +263,16 @@ impl NetOptions {
                     options.resource_cache = Some(value("--resource-cache", args.next())?.into());
                 }
                 "--view-height" => options.view_height = number("--view-height", args.next())?,
+                "--quality" => {
+                    let text = value("--quality", args.next())?;
+                    options.quality =
+                        Some(se_ecs::RenderQuality::parse(&text).with_context(|| {
+                            format!(
+                                "--quality : « {text} » inconnu ; valeurs : {}",
+                                se_ecs::RenderQuality::NAMES
+                            )
+                        })?);
+                }
                 "--admin-token" => options.admin_token = Some(value("--admin-token", args.next())?),
                 "--mods-url" => options.mods_url = Some(value("--mods-url", args.next())?),
                 other => bail!(
@@ -375,6 +404,8 @@ pub struct NetSession {
     /// Véhicule conduit (phase 30) : prédiction et réconciliation lissée, habillage des
     /// véhicules distants.
     pub vehicles: se_vehicle::VehicleClient,
+    /// Ville vivante (phase 65) : décor, caméra, achats.
+    pub city: CityView,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -426,8 +457,10 @@ impl NetSession {
         });
         let scripts = NetScripts::new(cache, &engine)?;
         let chat = ChatOverlay::new(options.assets.clone());
+        let city = CityView::new(options.assets.clone(), options.quality);
         Ok(Self {
             chat,
+            city,
             net,
             engine,
             scripts,
@@ -446,8 +479,12 @@ impl NetSession {
             BotPattern::None => keys,
             bot => bot.input(self.started.elapsed().as_secs_f32()),
         };
+        let input = self.city.input(input);
         self.net.update(dt, input);
-        // Sol partagé avec le serveur (plat par défaut ; le terrain s'y branche).
+        if let Err(e) = self.city.receive(&mut self.net, &mut self.engine) {
+            eprintln!("ville : {e:#}");
+        }
+        // Sol partagé avec le serveur (plat par défaut ; la ville et le terrain s'y branchent).
         let ground = se_vehicle::world_ground(&self.engine.world);
         self.vehicles
             .update(&self.net, ground.0.as_ref(), dt.as_secs_f32());
@@ -527,16 +564,27 @@ impl NetSession {
         let Some(player) = self.player_position_3d() else {
             return;
         };
-        let target = player + Vec3::Y;
-        let transform = Transform3d::from_xyz(
-            player.x + FOLLOW_OFFSET.x,
-            player.y + FOLLOW_OFFSET.y,
-            player.z + FOLLOW_OFFSET.z,
-        );
-        let camera = Camera3d {
-            target: Some(target),
-            ..Camera3d::default()
-        };
+        let vehicle_yaw = self
+            .vehicles
+            .display_transform(&self.net)
+            .map(|t| t.rotation.y.to_radians());
+        let server_time = self
+            .net
+            .display_tick()
+            .map(|t| t / se_core::DEFAULT_TICK_RATE);
+        let in_city = self
+            .city
+            .update(&mut self.engine, dt, server_time, player, vehicle_yaw);
+        let (transform, camera) = in_city.unwrap_or_else(|| {
+            let eye = player + FOLLOW_OFFSET;
+            (
+                Transform3d::from_xyz(eye.x, eye.y, eye.z),
+                Camera3d {
+                    target: Some(player + Vec3::Y),
+                    ..Camera3d::default()
+                },
+            )
+        });
         let world = &mut self.engine.world;
         match self.camera3d.and_then(|e| world.get_entity_mut(e).ok()) {
             Some(mut entity) => {
@@ -690,6 +738,7 @@ struct NetApp {
     update_screen: UpdateScreen,
     audio: Option<se_audio::AudioEngine>,
     admin_panel: AdminPanel,
+    hud: Hud,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
     last_frame: Instant,
@@ -782,6 +831,24 @@ impl NetApp {
             return Ok(());
         };
         if view3d::has_3d(&mut self.session.engine.world) {
+            // Interface par-dessus la 3D : aide et commerces, chat, admin, mise à jour.
+            let camera = Camera2d::new(Vec2::ZERO, VIEW_HEIGHT);
+            let size = renderer.size();
+            let session = &mut self.session;
+            let labels = session.city.labels(session.player_position_3d());
+            let mut sprites = self.hud.sprites(&labels, renderer, &camera, size)?;
+            sprites.extend(session.chat.sprites(renderer, &camera, size, &|_| None)?);
+            sprites.extend(
+                self.admin_panel
+                    .sprites(&session.net, renderer, &camera, size)?,
+            );
+            sprites.extend(self.update_screen.sprites(
+                session.net.update_notice(),
+                renderer,
+                &camera,
+                size,
+            )?);
+            renderer.set_overlay(camera, sprites);
             view3d::render_window(
                 renderer,
                 &mut self.session.engine.world,
@@ -913,8 +980,19 @@ impl ApplicationHandler for NetApp {
             } => match state {
                 ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
                 ElementState::Pressed => {
-                    if !self.admin_panel.key(code, &mut self.session.net) {
-                        self.pressed.insert(code);
+                    if !self.admin_panel.key(code, &mut self.session.net)
+                        && self.pressed.insert(code)
+                    {
+                        let session = &mut self.session;
+                        match code {
+                            KeyCode::KeyQ => session.city.turn(1),
+                            KeyCode::KeyE => session.city.turn(-1),
+                            KeyCode::KeyH => session.city.toggle_help(),
+                            KeyCode::Digit1 => session.city.buy(&mut session.net, 0),
+                            KeyCode::Digit2 => session.city.buy(&mut session.net, 1),
+                            KeyCode::Digit3 => session.city.buy(&mut session.net, 2),
+                            _ => {}
+                        }
                     }
                 }
                 ElementState::Released => {
@@ -954,6 +1032,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         update_screen: UpdateScreen::new(assets.clone()),
         audio: None,
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
+        hud: Hud::new(assets.clone()),
         textures: SceneTextures::new(assets.clone()),
         models: SceneModels::new(assets),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),

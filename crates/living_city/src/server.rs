@@ -1,0 +1,534 @@
+//! Côté serveur : la ville habitée (piétons, circulation, voitures à conduire, commerces).
+
+use std::sync::Arc;
+
+use bevy_ecs::component::Component;
+use bevy_ecs::entity::Entity;
+use bevy_ecs::query::{With, Without};
+use bevy_ecs::resource::Resource;
+use bevy_ecs::world::World;
+use glam::{Vec2, Vec3};
+use se_command::EntityId;
+use se_core::{Engine, FixedStep, SimLod};
+use se_ecs::{Animator, Environment, Model3d, Name, Transform3d};
+use se_gameplay::{Inventory, Shop, ShopEntry, Wallet};
+use se_nav::{
+    CrowdSettings, EXTERNAL_OBSTACLE_BIT, Footprint, NavAgent, NavConfig, NavGroundSource, NavMesh,
+    NavMode, NavWander, NavWorld, Rng,
+};
+use se_net::{NetServer, NoticeKind, Player, Replicated, ServerConfig, ServerEvent};
+use se_populate::{Pedestrian, TrafficCar, TrafficParams, TrafficSim};
+use se_vehicle::{GroundResource, Seated, Seats, Vehicle, VehicleKind, VehicleState};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::ground::SharedGround;
+use crate::{
+    BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, CityGround, LivingCity, LivingCityError, LivingPlan,
+};
+
+/// Modèle des piétons (LOD `_lod1` / `_lod2` trouvés seuls par le rendu de foule).
+pub const WALKER_MODEL: &str = "models/personnage_lod0.glb";
+/// Modèle des voitures de la circulation.
+pub const CAR_MODEL: &str = "models/vehicles/car.glb";
+/// Distance (m) à laquelle un commerce sert un joueur.
+pub const SHOP_REACH: f32 = 4.0;
+/// Une voiture abandonnée retourne à sa place après ce délai (s).
+const ABANDONED_AFTER: f32 = 90.0;
+/// Les commerces se réapprovisionnent d'une unité à cette période (s).
+const RESTOCK_EVERY: f32 = 20.0;
+
+/// Couleurs des voitures.
+const CAR_COLORS: [[f32; 4]; 8] = [
+    [0.92, 0.92, 0.94, 1.0],
+    [0.08, 0.09, 0.11, 1.0],
+    [0.72, 0.08, 0.07, 1.0],
+    [0.10, 0.25, 0.62, 1.0],
+    [0.45, 0.48, 0.52, 1.0],
+    [0.85, 0.62, 0.10, 1.0],
+    [0.12, 0.42, 0.22, 1.0],
+    [0.95, 0.80, 0.15, 1.0],
+];
+/// Teintes des piétons.
+const WALKER_TINTS: [[f32; 4]; 6] = [
+    [1.0, 1.0, 1.0, 1.0],
+    [0.95, 0.75, 0.70, 1.0],
+    [0.70, 0.82, 1.0, 1.0],
+    [0.78, 0.95, 0.75, 1.0],
+    [1.0, 0.92, 0.65, 1.0],
+    [0.75, 0.72, 0.80, 1.0],
+];
+
+/// Entité créée par la ville : reconstruite à chaque démarrage, même après la restauration
+/// d'un instantané du monde.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LivingPart {}
+
+/// Voiture à conduire : sa place, et le temps passé sans occupant loin d'elle.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+struct ParkedCar {
+    home: VehicleState,
+    idle: f32,
+}
+
+/// Sol de la ville, lu par le système des joueurs.
+#[derive(Resource, Clone)]
+struct CityGroundResource(Arc<CityGround>);
+
+/// Ville active d'un serveur.
+#[derive(Debug, Clone)]
+pub struct CityServer {
+    /// Plan de la ville.
+    pub plan: Arc<LivingPlan>,
+    /// Sol et murs.
+    pub ground: Arc<CityGround>,
+    payload: Value,
+    shops: Vec<Entity>,
+    /// Piétons créés.
+    pub walkers: usize,
+    /// Voitures de la circulation créées.
+    pub cars: usize,
+}
+
+/// Enregistre les composants et les systèmes de la ville. À appeler avant le chargement de
+/// la scène ou d'un instantané ; sans [`LivingCity`] dans le monde, tout reste inactif.
+///
+/// # Errors
+/// Nom de composant déjà pris.
+pub fn install_server(engine: &mut Engine) -> Result<(), LivingCityError> {
+    if engine.registry.contains("LivingCity") {
+        return Ok(());
+    }
+    engine.registry.register::<LivingCity>("LivingCity")?;
+    engine.registry.register::<LivingPart>("LivingPart")?;
+    se_populate::install_traffic(engine)?;
+    engine.add_fixed_systems(city_step);
+    Ok(())
+}
+
+/// Système exclusif : hauteur des joueurs à pied, obstacles vus par la circulation, retour
+/// des voitures abandonnées, réapprovisionnement.
+fn city_step(world: &mut World) {
+    let Some(CityGroundResource(ground)) = world.get_resource::<CityGroundResource>().cloned()
+    else {
+        return;
+    };
+    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    let mut players = world.query_filtered::<&mut Transform3d, (With<Player>, Without<Seated>)>();
+    for mut transform in players.iter_mut(world) {
+        let y = ground.height(transform.translation.x, transform.translation.z);
+        if transform.translation.y != y {
+            transform.translation.y = y;
+        }
+    }
+    let new: Vec<Entity> = world
+        .query_filtered::<Entity, (With<Player>, Without<Pedestrian>)>()
+        .iter(world)
+        .collect();
+    for entity in new {
+        world.entity_mut(entity).insert(Pedestrian);
+    }
+    step_parked_cars(world, &ground, dt);
+    restock(world, dt);
+}
+
+fn step_parked_cars(world: &mut World, ground: &CityGround, dt: f32) {
+    let mut mark = Vec::new();
+    let mut unmark = Vec::new();
+    let mut back = Vec::new();
+    let mut cars = world.query::<(
+        Entity,
+        &mut ParkedCar,
+        &VehicleState,
+        Option<&Seats>,
+        Option<&Pedestrian>,
+    )>();
+    for (entity, mut car, state, seats, seen) in cars.iter_mut(world) {
+        let occupied = seats.is_some_and(|s| s.count() > 0);
+        // Sur la chaussée, la circulation s'arrête derrière elle ; garée, elle l'ignore.
+        let on_road = ground.height(state.position.x, state.position.z) == 0.0;
+        match (occupied || on_road, seen.is_some()) {
+            (true, false) => mark.push(entity),
+            (false, true) => unmark.push(entity),
+            _ => {}
+        }
+        let away = state.position.distance(car.home.position) > 2.0;
+        if occupied || !away {
+            if car.idle != 0.0 {
+                car.idle = 0.0;
+            }
+            continue;
+        }
+        car.idle += dt;
+        if car.idle > ABANDONED_AFTER {
+            car.idle = 0.0;
+            back.push((entity, car.home));
+        }
+    }
+    for entity in mark {
+        world.entity_mut(entity).insert(Pedestrian);
+    }
+    for entity in unmark {
+        world.entity_mut(entity).remove::<Pedestrian>();
+    }
+    for (entity, home) in back {
+        let mut e = world.entity_mut(entity);
+        let base = e.get::<Transform3d>().copied().unwrap_or_default();
+        e.insert((home, home.transform(&base)));
+    }
+}
+
+#[derive(Resource, Default)]
+struct RestockClock(f32);
+
+fn restock(world: &mut World, dt: f32) {
+    let mut clock = world.get_resource_or_insert_with(RestockClock::default);
+    clock.0 += dt;
+    if clock.0 < RESTOCK_EVERY {
+        return;
+    }
+    clock.0 = 0.0;
+    let mut shops = world.query_filtered::<&mut Shop, With<LivingPart>>();
+    for mut shop in shops.iter_mut(world) {
+        if shop.entries.iter().all(|e| e.stock >= e.target) {
+            continue;
+        }
+        for entry in &mut shop.entries {
+            if entry.stock < entry.target {
+                entry.stock += 1;
+            }
+        }
+    }
+}
+
+/// Construit la ville décrite par le premier [`LivingCity`] du monde (scène chargée ou
+/// instantané restauré). `None` s'il n'y en a pas.
+///
+/// # Errors
+/// Réglages hors limites, navmesh impossible.
+pub fn populate_from_scene(engine: &mut Engine) -> Result<Option<CityServer>, LivingCityError> {
+    let Some(settings) = engine
+        .world
+        .query::<&LivingCity>()
+        .iter(&engine.world)
+        .next()
+        .cloned()
+    else {
+        return Ok(None);
+    };
+    let plan = Arc::new(LivingPlan::new(&settings)?);
+    let ground = Arc::new(CityGround::new(&plan));
+    let world = &mut engine.world;
+    let old: Vec<Entity> = world
+        .query_filtered::<Entity, With<LivingPart>>()
+        .iter(world)
+        .collect();
+    for entity in old {
+        world.despawn(entity);
+    }
+    world.insert_resource(CityGroundResource(ground.clone()));
+    let shared = Arc::new(SharedGround(ground.clone()));
+    world.insert_resource(GroundResource(shared.clone()));
+    world.insert_resource(NavGroundSource(shared.clone()));
+
+    let walkers = spawn_walkers(world, &plan, shared)?;
+    let traffic = TrafficSim::new(
+        &plan.city,
+        TrafficParams {
+            seed: settings.seed,
+            cars: settings.cars,
+            planes: 0,
+            ..TrafficParams::default()
+        },
+    )?;
+    let cars = traffic.cars.len();
+    for index in 0..cars {
+        let Some(pose) = traffic.car_pose(index) else {
+            continue;
+        };
+        world.spawn((
+            Model3d {
+                tint: CAR_COLORS[index % CAR_COLORS.len()],
+                ..Model3d::new(CAR_MODEL)
+            },
+            Transform3d {
+                translation: pose.position,
+                rotation: Vec3::new(0.0, pose.yaw_degrees, 0.0),
+                ..Transform3d::IDENTITY
+            },
+            TrafficCar {
+                index: index as u32,
+            },
+            LivingPart {},
+            Replicated,
+        ));
+    }
+    world.insert_resource(traffic);
+    spawn_parked(world, &plan, &ground);
+    let shops = spawn_shops(world, &plan);
+    if world.query::<&Environment>().iter(world).next().is_none() {
+        world.spawn((
+            Environment {
+                time_of_day: settings.hour,
+                day_length: 0.0,
+                ..Environment::default()
+            },
+            LivingPart {},
+        ));
+    }
+    se_command::assign_ids(&mut engine.world, &engine.registry);
+    let payload = serde_json::to_value(&settings)
+        .map_err(|e| LivingCityError::Invalid(format!("réglages impossibles à envoyer : {e}")))?;
+    Ok(Some(CityServer {
+        plan,
+        ground,
+        payload,
+        shops,
+        walkers,
+        cars,
+    }))
+}
+
+/// Navmesh (trottoirs et passages piétons) et piétons qui vont d'un commerce à l'autre.
+fn spawn_walkers(
+    world: &mut World,
+    plan: &LivingPlan,
+    ground: Arc<SharedGround>,
+) -> Result<usize, LivingCityError> {
+    if plan.settings.walkers == 0 {
+        return Ok(0);
+    }
+    let bounds = plan.city.bounds;
+    // Chaussées interdites hors des passages : on marche sur les trottoirs et on traverse
+    // aux carrefours, où les voitures s'arrêtent.
+    let roads = plan
+        .network
+        .road_segments(3.0)
+        .into_iter()
+        .map(|(center, half)| Footprint::rect(center, half));
+    let parked = plan
+        .parked
+        .iter()
+        .map(|p| Footprint::rect(p.position, Vec2::splat(1.0)));
+    let obstacles = plan
+        .city
+        .obstacles(&plan.kit)
+        .into_iter()
+        .chain(roads)
+        .chain(parked)
+        .enumerate()
+        .map(|(i, f)| (EXTERNAL_OBSTACLE_BIT | i as u64, f));
+    let config = NavConfig {
+        min: (bounds.min - Vec2::splat(8.0)).to_array(),
+        max: (bounds.max + Vec2::splat(8.0)).to_array(),
+        ..NavConfig::default()
+    };
+    let mesh = NavMesh::build(config, ground, obstacles)?;
+    let targets = plan.destinations();
+    let mut rng = Rng::new(plan.settings.seed ^ 0x9E37);
+    let mut made = 0usize;
+    let mut tries = 0u32;
+    while made < plan.settings.walkers as usize && tries < plan.settings.walkers * 50 {
+        tries += 1;
+        let p = bounds.min + Vec2::new(rng.next_f32(), rng.next_f32()) * bounds.size();
+        if !mesh.is_walkable(p) {
+            continue;
+        }
+        let speed = 1.2 + 0.6 * rng.next_f32();
+        world.spawn((
+            Model3d {
+                tint: WALKER_TINTS[made % WALKER_TINTS.len()],
+                ..Model3d::new(WALKER_MODEL)
+            },
+            Transform3d::from_xyz(p.x, mesh.height(p), p.y),
+            Animator {
+                clip: "marche".to_owned(),
+                time: rng.next_f32(),
+                speed: speed / 1.4,
+                looping: true,
+            },
+            NavAgent {
+                speed,
+                mode: NavMode::Path,
+                ..NavAgent::default()
+            },
+            NavWander {
+                targets: targets.clone(),
+                nearest: 6,
+                rng: Rng::new(plan.settings.seed.wrapping_add(made as u64 + 1)),
+                ..NavWander::default()
+            },
+            SimLod::with_phase(made as u64 + 1),
+            LivingPart {},
+            Replicated,
+        ));
+        made += 1;
+    }
+    world.insert_resource(NavWorld::new(mesh, CrowdSettings::default()));
+    Ok(made)
+}
+
+fn spawn_parked(world: &mut World, plan: &LivingPlan, ground: &Arc<CityGround>) {
+    let kind = VehicleKind::Car;
+    let shared = SharedGround(ground.clone());
+    for (k, spot) in plan.parked.iter().enumerate() {
+        let vehicle = Vehicle::new(kind);
+        let home =
+            se_vehicle::initial_state(&vehicle.params, &shared, spot.position, None, spot.yaw);
+        let model = Model3d {
+            tint: CAR_COLORS[(k + 2) % CAR_COLORS.len()],
+            ..Model3d::new(se_vehicle::default_model_path(kind))
+        };
+        world.spawn((
+            Name(format!("Voiture garée {k}")),
+            model,
+            home.transform(&Transform3d::IDENTITY),
+            Seats::empty(vehicle.seat_count()),
+            vehicle,
+            home,
+            ParkedCar { home, idle: 0.0 },
+            LivingPart {},
+            Replicated,
+        ));
+    }
+}
+
+fn spawn_shops(world: &mut World, plan: &LivingPlan) -> Vec<Entity> {
+    plan.shops
+        .iter()
+        .map(|spot| {
+            let entries = spot
+                .items
+                .iter()
+                .enumerate()
+                .map(|(k, item)| {
+                    let stock = 20 + (k as u32) * 5;
+                    ShopEntry {
+                        item: (*item).to_owned(),
+                        stock,
+                        price: 3 + (k as i64) * 4,
+                        target: stock,
+                    }
+                })
+                .collect();
+            world
+                .spawn((
+                    Name(spot.name.clone()),
+                    Shop {
+                        entries,
+                        coins: 200,
+                        buy_ratio: 0.6,
+                    },
+                    Transform3d::from_xyz(spot.door.x, spot.ground, spot.door.y),
+                    LivingPart {},
+                ))
+                .id()
+        })
+        .collect()
+}
+
+impl CityServer {
+    /// Point d'arrivée des joueurs, si le `.seserver` laisse celui par défaut (0, 0) : le
+    /// centre de la ville peut être dans un bâtiment.
+    pub fn configure(&self, config: &mut ServerConfig) {
+        if config.spawn == Vec2::ZERO {
+            let p = self.plan.spawn_point();
+            config.spawn = Vec2::new(p.x, -p.y);
+        }
+    }
+
+    /// Branche les murs sur le déplacement des joueurs.
+    pub fn attach(&self, net: &mut NetServer) {
+        net.set_walk_rule(Some(self.ground.walk_rule()));
+    }
+
+    /// Arrivées : réglages du décor pour le client, porte-monnaie et sac pour l'avatar.
+    pub fn on_events(&self, net: &mut NetServer, world: &mut World, events: &[ServerEvent]) {
+        for event in events {
+            let ServerEvent::PlayerJoined {
+                client_id, net_id, ..
+            } = event
+            else {
+                continue;
+            };
+            net.send_extension(*client_id, CITY_MESSAGE_KIND, self.payload.clone());
+            let Some(entity) = net.entity_of(*net_id) else {
+                continue;
+            };
+            se_vehicle::seats::ensure_id(world, entity);
+            let mut e = world.entity_mut(entity);
+            if !e.contains::<Wallet>() {
+                e.insert(Wallet {
+                    coins: self.plan.settings.coins,
+                });
+            }
+            if !e.contains::<Inventory>() {
+                e.insert(Inventory::default());
+            }
+        }
+    }
+
+    /// Achats demandés par les joueurs : le serveur décide (distance, stock, argent) et
+    /// répond par une notification.
+    pub fn pump(&self, net: &mut NetServer, engine: &mut Engine) {
+        for message in net.drain_extensions_of(BUY_MESSAGE_KIND) {
+            let slot = message.payload.get("slot").and_then(Value::as_u64);
+            let Some(entity) = net.entity_of(message.net_id) else {
+                continue;
+            };
+            let text = match self.buy(engine, entity, slot.unwrap_or(0) as usize) {
+                Ok(text) | Err(text) => text,
+            };
+            net.notify(message.net_id, NoticeKind::Info, &text);
+        }
+    }
+
+    fn buy(&self, engine: &mut Engine, buyer: Entity, slot: usize) -> Result<String, String> {
+        let world = &mut engine.world;
+        if world.get::<Seated>(buyer).is_some() {
+            return Err("Descends du véhicule pour acheter (F).".to_owned());
+        }
+        let at = world
+            .get::<Transform3d>(buyer)
+            .map(|t| Vec2::new(t.translation.x, t.translation.z))
+            .ok_or("Position inconnue.")?;
+        let (index, spot) = nearest_shop(&self.plan, at)
+            .ok_or_else(|| "Aucun commerce à portée : approche-toi d'une enseigne.".to_owned())?;
+        let item = spot
+            .items
+            .get(slot)
+            .ok_or_else(|| format!("{} vend {} articles.", spot.name, spot.items.len()))?;
+        let shop = self
+            .shops
+            .get(index)
+            .and_then(|e| world.get::<EntityId>(*e))
+            .ok_or("Commerce fermé.")?
+            .0;
+        let buyer_id = world.get::<EntityId>(buyer).ok_or("Acheteur inconnu.")?.0;
+        let done = se_gameplay::call_direct(
+            world,
+            &engine.registry,
+            "shop.buy",
+            &json!({ "buyer": buyer_id, "shop": shop, "item": item, "count": 1 }),
+        )
+        .map_err(|e| e.to_string())?;
+        let cost = done.get("cost").and_then(Value::as_i64).unwrap_or(0);
+        let left = world.get::<Wallet>(buyer).map_or(0, |w| w.coins);
+        Ok(format!(
+            "{} : {item} acheté pour {cost} pièces. Il te reste {left} pièces.",
+            spot.name
+        ))
+    }
+}
+
+/// Commerce le plus proche de `(x, z)`, à [`SHOP_REACH`] m au plus.
+#[must_use]
+pub fn nearest_shop(plan: &LivingPlan, at: Vec2) -> Option<(usize, &crate::ShopSpot)> {
+    plan.shops
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (i, s, s.door.distance_squared(at)))
+        .filter(|(_, _, d)| *d <= SHOP_REACH * SHOP_REACH)
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(i, s, _)| (i, s))
+}
