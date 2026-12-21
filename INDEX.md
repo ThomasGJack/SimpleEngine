@@ -42,7 +42,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `installer` (paquet `installer`, binaire `simpleengine-setup` + bibliothèque) | Installeur SimpleEngine Setup : installation, mises à jour (releases GitHub), réparation, désinstallation, empaquetage | hors roadmap (2026-12-20) | Fait (écrans Braise / Atelier / Hub en rendu logiciel, Windows + Linux) |
 | `admin` (paquet `se_admin`) | Administration : rôles, sanctions, historique (rollback), alertes Discord, métriques Prometheus, console web | 39 | Phase 39 faite |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
-| `character` (paquet `se_character`) | Personnages modulaires (sans GPU) : catalogue, `Character` / `.secharacter`, lip sync, réglage `Cloth` ; `Figure` / `.sefigure` (personnage réaliste) | 32, 77 | Phases 32 et 77 faites |
+| `character` (paquet `se_character`) | Personnages modulaires (sans GPU) : catalogue, `Character` / `.secharacter`, lip sync, réglage `Cloth` ; `Figure` / `.sefigure` (personnage réaliste) ; capture faciale Miroir (`FaceClip` / `.seface`) | 32, 77, 78 | Phases 32, 77 et 78 faites |
 | `cloth` (paquet `se_cloth`) | Tissu simulé : énergie + NeDO (poids réels) ou repli classique, CPU (référence) et WGSL | 32 | Phase 32 faite |
 | `shard` (paquet `se_shard`) | Sharding : zones sur plusieurs serveurs, transferts invisibles, fantômes, instances | 34 | Phase 34 faite (`.secluster`, hystérésis, fantômes, instances à la demande, 6 outils MCP) |
 | `gameplay` (paquet `se_gameplay`) | Gameplay prêt à l'emploi des ressources officielles : transactions atomiques, actions = fonctions Luau = outils MCP | 48–54 | Phases 48-49 faites (inventaire, fabrication, boutiques, échanges, grand livre + audit ; quêtes, dialogues, compétences, métiers) |
@@ -735,6 +735,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `get_lueur` | `crates/mcp/src/render.rs` | 70 |
 | `crowd_settings_get`, `crowd_settings_set`, `crowd_stats`, `crowd_spawn_test`, `crowd_set_friends` | `crates/mcp/src/crowd.rs` | 33 |
 | `character_list_parts`, `character_create`, `character_set`, `character_randomize`, `character_save` (`Command::WriteFile`), `character_preview` (PNG), `cloth_attach`, `cloth_set_params`, `lipsync_say` | `crates/mcp/src/character.rs` | 32 |
+| `mirror_from_video` (images PNG + son optionnel → `.seface`), `mirror_from_voice` (voix seule), `mirror_apply` (composant `FaceCapture`, annulable) | `crates/mcp/src/mirror.rs` | 78 |
 | `figure_create` (description en français), `figure_set` (Figure + Character en un undo), `figure_save` (`Command::WriteFile`), `figure_lods` (+ carte de peau PNG) | `crates/mcp/src/figure.rs` | 77 |
 | `list_shards`, `shard_metrics`, `create_instance`, `close_instance`, `transfer_player`, `set_layer` | `crates/server/src/shard_tools.rs` | 34 |
 | `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` | `crates/mcp/src/audio.rs` | 55 |
@@ -792,6 +793,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.sepalette` | `se_pixel::Palette::from_json` | `Palette::to_json` | `crates/pixel/src/palette.rs` |
 | `.ase`, `.aseprite` (import) | `se_pixel::import_aseprite` | — | `crates/pixel/src/aseprite.rs` |
 | `.secharacter` (JSON, `version` 1) | `se_character::Character::from_file` | `Character::to_pretty_json` (outil `character_save`) | `crates/character/src/character.rs` |
+| `.seface` (JSON, `version` 1) | `se_character::FaceClip::from_file` | `FaceClip::to_pretty_json` (outils `mirror_from_video`, `mirror_from_voice`) | `crates/character/src/mirror.rs` |
 | `.sefigure` (JSON, `version` 1) | `se_character::Figure::from_file` | `Figure::to_pretty_json` (outil `figure_save`) | `crates/character/src/figure.rs` |
 | `characters/catalog.json` (`version` 1) | `se_character::Catalog::load` | `tools/blender/personnage_pieces.py` | `crates/character/src/catalog.rs` |
 | `.senedo` (poids NeDO : en-tête JSON versionné + f32) | `se_cloth::NedoWeights::from_file` | `tools/nedo/convert.py` | `crates/cloth/src/nedo.rs` |
@@ -908,18 +910,19 @@ Test de validation : `crates/collab/tests/two_editors.rs`.
 |---|---|---|---|
 | `build` | `crates/mcp/src/build.rs` | `BuildJobs` (ressource du monde), `start_build`, `last_build`, `build_running` | Outils `build_game` (permission `run`, build en arrière-plan, `confirm` pour remplacer) et `build_status` (`read`) ; bouton « Build » de l'éditeur (`EditorState::build`, `build_running`, fin annoncée dans la console) |
 
-### character (`se_character`) — phases 32 et 77
+### character (`se_character`) — phases 32, 77 et 78
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| racine | `crates/character/src/lib.rs` | `register_character_components` (« Character », « LipSync », « Cloth », « Figure »), `install_character` (+ système `advance_lipsync`), `CharacterPreviewer`, `PreviewFn` (aperçu GPU fourni par le client, ressource non-`Send`) | Point d'entrée |
+| racine | `crates/character/src/lib.rs` | `register_character_components` (« Character », « LipSync », « Cloth », « Figure », « FaceCapture »), `install_character` (+ systèmes `advance_lipsync`, `advance_face_capture`), `CharacterPreviewer`, `PreviewFn` (aperçu GPU fourni par le client, ressource non-`Send`) | Point d'entrée |
 | `catalog` | `crates/character/src/catalog.rs` | `Catalog` (`load`, `from_json`, `part`, `parts_in`, `ids_in`), `PartInfo` (`model_path`, champ `fit` : morphs ajoutés aux vêtements selon le corps), `SLOTS`, `REQUIRED_SLOTS`, `CATALOG_DIR`, `CATALOG_VERSION` | Pièces `.glb` sur l'armature commune de `personnage.glb` |
 | `character` | `crates/character/src/character.rs` | `Character` (composant + `.secharacter` : `random`, `validate`, `patched`, `available_morphs`, `draw_parts`, `from_file`, `to_pretty_json`), `Proportions`, `PartDraw`, `Rng`, `parse_hex`, `color_key`, `COLOR_KEYS`, `MOUTH_MORPHS`, `PROPORTION_RANGE`, `CHARACTER_VERSION`, `CHARACTER_EXTENSION` | Description modulaire, tirage déterministe, fusion partielle validée (erreurs avec les choix possibles) |
 | `lipsync` | `crates/character/src/lipsync.rs` | `LipSync` (`from_text`, `from_amplitude`, `weights_at`, `current_weights`, `duration`, `finished`), `Viseme`, `VisemeKey`, `phonemes_fr`, `advance_lipsync` | Visèmes depuis un texte français (règles) ou l'enveloppe d'un son |
 | `cloth` | `crates/character/src/cloth.rs` | `Cloth` (`new`, `validate`), `CLOTH_SOLVERS` | Réglage d'un vêtement simulé (données ECS, simulation côté client) |
 | `figure` | `crates/character/src/figure.rs` | `Figure` (composant + `.sefigure` : `random`, `from_description`, `validate`, `patched`, `face_values`, `to_character`, `lods`, `base_strands`, `hair_strands`, `skin_map`, `fingerprint`, `from_file`, `to_pretty_json`), `Face`, `Skin`, `Makeup`, `Hair`, `Eyes`, `Teeth`, `FigureLod`, `HairStrand`, `DescriptionReport`, `BODY_SLIDERS`, `FACE_SLIDERS`, `FACE_PRESETS`, `HAIR_STYLES`, `BEARD_STYLES`, `OUTFIT_SLOTS`, `FIGURE_VERSION`, `FIGURE_EXTENSION` | Phase 77 : personnage réaliste (morphologie, visage par curseurs et mélanges, peau, cheveux par mèches, yeux, dents, LOD automatiques), créé depuis une description en français ; rendu par le `Character` déduit |
+| `mirror` | `crates/character/src/mirror.rs` | `FaceTracker` (`new`, `push`, `latest`, `finish`), `VideoFrame`, `analyze_voice`, `combine`, `FaceClip` (`.seface` : `from_file`, `to_pretty_json`, `validate`, `duration`, `sample`, `mouth_at`, `apply_to`, `apply_to_figure`), `FaceCapture` (composant : clip joué ou poids `live`, `current`), `advance_face_capture`, `FACE_CHANNELS`, `CHANNELS`, `VOICE_FPS`, `FACE_CLIP_VERSION`, `FACE_CLIP_EXTENSION` | Phase 78 Miroir : capture faciale locale (peau en YCbCr, bouche, dents, paupières ; voix par formants Goertzel), clip d'animation, lecture en jeu sur n'importe quelle Figure |
 
-Tests : `crates/character/tests/catalog.rs`, `crates/character/tests/figure.rs` (**validation phase 77** : 50 Figures différentes depuis des descriptions, sauvegardées et relues).
+Tests : `crates/character/tests/catalog.rs`, `crates/character/tests/mirror.rs` (**validation phase 78** : vidéo + son d'un visage qui parle → Figure, corrélation de la bouche, voix seule), `crates/character/tests/figure.rs` (**validation phase 77** : 50 Figures différentes depuis des descriptions, sauvegardées et relues).
 
 ### cloth (`se_cloth`) — phase 32
 
@@ -939,7 +942,7 @@ Tests : `crates/cloth/tests/solver.rs` (CPU = PyTorch < 1e-4 sur `tests/data/ned
 | Crate | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `se_render` | `three/model.rs`, `three/renderer.rs`, `pbr.wgsl`, `offscreen.rs`, `window.rs` | `MorphTarget`, `MeshData::morph_targets`, `ModelData::morph_names`, `ModelInstance::morph_weights`, `Frame3d::morph_weights`, `MAX_MORPH_TARGETS`, `Renderer3d::morph_names` / `mesh_vertex_buffer` / `update_mesh_vertices` / `set_model_bounds`, `OffscreenRenderer::gpu_and_3d`, `WindowRenderer::gpu_and_3d` | Blend shapes glTF sur GPU (poids par instance), maillages écrits par un calcul GPU |
-| `se_audio` | `crates/audio/src/info.rs` | `sound_envelope` | Enveloppe d'amplitude (lip sync) |
+| `se_audio` | `crates/audio/src/info.rs` | `sound_envelope`, `sound_samples` | Enveloppe d'amplitude (lip sync), échantillons mono (Miroir) |
 | `client` | `crates/client/src/character_view.rs` | `push_character`, `resolve_characters`, `CharacterSlot`, `CharacterRenderer` (`render`), `portrait_camera`, `install_preview` | Personnages dans `collect_3d` : une palette d'os partagée par toutes les pièces, poids de blend shapes (morphs + bouche) |
 | `client` | `crates/client/src/cloth_view.rs` | `ClothSystem` (`new`, `simulate`, `tick`, `inspect`, `uses_nedo`), `NEDO_WEIGHTS` | Composant `Cloth` → `GpuCloth` (épingles skinnées, capsules sur les os) ; ressource non-`Send`, utilisée par `Scene3d::simulate_cloth` |
 | `client` | `crates/client/src/creator.rs` | `CharacterCreator` (`new`, `apply`, `frame_input`, `update`, `render`, `sprites`, `render_preview`, `character`, `focus`, `focused_label`, `status`, `wants_quit`), `CreatorAction`, `CreatorTextures` | Créateur en jeu (`se_ui`), chaque choix est une `Command` |

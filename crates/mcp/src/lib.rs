@@ -39,6 +39,7 @@ mod generation;
 mod journal;
 mod locale;
 mod materials;
+mod mirror;
 mod model_info;
 mod nav;
 mod pixel;
