@@ -260,6 +260,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "lipsync_say",
         ],
     ),
+    ("personnages réalistes", crate::figure::TOOLS),
     ("environnement", crate::environment::TOOLS),
     ("génération procédurale", crate::proc::TOOLS),
     ("matériaux et effets", crate::materials::TOOLS),
