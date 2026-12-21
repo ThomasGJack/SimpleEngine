@@ -325,6 +325,41 @@ overrides!(
 );
 
 overrides!(
+    /// Ray tracing matériel complet (phase 104, « Rayons ») : ignoré sur un GPU sans ray
+    /// tracing (repli carte d'ombre, SSAO, SSR).
+    RayTracingOverride {
+        /// Interrupteur général (préréglages haut et ultra).
+        enabled: bool,
+        /// Ombres du soleil ray tracées.
+        shadows: bool,
+        /// Taille apparente du soleil en degrés (0 = ombres nettes).
+        shadow_softness: f32,
+        /// Rayons d'ombre par pixel (1 à 8).
+        shadow_samples: u32,
+        /// Reflets ray tracés.
+        reflections: bool,
+        /// Rugosité max des reflets tracés (0 à 1).
+        reflection_roughness: f32,
+        /// Occlusion ambiante ray tracée.
+        ao: bool,
+        /// Portée de l'occlusion, en mètres.
+        ao_radius: f32,
+        /// Rayons d'occlusion par pixel (1 à 8).
+        ao_samples: u32,
+        /// Reflets et occlusion à mi-résolution.
+        half_resolution: bool,
+        /// Débruitage temporel + spatial.
+        denoise: bool,
+        /// Image entière en path tracing (référence).
+        path_tracing: bool,
+        /// Rebonds du path tracing (0 à 8).
+        path_bounces: u32,
+        /// Échantillons max par pixel avant de figer l'image.
+        path_max_samples: u32,
+    }
+);
+
+overrides!(
     /// Milliers de lumières ombrées Myriade (phase 71) : grappes de lumières, ombres par
     /// lancer de rayons dans le champ de Lueur.
     MyriadeOverride {
@@ -352,6 +387,14 @@ overrides!(
         min_screen_px: f32,
         /// Diamètre minimal dans une carte d'ombre, en texels.
         shadow_min_texels: f32,
+        /// Phase 92 : écart toléré à l'écran avant un niveau de détail plus simple, en pixels
+        /// (0 = toujours le modèle complet).
+        lod_error_px: f32,
+        /// Phase 92 : tolérance des ombres et des sondes (× `lod_error_px`).
+        shadow_lod_scale: f32,
+        /// Phase 92 : distance (m) au-delà de laquelle les objets immobiles d'un carré de
+        /// 64 m sont fusionnés (HLOD ; 0 = jamais).
+        hlod_distance: f32,
     }
 );
 
@@ -411,6 +454,8 @@ overrides!(
         reflections: ReflectionsOverride,
         /// Éclairage global dynamique (phase 70).
         lueur: LueurOverride,
+        /// Ray tracing matériel complet (phase 104).
+        ray_tracing: RayTracingOverride,
         /// Objets écartés avant le dessin (phase 91).
         culling: CullingOverride,
         /// Travail du GPU réparti dans le temps (phase 97).
@@ -434,6 +479,9 @@ pub struct RenderInfo {
     pub error: Option<String>,
     /// État de Lueur après la dernière image (outil MCP `get_lueur`) ; `null` sans 3D.
     pub lueur: serde_json::Value,
+    /// Phase 104 : état du ray tracing après la dernière image (outil MCP
+    /// `get_ray_tracing`) ; `null` sans 3D.
+    pub ray_tracing: serde_json::Value,
     /// Profil de la dernière image (phase 91, outil MCP `get_render_profile`) : temps CPU,
     /// temps GPU par passe, objets dessinés et écartés ; `null` sans 3D.
     pub profile: serde_json::Value,

@@ -55,6 +55,13 @@ pub fn priority_gain(importance: f32, distance: f32, error: f32) -> f32 {
     importance.max(0.0) / (1.0 + near * near) * (1.0 + error.clamp(0.0, 50.0))
 }
 
+/// Comme [`priority_gain`], avec le carré de la distance (sans racine carrée, phase 100).
+#[must_use]
+pub fn priority_gain_sq(importance: f32, distance_sq: f32, error: f32) -> f32 {
+    importance.max(0.0) / (1.0 + distance_sq / (NEAR_DISTANCE * NEAR_DISTANCE))
+        * (1.0 + error.clamp(0.0, 50.0))
+}
+
 /// Garde les `keep` candidats `(priorité, id)` les plus prioritaires (ordre décroissant,
 /// égalités départagées par l'id), en O(n).
 pub fn keep_most_important(candidates: &mut Vec<(f32, u32)>, keep: usize) {
@@ -85,6 +92,11 @@ mod tests {
         let mut c = vec![(1.0, 5), (9.0, 2), (3.0, 7), (9.0, 1), (0.5, 3)];
         keep_most_important(&mut c, 3);
         assert_eq!(c, vec![(9.0, 1), (9.0, 2), (3.0, 7)]);
+        let (a, b) = (
+            priority_gain(2.0, 12.0, 0.5),
+            priority_gain_sq(2.0, 144.0, 0.5),
+        );
+        assert!((a - b).abs() < 1e-5, "{a} {b}");
     }
 
     #[test]

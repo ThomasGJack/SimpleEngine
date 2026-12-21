@@ -14,6 +14,8 @@ use std::time::Duration;
 use bevy_ecs::resource::Resource;
 use serde::Serialize;
 
+use crate::memory::AllocCounters;
+
 /// Nombre de ticks gardés pour les moyennes et centiles (5 s à 20 Hz).
 pub const PROFILE_WINDOW: usize = 100;
 
@@ -32,6 +34,13 @@ pub struct StageStats {
     pub max_ms: f64,
     /// Part du tick moyen (0..=1).
     pub share: f64,
+    /// Allocations au dernier tick (phase 101 ; zéro sans sonde, voir
+    /// [`crate::set_alloc_probe`]).
+    pub allocs_last: u64,
+    /// Octets alloués au dernier tick.
+    pub alloc_bytes_last: u64,
+    /// Allocations moyennes par tick sur la fenêtre.
+    pub allocs_mean: f64,
 }
 
 /// Résumé du profil, prêt à sérialiser (MCP `get_tick_profile`, bancs).
@@ -56,6 +65,8 @@ pub struct TickProfile {
     /// Une fenêtre par étape (microsecondes), même ordre que `names`.
     samples: Vec<VecDeque<u32>>,
     totals: VecDeque<u32>,
+    /// Allocations par étape (même ordre que `names`) puis tick complet (dernier élément).
+    allocs: Vec<VecDeque<AllocCounters>>,
     ticks: u64,
     budget: Duration,
 }
@@ -64,7 +75,7 @@ fn micros(d: Duration) -> u32 {
     u32::try_from(d.as_micros()).unwrap_or(u32::MAX)
 }
 
-fn push(window: &mut VecDeque<u32>, value: u32) {
+fn push<T>(window: &mut VecDeque<T>, value: T) {
     if window.len() == PROFILE_WINDOW {
         window.pop_front();
     }
@@ -94,6 +105,20 @@ fn stats(name: &str, window: &VecDeque<u32>, mean_total: f64) -> StageStats {
         } else {
             0.0
         },
+        ..StageStats::default()
+    }
+}
+
+fn with_allocs(stage: StageStats, window: Option<&VecDeque<AllocCounters>>) -> StageStats {
+    let Some(window) = window.filter(|w| !w.is_empty()) else {
+        return stage;
+    };
+    let last = window.back().copied().unwrap_or_default();
+    StageStats {
+        allocs_last: last.allocations,
+        alloc_bytes_last: last.bytes,
+        allocs_mean: window.iter().map(|a| a.allocations as f64).sum::<f64>() / window.len() as f64,
+        ..stage
     }
 }
 
@@ -110,15 +135,31 @@ impl TickProfile {
     /// Enregistre un tick : durée de chaque étape (`names` et `durations` dans le même ordre)
     /// et durée totale. Les étapes apparues depuis le tick précédent sont ajoutées.
     pub fn record(&mut self, names: &[String], durations: &[Duration], total: Duration) {
+        self.record_with_allocs(names, durations, &[], total);
+    }
+
+    /// Comme [`Self::record`], avec les allocations de chaque étape (`allocs` : une entrée par
+    /// étape, puis le tick complet ; vide si aucune sonde n'est branchée).
+    pub fn record_with_allocs(
+        &mut self,
+        names: &[String],
+        durations: &[Duration],
+        allocs: &[AllocCounters],
+        total: Duration,
+    ) {
         if self.names.as_slice() != names {
             // Étapes ajoutées en cours de route (installations tardives) : on repart à zéro
             // pour ne pas mélanger des fenêtres d'étapes différentes.
             self.names = names.to_vec();
             self.samples = vec![VecDeque::with_capacity(PROFILE_WINDOW); names.len()];
+            self.allocs = vec![VecDeque::with_capacity(PROFILE_WINDOW); names.len() + 1];
             self.totals.clear();
         }
         for (window, d) in self.samples.iter_mut().zip(durations) {
             push(window, micros(*d));
+        }
+        for (window, a) in self.allocs.iter_mut().zip(allocs) {
+            push(window, *a);
         }
         push(&mut self.totals, micros(total));
         self.ticks += 1;
@@ -135,10 +176,13 @@ impl TickProfile {
     pub fn report(&self) -> TickProfileReport {
         let total = stats("tick", &self.totals, 0.0);
         let mean_total = total.mean_ms;
-        let total = StageStats {
-            share: if self.totals.is_empty() { 0.0 } else { 1.0 },
-            ..total
-        };
+        let total = with_allocs(
+            StageStats {
+                share: if self.totals.is_empty() { 0.0 } else { 1.0 },
+                ..total
+            },
+            self.allocs.last(),
+        );
         TickProfileReport {
             ticks: self.ticks,
             window: self.totals.len(),
@@ -147,7 +191,10 @@ impl TickProfile {
                 .names
                 .iter()
                 .zip(&self.samples)
-                .map(|(name, window)| stats(name, window, mean_total))
+                .enumerate()
+                .map(|(i, (name, window))| {
+                    with_allocs(stats(name, window, mean_total), self.allocs.get(i))
+                })
                 .collect(),
             total,
         }

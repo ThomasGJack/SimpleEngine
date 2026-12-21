@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bevy_ecs::prelude::{Component, Entity, Resource, World};
-use bevy_ecs::query::{Changed, Or, With};
+use bevy_ecs::query::{Changed, Or, QueryState, With, Without};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
@@ -332,42 +332,54 @@ pub fn nav_sync_obstacles(world: &mut World) {
     if world.get_resource::<NavWorld>().is_none() {
         return;
     }
-    let count = world
-        .query_filtered::<(), (With<EntityId>, With<NavObstacle>)>()
-        .iter(world)
-        .count();
-    let unchanged = world
+    let world_id = world.id();
+    if world
         .get_resource::<ObstacleSync>()
-        .copied()
-        .is_some_and(|last| {
-            last.count == count
-                && world.last_change_tick_scope(last.tick, |world| {
-                    world
-                        .query_filtered::<(), (
-                            With<NavObstacle>,
-                            Or<(
-                                Changed<NavObstacle>,
-                                Changed<Transform3d>,
-                                Changed<EntityId>,
-                            )>,
-                        )>()
-                        .iter(world)
-                        .next()
-                        .is_none()
-                })
+        .is_none_or(|s| s.world != world_id)
+    {
+        let count = world.query_filtered();
+        let changed = world.query_filtered();
+        world.insert_resource(ObstacleSync {
+            world: world_id,
+            last: None,
+            count,
+            changed,
         });
-    if !unchanged {
-        sync_obstacles(world);
     }
-    let tick = world.increment_change_tick();
-    world.insert_resource(ObstacleSync { tick, count });
+    world.resource_scope::<ObstacleSync, _>(|world, mut sync| {
+        let sync = &mut *sync;
+        let count = sync.count.iter(world).count();
+        let unchanged = sync.last.is_some_and(|(tick, last_count)| {
+            last_count == count
+                && world
+                    .last_change_tick_scope(tick, |world| sync.changed.iter(world).next().is_none())
+        });
+        if !unchanged {
+            sync_obstacles(world);
+        }
+        let tick = world.increment_change_tick();
+        sync.last = Some((tick, count));
+    });
 }
 
-/// État de [`nav_sync_obstacles`] : tick ECS et nombre d'obstacles au dernier passage.
-#[derive(Resource, Clone, Copy)]
+/// Obstacle ajouté, déplacé ou modifié.
+type ObstacleChanged = (
+    With<NavObstacle>,
+    Or<(
+        Changed<NavObstacle>,
+        Changed<Transform3d>,
+        Changed<EntityId>,
+    )>,
+);
+
+/// État de [`nav_sync_obstacles`] : tick ECS et nombre d'obstacles au dernier passage, et
+/// requêtes gardées (phase 101 : aucune allocation par tick une fois chaud).
+#[derive(Resource)]
 struct ObstacleSync {
-    tick: bevy_ecs::change_detection::Tick,
-    count: usize,
+    world: bevy_ecs::world::WorldId,
+    last: Option<(bevy_ecs::change_detection::Tick, usize)>,
+    count: QueryState<(), (With<EntityId>, With<NavObstacle>)>,
+    changed: QueryState<(), ObstacleChanged>,
 }
 
 fn sync_obstacles(world: &mut World) {
@@ -403,6 +415,7 @@ struct Snap {
 }
 
 /// Grille de hachage spatial triée (déterministe) pour la séparation.
+#[derive(Default)]
 struct Neighbors {
     cell: f32,
     keys: Vec<(u64, usize)>,
@@ -417,14 +430,17 @@ impl Neighbors {
         (u64::from(x as u32) << 32) | u64::from(z as u32)
     }
 
-    fn new(cell: f32, snaps: &[Snap]) -> Self {
-        let mut keys: Vec<(u64, usize)> = snaps
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (Self::pack(Self::key(cell, s.pos)), i))
-            .collect();
-        keys.sort_unstable();
-        Self { cell, keys }
+    /// Reconstruit la grille dans le même tampon (aucune allocation une fois chaud).
+    fn rebuild(&mut self, cell: f32, snaps: &[Snap]) {
+        self.cell = cell;
+        self.keys.clear();
+        self.keys.extend(
+            snaps
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (Self::pack(Self::key(cell, s.pos)), i)),
+        );
+        self.keys.sort_unstable();
     }
 
     fn for_each(&self, p: Vec2, mut f: impl FnMut(usize)) {
@@ -537,7 +553,7 @@ enum Plan {
 }
 
 /// Résultat du déplacement d'un agent (calculé en parallèle, appliqué dans l'ordre).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Moved {
     new: Vec2,
     moved: f32,
@@ -605,6 +621,52 @@ fn step_agent(
     }
 }
 
+type MissingPathQuery = QueryState<Entity, (With<NavAgent>, Without<NavPath>)>;
+type SnapQuery = QueryState<
+    (
+        Entity,
+        &'static EntityId,
+        &'static Transform3d,
+        Option<&'static SimLod>,
+    ),
+    With<NavAgent>,
+>;
+type AgentQuery = QueryState<(
+    &'static mut NavAgent,
+    &'static mut Transform3d,
+    &'static mut NavPath,
+    Option<&'static mut NavWander>,
+)>;
+
+/// Tampons et requêtes de [`nav_step_agents`], gardés d'un tick à l'autre (phase 101 : aucune
+/// allocation par tick une fois chaud, hors chemins A* nouvellement calculés).
+#[derive(Resource, Default)]
+struct NavScratch {
+    world: Option<bevy_ecs::world::WorldId>,
+    missing: Option<MissingPathQuery>,
+    snap_query: Option<SnapQuery>,
+    agents: Option<AgentQuery>,
+    snaps: Vec<Snap>,
+    grid: Neighbors,
+    dests: Vec<Option<Vec2>>,
+    requests: Vec<(usize, Vec2, Vec2)>,
+    plans: Vec<Plan>,
+    moves: Vec<Step>,
+    results: Vec<Moved>,
+}
+
+impl NavScratch {
+    /// Requêtes (re)créées pour ce monde si besoin.
+    fn prepare(&mut self, world: &mut World) {
+        if self.world != Some(world.id()) {
+            self.world = Some(world.id());
+            self.missing = Some(world.query_filtered());
+            self.snap_query = Some(world.query_filtered());
+            self.agents = Some(world.query());
+        }
+    }
+}
+
 /// Système : déplace les agents d'un tick (chemins, flow fields, séparation, glissement
 /// le long des obstacles, arrivées, détection de blocage).
 ///
@@ -620,33 +682,54 @@ pub fn nav_step_agents(world: &mut World) {
     }
     let started = Instant::now();
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
-    // Chaque agent a son cache de chemin.
-    let missing: Vec<Entity> = world
-        .query_filtered::<Entity, (
-            bevy_ecs::query::With<NavAgent>,
-            bevy_ecs::query::Without<NavPath>,
-        )>()
-        .iter(world)
-        .collect();
+    world.get_resource_or_insert_with(NavScratch::default);
+    world.resource_scope::<NavScratch, _>(|world, mut scratch| {
+        step_agents(world, &mut scratch, started, dt);
+    });
+}
+
+#[allow(clippy::too_many_lines)]
+fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt: f32) {
+    scratch.prepare(world);
+    let NavScratch {
+        missing,
+        snap_query,
+        agents,
+        snaps,
+        grid,
+        dests,
+        requests,
+        plans,
+        moves,
+        results,
+        ..
+    } = scratch;
+    let (Some(missing), Some(snap_query), Some(query)) =
+        (missing.as_mut(), snap_query.as_mut(), agents.as_mut())
+    else {
+        return;
+    };
+    // Chaque agent a son cache de chemin (liste vide : aucune allocation).
+    let missing: Vec<Entity> = missing.iter(world).collect();
     for e in missing {
         world.entity_mut(e).insert(NavPath::default());
     }
-    let mut snaps: Vec<Snap> = world
-        .query::<(Entity, &EntityId, &Transform3d, &NavAgent, Option<&SimLod>)>()
-        .iter(world)
-        .map(|(entity, id, t, _, lod)| Snap {
-            entity,
-            id: id.0,
-            pos: Vec2::new(t.translation.x, t.translation.z),
-            ticks: se_core::sim_ticks(lod),
-        })
-        .collect();
-    snaps.sort_by_key(|s| s.id);
+    snaps.clear();
+    snaps.extend(snap_query.iter(world).map(|(entity, id, t, lod)| Snap {
+        entity,
+        id: id.0,
+        pos: Vec2::new(t.translation.x, t.translation.z),
+        ticks: se_core::sim_ticks(lod),
+    }));
+    // Tri sans tampon ; l'entité départage deux `EntityId` en double.
+    snaps.sort_unstable_by_key(|s| (s.id, s.entity.to_bits()));
+    let snaps = &*snaps;
     world.resource_scope::<NavWorld, _>(|world, mut nav| {
         let nav = &mut *nav;
         let radius = nav.mesh.config().agent_radius;
         let contact = radius * 2.0 + 0.2;
-        let grid = Neighbors::new(contact.max(1.0), &snaps);
+        grid.rebuild(contact.max(1.0), snaps);
+        let grid = &*grid;
         let mut repath_budget = nav.settings.repath_budget;
         let mut flow_budget = nav.settings.flow_budget;
         let settings = nav.settings;
@@ -658,17 +741,12 @@ pub fn nav_step_agents(world: &mut World) {
             agents: snaps.len(),
             ..CrowdStats::default()
         };
-        let mut query = world.query::<(
-            &mut NavAgent,
-            &mut Transform3d,
-            &mut NavPath,
-            Option<&mut NavWander>,
-        )>();
 
         // Passe 1 (séquentielle) : destinations, invalidations, attribution du budget A*.
         // `dests[i]` = destination du tick ; `requests` = agents servis (index, départ, but).
-        let mut dests: Vec<Option<Vec2>> = vec![None; snaps.len()];
-        let mut requests: Vec<(usize, Vec2, Vec2)> = Vec::new();
+        dests.clear();
+        dests.resize(snaps.len(), None);
+        requests.clear();
         for (i, snap) in snaps.iter().enumerate() {
             if snap.ticks == 0 {
                 // LOD : pas son tour ce tick (il rattrapera le temps à son prochain passage).
@@ -716,7 +794,8 @@ pub fn nav_step_agents(world: &mut World) {
 
         // Passe 2 (parallèle) : A* des agents servis. Le navmesh ne change pas pendant le tick.
         let mesh = &nav.mesh;
-        let routes = se_core::par_map(&requests, 4, |_, &(_, from, to)| mesh.find_path(from, to));
+        // Aucun chemin à calculer : liste vide, aucune allocation.
+        let routes = se_core::par_map(requests, 4, |_, &(_, from, to)| mesh.find_path(from, to));
         for (&(i, _, _), route) in requests.iter().zip(routes) {
             let Ok((mut agent, _, mut path, _)) = query.get_mut(world, snaps[i].entity) else {
                 continue;
@@ -739,8 +818,8 @@ pub fn nav_step_agents(world: &mut World) {
         }
 
         // Passe 3 (séquentielle) : direction de chaque agent (suivi de chemin, flow fields).
-        let mut plans: Vec<Plan> = Vec::with_capacity(snaps.len());
-        let mut moves: Vec<Step> = Vec::new();
+        plans.clear();
+        moves.clear();
         for (i, snap) in snaps.iter().enumerate() {
             let Some(dest) = dests[i] else {
                 plans.push(Plan::Skip);
@@ -760,8 +839,11 @@ pub fn nav_step_agents(world: &mut World) {
             match agent.mode {
                 NavMode::Path => {
                     if !path.points.is_empty() {
+                        // Point suivant seulement s'il est en vue : un coin frôlé ne
+                        // fait pas viser le point d'après à travers un obstacle (phase 102).
                         while path.next + 1 < path.points.len()
                             && path.points[path.next].distance(pos) < 0.3
+                            && mesh.segment_walkable(pos, path.points[path.next + 1])
                         {
                             path.next += 1;
                         }
@@ -849,17 +931,17 @@ pub fn nav_step_agents(world: &mut World) {
 
         // Passe 4 (parallèle) : séparation et glissement, d'après les positions du début du tick.
         let mesh = &nav.mesh;
-        let snaps_ref = &snaps;
-        let grid_ref = &grid;
-        let results: Vec<Moved> = se_core::par_map(&moves, 256, |_, m| match m.caught_up {
+        results.clear();
+        results.resize(moves.len(), Moved::default());
+        se_core::par_fill(moves, results, 256, |_, m| match m.caught_up {
             Some(new) => Moved {
                 new,
-                moved: new.distance(snaps_ref[m.index].pos),
+                moved: new.distance(snaps[m.index].pos),
             },
             None => step_agent(
                 mesh,
-                grid_ref,
-                snaps_ref,
+                grid,
+                snaps,
                 m.index,
                 m.dir,
                 m.speed,
@@ -870,7 +952,7 @@ pub fn nav_step_agents(world: &mut World) {
         });
 
         // Passe 5 (séquentielle) : application, blocages, arrivées (tirages dans l'ordre).
-        let mut next_result = results.into_iter();
+        let mut next_result = results.iter().copied();
         for (i, snap) in snaps.iter().enumerate() {
             let Plan::Move { goal, .. } = plans[i] else {
                 continue;

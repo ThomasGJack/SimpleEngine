@@ -13,10 +13,10 @@ use std::collections::{HashMap, HashSet};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::lifecycle::RemovedComponents;
-use bevy_ecs::query::{Changed, Or, With};
+use bevy_ecs::query::{Changed, Or, QueryState, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::SystemState;
-use bevy_ecs::world::{Mut, World};
+use bevy_ecs::world::{Mut, World, WorldId};
 use glam::{EulerRot, Quat, Vec3};
 use rapier3d::prelude as rp;
 use se_command::EntityId;
@@ -336,6 +336,30 @@ pub struct Physics3d {
     entries: Vec<(SortKey, Entry)>,
     handles: Vec<rp::RigidBodyHandle>,
     gone: Vec<Entity>,
+    /// Requêtes gardées d'un tick à l'autre (recréées si le monde ECS est remplacé).
+    queries: Option<Queries3d>,
+}
+
+/// Requêtes ECS de la synchronisation, mises en cache (phase 101 : pas d'allocation par
+/// tick une fois chaud).
+struct Queries3d {
+    world: WorldId,
+    full: QueryState<BodyQuery, BodyFilter>,
+    changed: QueryState<BodyQuery, ChangedFilter>,
+}
+
+impl Queries3d {
+    fn get(slot: &mut Option<Self>, world: &mut World) -> Self {
+        let id = world.id();
+        match slot.take() {
+            Some(q) if q.world == id => q,
+            _ => Self {
+                world: id,
+                full: world.query_filtered(),
+                changed: world.query_filtered(),
+            },
+        }
+    }
 }
 
 fn v(x: Vec3) -> rp::Vector {
@@ -593,21 +617,21 @@ impl Physics3d {
                 },
             ));
         };
+        let mut queries = Queries3d::get(&mut self.queries, world);
         match since {
             Some(tick) => world.last_change_tick_scope(tick, |world| {
-                let mut query = world.query_filtered::<BodyQuery, ChangedFilter>();
-                for item in query.iter(world) {
+                for item in queries.changed.iter(world) {
                     push(&mut entries, item);
                 }
             }),
             None => {
-                let mut query = world.query_filtered::<BodyQuery, BodyFilter>();
-                for item in query.iter(world) {
+                for item in queries.full.iter(world) {
                     push(&mut entries, item);
                 }
             }
         }
-        entries.sort_unstable_by_key(|(key, _)| *key);
+        self.queries = Some(queries);
+        entries.sort_unstable_by_key(|(key, e)| (*key, e.entity.to_bits()));
         self.entries = entries;
     }
 
@@ -627,7 +651,8 @@ impl Physics3d {
         self.gone.sort_unstable();
         self.gone.dedup();
         let mut gone = std::mem::take(&mut self.gone);
-        let mut query = world.query_filtered::<BodyQuery, BodyFilter>();
+        let mut queries = Queries3d::get(&mut self.queries, world);
+        let query = &mut queries.full;
         let mut added = false;
         gone.retain(|&entity| {
             let Ok((entity, transform, body, collider, id)) = query.get(world, entity) else {
@@ -648,8 +673,10 @@ impl Physics3d {
             }
             false
         });
+        self.queries = Some(queries);
         if added {
-            self.entries.sort_unstable_by_key(|(key, _)| *key);
+            self.entries
+                .sort_unstable_by_key(|(key, e)| (*key, e.entity.to_bits()));
         }
         for &entity in &gone {
             self.unlink(entity);

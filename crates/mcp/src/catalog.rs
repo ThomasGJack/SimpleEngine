@@ -61,6 +61,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "get_logs",
             "get_tick_profile",
             "sim_lod_config",
+            "get_memory_report",
         ],
     ),
     (
@@ -73,6 +74,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "get_script_flow",
             "complete_script",
             "run_script_tests",
+            "script_budget",
         ],
     ),
     (
@@ -338,6 +340,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("render", "rendu"),
     ("lueur", "rendu"),
     ("myriade", "rendu"),
+    ("ray_tracing", "rendu"),
     ("camera", "rendu"),
     ("terrain", "monde"),
     ("vegetation", "monde"),

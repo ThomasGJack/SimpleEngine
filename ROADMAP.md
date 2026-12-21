@@ -514,21 +514,32 @@ Principes communs au bloc :
 - **Livrables :** fréquence de simulation par distance aux joueurs (PNJ, animation, véhicules, IA : 20 Hz près, 10 / 5 / 1 Hz loin, gel hors de toute zone d'intérêt) avec rattrapage du temps écoulé ; physique : synchronisation ECS → rapier limitée aux corps modifiés, corps endormis ignorés, îlots et sommeil réglables, requêtes spatiales groupées.
 - **Validé si :** 20 000 PNJ et 10 000 corps physiques tiennent le budget sur le portable, et un PNJ lointain arrive au même endroit qu'à pleine fréquence (à la tolérance près).
 
-### [ ] Phase 100 — Élan 3 : réseau
+### [x] Phase 100 — Élan 3 : réseau
 - **Livrables :** compression par dictionnaire entraîné (zstd) des instantanés, delta par champ, priorités et budget par client affinés, intérêt par couches (visible, audible, proche), regroupement des messages, mesures par client dans `bandwidth_report`.
 - **Validé si :** 1000 bots dans la ville de la démo restent sous 20 Ko/s par joueur avec un tick serveur sous le budget.
 
-### [ ] Phase 101 — Élan 4 : mémoire et chargement
+### [x] Phase 101 — Élan 4 : mémoire et chargement
 - **Livrables :** pools et arènes pour les allocations par tick (zéro allocation par tick sur les chemins chauds, vérifiée par un compteur en test) ; chargement asynchrone des assets sur plusieurs fils (décodage, décompression) ; assets compressés dans les `.sepak` ; cache disque des assets préparés ; mesure de la mémoire par système.
 - **Validé si :** la ville de la démo se charge 2× plus vite qu'avant la phase et le tick n'alloue plus de mémoire une fois chaud.
+- **Fait :** banc `crates/client/examples/banc_chargement.rs` (conteneur 4 cœurs) : ville de la démo (254 319 entités, `.sescene` de 87 Mo) lue en 0,39 s au lieu de 1,94 s, chargement complet (scène + modèles + 16 textures 1024²) 2,05 s → 0,42 s (×4,9) ; sur le PC fixe (Ryzen 7 9800X3D, 16 fils) 2,03 s → 0,26 s (×7,9) et, avec 1 M d'objets (1 054 319 entités, 332 Mo), 9,19 s → 1,01 s (×9,1). Tick chaud : 0 allocation dans le code du moteur (`crates/server/tests/tick_sans_allocation.rs`, allocateur compteur) ; sur le banc CPU, 416 → 8 allocations par tick, les 8 restantes dans rapier3d (bibliothèque) et les nouveaux chemins A*.
 
-### [ ] Phase 102 — Élan 5 : Luau, pathfinding et IA, audio
+### [x] Phase 102 — Élan 5 : Luau, pathfinding et IA, audio
 - **Livrables :** Luau : bytecode précompilé et mis en cache, génération de code native de Luau quand elle est disponible, budget par script et par tick avec rapport ; pathfinding : chemins hiérarchiques (HPA*), cache de chemins partagés, flow fields partagés ; IA et mini IA : inférence groupée, décisions espacées à distance ; audio : voix virtuelles au-delà d'un plafond, décodage en flux.
 - **Validé si :** 1000 scripts actifs, 20 000 chemins par minute et 200 sons simultanés tiennent le budget sur le portable.
 
-### [ ] Phase 103 — Élan 6 : taille et temps de build
+### [x] Phase 103 — Élan 6 : taille et temps de build
 - **Livrables :** profils Cargo dédiés (dev rapide, release distribuée avec LTO fin et `codegen-units = 1`, symboles séparés), features pour ne compiler que le nécessaire, mesure de la taille des binaires et des `.sepak`, cache de compilation documenté.
 - **Validé si :** une compilation incrémentale de l'éditeur prend moins de 10 s sur le PC fixe et le binaire distribué d'un jeu maigrit d'au moins 25 %.
+- **Fait :** CI : `cargo-nextest` (tous les tests en parallèle), dépendances et crates de calcul optimisés en debug, runners internes sur le PC fixe (`docs/ci.md`) : CI de 30 min à 7 min. Profil `dist` (LTO fin, une unité de code, symboles retirés, `dist-symbols` à part) et runtime distribué sans `se_mcp` : binaire du jeu 76,3 → 33,1 Mo sous Linux (−57 %). Compilation incrémentale de l'éditeur sur le PC fixe (Ryzen 7 9800X3D, Windows) : 6,0 s après une modification de l'éditeur, 8,2 s depuis `se_gameplay` (5,3 s avec rust-lld).
+
+## Bloc RT — Rayons : ray tracing matériel complet
+
+*(Ajouté le 21 décembre 2026 à la demande du mainteneur, après l'arrivée d'une RTX 5070 Ti sur le PC fixe. Indépendant du fabricant : requêtes de rayons wgpu, NVIDIA, AMD et Intel.)*
+
+### [x] Phase 104 — Rayons (ray tracing matériel complet)
+- **Livrables :** ombres douces ray tracées (taille du soleil), reflets ray tracés (objets hors écran compris), occlusion ambiante ray tracée, débruitage (temporel + spatial), mode path tracing temps réel « référence » ; réglages dans les préréglages (haut, ultra), outils MCP (`get_ray_tracing`, `set_raytracing` étendu, effet `ray_tracing`) ; repli propre sans RT (carte d'ombre, SSAO, SSR) avec la raison affichée.
+- **Validé si :** sur un GPU RT, reflets, AO et ombres douces sont visibles et débruités, le path tracing converge quand la caméra est immobile ; le préréglage haut tient 60 FPS en 1080p sur GPU dédié récent (RTX 5070 Ti) ; sur un GPU sans RT, les mêmes réglages donnent le rendu classique sans erreur.
+- **Fait :** RTX 5070 Ti (pilote 621.40, Vulkan), banc `--example rayons`, 400 objets en 1080p : classique 1,71 ms, haut + RT (mi-résolution) 1,64 ms (le RT remplace SSAO et SSR, coût équivalent), ultra + RT 3,00 ms (333 FPS), path tracing temps réel 2,74 ms ; 2000 objets en 1440p : 2,73 / 2,77 / 4,69 / 4,07 ms. Tests `crates/render/tests/rayons.rs` et `crates/client/tests/rayons_mcp.rs` verts sur la 5070 Ti, sur lavapipe et avec `SE_RAYTRACING=off` (repli). Limites : le path tracing temps réel utilise la couleur de base des instances (pas de textures ni de lampes ponctuelles) ; DLSS et génération d'images restent hors de cette phase.
 
 ---
 

@@ -635,3 +635,14 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Poses | Envoyées relatives à l'avatar, refusées au-delà de 2,5 m ou si non finies ; `XrRig` répliqué | Pas de téléportation par la tête ; les autres voient la tête et les mains |
 | Saisie | Sur le front montant de la poignée, objet le plus proche à portée ; « use » PC = prendre, ou donner à une main VR serrée à moins d'1 m | Échange naturel entre joueurs VR et PC, décidé au serveur |
 | OpenXR | Pas encore branché (partie 2) | Demande l'interop Vulkan avec wgpu (`unsafe` local, autorisé pour le FFI par la règle des lints) et un vrai casque pour valider |
+
+## Élan 4 : mémoire et chargement (phase 101)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Fils de travail | `se_core::par_*` découpe toujours en un morceau par fil (`worker_threads`) mais exécute les morceaux sur la réserve persistante de `rayon` (`rayon::join`, tâches sur la pile) ; `par_fill` écrit dans un tampon gardé par l'appelant | Lancer des fils scopés à chaque tick allouait et coûtait ~50 µs par fil ; un pool persistant sans `unsafe` de notre côté n'existe pas en `std` |
+| Allocations mesurées | Pas d'allocateur maison dans le moteur (il faudrait `unsafe`) : un binaire, banc ou test branche une sonde (`set_alloc_probe`) sur un allocateur compteur (`stats_alloc`, dépendance de développement) ; `TickProfile` note alors les allocations de chaque étape | Mesure exacte quand on en a besoin, zéro coût sinon |
+| Tick chaud | Requêtes `QueryState` et tampons gardés dans des ressources internes (snapshot des transforms, navigation, obstacles, physique) ; restent hors de notre code : les points d'un chemin A* nouvellement calculé (événement) et quelques petits tableaux par pas dans rapier3d | « Zéro allocation » vérifié par `crates/server/tests/tick_sans_allocation.rs` pour tout le code du moteur |
+| Scènes | Lecture en une passe : entités gardées en texte brut (`RawValue`, feature `raw_value` de `serde_json`), composants décodés en parallèle par le registre (`decode`, sans le monde), puis posés dans l'ordre du fichier ; format `.sescene` inchangé | ×5 sur la ville de la démo ; même résultat, même tout-ou-rien, mêmes messages d'erreur |
+| Cache des assets préparés | Textures PNG décodées rangées en RGBA + zstd niveau 1 (`<empreinte>.seprep`, format interne binaire) dans `<cache du jeu>/prepared`, à côté des extractions `.sepak` (pas dedans : la purge des versions ne le vide pas) ; seulement au-delà de 16 Kio ; toute erreur du cache = décodage normal | Relire des pixels zstd est ~4× plus rapide que redécoder le PNG ; un asset modifié change d'empreinte |
+| Dépendances ajoutées hors liste | `rayon` 1 (réserve de fils) ; `stats_alloc` 0.1 (dev seulement) | Standard de fait en Rust ; aucun `unsafe` dans notre code |

@@ -254,6 +254,19 @@ fn sim_lod_config_reads_and_updates() {
     assert!(err.contains("champs"), "{err}");
 }
 
+/// Phase 101 : mémoire de l'ECS par composant, lisible par l'IA.
+#[test]
+fn get_memory_report_lists_components() {
+    let mut rig = Rig::new("memory_report");
+    let text = rig.call("get_memory_report", json!({})).unwrap();
+    assert!(text.starts_with("mémoire de l'ECS : "), "{text}");
+    let report: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert!(report["entities"].as_u64().is_some(), "{text}");
+    let top = rig.call("get_memory_report", json!({ "top": 1 })).unwrap();
+    let report: Value = serde_json::from_str(top.lines().last().unwrap()).unwrap();
+    assert!(report["components"].as_array().unwrap().len() <= 1);
+}
+
 #[test]
 fn every_domain_is_covered() {
     let mut rig = Rig::new("domains");

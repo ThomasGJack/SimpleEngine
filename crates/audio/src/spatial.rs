@@ -21,8 +21,10 @@ use crate::{AudioEngine, AudioError, Bus, VoiceId};
 pub struct SpatialReport {
     /// Pièce de l'auditeur (`None` = dehors).
     pub listener_zone: Option<String>,
-    /// Voix spatiales en cours.
+    /// Voix spatiales en cours (réelles et virtuelles).
     pub voices: usize,
+    /// Phase 102 : voix virtuelles (au-delà du plafond ou inaudibles).
+    pub virtual_voices: usize,
     /// État musical joué.
     pub music_state: Option<String>,
     /// Changement de musique survenu pendant cette mise à jour.
@@ -230,6 +232,9 @@ impl SpatialAudio {
             }
         }
 
+        // Phase 102 : seules les voix les plus audibles sont réellement mixées.
+        engine.rebalance(dt);
+
         let music_change = drive_music(world, &listener, dt, &mut warnings);
         if let Some(change) = &music_change {
             let path = (!change.track.is_empty()).then(|| assets.join(&change.track));
@@ -241,6 +246,7 @@ impl SpatialAudio {
         SpatialReport {
             listener_zone: ambience.zone,
             voices: engine.voice_count(),
+            virtual_voices: engine.voice_stats().virtual_voices,
             music_state: world
                 .get_resource::<MusicDirector>()
                 .and_then(|d| d.current().map(str::to_owned)),
