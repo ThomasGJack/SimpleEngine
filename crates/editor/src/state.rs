@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use bevy_ecs::entity::Entity;
 use client::capture::Capturer;
@@ -43,6 +43,8 @@ pub struct ConsoleLine {
 #[derive(Debug, Clone)]
 struct PlaySnapshot {
     entities: Vec<(EntityId, Option<u64>, SerializedComponents)>,
+    /// La scène était enregistrée au lancement : Stop la remet dans cet état.
+    was_saved: bool,
 }
 
 /// Mode d'exécution affiché dans la barre d'outils.
@@ -99,7 +101,25 @@ pub struct EditorState {
     pub collab: Option<se_collab::CollabSession>,
     /// Jeton de la session hébergée (à donner aux invités).
     pub collab_token: Option<String>,
+    /// Révision de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
+    /// différente de [`CommandHistory::revision`] = modifications non enregistrées.
+    saved_revision: u64,
+    /// Révision écrite par la dernière sauvegarde automatique.
+    autosaved_revision: u64,
+    /// Heure de la dernière sauvegarde automatique (ou du dernier enregistrement).
+    last_autosave: Instant,
+    /// Intervalle de la sauvegarde automatique.
+    pub autosave_interval: Duration,
+    /// Sauvegarde automatique plus récente que la scène ouverte, proposée à la restauration.
+    pub autosave_offer: Option<PathBuf>,
 }
+
+/// Intervalle par défaut de la sauvegarde automatique de la scène.
+pub const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(120);
+
+/// Suffixe ajouté au nom de la scène pour sa sauvegarde automatique
+/// (`ville.sescene` → `ville.sescene.autosave`, ignoré par le navigateur d'assets).
+pub const AUTOSAVE_SUFFIX: &str = ".autosave";
 
 const CONSOLE_LIMIT: usize = 2_000;
 
@@ -178,6 +198,11 @@ impl EditorState {
             mcp_log: McpLog::default(),
             collab: None,
             collab_token: None,
+            saved_revision: 0,
+            autosaved_revision: 0,
+            last_autosave: Instant::now(),
+            autosave_interval: AUTOSAVE_INTERVAL,
+            autosave_offer: None,
         };
         state.flush_game_messages();
         if let Some(e) = watch_error {
@@ -373,6 +398,8 @@ impl EditorState {
                 self.history.clear();
                 self.selected = None;
                 self.scene_path = Some(path.to_path_buf());
+                self.mark_saved();
+                self.autosave_offer = newer_autosave(path);
                 se_debug::crash::set_scene(Some(&path.display().to_string()));
                 self.say(
                     Severity::Info,
@@ -406,9 +433,125 @@ impl EditorState {
                     format!("scène sauvegardée : {}", path.display()),
                 );
                 self.scene_path = Some(path);
+                self.mark_saved();
+                self.discard_autosave();
             }
             Err(e) => self.say(Severity::Error, e.to_string()),
         }
+    }
+
+    /// Nouvelle scène : `scenes/empty.sescene` si elle existe, sans fichier associé.
+    pub fn new_scene(&mut self) {
+        self.stop();
+        let path = self.assets_root.join("scenes/empty.sescene");
+        if path.exists() {
+            self.open_scene(&path);
+        }
+        self.autosave_offer = None;
+        self.scene_path = None;
+        self.mark_saved();
+    }
+
+    /// `true` si la scène a été modifiée depuis son ouverture ou son dernier enregistrement.
+    #[must_use]
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.history.revision() != self.saved_revision
+    }
+
+    fn mark_saved(&mut self) {
+        self.saved_revision = self.history.revision();
+        self.autosaved_revision = self.saved_revision;
+        self.last_autosave = Instant::now();
+    }
+
+    /// Fichier de sauvegarde automatique de la scène ouverte (ou de la scène sans titre).
+    #[must_use]
+    pub fn autosave_path(&self) -> PathBuf {
+        let scene = self
+            .scene_path
+            .clone()
+            .unwrap_or_else(|| self.assets_root.join("scenes/sans_titre.sescene"));
+        autosave_path_of(&scene)
+    }
+
+    /// Sauvegarde automatique : toutes les [`Self::autosave_interval`], en mode édition,
+    /// seulement s'il y a du nouveau. Écrit `<scène>.autosave` (jamais la scène elle-même).
+    pub fn autosave_tick(&mut self) {
+        if self.mode() != PlayMode::Edit
+            || self.history.revision() == self.autosaved_revision
+            || !self.has_unsaved_changes()
+            || self.last_autosave.elapsed() < self.autosave_interval
+        {
+            return;
+        }
+        self.autosave_now();
+    }
+
+    /// Écrit la sauvegarde automatique tout de suite.
+    pub fn autosave_now(&mut self) {
+        self.last_autosave = Instant::now();
+        let path = self.autosave_path();
+        let text = match se_core::scene_to_string(&mut self.engine.world, &self.engine.registry) {
+            Ok(text) => text,
+            Err(e) => {
+                self.say(
+                    Severity::Warn,
+                    format!("sauvegarde automatique impossible : {e}"),
+                );
+                return;
+            }
+        };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match se_core::write_atomic(&path, text) {
+            Ok(()) => self.autosaved_revision = self.history.revision(),
+            Err(e) => self.say(
+                Severity::Warn,
+                format!(
+                    "sauvegarde automatique impossible dans « {} » : {e}",
+                    path.display()
+                ),
+            ),
+        }
+    }
+
+    /// Recharge la sauvegarde automatique proposée ([`Self::autosave_offer`]) à la place de
+    /// la scène ouverte. La scène reste « non enregistrée » jusqu'au prochain Ctrl+S.
+    pub fn restore_autosave(&mut self) {
+        let Some(path) = self.autosave_offer.take() else {
+            return;
+        };
+        self.stop();
+        match self.engine.load_scene(&path) {
+            Ok(count) => {
+                assign_ids(&mut self.engine.world, &self.engine.registry);
+                self.history.clear();
+                self.selected = None;
+                // Valeur impossible : la scène restaurée doit être enregistrée.
+                self.saved_revision = u64::MAX;
+                self.say(
+                    Severity::Info,
+                    format!(
+                        "sauvegarde automatique restaurée ({count} entités) : Ctrl+S pour la garder"
+                    ),
+                );
+            }
+            Err(e) => self.say(
+                Severity::Error,
+                format!(
+                    "sauvegarde automatique illisible « {} » : {e}",
+                    path.display()
+                ),
+            ),
+        }
+    }
+
+    /// Supprime la sauvegarde automatique de la scène ouverte (après un enregistrement ou
+    /// quand l'utilisateur choisit de ne pas garder ses modifications).
+    pub fn discard_autosave(&mut self) {
+        self.autosave_offer = None;
+        let _ = std::fs::remove_file(self.autosave_path());
     }
 
     // ----- Lecture -----
@@ -426,7 +569,11 @@ impl EditorState {
                 entities.push((id, order, components));
             }
         }
-        self.snapshot = Some(PlaySnapshot { entities });
+        let was_saved = !self.has_unsaved_changes();
+        self.snapshot = Some(PlaySnapshot {
+            entities,
+            was_saved,
+        });
     }
 
     /// Mémorise la scène (une seule fois par lecture) pour que Stop la restaure.
@@ -490,6 +637,11 @@ impl EditorState {
             keys.0.clear();
         }
         self.game_io.stop(&mut self.engine.world);
+        // Ce qui s'est passé pendant la partie est effacé : la scène redevient celle du
+        // lancement, enregistrée ou non.
+        if snapshot.was_saved {
+            self.mark_saved();
+        }
         self.say(Severity::Info, "simulation arrêtée, scène restaurée");
     }
 
@@ -517,6 +669,7 @@ impl EditorState {
         self.collect_script_logs();
         self.collect_build_result();
         self.collect_deploy_result();
+        self.autosave_tick();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -736,6 +889,27 @@ impl EditorState {
     }
 }
 
+/// `ville.sescene` → `ville.sescene.autosave`.
+#[must_use]
+pub fn autosave_path_of(scene: &Path) -> PathBuf {
+    let mut name = scene
+        .file_name()
+        .map_or_else(Default::default, |n| n.to_os_string());
+    name.push(AUTOSAVE_SUFFIX);
+    scene.with_file_name(name)
+}
+
+/// Sauvegarde automatique de `scene` plus récente que la scène elle-même (laissée par un
+/// plantage ou une fermeture brutale), s'il y en a une.
+#[must_use]
+pub fn newer_autosave(scene: &Path) -> Option<PathBuf> {
+    let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let auto = autosave_path_of(scene);
+    let auto_time = modified(&auto)?;
+    let scene_time = modified(scene).unwrap_or(SystemTime::UNIX_EPOCH);
+    (auto_time > scene_time).then_some(auto)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -784,6 +958,48 @@ mod tests {
         s.undo();
         s.undo(); // rien à annuler → console
         assert_eq!(s.console.back().unwrap().severity, Severity::Error);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unsaved_changes_autosave_and_restore() {
+        let (mut s, dir) = state();
+        assert!(!s.has_unsaved_changes());
+        s.create_entity("balle", [1.0, 2.0]);
+        assert!(s.has_unsaved_changes());
+        s.save_scene();
+        assert!(!s.has_unsaved_changes());
+        let scene = s.scene_path.clone().unwrap();
+
+        // Lire puis arrêter ne laisse pas la scène « modifiée ».
+        s.play();
+        s.create_entity("pendant la partie", [0.0, 0.0]);
+        s.stop();
+        assert!(!s.has_unsaved_changes());
+
+        // Modification non enregistrée : la sauvegarde automatique l'écrit à côté.
+        s.create_entity("autre", [3.0, 3.0]);
+        s.autosave_interval = Duration::ZERO;
+        s.autosave_tick();
+        let auto = autosave_path_of(&scene);
+        assert!(auto.exists());
+        assert!(std::fs::read_to_string(&auto).unwrap().contains("autre"));
+        assert!(!std::fs::read_to_string(&scene).unwrap().contains("autre"));
+
+        // « Plantage » : on rouvre la scène, la sauvegarde automatique est proposée.
+        std::thread::sleep(Duration::from_millis(20));
+        let newer = std::fs::read_to_string(&auto).unwrap();
+        se_core::write_atomic(&auto, newer).unwrap();
+        s.open_scene(&scene);
+        assert_eq!(s.autosave_offer.as_deref(), Some(auto.as_path()));
+        s.restore_autosave();
+        assert!(s.has_unsaved_changes());
+        assert_eq!(existing_ids(&mut s.engine.world).len(), 2);
+
+        // Ctrl+S garde la version restaurée et supprime la sauvegarde automatique.
+        s.save_scene();
+        assert!(!s.has_unsaved_changes());
+        assert!(!auto.exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

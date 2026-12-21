@@ -42,6 +42,8 @@ pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
 mod mods;
 pub use mods::ModsPanel;
+mod unsaved;
+pub use unsaved::DiscardAction;
 
 /// Panneaux ancrables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,6 +302,10 @@ pub struct EditorUi {
     gizmo_drag: Option<GizmoDrag>,
     /// Sprite à ouvrir dans le panneau Pixel art (palette).
     pending_sprite: Option<String>,
+    /// Action en attente de la fenêtre « modifications non enregistrées ».
+    pub confirm_discard: Option<DiscardAction>,
+    /// L'utilisateur a confirmé la fermeture : la boucle de fenêtres doit quitter.
+    pub exit_requested: bool,
 }
 
 /// Rotation ou mise à l'échelle à la souris en cours.
@@ -356,6 +362,8 @@ impl Default for EditorUi {
             want_frame_selection: false,
             gizmo_drag: None,
             pending_sprite: None,
+            confirm_discard: None,
+            exit_requested: false,
         }
     }
 }
@@ -446,6 +454,7 @@ impl EditorUi {
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
         }
+        self.unsaved_windows(ui.ctx(), state, viewport);
         if self.palette.open {
             let entries = self.palette_entries(state);
             if let Some(action) = self.palette.show(ui.ctx(), &entries) {
@@ -550,14 +559,7 @@ impl EditorUi {
     /// Exécute une action de la palette ou d'un raccourci.
     pub fn run(&mut self, action: PaletteAction, state: &mut EditorState) {
         match action {
-            PaletteAction::NewScene => {
-                state.stop();
-                let path = state.assets_root.join("scenes/empty.sescene");
-                if path.exists() {
-                    state.open_scene(&path);
-                }
-                state.scene_path = None;
-            }
+            PaletteAction::NewScene => self.request_discard(DiscardAction::NewScene, state),
             PaletteAction::Save => state.save_scene(),
             PaletteAction::Undo => state.undo(),
             PaletteAction::Redo => state.redo(),
@@ -611,8 +613,7 @@ impl EditorUi {
                         .unwrap_or_default();
                     self.pending_sprite = Some(rel);
                 } else {
-                    state.open_scene(&path);
-                    self.want_frame_all = true;
+                    self.request_discard(DiscardAction::Open(path), state);
                 }
             }
         }
@@ -860,12 +861,7 @@ impl EditorUi {
             ui.add_space(8.0);
             ui.menu_button("Fichier", |ui| {
                 if ui.button("Nouvelle scène").clicked() {
-                    state.stop();
-                    let path = state.assets_root.join("scenes/empty.sescene");
-                    if path.exists() {
-                        state.open_scene(&path);
-                    }
-                    state.scene_path = None;
+                    self.request_discard(DiscardAction::NewScene, state);
                     ui.close();
                 }
                 if ui.button("Enregistrer          Ctrl+S").clicked() {
@@ -2047,8 +2043,8 @@ impl Viewer<'_> {
                         self.ui_state.pixel.focus_tab = true;
                     }
                     if r.double_clicked() && rel.ends_with(".sescene") {
-                        self.state.open_scene(&path);
-                        self.ui_state.want_frame_all = true;
+                        self.ui_state
+                            .request_discard(DiscardAction::Open(path.clone()), self.state);
                     }
                     if r.clicked() {
                         ui.ctx().copy_text(rel.replace('\\', "/"));
