@@ -25,6 +25,7 @@ mod color_filter;
 mod error;
 mod filter;
 mod gpu;
+mod gpu_timer;
 pub mod ktx2;
 mod offscreen;
 mod sprite;
@@ -33,14 +34,16 @@ mod three;
 mod window;
 
 pub use camera::Camera2d;
-pub use color_filter::{
-    ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
-    apply_color_matrix, filter_image,
-};
+pub use color_filter::filter_image;
 pub use error::RenderError;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
+pub use gpu_timer::GpuTimer;
 pub use offscreen::OffscreenRenderer;
+pub use se_color::{
+    ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
+    apply_color_matrix,
+};
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
@@ -62,6 +65,16 @@ pub use three::{
     CrowdModelId, CrowdPlanner, CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
     impostor_fade, joint_names, quantize_time, select_level,
+};
+pub use three::{
+    CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
+    MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, Myriade, MyriadeStats,
+    build_clusters, cluster_index, depth_slice,
+};
+pub use three::{
+    CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
+    MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
+    projected_error, rock_mesh,
 };
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use three::{
