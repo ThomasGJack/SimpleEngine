@@ -36,6 +36,9 @@ fn settings(cache: bool) -> PostSettings {
     post.shadows.point_shadows = true;
     // Quatre cartes d'ombre ponctuelles au plus (Myriade en donne plus selon le préréglage).
     post.myriade.shadow_maps = 4;
+    // Occlusion (phase 93) coupée : elle se met en pause en images continues mais pas en
+    // capture isolée, et ce test compare justement les deux. Il ne vise que le cache.
+    post.culling.occlusion = false;
     post.shadows.cache = cache;
     // Sans attente : l'image doit être exactement celle sans cache.
     post.shadows.far_cascade_interval = 1;
