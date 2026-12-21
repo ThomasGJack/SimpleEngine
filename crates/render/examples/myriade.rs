@@ -17,7 +17,11 @@
 //! - `--no-vsync`, `--size LxH` (défaut 1920x1080), `--sky` (ciel de nuit de la phase 22) ;
 //! - `--fsr S` : rendu à l'échelle S (ex. 0.67) puis FSR 1 (phase 24) ;
 //! - `--still` (avec `--png`) : une image isolée, sans TAA (lumières visées = les plus fortes) ;
-//! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre).
+//! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre) ;
+//! - `--set chemin=valeur` (répétable) : surcharge d'un réglage du préréglage, chemin JSON de
+//!   `PostSettings` (ex. `--set lueur.cascades=2 --set shadows.filter=\"pcf\"`), pour isoler
+//!   ce qui coûte entre deux préréglages ;
+//! - `--eye-height H` (défaut 6) : hauteur de la caméra, en mètres.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -47,6 +51,10 @@ struct Options {
     fsr: Option<f32>,
     poles: bool,
     still: bool,
+    overrides: Vec<(String, serde_json::Value)>,
+    eye_height: f32,
+    /// Réglages effectifs (préréglage + options), calculés une fois.
+    settings: PostSettings,
 }
 
 fn options() -> Result<Options> {
@@ -64,6 +72,9 @@ fn options() -> Result<Options> {
         fsr: None,
         poles: true,
         still: false,
+        overrides: Vec::new(),
+        eye_height: 6.0,
+        settings: PostSettings::default(),
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -83,6 +94,16 @@ fn options() -> Result<Options> {
             "--off" => o.off = true,
             "--no-poles" => o.poles = false,
             "--still" => o.still = true,
+            "--set" => {
+                let text = args.next().context("--set chemin=valeur")?;
+                let (path, value) = text
+                    .split_once('=')
+                    .with_context(|| format!("--set « {text} » : attendu chemin=valeur"))?;
+                let value = serde_json::from_str(value)
+                    .unwrap_or_else(|_| serde_json::Value::String(value.to_owned()));
+                o.overrides.push((path.to_owned(), value));
+            }
+            "--eye-height" => o.eye_height = args.next().context("--eye-height H")?.parse()?,
             "--seconds" => o.seconds = args.next().context("--seconds S")?.parse()?,
             "--no-vsync" => o.vsync = false,
             "--sky" => o.sky = true,
@@ -95,10 +116,12 @@ fn options() -> Result<Options> {
             }
             other => bail!(
                 "option inconnue « {other} » ; options : --lights N, --quality Q, --rays N, --steps N, \
-                 --off, --no-poles, --still, --seconds S, --no-vsync, --sky, --size LxH, --fsr S, --png F"
+                 --off, --no-poles, --still, --seconds S, --no-vsync, --sky, --size LxH, --fsr S, --png F, \
+                 --set chemin=valeur, --eye-height H"
             ),
         }
     }
+    o.settings = settings(&o)?;
     Ok(o)
 }
 
@@ -208,7 +231,8 @@ fn lights(count: usize) -> Vec<PointLight> {
     v
 }
 
-fn post(o: &Options) -> PostSettings {
+/// Préréglage, options `--rays`, `--steps`, `--off`, puis surcharges `--set`.
+fn settings(o: &Options) -> Result<PostSettings> {
     let mut s = PostSettings::preset(o.quality);
     s.myriade.enabled = !o.off;
     if let Some(r) = o.rays {
@@ -217,13 +241,37 @@ fn post(o: &Options) -> PostSettings {
     if let Some(n) = o.steps {
         s.myriade.ray_steps = n;
     }
-    s
+    if o.overrides.is_empty() {
+        return Ok(s);
+    }
+    let mut json = serde_json::to_value(&s)?;
+    for (path, value) in &o.overrides {
+        let mut node = &mut json;
+        for key in path.split('.') {
+            let keys: Vec<String> = node
+                .as_object()
+                .map(|m| m.keys().cloned().collect())
+                .unwrap_or_default();
+            node = node
+                .get_mut(key)
+                .with_context(|| format!("--set {path} : « {key} » inconnu, champs : {}", keys.join(", ")))?;
+        }
+        *node = value.clone();
+    }
+    let s: PostSettings =
+        serde_json::from_value(json).context("--set : valeur refusée par PostSettings")?;
+    println!("Surcharges : {:?}", o.overrides);
+    Ok(s)
 }
 
-/// La caméra descend l'avenue centrale à 6 m de haut (aller-retour de 40 s).
-fn camera_at(t: f32) -> Camera3d {
+fn post(o: &Options) -> PostSettings {
+    o.settings.clone()
+}
+
+/// La caméra descend l'avenue centrale à `eye_height` m de haut (6 par défaut) (aller-retour de 40 s).
+fn camera_at(t: f32, eye_height: f32) -> Camera3d {
     let z = 60.0 - ((t / 20.0) % 2.0 - 1.0).abs() * 120.0;
-    let eye = Vec3::new(2.2, 6.0, z);
+    let eye = Vec3::new(2.2, eye_height, z);
     Camera3d {
         fov_y: 65f32.to_radians(),
         far: 300.0,
@@ -259,7 +307,7 @@ fn frame<'a>(
         continuous,
         point_lights: lights,
         upscaling: o.fsr.map_or_else(Upscaling::default, Upscaling::fsr),
-        ..Frame3d::new(camera_at(t), instances)
+        ..Frame3d::new(camera_at(t, o.eye_height), instances)
     }
 }
 
@@ -273,6 +321,8 @@ struct App {
     frames: u32,
     worst: Duration,
     last: Option<Instant>,
+    /// Somme et nombre des temps GPU mesurés (horodatages), après les 2 premières secondes.
+    gpu_ms: (f64, u32),
 }
 
 impl ApplicationHandler for App {
@@ -323,6 +373,10 @@ impl ApplicationHandler for App {
                     Ok(FrameStatus::Presented) => {
                         if t > 2.0 {
                             self.frames += 1;
+                            if let Some(ms) = r.gpu_frame_ms() {
+                                self.gpu_ms.0 += ms;
+                                self.gpu_ms.1 += 1;
+                            }
                             if let Some(last) = self.last {
                                 self.worst = self.worst.max(now - last);
                             }
@@ -354,6 +408,12 @@ impl ApplicationHandler for App {
                         t - 2.0,
                         self.worst.as_secs_f64() * 1000.0,
                     );
+                    if self.gpu_ms.1 > 0 {
+                        println!(
+                            "GPU : {:.2} ms par image en moyenne",
+                            self.gpu_ms.0 / f64::from(self.gpu_ms.1)
+                        );
+                    }
                     if let Ok(three) = r.renderer_3d() {
                         println!("{:?}", three.myriade_stats());
                     }
@@ -404,6 +464,7 @@ fn main() -> Result<()> {
         frames: 0,
         worst: Duration::ZERO,
         last: None,
+        gpu_ms: (0.0, 0),
     };
     event_loop.run_app(&mut app)?;
     Ok(())
