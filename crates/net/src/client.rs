@@ -1090,6 +1090,24 @@ impl NetClient {
         self.fire_at_tick(aim, self.render_tick()?)
     }
 
+    /// Envoie un message de module (phase 84) sur le canal fiable : `kind` (ex. `xr_rig`)
+    /// et un contenu JSON de [`crate::protocol::MAX_EXTENSION_BYTES`] octets au plus.
+    /// Renvoie `false` si le client n'est pas connecté ou si le contenu est trop gros.
+    pub fn send_extension(&mut self, kind: &str, payload: serde_json::Value) -> bool {
+        if self.state != ClientState::Connected
+            || payload.to_string().len() > crate::protocol::MAX_EXTENSION_BYTES
+        {
+            return false;
+        }
+        let message = ClientMessage::Extension {
+            kind: kind.to_owned(),
+            payload,
+        };
+        self.client
+            .send_message(CHANNEL_RELIABLE, encode_json(&message));
+        true
+    }
+
     /// Comme [`Self::fire`] avec un tick affiché imposé (tests de triche).
     pub fn fire_at_tick(&mut self, aim: Vec2, render_tick: f64) -> Option<u32> {
         if self.state != ClientState::Connected {
@@ -1234,6 +1252,13 @@ impl NetClient {
     #[must_use]
     pub fn display_tick(&self) -> Option<f64> {
         self.render_tick()
+    }
+
+    /// Tick serveur estimé maintenant (fractionnaire), sans délai d'interpolation : horloge
+    /// de la prédiction du joueur local (phase 79 : Allure prédit).
+    #[must_use]
+    pub fn predicted_tick(&self) -> Option<f64> {
+        self.clock.now()
     }
 
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée

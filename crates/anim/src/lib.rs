@@ -8,6 +8,8 @@
 //! - [`ik`] : IK analytique à deux os ; [`foot_ik`] : pieds sur le sol, bassin abaissé,
 //!   pieds plantés ([`FootIk`], [`GroundQuery`]).
 //! - [`ragdoll`] : physique verlet des os ([`Ragdoll`]).
+//! - [`allure`] : motion matching (phase 79) : base de mouvements, recherche de la meilleure
+//!   pose, fondus, déplacement par le pied d'appui ([`Allure`]).
 //! - [`active_ragdoll`] : ragdoll actif (phase 33 bis) : se rattrape, protège avec les bras,
 //!   tombe puis se relève ([`ActiveRagdoll`]).
 //! - [`retarget`] : correspondance des noms d'os (Mixamo) et correction des proportions.
@@ -20,6 +22,7 @@
 //! L'état vit dans l'ECS (composants sérialisables) et avance à pas fixe : déterministe.
 
 pub mod active_ragdoll;
+pub mod allure;
 pub mod assets;
 pub mod blend_tree;
 pub mod emote;
@@ -36,6 +39,10 @@ pub mod skeleton;
 pub mod system;
 
 pub use active_ragdoll::{ActiveRagdoll, RagdollState};
+pub use allure::{
+    ALLURE_LOCAL_FIELDS, Allure, AllureTrack, MotionDatabase, MotionDbCache, Playhead,
+    predict_allure,
+};
 pub use assets::AnimAssets;
 pub use blend_tree::{weights_1d, weights_2d};
 pub use emote::Emote;
@@ -58,4 +65,7 @@ pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
     load_skeleton_glb,
 };
-pub use system::{AnimSettings, advance_local, anim_step, install_anim, register_anim_components};
+pub use system::{
+    AnimSettings, advance_local, anim_step, install_anim, predict_local, register_anim_components,
+    sync_allure_clock,
+};
