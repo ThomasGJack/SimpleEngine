@@ -84,6 +84,7 @@ impl ComponentRegistry {
         let _ = registry.register::<RenderSettings>("RenderSettings");
         let _ = registry.register::<crate::CrowdPriority>("CrowdPriority");
         let _ = registry.register::<crate::CrowdOutfit>("CrowdOutfit");
+        let _ = registry.register::<crate::CrowdLook>("CrowdLook");
         let _ = registry.register::<crate::ScatterField>("ScatterField");
         // Phase 72 : géométrie virtualisée.
         let _ = registry.register::<crate::Maille>("Maille");
