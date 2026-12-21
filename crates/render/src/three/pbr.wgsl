@@ -109,6 +109,76 @@ struct MorphInfo {
 // Phase 70 : Lueur (cache de radiance, champ de la scène, cache monde), liaisons 13 à 19.
 //#lueur
 
+// Phase 71 : Myriade (grappes de lumières, ombres par lancer de rayons), liaisons 20 à 22.
+struct MyriadeParams {
+    // x, y, z : grille ; w : drapeaux (1 actif, 2 tirage au sort, 4 champ de rayons).
+    grid: vec4<u32>,
+    // x, y : taille de la cible ; z : plan proche ; w : tranches / ln(lointain / proche).
+    screen: vec4<f32>,
+    // x : rayons par pixel ; y : pas par rayon ; z : numéro d'image ; w : lumières.
+    shadow: vec4<u32>,
+};
+
+struct MyriadeLight {
+    // xyz : position, w : portée.
+    pos_range: vec4<f32>,
+    // rgb : couleur × intensité, w : 1 si ombre par rayon.
+    color_shadow: vec4<f32>,
+};
+
+@group(0) @binding(20) var<uniform> myriade: MyriadeParams;
+@group(0) @binding(21) var<storage, read> myriade_lights: array<MyriadeLight>;
+@group(0) @binding(22) var<storage, read> myriade_data: array<u32>;
+
+const MYRIADE_MAX_RAYS: u32 = 4u;
+const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
+
+// Caméra principale seulement (les captures de sondes gardent les 8 lumières de la phase 20).
+fn myriade_active() -> bool {
+    return (myriade.grid.w & 1u) != 0u && scene.camera_pos.w < 0.5;
+}
+
+// Grappe du pixel `frag` (coordonnées de la cible) au point `p` ; −1 devant le plan proche.
+fn myriade_cluster(frag: vec2<f32>, p: vec3<f32>) -> i32 {
+    let depth = dot(p - lights.main_cam_pos.xyz, lights.main_cam_fwd.xyz);
+    if depth < myriade.screen.z {
+        return -1;
+    }
+    let z = min(u32(max(log(depth / myriade.screen.z) * myriade.screen.w, 0.0)), myriade.grid.z - 1u);
+    let x = min(u32(max(frag.x / myriade.screen.x, 0.0) * f32(myriade.grid.x)), myriade.grid.x - 1u);
+    let y = min(u32(max(frag.y / myriade.screen.y, 0.0) * f32(myriade.grid.y)), myriade.grid.y - 1u);
+    return i32((z * myriade.grid.y + y) * myriade.grid.x + x);
+}
+
+fn myriade_hash(v: u32) -> u32 {
+    let state = v * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+fn myriade_rand(seed: ptr<function, u32>) -> f32 {
+    *seed = myriade_hash(*seed);
+    return f32(*seed >> 8u) / 16777216.0;
+}
+
+// Visibilité de la lumière en `light_pos` : rayon dans le champ de distance de Lueur.
+fn myriade_visibility(p: vec3<f32>, n: vec3<f32>, light_pos: vec3<f32>) -> f32 {
+    let c = lueur_cascade_at(p, 0.5);
+    if c < 0 {
+        return 1.0;
+    }
+    let voxel = lueur_voxel(c);
+    let origin = p + n * voxel * 1.5;
+    let to_light = light_pos - origin;
+    let dist = length(to_light);
+    // La lampe elle-même (abat-jour, lanterne) ne doit pas cacher sa lumière.
+    let max_t = dist - voxel * 2.0;
+    if max_t <= 0.0 {
+        return 1.0;
+    }
+    return lueur_soft_visibility(origin, to_light / dist, max_t, i32(myriade.shadow.y));
+}
+
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
 @group(1) @binding(2) var base_sampler: sampler;
@@ -440,6 +510,109 @@ fn brdf(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, base: vec3<f32>, metallic: f32
     return (kd * base / PI + specular) * n_dot_l;
 }
 
+// Lumière ponctuelle (phase 20) : BRDF × couleur × atténuation à fenêtre douce.
+fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>) -> vec3<f32> {
+    let to_light = pos_range.xyz - p;
+    let dist = length(to_light);
+    let range = pos_range.w;
+    if dist >= range {
+        return vec3<f32>(0.0);
+    }
+    let pl = to_light / max(dist, 1e-4);
+    if dot(n, pl) <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let ratio = dist / range;
+    let window = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
+    let attenuation = window * window / (dist * dist + 1.0);
+    return brdf(n, v, pl, base, metallic, roughness, f0) * color * attenuation;
+}
+
+// Phase 71 : toutes les lumières de la grappe du pixel. Celles qui ont une ombre par rayon
+// partagent `rays` rayons : les plus fortes (sans TAA) ou tirées au sort selon leur
+// contribution (avec TAA, qui débruite) ; la visibilité moyenne s'applique au reste.
+fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>) -> vec3<f32> {
+    let cl = myriade_cluster(frag, p);
+    if cl < 0 {
+        return vec3<f32>(0.0);
+    }
+    let start = myriade_data[u32(cl) * 2u];
+    let count = myriade_data[u32(cl) * 2u + 1u];
+    let rays = select(0u, min(myriade.shadow.x, MYRIADE_MAX_RAYS), (myriade.grid.w & 4u) != 0u);
+    let stochastic = (myriade.grid.w & 2u) != 0u;
+    var seed = myriade_hash(u32(frag.x) + u32(frag.y) * 8192u + myriade_hash(myriade.shadow.z));
+    var direct = vec3<f32>(0.0);
+    var shadowed = vec3<f32>(0.0);
+    var total_w = 0.0;
+    var pick_pos: array<vec3<f32>, 4>;
+    var pick_u: array<vec3<f32>, 4>;
+    var pick_w: array<f32, 4>;
+    for (var k = 0u; k < count; k++) {
+        let light = myriade_lights[myriade_data[start + k]];
+        let u = point_contrib(light.pos_range, light.color_shadow.rgb, p, n, v, base, metallic, roughness, f0);
+        let w = dot(u, LUMA);
+        if w <= 0.0 {
+            continue;
+        }
+        if light.color_shadow.w < 0.5 || rays == 0u {
+            direct += u;
+            continue;
+        }
+        shadowed += u;
+        total_w += w;
+        if stochastic {
+            // Un réservoir par rayon : chaque lumière remplace le choix avec la probabilité
+            // w / somme des w (tirage proportionnel à la contribution).
+            for (var r = 0u; r < rays; r++) {
+                if myriade_rand(&seed) * total_w < w {
+                    pick_pos[r] = light.pos_range.xyz;
+                    pick_w[r] = 1.0;
+                }
+            }
+        } else {
+            // Les `rays` lumières les plus fortes du pixel, triées.
+            var cur_pos = light.pos_range.xyz;
+            var cur_u = u;
+            var cur_w = w;
+            for (var r = 0u; r < rays; r++) {
+                if cur_w > pick_w[r] {
+                    let tp = pick_pos[r];
+                    let tu = pick_u[r];
+                    let tw = pick_w[r];
+                    pick_pos[r] = cur_pos;
+                    pick_u[r] = cur_u;
+                    pick_w[r] = cur_w;
+                    cur_pos = tp;
+                    cur_u = tu;
+                    cur_w = tw;
+                }
+            }
+        }
+    }
+    if total_w <= 0.0 {
+        return direct;
+    }
+    var vis_sum = 0.0;
+    var picked = 0.0;
+    var picked_u = vec3<f32>(0.0);
+    var picked_lit = vec3<f32>(0.0);
+    for (var r = 0u; r < rays; r++) {
+        if pick_w[r] <= 0.0 {
+            continue;
+        }
+        let vis = myriade_visibility(p, n, pick_pos[r]);
+        vis_sum += vis;
+        picked += 1.0;
+        picked_u += pick_u[r];
+        picked_lit += pick_u[r] * vis;
+    }
+    let mean_vis = vis_sum / max(picked, 1.0);
+    if stochastic {
+        return direct + shadowed * mean_vis;
+    }
+    return direct + picked_lit + max(shadowed - picked_u, vec3<f32>(0.0)) * mean_vis;
+}
+
 fn scene_out(color: vec3<f32>, alpha: f32, n: vec3<f32>, roughness: f32) -> FragmentOut {
     var out: FragmentOut;
     out.color = vec4<f32>(max(color, vec3<f32>(0.0)), alpha);
@@ -623,29 +796,24 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         default: {}
     }
     var direct = (diffuse + specular * n_dot_l * shadow) * scene.light_color.rgb;
-    // Lumières ponctuelles (phase 20).
+    // Lumières ponctuelles (phase 20) : avec Myriade, seules celles qui ont une cubemap
+    // d'ombre passent ici, les autres par les grappes (phase 71).
+    let myriade_on = myriade_active();
     let point_count = i32(lights.shadow.z);
     for (var i = 0; i < point_count; i++) {
         let light = lights.points[i];
-        let to_light = light.pos_range.xyz - in.world_pos;
-        let dist = length(to_light);
-        let range = light.pos_range.w;
-        if dist >= range {
+        if myriade_on && light.color_shadow.w < 0.0 {
             continue;
         }
-        let pl = to_light / max(dist, 1e-4);
-        if dot(n, pl) <= 0.0 {
-            continue;
-        }
-        let ratio = dist / range;
-        let window = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
-        let attenuation = window * window / (dist * dist + 1.0);
         var point_shadow_factor = 1.0;
         if light.color_shadow.w >= 0.0 {
             point_shadow_factor = point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, in.world_pos, n);
         }
-        direct += brdf(n, v, pl, base.rgb, metallic, roughness, f0) * light.color_shadow.rgb
-            * attenuation * point_shadow_factor;
+        direct += point_contrib(light.pos_range, light.color_shadow.rgb, in.world_pos, n, v, base.rgb, metallic, roughness, f0)
+            * point_shadow_factor;
+    }
+    if myriade_on {
+        direct += myriade_direct(in.clip.xy, in.world_pos, n, v, base.rgb, metallic, roughness, f0);
     }
 
     // Ambiante hémisphérique : un peu plus claire vers le haut.

@@ -325,6 +325,21 @@ overrides!(
 );
 
 overrides!(
+    /// Milliers de lumières ombrées Myriade (phase 71) : grappes de lumières, ombres par
+    /// lancer de rayons dans le champ de Lueur.
+    MyriadeOverride {
+        /// Actif (sinon 8 lumières comme la phase 20).
+        enabled: bool,
+        /// Rayons d'ombre par pixel (0 à 4).
+        shadow_rays: u32,
+        /// Pas de marche par rayon (8 à 64).
+        ray_steps: u32,
+        /// Lumières visées tirées au sort (avec TAA).
+        stochastic: bool,
+    }
+);
+
+overrides!(
     /// Composant `RenderSettings` : préréglage + surcharges par effet (voir le module).
     #[derive(Component)]
     RenderSettings {
@@ -370,6 +385,8 @@ overrides!(
         reflections: ReflectionsOverride,
         /// Éclairage global dynamique (phase 70).
         lueur: LueurOverride,
+        /// Milliers de lumières ombrées (phase 71).
+        myriade: MyriadeOverride,
     }
 );
 
@@ -387,6 +404,8 @@ pub struct RenderInfo {
     pub error: Option<String>,
     /// État de Lueur après la dernière image (outil MCP `get_lueur`) ; `null` sans 3D.
     pub lueur: serde_json::Value,
+    /// État de Myriade après la dernière image (outil MCP `get_myriade`) ; `null` sans 3D.
+    pub myriade: serde_json::Value,
 }
 
 #[cfg(test)]
