@@ -1141,7 +1141,8 @@ impl MailleRenderer {
         self.active = true;
     }
 
-    fn invalidate_hzb(&mut self) {
+    /// La pyramide ne sert plus : modèles changés, ou image suivante vue d'ailleurs (VR).
+    pub(crate) fn invalidate_hzb(&mut self) {
         if let Some(hzb) = &mut self.hzb {
             hzb.invalidate();
         }

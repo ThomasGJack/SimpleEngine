@@ -36,7 +36,11 @@
 //! Phase 65 : si le serveur est une ville vivante (`se_living_city`), le client en calcule le
 //! décor lui-même (voir [`crate::city_view`]). `--quality` choisit le préréglage de rendu.
 //!
-//! Touches : ZQSD / WASD (position physique) ou flèches pour se déplacer, `Échap` quitte.
+//! Touches : ZQSD / WASD (position physique) ou flèches pour se déplacer, `E` prend l'objet
+//! tendu ou posé à portée (ou donne le sien à une main VR tendue ; dans une ville, `A` et `E`
+//! tournent la caméra), `Échap` quitte.
+//!
+//! Phase 84 : les options `--vr…` ([`crate::vr`]) jouent la même partie dans un casque.
 
 use std::collections::HashSet;
 use std::net::{SocketAddr, ToSocketAddrs};
@@ -70,13 +74,16 @@ use crate::hud::Hud;
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
+use crate::vr::VrDisplay;
+use crate::vr::net::NetVr;
 
 const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
                            --bot, --protocol-version, --token, --connect-token, --seconds, \
                            --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
                            --view-height, --admin-token, --mods-url, --quality, --size, \
-                           --fullscreen";
+                           --fullscreen, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
+                           --vr-screenshot";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -154,6 +161,8 @@ pub struct NetOptions {
     pub mods_url: Option<String>,
     /// Mods téléchargés, annoncés dans `hello`.
     pub mods: Vec<se_net::HelloMod>,
+    /// Phase 84 : jouer dans un casque VR (`--vr…`).
+    pub vr: crate::vr::VrOptions,
 }
 
 /// Fichier posé à côté de l'exécutable d'un jeu en ligne distribué : lancé sans option, le
@@ -275,9 +284,13 @@ impl NetOptions {
             admin_token: std::env::var("SE_ADMIN_TOKEN").ok(),
             mods_url: None,
             mods: Vec::new(),
+            vr: crate::vr::VrOptions::default(),
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
+            if options.vr.parse_flag(&arg, &mut || args.next())? {
+                continue;
+            }
             match arg.as_str() {
                 "--connect" => {
                     let text = value("--connect", args.next())?;
@@ -534,6 +547,8 @@ impl NetSession {
             .world
             .insert_resource(se_anim::AnimAssets::new(options.assets.clone()));
         se_vehicle::register_vehicle_components(&mut engine.registry)?;
+        // Phase 84 : mains des joueurs VR et objets tenus.
+        se_xr::register_xr_components(&mut engine.registry)?;
         let cache = options.resource_cache.clone().unwrap_or_else(|| {
             let safe: String = options
                 .name
@@ -567,6 +582,12 @@ impl NetSession {
             bot => bot.input(self.started.elapsed().as_secs_f32()),
         };
         let input = self.city.input(input);
+        self.advance(dt, input);
+    }
+
+    /// Une image avec une entrée déjà dans les axes du monde (casque VR : la direction vient
+    /// du regard, pas de la caméra de rue).
+    pub fn advance(&mut self, dt: Duration, input: MoveInput) {
         self.net.update(dt, input);
         if let Err(e) = self.city.receive(&mut self.net, &mut self.engine) {
             eprintln!("ville : {e:#}");
@@ -617,6 +638,21 @@ impl NetSession {
                 }
                 ClientState::Connecting => {}
             }
+        }
+    }
+
+    /// Joue la voix reçue (`audio` est créé à la première voix).
+    pub fn play_voice(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
+        let voice = self.chat.voice_samples(dt.as_secs_f64());
+        if voice.is_empty() {
+            return;
+        }
+        if audio.is_none() {
+            *audio = se_audio::AudioEngine::new_or_silent().ok();
+        }
+        if let Some(audio) = audio {
+            // Carte son saturée : le bloc de voix est perdu, le suivant repart.
+            let _ = audio.play_pcm(se_audio::Bus::Effects, &voice, se_voice::SAMPLE_RATE);
         }
     }
 
@@ -745,6 +781,12 @@ impl NetSession {
     /// Pas de GPU, image introuvable.
     pub fn screenshot(&mut self, path: &Path) -> Result<()> {
         let mut capturer = Capturer::new(self.options.assets.clone(), self.options.filter);
+        // Phase 84 : les joueurs VR se voient aussi sur la capture.
+        capturer.set_overlay(crate::vr::avatars::XrAvatars::default().models(
+            &mut self.engine.world,
+            None,
+            0.0,
+        ));
         let request = ScreenshotRequest {
             width: self.options.size.0,
             height: self.options.size.1,
@@ -780,11 +822,26 @@ impl NetSession {
 /// Options invalides, refus du serveur, serveur injoignable, erreur de rendu.
 pub fn run(args: Vec<String>) -> Result<()> {
     let options = NetOptions::parse(args)?;
+    let name = format!("SimpleEngine — {}", options.name);
+    if let Some(display) = VrDisplay::open(&options.vr, false, &name, &options.assets)? {
+        return run_vr(options, display);
+    }
     if options.headless {
         run_headless(options)
     } else {
         run_window(options)
     }
+}
+
+fn run_vr(options: NetOptions, display: VrDisplay) -> Result<()> {
+    let vr = options.vr.clone();
+    let screenshot = options.screenshot.clone();
+    let mut host = NetVr::new(NetSession::new(options)?);
+    display.run(&vr, &mut host)?;
+    if let Some(path) = &screenshot {
+        host.session.screenshot(path)?;
+    }
+    host.session.exit_status()
 }
 
 fn run_headless(options: NetOptions) -> Result<()> {
@@ -824,6 +881,9 @@ struct NetApp {
     models: SceneModels,
     update_screen: UpdateScreen,
     audio: Option<se_audio::AudioEngine>,
+    /// Phase 84 : joueurs VR à l'écran, messages « use » envoyés.
+    xr_avatars: crate::vr::avatars::XrAvatars,
+    use_seq: u32,
     admin_panel: AdminPanel,
     hud: Hud,
     camera: Camera2d,
@@ -886,6 +946,14 @@ impl NetApp {
         MoveInput::new(x, y).with_buttons(buttons)
     }
 
+    /// Prend l'objet à portée, ou donne celui qu'on porte (décidé par le serveur).
+    fn use_object(&mut self) {
+        if self.session.vehicles.vehicle().is_none() {
+            self.use_seq = self.use_seq.wrapping_add(1);
+            se_xr::send_use(&mut self.session.net, self.use_seq);
+        }
+    }
+
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let attributes = Window::default_attributes()
             .with_title(format!("{ENGINE_NAME} — {}", self.session.status()))
@@ -933,16 +1001,7 @@ impl NetApp {
             self.keys()
         };
         self.session.frame(dt, keys);
-        let voice = self.session.chat.voice_samples(dt.as_secs_f64());
-        if !voice.is_empty() {
-            if self.audio.is_none() {
-                self.audio = se_audio::AudioEngine::new_or_silent().ok();
-            }
-            if let Some(audio) = &mut self.audio {
-                // Carte son saturée : le bloc de voix est perdu, le suivant repart.
-                let _ = audio.play_pcm(se_audio::Bus::Effects, &voice, se_voice::SAMPLE_RATE);
-            }
-        }
+        self.session.play_voice(&mut self.audio, dt);
         if let Some(position) = self.session.player_position() {
             self.camera = Camera2d::new(position, self.session.options.view_height);
         }
@@ -959,6 +1018,10 @@ impl NetApp {
             });
         }
         if view3d::has_3d(&mut self.session.engine.world) {
+            // Phase 84 : mains et casque des joueurs VR.
+            self.models.overlay =
+                self.xr_avatars
+                    .models(&mut self.session.engine.world, None, dt.as_secs_f32());
             // Interface par-dessus la 3D : aide et commerces, chat, admin, mise à jour.
             let camera = Camera2d::new(Vec2::ZERO, VIEW_HEIGHT);
             let size = renderer.size();
@@ -1114,7 +1177,11 @@ impl ApplicationHandler for NetApp {
                         let session = &mut self.session;
                         match code {
                             KeyCode::KeyQ => session.city.turn(1),
-                            KeyCode::KeyE => session.city.turn(-1),
+                            KeyCode::KeyE if session.city.decor().is_some() => {
+                                session.city.turn(-1);
+                            }
+                            // Au volant, E est le palonnier ; à pied, il prend ou donne.
+                            KeyCode::KeyE => self.use_object(),
                             KeyCode::KeyH => session.city.toggle_help(),
                             KeyCode::Digit1 => session.city.buy(&mut session.net, 0),
                             KeyCode::Digit2 => session.city.buy(&mut session.net, 1),
@@ -1159,6 +1226,8 @@ fn run_window(options: NetOptions) -> Result<()> {
         renderer: None,
         update_screen: UpdateScreen::new(assets.clone()),
         audio: None,
+        xr_avatars: crate::vr::avatars::XrAvatars::default(),
+        use_seq: 0,
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
         hud: Hud::new(assets.clone()),
         textures: SceneTextures::new(assets.clone()),

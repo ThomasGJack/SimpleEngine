@@ -47,6 +47,8 @@ pub struct XrSettings {
     pub ipd: f32,
     /// Main dominante (« left » ou « right ») : celle qui vise la téléportation.
     pub dominant_hand: crate::Hand,
+    /// Définition des images de chaque œil, par rapport à celle que conseille le casque.
+    pub resolution_scale: f32,
 }
 
 impl Default for XrSettings {
@@ -62,6 +64,7 @@ impl Default for XrSettings {
             standing_height: 1.65,
             ipd: crate::DEFAULT_IPD,
             dominant_hand: crate::Hand::Right,
+            resolution_scale: 1.0,
         }
     }
 }
@@ -101,6 +104,7 @@ impl XrSettings {
             ("teleport_range", self.teleport_range, 1.0, 30.0),
             ("standing_height", self.standing_height, 1.0, 2.2),
             ("ipd", self.ipd, 0.05, 0.08),
+            ("resolution_scale", self.resolution_scale, 0.3, 2.0),
         ];
         for (name, value, min, max) in checks {
             if !(value.is_finite() && (min..=max).contains(&value)) {

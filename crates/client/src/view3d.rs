@@ -45,6 +45,22 @@ pub struct SceneModels {
     /// Nombre d'entités `Model3d` vues au dernier préchargement (phase 101) : on ne
     /// réexamine la scène que s'il change.
     preload_seen: Option<usize>,
+    /// Phase 84 : modèles dessinés en plus de la scène, sans entité (mains et casque des
+    /// joueurs VR, repère de téléportation) ; jamais sauvegardés avec elle.
+    pub overlay: Vec<OverlayModel>,
+    /// Phase 84 : entité à ne pas dessiner (son propre corps, vu depuis sa tête).
+    pub hidden: Option<Entity>,
+}
+
+/// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OverlayModel {
+    /// Chemin d'un modèle ou modèle intégré (`@cube`).
+    pub model: String,
+    /// Placement dans le monde.
+    pub transform: glam::Mat4,
+    /// Teinte RGBA.
+    pub tint: [f32; 4],
 }
 
 /// Bilan d'un préchargement des modèles d'une scène (phase 101).
@@ -417,6 +433,8 @@ impl SceneModels {
             maille_warned: false,
             dynamic: None,
             preload_seen: None,
+            overlay: Vec::new(),
+            hidden: None,
         }
     }
 
@@ -922,6 +940,9 @@ where
         let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
             HashMap::default();
         for (entity, scene_order, model, current, previous, material, animator) in q.iter(world) {
+            if models.hidden == Some(entity) {
+                continue;
+            }
             let transform = match (current, previous) {
                 (Some(c), Some(p)) => p.0.lerp(c, alpha.clamp(0.0, 1.0)),
                 (Some(c), None) => *c,
@@ -1001,6 +1022,14 @@ where
                 .push((scene.instances.len() - 1, clip, time, looping));
         }
     }
+    for extra in std::mem::take(&mut models.overlay) {
+        let id = models.get_or_load(&extra.model, load)?;
+        scene.instances.push(ModelInstance {
+            tint: extra.tint,
+            ..ModelInstance::new(id, extra.transform)
+        });
+        scene.entities.push(Entity::PLACEHOLDER);
+    }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
     let rare = rare_entities(world, registry);
     for entity in rare {
@@ -1008,7 +1037,9 @@ where
             continue;
         };
         let transform = interpolated_transform3d(&entity_ref, alpha).unwrap_or_default();
-        if let Some(character) = entity_ref.get::<se_character::Character>() {
+        if let Some(character) = entity_ref.get::<se_character::Character>()
+            && models.hidden != Some(entity)
+        {
             let catalog = models.catalog()?.clone();
             let mut load_part = |path: &str| models.get_or_load(path, load);
             let mut slot = crate::character_view::push_character(
@@ -1201,6 +1232,7 @@ pub(crate) fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3
         fov_y: camera.fov.to_radians(),
         near: camera.near,
         far: camera.far,
+        off_axis: None,
     }
 }
 
@@ -1448,7 +1480,9 @@ pub fn render_offscreen(
     models: &mut SceneModels,
     view: (Option<Vec3>, Option<Vec3>),
 ) -> Result<se_render::ImageData> {
-    offscreen_frame(renderer, size, engine, models, view, |r, f| r.render_3d(f))
+    offscreen_frame(renderer, size, engine, models, view, true, |r, f| {
+        r.render_3d(f)
+    })
 }
 
 /// Comme [`render_offscreen`], en path tracing (phase 24 ; GPU à ray tracing matériel).
@@ -1463,7 +1497,7 @@ pub fn render_offscreen_path_traced(
     view: (Option<Vec3>, Option<Vec3>),
     settings: se_render::PathTraceSettings,
 ) -> Result<se_render::ImageData> {
-    offscreen_frame(renderer, size, engine, models, view, |r, f| {
+    offscreen_frame(renderer, size, engine, models, view, true, |r, f| {
         r.render_3d_path_traced(f, settings)
     })
 }
@@ -1479,17 +1513,112 @@ pub fn draw_offscreen(
     engine: &mut se_core::Engine,
     models: &mut SceneModels,
 ) -> Result<()> {
-    offscreen_frame(renderer, size, engine, models, (None, None), |r, f| {
+    let view = (None, None);
+    offscreen_frame(renderer, size, engine, models, view, true, |r, f| {
         r.draw_3d(f)
     })
 }
 
+/// Point de vue d'un joueur VR (phase 84).
+#[derive(Debug, Clone, Copy)]
+pub struct StereoViews {
+    /// Yeux (gauche, droit) dans le monde.
+    pub eyes: [se_xr::EyeView; 2],
+    /// Force de la vignette de confort, 0 à 1 (elle resserre le champ pendant un mouvement).
+    pub vignette: f32,
+}
+
+impl StereoViews {
+    /// Caméras des deux yeux et caméra commune : milieu des yeux, champ qui les englobe tous
+    /// les deux (`aspect` : rapport des images).
+    #[must_use]
+    pub fn cameras(&self, aspect: f32) -> ([Camera3d; 2], Camera3d) {
+        let tangents = self
+            .eyes
+            .map(|e| [e.fov.left, e.fov.right, e.fov.up, e.fov.down].map(f32::tan));
+        let widest = |sides: [usize; 2]| {
+            tangents
+                .iter()
+                .flat_map(|t| sides.map(|i| t[i].abs()))
+                .fold(0.0, f32::max)
+        };
+        let (horizontal, vertical) = (widest([0, 1]), widest([2, 3]));
+        let fov_y = 2.0 * vertical.max(horizontal / aspect.max(1e-4)).atan();
+        let camera = |position: Vec3, orientation: glam::Quat, off_axis| Camera3d {
+            position,
+            target: position + orientation * Vec3::NEG_Z,
+            up: orientation * Vec3::Y,
+            fov_y,
+            near: se_xr::XR_NEAR,
+            far: se_xr::XR_FAR,
+            off_axis,
+        };
+        let [left, right] = self.eyes.map(|e| e.pose);
+        let center = camera(
+            (left.position + right.position) * 0.5,
+            left.orientation.slerp(right.orientation, 0.5),
+            None,
+        );
+        let eyes = [
+            camera(left.position, left.orientation, Some(tangents[0])),
+            camera(right.position, right.orientation, Some(tangents[1])),
+        ];
+        (eyes, center)
+    }
+}
+
+/// Phase 84 : dessine la scène 3D du monde dans les images des deux yeux d'un casque VR
+/// (`dt` : secondes depuis l'image précédente). La scène n'est lue qu'une fois ; ombres et
+/// éclairage global sont communs aux deux yeux.
+///
+/// # Errors
+/// Modèle introuvable, erreur GPU.
+pub fn draw_stereo(
+    renderer: &mut OffscreenRenderer,
+    images: &[se_render::EyeImage; 2],
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    views: &StereoViews,
+    dt: f32,
+) -> Result<()> {
+    let size = images[0].size();
+    let (cameras, center) = views.cameras(size.0.max(1) as f32 / size.1.max(1) as f32);
+    let view = (Some(center.position), Some(center.target));
+    offscreen_frame(renderer, size, engine, models, view, false, |r, f| {
+        let mut frame = f.clone();
+        frame.post = f.post.for_vr();
+        frame.post.vignette = se_render::Vignette {
+            enabled: views.vignette > 0.0,
+            intensity: views.vignette,
+            smoothness: 0.6,
+        };
+        // Pas d'accumulation temporelle : elle mélangerait les deux yeux.
+        if frame.upscaling.mode == se_render::UpscaleMode::Temporal {
+            frame.upscaling.mode = se_render::UpscaleMode::Fsr1;
+        }
+        frame.continuous = true;
+        for (i, (image, camera)) in images.iter().zip(cameras).enumerate() {
+            frame.camera = camera;
+            frame.stereo = Some(se_render::StereoEye {
+                center,
+                second: i == 1,
+            });
+            // Le temps n'avance qu'une fois par image : même exposition dans les deux yeux.
+            frame.dt = if i == 0 { dt } else { 0.0 };
+            r.draw_3d_into(image, &frame)?;
+        }
+        Ok(())
+    })
+}
+
+/// `strict` : une animation ou un shader fautif arrête la capture au lieu d'être ignoré.
 fn offscreen_frame<T>(
     renderer: &mut OffscreenRenderer,
     size: (u32, u32),
     engine: &mut se_core::Engine,
     models: &mut SceneModels,
     (eye, look_at): (Option<Vec3>, Option<Vec3>),
+    strict: bool,
     render: impl FnOnce(
         &mut OffscreenRenderer,
         &se_render::Frame3d<'_>,
@@ -1517,9 +1646,15 @@ fn offscreen_frame<T>(
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);
     if !shader_errors.is_empty() {
-        anyhow::bail!("{}", shader_errors.join(" ; "));
+        if strict {
+            anyhow::bail!("{}", shader_errors.join(" ; "));
+        }
+        eprintln!("[rendu] {}", shader_errors.join(" ; "));
     }
-    scene.apply_animations(renderer.renderer_3d()?)?;
+    let animated = scene.apply_animations(renderer.renderer_3d()?);
+    if strict {
+        animated?;
+    }
     let (gpu, three) = renderer.gpu_and_3d()?;
     scene.simulate_cloth(&mut engine.world, gpu, three);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
