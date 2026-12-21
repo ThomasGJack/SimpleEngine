@@ -83,7 +83,9 @@ thiserror = "2"
 
 # Phase 2 : ECS, scènes
 # Phase 98 : `debug` donne le vrai nom des systèmes (profil du tick, messages d'erreur).
-bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug"] }
+# `bevy_debug_stepping` : sert à ne plus lancer un système qui a paniqué (phase 111) ; aucun coût
+# tant que tous les systèmes sont actifs.
+bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug", "bevy_debug_stepping"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
 

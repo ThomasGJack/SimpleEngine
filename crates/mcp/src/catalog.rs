@@ -68,6 +68,18 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "fiabilité",
+        &[
+            "system_list",
+            "system_enable",
+            "test_panic",
+            "upgrade_files",
+            "session_record",
+            "session_stop",
+            "session_replay",
+        ],
+    ),
+    (
         "scripts",
         &[
             "write_script",

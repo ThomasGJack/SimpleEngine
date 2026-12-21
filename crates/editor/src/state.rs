@@ -159,6 +159,7 @@ impl EditorState {
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
         let watch_error = host.watch().err();
         engine.world.insert_non_send(host);
+        se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
@@ -756,6 +757,9 @@ impl EditorState {
             self.game_io.after_ticks(&mut self.engine.world);
         }
         self.flush_game_messages();
+        for fault in self.engine.take_new_faults() {
+            self.say(Severity::Error, fault.to_string());
+        }
         self.collect_script_logs();
         self.collect_build_result();
         self.collect_deploy_result();

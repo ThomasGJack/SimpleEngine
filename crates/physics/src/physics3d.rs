@@ -976,6 +976,13 @@ pub fn install_physics3d(engine: &mut Engine, config: Physics3dConfig) -> Result
 pub fn add_physics3d_systems(engine: &mut Engine, config: Physics3dConfig) {
     engine.world.insert_resource(config);
     engine.world.insert_resource(Physics3d::default());
+    // Partie rejouable (phase 111) : le monde rapier est refait depuis l'ECS au départ.
+    engine
+        .world
+        .get_resource_or_insert_with(se_core::SessionHooks::default)
+        .reset("physics3d", |world, _| {
+            world.insert_resource(Physics3d::default());
+        });
     engine.add_fixed_systems(physics3d_step);
 }
 

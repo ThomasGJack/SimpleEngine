@@ -113,17 +113,11 @@ impl PrefabFile {
     /// # Errors
     /// JSON invalide, version inconnue, noms vides ou en double.
     pub fn from_json(text: &str, origin: &str) -> Result<Self, CoreError> {
-        let file: Self =
+        let mut value: Value =
             serde_json::from_str(text).map_err(|e| prefab_err(origin, e.to_string()))?;
-        if file.version == 0 || file.version > PREFAB_VERSION {
-            return Err(prefab_err(
-                origin,
-                format!(
-                    "version {} non prise en charge ; versions lues : 1 à {PREFAB_VERSION}",
-                    file.version
-                ),
-            ));
-        }
+        crate::upgrade(crate::FileKind::Prefab, &mut value, origin)?;
+        let file: Self =
+            serde_json::from_value(value).map_err(|e| prefab_err(origin, e.to_string()))?;
         let mut seen = Vec::new();
         for e in &file.entities {
             if e.name.is_empty() || e.name.contains('/') {

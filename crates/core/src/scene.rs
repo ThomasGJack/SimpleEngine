@@ -33,7 +33,7 @@ pub use se_ecs::{parent_id, set_parent_id};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::CoreError;
+use crate::{CoreError, FileKind};
 
 /// Version actuelle du format `.sescene`.
 ///
@@ -66,6 +66,23 @@ pub struct SceneEntity {
     /// Composants par nom enregistré (voir `ComponentRegistry`).
     #[serde(default)]
     pub components: SerializedComponents,
+}
+
+impl SceneFile {
+    /// Lit une scène, dans n'importe quelle version connue, et la rend dans la version
+    /// courante. `origin` sert dans les messages d'erreur.
+    ///
+    /// # Errors
+    /// JSON invalide, version trop récente ou contenu inattendu.
+    pub fn from_json(text: &str, origin: &str) -> Result<Self, CoreError> {
+        let error = |e: serde_json::Error| CoreError::SceneFormat {
+            origin: origin.to_owned(),
+            message: e.to_string(),
+        };
+        let mut value: Value = serde_json::from_str(text).map_err(error)?;
+        crate::upgrade(FileKind::Scene, &mut value, origin)?;
+        serde_json::from_value(value).map_err(error)
+    }
 }
 
 /// Position de l'entité dans la scène chargée. Géré par le moteur, jamais sauvegardé :
@@ -236,10 +253,15 @@ pub fn scene_to_string(
         origin: "(mémoire)".to_owned(),
         message: e.to_string(),
     })?;
+    Ok(json_text(&value))
+}
+
+/// Texte d'un fichier du moteur : JSON indenté lisible, terminé par un saut de ligne.
+pub(crate) fn json_text(value: &Value) -> String {
     let mut text = String::new();
-    write_json(&mut text, &value, 0);
+    write_json(&mut text, value, 0);
     text.push('\n');
-    Ok(text)
+    text
 }
 
 /// JSON indenté de 2 espaces, mais tableaux de valeurs simples sur une ligne
@@ -366,6 +388,14 @@ pub fn load_scene_str(
             found: u32::try_from(version).unwrap_or(u32::MAX),
             supported: SCENE_VERSION,
         });
+    }
+    // Phase 111 : un fichier plus ancien dont le contenu a changé de forme est converti.
+    let from = u32::try_from(version).unwrap_or(SCENE_VERSION);
+    if from < SCENE_VERSION && FileKind::Scene.rewrites_from(from) {
+        let mut value: Value =
+            serde_json::from_str(text).map_err(|e| format_error(e.to_string()))?;
+        crate::upgrade(FileKind::Scene, &mut value, origin)?;
+        return load_scene_str(world, registry, &value.to_string(), origin);
     }
     if let Some(field) = raw.unknown {
         return Err(format_error(format!(

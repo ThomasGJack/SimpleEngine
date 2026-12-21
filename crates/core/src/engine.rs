@@ -3,13 +3,16 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use bevy_ecs::change_detection::DetectChangesMut;
+use bevy_ecs::error::FallbackErrorHandler;
 use bevy_ecs::query::QueryState;
 use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::{IntoScheduleConfigs, Schedule, SingleThreadedExecutor};
+use bevy_ecs::schedule::{IntoScheduleConfigs, NodeId, Schedule, SingleThreadedExecutor, Stepping};
 use bevy_ecs::system::ScheduleSystem;
 use bevy_ecs::world::{World, WorldId};
 use se_ecs::ComponentRegistry;
 
+use crate::faults::{SystemFault, SystemFaults, capture_error, panic_text, take_caught};
 use crate::memory::{AllocCounters, alloc_counters, alloc_probe_installed};
 use crate::profile::{TickProfile, short_system_name};
 use crate::{CoreError, FixedClock, scene, snapshot_previous_transforms};
@@ -77,8 +80,22 @@ fn stage_mark(world: &mut World) {
     }
 }
 
-/// Nombre d'étapes internes du tick avant les étapes des systèmes.
+/// Étapes internes du tick, avant celles des systèmes.
+const BUILTIN: [&str; BUILTIN_STAGES] = [
+    "snapshot_previous_transforms",
+    "advance_environment",
+    "sim_lod",
+];
 const BUILTIN_STAGES: usize = 3;
+
+/// État d'un système (phase 111).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SystemStatus {
+    /// Nom court.
+    pub name: String,
+    /// `false` s'il a été désactivé (panique, ou à la main).
+    pub enabled: bool,
+}
 
 /// Monde ECS et boucle logique à pas fixe.
 ///
@@ -106,6 +123,21 @@ pub struct Engine {
     env_query: Option<(WorldId, QueryState<&'static mut se_ecs::Environment>)>,
     /// Requêtes et tampons du LOD de simulation (phase 99).
     sim_lod: crate::SimLodCache,
+    /// Systèmes désactivés, par nom complet (phase 111).
+    disabled: std::collections::BTreeSet<String>,
+    /// Noms complets de tous les systèmes, relevés avec `stage_names`.
+    system_names: Vec<String>,
+    /// `disabled` a changé : la ressource `Stepping` est à refaire.
+    stepping_dirty: bool,
+    /// Enregistrement de la partie (phase 111).
+    pub(crate) recorder: Option<Box<crate::session::Recorder>>,
+}
+
+/// Lance une étape interne ; une panique est rendue en texte au lieu de remonter.
+fn guarded(f: impl FnOnce()) -> Option<String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .err()
+        .map(|payload| panic_text(&*payload))
 }
 
 impl Engine {
@@ -120,6 +152,9 @@ impl Engine {
         world.insert_resource(PressedKeys::default());
         world.insert_resource(FixedStep(clock.step().as_secs_f32()));
         world.insert_resource(TickProfile::new(clock.step()));
+        world.insert_resource(FallbackErrorHandler(capture_error));
+        world.insert_resource(SystemFaults::default());
+        world.insert_resource(crate::SessionHooks::base());
         let mut fixed = Schedule::default();
         fixed.set_executor(SingleThreadedExecutor::new());
         let mut engine = Self {
@@ -133,6 +168,10 @@ impl Engine {
             stage_allocs: Vec::new(),
             env_query: None,
             sim_lod: crate::SimLodCache::default(),
+            disabled: std::collections::BTreeSet::new(),
+            system_names: Vec::new(),
+            stepping_dirty: false,
+            recorder: None,
         };
         // LOD de simulation (phase 99) : réglable depuis les scènes et le MCP.
         let _ = engine.registry.register::<crate::SimLod>("SimLod");
@@ -149,6 +188,8 @@ impl Engine {
     ) -> &mut Self {
         self.fixed.add_systems((systems, stage_mark).chain());
         self.stages += 1;
+        // `Stepping` garde l'ordre des systèmes : à refaire dès qu'il change.
+        self.stepping_dirty = true;
         self
     }
 
@@ -198,42 +239,209 @@ impl Engine {
         self.world.get_resource::<Tick>().map_or(0, |t| t.0)
     }
 
+    /// Fautes attrapées depuis le lancement (phase 111).
+    #[must_use]
+    pub fn faults(&self) -> SystemFaults {
+        self.world
+            .get_resource::<SystemFaults>()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Fautes attrapées depuis le dernier appel : chaque programme (client, serveur, éditeur)
+    /// les affiche dans sa console. Ne coûte rien quand il n'y en a pas.
+    pub fn take_new_faults(&mut self) -> Vec<SystemFault> {
+        self.world
+            .get_resource_mut::<SystemFaults>()
+            .map_or_else(Vec::new, |mut f| f.bypass_change_detection().take_new())
+    }
+
+    fn note_fault(&mut self, system: &str, message: String, disabled: bool) {
+        let tick = self.tick_count();
+        self.world
+            .get_resource_or_insert_with(SystemFaults::default)
+            .push(system.to_owned(), tick, message, disabled);
+    }
+
+    /// Relève les noms des systèmes (le premier tick construit l'ordonnancement).
+    fn refresh_system_names(&mut self) {
+        if let Err(e) = self.fixed.initialize(&mut self.world) {
+            // Contraintes d'ordre impossibles à satisfaire : signalé, les noms restent vides.
+            let message = e.to_string(self.fixed.graph(), &self.world);
+            self.note_fault("ordonnancement", message, false);
+            return;
+        }
+        if let Ok(systems) = self.fixed.systems() {
+            self.system_names = systems
+                .map(|(_, s)| s.name().to_string())
+                .filter(|n| !n.contains(STAGE_MARK) && !n.contains("apply_deferred"))
+                .collect();
+        }
+    }
+
+    /// Systèmes de la logique, dans l'ordre d'exécution, avec leur état (phase 111).
+    pub fn systems(&mut self) -> Vec<SystemStatus> {
+        self.refresh_system_names();
+        BUILTIN
+            .into_iter()
+            .chain(self.system_names.iter().map(String::as_str))
+            .chain(["propagate_attachments"])
+            .map(|name| SystemStatus {
+                name: short_system_name(name),
+                enabled: !self.disabled.contains(name),
+            })
+            .collect()
+    }
+
+    /// Noms courts des systèmes désactivés.
+    #[must_use]
+    pub fn disabled_systems(&self) -> Vec<String> {
+        self.disabled.iter().map(|n| short_system_name(n)).collect()
+    }
+
+    /// Remplace la liste des systèmes désactivés (noms courts ; les inconnus sont ignorés).
+    pub(crate) fn set_disabled_systems(&mut self, names: &[String]) {
+        self.refresh_system_names();
+        self.disabled = self
+            .all_names()
+            .into_iter()
+            .filter(|n| names.contains(&short_system_name(n)))
+            .collect();
+        self.stepping_dirty = true;
+    }
+
+    fn all_names(&self) -> Vec<String> {
+        BUILTIN
+            .into_iter()
+            .chain(["propagate_attachments"])
+            .map(str::to_owned)
+            .chain(self.system_names.iter().cloned())
+            .collect()
+    }
+
+    /// Relance (`true`) ou arrête (`false`) un système, par son nom court ou complet.
+    /// Renvoie `false` s'il était déjà dans cet état.
+    ///
+    /// # Errors
+    /// [`CoreError::UnknownSystem`], avec la liste des systèmes.
+    pub fn enable_system(&mut self, name: &str, enabled: bool) -> Result<bool, CoreError> {
+        self.refresh_system_names();
+        let found: Vec<String> = self
+            .all_names()
+            .into_iter()
+            .filter(|n| n == name || short_system_name(n) == name)
+            .collect();
+        if found.is_empty() {
+            let known: Vec<String> = self
+                .all_names()
+                .iter()
+                .map(|n| short_system_name(n))
+                .collect();
+            return Err(CoreError::UnknownSystem {
+                name: name.to_owned(),
+                known: known.join(", "),
+            });
+        }
+        let mut changed = false;
+        for name in found {
+            changed |= if enabled {
+                self.disabled.remove(&name)
+            } else {
+                self.disabled.insert(name)
+            };
+        }
+        self.stepping_dirty |= changed;
+        Ok(changed)
+    }
+
+    /// Remet à zéro les caches internes du moteur (départ d'une partie enregistrée).
+    pub(crate) fn reset_internal_caches(&mut self) {
+        self.sim_lod = crate::SimLodCache::default();
+    }
+
+    /// Ne lance pas les systèmes désactivés à ce tick (rien à faire s'il n'y en a pas).
+    fn apply_disabled(&mut self) {
+        if self.disabled.is_empty() {
+            if std::mem::take(&mut self.stepping_dirty) {
+                self.world.remove_resource::<Stepping>();
+            }
+            return;
+        }
+        if self.stepping_dirty || !self.world.contains_resource::<Stepping>() {
+            self.refresh_system_names();
+            let label = self.fixed.label();
+            let mut stepping = Stepping::new();
+            stepping.add_schedule(label).enable();
+            if let Ok(systems) = self.fixed.systems() {
+                for (key, system) in systems {
+                    if self.disabled.contains(&system.name().to_string()) {
+                        stepping.never_run_node(label, NodeId::System(key));
+                    }
+                }
+            }
+            self.world.insert_resource(stepping);
+            self.stepping_dirty = false;
+            let _ = self.world.run_system_cached(Stepping::begin_frame);
+        }
+        if let Some(mut stepping) = self.world.get_resource_mut::<Stepping>() {
+            stepping.continue_frame();
+        }
+        let _ = self.world.run_system_cached(Stepping::begin_frame);
+    }
+
+    /// Range les fautes attrapées et désactive les systèmes concernés.
+    fn collect_faults(&mut self) {
+        for caught in take_caught() {
+            let disabled = caught.system.is_some();
+            let name = short_system_name(caught.system.as_deref().unwrap_or(&caught.name));
+            if let Some(system) = caught.system {
+                self.disabled.insert(system);
+                self.stepping_dirty = true;
+            }
+            self.note_fault(&name, caught.message, disabled);
+        }
+    }
+
+    /// Lance une étape interne si elle est active ; une panique la désactive.
+    fn run_builtin(&mut self, name: &str, f: impl FnOnce(&mut Self)) {
+        if self.disabled.contains(name) {
+            return;
+        }
+        if let Some(message) = guarded(|| f(self)) {
+            self.disabled.insert(name.to_owned());
+            self.note_fault(name, message, true);
+        }
+    }
+
     /// Exécute exactement un tick logique.
+    ///
+    /// Un système qui panique n'arrête pas le tick : il est signalé dans [`SystemFaults`] et
+    /// désactivé (phase 111).
     pub fn tick(&mut self) {
+        self.record_before();
+        self.apply_disabled();
+        // Rien ne doit rester d'un autre moteur sur ce fil.
+        take_caught();
         let probe = alloc_probe_installed();
         let alloc_start = alloc_counters();
         let started = Instant::now();
         self.stage_times.clear();
         self.stage_allocs.clear();
-        snapshot_previous_transforms(&mut self.world);
+        self.run_builtin(BUILTIN[0], |e| snapshot_previous_transforms(&mut e.world));
         let t1 = Instant::now();
         self.stage_times.push(t1 - started);
         let alloc_t1 = alloc_counters();
         if probe {
             self.stage_allocs.push(alloc_t1.since(alloc_start));
         }
-        // Le monde est un champ public : s'il a été remplacé, la requête est recréée.
-        let world_id = self.world.id();
-        if self
-            .env_query
-            .as_ref()
-            .is_none_or(|(id, _)| *id != world_id)
-        {
-            self.env_query = Some((world_id, self.world.query()));
-        }
-        let dt = self.clock.step().as_secs_f32();
-        if let Some((_, query)) = self.env_query.as_mut() {
-            for mut env in query.iter_mut(&mut self.world) {
-                env.advance(dt);
-            }
-        }
+        self.run_builtin(BUILTIN[1], Self::advance_environments);
         let t2 = Instant::now();
         self.stage_times.push(t2 - t1);
         let alloc_env = alloc_counters();
         if probe {
             self.stage_allocs.push(alloc_env.since(alloc_t1));
         }
-        self.sim_lod.update(&mut self.world);
+        self.run_builtin(BUILTIN[2], |e| e.sim_lod.update(&mut e.world));
         let start = Instant::now();
         self.stage_times.push(start - t2);
         let alloc_t2 = alloc_counters();
@@ -259,7 +467,10 @@ impl Engine {
         self.fixed.run(&mut self.world);
         // Objets attachés (phase 110) : les enfants suivent leur parent avant l'affichage,
         // la sauvegarde et l'envoi réseau.
-        se_ecs::propagate_attachments(&mut self.world);
+        self.run_builtin("propagate_attachments", |e| {
+            se_ecs::propagate_attachments(&mut e.world);
+        });
+        self.collect_faults();
         let end = Instant::now();
         if let Some(clock) = self.world.get_resource::<StageClock>() {
             self.stage_times.extend_from_slice(&clock.times);
@@ -275,11 +486,7 @@ impl Engine {
             self.stage_allocs.push(alloc_counters().since(alloc_start));
         }
         if self.stage_names.len() != BUILTIN_STAGES + self.stages {
-            self.stage_names = vec![
-                "snapshot_previous_transforms".to_owned(),
-                "advance_environment".to_owned(),
-                "sim_lod".to_owned(),
-            ];
+            self.stage_names = BUILTIN.into_iter().map(str::to_owned).collect();
             self.stage_names.extend(self.stage_labels());
         }
         let mut profile = self
@@ -293,6 +500,25 @@ impl Engine {
         );
         let mut tick = self.world.get_resource_or_insert_with(Tick::default);
         tick.0 += 1;
+        self.record_after();
+    }
+
+    fn advance_environments(&mut self) {
+        // Le monde est un champ public : s'il a été remplacé, la requête est recréée.
+        let world_id = self.world.id();
+        if self
+            .env_query
+            .as_ref()
+            .is_none_or(|(id, _)| *id != world_id)
+        {
+            self.env_query = Some((world_id, self.world.query()));
+        }
+        let dt = self.clock.step().as_secs_f32();
+        if let Some((_, query)) = self.env_query.as_mut() {
+            for mut env in query.iter_mut(&mut self.world) {
+                env.advance(dt);
+            }
+        }
     }
 
     /// Exécute `n` ticks d'affilée (mode `step(n)`, tests).
@@ -357,6 +583,73 @@ mod tests {
         assert_eq!(engine.tick_count(), 20);
         let x = engine.world.get::<Transform>(e).unwrap().translation.x;
         assert!((x - 2.0).abs() < 1e-5, "2 m/s pendant 1 s : {x}");
+    }
+
+    fn fragile(world: &mut World) {
+        let tick = world.resource::<Tick>().0;
+        assert!(tick != 3, "division du fromage par zéro");
+    }
+
+    #[test]
+    fn a_panicking_system_is_reported_and_disabled_and_the_game_goes_on() {
+        let mut engine = Engine::new(20.0).unwrap();
+        engine.add_fixed_systems(fragile);
+        engine.add_fixed_systems(move_right);
+        let e = engine.world.spawn(Transform::IDENTITY).id();
+        engine.run_ticks(20);
+        assert_eq!(engine.tick_count(), 20);
+        let x = engine.world.get::<Transform>(e).unwrap().translation.x;
+        assert!((x - 2.0).abs() < 1e-5, "les autres systèmes tournent : {x}");
+        let faults = engine.faults();
+        assert_eq!(faults.total(), 1);
+        let fault = faults.last_of("fragile").unwrap();
+        assert_eq!((fault.tick, fault.disabled), (3, true));
+        assert!(fault.message.contains("fromage"), "{fault:?}");
+        assert_eq!(engine.disabled_systems(), ["fragile"]);
+        let off: Vec<String> = engine
+            .systems()
+            .into_iter()
+            .filter(|s| !s.enabled)
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(off, ["fragile"]);
+
+        // Un système ajouté pendant qu'un autre est désactivé tourne normalement.
+        engine.add_fixed_systems(move_right.before(fragile));
+        engine.run_ticks(10);
+        let x = engine.world.get::<Transform>(e).unwrap().translation.x;
+        assert!((x - 4.0).abs() < 1e-4, "{x}");
+
+        // Relancé, il tourne ; il est de nouveau arrêté s'il panique encore.
+        assert!(engine.enable_system("fragile", true).unwrap());
+        engine.run_ticks(5);
+        assert!(engine.disabled_systems().is_empty());
+        engine.world.insert_resource(Tick(3));
+        engine.run_ticks(2);
+        assert_eq!(engine.faults().total(), 2);
+        assert_eq!(engine.disabled_systems(), ["fragile"]);
+        let error = engine
+            .enable_system("absent", true)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("absent") && error.contains("move_right"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_missing_resource_disables_only_its_system() {
+        #[derive(Resource)]
+        struct Missing;
+        fn needs(_: Res<Missing>) {}
+        let mut engine = Engine::new(20.0).unwrap();
+        engine.add_fixed_systems(needs);
+        engine.add_fixed_systems(move_right);
+        let e = engine.world.spawn(Transform::IDENTITY).id();
+        engine.run_ticks(3);
+        assert_eq!(engine.disabled_systems(), ["needs"]);
+        assert!(engine.world.get::<Transform>(e).unwrap().translation.x > 0.2);
     }
 
     #[test]

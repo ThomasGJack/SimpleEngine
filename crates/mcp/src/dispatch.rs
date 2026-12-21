@@ -6,7 +6,7 @@ use se_command::{
     Command, CommandHistory, CommandSource, EntityId, IdAllocator, assign_ids, entity_by_id,
     existing_ids,
 };
-use se_core::{Engine, SCENE_VERSION, SceneFile};
+use se_core::{Engine, SceneFile};
 use se_ecs::bevy_ecs::{entity::Entity, world::World};
 use se_ecs::{Name, PARENT, Parent, SerializedComponents, children_of};
 use se_resources::{ResourceManager, ResourceManifest};
@@ -434,14 +434,8 @@ impl ToolContext<'_> {
         let path = safe_path(self.assets_root, rel, "sescene")?;
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("scène « {rel} » illisible : {e}"))?;
-        let mut scene: SceneFile =
-            serde_json::from_str(&text).map_err(|e| format!("scène « {rel} » invalide : {e}"))?;
-        if scene.version == 0 || scene.version > SCENE_VERSION {
-            return Err(format!(
-                "scène « {rel} » : version {} non prise en charge (versions lues : 1 à {SCENE_VERSION})",
-                scene.version
-            ));
-        }
+        let mut scene =
+            SceneFile::from_json(&text, &format!("« {rel} »")).map_err(|e| e.to_string())?;
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let mut commands: Vec<Command> = existing_ids(&mut self.engine.world)
             .into_iter()
@@ -775,7 +769,13 @@ impl ToolContext<'_> {
                 })
             })
             .collect();
-        let value = json!({ "scripts": scripts, "next_since": next, "commands": commands });
+        let value = json!({
+            "scripts": scripts,
+            "next_since": next,
+            "commands": commands,
+            // Phase 111 : paniques attrapées (détail : system_list).
+            "faults": self.faults_json(limit),
+        });
         Ok((vec![json_text(&value)], "logs lus".to_owned()))
     }
 
@@ -1034,6 +1034,7 @@ impl ToolContext<'_> {
             }
             other if let Some(out) = self.call_cine(client, other, args) => out,
             other if let Some(out) = self.call_building(client, other, args) => out,
+            other if let Some(out) = self.call_reliability(client, other, args) => out,
             other if let Some(out) = self.call_assetpipe(client, other, args) => out,
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_proc(client, other, args) => out,

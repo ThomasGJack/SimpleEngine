@@ -340,6 +340,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::deploy::defs());
     // Phase 59 : cinématiques, mode photo, replays.
     defs.extend(crate::cine::cine_tool_defs());
+    // Phase 111 : cœur increvable.
+    defs.extend(crate::reliability::defs());
     // Phase 60 : pipeline d'assets et prefabs.
     defs.extend(crate::assetpipe::assetpipe_tool_defs());
     // Phase 44 : voir la réflexion de l'IA.

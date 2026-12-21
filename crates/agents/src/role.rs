@@ -135,6 +135,10 @@ impl AgentRole {
                 "anim_generate",
             ],
             Self::Qa => &[
+                "system_list",
+                "session_record",
+                "session_stop",
+                "session_replay",
                 "query_entities",
                 "get_component",
                 "get_logs",

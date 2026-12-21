@@ -548,6 +548,13 @@ pub fn register_physics_components(registry: &mut ComponentRegistry) -> Result<(
 pub fn add_physics_systems(engine: &mut Engine, config: PhysicsConfig) {
     engine.world.insert_resource(config);
     engine.world.insert_resource(Physics::default());
+    // Partie rejouable (phase 111) : le monde rapier est refait depuis l'ECS au départ.
+    engine
+        .world
+        .get_resource_or_insert_with(se_core::SessionHooks::default)
+        .reset("physics2d", |world, _| {
+            world.insert_resource(Physics::default());
+        });
     engine.add_fixed_systems(physics_step);
 }
 
