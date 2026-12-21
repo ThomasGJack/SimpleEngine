@@ -18,10 +18,11 @@ struct HwOut {
 };
 
 // Deux faces : la normale est tournée vers la caméra. On regarde la normale interpolée et non
-// l'ordre des sommets : la simplification crée de minuscules triangles retournés qui, sinon,
-// feraient des points sombres.
+// l'ordre des sommets : la simplification crée de minuscules triangles retournés. Une face
+// seulement : la normale des sommets est gardée telle quelle (au bord de la silhouette elle
+// s'écarte un peu de la caméra, la retourner ferait des points sombres).
 fn facing(n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
-    if dot(n, params.camera.xyz - world) < 0.0 {
+    if params.flags.x != 0u && dot(n, params.camera.xyz - world) < 0.0 {
         return -n;
     }
     return n;

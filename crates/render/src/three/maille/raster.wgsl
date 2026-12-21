@@ -60,8 +60,10 @@ fn raster(wid: u32, t: u32, write_id: bool) {
     if area == 0 {
         return;
     }
-    // Écran (y vers le bas) : une face avant a une aire négative.
-    if params.flags.x == 0u && area > 0 {
+    // Écran (y vers le bas) : une face avant a une aire négative. Les triangles de moins
+    // d'un pixel ne sont jamais éliminés : la simplification par grille en retourne
+    // quelques-uns, et les retirer laisserait des points sombres sur la surface.
+    if params.flags.x == 0u && area > 512 {
         return;
     }
     let sign = select(-1, 1, area > 0);
