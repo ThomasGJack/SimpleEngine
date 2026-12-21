@@ -1007,7 +1007,7 @@ impl PostSettings {
         s.streaming.upload_mb = finite_or(s.streaming.upload_mb, 16.0).clamp(0.25, 1024.0);
         s.streaming.keep_seconds = finite_or(s.streaming.keep_seconds, 5.0).clamp(0.0, 3600.0);
         s.streaming.prefetch_m = finite_or(s.streaming.prefetch_m, 30.0).clamp(0.0, 10_000.0);
-        s.budget.target_ms = finite_or(s.budget.target_ms, 16.7).clamp(2.0, 1000.0);
+        s.budget.target_ms = finite_or(s.budget.target_ms, 16.7).clamp(0.01, 1000.0);
         s.budget.min_render_scale = finite_or(s.budget.min_render_scale, 0.5).clamp(0.25, 1.0);
         s.budget.far_update_m = finite_or(s.budget.far_update_m, 40.0).clamp(0.0, 100_000.0);
         s.shadows.cascades = s.shadows.cascades.clamp(1, 4);

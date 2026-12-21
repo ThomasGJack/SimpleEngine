@@ -232,8 +232,9 @@ fn budget_lowers_quality_when_frames_are_too_slow() {
     let instances = vec![ModelInstance::new(cube, Mat4::IDENTITY)];
     let mut post = PostSettings::preset(Quality::High);
     post.budget.enabled = true;
-    // Visée impossible (2 ms) : la qualité doit baisser d'au moins un palier.
-    post.budget.target_ms = 2.0;
+    // Visée impossible (0,01 ms, même pour le temps GPU d'une carte rapide qui fournit des
+    // horodatages) : la qualité doit baisser d'au moins un palier.
+    post.budget.target_ms = 0.01;
     let camera = Camera3d::look_at(Vec3::new(0.0, 1.0, 4.0), Vec3::ZERO);
     for i in 0..90 {
         r.draw_3d(&Frame3d {
