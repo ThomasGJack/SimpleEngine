@@ -11,9 +11,10 @@
 mod settings;
 
 pub use settings::{
-    AntiAliasing, Bloom, ColorGrading, ContactShadows, Culling, DepthOfField, EFFECT_NAMES,
-    Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality,
-    Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Streaming, Tonemap, Vignette,
+    AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
+    EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
+    Quality, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Streaming, Tonemap,
+    Vignette,
 };
 
 use glam::{Mat4, Vec3, Vec4};

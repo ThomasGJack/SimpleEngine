@@ -661,6 +661,19 @@ named_enum!(
     }
 );
 
+named_enum!(
+    /// Phase 97 : mode de présentation des images à l'écran.
+    PresentMode, "mode de présentation", {
+        /// Synchro verticale (pas de déchirure).
+        #[default]
+        Vsync = "vsync",
+        /// Synchro rapide (mailbox) : pas de déchirure, moins de latence ; repli vsync.
+        Fast = "fast",
+        /// Immédiat : latence minimale, déchirure possible ; repli fast puis vsync.
+        Immediate = "immediate",
+    }
+);
+
 /// Phase 24 : qualité et performance du rendu (une seule entité en porte un).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -684,6 +697,18 @@ pub struct AdvancedRendering {
     /// Ray tracing matériel demandé.
     #[serde(default)]
     pub raytracing: RayTracing,
+    /// Phase 97 : limite d'images par seconde (0 = aucune ; utile avec `present` = fast ou
+    /// immediate, ou pour économiser la batterie).
+    #[serde(default)]
+    pub fps_limit: f32,
+    /// Phase 97 : mode de présentation (`vsync`, `fast`, `immediate`). Absent = celui des
+    /// réglages du joueur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub present: Option<PresentMode>,
+    /// Phase 97 : images en attente d'affichage au plus (1 = latence minimale, 2 = défaut,
+    /// 3 = débit maximal).
+    #[serde(default = "AdvancedRendering::default_latency")]
+    pub frame_latency: u32,
 }
 
 impl Default for AdvancedRendering {
@@ -695,6 +720,9 @@ impl Default for AdvancedRendering {
             target_fps: 0.0,
             min_scale: Self::default_min_scale(),
             raytracing: RayTracing::Off,
+            fps_limit: 0.0,
+            present: None,
+            frame_latency: Self::default_latency(),
         }
     }
 }
@@ -708,6 +736,9 @@ impl AdvancedRendering {
     }
     fn default_min_scale() -> f32 {
         0.5
+    }
+    fn default_latency() -> u32 {
+        2
     }
 
     /// Vérifie les valeurs.
@@ -737,6 +768,18 @@ impl AdvancedRendering {
             return Err(format!(
                 "« target_fps » doit être entre 0 (échelle fixe) et 1000 (reçu {})",
                 self.target_fps
+            ));
+        }
+        if !(self.fps_limit == 0.0 || (10.0..=1000.0).contains(&self.fps_limit)) {
+            return Err(format!(
+                "« fps_limit » doit être 0 (aucune limite) ou entre 10 et 1000 (reçu {})",
+                self.fps_limit
+            ));
+        }
+        if !(1..=3).contains(&self.frame_latency) {
+            return Err(format!(
+                "« frame_latency » doit être 1, 2 ou 3 (reçu {})",
+                self.frame_latency
             ));
         }
         Ok(())

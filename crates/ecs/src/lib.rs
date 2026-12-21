@@ -58,17 +58,18 @@ pub use lights::{PointLight, ReflectionProbe};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d,
-    MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, RayTracing,
-    RenderStyle, Shading, Style, Upscaler,
+    MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, PresentMode,
+    RayTracing, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use registry::{ComponentRegistry, SerializedComponents};
 pub use render_settings::{
-    AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride, CullingOverride,
-    DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride, LueurModeOption,
-    LueurOverride, MotionBlurOverride, MyriadeOverride, ReflectionsOverride, RenderInfo,
-    RenderQuality, RenderSettings, ShadowFilterMode, ShadowsOverride, SimpleEffectOverride,
-    SsaoOverride, SsrOverride, StreamingOverride, TonemapMode, VignetteOverride,
+    AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
+    CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
+    LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, ReflectionsOverride,
+    RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode, ShadowsOverride,
+    SimpleEffectOverride, SsaoOverride, SsrOverride, StreamingOverride, TonemapMode,
+    VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;
