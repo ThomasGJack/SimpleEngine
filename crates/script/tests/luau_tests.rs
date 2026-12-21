@@ -62,3 +62,30 @@ fn failures_are_reported_with_line() {
     let missing = run_tests(&root, &registry(), Some("absent.test.luau"), None).unwrap_err();
     assert!(missing.to_string().contains("calc.test.luau"), "{missing}");
 }
+
+/// Phase 71 : Luau crée et règle des milliers de lumières (Myriade les affiche toutes).
+#[test]
+fn luau_drives_a_thousand_point_lights() {
+    let root = temp("myriade");
+    std::fs::write(
+        root.join("lumieres.test.luau"),
+        r#"test("mille lumières pilotées par Luau", function()
+  local ids = {}
+  for i = 1, 1000 do
+    ids[i] = entity.create({
+      Transform3d = { translation = { i * 2, 4, 0 } },
+      PointLight = { color = { 1, 0.7, 0.4 }, intensity = 8, range = 9, shadows = true },
+    })
+  end
+  entity.set(ids[500], "PointLight", { color = { 0.2, 0.5, 1 }, intensity = 2, range = 4, shadows = false })
+  local l = entity.get(ids[500], "PointLight")
+  expect(l.intensity).to_be(2)
+  expect(l.shadows).to_be(false)
+  expect(entity.get(ids[1000], "PointLight").shadows).to_be(true)
+end)
+"#,
+    )
+    .unwrap();
+    let report = run_tests(&root, &registry(), None, None).unwrap();
+    assert_eq!((report.passed, report.failed), (1, 0), "{report:#?}");
+}

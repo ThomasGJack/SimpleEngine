@@ -11,6 +11,7 @@
 //! Phase 33 : foules ([`CrowdSettings`], [`CrowdPriority`], [`CrowdOutfit`], [`CrowdStats`]).
 //! Phase 21 : [`ScatterField`] (champ d'occurrences massif : forêt d'un million d'arbres
 //! en un seul composant).
+//! Phase 72 : [`Maille`] (modèle à géométrie virtualisée, LOD continu).
 //! Phase 25 : composants 2D avancés ([`Light2d`], [`Occluder2d`], [`Tilemap`],
 //! [`ParallaxLayer`], [`Weather2d`], [`PixelStyle`], [`Billboard`]…).
 //!
@@ -32,6 +33,7 @@ mod environment;
 mod error;
 mod layers;
 mod lights;
+mod maille;
 mod material;
 mod material_text;
 mod registry;
@@ -57,6 +59,7 @@ pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
 pub use lights::{PointLight, ReflectionProbe};
+pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d,
     MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, RayTracing,
@@ -67,9 +70,9 @@ pub use registry::{ComponentRegistry, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride,
     DepthOfFieldOverride, ExposureOverride, GiOverride, LueurModeOption, LueurOverride,
-    MotionBlurOverride, ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings,
-    ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride,
-    TonemapMode, VignetteOverride,
+    MotionBlurOverride, MyriadeOverride, ReflectionsOverride, RenderInfo, RenderQuality,
+    RenderSettings, ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride,
+    SsrOverride, TonemapMode, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;
