@@ -75,6 +75,20 @@ pub struct MeshData {
     pub material: usize,
     /// Influences des os, une par sommet ; vide si le maillage n'est pas animé.
     pub skin: Vec<SkinVertex>,
+    /// Blend shapes (morph targets glTF) : décalages par sommet, appliqués sur le GPU avec un
+    /// poids par instance (phase 32).
+    pub morph_targets: Vec<MorphTarget>,
+}
+
+/// Blend shape (« shape key » de Blender, « morph target » de glTF) d'un maillage.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MorphTarget {
+    /// Nom (ex. « sourire ») : `extras.targetNames` du maillage glTF, sinon « morph N ».
+    pub name: String,
+    /// Décalage de position de chaque sommet (mètres).
+    pub positions: Vec<[f32; 3]>,
+    /// Décalage de normale de chaque sommet (zéros si absent du fichier).
+    pub normals: Vec<[f32; 3]>,
 }
 
 /// Modèle 3D complet en mémoire : maillages, matériaux, images.
@@ -194,6 +208,7 @@ impl ModelData {
             .or_else(|| gltf.scenes().next())
             .ok_or_else(|| fail("le fichier ne contient aucune scène".to_owned()))?;
         let (skeleton, _) = read_skeleton(&gltf, &scene, &buffers);
+        let target_names = morph_target_names(bytes);
         let skin_offsets: Vec<u32> = skeleton
             .skins
             .iter()
@@ -256,9 +271,31 @@ impl ModelData {
                         indices,
                         material: primitive.material().index().unwrap_or(default_material),
                         skin: Vec::new(),
+                        morph_targets: Vec::new(),
                     };
                     if normals.is_none() {
                         part.compute_flat_normals();
+                    }
+                    let names = target_names.get(&mesh.index());
+                    for (t, (positions, normals, _)) in reader.read_morph_targets().enumerate() {
+                        let count = part.vertices.len();
+                        let positions: Vec<[f32; 3]> =
+                            positions.map_or_else(|| vec![[0.0; 3]; count], Iterator::collect);
+                        let normals: Vec<[f32; 3]> =
+                            normals.map_or_else(|| vec![[0.0; 3]; count], Iterator::collect);
+                        if positions.len() != count || normals.len() != count {
+                            return Err(fail(format!(
+                                "« {name} » : blend shape n° {t} de {} sommets pour {count}",
+                                positions.len()
+                            )));
+                        }
+                        part.morph_targets.push(MorphTarget {
+                            name: names
+                                .and_then(|n| n.get(t).cloned())
+                                .unwrap_or_else(|| format!("morph {t}")),
+                            positions,
+                            normals,
+                        });
                     }
                     let skin_offset = node
                         .skin()
@@ -368,6 +405,7 @@ impl ModelData {
                 indices,
                 material: 0,
                 skin: Vec::new(),
+                morph_targets: Vec::new(),
             }],
             materials: vec![MaterialData {
                 name: name.to_owned(),
@@ -400,6 +438,19 @@ impl ModelData {
             })
     }
 
+    /// Noms de toutes les blend shapes du modèle (union des maillages, ordre d'apparition).
+    /// C'est l'ordre des poids attendus par [`super::ModelInstance::morph_weights`].
+    #[must_use]
+    pub fn morph_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for target in self.meshes.iter().flat_map(|m| m.morph_targets.iter()) {
+            if !names.contains(&target.name) {
+                names.push(target.name.clone());
+            }
+        }
+        names
+    }
+
     /// Nombre total de triangles.
     #[must_use]
     pub fn triangle_count(&self) -> usize {
@@ -414,6 +465,15 @@ impl MeshData {
             return;
         }
         let normal_matrix = Mat3::from_mat4(matrix).inverse().transpose();
+        let linear = Mat3::from_mat4(matrix);
+        for target in &mut self.morph_targets {
+            for d in &mut target.positions {
+                *d = (linear * Vec3::from(*d)).to_array();
+            }
+            for d in &mut target.normals {
+                *d = (normal_matrix * Vec3::from(*d)).to_array();
+            }
+        }
         let flips = matrix.determinant() < 0.0;
         for v in &mut self.vertices {
             v.position = matrix.transform_point3(Vec3::from(v.position)).to_array();
@@ -423,7 +483,7 @@ impl MeshData {
         }
         if flips {
             // Une échelle négative retourne les triangles : on rétablit le sens anti-horaire.
-            for tri in self.indices.chunks_exact_mut(3) {
+            for tri in self.indices.as_chunks_mut::<3>().0 {
                 tri.swap(1, 2);
             }
         }
@@ -432,7 +492,7 @@ impl MeshData {
     /// Calcule des normales par face (maillages exportés sans normales).
     pub fn compute_flat_normals(&mut self) {
         let mut normals = vec![Vec3::ZERO; self.vertices.len()];
-        for tri in self.indices.chunks_exact(3) {
+        for tri in self.indices.as_chunks::<3>().0 {
             let [a, b, c] =
                 [tri[0], tri[1], tri[2]].map(|i| Vec3::from(self.vertices[i as usize].position));
             let n = (b - a).cross(c - a);
@@ -446,6 +506,48 @@ impl MeshData {
     }
 }
 
+/// Noms des blend shapes par maillage (`meshes[i].extras.targetNames`), lus directement dans
+/// le JSON du `.glb` (le crate `gltf` est compilé sans la fonction « extras »).
+fn morph_target_names(bytes: &[u8]) -> std::collections::HashMap<usize, Vec<String>> {
+    let mut out = std::collections::HashMap::new();
+    let read_u32 = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .and_then(|b| b.try_into().ok())
+            .map(u32::from_le_bytes)
+    };
+    // En-tête glb (12 octets) puis premier bloc : longueur, type « JSON ».
+    let (Some(len), Some(kind)) = (read_u32(12), read_u32(16)) else {
+        return out;
+    };
+    if kind != 0x4E4F_534A {
+        return out;
+    }
+    let Some(json) = bytes.get(20..20 + len as usize) else {
+        return out;
+    };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(json) else {
+        return out;
+    };
+    if let Some(meshes) = value.get("meshes").and_then(|m| m.as_array()) {
+        for (i, mesh) in meshes.iter().enumerate() {
+            if let Some(names) = mesh
+                .pointer("/extras/targetNames")
+                .and_then(|n| n.as_array())
+            {
+                out.insert(
+                    i,
+                    names
+                        .iter()
+                        .map(|n| n.as_str().unwrap_or_default().to_owned())
+                        .collect(),
+                );
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,7 +559,7 @@ mod tests {
         let (min, max) = cube.bounds().unwrap();
         assert_eq!((min, max), (Vec3::splat(-1.0), Vec3::splat(1.0)));
         let mesh = &cube.meshes[0];
-        for tri in mesh.indices.chunks_exact(3) {
+        for tri in mesh.indices.as_chunks::<3>().0 {
             let [a, b, c] =
                 [tri[0], tri[1], tri[2]].map(|i| Vec3::from(mesh.vertices[i as usize].position));
             let face_normal = (b - a).cross(c - a).normalize();

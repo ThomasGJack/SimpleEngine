@@ -1,0 +1,305 @@
+//! Outils MCP du rendu HDR et du post-traitement (phase 19) : `get_render_settings`,
+//! `set_render_quality`, `set_render_effect` ; ombres / GI / reflets (effets de la phase 20) ;
+//! éclairage global dynamique Lueur (effet `lueur`, état par `get_lueur`, phase 70).
+//! L'heure (cycle jour / nuit) se règle avec `set_time_of_day` (composant `Environment`,
+//! phase 22).
+//!
+//! Les réglages vivent dans le composant `RenderSettings` d'une entité de la scène : chaque
+//! changement passe par `Command::SetComponent` (ou `CreateEntity` la première fois), il est
+//! donc annulable, journalisé et sauvegardé avec la scène.
+
+use se_command::{Command, EntityId, entity_by_id, existing_ids};
+use se_ecs::{RenderInfo, RenderQuality, RenderSettings, SerializedComponents};
+use serde_json::{Map, Value, json};
+
+use crate::dispatch::{Out, arg_str, json_text};
+use crate::tools::{ToolDef, object};
+use crate::{Permission, ToolContext};
+
+/// Effets réglables par `set_render_effect` (clés du composant `RenderSettings`).
+pub(crate) const EFFECTS: [&str; 20] = [
+    "render_scale",
+    "anti_aliasing",
+    "msaa",
+    "sharpen",
+    "tonemap",
+    "exposure",
+    "bloom",
+    "color_grading",
+    "vignette",
+    "grain",
+    "chromatic_aberration",
+    "depth_of_field",
+    "motion_blur",
+    "ssao",
+    "ssr",
+    "shadows",
+    "contact_shadows",
+    "gi",
+    "reflections",
+    "lueur",
+];
+
+macro_rules! effect_help {
+    () => {
+        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, lut (PNG bande N tuiles N×N relative aux assets), lut_strength}, vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity, samples}, ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur)"
+    };
+}
+
+const EFFECT_HELP: &str = effect_help!();
+
+/// Définitions des outils de rendu.
+#[must_use]
+pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
+    use Permission::{Read, Scenes};
+    vec![
+        ToolDef {
+            name: "get_render_settings",
+            description: "Réglages de rendu 3D (HDR, post-traitement) : préréglage et surcharges de la scène (composant RenderSettings), réglages effectifs complets appliqués à la dernière image, GPU détecté et préréglage conseillé. Faire une capture (screenshot) d'abord si « effective » est absent.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "get_lueur",
+            description: "État de Lueur (éclairage global dynamique, phase 70) après la dernière image : actif ou non, rayons « matériel » (RT, TLAS) ou « logiciel » (champ de distance) et pourquoi, volumes (origine, taille d'un voxel), sondes, rayons par image, reconstructions du champ, réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_render_effect {\"effect\": \"lueur\", ...}.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "set_render_quality",
+            description: "Choisit le préréglage de qualité du rendu : \"auto\" (selon le GPU : iGPU → low, GPU dédié → high), \"low\", \"medium\", \"high\", \"ultra\". Par défaut efface les surcharges d'effets ; `keep_overrides: true` les garde. Annulable. Vérifier avec screenshot.",
+            schema: object(
+                json!({
+                    "quality": { "type": "string", "enum": ["auto", "low", "medium", "high", "ultra"] },
+                    "keep_overrides": { "type": "boolean" }
+                }),
+                &["quality"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "set_render_effect",
+            description: concat!(
+                "Règle un effet de rendu par-dessus le préréglage. `effect` : nom de l'effet ; `settings` : objet des seuls champs à changer (fusionné avec la surcharge existante ; un champ à null revient au préréglage), ou valeur simple pour anti_aliasing / msaa / render_scale / sharpen / tonemap, ou null pour revenir au préréglage. Effets : ",
+                effect_help!(),
+                ". Ex. {\"effect\": \"bloom\", \"settings\": {\"enabled\": true, \"intensity\": 0.3}}. Annulable. Vérifier avec screenshot."
+            ),
+            schema: object(
+                json!({
+                    "effect": { "type": "string", "enum": EFFECTS },
+                    "settings": { "description": "Objet partiel, valeur simple, ou null" }
+                }),
+                &["effect", "settings"],
+            ),
+            permission: Scenes,
+        },
+    ]
+}
+
+impl ToolContext<'_> {
+    /// Entité qui porte `RenderSettings` (la première), avec sa valeur.
+    fn render_settings_entity(&mut self) -> Option<(EntityId, RenderSettings)> {
+        let world = &mut self.engine.world;
+        existing_ids(world).into_iter().find_map(|id| {
+            let entity = entity_by_id(world, id).ok()?;
+            world.get::<RenderSettings>(entity).map(|s| (id, s.clone()))
+        })
+    }
+
+    /// Écrit le composant (création d'une entité « Rendu » s'il n'existe pas encore).
+    fn write_render_settings(
+        &mut self,
+        client: &str,
+        tool: &str,
+        settings: &RenderSettings,
+    ) -> Result<Value, String> {
+        let value = serde_json::to_value(settings).map_err(|e| e.to_string())?;
+        match self.render_settings_entity() {
+            Some((id, _)) => self.execute(
+                client,
+                tool,
+                Command::SetComponent {
+                    id,
+                    name: "RenderSettings".to_owned(),
+                    value,
+                },
+            ),
+            None => {
+                let mut components = SerializedComponents::new();
+                components.insert("Name".to_owned(), json!("Rendu"));
+                components.insert("RenderSettings".to_owned(), value);
+                self.execute(
+                    client,
+                    tool,
+                    Command::CreateEntity {
+                        id: None,
+                        components,
+                        scene_order: None,
+                    },
+                )
+            }
+        }
+    }
+
+    fn get_render_settings(&mut self) -> Out {
+        let current = self.render_settings_entity();
+        let info = self.engine.world.get_resource::<RenderInfo>().cloned();
+        let value = json!({
+            "entity": current.as_ref().map(|(id, _)| id.0),
+            "scene_settings": current.as_ref().map(|(_, s)| serde_json::to_value(s).unwrap_or_default()),
+            "effective": info.as_ref().map(|i| i.effective.clone()),
+            "gpu": info.as_ref().map(|i| i.gpu.clone()),
+            "detected_quality": info.as_ref().map(|i| i.detected_quality.clone()),
+            "error": info.as_ref().and_then(|i| i.error.clone()),
+            "effects": EFFECTS,
+        });
+        let quality = current.as_ref().and_then(|(_, s)| s.quality).map_or(
+            "auto (aucun composant)".to_owned(),
+            |q| {
+                serde_json::to_value(q)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_default()
+            },
+        );
+        let summary = format!(
+            "préréglage {quality}{}",
+            info.map_or(String::new(), |i| format!(
+                ", GPU {} (conseillé : {})",
+                i.gpu, i.detected_quality
+            ))
+        );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn get_lueur(&mut self) -> Out {
+        let current = self.render_settings_entity();
+        let info = self.engine.world.get_resource::<RenderInfo>().cloned();
+        let Some(info) = info else {
+            return Err(
+                "aucune image 3D rendue : faire une capture (screenshot) d'une scène 3D d'abord"
+                    .to_owned(),
+            );
+        };
+        let state = info.lueur.clone();
+        let value = json!({
+            "state": state,
+            "effective": info.effective.get("lueur").cloned(),
+            "scene_override": current
+                .as_ref()
+                .and_then(|(_, s)| s.lueur.as_ref())
+                .map(|l| serde_json::to_value(l).unwrap_or_default()),
+            "gpu": info.gpu,
+        });
+        let active = state.get("active").and_then(Value::as_bool) == Some(true);
+        let summary = if active {
+            format!(
+                "Lueur active, rayons {} ({} sondes, {} rayons par image)",
+                state.get("tracing").and_then(Value::as_str).unwrap_or("?"),
+                state.get("probes").and_then(Value::as_u64).unwrap_or(0),
+                state
+                    .get("rays_per_frame")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0),
+            )
+        } else {
+            format!(
+                "Lueur coupée : {}",
+                state
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .filter(|r| !r.is_empty())
+                    .unwrap_or(
+                        "désactivée dans les réglages (préréglage bas ou lueur.enabled = false)"
+                    )
+            )
+        };
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn set_render_quality(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let text = arg_str(args, "quality")?;
+        let quality = RenderQuality::parse(text).ok_or_else(|| {
+            format!(
+                "préréglage « {text} » inconnu ; préréglages : {}",
+                RenderQuality::NAMES
+            )
+        })?;
+        let keep = args.get("keep_overrides").and_then(Value::as_bool) == Some(true);
+        let mut settings = match (keep, self.render_settings_entity()) {
+            (true, Some((_, s))) => s,
+            _ => RenderSettings::default(),
+        };
+        settings.quality = Some(quality);
+        let out = self.write_render_settings(client, "set_render_quality", &settings)?;
+        let summary = format!("préréglage de rendu : {text}");
+        Ok((vec![json_text(&out)], summary))
+    }
+
+    fn set_render_effect(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let effect = arg_str(args, "effect")?;
+        if !EFFECTS.contains(&effect) {
+            return Err(format!(
+                "effet « {effect} » inconnu ; effets : {}",
+                EFFECTS.join(", ")
+            ));
+        }
+        let patch = args
+            .get("settings")
+            .cloned()
+            .ok_or("argument « settings » manquant (objet partiel, valeur simple ou null)")?;
+        let current = self
+            .render_settings_entity()
+            .map(|(_, s)| s)
+            .unwrap_or_default();
+        let mut value = serde_json::to_value(&current).map_err(|e| e.to_string())?;
+        let Some(map) = value.as_object_mut() else {
+            return Err("composant RenderSettings illisible".to_owned());
+        };
+        match (map.get_mut(effect), patch) {
+            (_, Value::Null) => {
+                map.remove(effect);
+            }
+            (Some(Value::Object(existing)), Value::Object(fields)) => {
+                for (k, v) in fields {
+                    if v.is_null() {
+                        existing.remove(&k);
+                    } else {
+                        existing.insert(k, v);
+                    }
+                }
+            }
+            (_, patch) => {
+                map.insert(effect.to_owned(), patch);
+            }
+        }
+        let settings: RenderSettings = serde_json::from_value(value).map_err(|e| {
+            format!("réglage « {effect} » refusé : {e}. Champs possibles : {EFFECT_HELP}")
+        })?;
+        let out = self.write_render_settings(client, "set_render_effect", &settings)?;
+        let now = serde_json::to_value(&settings)
+            .ok()
+            .and_then(|v| v.get(effect).cloned())
+            .unwrap_or(Value::Null);
+        let summary = format!("effet {effect} : {now}");
+        Ok((
+            vec![json_text(&json!({ "result": out, effect: now }))],
+            summary,
+        ))
+    }
+
+    pub(crate) fn call_render(
+        &mut self,
+        client: &str,
+        tool: &str,
+        args: &Map<String, Value>,
+    ) -> Option<Out> {
+        Some(match tool {
+            "get_render_settings" => self.get_render_settings(),
+            "get_lueur" => self.get_lueur(),
+            "set_render_quality" => self.set_render_quality(client, args),
+            "set_render_effect" => self.set_render_effect(client, args),
+            _ => return None,
+        })
+    }
+}

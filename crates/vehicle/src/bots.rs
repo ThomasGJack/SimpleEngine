@@ -1,0 +1,236 @@
+//! Bots conducteurs (côté serveur) : vont de point en point au hasard dans leur zone, de
+//! façon déterministe. Une seule fonction, [`ai_input`], produit l'entrée du tick : la même
+//! que celle d'un joueur, donc la même physique.
+
+use glam::{Vec2, Vec3};
+use se_net::MoveInput;
+
+use crate::components::VehicleAi;
+use crate::controls::{
+    BUTTON_JUMP, BUTTON_SPRINT, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, drive_input,
+};
+use crate::ground::{Ground, water_depth};
+use crate::params::VehicleParams;
+use crate::physics::wrap_angle;
+use crate::state::{FLAG_GROUNDED, VehicleState};
+
+/// Distance (m) à laquelle un point visé est atteint.
+const REACHED: f32 = 12.0;
+/// Ticks avant d'abandonner un point visé (bloqué contre une rive…).
+const GIVE_UP_TICKS: u32 = 900;
+
+fn next_u32(rng: &mut u64) -> u32 {
+    // xorshift64* : déterministe et suffisant pour des bots.
+    let mut x = *rng;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    *rng = x;
+    (x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) as u32
+}
+
+fn unit(rng: &mut u64) -> f32 {
+    next_u32(rng) as f32 / u32::MAX as f32
+}
+
+impl VehicleAi {
+    /// Bot n° `index` dans la zone [`min`, `max`] (x, z).
+    #[must_use]
+    pub fn new(index: u64, min: Vec2, max: Vec2) -> Self {
+        let mut rng = index
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(0xD1B5_4A32_D192_ED03);
+        if rng == 0 {
+            rng = 1;
+        }
+        let mut ai = Self {
+            rng,
+            area_min: min.min(max),
+            area_max: max.max(min),
+            ..Self::default()
+        };
+        ai.cruise_altitude = 90.0 + unit(&mut ai.rng) * 100.0;
+        ai
+    }
+
+    /// Point au hasard dans la zone.
+    pub fn random_point(&mut self) -> Vec2 {
+        let t = Vec2::new(unit(&mut self.rng), unit(&mut self.rng));
+        self.area_min + (self.area_max - self.area_min) * t
+    }
+
+    fn pick_target(&mut self, params: &VehicleParams, ground: &dyn Ground) {
+        self.ticks = 0;
+        // Un bateau ne vise que de l'eau (16 essais, sinon il reste où il est).
+        for _ in 0..16 {
+            let p = self.random_point();
+            let ok = match params {
+                VehicleParams::Boat(b) => water_depth(ground, p.x, p.y) > b.draft * 2.0,
+                _ => true,
+            };
+            if ok {
+                self.target = p;
+                return;
+            }
+        }
+    }
+}
+
+/// Signe de la commande qui ramène `value` vers `target` (zone morte ± `dead`).
+fn toward(value: f32, target: f32, dead: f32) -> i8 {
+    if value < target - dead {
+        1
+    } else if value > target + dead {
+        -1
+    } else {
+        0
+    }
+}
+
+/// Entrée du tick pour un bot (met à jour son point visé).
+pub fn ai_input(
+    ai: &mut VehicleAi,
+    params: &VehicleParams,
+    state: &VehicleState,
+    ground: &dyn Ground,
+) -> MoveInput {
+    let here = Vec2::new(state.position.x, state.position.z);
+    ai.ticks += 1;
+    if ai.target == Vec2::ZERO || here.distance(ai.target) < REACHED || ai.ticks > GIVE_UP_TICKS {
+        ai.pick_target(params, ground);
+    }
+    let to = ai.target - here;
+    // Cap voulu : avant = (−sin lacet, −cos lacet) dans le plan (x, z).
+    let desired = (-to.x).atan2(-to.y);
+    let error = wrap_angle(desired - state.yaw);
+    // x = +1 tourne à droite (lacet qui diminue).
+    let steer = toward(-error, 0.0, 0.08);
+    match params {
+        VehicleParams::Car(_) | VehicleParams::Moto(_) => {
+            let sharp = error.abs() > 0.9 && state.ground_speed() > 12.0;
+            drive_input(if sharp { 0 } else { 1 }, steer, 0)
+        }
+        VehicleParams::Boat(b) => {
+            // Regard 3 s devant : rive proche → on coupe les gaz (marche arrière) et on vire.
+            let ahead = state.ground_speed().max(4.0) * 3.0;
+            let fwd = Vec2::new(-state.yaw.sin(), -state.yaw.cos());
+            let probe = here + fwd * ahead;
+            if water_depth(ground, probe.x, probe.y) <= b.draft * 2.0 {
+                // Marche arrière (gouvernail inversé) jusqu'à retrouver de l'eau devant.
+                let turn = if steer == 0 { 1 } else { steer };
+                return drive_input(-1, -turn, 0);
+            }
+            drive_input(1, steer, 0)
+        }
+        VehicleParams::Horse(h) => {
+            let mut buttons = 0;
+            if state.stamina > 0.6 {
+                buttons |= BUTTON_SPRINT;
+            }
+            // Petit saut de temps en temps (front montant : un tick sur 2).
+            if ai.ticks % 160 < 2 && ai.ticks.is_multiple_of(2) && state.speed > h.walk_speed {
+                buttons |= BUTTON_JUMP;
+            }
+            drive_input(1, steer, buttons)
+        }
+        VehicleParams::Plane(p) => {
+            if state.flags & FLAG_GROUNDED != 0 && state.position.y < ai.cruise_altitude - 20.0 {
+                // Décollage dans l'axe : plein gaz, manche tiré à la vitesse de rotation.
+                let pull = if state.speed > p.lift_speed * 0.9 {
+                    1
+                } else {
+                    0
+                };
+                return drive_input(pull, 0, BUTTON_THROTTLE_UP);
+            }
+            let altitude = state.position.y;
+            let climb = ((ai.cruise_altitude - altitude) * 0.01).clamp(-0.15, 0.2);
+            let pitch_cmd = toward(state.pitch, climb, 0.02);
+            let bank = (error * 1.2).clamp(-0.6, 0.6);
+            // Roulis positif = virage à gauche ; x = +1 incline à droite.
+            let roll_cmd = -toward(state.roll, bank, 0.05);
+            let buttons = if state.throttle < 0.75 {
+                BUTTON_THROTTLE_UP
+            } else if state.throttle > 0.85 {
+                BUTTON_THROTTLE_DOWN
+            } else {
+                0
+            };
+            drive_input(pitch_cmd, roll_cmd, buttons)
+        }
+    }
+}
+
+/// Position et cap de départ du bot n° `index` (graine) : point de sa zone, posé au sol
+/// (sur l'eau pour un bateau, en vol pour un avion).
+#[must_use]
+pub fn bot_start(ai: &mut VehicleAi, params: &VehicleParams, ground: &dyn Ground) -> (Vec3, f32) {
+    let mut at = ai.random_point();
+    if let VehicleParams::Boat(b) = params {
+        for _ in 0..32 {
+            if water_depth(ground, at.x, at.y) > b.draft * 2.0 {
+                break;
+            }
+            at = ai.random_point();
+        }
+    }
+    let yaw = (unit(&mut ai.rng) - 0.5) * std::f32::consts::TAU;
+    let y = match params {
+        VehicleParams::Plane(_) => ai.cruise_altitude,
+        _ => crate::physics::resting_height(params, ground, at),
+    };
+    (Vec3::new(at.x, y, at.y), yaw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ground::{Lake, SimpleGround};
+    use crate::params::VehicleKind;
+    use crate::physics::{initial_state, step};
+
+    #[test]
+    fn bots_reach_targets_and_planes_stay_airborne() {
+        let lake = SimpleGround::flat().with_lake(Lake {
+            min: Vec2::new(-150.0, -150.0),
+            max: Vec2::new(150.0, 150.0),
+            level: 0.0,
+            depth: 3.0,
+        });
+        let land = SimpleGround::flat().with_hills(2.0, 90.0);
+        for kind in VehicleKind::ALL {
+            let g = if kind == VehicleKind::Boat {
+                &lake
+            } else {
+                &land
+            };
+            let params = VehicleParams::default_for(kind);
+            let (min, max) = (Vec2::splat(-140.0), Vec2::splat(140.0));
+            let mut ai = VehicleAi::new(7, min, max);
+            let (start, yaw) = bot_start(&mut ai, &params, g);
+            let mut s = initial_state(&params, g, Vec2::new(start.x, start.z), Some(start.y), yaw);
+            let mut reached = 0;
+            let mut last_target = ai.target;
+            let mut min_alt = f32::MAX;
+            for _ in 0..2400 {
+                let input = ai_input(&mut ai, &params, &s, g);
+                if ai.target != last_target {
+                    reached += 1;
+                    last_target = ai.target;
+                }
+                s = step(&params, &s, input, g, 0.05);
+                min_alt = min_alt.min(s.position.y);
+            }
+            assert!(reached >= 2, "{kind:?} : {reached} points atteints, {s:?}");
+            if kind == VehicleKind::Plane {
+                assert!(min_alt > 40.0, "l'avion bot vole : altitude min {min_alt}");
+            }
+            if kind == VehicleKind::Boat {
+                assert!(
+                    water_depth(g, s.position.x, s.position.z) > 0.0,
+                    "{s:?} {ai:?}"
+                );
+            }
+        }
+    }
+}

@@ -86,7 +86,7 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
-                            --project, --achievement";
+                            --project, --achievement, --ui";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -129,6 +129,8 @@ struct Options {
     pak: Option<PathBuf>,
     project: Option<PathBuf>,
     achievement: Option<String>,
+    /// Écran d'UI en jeu ouvert au démarrage (`assets/ui/<nom>.seui`).
+    ui: Option<String>,
     /// Jeu résolu (archive ou projet) : titre, Steam, réglages du joueur.
     game: Option<GameSource>,
 }
@@ -171,6 +173,7 @@ impl Options {
             pak: None,
             project: None,
             achievement: None,
+            ui: None,
             game: None,
         };
         let mut args = std::env::args().skip(1);
@@ -262,6 +265,9 @@ impl Options {
                     options.achievement =
                         Some(args.next().context("--achievement attend un identifiant")?);
                 }
+                "--ui" => {
+                    options.ui = Some(args.next().context("--ui attend un nom d'écran, ex. hud")?);
+                }
                 other if other.starts_with("--") => {
                     bail!("option « {other} » inconnue ; options : {OPTIONS_LIST}")
                 }
@@ -294,6 +300,10 @@ impl Options {
             }
             if self.assets.is_none() {
                 self.assets = Some(game.assets.clone());
+            }
+            // Phase 69 : ressources embarquées dans le jeu (`resources` du .seproj).
+            if self.resources.is_none() && !game.project.resources.is_empty() {
+                self.resources = Some(game.assets.join(se_build::RESOURCES_DIR));
             }
             if !self.filter_explicit {
                 self.filter = game.project.filter.parse()?;
@@ -381,13 +391,41 @@ fn build_engine(options: &Options) -> Result<Engine> {
     register_script_component(&mut engine.registry)?;
     register_physics_components(&mut engine.registry)?;
     se_physics::register_physics3d_components(&mut engine.registry)?;
+    // Animation avancée (phase 31) : composants connus des scripts et des scènes.
+    se_anim::register_anim_components(&mut engine.registry)?;
     // Pixel art : animations de spritesheets (.seanim relus à chaud).
     register_pixel_components(&mut engine.registry)?;
+    // Personnages modulaires (phase 32) : composants, lip sync, aperçu GPU paresseux (MCP).
+    se_character::install_character(&mut engine)?;
+    client::character_view::install_preview(&mut engine.world, asset_root(options));
+    engine
+        .world
+        .insert_non_send(client::cloth_view::ClothSystem::new(asset_root(options)));
     se_audio::register_audio_components(&mut engine.registry)?;
+    // Phase 28 : PNJ (navigation), villes et végétation.
+    se_mcp::install_populate(&mut engine)?;
+    // Phase 69 : mini IA (cerveaux, mini vies, dialogues) avant l'hôte de scripts. Les
+    // cerveaux sont relatifs aux ressources, les modèles de dialogue aux assets.
+    let brain_root = options
+        .resources
+        .clone()
+        .unwrap_or_else(|| asset_root(options).join("resources"));
+    se_brain::install_brains(&mut engine, brain_root)?;
+    se_brain::living::install_living(&mut engine)?;
+    se_brain::talk::ecs::install_talk_engine(&mut engine, &asset_root(options))?;
+    se_terrain::register_terrain_components(&mut engine.registry)?;
     engine
         .world
         .insert_resource(AnimLibrary::new(asset_root(options)));
     engine.add_fixed_systems(animate_sprites);
+    // Gameplay prêt à l'emploi (phases 48+) : définitions lues dans les ressources.
+    let data_root = options
+        .resources
+        .clone()
+        .unwrap_or_else(|| asset_root(options).join("resources"));
+    for e in se_gameplay::install(&mut engine, se_gameplay::GameplayConfig::new(data_root))? {
+        say!("données de gameplay : {e}");
+    }
     if let Some(dir) = &options.resources {
         // Ressources : les scripts vivent dans les ressources, l'hôte a leur dossier pour racine.
         let mut manager = ResourceManager::scan(dir.clone(), Side::Local)?;
@@ -429,6 +467,11 @@ fn build_engine(options: &Options) -> Result<Engine> {
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+    // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
+    se_anim::install_anim(&mut engine, asset_root(options), true)?;
+    engine
+        .world
+        .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
     say!(
@@ -690,10 +733,14 @@ struct App {
     engine: Engine,
     textures: SceneTextures,
     models: SceneModels,
+    /// Phase 25 : rendu 2D éclairé (lumières, tilemaps, parallax, météo, pixel art).
+    lit2d: Option<(se_render2d::Renderer2d, client::view2d::Scene2d)>,
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
     camera: Camera2d,
     camera_fitted: bool,
+    /// Phase 43 : textes `UiLabel` par-dessus la scène.
+    hud: client::hud::Hud,
     last_frame: Instant,
     started: Instant,
     fps_window: Instant,
@@ -716,6 +763,11 @@ struct App {
     platform: Option<Platform>,
     /// Actions, audio et traductions des scripts (phase 7).
     game_io: client::game_io::GameIo,
+    /// UI en jeu (écrans `.seui`, phase 56).
+    game_ui: Option<client::game_ui::GameUi>,
+    cursor: Option<Vec2>,
+    cursor_moved: bool,
+    click: bool,
     error: Option<anyhow::Error>,
 }
 
@@ -753,6 +805,11 @@ impl App {
         for message in game_io.messages.drain(..) {
             say!("{message}");
         }
+        let (game_ui, ui_messages) =
+            client::game_ui::GameUi::load(&mut engine.world, &asset_root, options.ui.as_deref());
+        for message in ui_messages {
+            say!("{message}");
+        }
         let mut textures = SceneTextures::new(asset_root.clone());
         let mut mcp = mcp;
         let streamer = streamer.map(|(streamer, report)| {
@@ -767,10 +824,16 @@ impl App {
         let console = start_console(&options);
         Self {
             game_io,
+            game_ui,
+            cursor: None,
+            cursor_moved: false,
+            click: false,
             options,
             engine,
             textures,
-            models: SceneModels::new(asset_root),
+            models: SceneModels::new(asset_root.clone()),
+            lit2d: None,
+            hud: client::hud::Hud::new(asset_root.clone()),
             window: None,
             renderer: None,
             camera: Camera2d::default(),
@@ -922,6 +985,46 @@ impl App {
         self.camera.view_height = (self.camera.view_height * factor).clamp(0.5, 1000.0);
     }
 
+    /// Image d'une scène 2D avancée (phase 25) avec `se_render2d`.
+    fn render_lit_2d(&mut self, alpha: f32) -> Result<FrameStatus> {
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(FrameStatus::Skipped);
+        };
+        let filter = self.options.filter;
+        let root = self.textures.asset_root().to_path_buf();
+        let (r2d, scene) = self.lit2d.get_or_insert_with(|| {
+            let mut r2d = se_render2d::Renderer2d::new(renderer.gpu(), renderer.format());
+            r2d.set_default_filter(filter);
+            (r2d, client::view2d::Scene2d::new(root))
+        });
+        let now = Instant::now();
+        if now.duration_since(self.last_reload_check) >= TEXTURE_RELOAD_INTERVAL {
+            self.last_reload_check = now;
+            scene.reload_changed(r2d, renderer.gpu());
+        }
+        let time = client::view2d::scene_time(&self.engine);
+        let content = scene.collect(
+            &mut self.engine.world,
+            &self.engine.registry,
+            alpha,
+            time,
+            r2d,
+            renderer.gpu(),
+        )?;
+        let (w, h) = renderer.size();
+        let aspect = w.max(1) as f32 / h.max(1) as f32;
+        if !self.camera_fitted {
+            self.camera = client::view2d::fit_camera(&content, aspect, None, None);
+            self.camera_fitted = true;
+        }
+        let sprites = content.sprites(&self.camera, aspect);
+        self.sprite_count = sprites.len();
+        let frame = content.frame(&self.camera, &sprites, [0.05, 0.05, 0.08, 1.0]);
+        Ok(renderer.render_custom(&mut |gpu, encoder, view, size| {
+            r2d.draw(gpu, encoder, view, size, &frame)
+        })?)
+    }
+
     fn render_sprites(&mut self, alpha: f32) -> Result<FrameStatus> {
         let Some(renderer) = &mut self.renderer else {
             return Ok(FrameStatus::Skipped);
@@ -965,7 +1068,7 @@ impl App {
             let size = (img.width(), img.height());
             renderer.load_texture(&img).map(|id| (id, size))
         };
-        let sprites = collect_sprites(
+        let mut sprites = collect_sprites(
             &mut self.engine.world,
             &self.engine.registry,
             alpha,
@@ -986,7 +1089,39 @@ impl App {
         }
         // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
         renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
+        let labels = client::hud::visible_labels(&mut self.engine);
+        let size = renderer.size();
+        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
+        if let Some(ui) = &mut self.game_ui {
+            sprites.extend(ui.sprites(&self.engine.world, renderer, &self.camera, size)?);
+        }
         Ok(renderer.render(&self.camera, &sprites)?)
+    }
+
+    /// UI en jeu : entrées, liaisons ECS, actions (« quit » ferme le client).
+    fn frame_ui(&mut self, event_loop: &ActiveEventLoop) {
+        let (Some(ui), Some(renderer)) = (&mut self.game_ui, &self.renderer) else {
+            return;
+        };
+        let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
+        let events = ui.frame(
+            &mut self.engine.world,
+            &self.engine.registry,
+            renderer.size(),
+            pointer,
+            self.click,
+        );
+        self.cursor_moved = false;
+        self.click = false;
+        for message in ui.messages.drain(..) {
+            say!("{message}");
+        }
+        if events
+            .iter()
+            .any(|e| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "quit"))
+        {
+            event_loop.exit();
+        }
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
@@ -1010,6 +1145,7 @@ impl App {
             say!("{message}");
         }
         pump_console(self.console.as_ref(), &mut self.engine);
+        self.frame_ui(event_loop);
         print_script_logs(&mut self.engine, &mut self.log_seq);
 
         let Some(renderer) = &mut self.renderer else {
@@ -1023,9 +1159,12 @@ impl App {
                 &self.engine.registry,
                 alpha,
                 &mut self.models,
+                elapsed.as_secs_f32(),
             )?;
             self.sprite_count = count;
             status
+        } else if client::view2d::has_advanced_2d(&mut self.engine.world) {
+            self.render_lit_2d(alpha)?
         } else {
             self.render_sprites(alpha)?
         };
@@ -1077,6 +1216,25 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 self.game_io.handle_key_event(&event);
+                if let Some(ui) = &mut self.game_ui {
+                    ui.handle_key_event(&event);
+                    // Un écran ouvert garde Échap (retour) et la navigation pour lui.
+                    if client::game_ui::GameUi::is_open(&self.engine.world)
+                        && matches!(
+                            event.logical_key,
+                            Key::Named(
+                                NamedKey::Escape
+                                    | NamedKey::ArrowUp
+                                    | NamedKey::ArrowDown
+                                    | NamedKey::ArrowLeft
+                                    | NamedKey::ArrowRight
+                                    | NamedKey::Space
+                            )
+                        )
+                    {
+                        return;
+                    }
+                }
                 let KeyEvent {
                     logical_key, state, ..
                 } = event;
@@ -1089,8 +1247,20 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(false) => {
                 client::keys::release_all(&mut self.engine.world);
                 self.game_io.release_all(&mut self.engine.world);
+                if let Some(ui) = &mut self.game_ui {
+                    ui.release_all();
+                }
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor = Some(Vec2::new(position.x as f32, position.y as f32));
+                self.cursor_moved = true;
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: winit::event::MouseButton::Left,
+                ..
+            } => self.click = true,
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,

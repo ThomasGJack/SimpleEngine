@@ -1,0 +1,55 @@
+//! Véhicules et montures SimpleEngine (phase 30) : voitures, motos, bateaux, avions,
+//! chevaux.
+//!
+//! - [`physics`] : une fonction pure et déterministe par sorte ([`physics::step`]), la même
+//!   côté serveur (autorité) et côté client (prédiction du conducteur).
+//! - [`params`] / [`file`] : paramètres en texte (`.sevehicle`, TOML versionné).
+//! - [`components`] / [`seats`] : état dans l'ECS, monter / descendre, conducteur et passagers.
+//! - [`systems`] : pas fixe des véhicules sans conducteur réseau, bots, passagers.
+//! - [`net`] : conduite par les entrées réseau (serveur), prédiction et réconciliation
+//!   lissée (client), habillage des véhicules distants interpolés.
+//! - [`bots`] : bots conducteurs pour la charge.
+//! - [`ground`] : trait [`Ground`] (hauteur, normale, eau), à brancher sur le terrain.
+//! - [`models`] : modèles `.glb` simples générés sans dépendance.
+
+pub mod bots;
+pub mod components;
+pub mod controls;
+pub mod error;
+pub mod file;
+pub mod ground;
+pub mod models;
+pub mod net;
+pub mod params;
+pub mod physics;
+pub mod seats;
+pub mod state;
+pub mod systems;
+
+pub use bots::{ai_input, bot_start};
+pub use components::{
+    InputEdge, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
+    seat_offset,
+};
+pub use error::VehicleError;
+pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
+pub use ground::{Ground, GroundResource, Lake, SimpleGround, water_depth};
+pub use net::{
+    VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
+    set_local_controls, world_ground,
+};
+pub use params::{
+    BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleKind, VehicleParams,
+};
+pub use physics::{GRAVITY, initial_state, resting_height, step};
+pub use seats::{
+    ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, ensure_id, enter_vehicle, entity_of,
+    exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
+};
+pub use state::{
+    FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, STATE_BYTES, VehicleState,
+};
+pub use systems::{
+    REPLICATED_COMPONENTS, add_replication, apply_step, install, install_server, place_passengers,
+    replicate_vehicles, vehicle_step_system,
+};

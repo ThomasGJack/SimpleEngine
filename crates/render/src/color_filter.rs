@@ -181,7 +181,7 @@ pub fn filter_image(image: &crate::ImageData, m: &ColorMatrix) -> crate::ImageDa
     };
     let lut: Vec<f32> = (0..=255u8).map(to_linear).collect();
     let mut rgba = image.rgba().to_vec();
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         let lin = [
             lut[px[0] as usize],
             lut[px[1] as usize],

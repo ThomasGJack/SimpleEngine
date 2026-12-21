@@ -75,8 +75,10 @@ impl Session {
 
 fn different_pixels(a: &ImageData, b: &ImageData) -> usize {
     a.rgba()
-        .chunks_exact(4)
-        .zip(b.rgba().chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.rgba().as_chunks::<4>().0.iter())
         .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 8))
         .count()
 }
@@ -84,7 +86,9 @@ fn different_pixels(a: &ImageData, b: &ImageData) -> usize {
 fn distinct_colors(image: &ImageData) -> usize {
     let mut colors: Vec<[u8; 4]> = image
         .rgba()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| [p[0] & 0xF0, p[1] & 0xF0, p[2] & 0xF0, 255])
         .collect();
     colors.sort_unstable();

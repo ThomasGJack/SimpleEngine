@@ -1,7 +1,10 @@
+use std::collections::HashMap;
+
 use glam::Vec2;
 use taffy::prelude::*;
 
 use crate::draw::{Color, DrawCmd, Rect, hex};
+use crate::theme::Theme;
 use crate::{Font, UiError};
 
 /// Hauteur de la résolution virtuelle par défaut : l'UI est pensée pour 720 unités de haut,
@@ -25,6 +28,8 @@ pub struct TextStyle {
     pub size: f32,
     /// Couleur.
     pub color: Color,
+    /// Retour à la ligne automatique à la largeur disponible.
+    pub wrap: bool,
 }
 
 impl TextStyle {
@@ -34,7 +39,15 @@ impl TextStyle {
         Self {
             size,
             color: [1.0; 4],
+            wrap: false,
         }
+    }
+
+    /// Même style, avec retour à la ligne automatique.
+    #[must_use]
+    pub fn wrapped(mut self) -> Self {
+        self.wrap = true;
+        self
     }
 
     /// Même style, autre couleur.
@@ -68,6 +81,10 @@ pub struct ButtonStyle {
     pub focus_text_color: Color,
     /// Bordure avec le focus.
     pub focus_border_color: Color,
+    /// Rayon des coins.
+    pub radius: f32,
+    /// Libellé aligné à gauche (menus) au lieu d'être centré.
+    pub align_left: bool,
 }
 
 impl Default for ButtonStyle {
@@ -84,7 +101,40 @@ impl Default for ButtonStyle {
             focus_background: hex(0xf2782a, 1.0),
             focus_text_color: hex(0x141416, 1.0),
             focus_border_color: hex(0xffc08a, 1.0),
+            radius: 0.0,
+            align_left: false,
         }
+    }
+}
+
+impl ButtonStyle {
+    /// Bouton de menu du thème Forge Doux (maquettes `docs/ui-design.md`) : 46 de haut, coins de 14.
+    #[must_use]
+    pub fn forge(theme: &Theme) -> Self {
+        Self {
+            text_size: 16.0,
+            min_width: 0.0,
+            padding: (18.0, 13.0),
+            border: 1.0,
+            background: theme.panel_header,
+            text_color: theme.text,
+            border_color: theme.border,
+            focus_background: theme.accent,
+            focus_text_color: theme.on_accent,
+            focus_border_color: hex(0xffc08a, 1.0),
+            radius: theme.control_radius,
+            align_left: true,
+        }
+    }
+
+    /// Bouton principal (accent même sans focus).
+    #[must_use]
+    pub fn forge_primary(theme: &Theme) -> Self {
+        let mut s = Self::forge(theme);
+        s.background = theme.accent;
+        s.text_color = theme.on_accent;
+        s.border_color = theme.accent;
+        s
     }
 }
 
@@ -95,6 +145,10 @@ pub struct PanelStyle {
     pub layout: Style,
     /// Couleur de fond.
     pub background: Option<Color>,
+    /// Rayon des coins.
+    pub radius: f32,
+    /// Bordure (épaisseur, couleur).
+    pub border: Option<(f32, Color)>,
 }
 
 impl PanelStyle {
@@ -113,7 +167,34 @@ impl PanelStyle {
                 ..Style::default()
             },
             background: None,
+            radius: 0.0,
+            border: None,
         }
+    }
+
+    /// Panneau vide à mise en page libre (taffy par défaut : ligne, sans espacement).
+    #[must_use]
+    pub fn plain(layout: Style) -> Self {
+        Self {
+            layout,
+            background: None,
+            radius: 0.0,
+            border: None,
+        }
+    }
+
+    /// Ajoute des coins arrondis.
+    #[must_use]
+    pub fn rounded(mut self, radius: f32) -> Self {
+        self.radius = radius;
+        self
+    }
+
+    /// Ajoute une bordure.
+    #[must_use]
+    pub fn bordered(mut self, width: f32, color: Color) -> Self {
+        self.border = Some((width, color));
+        self
     }
 
     /// Ligne centrée, espacement `gap`.
@@ -122,6 +203,13 @@ impl PanelStyle {
         let mut style = Self::column(gap);
         style.layout.flex_direction = FlexDirection::Row;
         style
+    }
+
+    /// Ajoute un fond, sans toucher à la marge intérieure.
+    #[must_use]
+    pub fn with_fill(mut self, color: Color) -> Self {
+        self.background = Some(color);
+        self
     }
 
     /// Ajoute un fond et une marge intérieure.
@@ -160,11 +248,154 @@ impl Rect {
 }
 
 #[derive(Debug, Clone)]
+struct PanelLook {
+    background: Option<Color>,
+    radius: f32,
+    border: Option<(f32, Color)>,
+    /// Ligne surlignée quand ce widget a le focus (lignes d'options).
+    highlight_for: Option<WidgetId>,
+}
+
+#[derive(Debug, Clone)]
 enum Kind {
-    Panel(Option<Color>),
-    Text { text: String, style: TextStyle },
-    Image { path: String, tint: Color },
-    Button { label: String, style: ButtonStyle },
+    Panel(PanelLook),
+    Text {
+        text: String,
+        style: TextStyle,
+    },
+    Image {
+        path: String,
+        tint: Color,
+    },
+    Button {
+        label: String,
+        style: ButtonStyle,
+        hint: Option<String>,
+        action: Option<String>,
+    },
+    Toggle {
+        on: bool,
+    },
+    Slider {
+        value: f64,
+        min: f64,
+        max: f64,
+        step: f64,
+        suffix: String,
+    },
+    Choice {
+        options: Vec<String>,
+        index: usize,
+    },
+    Bar {
+        value: f64,
+        max: f64,
+        color: Color,
+        text: bool,
+    },
+    Slot {
+        item: String,
+        qty: u32,
+        color: Color,
+        label: Option<String>,
+        selected: bool,
+    },
+}
+
+impl Kind {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Panel(_) => "Panel",
+            Self::Text { .. } => "Text",
+            Self::Image { .. } => "Image",
+            Self::Button { .. } => "Button",
+            Self::Toggle { .. } => "Toggle",
+            Self::Slider { .. } => "Slider",
+            Self::Choice { .. } => "Choice",
+            Self::Bar { .. } => "ValueBar",
+            Self::Slot { .. } => "Slot",
+        }
+    }
+
+    fn focusable(&self) -> bool {
+        matches!(
+            self,
+            Self::Button { .. }
+                | Self::Toggle { .. }
+                | Self::Slider { .. }
+                | Self::Choice { .. }
+                | Self::Slot { .. }
+        )
+    }
+
+    /// Widget dont la valeur se règle avec gauche / droite.
+    fn adjustable(&self) -> bool {
+        matches!(self, Self::Slider { .. } | Self::Choice { .. })
+    }
+}
+
+/// Valeur d'un widget, lue et écrite par le jeu, les scripts et l'IA (MCP `ui_get` / `ui_set`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum UiValue {
+    /// Interrupteur.
+    Bool(bool),
+    /// Curseur, barre de valeur.
+    Number(f64),
+    /// Texte, libellé, option choisie (par son libellé).
+    Text(String),
+    /// Emplacement d'inventaire.
+    Item {
+        /// Objet (vide = emplacement libre).
+        item: String,
+        /// Quantité.
+        qty: u32,
+    },
+    /// Pas de valeur (panneau, image).
+    None,
+}
+
+impl std::fmt::Display for UiValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bool(b) => write!(f, "{b}"),
+            Self::Number(n) => write!(f, "{n}"),
+            Self::Text(t) => write!(f, "« {t} »"),
+            Self::Item { item, qty } => write!(f, "{item} ×{qty}"),
+            Self::None => write!(f, "aucune"),
+        }
+    }
+}
+
+/// Description d'un widget pour l'IA et l'éditeur (MCP `ui_list`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct WidgetInfo {
+    /// Identifiant stable (`ecran.groupe.nom`), s'il en a un.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Type (`Button`, `Toggle`, `Slider`, `Choice`, `ValueBar`, `Slot`, `Text`…).
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    /// Libellé ou texte affiché.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// Valeur actuelle.
+    pub value: UiValue,
+    /// Options d'un `Choice`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    /// Bornes et pas d'un `Slider` ou d'une `ValueBar`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<[f64; 3]>,
+    /// Action d'un bouton (`open:options.audio`, `back`, `quit`…).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    /// A le focus clavier / manette.
+    pub focused: bool,
+    /// Peut recevoir le focus.
+    pub focusable: bool,
+    /// Zone en unités virtuelles `[x, y, largeur, hauteur]`.
+    pub rect: [f32; 4],
 }
 
 #[derive(Debug, Clone)]
@@ -220,6 +451,8 @@ pub struct UiResponse {
     pub back: bool,
     /// Gauche/droite sans voisin dans cette direction : -1 ou +1 pour régler la valeur du widget focalisé.
     pub adjust: i32,
+    /// Widget dont la valeur vient de changer (interrupteur, curseur, choix).
+    pub changed: Option<WidgetId>,
 }
 
 /// Arbre d'UI : widgets, mise en page taffy, focus.
@@ -232,6 +465,8 @@ pub struct Ui {
     dirty: bool,
     text_scale: f32,
     high_contrast: bool,
+    keys: HashMap<String, WidgetId>,
+    theme: Theme,
 }
 
 /// Bornes de l'échelle du texte (accessibilité).
@@ -267,6 +502,8 @@ impl Ui {
             dirty: true,
             text_scale: 1.0,
             high_contrast: false,
+            keys: HashMap::new(),
+            theme: Theme::forge_doux(),
         };
         ui.clear();
         ui
@@ -276,6 +513,7 @@ impl Ui {
     pub fn clear(&mut self) {
         self.taffy = TaffyTree::new();
         self.widgets.clear();
+        self.keys.clear();
         self.focus = None;
         let mut style = PanelStyle::column(18.0).layout;
         style.size = Size {
@@ -286,7 +524,12 @@ impl Ui {
         if let Ok(node) = self.taffy.new_leaf_with_context(style, 0) {
             self.widgets.push(Widget {
                 node,
-                kind: Kind::Panel(None),
+                kind: Kind::Panel(PanelLook {
+                    background: None,
+                    radius: 0.0,
+                    border: None,
+                    highlight_for: None,
+                }),
                 children: Vec::new(),
                 rect: Rect::default(),
             });
@@ -304,6 +547,17 @@ impl Ui {
     #[must_use]
     pub fn font(&self) -> &Font {
         &self.font
+    }
+
+    /// Thème utilisé pour dessiner les interrupteurs, curseurs, choix et emplacements.
+    #[must_use]
+    pub fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    /// Change le thème.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
     }
 
     /// Échelle appliquée à tous les textes (accessibilité), bornée à [`TEXT_SCALE_RANGE`].
@@ -373,9 +627,429 @@ impl Ui {
         id
     }
 
+    /// Remplace la mise en page taffy d'un widget (tailles, marges, flex…).
+    pub fn set_layout(&mut self, id: WidgetId, style: Style) {
+        if let Some(widget) = self.widgets.get(id.0) {
+            let _ = self.taffy.set_style(widget.node, style);
+            self.dirty = true;
+        }
+    }
+
+    /// Mise en page taffy actuelle d'un widget (style par défaut si l'identifiant est inconnu).
+    #[must_use]
+    pub fn layout_of(&self, id: WidgetId) -> Style {
+        self.widgets
+            .get(id.0)
+            .and_then(|w| self.taffy.style(w.node).ok().cloned())
+            .unwrap_or_default()
+    }
+
     /// Ajoute un panneau (conteneur).
     pub fn panel(&mut self, parent: WidgetId, style: PanelStyle) -> WidgetId {
-        self.add(parent, style.layout, Kind::Panel(style.background))
+        self.add(
+            parent,
+            style.layout,
+            Kind::Panel(PanelLook {
+                background: style.background,
+                radius: style.radius,
+                border: style.border,
+                highlight_for: None,
+            }),
+        )
+    }
+
+    /// Surligne le panneau `row` (fond de sélection + barre d'accent) quand `target` a le focus.
+    pub fn highlight_row(&mut self, row: WidgetId, target: WidgetId) {
+        if let Some(Widget {
+            kind: Kind::Panel(look),
+            ..
+        }) = self.widgets.get_mut(row.0)
+        {
+            look.highlight_for = Some(target);
+        }
+    }
+
+    /// Ajoute un interrupteur (focalisable ; Valider le bascule).
+    pub fn toggle(&mut self, parent: WidgetId, on: bool) -> WidgetId {
+        let layout = Style {
+            size: Size {
+                width: length(44.0),
+                height: length(24.0),
+            },
+            flex_shrink: 0.0,
+            ..Style::default()
+        };
+        self.add(parent, layout, Kind::Toggle { on })
+    }
+
+    /// Ajoute un curseur `min..=max` par pas de `step` ; `suffix` suit la valeur affichée (« % », « m »…).
+    pub fn slider(
+        &mut self,
+        parent: WidgetId,
+        value: f64,
+        (min, max, step): (f64, f64, f64),
+        suffix: impl Into<String>,
+    ) -> WidgetId {
+        let layout = Style {
+            size: Size {
+                width: auto(),
+                height: length(24.0),
+            },
+            flex_grow: 1.0,
+            min_size: Size {
+                width: length(120.0),
+                height: auto(),
+            },
+            ..Style::default()
+        };
+        let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
+        self.add(
+            parent,
+            layout,
+            Kind::Slider {
+                value: value.clamp(lo, hi),
+                min: lo,
+                max: hi,
+                step: step.abs(),
+                suffix: suffix.into(),
+            },
+        )
+    }
+
+    /// Ajoute un sélecteur ‹ valeur › (gauche / droite ou Valider pour changer).
+    pub fn choice(&mut self, parent: WidgetId, options: Vec<String>, index: usize) -> WidgetId {
+        let layout = Style {
+            size: Size {
+                width: auto(),
+                height: length(36.0),
+            },
+            flex_grow: 1.0,
+            ..Style::default()
+        };
+        let index = index.min(options.len().saturating_sub(1));
+        self.add(parent, layout, Kind::Choice { options, index })
+    }
+
+    /// Ajoute une barre de valeur (vie, endurance, progression) de la couleur donnée.
+    pub fn value_bar(
+        &mut self,
+        parent: WidgetId,
+        value: f64,
+        max: f64,
+        color: Color,
+        size: Vec2,
+        text: bool,
+    ) -> WidgetId {
+        let layout = Style {
+            size: Size {
+                width: if size.x > 0.0 { length(size.x) } else { auto() },
+                height: length(size.y),
+            },
+            flex_grow: if size.x > 0.0 { 0.0 } else { 1.0 },
+            flex_shrink: 0.0,
+            ..Style::default()
+        };
+        self.add(
+            parent,
+            layout,
+            Kind::Bar {
+                value,
+                max,
+                color,
+                text,
+            },
+        )
+    }
+
+    /// Ajoute un emplacement d'inventaire carré (`item` vide = libre ; `color` teinte l'icône).
+    pub fn slot(
+        &mut self,
+        parent: WidgetId,
+        item: impl Into<String>,
+        qty: u32,
+        color: Color,
+        size: f32,
+    ) -> WidgetId {
+        let layout = Style {
+            size: Size {
+                width: length(size),
+                height: length(size),
+            },
+            flex_shrink: 0.0,
+            ..Style::default()
+        };
+        self.add(
+            parent,
+            layout,
+            Kind::Slot {
+                item: item.into(),
+                qty,
+                color,
+                label: None,
+                selected: false,
+            },
+        )
+    }
+
+    /// Petit texte en haut à gauche d'un emplacement (touche de la barre d'objets).
+    pub fn set_slot_label(&mut self, id: WidgetId, label: impl Into<String>) {
+        if let Some(Widget {
+            kind: Kind::Slot { label: l, .. },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            *l = Some(label.into());
+        }
+    }
+
+    /// Marque un emplacement comme sélectionné (objet en main).
+    pub fn set_slot_selected(&mut self, id: WidgetId, selected: bool) {
+        if let Some(Widget {
+            kind: Kind::Slot { selected: s, .. },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            *s = selected;
+        }
+    }
+
+    /// Donne une action à un bouton (`back`, `quit`, `open:options.audio`…) et un texte à droite.
+    pub fn set_button_extra(&mut self, id: WidgetId, action: Option<String>, hint: Option<String>) {
+        if let Some(Widget {
+            kind: Kind::Button {
+                action: a, hint: h, ..
+            },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            *a = action;
+            *h = hint;
+        }
+    }
+
+    /// Action d'un bouton, s'il en a une.
+    #[must_use]
+    pub fn action_of(&self, id: WidgetId) -> Option<&str> {
+        match &self.widgets.get(id.0)?.kind {
+            Kind::Button { action, .. } => action.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Donne un identifiant stable à un widget (`options.audio.master`), pour le jeu et l'IA.
+    pub fn set_key(&mut self, id: WidgetId, key: impl Into<String>) {
+        if id.0 < self.widgets.len() {
+            self.keys.insert(key.into(), id);
+        }
+    }
+
+    /// Widget portant cet identifiant.
+    #[must_use]
+    pub fn find(&self, key: &str) -> Option<WidgetId> {
+        self.keys.get(key).copied()
+    }
+
+    /// Identifiant d'un widget.
+    #[must_use]
+    pub fn key_of(&self, id: WidgetId) -> Option<&str> {
+        self.keys
+            .iter()
+            .find(|(_, w)| **w == id)
+            .map(|(k, _)| k.as_str())
+    }
+
+    /// Identifiants existants, triés (messages d'erreur).
+    #[must_use]
+    pub fn keys(&self) -> Vec<&str> {
+        let mut k: Vec<&str> = self.keys.keys().map(String::as_str).collect();
+        k.sort_unstable();
+        k
+    }
+
+    /// Widget par identifiant, avec une erreur qui liste les identifiants existants.
+    ///
+    /// # Errors
+    /// [`UiError::UnknownKey`].
+    pub fn require(&self, key: &str) -> Result<WidgetId, UiError> {
+        self.find(key).ok_or_else(|| UiError::UnknownKey {
+            key: key.to_owned(),
+            existing: list_or_none(&self.keys()),
+        })
+    }
+
+    /// Valeur d'un widget.
+    #[must_use]
+    pub fn value(&self, id: WidgetId) -> UiValue {
+        let Some(w) = self.widgets.get(id.0) else {
+            return UiValue::None;
+        };
+        match &w.kind {
+            Kind::Toggle { on } => UiValue::Bool(*on),
+            Kind::Slider { value, .. } | Kind::Bar { value, .. } => UiValue::Number(*value),
+            Kind::Choice { options, index } => {
+                UiValue::Text(options.get(*index).cloned().unwrap_or_default())
+            }
+            Kind::Text { text, .. } | Kind::Button { label: text, .. } => {
+                UiValue::Text(text.clone())
+            }
+            Kind::Slot { item, qty, .. } => UiValue::Item {
+                item: item.clone(),
+                qty: *qty,
+            },
+            Kind::Panel(_) | Kind::Image { .. } => UiValue::None,
+        }
+    }
+
+    /// Change la valeur d'un widget (même règles que [`UiValue`]) ; un curseur est borné et arrondi au pas.
+    ///
+    /// # Errors
+    /// [`UiError::BadValue`] si le type ne convient pas ou si l'option n'existe pas.
+    pub fn set_value(&mut self, id: WidgetId, value: UiValue) -> Result<(), UiError> {
+        let key = self
+            .key_of(id)
+            .map_or_else(|| id.to_string(), str::to_owned);
+        let unknown = self.unknown(id);
+        let widget = self.widgets.get_mut(id.0).ok_or(unknown)?;
+        let bad = |expected: &str| UiError::BadValue {
+            key: key.clone(),
+            expected: expected.to_owned(),
+            got: value.to_string(),
+        };
+        match (&mut widget.kind, &value) {
+            (Kind::Toggle { on }, UiValue::Bool(b)) => *on = *b,
+            (
+                Kind::Slider {
+                    value: v,
+                    min,
+                    max,
+                    step,
+                    ..
+                },
+                UiValue::Number(n),
+            ) => *v = snap(*n, *min, *max, *step),
+            (Kind::Bar { value: v, .. }, UiValue::Number(n)) => *v = *n,
+            (Kind::Choice { options, index }, UiValue::Text(t)) => {
+                *index = options
+                    .iter()
+                    .position(|o| o == t)
+                    .ok_or_else(|| UiError::BadValue {
+                        key: key.clone(),
+                        expected: format!("une option parmi : {}", options.join(", ")),
+                        got: value.to_string(),
+                    })?;
+            }
+            (Kind::Choice { options, index }, UiValue::Number(n)) => {
+                let i = *n as usize;
+                if n.fract() != 0.0 || *n < 0.0 || i >= options.len() {
+                    return Err(bad(&format!(
+                        "un index de 0 à {}",
+                        options.len().saturating_sub(1)
+                    )));
+                }
+                *index = i;
+            }
+            (Kind::Slot { item, qty, .. }, UiValue::Item { item: i, qty: q }) => {
+                item.clone_from(i);
+                *qty = *q;
+            }
+            (Kind::Text { text, .. } | Kind::Button { label: text, .. }, UiValue::Text(t)) => {
+                text.clone_from(t);
+                let _ = self.taffy.mark_dirty(widget.node);
+                self.dirty = true;
+            }
+            (Kind::Toggle { .. }, _) => return Err(bad("true ou false")),
+            (Kind::Slider { min, max, .. }, _) => {
+                return Err(bad(&format!("un nombre de {min} à {max}")));
+            }
+            (Kind::Bar { .. }, _) => return Err(bad("un nombre")),
+            (Kind::Choice { options, .. }, _) => {
+                return Err(bad(&format!("une option parmi : {}", options.join(", "))));
+            }
+            (Kind::Slot { .. }, _) => return Err(bad("{\"item\": \"…\", \"qty\": n}")),
+            (Kind::Text { .. } | Kind::Button { .. }, _) => return Err(bad("un texte")),
+            (Kind::Panel(_) | Kind::Image { .. }, _) => {
+                return Err(bad("rien : ce widget n'a pas de valeur"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Description de chaque widget qui a un identifiant ou qui est focalisable (ordre de création).
+    #[must_use]
+    pub fn widgets_info(&self) -> Vec<WidgetInfo> {
+        self.widgets
+            .iter()
+            .enumerate()
+            .filter_map(|(i, w)| {
+                let id = WidgetId(i);
+                let key = self.key_of(id).map(str::to_owned);
+                if key.is_none() && !w.kind.focusable() {
+                    return None;
+                }
+                Some(self.info(id, w, key))
+            })
+            .collect()
+    }
+
+    fn info(&self, id: WidgetId, w: &Widget, key: Option<String>) -> WidgetInfo {
+        let (label, options, range, action) = match &w.kind {
+            Kind::Button { label, action, .. } => (label.clone(), Vec::new(), None, action.clone()),
+            Kind::Text { text, .. } => (text.clone(), Vec::new(), None, None),
+            Kind::Choice { options, .. } => (String::new(), options.clone(), None, None),
+            Kind::Slider { min, max, step, .. } => {
+                (String::new(), Vec::new(), Some([*min, *max, *step]), None)
+            }
+            Kind::Bar { max, .. } => (String::new(), Vec::new(), Some([0.0, *max, 0.0]), None),
+            _ => (String::new(), Vec::new(), None, None),
+        };
+        WidgetInfo {
+            key,
+            kind: w.kind.name(),
+            label,
+            value: self.value(id),
+            options,
+            range,
+            action,
+            focused: self.focus == Some(id),
+            focusable: w.kind.focusable(),
+            rect: [w.rect.x, w.rect.y, w.rect.w, w.rect.h],
+        }
+    }
+
+    /// Règle d'un cran la valeur d'un curseur ou d'un choix (`delta` = -1 ou +1). Renvoie `true` si elle a changé.
+    pub fn adjust(&mut self, id: WidgetId, delta: i32) -> bool {
+        let Some(w) = self.widgets.get_mut(id.0) else {
+            return false;
+        };
+        match &mut w.kind {
+            Kind::Slider {
+                value,
+                min,
+                max,
+                step,
+                ..
+            } => {
+                let inc = if *step > 0.0 {
+                    *step
+                } else {
+                    (*max - *min) / 20.0
+                };
+                let new = snap(*value + inc * f64::from(delta), *min, *max, *step);
+                let changed = (new - *value).abs() > f64::EPSILON;
+                *value = new;
+                changed
+            }
+            Kind::Choice { options, index } if !options.is_empty() => {
+                let n = options.len() as i64;
+                *index = ((*index as i64 + i64::from(delta)).rem_euclid(n)) as usize;
+                n > 1
+            }
+            Kind::Toggle { on } => {
+                *on = !*on;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Ajoute un texte.
@@ -440,6 +1114,8 @@ impl Ui {
             Kind::Button {
                 label: label.into(),
                 style,
+                hint: None,
+                action: None,
             },
         )
     }
@@ -455,6 +1131,17 @@ impl Ui {
         }
     }
 
+    /// Change le maximum d'une barre de valeur (liaison `bind_max`).
+    pub fn set_bar_max(&mut self, id: WidgetId, new_max: f64) {
+        if let Some(Widget {
+            kind: Kind::Bar { max, .. },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            *max = new_max;
+        }
+    }
+
     /// Change le texte d'un texte ou le libellé d'un bouton.
     ///
     /// # Errors
@@ -463,15 +1150,12 @@ impl Ui {
         let unknown = self.unknown(id);
         let widget = self.widgets.get_mut(id.0).ok_or(unknown)?;
         let new_text = new_text.into();
-        match &mut widget.kind {
-            Kind::Text { text, .. } | Kind::Button { label: text, .. } => {
-                if *text != new_text {
-                    *text = new_text;
-                    let _ = self.taffy.mark_dirty(widget.node);
-                    self.dirty = true;
-                }
-            }
-            Kind::Panel(_) | Kind::Image { .. } => {}
+        if let Kind::Text { text, .. } | Kind::Button { label: text, .. } = &mut widget.kind
+            && *text != new_text
+        {
+            *text = new_text;
+            let _ = self.taffy.mark_dirty(widget.node);
+            self.dirty = true;
         }
         Ok(())
     }
@@ -481,7 +1165,7 @@ impl Ui {
     pub fn text_of(&self, id: WidgetId) -> Option<&str> {
         match &self.widgets.get(id.0)?.kind {
             Kind::Text { text, .. } | Kind::Button { label: text, .. } => Some(text),
-            Kind::Panel(_) | Kind::Image { .. } => None,
+            _ => None,
         }
     }
 
@@ -512,23 +1196,49 @@ impl Ui {
                     height: AvailableSpace::Definite(size.y),
                 },
                 |inputs, _node, context, style| {
-                    let content = context
-                        .and_then(|i| widgets.get(*i))
-                        .map(|w| match &w.kind {
-                            Kind::Text { text, style } => font.measure(text, style.size * scale),
-                            Kind::Button { label, style } => {
-                                font.measure(label, style.text_size * scale)
-                            }
-                            Kind::Panel(_) | Kind::Image { .. } => (0.0, 0.0),
-                        })
-                        .unwrap_or((0.0, 0.0));
+                    let widget = context.and_then(|i| widgets.get(*i));
                     taffy::compute_leaf_layout(
                         inputs,
                         style,
                         |_, _| 0.0,
-                        |known, _| Size {
-                            width: known.width.unwrap_or(content.0),
-                            height: known.height.unwrap_or(content.1),
+                        |known, available| {
+                            let avail = known.width.or(match available.width {
+                                AvailableSpace::Definite(w) => Some(w),
+                                _ => None,
+                            });
+                            let content = widget
+                                .map(|w| match &w.kind {
+                                    Kind::Text { text, style } if style.wrap => {
+                                        let lines =
+                                            wrap_lines(font, text, style.size * scale, avail);
+                                        let width = lines
+                                            .iter()
+                                            .map(|l| font.measure(l, style.size * scale).0)
+                                            .fold(0.0, f32::max);
+                                        let height = font.line_height(style.size * scale)
+                                            * 1.3
+                                            * lines.len() as f32;
+                                        (width, height)
+                                    }
+                                    Kind::Text { text, style } => {
+                                        font.measure(text, style.size * scale)
+                                    }
+                                    Kind::Button {
+                                        label, style, hint, ..
+                                    } => {
+                                        let (w, h) = font.measure(label, style.text_size * scale);
+                                        let extra = hint.as_ref().map_or(0.0, |t| {
+                                            font.measure(t, style.text_size * scale * 0.8).0 + 24.0
+                                        });
+                                        (w + extra, h)
+                                    }
+                                    _ => (0.0, 0.0),
+                                })
+                                .unwrap_or((0.0, 0.0));
+                            Size {
+                                width: known.width.unwrap_or(content.0),
+                                height: known.height.unwrap_or(content.1),
+                            }
                         },
                     )
                 },
@@ -568,13 +1278,13 @@ impl Ui {
         self.widgets.get(id.0).map(|w| w.rect)
     }
 
-    /// Boutons focalisables, dans l'ordre de création.
+    /// Widgets focalisables (boutons, interrupteurs, curseurs, choix, emplacements), dans l'ordre de création.
     #[must_use]
     pub fn focusables(&self) -> Vec<WidgetId> {
         self.widgets
             .iter()
             .enumerate()
-            .filter(|(_, w)| matches!(w.kind, Kind::Button { .. }))
+            .filter(|(_, w)| w.kind.focusable())
             .map(|(i, _)| WidgetId(i))
             .collect()
     }
@@ -605,14 +1315,23 @@ impl Ui {
             Nav::Left => Vec2::NEG_X,
             Nav::Right => Vec2::X,
         };
+        // Écart latéral entre les bords (0 si les widgets se chevauchent dans l'autre axe) :
+        // un curseur large décalé à droite reste « juste en dessous » d'un bouton étroit.
+        let gap = |a0: f32, a1: f32, b0: f32, b1: f32| (b0 - a1).max(a0 - b1).max(0.0);
         let others: Vec<(WidgetId, f32, f32)> = focusables
             .iter()
             .filter(|id| Some(**id) != self.focus)
             .filter_map(|id| {
-                let d = self.rect(*id)?.center() - from;
+                let r = self.rect(*id)?;
+                let d = r.center() - from;
                 let primary = d.dot(dir);
-                let secondary = (d - dir * primary).length();
-                Some((*id, primary, secondary))
+                let lateral = if dir.x == 0.0 {
+                    gap(current.x, current.x + current.w, r.x, r.x + r.w)
+                } else {
+                    gap(current.y, current.y + current.h, r.y, r.y + r.h)
+                };
+                let center_lateral = (d - dir * primary).length();
+                Some((*id, primary, lateral + 0.01 * center_lateral))
             })
             .collect();
         // Voisin devant : distance dans l'axe + 2 × écart latéral, et pas trop de biais.
@@ -663,16 +1382,29 @@ impl Ui {
         {
             self.focus = Some(hit);
             if input.click {
-                response.activated = Some(hit);
+                if self.click_value(hit, pointer) {
+                    response.changed = Some(hit);
+                } else {
+                    response.activated = Some(hit);
+                }
             }
         }
+        let adjustable = self
+            .focus
+            .and_then(|f| self.widgets.get(f.0))
+            .is_some_and(|w| w.kind.adjustable());
         for (pressed, nav) in [
             (input.up, Nav::Up),
             (input.down, Nav::Down),
             (input.left, Nav::Left),
             (input.right, Nav::Right),
         ] {
-            if pressed && !self.navigate(nav) {
+            if !pressed {
+                continue;
+            }
+            // Gauche / droite règlent d'abord la valeur d'un curseur ou d'un choix.
+            let horizontal = matches!(nav, Nav::Left | Nav::Right);
+            if (horizontal && adjustable) || !self.navigate(nav) {
                 match nav {
                     Nav::Left => response.adjust -= 1,
                     Nav::Right => response.adjust += 1,
@@ -680,11 +1412,64 @@ impl Ui {
                 }
             }
         }
-        if input.accept && response.activated.is_none() {
-            response.activated = self.focus;
+        if response.adjust != 0
+            && let Some(f) = self.focus
+            && self.widgets.get(f.0).is_some_and(|w| w.kind.adjustable())
+            && self.adjust(f, response.adjust.signum())
+        {
+            response.changed = Some(f);
+        }
+        if input.accept && response.activated.is_none() && response.changed.is_none() {
+            match self
+                .focus
+                .and_then(|f| self.widgets.get(f.0).map(|w| (f, &w.kind)))
+            {
+                Some((f, Kind::Toggle { .. } | Kind::Choice { .. })) => {
+                    if self.adjust(f, 1) {
+                        response.changed = Some(f);
+                    }
+                }
+                Some((f, _)) => response.activated = Some(f),
+                None => {}
+            }
         }
         response.focus_changed = self.focus != before;
         response
+    }
+
+    /// Clic sur un widget à valeur : bascule, place le curseur, choix précédent / suivant.
+    fn click_value(&mut self, id: WidgetId, pointer: Vec2) -> bool {
+        let Some(w) = self.widgets.get_mut(id.0) else {
+            return false;
+        };
+        let rect = w.rect;
+        match &mut w.kind {
+            Kind::Toggle { on } => {
+                *on = !*on;
+                true
+            }
+            Kind::Slider {
+                value,
+                min,
+                max,
+                step,
+                ..
+            } => {
+                let track = slider_track(&rect);
+                let t = f64::from(((pointer.x - track.x) / track.w.max(1.0)).clamp(0.0, 1.0));
+                *value = snap(*min + (*max - *min) * t, *min, *max, *step);
+                true
+            }
+            Kind::Choice { .. } => {
+                let delta = if pointer.x < rect.x + rect.w * 0.5 {
+                    -1
+                } else {
+                    1
+                };
+                self.adjust(id, delta)
+            }
+            _ => false,
+        }
     }
 
     /// Primitives de dessin, du fond vers l'avant (après [`Ui::layout`]).
@@ -702,34 +1487,117 @@ impl Ui {
         let rect = widget.rect;
         let hc = self.high_contrast;
         let scale = self.text_scale;
+        let focused = self.focus == Some(id);
+        let t = &self.theme;
         match &widget.kind {
-            Kind::Panel(background) => {
-                if let Some(color) = background {
+            Kind::Panel(look) => {
+                if let Some((width, color)) = look.border {
+                    if let Some(bg) = look.background {
+                        round(out, rect, color, look.radius);
+                        round(out, rect.inset(width), bg, (look.radius - width).max(0.0));
+                    } else {
+                        // Contour seul : quatre traits (raccourcis de l'arrondi aux coins).
+                        let r = look.radius;
+                        for line in [
+                            Rect {
+                                x: rect.x + r,
+                                y: rect.y,
+                                w: rect.w - 2.0 * r,
+                                h: width,
+                            },
+                            Rect {
+                                x: rect.x + r,
+                                y: rect.y + rect.h - width,
+                                w: rect.w - 2.0 * r,
+                                h: width,
+                            },
+                            Rect {
+                                x: rect.x,
+                                y: rect.y + r,
+                                w: width,
+                                h: rect.h - 2.0 * r,
+                            },
+                            Rect {
+                                x: rect.x + rect.w - width,
+                                y: rect.y + r,
+                                w: width,
+                                h: rect.h - 2.0 * r,
+                            },
+                        ] {
+                            out.push(DrawCmd::Rect { rect: line, color });
+                        }
+                    }
+                } else if let Some(color) = look.background {
+                    let color = if hc { contrast::panel() } else { color };
+                    round(out, rect, color, look.radius);
+                }
+                if let Some(target) = look.highlight_for
+                    && self.focus == Some(target)
+                {
+                    round(out, rect, t.selection, look.radius.max(10.0));
                     out.push(DrawCmd::Rect {
-                        rect,
-                        color: if hc { contrast::panel() } else { *color },
+                        rect: Rect {
+                            x: rect.x,
+                            y: rect.y + 6.0,
+                            w: 3.0,
+                            h: (rect.h - 12.0).max(0.0),
+                        },
+                        color: t.accent,
                     });
                 }
             }
-            Kind::Text { text, style } => out.push(DrawCmd::Text {
-                rect,
-                text: text.clone(),
-                size: style.size * scale,
-                color: if hc {
+            Kind::Text { text, style } => {
+                let size = style.size * scale;
+                let color = if hc {
                     let mut c = contrast::text();
                     c[3] = style.color[3].max(0.9);
                     c
                 } else {
                     style.color
-                },
-            }),
+                };
+                if style.wrap {
+                    let line_h = self.font.line_height(size) * 1.3;
+                    for (i, line) in wrap_lines(&self.font, text, size, Some(rect.w + 0.5))
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let (w, h) = self.font.measure(&line, size);
+                        out.push(DrawCmd::Text {
+                            rect: Rect {
+                                x: rect.x,
+                                y: rect.y + i as f32 * line_h,
+                                w,
+                                h,
+                            },
+                            text: line,
+                            size,
+                            color,
+                        });
+                    }
+                } else {
+                    // Aligné à gauche et centré verticalement dans sa zone (comme en CSS).
+                    let (w, h) = self.font.measure(text, size);
+                    out.push(DrawCmd::Text {
+                        rect: Rect {
+                            x: rect.x,
+                            y: rect.y + (rect.h - h) * 0.5,
+                            w,
+                            h,
+                        },
+                        text: text.clone(),
+                        size,
+                        color,
+                    });
+                }
+            }
             Kind::Image { path, tint } => out.push(DrawCmd::Image {
                 rect,
                 path: path.clone(),
                 tint: *tint,
             }),
-            Kind::Button { label, style } => {
-                let focused = self.focus == Some(id);
+            Kind::Button {
+                label, style, hint, ..
+            } => {
                 let (bg, fg, border) = match (hc, focused) {
                     (true, true) => (contrast::focus(), contrast::focus_text(), contrast::text()),
                     (true, false) => (contrast::panel(), contrast::text(), contrast::text()),
@@ -746,21 +1614,30 @@ impl Ui {
                     (true, false) => style.border.max(2.0),
                     (false, _) => style.border,
                 };
-                if thickness > 0.0 {
-                    out.push(DrawCmd::Rect {
-                        rect,
-                        color: border,
-                    });
+                if focused && style.radius > 0.0 && !hc {
+                    // Anneau de focus décalé (thème Forge).
+                    round(out, expand(rect, 5.0), t.accent, style.radius + 5.0);
+                    round(out, expand(rect, 3.0), t.bg, style.radius + 3.0);
                 }
-                out.push(DrawCmd::Rect {
-                    rect: rect.inset(thickness),
-                    color: bg,
-                });
+                if thickness > 0.0 {
+                    round(out, rect, border, style.radius);
+                }
+                round(
+                    out,
+                    rect.inset(thickness),
+                    bg,
+                    (style.radius - thickness).max(0.0),
+                );
                 let text_size = style.text_size * scale;
                 let (tw, th) = self.font.measure(label, text_size);
+                let x = if style.align_left {
+                    rect.x + style.padding.0
+                } else {
+                    rect.x + (rect.w - tw) * 0.5
+                };
                 out.push(DrawCmd::Text {
                     rect: Rect {
-                        x: rect.x + (rect.w - tw) * 0.5,
+                        x,
                         y: rect.y + (rect.h - th) * 0.5,
                         w: tw,
                         h: th,
@@ -769,10 +1646,370 @@ impl Ui {
                     size: text_size,
                     color: fg,
                 });
+                if let Some(hint) = hint {
+                    let size = style.text_size * 0.8 * scale;
+                    let (hw, hh) = self.font.measure(hint, size);
+                    let mut c = fg;
+                    c[3] *= 0.75;
+                    out.push(DrawCmd::Text {
+                        rect: Rect {
+                            x: rect.x + rect.w - style.padding.0 - hw,
+                            y: rect.y + (rect.h - hh) * 0.5,
+                            w: hw,
+                            h: hh,
+                        },
+                        text: hint.clone(),
+                        size,
+                        color: c,
+                    });
+                }
+            }
+            Kind::Toggle { on } => {
+                if focused {
+                    round(out, expand(rect, 4.0), t.accent, 16.0);
+                    round(out, expand(rect, 2.0), t.bg, 14.0);
+                }
+                let track = if *on { t.accent } else { t.border };
+                round(out, rect, track, rect.h * 0.5);
+                let knob = rect.h - 6.0;
+                let x = if *on {
+                    rect.x + rect.w - 3.0 - knob
+                } else {
+                    rect.x + 3.0
+                };
+                round(
+                    out,
+                    Rect {
+                        x,
+                        y: rect.y + 3.0,
+                        w: knob,
+                        h: knob,
+                    },
+                    if *on { t.on_accent } else { t.text },
+                    knob * 0.5,
+                );
+            }
+            Kind::Slider {
+                value,
+                min,
+                max,
+                suffix,
+                step,
+            } => {
+                let track = slider_track(&rect);
+                let frac = if max > min {
+                    ((value - min) / (max - min)).clamp(0.0, 1.0) as f32
+                } else {
+                    0.0
+                };
+                round(out, track, t.border, 3.0);
+                round(
+                    out,
+                    Rect {
+                        w: track.w * frac,
+                        ..track
+                    },
+                    t.accent,
+                    3.0,
+                );
+                let cx = track.x + track.w * frac;
+                let cy = track.y + track.h * 0.5;
+                if focused {
+                    round(out, centered(cx, cy, 30.0), t.selection, 15.0);
+                }
+                round(out, centered(cx, cy, 20.0), t.accent, 10.0);
+                round(out, centered(cx, cy, 12.0), t.text, 6.0);
+                let text = format_value(*value, *step, suffix);
+                let size = 14.0;
+                let (w, h) = self.font.measure(&text, size);
+                out.push(DrawCmd::Text {
+                    rect: Rect {
+                        x: rect.x + rect.w - w,
+                        y: cy - h * 0.5,
+                        w,
+                        h,
+                    },
+                    text,
+                    size,
+                    color: t.text,
+                });
+            }
+            Kind::Choice { options, index } => {
+                let border = if focused { t.accent } else { t.border };
+                round(out, rect, border, 10.0);
+                round(out, rect.inset(1.0), t.field, 9.0);
+                let size = 15.0;
+                let label = options.get(*index).cloned().unwrap_or_default();
+                let (w, h) = self.font.measure(&label, size);
+                out.push(DrawCmd::Text {
+                    rect: Rect {
+                        x: rect.x + (rect.w - w) * 0.5,
+                        y: rect.y + (rect.h - h) * 0.5,
+                        w,
+                        h,
+                    },
+                    text: label,
+                    size,
+                    color: t.text,
+                });
+                for (glyph, left) in [("‹", true), ("›", false)] {
+                    let (gw, gh) = self.font.measure(glyph, 22.0);
+                    let x = if left {
+                        rect.x + 14.0
+                    } else {
+                        rect.x + rect.w - 14.0 - gw
+                    };
+                    out.push(DrawCmd::Text {
+                        rect: Rect {
+                            x,
+                            y: rect.y + (rect.h - gh) * 0.5 - 2.0,
+                            w: gw,
+                            h: gh,
+                        },
+                        text: glyph.to_owned(),
+                        size: 22.0,
+                        color: t.accent,
+                    });
+                }
+                // Points de position (au plus 8 options).
+                if (2..=8).contains(&options.len()) {
+                    let n = options.len() as f32;
+                    let start = rect.x + (rect.w + w) * 0.5 + 10.0;
+                    if start + n * 10.0 < rect.x + rect.w - 34.0 {
+                        for i in 0..options.len() {
+                            let c = if i == *index { t.accent } else { t.border };
+                            round(
+                                out,
+                                Rect {
+                                    x: start + i as f32 * 10.0,
+                                    y: rect.y + rect.h * 0.5 - 3.0,
+                                    w: 6.0,
+                                    h: 6.0,
+                                },
+                                c,
+                                3.0,
+                            );
+                        }
+                    }
+                }
+            }
+            Kind::Bar {
+                value,
+                max,
+                color,
+                text,
+            } => {
+                let r = rect.h * 0.5;
+                round(out, rect, hex(0x000000, 0.5), r);
+                let frac = if *max > 0.0 {
+                    (value / max).clamp(0.0, 1.0) as f32
+                } else {
+                    0.0
+                };
+                if frac > 0.0 {
+                    round(
+                        out,
+                        Rect {
+                            w: (rect.w * frac).max(rect.h.min(rect.w * frac * 4.0)),
+                            ..rect
+                        },
+                        *color,
+                        r,
+                    );
+                }
+                if *text {
+                    let label = format!("{}", value.round());
+                    let size = (rect.h * 0.9).clamp(10.0, 14.0);
+                    let (w, h) = self.font.measure(&label, size);
+                    out.push(DrawCmd::Text {
+                        rect: Rect {
+                            x: rect.x + rect.w + 8.0,
+                            y: rect.y + (rect.h - h) * 0.5,
+                            w,
+                            h,
+                        },
+                        text: label,
+                        size,
+                        color: t.text,
+                    });
+                }
+            }
+            Kind::Slot {
+                item,
+                qty,
+                color,
+                label,
+                selected,
+            } => {
+                let border = if focused || *selected {
+                    t.accent
+                } else {
+                    t.border
+                };
+                let bw = if focused || *selected { 2.0 } else { 1.0 };
+                round(out, rect, border, 10.0);
+                round(out, rect.inset(bw), hex(0x18_19_1c, 0.85), 10.0 - bw);
+                if !item.is_empty() {
+                    let s = rect.w * 0.48;
+                    round(
+                        out,
+                        centered(rect.center().x, rect.center().y, s),
+                        *color,
+                        s * 0.3,
+                    );
+                    let mut shade = hex(0x000000, 0.22);
+                    shade[3] = 0.22;
+                    round(
+                        out,
+                        Rect {
+                            x: rect.center().x - s * 0.5,
+                            y: rect.center().y + s * 0.15,
+                            w: s,
+                            h: s * 0.35,
+                        },
+                        shade,
+                        s * 0.15,
+                    );
+                }
+                if *qty > 1 {
+                    let q = qty.to_string();
+                    let (w, h) = self.font.measure(&q, 12.0);
+                    out.push(DrawCmd::Text {
+                        rect: Rect {
+                            x: rect.x + rect.w - w - 5.0,
+                            y: rect.y + rect.h - h - 3.0,
+                            w,
+                            h,
+                        },
+                        text: q,
+                        size: 12.0,
+                        color: t.text,
+                    });
+                }
+                if let Some(l) = label {
+                    let (w, h) = self.font.measure(l, 10.0);
+                    out.push(DrawCmd::Text {
+                        rect: Rect {
+                            x: rect.x + 5.0,
+                            y: rect.y + 3.0,
+                            w,
+                            h,
+                        },
+                        text: l.clone(),
+                        size: 10.0,
+                        color: t.text_muted,
+                    });
+                }
             }
         }
         for child in &widget.children {
             self.draw_widget(*child, out);
         }
+    }
+}
+
+fn round(out: &mut Vec<DrawCmd>, rect: Rect, color: Color, radius: f32) {
+    if color[3] <= 0.0 || rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    if radius <= 0.0 {
+        out.push(DrawCmd::Rect { rect, color });
+    } else {
+        out.push(DrawCmd::RoundRect {
+            rect,
+            color,
+            radius,
+        });
+    }
+}
+
+fn expand(r: Rect, d: f32) -> Rect {
+    Rect {
+        x: r.x - d,
+        y: r.y - d,
+        w: r.w + 2.0 * d,
+        h: r.h + 2.0 * d,
+    }
+}
+
+fn centered(cx: f32, cy: f32, size: f32) -> Rect {
+    Rect {
+        x: cx - size * 0.5,
+        y: cy - size * 0.5,
+        w: size,
+        h: size,
+    }
+}
+
+/// Piste d'un curseur : laisse 72 unités à droite pour la valeur.
+fn slider_track(rect: &Rect) -> Rect {
+    Rect {
+        x: rect.x + 10.0,
+        y: rect.y + rect.h * 0.5 - 3.0,
+        w: (rect.w - 92.0).max(10.0),
+        h: 6.0,
+    }
+}
+
+/// Borne et arrondit au pas.
+fn snap(v: f64, min: f64, max: f64, step: f64) -> f64 {
+    let v = v.clamp(min, max);
+    if step > 0.0 {
+        (min + ((v - min) / step).round() * step).clamp(min, max)
+    } else {
+        v
+    }
+}
+
+/// Valeur affichée d'un curseur : entier si le pas est entier, sinon une décimale (virgule française).
+fn format_value(v: f64, step: f64, suffix: &str) -> String {
+    let n = if step >= 1.0 || step == 0.0 && v.fract() == 0.0 {
+        format!("{}", v.round())
+    } else {
+        format!("{v:.1}").replace('.', ",")
+    };
+    if suffix.is_empty() {
+        n
+    } else {
+        format!("{n} {suffix}")
+    }
+}
+
+/// Coupe un texte en lignes qui tiennent dans `max_width` (mots entiers).
+pub(crate) fn wrap_lines(
+    font: &Font,
+    text: &str,
+    size: f32,
+    max_width: Option<f32>,
+) -> Vec<String> {
+    let Some(max) = max_width else {
+        return vec![text.to_owned()];
+    };
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split(' ') {
+            let candidate = if line.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{line} {word}")
+            };
+            if font.measure(&candidate, size).0 <= max || line.is_empty() {
+                line = candidate;
+            } else {
+                lines.push(std::mem::take(&mut line));
+                line = word.to_owned();
+            }
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+fn list_or_none(items: &[&str]) -> String {
+    if items.is_empty() {
+        "aucun".to_owned()
+    } else {
+        items.join(", ")
     }
 }

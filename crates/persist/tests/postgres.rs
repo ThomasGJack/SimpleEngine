@@ -93,3 +93,37 @@ fn batch_saver_on_postgres_survives_restart() {
         store.delete(token).unwrap();
     }
 }
+
+#[test]
+fn world_objects_round_trip_on_postgres() {
+    use se_persist::{PostgresWorldStore, WorldObjectRecord, WorldSaver, WorldStore};
+    let Some(url) = database_url() else { return };
+    let world = unique("monde");
+    let mut store = PostgresWorldStore::connect(&url, &world).unwrap();
+    assert_eq!(store.count().unwrap(), 0);
+    let records: Vec<WorldObjectRecord> = (1..=500)
+        .map(|uid| {
+            WorldObjectRecord::new(
+                uid,
+                "piece",
+                serde_json::json!({ "BuildPiece": { "kind": "wall", "cell": [uid, 0, 0] } }),
+            )
+        })
+        .collect();
+    store.apply_batch(&records, &[]).unwrap();
+    store.apply_batch(&records[..10], &[499, 500]).unwrap();
+    let loaded = store.load_all().unwrap();
+    assert_eq!(loaded.len(), 498);
+    assert_eq!(loaded[0], records[0]);
+    // Un autre monde ne voit rien.
+    let mut other = PostgresWorldStore::connect(&url, &unique("autre")).unwrap();
+    assert_eq!(other.count().unwrap(), 0);
+    // Par le fil de sauvegarde, après « redémarrage ».
+    let saver = WorldSaver::connect_postgres(&url, &world, Duration::from_secs(3600)).unwrap();
+    saver.queue_delete(1);
+    saver.shutdown().unwrap();
+    let saver = WorldSaver::connect_postgres(&url, &world, Duration::from_secs(3600)).unwrap();
+    assert_eq!(saver.load_all().unwrap().len(), 497);
+    drop(saver);
+    assert_eq!(store.clear().unwrap(), 497);
+}

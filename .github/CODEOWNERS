@@ -1,0 +1,4 @@
+# Propriétaire du code : chaque pull request vers main doit être relue par Thomas.
+# Avec la règle « Require review from Code Owners » de la protection de main,
+# aucune PR ne peut être fusionnée sans son accord.
+* @ThomasGJack

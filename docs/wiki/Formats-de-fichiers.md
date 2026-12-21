@@ -1,0 +1,39 @@
+# Formats de fichiers
+
+Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML lisible** (sauf les archives) et ont un champ `"version"`.
+
+| Extension | Contenu | Format |
+|---|---|---|
+| `.seproj` | Projet de jeu : nom, version, filtre 2D, ressources activées | TOML |
+| `.sescene` | Scène ou carte : entités et composants | JSON |
+| `.seprefab` | Modèle d'entité réutilisable (imbricable, avec variantes) | JSON |
+| `.seres` | Manifeste d'une ressource | TOML |
+| `.seserver` | Configuration serveur : port, places, tick, `respawn_mode` | TOML |
+| `.semanifest` | Liste des assets et de leurs empreintes, pour le streaming | JSON |
+| `.sepak` | Archive d'assets pour distribuer un jeu | Zip |
+| `.sesprite` | Sprite pixel art éditable : calques, images, palette | JSON |
+| `.seanim` | Animations d'une planche de sprites | JSON |
+| `.sepalette` | Palette du projet | JSON |
+| `.sebrain` | Mini IA : sens, actions, architecture (+ poids `.sebrain.bin`) | TOML |
+| `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin`) | TOML |
+| `.seflow` | Réflexion IA : déroulé expliqué d'un script | JSON |
+| `.seproc` | Semis : graphe de génération procédurale (terrain, forêt, labyrinthe, donjon…) | JSON |
+| `.luau` | Script | Luau |
+
+Assets standards : `.png` (images), `.ogg` (sons), `.glb` (modèles 3D).
+
+## Exemple : une entité dans une scène
+
+```json
+{
+  "Name": "balle",
+  "Transform": { "translation": [0.0, 0.0] },
+  "Sprite": { "image": "@white", "size": [0.3, 0.3], "color": [0.94, 0.54, 0.24, 1.0] },
+  "Script": { "path": "ball.luau" }
+}
+```
+
+## Conventions
+
+- **Y vers le haut**, **1 unité = 1 mètre**.
+- Filtrage 2D : `filter = "nearest"` (pixel art net) ou `"linear"` (HD lissé) dans le `.seproj`, surchargeable par asset.

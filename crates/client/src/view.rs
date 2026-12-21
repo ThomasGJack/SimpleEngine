@@ -36,7 +36,8 @@ pub fn load_image(path: &Path) -> Result<se_render::ImageData, se_render::Render
     if path.file_name().is_some_and(|n| n == BUILTIN_WHITE) {
         return se_render::ImageData::from_rgba(4, 4, vec![255; 4 * 4 * 4]);
     }
-    se_render::ImageData::from_png_file(path)
+    // Phase 60 : PNG ou KTX2 (BC7) produit par le pipeline d'assets.
+    se_render::ImageData::from_file(path)
 }
 
 /// Texture chargée et ce qu'il faut pour la recharger à chaud.

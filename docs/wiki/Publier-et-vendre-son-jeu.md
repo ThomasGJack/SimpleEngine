@@ -1,0 +1,32 @@
+# Publier et vendre son jeu
+
+## Ce que la licence te permet
+
+SimpleEngine est un **logiciel libre**, sur le modèle de Blender : licence [GNU GPL v3](https://github.com/ThomasGJack/SimpleEngine/blob/main/LICENSE) avec l'[exception « Jeux libres »](https://github.com/ThomasGJack/SimpleEngine/blob/main/EXCEPTION-JEUX.md).
+
+- ✅ Tu peux **vendre ton jeu** partout (Steam, consoles, ton site), de toutes les façons (achat, abonnement, achats en jeu, publicité), **sans redevance**.
+- ✅ Le code de ton jeu et tes contenus (scènes, scripts, assets, histoire) **t'appartiennent** : tu n'as pas à les publier.
+- 🔁 Si tu **modifies le moteur lui-même** et que tu le distribues (seul ou dans ton jeu), tu publies le code de **tes modifications du moteur** sous la même licence. Ton jeu reste fermé si tu veux.
+- 📝 Dans ton jeu : mets « Fait avec SimpleEngine », la ligne `Required Notice:` de l'exception et le lien vers le code source du moteur (dans les crédits ou un fichier de licences).
+- 🔀 Un fork du moteur doit garder la mention « Basé sur SimpleEngine » et prendre un autre nom : le nom et le logo sont réservés ([`TRADEMARK.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/TRADEMARK.md)).
+
+Ce résumé n'a pas de valeur juridique : seuls `LICENSE` et `EXCEPTION-JEUX.md` font foi.
+
+## Construire ton jeu
+
+Dans l'éditeur, bouton **Build**, ou en ligne de commande :
+
+```bash
+sebuild mon_jeu.seproj --out dist/MonJeu            # Windows
+sebuild mon_jeu.seproj --out dist/MonJeu --steam    # avec Steam
+```
+
+Le build produit un dossier prêt à distribuer : le runtime du jeu (sans éditeur ni MCP), tes assets dans une archive `data.sepak`, et ce qu'il faut pour Steam. Le jeu se lance sur un PC sans Rust ni outils installés.
+
+## Steam
+
+L'intégration Steam (succès, Steam Cloud, overlay) est dans `se_platform`, derrière l'option de compilation `steam`. Le build `--steam` ajoute `steam_api64.dll` et des scripts `steamcmd` pour envoyer la version sur Steam.
+
+## Serveurs en ligne
+
+Pour un jeu multijoueur, déploie ton serveur : voir [Déployer un serveur](Deployer-un-serveur).

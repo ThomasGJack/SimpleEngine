@@ -1,0 +1,427 @@
+//! Réglages de rendu d'une scène (phase 19) : préréglage de qualité + surcharges par effet.
+//!
+//! Le composant [`RenderSettings`] se pose sur n'importe quelle entité de la scène (une
+//! seule compte). Chaque champ absent garde la valeur du préréglage ; l'IA ne change que ce
+//! qu'elle veut, ex. `{"quality": "high", "bloom": {"intensity": 0.3}}`.
+//!
+//! Les valeurs concrètes des préréglages vivent dans `se_render` (`PostSettings::preset`) :
+//! ce crate reste sans dépendance graphique pour le serveur.
+
+use bevy_ecs::prelude::{Component, Resource};
+use serde::{Deserialize, Serialize};
+
+/// Préréglage de qualité ; `auto` choisit selon le GPU détecté.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RenderQuality {
+    /// Selon le GPU (iGPU → bas, GPU dédié → haut).
+    #[default]
+    Auto,
+    /// Bas.
+    Low,
+    /// Moyen.
+    Medium,
+    /// Haut.
+    High,
+    /// Ultra.
+    Ultra,
+}
+
+impl RenderQuality {
+    /// Noms acceptés, pour les messages d'erreur.
+    pub const NAMES: &'static str = "auto, low, medium, high, ultra";
+
+    /// Lit un nom (« auto », « low »… ou en français « bas », « moyen », « haut »).
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "low" | "bas" => Some(Self::Low),
+            "medium" | "moyen" => Some(Self::Medium),
+            "high" | "haut" => Some(Self::High),
+            "ultra" => Some(Self::Ultra),
+            _ => None,
+        }
+    }
+}
+
+/// Anticrénelage de post-traitement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AntiAliasingMode {
+    /// Aucun.
+    None,
+    /// FXAA.
+    Fxaa,
+    /// SMAA (simplifié).
+    Smaa,
+    /// TAA.
+    Taa,
+}
+
+/// Courbe de tone mapping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TonemapMode {
+    /// Aucune.
+    None,
+    /// Reinhard.
+    Reinhard,
+    /// ACES.
+    Aces,
+    /// AgX.
+    Agx,
+}
+
+/// Déclare une structure de surcharges : tous les champs optionnels, inconnus refusés.
+macro_rules! overrides {
+    ($(#[$meta:meta])* $name:ident { $($(#[$fmeta:meta])* $field:ident : $ty:ty),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct $name {
+            $(
+                $(#[$fmeta])*
+                #[serde(default, skip_serializing_if = "Option::is_none")]
+                pub $field: Option<$ty>,
+            )*
+        }
+    };
+}
+
+overrides!(
+    /// Exposition.
+    ExposureOverride {
+        /// Exposition automatique.
+        auto: bool,
+        /// Correction en EV.
+        compensation: f32,
+        /// EV minimale (auto).
+        min_ev: f32,
+        /// EV maximale (auto).
+        max_ev: f32,
+        /// Vitesse d'adaptation (1/s).
+        speed: f32,
+    }
+);
+
+overrides!(
+    /// Bloom.
+    BloomOverride {
+        /// Actif.
+        enabled: bool,
+        /// Force.
+        intensity: f32,
+        /// Seuil de luminance.
+        threshold: f32,
+        /// Étendue.
+        radius: f32,
+        /// Niveaux de flou (2 à 7).
+        levels: u32,
+    }
+);
+
+overrides!(
+    /// Étalonnage et LUT.
+    ColorGradingOverride {
+        /// Actif.
+        enabled: bool,
+        /// Contraste (1 = neutre).
+        contrast: f32,
+        /// Saturation (1 = neutre).
+        saturation: f32,
+        /// Température (−1..1).
+        temperature: f32,
+        /// Teinte (−1..1).
+        tint: f32,
+        /// LUT PNG (bande N tuiles N×N), relative aux assets.
+        lut: String,
+        /// Mélange de la LUT.
+        lut_strength: f32,
+    }
+);
+
+overrides!(
+    /// Vignettage.
+    VignetteOverride {
+        /// Actif.
+        enabled: bool,
+        /// Force.
+        intensity: f32,
+        /// Douceur.
+        smoothness: f32,
+    }
+);
+
+overrides!(
+    /// Effet simple (grain, aberration chromatique).
+    SimpleEffectOverride {
+        /// Actif.
+        enabled: bool,
+        /// Force.
+        intensity: f32,
+    }
+);
+
+overrides!(
+    /// Profondeur de champ.
+    DepthOfFieldOverride {
+        /// Actif.
+        enabled: bool,
+        /// Distance nette (m).
+        focus_distance: f32,
+        /// Profondeur nette (m).
+        focus_range: f32,
+        /// Flou max (px).
+        max_blur: f32,
+    }
+);
+
+overrides!(
+    /// Flou de mouvement.
+    MotionBlurOverride {
+        /// Actif.
+        enabled: bool,
+        /// Durée d'obturation relative.
+        intensity: f32,
+        /// Échantillons.
+        samples: u32,
+    }
+);
+
+overrides!(
+    /// Occlusion ambiante (SSAO).
+    SsaoOverride {
+        /// Actif.
+        enabled: bool,
+        /// Rayon (m).
+        radius: f32,
+        /// Force.
+        intensity: f32,
+        /// Échantillons.
+        samples: u32,
+    }
+);
+
+overrides!(
+    /// Reflets écran (SSR).
+    SsrOverride {
+        /// Actif.
+        enabled: bool,
+        /// Force.
+        intensity: f32,
+        /// Distance max (m).
+        max_distance: f32,
+        /// Pas de marche.
+        steps: u32,
+    }
+);
+
+/// Filtrage des ombres du soleil (phase 20).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShadowFilterMode {
+    /// Bords adoucis de largeur constante (rapide).
+    Pcf,
+    /// Pénombre réaliste : plus floue loin de l'objet qui fait l'ombre (PCSS).
+    Pcss,
+}
+
+overrides!(
+    /// Ombres (phase 20) : soleil en cascades, lumières ponctuelles en cubemaps.
+    ShadowsOverride {
+        /// Actives.
+        enabled: bool,
+        /// Nombre de cascades du soleil (1 à 4).
+        cascades: u32,
+        /// Côté d'une carte de cascade, en pixels.
+        resolution: u32,
+        /// Distance couverte par les ombres du soleil, en mètres.
+        distance: f32,
+        /// Filtrage : `pcf` ou `pcss`.
+        filter: ShadowFilterMode,
+        /// Douceur des bords (0 à 1).
+        softness: f32,
+        /// Ombres des lumières ponctuelles.
+        point_shadows: bool,
+        /// Côté d'une face d'ombre ponctuelle, en pixels.
+        point_resolution: u32,
+    }
+);
+
+overrides!(
+    /// Ombres de contact (phase 20).
+    ContactShadowsOverride {
+        /// Actives.
+        enabled: bool,
+        /// Longueur du rayon, en mètres.
+        length: f32,
+        /// Force (0 à 1).
+        intensity: f32,
+    }
+);
+
+overrides!(
+    /// Éclairage global par sondes (phase 20).
+    GiOverride {
+        /// Actif.
+        enabled: bool,
+        /// Force de la lumière indirecte.
+        intensity: f32,
+        /// Écart visé entre deux sondes, en mètres.
+        probe_spacing: f32,
+        /// Sondes recapturées par image (fenêtre).
+        probes_per_frame: u32,
+        /// Inertie temporelle (0 = immédiat, 0,95 = très lent).
+        hysteresis: f32,
+    }
+);
+
+overrides!(
+    /// Sonde de réflexion (phase 20).
+    ReflectionsOverride {
+        /// Active.
+        enabled: bool,
+        /// Force des reflets.
+        intensity: f32,
+        /// Côté d'une face de la cubemap, en pixels.
+        resolution: u32,
+    }
+);
+
+/// Rayons de Lueur (phase 70).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LueurModeOption {
+    /// RT matériel s'il existe, sinon champ de distance.
+    Auto,
+    /// Toujours le champ de distance (logiciel).
+    Software,
+    /// RT matériel (repli logiciel s'il manque).
+    Hardware,
+}
+
+overrides!(
+    /// Éclairage global dynamique Lueur (phase 70) : champ de distance de la scène, cache
+    /// monde et cache de radiance ; remplace les sondes de la phase 20 quand il est actif.
+    LueurOverride {
+        /// Actif (préréglages moyen et plus ; bas = sondes de la phase 20).
+        enabled: bool,
+        /// Rayons : auto, software, hardware.
+        mode: LueurModeOption,
+        /// Force de la lumière indirecte.
+        intensity: f32,
+        /// Volumes emboîtés autour de la caméra (1 à 3).
+        cascades: u32,
+        /// Côté d'un voxel du premier volume, en mètres.
+        voxel_size: f32,
+        /// Rayons par sonde et par image (16 à 64).
+        rays_per_probe: u32,
+        /// Temps de réponse de la lumière, en secondes.
+        response: f32,
+        /// Reflets brillants par rayon dans le champ.
+        reflections: bool,
+    }
+);
+
+overrides!(
+    /// Composant `RenderSettings` : préréglage + surcharges par effet (voir le module).
+    #[derive(Component)]
+    RenderSettings {
+        /// Préréglage de départ (absent = `auto`).
+        quality: RenderQuality,
+        /// Échelle de résolution interne.
+        render_scale: f32,
+        /// Anticrénelage.
+        anti_aliasing: AntiAliasingMode,
+        /// MSAA (1, 2, 4).
+        msaa: u32,
+        /// Netteté (0..1).
+        sharpen: f32,
+        /// Tone mapping.
+        tonemap: TonemapMode,
+        /// Exposition.
+        exposure: ExposureOverride,
+        /// Bloom.
+        bloom: BloomOverride,
+        /// Étalonnage.
+        color_grading: ColorGradingOverride,
+        /// Vignette.
+        vignette: VignetteOverride,
+        /// Grain.
+        grain: SimpleEffectOverride,
+        /// Aberration chromatique.
+        chromatic_aberration: SimpleEffectOverride,
+        /// Profondeur de champ.
+        depth_of_field: DepthOfFieldOverride,
+        /// Flou de mouvement.
+        motion_blur: MotionBlurOverride,
+        /// SSAO.
+        ssao: SsaoOverride,
+        /// SSR.
+        ssr: SsrOverride,
+        /// Ombres (phase 20).
+        shadows: ShadowsOverride,
+        /// Ombres de contact (phase 20).
+        contact_shadows: ContactShadowsOverride,
+        /// GI par sondes (phase 20).
+        gi: GiOverride,
+        /// Sonde de réflexion (phase 20).
+        reflections: ReflectionsOverride,
+        /// Éclairage global dynamique (phase 70).
+        lueur: LueurOverride,
+    }
+);
+
+/// Ce que le rendu a réellement appliqué à la dernière image (lu par l'outil MCP
+/// `get_render_settings`). Écrit par le client ou l'éditeur, absent en mode serveur.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct RenderInfo {
+    /// Carte graphique (nom, API, type).
+    pub gpu: String,
+    /// Préréglage choisi par la détection automatique.
+    pub detected_quality: String,
+    /// Réglages effectifs complets (JSON de `se_render::PostSettings`).
+    pub effective: serde_json::Value,
+    /// Erreur de résolution des réglages (LUT introuvable…), s'il y en a une.
+    pub error: Option<String>,
+    /// État de Lueur après la dernière image (outil MCP `get_lueur`) ; `null` sans 3D.
+    pub lueur: serde_json::Value,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_json_keeps_only_given_fields() {
+        let s: RenderSettings =
+            serde_json::from_str(r#"{"quality": "high", "bloom": {"intensity": 0.3}}"#).unwrap();
+        assert_eq!(s.quality, Some(RenderQuality::High));
+        assert_eq!(s.bloom.as_ref().and_then(|b| b.intensity), Some(0.3));
+        assert_eq!(s.bloom.as_ref().and_then(|b| b.enabled), None);
+        let back = serde_json::to_value(&s).unwrap();
+        assert_eq!(
+            back,
+            serde_json::json!({"quality": "high", "bloom": {"intensity": 0.3}})
+        );
+    }
+
+    #[test]
+    fn unknown_field_is_rejected_with_its_name() {
+        let err = serde_json::from_str::<RenderSettings>(r#"{"bloom": {"intensiti": 1}}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("intensiti"), "{err}");
+        let err = serde_json::from_str::<RenderSettings>(r#"{"blom": {}}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("blom") && err.contains("bloom"), "{err}");
+    }
+
+    #[test]
+    fn quality_parse_accepts_french() {
+        assert_eq!(RenderQuality::parse("moyen"), Some(RenderQuality::Medium));
+        assert_eq!(RenderQuality::parse("nope"), None);
+    }
+}

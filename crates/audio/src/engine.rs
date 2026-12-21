@@ -308,6 +308,39 @@ impl AudioEngine {
         self.play_data(bus, data).map(|_| ())
     }
 
+    /// Joue un bloc d'échantillons mono (−1.0 à 1.0) à `sample_rate` Hz sur un bus. Sert au
+    /// mixage de la voix (phase 36) : le client y envoie, bloc par bloc, le mélange des voix
+    /// reçues. Un bloc vide est ignoré.
+    ///
+    /// # Errors
+    /// Fréquence nulle, bus inconnu ou trop de sons simultanés.
+    pub fn play_pcm(
+        &mut self,
+        bus: Bus,
+        samples: &[f32],
+        sample_rate: u32,
+    ) -> Result<(), AudioError> {
+        if samples.is_empty() {
+            return Ok(());
+        }
+        if sample_rate == 0 {
+            return Err(AudioError::Limit(
+                "fréquence d'échantillonnage nulle (8000 attendu pour la voix)".to_owned(),
+            ));
+        }
+        let frames: std::sync::Arc<[kira::Frame]> = samples
+            .iter()
+            .map(|s| kira::Frame::from_mono(s.clamp(-1.0, 1.0)))
+            .collect();
+        let data = StaticSoundData {
+            sample_rate,
+            frames,
+            settings: kira::sound::static_sound::StaticSoundSettings::default(),
+            slice: None,
+        };
+        self.play_data(bus, data).map(|_| ())
+    }
+
     fn play_data(
         &mut self,
         bus: Bus,

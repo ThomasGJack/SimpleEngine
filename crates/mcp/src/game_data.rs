@@ -25,7 +25,7 @@ pub fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "list_input_actions",
-            description: "Liste les actions d'un fichier d'entrées (défaut pong/input.toml) et leurs liaisons, plus les noms de touches, boutons et axes acceptés. Le jeu lit des actions (ex. « p1_up »), jamais des touches.",
+            description: "Liste les actions d'un fichier d'entrées (défaut : input.toml du projet, sinon pong/input.toml) et leurs liaisons, plus les noms de touches, boutons et axes acceptés. Le jeu lit des actions (ex. « p1_up »), jamais des touches.",
             schema: object(
                 json!({ "file": { "type": "string", "description": "Chemin .toml relatif aux assets" } }),
                 &[],
@@ -151,7 +151,12 @@ fn list_input_actions(assets: &Path, args: &Map<String, Value>) -> Out {
     let rel = args
         .get("file")
         .and_then(Value::as_str)
-        .unwrap_or("pong/input.toml");
+        // Phase 43 : le fichier du projet (celui que lit le jeu) d'abord.
+        .unwrap_or(if assets.join("input.toml").exists() {
+            "input.toml"
+        } else {
+            "pong/input.toml"
+        });
     let path = safe(assets, rel, &["toml"])?;
     let map = if path.exists() {
         InputMap::load(&path).map_err(|e| e.to_string())?
