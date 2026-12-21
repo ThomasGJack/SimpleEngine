@@ -531,6 +531,7 @@ fn spawn_forest(engine: &mut Engine, city: &City, trees: u32) -> u64 {
                 cell_size: 128.0,
                 lod1_distance: None,
                 impostor_distance: None,
+                maille: false,
             },
             Transform3d::from_xyz(center.x, 0.0, center.y),
         ));

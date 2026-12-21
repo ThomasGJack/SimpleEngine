@@ -1,6 +1,6 @@
 //! Moteur de rendu 3D : modèles sur le GPU, passe d'ombre, passe PBR en HDR, post-traitement.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 
 use glam::{Mat3, Mat4, Vec3};
@@ -25,7 +25,7 @@ use super::material::{MaterialOverride, OverrideGpu, ShaderId, ShadingModel, Sur
 use super::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
 use super::simplify::{LodBuild, build_lods};
 
-use super::maille::{MailleRenderer, MailleView};
+use super::maille::{MailleModelId, MailleRenderer, MailleView};
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
 use super::occlusion::{
@@ -369,6 +369,19 @@ const RT_TLAS_BINDING: u32 = 12;
 /// Phase 104 : réglages des ombres RT douces (cône du soleil, rayons, image).
 const RT_SHADOW_PARAMS_BINDING: u32 = 30;
 
+/// Phase 73 : distance (m) jusqu'à laquelle les modèles Maille entrent dans les ombres, les
+/// reflets et le path tracing par rayons.
+const MAILLE_RAY_DISTANCE: f32 = 150.0;
+/// Bit qui distingue un modèle Maille d'un [`ModelId`] dans les structures de ray tracing.
+const MAILLE_RAY_KEY: u32 = 1 << 31;
+
+/// Phase 73 : géométrie d'un modèle Maille pour le ray tracing (sommets, indices ; absente
+/// sans RT) et sa couleur moyenne.
+struct MailleRays {
+    buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
+    color: [f32; 3],
+}
+
 /// Ray tracing matériel : structures d'accélération, pipelines PBR à ombres RT (par nombre
 /// d'échantillons MSAA), path tracer.
 struct RtState {
@@ -483,6 +496,8 @@ pub struct Renderer3d {
     hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.
     maille: MailleRenderer,
+    /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
+    maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
     /// Phase 70 : éclairage global dynamique.
     lueur: LueurRenderer,
@@ -2089,6 +2104,7 @@ impl Renderer3d {
         let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
         let capture_pipelines = capture_set(device, &pipeline_layout, &shader);
         let post = PostProcessor::new(gpu, target_format)?;
+        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout);
         Ok(Self {
             base_module: shader,
             base,
@@ -2151,10 +2167,11 @@ impl Renderer3d {
             rt_stats: RayTracingStats::default(),
             early_submitted: false,
             massive: MassiveRenderer::new(gpu),
+            maille,
+            maille_proxies: BTreeMap::new(),
             hlod: HlodCache::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
-            maille: MailleRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
             lueur,
             timer: GpuTimer::new(&gpu.device, &gpu.queue),
@@ -3072,7 +3089,7 @@ impl Renderer3d {
         let mut early = (settings.cadence.early_submit
             && settings.lueur.enabled
             && frame.continuous
-            && !frame.instances.is_empty())
+            && !(frame.instances.is_empty() && self.maille.is_empty()))
         .then(|| {
             gpu.device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -3214,8 +3231,12 @@ impl Renderer3d {
                 existing: "aucun modèle de foule (Renderer3d::load_crowd_model)".to_owned(),
             });
         }
+        // Phase 73 : les modèles Maille comptent pour le volume des ombres.
+        if let Some((lo, hi)) = self.maille.bounds() {
+            bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+        }
         cpu.mark("foules");
-        let empty = order.is_empty();
+        let empty = order.is_empty() && self.maille.is_empty();
         // Phase 70 : Lueur remplace les sondes de la phase 20 (qui restent le repli).
         let lueur_on = settings.lueur.enabled && !empty;
         if lueur_on {
@@ -3275,6 +3296,26 @@ impl Renderer3d {
             )
             .reach()
         });
+        // Phase 73 : arbres et modèles Maille proches, vus par Lueur et par les rayons.
+        let rays = rt_shadows || rt_hybrid || rt_path;
+        if lueur_on || rays {
+            let eye = frame.camera.position;
+            let lueur_radius = if lueur_on {
+                let (lo, hi) =
+                    LueurLayout::around(eye, settings.lueur.voxel_size, settings.lueur.cascades)
+                        .reach();
+                (eye - lo).max(hi - eye).max_element()
+            } else {
+                0.0
+            };
+            let radius = if rays {
+                lueur_radius.max(MAILLE_RAY_DISTANCE)
+            } else {
+                lueur_radius
+            };
+            self.sync_maille_proxies(gpu);
+            self.maille.update_near(eye, radius);
+        }
         let tlas_built = (rt_shadows || lueur_hw || rt_hybrid || rt_path)
             && self
                 .build_tlas(
@@ -3333,6 +3374,7 @@ impl Renderer3d {
                 frame.camera.position,
                 &lueur_light,
                 (&order, &spheres),
+                self.maille.near(),
                 (frame.dt, frame.continuous, settings.cadence.spread_lueur),
                 tlas,
             ) {
@@ -3457,6 +3499,20 @@ impl Renderer3d {
         self.timer.mark(encoder, "préparation (CPU → GPU)");
         cpu.mark("tri par vue, poses et envoi des instances");
 
+        // Maille d'abord : ses clusters retenus pour la caméra projettent aussi leur ombre.
+        let foliage = frame.sky.as_ref().map(FoliageParams::from);
+        self.maille.prepare(
+            gpu,
+            encoder,
+            &MailleView {
+                camera: &frame.camera,
+                size,
+                light: &frame.light,
+                wind: foliage.map_or((glam::Vec2::ZERO, frame.time), |f| (f.wind, f.time)),
+            },
+        );
+        self.timer
+            .mark(encoder, "Maille (parcours et rastérisation logicielle)");
         self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
         self.timer.mark(encoder, "ombres");
         self.gi_passes(gpu, encoder, frame, &culled, &plan);
@@ -3471,19 +3527,8 @@ impl Renderer3d {
             None
         };
         self.rt_used = rt_group.is_some();
-        let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.massive
             .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
-        self.maille.prepare(
-            gpu,
-            encoder,
-            &MailleView {
-                camera: &frame.camera,
-                size,
-                light: &frame.light,
-                wind: foliage.map_or((glam::Vec2::ZERO, frame.time), |f| (f.wind, f.time)),
-            },
-        );
         if let Some(sky) = &frame.sky {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
@@ -3516,14 +3561,18 @@ impl Renderer3d {
             encoder,
             frame,
             (&culled.main, culled.occlusion.as_ref()),
-            empty,
+            order.is_empty(),
             (msaa, late),
             rt_group.as_ref(),
         );
         self.timer.mark(encoder, "scène (opaques, ciel, foules)");
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
-        if late {
+        // Maille relit aussi la profondeur (pyramide pour l'image suivante).
+        let depth_copied = late || (msaa > 1 && !self.maille.is_empty());
+        if depth_copied {
             self.post.copy_depth(&gpu.device, encoder);
+        }
+        if late {
             self.draw_late(
                 gpu,
                 encoder,
@@ -3534,9 +3583,16 @@ impl Renderer3d {
             self.timer
                 .mark(encoder, "passe tardive (verre, décals, particules)");
         }
+        if let Some(targets) = self.post.targets.as_ref() {
+            self.maille.build_hzb(
+                &gpu.device,
+                encoder,
+                (targets.post_depth(), targets.msaa > 1, size),
+            );
+        }
         // Brouillard et pluie relisent la profondeur de la scène (copiée en R32Float si MSAA).
         if frame.sky.is_some() {
-            if !late {
+            if !depth_copied {
                 self.post.copy_depth(&gpu.device, encoder);
             }
             if let Some((depth, hdr)) = self.post.scene_views() {
@@ -4404,7 +4460,7 @@ impl Renderer3d {
         let signatures: Vec<Option<u64>> = par_map(shadow_views.len(), |k| {
             let v = shadow_views[k];
             let slot = views[v].slot;
-            if slot < plan.cascade_count && crowd_shadows {
+            if slot < plan.cascade_count && (crowd_shadows || self.maille.casts_shadows()) {
                 return None; // foule animée dans les cascades
             }
             let mut sig = Signature::default();
@@ -5173,6 +5229,10 @@ impl Renderer3d {
             {
                 crowd.draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
             }
+            if is_sun {
+                self.maille
+                    .draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+            }
         }
     }
 
@@ -5485,7 +5545,7 @@ impl Renderer3d {
             self.nature.draw_sky(&mut pass, msaa);
         }
         self.massive.draw(&mut pass, msaa);
-        self.maille.draw(&mut pass, msaa);
+        self.maille.draw(&mut pass, &self.groups.scene, msaa);
         if let Some(crowd) = &self.crowd {
             crowd.draw_main(&mut pass, &self.groups.scene, msaa);
         }
@@ -5533,6 +5593,72 @@ impl Renderer3d {
         self.effects.draw_particles(&mut pass, msaa);
     }
 
+    /// Phase 73 : prépare le double (champ de Lueur, BLAS) des nouveaux modèles Maille et
+    /// oublie celui des modèles retirés.
+    fn sync_maille_proxies(&mut self, gpu: &GpuContext) {
+        let ids = self.maille.model_ids();
+        let removed: Vec<u32> = self
+            .maille_proxies
+            .keys()
+            .copied()
+            .filter(|id| !ids.contains(&MailleModelId(*id)))
+            .collect();
+        for id in removed {
+            self.maille_proxies.remove(&id);
+            self.lueur.set_maille_field(id, None);
+            if let Some(rt) = self.rt.as_mut() {
+                rt.tracer.remove_mesh((MAILLE_RAY_KEY | id, 0));
+            }
+        }
+        for id in ids {
+            if self.maille_proxies.contains_key(&id.0) {
+                continue;
+            }
+            let Some((mesh, foliage)) = self.maille.source(id) else {
+                continue;
+            };
+            let proxy = mesh.proxy(foliage);
+            self.lueur.set_maille_field(id.0, proxy.field);
+            let buffers = self
+                .rt
+                .as_mut()
+                .filter(|_| !proxy.indices.is_empty())
+                .map(|rt| {
+                    rt.tracer.add_mesh(
+                        &gpu.device,
+                        (MAILLE_RAY_KEY | id.0, 0),
+                        proxy.vertices.len() as u32,
+                        proxy.indices.len() as u32,
+                    );
+                    let init = |label: &str, contents: &[u8]| {
+                        gpu.device
+                            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some(label),
+                                contents,
+                                usage: wgpu::BufferUsages::BLAS_INPUT,
+                            })
+                    };
+                    (
+                        init(
+                            "se_render.maille_ray_vertices",
+                            bytemuck::cast_slice(&proxy.vertices),
+                        ),
+                        init(
+                            "se_render.maille_ray_indices",
+                            bytemuck::cast_slice(&proxy.indices),
+                        ),
+                    )
+                });
+            self.maille_proxies.insert(
+                id.0,
+                MailleRays {
+                    buffers,
+                    color: proxy.color,
+                },
+            );
+        }
+    }
+
     /// Construit les BLAS en attente et la TLAS des `instances` ; `None` sans ray tracing.
     fn build_tlas(
         &mut self,
@@ -5572,11 +5698,30 @@ impl Renderer3d {
                 });
             }
         }
+        // Phase 73 : occurrences Maille proches de la caméra (maillage grossier).
+        for near in self.maille.near().0 {
+            let Some(rays) = self.maille_proxies.get(&near.model) else {
+                continue;
+            };
+            let [r, g, b] = rays.color;
+            list.push(TraceInstance {
+                model: MAILLE_RAY_KEY | near.model,
+                mesh: 0,
+                transform: near.transform,
+                color: [r, g, b, 1.0],
+            });
+        }
+        let proxies = &self.maille_proxies;
         rt.tracer.build(
             &gpu.device,
             encoder,
             &list,
             |m, i| {
+                if m & MAILLE_RAY_KEY != 0 {
+                    let (vertices, indices) =
+                        proxies.get(&(m & !MAILLE_RAY_KEY))?.buffers.as_ref()?;
+                    return Some((vertices, indices));
+                }
                 let mesh = models.get(m as usize)?.meshes.get(i)?;
                 Some((&mesh.vertices, &mesh.indices))
             },
@@ -5763,6 +5908,9 @@ impl Renderer3d {
         }
         self.check_models(frame.instances)?;
         let order: Vec<&ModelInstance> = frame.instances.iter().collect();
+        self.sync_maille_proxies(gpu);
+        self.maille
+            .update_near(frame.camera.position, MAILLE_RAY_DISTANCE);
         self.build_tlas(gpu, encoder, &order, &[], None);
         let Some(rt) = self.rt.as_ref() else {
             return Ok(());

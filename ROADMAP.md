@@ -393,9 +393,10 @@ Principes communs au bloc :
 - **Validé si :** une scène de 500 millions de triangles affichée à 60 FPS sur GPU moyen sans popping visible.
 - **Fait :** scène de 524 millions de triangles testée sur GPU réel (`crates/render/tests/maille.rs` : moins d'un million de triangles dessinés en 640x360, écart LOD 1 px < 1,5 niveau de gris en moyenne). Mesuré sur le PC de référence (Radeon 780M intégrée, Vulkan, 1920x1080, `cargo run --release -p se_render --example maille -- --no-vsync`) : 36 FPS en rendu natif, 57 FPS avec FSR 0,67, **81 FPS avec FSR 0,5** (pire image 15 ms), 115 FPS avec `--threshold 2` et FSR 0,67. Critère validé avec FSR, comme pour Lueur ; une vraie carte graphique « moyenne » dédiée n'a pas été mesurée.
 
-### [ ] Phase 73 — Maille Sylve (forêts denses)
+### [x] Phase 73 — Maille Sylve (forêts denses)
 - **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
 - **Validé si :** une forêt dense de 1 million d'arbres en vraie géométrie, avec vent, à 60 FPS sur GPU moyen.
+- **Fait :** forêt hybride (vraie géométrie Maille de près avec vent, ombres, volume et élimination des arbres cachés ; imposteurs de la phase 21 au-delà de 60 m, `ScatterField.maille`). `cargo run --release -p se_render --example sylve` (999 963 arbres, 23 milliards de triangles, 1080p, ciel, vent et ombres) : **182 FPS sur RTX 5070 Ti**, et 157 FPS avec toute la forêt en vraie géométrie (`--maille-distance 0`). Sur la Radeon 780M intégrée : 27 FPS avec FSR 0,67 (la forêt seule tient 66 FPS ; le ciel coûte 12,5 ms et les ombres 9,3 ms). Lueur : les modèles Maille proches entrent dans la scène de Lueur (champ de distance ajouré pour le feuillage) et dans les structures de ray tracing jusqu'à 150 m ; la forêt reçoit, bloque et renvoie la lumière indirecte (`crates/render/tests/sylve_lueur.rs`, en logiciel et en RT matériel).
 
 ### [ ] Phase 74 — Alliage (matériaux en couches)
 - **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.

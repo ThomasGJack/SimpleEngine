@@ -97,7 +97,7 @@ pub use three::{
     CLUSTER_TRIANGLES, Cadence, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster,
     MailleInstance, MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer,
     MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere,
-    ViewCounts, projected_error, rock_mesh,
+    TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
 };
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use three::{

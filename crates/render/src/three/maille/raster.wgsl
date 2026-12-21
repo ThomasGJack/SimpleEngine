@@ -5,7 +5,7 @@
 // triangles qui ont gagné.
 
 @group(0) @binding(0) var<uniform> params: Params;
-@group(0) @binding(1) var<storage, read> counters: array<u32, 20>;
+@group(0) @binding(1) var<storage, read> counters: array<u32, 24>;
 @group(0) @binding(2) var<storage, read> visible: array<vec2<u32>>;
 @group(0) @binding(3) var<storage, read> clusters: array<Cluster>;
 @group(0) @binding(4) var<storage, read> instances: array<Instance>;
