@@ -582,3 +582,14 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Daltonisme | Matrice 3×3 dans le shader des sprites (fond inclus) : identique à un post-traitement car le mélange alpha est linéaire ; correction (daltonisation) pour les joueurs, simulation (Machado 2009) pour les créateurs et `screenshot` + `color_vision` | Aucun passage de rendu en plus ; l'IA vérifie la lisibilité d'un jeu sur une capture |
 | Dépendance ajoutée hors liste | `sys-locale` 0.3 (langue de l'interface Windows / macOS, sans `unsafe` dans notre code) | Windows n'expose pas la langue par variables d'environnement ; le workspace interdit `unsafe` |
 | Limites | Filtre de couleur sur l'image 2D et l'UI (pas encore sur le rendu 3D) ; pas de lecteur d'écran ; pas d'écriture de droite à gauche (aucune langue livrée n'en a besoin) | Hors des 10 langues et du rendu 2D actuel |
+
+## Phase 85 — Sillage (enregistrements de trajets)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Crate | `se_trail` (dépend de `se_vehicle`) | Les trajets pilotent surtout des véhicules ; PNJ, hélicoptères et caméras n'ont besoin que de `Transform3d` |
+| Format | `.setrail` JSON, un échantillon par tick du pas fixe (`p`, `r`, `v`, `i`), une ligne par échantillon | Lisible et diffable ; relecture exacte sans rééchantillonnage |
+| Relecture | Au serveur seulement ; les clients reçoivent les positions par la réplication habituelle | Serveur autoritaire : tous les clients voient la même poursuite, sans nouveau message réseau |
+| Modes | `exact` (pose), `inputs` (état de départ + entrées dans la physique déterministe), `mixed` (suivi cinématique + écart latéral borné, côté opposé à l'obstacle, puis retour) | `inputs` garde les réactions physiques ; `mixed` sert aux poursuites qui doivent contourner ce que les joueurs mettent sur la route |
+| Véhicule piloté | Marqueur `se_vehicle::ScriptedMotion` : le pas des véhicules ignore l'entité | Évite que la physique et le trajet se disputent la position |
+| Ordre | Système Sillage avant `vehicle_step_system` | Les entrées rejouées servent au même tick : l'enregistrement et la relecture tombent juste au tick près |

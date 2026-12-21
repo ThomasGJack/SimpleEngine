@@ -438,7 +438,7 @@ Principes communs au bloc :
 - **Livrables :** OpenXR (Steam Frame et autres casques), rendu stéréo, suivi tête et mains, manettes branchées sur les actions `se_input`, saisie à la main, options de confort (téléportation, vignette).
 - **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
 
-### [ ] Phase 85 — Sillage (enregistrements de trajets)
+### [x] Phase 85 — Sillage (enregistrements de trajets)
 - **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
 - **Validé si :** une poursuite enregistrée rejouée à l'identique sur deux clients, avec un obstacle évité puis le trajet rejoint.
 

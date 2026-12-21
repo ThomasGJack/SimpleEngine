@@ -50,6 +50,7 @@ mod server;
 mod talk;
 mod terrain;
 mod tools;
+mod trail;
 mod twod;
 mod ui;
 mod vehicle;

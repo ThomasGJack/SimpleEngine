@@ -38,6 +38,7 @@ se_proc.workspace = true
 se_terrain.workspace = true
 se_building.workspace = true
 se_vehicle.workspace = true
+se_trail.workspace = true
 se_vcs.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true

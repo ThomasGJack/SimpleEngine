@@ -4878,6 +4878,7 @@ dependencies = [
  "se_shader",
  "se_terrain",
  "se_tilemap",
+ "se_trail",
  "se_ui",
  "se_vcs",
  "se_vehicle",
@@ -5116,6 +5117,22 @@ dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
  "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_trail"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_net",
+ "se_vehicle",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

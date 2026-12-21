@@ -267,6 +267,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::terrain::terrain_tool_defs());
     defs.extend(crate::building::defs());
     defs.extend(crate::vehicle::vehicle_tool_defs());
+    defs.extend(crate::trail::trail_tool_defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
     // Phases 48+ : gameplay prêt à l'emploi (inventaire, économie, fabrication…).
