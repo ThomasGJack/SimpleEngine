@@ -816,6 +816,60 @@ pub struct PathTraceRequest {
     pub samples: u32,
     /// Rebonds de lumière.
     pub bounces: u32,
+    /// Phase 149 : rendre aussi l'image en temps réel et mesurer l'écart. La capture renvoie
+    /// alors l'image temps réel et pose [`ReferenceComparison`].
+    pub compare: bool,
+}
+
+/// Phase 149 : écart entre le rendu temps réel et l'image de référence, posé par la capture et
+/// lu par l'outil MCP `compare_with_reference`.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ReferenceComparison {
+    /// Image de référence (PNG).
+    #[serde(skip)]
+    pub reference_png: Vec<u8>,
+    /// Carte des écarts (PNG) : noir = juste, jaune clair = faux.
+    #[serde(skip)]
+    pub heatmap_png: Vec<u8>,
+    /// Écart perceptuel moyen, de 0 (identique) à 1.
+    pub difference: f32,
+    /// Écart perceptuel sous lequel se trouvent 95 % des pixels.
+    pub difference_p95: f32,
+    /// Part des pixels dont l'écart se voit sans chercher.
+    pub visible_share: f32,
+    /// Luminance moyenne du temps réel divisée par celle de la référence.
+    pub luminance_ratio: f32,
+    /// Exposition commune aux deux images, en EV.
+    pub exposure_ev: f32,
+    /// Zones les plus fautives.
+    pub regions: Vec<ReferenceRegion>,
+    /// Échantillons par pixel de la référence.
+    pub samples: u32,
+    /// Objets vus par la référence.
+    pub instances: u32,
+    /// Objets lumineux traités comme des sources.
+    pub emitters: u32,
+    /// Lampes ponctuelles.
+    pub lights: u32,
+    /// Objets absents de la référence (animés par un squelette).
+    pub skipped: u32,
+    /// Objets rendus avec un matériau simplifié dans la référence.
+    pub simplified: u32,
+}
+
+/// Zone de l'image où le temps réel s'écarte de la référence.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ReferenceRegion {
+    /// Rectangle en pixels : x, y, largeur, hauteur.
+    pub rect: [u32; 4],
+    /// Écart perceptuel moyen, de 0 à 1.
+    pub difference: f32,
+    /// « trop clair », « trop sombre » ou « autre couleur ou forme ».
+    pub direction: String,
+    /// Luminance affichée de la référence (0 à 1).
+    pub reference_luminance: f32,
+    /// Luminance affichée du temps réel (0 à 1).
+    pub realtime_luminance: f32,
 }
 
 #[cfg(test)]

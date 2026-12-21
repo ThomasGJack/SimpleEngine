@@ -242,7 +242,7 @@ fn linear_pixels(image: &ImageData) -> Vec<[f32; 3]> {
         .collect();
     image
         .rgba()
-        .chunks_exact(4)
+        .as_chunks::<4>().0.iter()
         .map(|p| [0, 1, 2].map(|k| table[usize::from(p[k])]))
         .collect()
 }

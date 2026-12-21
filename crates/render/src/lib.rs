@@ -49,7 +49,7 @@ pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
-pub use offscreen::{OffscreenRenderer, ReferenceImage};
+pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport};
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,

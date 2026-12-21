@@ -218,7 +218,7 @@ fn bounces_add_up_in_a_closed_box() {
         .into_iter()
         .flat_map(|axis| [axis, -axis])
         .map(|side| ModelInstance {
-            material: Some(wall.clone()),
+            material: Some(wall),
             ..ModelInstance::new(
                 cube,
                 Mat4::from_translation(side * 2.0)
@@ -332,7 +332,7 @@ fn emissive_sphere_matches_the_exact_formula() {
     for (radius, d) in [(0.5f32, 2.0f32), (0.1, 2.0), (1.0, 1.2)] {
         let radiance = 2.0;
         let instances = [
-            ground.clone(),
+            ground,
             ModelInstance {
                 material: Some(MaterialOverride {
                     base_color: [0.0, 0.0, 0.0, 1.0],

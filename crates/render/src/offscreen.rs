@@ -1,22 +1,13 @@
 //! Rendu hors écran : sans fenêtre, avec relecture des pixels (tests, serveur, captures).
 
+mod reference;
+
+pub use reference::{ReferenceImage, ReferenceReport};
+
 use crate::{
-    Camera2d, Frame3d, GpuContext, GpuTimer, HdrImage, ImageData, ModelData, ModelId, RenderError,
+    Camera2d, Frame3d, GpuContext, GpuTimer, ImageData, ModelData, ModelId, RenderError,
     Renderer3d, Sprite, SpriteRenderer,
 };
-
-/// Phase 149 : image de référence et ses valeurs exactes.
-#[derive(Debug, Clone)]
-pub struct ReferenceImage {
-    /// Image finale (même exposition et même tone mapping que le rendu temps réel).
-    pub image: ImageData,
-    /// Lumière reçue par chaque pixel, avant exposition.
-    pub hdr: HdrImage,
-    /// Échantillons par pixel accumulés.
-    pub samples: u32,
-    /// Contenu de la scène tracée.
-    pub stats: crate::ReferenceStats,
-}
 
 /// Format de la cible hors écran (sRGB, comme une fenêtre classique).
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -314,141 +305,6 @@ impl OffscreenRenderer {
             three.collect_profile(&self.gpu);
         }
         Ok(image)
-    }
-
-    /// Phase 24 : rend une image 3D en path tracing (GPU à ray tracing matériel seulement).
-    ///
-    /// # Errors
-    /// Voir [`Self::render_reference`].
-    pub fn render_3d_path_traced(
-        &mut self,
-        frame: &Frame3d<'_>,
-        settings: crate::PathTraceSettings,
-    ) -> Result<ImageData, RenderError> {
-        self.render_reference(frame, settings).map(|r| r.image)
-    }
-
-    /// Phase 149 : image de référence de `frame` (path tracing complet), avec la même
-    /// exposition et le même tone mapping que [`Self::render_3d`], et ses valeurs HDR.
-    ///
-    /// # Errors
-    /// [`RenderError::RayTracingUnavailable`] (avec la raison) sur un GPU sans ray tracing,
-    /// [`RenderError::Reference`] si la scène est vide ou trop grande.
-    pub fn render_reference(
-        &mut self,
-        frame: &Frame3d<'_>,
-        settings: crate::PathTraceSettings,
-    ) -> Result<ReferenceImage, RenderError> {
-        let support = self.gpu.ray_tracing();
-        if !support.ray_query {
-            return Err(RenderError::RayTracingUnavailable(support.reason));
-        }
-        let frame = Frame3d {
-            post: crate::three::reference_post(&frame.post, settings),
-            continuous: false,
-            upscaling: crate::Upscaling::default(),
-            ray_traced_shadows: false,
-            ..frame.clone()
-        };
-        self.renderer_3d()?.hold_reference(true);
-        let result = self.accumulate_reference(&frame);
-        self.renderer_3d()?.hold_reference(false);
-        result
-    }
-
-    /// Premier dessin (scène et premiers échantillons), envois successifs, puis dessin final
-    /// qui reprend l'accumulation et applique le post-traitement.
-    fn accumulate_reference(&mut self, frame: &Frame3d<'_>) -> Result<ReferenceImage, RenderError> {
-        self.draw_3d(frame)?;
-        let batch = crate::three::reference_batch((self.width, self.height));
-        loop {
-            let mut encoder =
-                self.gpu
-                    .device
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("se_render.offscreen_reference"),
-                    });
-            let more = self
-                .three
-                .as_mut()
-                .is_some_and(|t| t.accumulate_reference(&self.gpu, &mut encoder, batch));
-            self.gpu.queue.submit([encoder.finish()]);
-            // Attendre chaque envoi : le GPU reste disponible pour les autres programmes.
-            self.gpu.wait_idle()?;
-            if !more {
-                break;
-            }
-        }
-        let image = self.render_3d(frame)?;
-        let three = self.renderer_3d()?;
-        let stats = three.reference_stats().map_err(RenderError::Reference)?;
-        let samples = three.ray_tracing_stats().path_samples;
-        let texture = three
-            .reference_texture()
-            .cloned()
-            .ok_or_else(|| RenderError::Reference("scène vide".to_owned()))?;
-        let hdr = self.read_hdr(&texture)?;
-        Ok(ReferenceImage {
-            image,
-            hdr,
-            samples,
-            stats,
-        })
-    }
-
-    /// Relit une texture RGBA32F.
-    fn read_hdr(&self, texture: &wgpu::Texture) -> Result<HdrImage, RenderError> {
-        let (width, height) = (texture.width(), texture.height());
-        let unpadded = width * 16;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded = unpadded.div_ceil(align) * align;
-        let buffer = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("se_render.hdr_readback"),
-            size: u64::from(padded) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded),
-                    rows_per_image: Some(height),
-                },
-            },
-            texture.size(),
-        );
-        self.gpu.queue.submit([encoder.finish()]);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        buffer.map_async(wgpu::MapMode::Read, .., move |result| {
-            let _ = sender.send(result);
-        });
-        self.gpu.wait_idle()?;
-        receiver
-            .recv()
-            .map_err(|e| RenderError::Readback(e.to_string()))?
-            .map_err(|e| RenderError::Readback(e.to_string()))?;
-        let mapped = buffer
-            .get_mapped_range(..)
-            .map_err(|e| RenderError::Readback(e.to_string()))?;
-        let mut pixels = Vec::with_capacity((width * height) as usize);
-        for row in mapped.chunks_exact(padded as usize) {
-            for p in row[..unpadded as usize].chunks_exact(16) {
-                let v = |i: usize| f32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
-                pixels.push([v(0), v(4), v(8)]);
-            }
-        }
-        Ok(HdrImage {
-            width,
-            height,
-            pixels,
-        })
     }
 
     /// Rend une image 3D et la soumet au GPU sans relire les pixels (mesures de

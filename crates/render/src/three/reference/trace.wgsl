@@ -65,6 +65,12 @@ const FAR: f32 = 100000.0;
 const MASK_OPAQUE: u32 = 1u;
 const MASK_TRANSPARENT: u32 = 2u;
 const MASK_ALL: u32 = 0xFFu;
+// Rugosité minimale des reflets d'une lampe ou du soleil vus après un rebond mat. Ces taches de
+// lumière (caustiques) sont trop fines pour être trouvées au hasard : elles sont un peu
+// floutées, sans perte d'énergie, au lieu de laisser des points blancs dans l'image.
+const CAUSTIC_ROUGHNESS: f32 = 0.35;
+// Points candidats par tirage d'objet lumineux.
+const EMITTER_CANDIDATES: u32 = 8u;
 // Traversées de verre ou d'alpha au plus par chemin et par rayon d'ombre.
 const MAX_CROSSINGS: u32 = 24u;
 
@@ -480,18 +486,24 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     return sum;
 }
 
-// Densité (par stéradian) du tirage d'un point d'un objet lumineux par `direct_emitters`.
+// Densité (par stéradian) du tirage d'un point d'un objet lumineux par `emitter_candidate`.
 fn emitter_pdf(index: u32, area: f32, dist2: f32, cos_light: f32) -> f32 {
     let pick = instances[index].normal[0].w;
     return pick * dist2 / (f32(instances[index].mesh.z) * max(area * cos_light, 1e-12));
 }
 
-// Lumière directe d'un point tiré sur les objets lumineux.
-fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
-    let count = params.scene.z;
-    if count == 0u {
-        return vec3<f32>(0.0);
-    }
+struct EmitterSample {
+    // Contribution déjà pondérée, sans l'ombre.
+    light: vec3<f32>,
+    dir: vec3<f32>,
+    dist: f32,
+    // Priorité face aux autres candidats (0 : tirage inutile).
+    weight: f32,
+};
+
+// Un point tiré sur les objets lumineux.
+fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, count: u32) -> EmitterSample {
+    var out: EmitterSample;
     let first = params.scene.y * 2u;
     let r = rand();
     var lo = 0u;
@@ -511,26 +523,55 @@ fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     let u = rand();
     let bary = vec2<f32>(q * (1.0 - u), q * u);
     // Position d'abord (le côté éclairant dépend de la direction).
-    var e = surface_point(index, triangle, bary, vec3<f32>(0.0, 0.0, 1.0));
-    let origin = leave(s.position, s.geometric);
+    let e = surface_point(index, triangle, bary, vec3<f32>(0.0, 0.0, 1.0));
     let to = e.position - origin;
     let d2 = dot(to, to);
     if d2 < 1e-10 {
-        return vec3<f32>(0.0);
+        return out;
     }
     let dist = sqrt(d2);
     let l = to / dist;
     let cos_light = abs(dot(e.geometric, l));
     let f = material_eval(m, s, v, l) * e.emission * e.alpha;
     if cos_light <= 1e-6 || max(f.r, max(f.g, f.b)) <= 0.0 {
-        return vec3<f32>(0.0);
-    }
-    if blocked(origin, l, dist * (1.0 - 1e-4) - 2e-4, MASK_ALL) {
-        return vec3<f32>(0.0);
+        return out;
     }
     let pdf = emitter_pdf(index, e.area, d2, cos_light);
-    let other = material_pdf(m, s.normal, v, l);
-    return f / (pdf + other);
+    out.light = f / (pdf + material_pdf(m, s.normal, v, l));
+    out.dir = l;
+    out.dist = dist;
+    // Un objet fermé se cache lui-même : ses faces vues de dos sont presque toujours à l'ombre,
+    // elles passent après les autres (sans être exclues : un plan éclaire des deux côtés).
+    let outward = select(-e.geometric, e.geometric, e.front);
+    out.weight = luminance(out.light) * select(1.0, 0.05, dot(outward, l) > 0.0);
+    return out;
+}
+
+// Lumière directe des objets lumineux : plusieurs points candidats, un seul gardé selon ce
+// qu'il apporte (Talbot 2005), un seul rayon d'ombre. La pondération avec le tirage du matériau
+// est appliquée à chaque candidat : le résultat reste exact en moyenne.
+fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
+    let count = params.scene.z;
+    if count == 0u {
+        return vec3<f32>(0.0);
+    }
+    let origin = leave(s.position, s.geometric);
+    var kept: EmitterSample;
+    var total = 0.0;
+    for (var i = 0u; i < EMITTER_CANDIDATES; i++) {
+        let c = emitter_candidate(s, origin, v, m, count);
+        if c.weight <= 0.0 {
+            continue;
+        }
+        total += c.weight;
+        if rand() * total < c.weight {
+            kept = c;
+        }
+    }
+    if kept.weight <= 0.0 || blocked(origin, kept.dir, kept.dist * (1.0 - 1e-4) - 2e-4, MASK_ALL) {
+        return vec3<f32>(0.0);
+    }
+    return kept.light * (total / (kept.weight * f32(EMITTER_CANDIDATES)));
 }
 
 // --- Chemin -------------------------------------------------------------------------------
@@ -546,6 +587,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var from_point = origin;
     var bounce = 0u;
     var crossings = 0u;
+    // Rugosité minimale des reflets de sources ponctuelles sur la suite du chemin.
+    var floor_roughness = 0.0;
     let max_bounces = params.scene.x;
     loop {
         let hit = trace_ray(origin, dir, FAR, MASK_ALL);
@@ -586,7 +629,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
 
         if s.shading == 4u {
             // Verre : reflet ou réfraction selon Fresnel, sur une microfacette.
-            let m = brdf_view(vec3<f32>(0.0), 0.0, s.roughness, dot(s.normal, v));
+            let m = brdf_view(vec3<f32>(0.0), 0.0, max(s.roughness, floor_roughness), dot(s.normal, v));
             let alpha = s.roughness * s.roughness;
             let h = visible_normal(s.normal, v, alpha);
             let eta = select(1.0 / s.ior, s.ior, s.front);
@@ -633,7 +676,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             break;
         }
         let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
-        radiance += through * (direct_ideal(s, v, m) + direct_emitters(s, v, m));
+        var ideal = m;
+        if m.roughness < floor_roughness {
+            ideal = brdf_view(s.base, s.metallic, floor_roughness, dot(s.normal, v));
+        }
+        radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
 
         // Direction suivante, tirée selon le matériau.
         var l: vec3<f32>;
@@ -641,6 +688,10 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             l = reflect(dir, visible_normal(s.normal, v, m.roughness * m.roughness));
         } else {
             l = cosine_direction(s.normal);
+            floor_roughness = CAUSTIC_ROUGHNESS;
+        }
+        if m.roughness >= CAUSTIC_ROUGHNESS {
+            floor_roughness = CAUSTIC_ROUGHNESS;
         }
         let pdf = material_pdf(m, s.normal, v, l);
         if pdf <= 0.0 {
