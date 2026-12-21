@@ -1,0 +1,38 @@
+# Site officiel : se.simplegames.fr
+
+Site vitrine de SimpleEngine, hébergé sur le dédié SimpleGames (Caddy). Thème **Forge Doux**
+(palette de `docs/ui-design.md`, logo et polices de `assets/branding/`).
+
+| Dossier | Contenu |
+|---|---|
+| `public/` | la page (HTML, CSS, JS sans dépendance), `404.html`, `robots.txt`, `sitemap.xml` |
+| `sync/se_sync.py` | lit sur GitHub les releases, les chiffres du dépôt et `ROADMAP.md`, écrit `releases.json`, `depot.json`, `roadmap.json` |
+| `deploy/` | `install.sh`, fichier Caddy, minuterie `se-site-sync` (toutes les 15 min) |
+
+Les images (`docs/images`), la vidéo d'intro (`docs/videos`), le logo, les favicons et les polices
+sont copiés depuis le dépôt au moment de l'installation : rien n'est dupliqué ici.
+
+## Voir le site en local
+
+```bash
+bash site/deploy/install.sh --build /tmp/se-site
+python3 site/sync/se_sync.py /tmp/se-site/data      # données en direct (facultatif)
+python3 -m http.server -d /tmp/se-site 8765          # http://127.0.0.1:8765
+```
+
+## Publier
+
+Depuis une copie du dépôt sur le serveur (ou envoyée par `scp`) :
+
+```bash
+sudo bash site/deploy/install.sh
+```
+
+Le script ne touche qu'aux fichiers du site (utilisateur `se-site`, `/var/www/se.simplegames.fr`,
+`/opt/se-site`, `/var/lib/se-site`, unités `se-site-sync`, `/etc/caddy/sites/se.simplegames.fr.caddy`
+validé avant rechargement). La feuille de route et les téléchargements se mettent à jour seuls :
+il suffit de pousser `ROADMAP.md` sur `main` ou de publier une release.
+
+Le même fichier Caddy publie aussi, pour le **serveur SE de test** du dédié :
+`/test/ws` (WebSocket des joueurs navigateur, vers `127.0.0.1:5001`) et `/toile/` (build web déposé
+dans `/var/lib/se-test/toile`).
