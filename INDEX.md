@@ -58,6 +58,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `gamegen` (paquet `se_gamegen`) | Un jeu en une conversation : modèles de projets (MMO, survie, RP, life, ferme), niveau, PNJ, quêtes, économie équilibrée, script serveur Luau généré | 47 | Phase 47 faite |
 | `terrain` (paquet `se_terrain`) | Terrain : heightmap sculptable, couches peintes, bruit + érosion, recette ou texte → terrain, routes/rivières par splines, grottes, cuisson `.glb` ; **Relief** (terrain volumique : arches, surplombs, tunnels) | 26, 83 | Phases 26 et 83 faites (`.seterrain`, `.serelief`, région 2 km × 2 km avec arches et tunnel traversée à pied et en véhicule) |
 | `vehicle` (paquet `se_vehicle`) | Véhicules et montures : voiture, moto, bateau, avion, cheval ; physique serveur déterministe + prédiction du conducteur | 30 | Phase 30 faite (`.sevehicle`, 100 véhicules en réseau fluides à 150 ms) |
+| `trail` (paquet `se_trail`) | Sillage : enregistrer et rejouer des trajets (véhicules, PNJ, hélicoptères, caméras), relecture déterministe au serveur, mode mixte avec évitement | 85 | Phase 85 faite (`.setrail`, poursuite identique sur deux clients, obstacle évité puis trajet rejoint) |
 | `xr` (paquet `se_xr`) | Immersion : réalité virtuelle (poses, rendu stéréo, casque simulé, manettes sur `se_input`, confort, saisie à la main) et joueurs VR en réseau | 84 | Phase 84, partie 1 faite (joueur VR et joueur PC se voient et échangent un objet) ; reste le runtime OpenXR et l'affichage dans un vrai casque |
 | `world` (paquet `se_world`) | Streaming de monde (World Partition) : tuiles, chargement asynchrone, intérieurs, instances, plusieurs cartes | 27 | Phase 27 faite (`.seworld`, `WorldStreamer`, traversée de 16 km² validée) |
 | `nav` (paquet `se_nav`) | Navigation des PNJ : sol (`Ground`), navmesh auto et dynamique, A* + entonnoir, flow fields, foule à 20 Hz | 28 | Phase 28 faite |
@@ -196,7 +197,7 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Phase 58 : `crates/scr
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `server` | `crates/mcp/src/server.rs` | `McpServer` (`start_http`, `start_stdio`, `start_http_with_tools`, `start_stdio_with_tools` (outils propres à une application, ex. le serveur de jeu), `addr`, `url`, `stop`, champ `requests`), `client_config_snippet` | `rmcp` + `axum` dans un fil `tokio` ; jeton vérifié avant le protocole ; permissions par outil |
+| `server` | `crates/mcp/src/server.rs` | `McpServer` (`start_http`, `start_stdio`, `start_http_with_tools`, `start_stdio_with_tools` (outils propres à une application, ex. le serveur de jeu), `addr`, `url`, `stop`, champ `requests`), `client_config_snippet`, `client_config_hint` + `TOKEN_PLACEHOLDER` (même commande, jeton masqué, pour la console et les journaux) | `rmcp` + `axum` dans un fil `tokio` ; jeton vérifié avant le protocole ; permissions par outil |
 | `dispatch` | `crates/mcp/src/dispatch.rs` | `handle_request`, `ToolContext`, `RunState`, `ScreenshotRequest`, `ScreenshotFn` | Exécution des outils sur le fil du moteur ; modifications via `CommandHistory` (source `Mcp`) |
 | `tools` | `crates/mcp/src/tools.rs` | `tool_defs`, `ToolDef` | Nom, description, schéma JSON, permission de chaque outil |
 | `bridge` | `crates/mcp/src/bridge.rs` | `McpRequest`, `ToolContent` (`Text`, `Json`, `Png`), `ToolReply` | Messages fil MCP ↔ fil moteur |
@@ -295,6 +296,18 @@ Pur CPU. Repère : x = est, z = sud (nord = −z), y = haut, 1 u = 1 m.
 Validation phase 83 : `crates/terrain/tests/relief_region.rs` (région 2 km × 2 km avec arches, surplomb, tunnel et falaise, traversée à pied et en véhicule sans trou ni saccade, maillage étanche, streaming).
 
 Validation : `crates/mcp/tests/terrain_tools.rs` (l'IA crée par MCP une région 2 km × 2 km depuis un texte, cuit, capture aérienne, vérifie reliefs, lac, route plate, grotte).
+### trail (`se_trail`) — Sillage, phase 85
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `file` | `crates/trail/src/file.rs` | `TrailFile` (`new`, `validate`, `from_json`, `load`, `to_json`, `duration`, `length`, `cumulative_lengths`, `sample_at`, `at_distance`, `from_waypoints`), `TrailSample`, `TrailInputs`, `TrailKind` (`vehicle`, `npc`, `helicopter`, `camera`, `other`), `TRAIL_VERSION`, `TRAIL_EXTENSION`, `wrap_angle`, `lerp_degrees` | Format `.setrail` (JSON versionné, un échantillon par tick : position, rotation, vitesse, entrées ; `start_state` du véhicule) ; trajets générés par points de passage (Catmull-Rom, vitesse par point, hélicoptère incliné dans les virages) |
+| `components` | `crates/trail/src/components.rs` | `TrailPlayback` (`trail`, `mode`, `loop`, `tick`, `distance`, `lateral`, `clearance`, `status`, `avoided`, `message`), `TrailMode` (`exact`, `inputs`, `mixed`), `TrailStatus`, `TrailRecorder`, `TrailObstacle`, `register_trail_components` | Composants « TrailPlayback », « TrailRecorder », « TrailObstacle » |
+| `systems` | `crates/trail/src/systems.rs` | `install` (avec les véhicules, avant leur pas fixe), `trail_system`, `record_system`, `playback_system`, `finish_recording`, `LOOKAHEAD_SECONDS`, `LOOKAHEAD_MIN`, `AVOID_MARGIN` | Pas fixe déterministe (ordre des `EntityId`) : `exact` = pose de chaque tick ; `inputs` = état de départ + entrées dans la physique ; `mixed` = suit le trajet, s'écarte de l'obstacle devant (côté opposé) puis rejoint. Un véhicule piloté porte `se_vehicle::ScriptedMotion` |
+| `library` | `crates/trail/src/library.rs` | `TrailLibrary` (ressource : `new`, `get`, `insert`, `invalidate`, `loaded`, `root`), `LoadedTrail` | Trajets lus une fois depuis les assets |
+| `error` | `crates/trail/src/error.rs` | `TrailError` | Erreurs lisibles |
+
+Outils MCP (`crates/mcp/src/trail.rs`, groupe « véhicules ») : `trail_create`, `trail_record_start`, `trail_record_stop`, `trail_play`, `trail_stop`, `trail_info` ; test `crates/mcp/tests/trail_tools.rs`. Validation : `crates/trail/tests/chase_two_clients.rs` (voiture enregistrée 12 s, fuyard `exact` + poursuivant `mixed` au serveur, 2 clients UDP à 60 ms, écart entre clients 0 mm, avec le serveur ≈ 5 mm, obstacle contourné puis trajet rejoint).
+
 ### xr (`se_xr`) — Immersion, phase 84
 
 | Module | Fichier | Éléments publics | Rôle |
@@ -313,7 +326,7 @@ Validation : `crates/xr/tests/vr_and_pc_exchange.rs` (vrai serveur 3D, 2 clients
 | `params` | `crates/vehicle/src/params.rs` | `VehicleKind`, `VehicleParams`, `CarParams`, `MotoParams`, `BoatParams`, `PlaneParams`, `HorseParams` | Réglages par type (allures, endurance et saut du cheval) |
 | `physics` | `crates/vehicle/src/physics.rs` | `step`, `initial_state`, `resting_height`, `GRAVITY` | Modèles à pas fixe déterministes, partagés serveur / prédiction |
 | `state` | `crates/vehicle/src/state.rs` | `VehicleState`, `STATE_BYTES`, `FLAG_GROUNDED`, `FLAG_IN_WATER`, `FLAG_CRASHED`, `FLAG_EXHAUSTED` | État compact répliqué |
-| `components` | `crates/vehicle/src/components.rs` | `Vehicle`, `VehicleControls`, `VehicleAi`, `Seats`, `Seated`, `InputEdge`, `register_vehicle_components`, `seat_offset` | Composants ECS |
+| `components` | `crates/vehicle/src/components.rs` | `Vehicle`, `VehicleControls`, `VehicleAi`, `Seats`, `Seated`, `InputEdge`, `ScriptedMotion` (phase 85 : pas de physique tant qu'un trajet pilote le véhicule), `register_vehicle_components`, `seat_offset` | Composants ECS |
 | `seats` | `crates/vehicle/src/seats.rs` | `enter_vehicle`, `exit_vehicle`, `plan_enter`, `plan_exit`, `nearest_free_vehicle`, `seat_transform`, `vehicle_of`, `ENTER_REACH`, `MAX_EXIT_SPEED` | Monter / descendre (conducteur + passagers) |
 | `ground` | `crates/vehicle/src/ground.rs` | trait `Ground`, `GroundResource`, `SimpleGround`, `Lake`, `water_depth` | Sol et eau ; `se_terrain::Terrain` et `se_terrain::ReliefView` (phase 83) l'implémentent (hauteur, normale, eau) |
 | `file` | `crates/vehicle/src/file.rs` | `VehicleType`, `VEHICLE_TYPE_VERSION`, `VEHICLE_TYPE_EXTENSION`, `default_model_path` | Fichier `.sevehicle` (JSON versionné) |
@@ -740,7 +753,7 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 |---|---|---|---|
 | `main` | `crates/editor/src/main.rs` | `main()` | `cargo run -p editor [-- --project D] [--modkit KIT] [--scene F] [--seconds N]` (phase 86 : `--modkit` ouvre un jeu compilé à travers son kit de mod) ; config MCP dans `<projet>/.simpleengine/mcp.toml` ; clavier → jeu pendant la lecture quand la souris est sur le viewport |
 | `state` | `crates/editor/src/state.rs` | `EditorState` (champ `profiler` et `export_profile` (phase 63) ; `new`, `mode`, `execute`, `undo`, `redo`, `create_entity`, `delete_selected`, `open_scene`, `save_scene`, `play`, `pause`, `step`, `stop`, `update`, `start_mcp`, `stop_mcp`, `save_mcp_config`, `mcp_url`, `run_tool` / `run_tool_quiet` : un panneau appelle un outil MCP comme l'IA, client « editeur »), `PlayMode` | État de l'éditeur sans UI : moteur, historique, MCP, console ; Stop restaure la scène (IDs compris) |
-| `panels` | `crates/editor/src/panels.rs` | `EditorUi`, `Tab`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
+| `panels` | `crates/editor/src/panels.rs` | `EditorUi` (`show`, `show_window`, `detach`, `attach`, `os_windows`, `window_requests`), `Tab` (`ALL`, `from_title`), `WindowRequest`, `default_layout` | Barre de menus, barre d'outils, panneaux `egui_dock` (Viewport, Pixel art, Hiérarchie, Inspecteur, Console, Journal IA, Assets), fenêtre Paramètres > IA |
 | `palette` | `crates/editor/src/palette.rs` | `CommandPalette`, `PaletteAction`, `PaletteEntry`, `GizmoTool`, `SHORTCUTS`, `TABS`, `EXTRA_TABS`, `fuzzy_score`, `base_entries` | Phase 57 : palette de commandes (Ctrl+K / Ctrl+P), recherche floue sans accents, outils Q/W/E/R (AZERTY A/Z/E/R), raccourcis Ctrl+1…8, F1 |
 | `panels::ui_editor` | `crates/editor/src/panels/ui_editor.rs` | `UiEditorPanel` | Phase 57 : onglet « Éditeur d'UI » (aperçu vivant d'un `.seui`, sélection d'un widget, propriétés, JSON, enregistrement annulable) |
 | `panels::profiler` | `crates/editor/src/panels/profiler.rs` | (interne) `Viewer::profiler_ui` | Phase 63 : « Démarrer la mesure » / « Arrêter la mesure », graphe empilé par image (logique, rendu, interface, mcp) + courbe GPU, info-bulle par image, tableau moyenne/95 %/max, « Exporter la trace » (`EditorState::export_profile` → `profiles/editeur.json`, annulable) |
@@ -754,11 +767,13 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `panels::code` | `crates/editor/src/panels/code.rs` | `CodePanel` (`open`, `buffer`, `marked_lines`), `GitPanel`, `highlight` | Phase 58 : onglet « Code » (scripts .luau, coloration Luau Forge Doux, gouttière + numéros de ligne, clic dans la gouttière = point d'arrêt (`ScriptHost::set_breakpoint`), barre du débogueur : ligne arrêtée ▶, Continuer, Pas à pas, pile, auto-complétion Ctrl+Espace / « . », syntaxe vérifiée en direct, Ctrl+S = `Command::WriteFile`, tests Luau) et onglet « Git » (statut, diff, commit, historique) |
 | `panels::collab` | `crates/editor/src/panels/collab.rs` | `CollabWindow` | Phase 58 : fenêtre Fichier > Collaboration… (héberger, rejoindre avec jeton, présents humain / IA, sélection, nombre de modifications) ; la hiérarchie affiche qui a sélectionné quoi |
 | `collab` | `crates/editor/src/collab.rs` | `EditorState::collab_host` / `collab_join` / `collab_leave` / `collab_status` / `collab_watchers`, `DEFAULT_PORT` | Phase 58 : édition à plusieurs (`se_collab`) branchée sur l'historique de l'éditeur ; une image = envoyer les commandes locales, appliquer celles des autres, présence |
-| `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
-| `gfx` | `crates/editor/src/gfx.rs` | `Gfx` | Fenêtre, surface wgpu, egui-winit + egui-wgpu |
+| `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `egui_view`, `generation`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
+| `gfx` | `crates/editor/src/gfx.rs` | `Gfx` (`open_window`), `WindowGfx` (`resize`, `paint`) | GPU partagé ; chaque fenêtre (principale ou panneau détaché, phase 57) a sa surface wgpu, son contexte egui-winit et son rendu egui-wgpu |
 | `actions` | `crates/editor/src/actions.rs` | `EDITOR_ACTIONS`, `EditorAction`, `Mcp` (`Tools`, `UiOnly`), `action_for`, `normalize_label` | Phase 42 : chaque action de l'éditeur et son outil MCP ; **ajouter un bouton = ajouter sa ligne ici** |
 | `mcp_tools` | `crates/editor/src/mcp_tools.rs` | `editor_tool_defs` | Phase 42 : outils propres à l'éditeur `stop`, `select_entity`, `focus_view` (`EditorState::focus_request`), `clear_console`, phase 58 : `collab_host`, `collab_join` (`kind` human / ai), `collab_status`, `collab_leave` ; `run_tool` passe aussi par ces outils ; `run`/`step` par MCP mémorisent la scène comme Play |
 | `theme` | `crates/editor/src/theme.rs` | `color::*`, `apply`, `panel_frame`, `section`, `pill`, `accent_button` | Thème « Forge Doux » (polices Manrope + JetBrains Mono, `crates/editor/assets/fonts`, licence OFL) |
+
+Validation phase 57 : `crates/editor/tests/multi_window.rs` (détacher / ramener un panneau, demandes à la boucle de fenêtres) ; fenêtres réelles : `cargo run -p editor -- --detach Inspecteur`.
 
 Validation phase 42 : `crates/editor/tests/mcp_coverage.rs` — trouve tout seul les boutons du code de l'éditeur, exige une entrée dans `actions.rs` pour chacun et un outil MCP existant pour chaque action (100 % ; seules la sécurité MCP et la disposition des panneaux sont exemptées). `cargo test -p editor --test mcp_coverage -- --nocapture` affiche le tableau.
 
