@@ -91,7 +91,9 @@ const http = createServer((req, res) => {
   const [root, rel] = url.startsWith("/assets/") ? [assetsDir, url.slice(7)] : [webDir, url];
   const path = join(root, rel);
   if (!path.startsWith(root) || !existsSync(path)) { res.writeHead(404); res.end(); return; }
-  res.writeHead(200, { "content-type": types[extname(path)] ?? "application/octet-stream" });
+  // CSP stricte, comme sur un vrai site (se.simplegames.fr) : aucun script en ligne permis.
+  res.writeHead(200, { "content-type": types[extname(path)] ?? "application/octet-stream",
+                       "content-security-policy": "script-src 'self' 'wasm-unsafe-eval'" });
   res.end(readFileSync(path === webDir ? join(webDir, "index.html") : path));
 }).listen(HTTP, "127.0.0.1");
 

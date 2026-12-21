@@ -4,7 +4,8 @@
 //! dans `wasm-bindgen` et écrit une page `index.html` prête à être servie :
 //!
 //! ```text
-//! <sortie>/index.html       page (canvas WebGPU, WebGL2 en secours)
+//! <sortie>/index.html       page (canvas WebGPU, WebGL2 en secours), sans script en ligne
+//! <sortie>/main.js          démarrage (serveur par défaut lu dans <meta name="se-server">)
 //! <sortie>/se_web.js        chargeur généré par wasm-bindgen
 //! <sortie>/se_web_bg.wasm   client
 //! <sortie>/build_report.txt
@@ -27,6 +28,8 @@ pub const WEB_TARGET: &str = "wasm32-unknown-unknown";
 pub const WASM_BINDGEN_VERSION: &str = "0.2.130";
 
 const INDEX_HTML: &str = include_str!("web_index.html");
+/// Script de démarrage de la page (`main.js`), à part pour les CSP strictes.
+pub const MAIN_JS: &str = include_str!("web_main.js");
 
 /// Paramètres d'un build navigateur.
 #[derive(Debug, Clone)]
@@ -122,6 +125,8 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
         index_html(&title, options.default_server.as_deref()),
     )
     .map_err(|e| BuildError::io(&index, &e))?;
+    let main_js = options.out.join("main.js");
+    std::fs::write(&main_js, MAIN_JS).map_err(|e| BuildError::io(&main_js, &e))?;
     let assets = match &project {
         Some((path, file)) => {
             let dir = path.parent().unwrap_or_else(|| Path::new("."));
@@ -135,7 +140,7 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
         .len();
     let report = WebBuildReport {
         out: options.out.clone(),
-        files: vec![index, options.out.join("se_web.js"), wasm_out],
+        files: vec![index, main_js, options.out.join("se_web.js"), wasm_out],
         wasm_bytes,
         assets,
     };
@@ -288,7 +293,10 @@ mod tests {
         let page = index_html("<Mon jeu>", Some("ws=ws://127.0.0.1:5001&ws_socket=1"));
         assert!(page.contains("&lt;Mon jeu&gt;"));
         assert!(page.contains("ws=ws://127.0.0.1:5001&amp;ws_socket=1"));
-        assert!(page.contains("se_web.js"));
+        assert!(page.contains("main.js"));
+        // Aucun script en ligne (CSP stricte des sites qui servent la page).
+        assert!(!page.contains("<script>") && !page.contains("<script type=\"module\">"));
+        assert!(MAIN_JS.contains("se_web.js") && MAIN_JS.contains("se-server"));
     }
 
     #[test]

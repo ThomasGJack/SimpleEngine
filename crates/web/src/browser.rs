@@ -176,6 +176,11 @@ fn open_transport(
     Err("aucun serveur dans l'adresse de la page : ajouter ?ws=ws://IP:PORT (ou wt=…&cert=…), affiché par le serveur au démarrage".into())
 }
 
+/// Sans image depuis ce délai (ms), le minuteur de secours fait tourner le réseau.
+const KEEP_ALIVE_AFTER_MS: f64 = 150.0;
+/// Période du minuteur de secours (ms) ; le navigateur la ralentit à 1 s dans un onglet caché.
+const KEEP_ALIVE_EVERY_MS: i32 = 50;
+
 /// Rappel `requestAnimationFrame`.
 type FrameCallback = Closure<dyn FnMut(f64)>;
 
@@ -198,7 +203,9 @@ impl App {
         MoveInput { x, y, buttons: 0 }
     }
 
-    fn frame(&mut self, time: f64) {
+    /// Réseau et partie, sans dessin : appelé à chaque image, et par le minuteur de secours
+    /// quand l'onglet ne dessine plus (onglet caché, image très lente). Renvoie le pas écoulé.
+    fn step(&mut self, time: f64) -> Duration {
         let dt = Duration::from_secs_f64(((time - self.last) / 1000.0).clamp(0.0, 0.25));
         self.last = time;
         if let Err(e) = self.transport.update(dt, &mut self.session.client) {
@@ -222,6 +229,11 @@ impl App {
         if let Err(e) = self.transport.send_packets(&mut self.session.client) {
             self.session.lost(format!("{e:?}"));
         }
+        dt
+    }
+
+    fn frame(&mut self, time: f64) {
+        let dt = self.step(time);
         let scene = self.session.scene();
         self.renderer.draw(&scene, dt.as_secs_f32());
         self.frames += 1;
@@ -295,6 +307,7 @@ async fn run() -> Result<(), JsValue> {
         via,
         frames: 0,
     }));
+    let app_net = app.clone();
     // Boucle `requestAnimationFrame` : la fermeture se replanifie elle-même.
     let tick: Rc<RefCell<Option<FrameCallback>>> = Rc::new(RefCell::new(None));
     let again = tick.clone();
@@ -307,5 +320,27 @@ async fn run() -> Result<(), JsValue> {
     if let Some(cb) = tick.borrow().as_ref() {
         window.request_animation_frame(cb.as_ref().unchecked_ref())?;
     }
+    // Secours : le navigateur suspend `requestAnimationFrame` dans un onglet caché (et une
+    // image peut être très lente). Sans paquets, le serveur coupe la connexion au bout de
+    // quelques secondes ; ce minuteur fait tourner le réseau quand plus aucune image ne passe.
+    let keep_alive = Closure::<dyn FnMut()>::new(move || {
+        let Some(now) = web_sys::window()
+            .and_then(|w| w.performance())
+            .map(|p| p.now())
+        else {
+            return;
+        };
+        let Ok(mut app) = app_net.try_borrow_mut() else {
+            return; // une image est en cours
+        };
+        if now - app.last > KEEP_ALIVE_AFTER_MS {
+            app.step(now);
+        }
+    });
+    window.set_interval_with_callback_and_timeout_and_arguments_0(
+        keep_alive.as_ref().unchecked_ref(),
+        KEEP_ALIVE_EVERY_MS,
+    )?;
+    keep_alive.forget();
     Ok(())
 }
