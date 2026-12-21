@@ -129,7 +129,9 @@ impl CollisionMask {
             .filter(move |l| self.contains(*l))
     }
 
-    pub(crate) fn groups(self, member: CollisionLayer) -> rp::InteractionGroups {
+    /// Groupes `rapier3d` d'un collider de la couche `member` qui touche ces couches.
+    #[must_use]
+    pub fn groups(self, member: CollisionLayer) -> rp::InteractionGroups {
         rp::InteractionGroups::new(
             rp::Group::from_bits_truncate(member.bit()),
             rp::Group::from_bits_truncate(self.0),

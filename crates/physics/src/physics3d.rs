@@ -342,6 +342,10 @@ struct SameOwner;
 
 impl rp::PhysicsHooks for SameOwner {
     fn filter_contact_pair(&self, context: &rp::PairFilterContext) -> Option<rp::SolverFlags> {
+        // Le décor posé au nom d'une entité n'a pas de corps : il l'arrête comme les autres.
+        if context.rigid_body1.is_none() || context.rigid_body2.is_none() {
+            return Some(rp::SolverFlags::COMPUTE_RIGID_IMPULSES);
+        }
         let owner = |h| context.colliders.get(h).map(|c| c.user_data);
         (owner(context.collider1) != owner(context.collider2))
             .then_some(rp::SolverFlags::COMPUTE_RIGID_IMPULSES)
@@ -1096,11 +1100,15 @@ pub fn physics3d_step(world: &mut World) {
     });
 }
 
-/// Enregistre « RigidBody3d » et « Collider3d ».
+/// Enregistre « RigidBody3d » et « Collider3d ». Sans effet s'ils le sont déjà : plusieurs
+/// systèmes (véhicules, animation) partagent le même monde physique.
 ///
 /// # Errors
-/// [`EcsError::DuplicateName`] si l'un d'eux est déjà enregistré.
+/// [`EcsError::DuplicateName`] si un autre composant porte l'un de ces noms.
 pub fn register_physics3d_components(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
+    if registry.contains("RigidBody3d") && registry.contains("Collider3d") {
+        return Ok(());
+    }
     registry.register::<RigidBody3d>("RigidBody3d")?;
     registry.register::<Collider3d>("Collider3d")
 }
@@ -1111,9 +1119,7 @@ pub fn register_physics3d_components(registry: &mut ComponentRegistry) -> Result
 /// # Errors
 /// Voir [`register_physics3d_components`].
 pub fn install_physics3d(engine: &mut Engine, config: Physics3dConfig) -> Result<(), EcsError> {
-    if !engine.registry.contains("RigidBody3d") {
-        register_physics3d_components(&mut engine.registry)?;
-    }
+    register_physics3d_components(&mut engine.registry)?;
     add_physics3d_systems(engine, config);
     Ok(())
 }

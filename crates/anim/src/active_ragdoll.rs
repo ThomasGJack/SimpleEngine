@@ -24,21 +24,27 @@
 //!   (le `Transform3d` est déplacé sous le bassin) ; puis `Standing`.
 //!
 //! Décidé par l'autorité (serveur, jeu local) et répliqué : le composant porte la position
-//! et la rotation de chaque os, les clients affichent la même pose. La simulation (monde
-//! `rapier3d`, hors composant) vit dans [`RagdollSims`] côté autorité ; si elle est perdue,
-//! elle renaît depuis les os du composant. `f32`, ordre fixe, `enhanced-determinism` :
+//! et la rotation de chaque os, les clients affichent la même pose. Les os vivent dans le
+//! monde physique commun ([`Physics3d`], phase 114) : ils butent sur le terrain, les murs,
+//! les caisses et les véhicules, et les poussent. [`RagdollSims`] garde leurs poignées côté
+//! autorité ; si elles sont perdues, le corps renaît depuis les os du composant. Chaque
+//! tick lit le résultat du dernier pas physique, puis règle les muscles du suivant. `f32`, ordre fixe, `enhanced-determinism` :
 //! déterministe.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use glam::{Mat4, Quat, Vec3};
 use rapier3d::prelude as rp;
+use se_physics::{
+    CollisionLayer, CollisionMask, Physics3d, PhysicsDriver, QueryFilter3d, RayQuery3d,
+    StaticCollider3d, StaticShape3d, ray_in,
+};
 use serde::{Deserialize, Serialize};
 
-use crate::foot_ik::GroundQuery;
 use crate::pose::LocalPose;
 use crate::skeleton::Skeleton;
 
@@ -204,11 +210,12 @@ const FALL_SPEED: f32 = 1.1;
 const GETUP_TIME: f32 = 1.2;
 /// Durée du retour à l'animation après s'être rattrapé (s).
 const RECOVER_TIME: f32 = 0.4;
-/// Pas interne de la physique (s).
-const SUBSTEP: f32 = 1.0 / 120.0;
-/// Côté du terrain physique échantillonné autour du corps (m) et son pas (m).
-const GROUND_SIZE: f32 = 8.0;
-const GROUND_RES: usize = 81;
+/// Fréquence des sous-pas de la physique tant qu'un corps est simulé (Hz).
+const SUBSTEP_RATE: f32 = 120.0;
+/// Morceau de décor du sol de repli (scène sans aucun sol sous le personnage).
+const FALLBACK_GROUND: u64 = u64::MAX;
+/// Profondeur (m) à laquelle un sol est cherché.
+const GROUND_DEPTH: f32 = 200.0;
 /// Freinage par les appuis pendant la titubation (m/s²).
 const STEP_BRAKE: f32 = 2.2;
 
@@ -370,15 +377,28 @@ struct Part {
     parent_rest_rot: Quat,
 }
 
-/// Simulation d'un ragdoll actif (monde `rapier3d` privé).
-pub struct RagdollSim {
-    world: rp::PhysicsWorld,
+/// Corps physique d'un ragdoll actif, dans le monde physique commun.
+#[derive(Clone)]
+pub struct RagdollSim(Arc<Rig>);
+
+struct Rig {
+    entity: Entity,
     parts: Vec<Part>,
     /// Indice dans `parts` de chaque nœud du squelette.
     of_node: Vec<Option<usize>>,
-    ground: Option<rp::ColliderHandle>,
-    ground_center: Vec3,
     total_mass: f32,
+}
+
+/// Collider d'un os : couche « ragdoll », sans contact avec les autres os du même
+/// personnage ni avec sa capsule (même entité).
+fn bone_collider(entity: Entity, shape: rp::ColliderBuilder) -> rp::ColliderBuilder {
+    shape
+        .density(985.0)
+        .friction(0.8)
+        .restitution(0.0)
+        .collision_groups(CollisionMask::ALL.groups(CollisionLayer::Ragdoll))
+        .active_hooks(rp::ActiveHooks::FILTER_CONTACT_PAIRS)
+        .user_data(u128::from(entity.to_bits()))
 }
 
 fn shape_of(role: Role, node: usize, skeleton: &Skeleton, rest: &[Mat4]) -> Shape {
@@ -416,13 +436,36 @@ fn shape_of(role: Role, node: usize, skeleton: &Skeleton, rest: &[Mat4]) -> Shap
 }
 
 impl RagdollSim {
+    /// Retire les os du monde physique.
+    pub fn remove(&self, physics: &mut Physics3d) {
+        physics.remove_driver(self.0.entity);
+        physics.remove_static(self.0.entity, FALLBACK_GROUND);
+        for part in &self.0.parts {
+            physics.rapier_mut().remove_body(part.body);
+        }
+    }
+
+    /// `true` si les os sont encore dans `physics` (faux après un changement de monde).
+    fn is_alive(&self, physics: &Physics3d) -> bool {
+        let owner = u128::from(self.0.entity.to_bits());
+        self.0.parts.iter().all(|p| {
+            physics
+                .rapier()
+                .bodies
+                .get(p.body)
+                .is_some_and(|b| b.user_data == owner)
+        })
+    }
+
     /// Crée le corps physique dans la pose `globals` (matrices monde par nœud), avec les
     /// vitesses `velocities` (m/s par nœud, ou vide).
     fn new(
+        physics: &mut Physics3d,
+        entity: Entity,
         skeleton: &Skeleton,
         globals: &[Mat4],
         velocities: &[Vec3],
-        ground: &dyn GroundQuery,
+        feet_y: f32,
     ) -> Option<Self> {
         let n = skeleton.nodes.len();
         if globals.len() != n {
@@ -430,14 +473,23 @@ impl RagdollSim {
         }
         let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
         let named = skeleton.node_index("bassin").is_some();
-        let mut world = rp::PhysicsWorld::new();
-        world.gravity = rp::Vector::new(0.0, -9.81, 0.0);
-        world.integration_parameters.dt = SUBSTEP;
-        let groups = rp::InteractionGroups::new(
-            rp::Group::GROUP_1,
-            rp::Group::GROUP_2,
-            rp::InteractionTestMode::And,
-        );
+        let start = globals
+            .iter()
+            .fold(Vec3::splat(f32::MIN), |m, g| m.max(g.w_axis.truncate()));
+        let filter = QueryFilter3d::solid_ground().excluding(entity);
+        if physics.ground_below(start, GROUND_DEPTH, &filter).is_none() {
+            // Scène sans sol solide : un plancher à hauteur des pieds, comme à l'écran.
+            let floor = StaticCollider3d::new(
+                StaticShape3d::Box {
+                    half_extents: Vec3::new(20.0, 0.5, 20.0),
+                },
+                Vec3::new(start.x, feet_y - 0.5, start.z),
+                CollisionLayer::Terrain,
+            );
+            // Une boîte valide n'est jamais refusée ; sans elle, le corps tomberait.
+            let _ = physics.insert_static(entity, FALLBACK_GROUND, &floor);
+        }
+        let world = physics.rapier_mut();
         let mut parts: Vec<Part> = Vec::new();
         let mut of_node = vec![None; n];
         for (i, node) in skeleton.nodes.iter().enumerate() {
@@ -460,11 +512,8 @@ impl RagdollSim {
                 Shape::Cuboid(c, h) => rp::ColliderBuilder::cuboid(h.x, h.y, h.z)
                     .position(pose(to_local(c), rest_rot.inverse())),
                 Shape::Ball(c, r) => rp::ColliderBuilder::ball(r).translation(rv(to_local(c))),
-            }
-            .density(985.0)
-            .friction(0.8)
-            .restitution(0.0)
-            .collision_groups(groups);
+            };
+            let collider = bone_collider(entity, collider);
             let (_, rot, pos) = globals[i].to_scale_rotation_translation();
             let vel = velocities.get(i).copied().unwrap_or(Vec3::ZERO);
             let body = rp::RigidBodyBuilder::dynamic()
@@ -472,6 +521,7 @@ impl RagdollSim {
                 .linvel(rv(vel))
                 .linear_damping(0.05)
                 .angular_damping(0.6)
+                .user_data(u128::from(entity.to_bits()))
                 .build();
             let (handle, _) = world.insert(body, collider);
             let parent = {
@@ -545,7 +595,7 @@ impl RagdollSim {
                 let mut a = Some(j);
                 while let Some(x) = a {
                     if x == k {
-                        let c = shape_center(&parts[j], &world, &rest, skeleton);
+                        let c = shape_center(&parts[j], &rest, skeleton);
                         inertia += parts[j].mass * (c.distance_squared(joint) + 0.01);
                         break;
                     }
@@ -554,73 +604,45 @@ impl RagdollSim {
             }
             parts[k].inertia = inertia.max(1e-3);
         }
-        let mut sim = Self {
-            world,
+        Some(Self(Arc::new(Rig {
+            entity,
             parts,
             of_node,
-            ground: None,
-            ground_center: Vec3::ZERO,
             total_mass,
-        };
-        sim.rebuild_ground(ground);
-        Some(sim)
+        })))
+    }
+}
+
+impl Rig {
+    fn body<'w>(&self, world: &'w rp::PhysicsWorld, k: usize) -> Option<&'w rp::RigidBody> {
+        world.bodies.get(self.parts[k].body)
     }
 
-    /// Terrain physique : hauteurs du sol échantillonnées autour du bassin.
-    fn rebuild_ground(&mut self, ground: &dyn GroundQuery) {
-        let center = self.pelvis_position();
-        if let Some(h) = self.ground.take() {
-            self.world.remove_collider(h);
-        }
-        let step = GROUND_SIZE / (GROUND_RES - 1) as f32;
-        let half = GROUND_SIZE * 0.5;
-        let from = center.y + 1.5;
-        let fallback = center.y - 1.0;
-        let heights = rp::Array2::from_fn(GROUND_RES, GROUND_RES, |iz, jx| {
-            let x = center.x - half + jx as f32 * step;
-            let z = center.z - half + iz as f32 * step;
-            ground.ground_height(x, z, from).unwrap_or(fallback)
-        });
-        let collider = rp::ColliderBuilder::heightfield(
-            heights,
-            rp::Vector::new(GROUND_SIZE, 1.0, GROUND_SIZE),
-        )
-        .translation(rp::Vector::new(center.x, 0.0, center.z))
-        .friction(0.9)
-        .collision_groups(rp::InteractionGroups::new(
-            rp::Group::GROUP_2,
-            rp::Group::ALL,
-            rp::InteractionTestMode::And,
-        ))
-        .build();
-        self.ground = Some(self.world.insert_collider(collider, None));
-        self.ground_center = center;
+    fn body_mut<'w>(
+        &self,
+        world: &'w mut rp::PhysicsWorld,
+        k: usize,
+    ) -> Option<&'w mut rp::RigidBody> {
+        world.bodies.get_mut(self.parts[k].body)
     }
 
-    fn body(&self, k: usize) -> Option<&rp::RigidBody> {
-        self.world.bodies.get(self.parts[k].body)
+    fn part_pose(&self, world: &rp::PhysicsWorld, k: usize) -> (Vec3, Quat) {
+        self.body(world, k)
+            .map_or((Vec3::ZERO, Quat::IDENTITY), |b| {
+                (gv(b.translation()), gq(*b.rotation()).normalize())
+            })
     }
 
-    fn body_mut(&mut self, k: usize) -> Option<&mut rp::RigidBody> {
-        self.world.bodies.get_mut(self.parts[k].body)
-    }
-
-    fn part_pose(&self, k: usize) -> (Vec3, Quat) {
-        self.body(k).map_or((Vec3::ZERO, Quat::IDENTITY), |b| {
-            (gv(b.translation()), gq(*b.rotation()).normalize())
-        })
-    }
-
-    fn pelvis_position(&self) -> Vec3 {
-        self.part_pose(0).0
+    fn pelvis_position(&self, world: &rp::PhysicsWorld) -> Vec3 {
+        self.part_pose(world, 0).0
     }
 
     /// Centre de masse et vitesse du centre de masse.
-    fn center_of_mass(&self) -> (Vec3, Vec3) {
+    fn center_of_mass(&self, world: &rp::PhysicsWorld) -> (Vec3, Vec3) {
         let mut c = Vec3::ZERO;
         let mut v = Vec3::ZERO;
         for k in 0..self.parts.len() {
-            if let Some(b) = self.body(k) {
+            if let Some(b) = self.body(world, k) {
                 c += gv(b.center_of_mass()) * self.parts[k].mass;
                 v += gv(b.linvel()) * self.parts[k].mass;
             }
@@ -631,12 +653,12 @@ impl RagdollSim {
 
     /// Matrices monde de tous les nœuds : os simulés, puis les autres suivent leur parent
     /// (ou, pour la racine, le bassin) avec leur placement de repos.
-    fn globals(&self, skeleton: &Skeleton) -> Vec<Mat4> {
+    fn globals(&self, world: &rp::PhysicsWorld, skeleton: &Skeleton) -> Vec<Mat4> {
         let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
         let n = skeleton.nodes.len();
         let mut out: Vec<Option<Mat4>> = vec![None; n];
         for (k, part) in self.parts.iter().enumerate() {
-            let (t, r) = self.part_pose(k);
+            let (t, r) = self.part_pose(world, k);
             out[part.node] = Some(Mat4::from_rotation_translation(r, t));
         }
         // Ancêtres non simulés : déduits du premier os simulé (le bassin).
@@ -672,8 +694,7 @@ impl RagdollSim {
     }
 }
 
-fn shape_center(part: &Part, world: &rp::PhysicsWorld, rest: &[Mat4], skeleton: &Skeleton) -> Vec3 {
-    let _ = world;
+fn shape_center(part: &Part, rest: &[Mat4], skeleton: &Skeleton) -> Vec3 {
     match shape_of(part.role, part.node, skeleton, rest) {
         Shape::Capsule(a, b, _) => (a + b) * 0.5,
         Shape::Cuboid(c, _) | Shape::Ball(c, _) => c,
@@ -733,14 +754,17 @@ impl Bones {
     }
 }
 
-/// Avance le ragdoll actif d'un pas `dt` (autorité seulement). `targets` = pose animée
-/// (matrices monde par nœud) ; `sim` = simulation conservée entre les pas (créée au besoin).
+/// Avance le ragdoll actif d'un tick `dt` (autorité seulement) : lit les os dans `physics`
+/// après son dernier pas, décide de l'état, règle les muscles du pas suivant. `targets` =
+/// pose animée (matrices monde par nœud) ; `sim` = corps gardé entre les ticks (créé au
+/// besoin, retiré de `physics` quand il ne sert plus).
 pub fn step(
     rag: &mut ActiveRagdoll,
     sim: &mut Option<RagdollSim>,
     skeleton: &Skeleton,
     targets: &[Mat4],
-    ground: &dyn GroundQuery,
+    physics: &mut Physics3d,
+    entity: Entity,
     dt: f32,
 ) -> StepOutcome {
     let n = skeleton.nodes.len();
@@ -760,13 +784,21 @@ pub fn step(
     rag.push = [0.0; 3];
     rag.trip = [0.0; 3];
     let impulse = push.length_squared() > 1e-6 || trip.length_squared() > 1e-6;
+    if sim.as_ref().is_some_and(|s| !s.is_alive(physics)) {
+        *sim = None;
+    }
+    let drop_body = |sim: &mut Option<RagdollSim>, physics: &mut Physics3d| {
+        if let Some(s) = sim.take() {
+            s.remove(physics);
+        }
+    };
 
     match rag.state {
         RagdollState::Standing => {
             let previous: Vec<Vec3> = rag.points.iter().map(v3).collect();
             write_pose(rag, &target_pos, &target_rot);
             rag.physics_weight = 0.0;
-            *sim = None;
+            drop_body(sim, physics);
             if !impulse {
                 return outcome;
             }
@@ -780,27 +812,35 @@ pub fn step(
             } else {
                 Vec::new()
             };
-            *sim = RagdollSim::new(skeleton, targets, &velocities, ground);
+            let feet_y = target_pos[0].y;
+            *sim = RagdollSim::new(physics, entity, skeleton, targets, &velocities, feet_y);
             rag.state = RagdollState::Stumbling;
             rag.timer = 0.0;
             rag.calm = 0.0;
             rag.step_offset = [0.0; 3];
-            if let Some(s) = sim.as_mut() {
-                apply_impulses(s, skeleton, &rag.push_bone, push, trip);
-            }
             // Croc-en-jambe : pieds balayés, aucun pas possible, chute vers l'arrière.
             if horizontal(trip).length() > 0.5 {
                 start_fall(rag, -horizontal(trip).normalize_or_zero());
             }
             rag.physics_weight = 1.0;
             if let Some(s) = sim.as_ref() {
-                let g = s.globals(skeleton);
-                write_matrices(rag, &g);
+                let world = physics.rapier_mut();
+                apply_impulses(&s.0, world, skeleton, &rag.push_bone, push, trip);
+                prepare_step(
+                    rag,
+                    s,
+                    skeleton,
+                    &bones,
+                    &target_pos,
+                    &target_rot,
+                    physics,
+                    dt,
+                );
             }
             return outcome;
         }
         RagdollState::GettingUp => {
-            *sim = None;
+            drop_body(sim, physics);
             let length = if rag.getup_time > 0.0 {
                 rag.getup_time
             } else {
@@ -849,69 +889,26 @@ pub fn step(
         } else {
             targets.to_vec()
         };
-        *sim = RagdollSim::new(skeleton, &globals, &[], ground);
+        let feet_y = target_pos[0].y;
+        *sim = RagdollSim::new(physics, entity, skeleton, &globals, &[], feet_y);
     }
-    let Some(s) = sim.as_mut() else {
+    let Some(s) = sim.clone() else {
         return outcome;
     };
-    if impulse {
-        apply_impulses(s, skeleton, &rag.push_bone, push, trip);
-    }
-    if horizontal(s.pelvis_position() - s.ground_center).length() > GROUND_SIZE * 0.3 {
-        s.rebuild_ground(ground);
-    }
-
-    let strength = rag.strength.max(0.0);
-    let t = tone(rag.state);
-    let (com_before, _) = s.center_of_mass();
     let target_pelvis = bones.pelvis.map_or(target_pos[0], |i| target_pos[i]);
-    let target_pelvis_rot = bones.pelvis.map_or(Quat::IDENTITY, |i| target_rot[i]);
-
-    // Pose visée par les muscles : animation, avec le réflexe de protection pendant la chute.
-    let mut goal_rot = target_rot.clone();
-    if rag.state == RagdollState::Falling && rag.protect {
-        protect_pose(
-            s,
-            skeleton,
-            &mut goal_rot,
-            Vec3::from(rag.fall_dir),
-            &target_rot,
-        );
-    }
-
-    // Pas de rattrapage : les pieds visent le dessous du corps, à vitesse limitée.
-    let drift = horizontal(s.pelvis_position() - target_pelvis);
-    let mut feet_offset = Vec3::from(rag.step_offset);
-    if rag.state == RagdollState::Stumbling {
-        let gap = drift - feet_offset;
-        feet_offset += gap.clamp_length_max(CATCH_SPEED * dt);
-    }
-    rag.step_offset = feet_offset.to_array();
-
-    let substeps = ((dt / SUBSTEP).round() as usize).max(1);
-    let h = dt / substeps as f32;
-    s.world.integration_parameters.dt = h;
-    apply_muscles(s, &goal_rot, &t, strength);
-    for _ in 0..substeps {
-        if t.assist {
-            let balance = Balance {
-                target_pos: &target_pos,
-                pelvis_rot: target_pelvis_rot,
-                offset: feet_offset,
-                strength,
-                h,
-            };
-            apply_balance(s, &bones, &balance, ground);
-        }
-        s.world.step();
-    }
-
-    let globals = s.globals(skeleton);
+    let globals = s.0.globals(physics.rapier(), skeleton);
     write_matrices(rag, &globals);
     rag.physics_weight = 1.0;
+    let floor_below = |physics: &Physics3d, at: Vec3| {
+        let filter = QueryFilter3d::solid_ground().excluding(entity);
+        let up = at + Vec3::Y;
+        physics
+            .ground_below(up, GROUND_DEPTH, &filter)
+            .map_or(target_pos[0].y, |hit| hit.point.y)
+    };
 
     // Transitions.
-    let (com_now, com_vel) = s.center_of_mass();
+    let (com_now, com_vel) = s.0.center_of_mass(physics.rapier());
     let speed = horizontal(com_vel).length();
     let feet_now: Vec<Vec3> = bones
         .feet
@@ -930,22 +927,20 @@ pub fn step(
     let lean_now = horizontal(upper_now - feet_center).length();
     match rag.state {
         RagdollState::Stumbling => {
-            let capacity = strength.clamp(0.3, 2.0);
+            let capacity = rag.strength.clamp(0.3, 2.0);
             if speed > FALL_SPEED * capacity
                 || lean_now > rag.fall_lean * capacity
                 || rag.timer > 2.0
             {
                 // Sens de la chute : celui de l'élan, sinon celui du penché.
-                let dir = horizontal(com_now - com_before)
+                let dir = horizontal(com_vel)
                     .try_normalize()
                     .or_else(|| horizontal(upper_now - feet_center).try_normalize())
                     .unwrap_or(Vec3::NEG_Z);
                 start_fall(rag, dir);
             } else if speed < 0.2 && lean_now < 0.15 && rag.timer > 0.3 {
                 // Rattrapé : l'animation reprend sous les pieds actuels.
-                let gy = ground
-                    .ground_height(feet_center.x, feet_center.z, feet_center.y + 1.0)
-                    .unwrap_or(target_pos[0].y);
+                let gy = floor_below(physics, feet_center);
                 let root_offset = horizontal(target_pos[0] - target_pelvis);
                 outcome.new_root = Some(Vec3::new(
                     feet_center.x + root_offset.x,
@@ -953,7 +948,8 @@ pub fn step(
                     feet_center.z + root_offset.z,
                 ));
                 begin_getup(rag, RECOVER_TIME);
-                *sim = None;
+                drop_body(sim, physics);
+                return outcome;
             }
         }
         RagdollState::Falling => {
@@ -967,16 +963,77 @@ pub fn step(
             let pelvis = bones
                 .pelvis
                 .map_or(com_now, |i| globals[i].w_axis.truncate());
-            let gy = ground
-                .ground_height(pelvis.x, pelvis.z, pelvis.y + 1.0)
-                .unwrap_or(target_pos[0].y);
+            let gy = floor_below(physics, pelvis);
             outcome.new_root = Some(Vec3::new(pelvis.x, gy, pelvis.z));
             begin_getup(rag, GETUP_TIME);
-            *sim = None;
+            drop_body(sim, physics);
+            return outcome;
         }
         _ => {}
     }
+    if impulse {
+        let world = physics.rapier_mut();
+        apply_impulses(&s.0, world, skeleton, &rag.push_bone, push, trip);
+    }
+    prepare_step(
+        rag,
+        &s,
+        skeleton,
+        &bones,
+        &target_pos,
+        &target_rot,
+        physics,
+        dt,
+    );
     outcome
+}
+
+/// Règle les muscles et l'équilibre pour le prochain pas de la physique.
+#[allow(clippy::too_many_arguments)]
+fn prepare_step(
+    rag: &mut ActiveRagdoll,
+    s: &RagdollSim,
+    skeleton: &Skeleton,
+    bones: &Bones,
+    target_pos: &[Vec3],
+    target_rot: &[Quat],
+    physics: &mut Physics3d,
+    dt: f32,
+) {
+    let strength = rag.strength.max(0.0);
+    let t = tone(rag.state);
+    // Pose visée par les muscles : animation, avec le réflexe de protection pendant la chute.
+    let mut goal_rot = target_rot.to_vec();
+    if rag.state == RagdollState::Falling && rag.protect {
+        let dir = Vec3::from(rag.fall_dir);
+        protect_pose(&s.0, skeleton, &mut goal_rot, dir, target_rot);
+    }
+    // Pas de rattrapage : les pieds visent le dessous du corps, à vitesse limitée.
+    let target_pelvis = bones.pelvis.map_or(target_pos[0], |i| target_pos[i]);
+    let mut feet_offset = Vec3::from(rag.step_offset);
+    if rag.state == RagdollState::Stumbling {
+        let drift = horizontal(s.0.pelvis_position(physics.rapier()) - target_pelvis);
+        feet_offset += (drift - feet_offset).clamp_length_max(CATCH_SPEED * dt);
+    }
+    rag.step_offset = feet_offset.to_array();
+    apply_muscles(&s.0, physics.rapier_mut(), &goal_rot, &t, strength);
+    let feet = bones.feet.map(|foot| {
+        let node = foot?;
+        let part = s.0.of_node.get(node).copied().flatten()?;
+        Some((part, target_pos[node] + feet_offset))
+    });
+    let balance = t.assist.then(|| Balance {
+        pelvis_height: target_pelvis.y - target_pos[0].y,
+        fallback_floor: target_pos[0].y,
+        pelvis_rot: bones.pelvis.map_or(Quat::IDENTITY, |i| target_rot[i]),
+        feet,
+        strength,
+    });
+    let driver = RagdollDriver {
+        rig: Arc::clone(&s.0),
+        balance,
+    };
+    physics.set_driver(s.0.entity, Box::new(driver));
 }
 
 fn begin_getup(rag: &mut ActiveRagdoll, length: f32) {
@@ -1015,9 +1072,9 @@ fn start_fall(rag: &mut ActiveRagdoll, dir: Vec3) {
 /// Muscles : moteurs des articulations (ressorts amortis implicites, réglés en
 /// accélération : même tenue quelle que soit la masse de l'os) qui visent l'angle de
 /// `goal`, avec une fréquence propre selon le tonus.
-fn apply_muscles(s: &mut RagdollSim, goal: &[Quat], t: &Tone, strength: f32) {
+fn apply_muscles(s: &Rig, world: &mut rp::PhysicsWorld, goal: &[Quat], t: &Tone, strength: f32) {
     for k in 0..s.parts.len() {
-        let part = s.parts[k].clone();
+        let part = &s.parts[k];
         let (Some(pk), Some(jh)) = (part.parent, part.joint) else {
             continue;
         };
@@ -1036,7 +1093,7 @@ fn apply_muscles(s: &mut RagdollSim, goal: &[Quat], t: &Tone, strength: f32) {
         }
         let angle = |c: f32| 2.0 * c.clamp(-1.0, 1.0).asin();
         let hinge = part.role.limits().1.is_none();
-        if let Some(j) = s.world.impulse_joints.get_mut(jh, true) {
+        if let Some(j) = world.impulse_joints.get_mut(jh, true) {
             j.data
                 .set_motor_position(rp::JointAxis::AngX, angle(q.x), w * w, 2.0 * w);
             if !hinge {
@@ -1050,29 +1107,53 @@ fn apply_muscles(s: &mut RagdollSim, goal: &[Quat], t: &Tone, strength: f32) {
 }
 
 /// Consignes de l'équilibre assisté.
-struct Balance<'a> {
-    target_pos: &'a [Vec3],
+struct Balance {
+    /// Hauteur du bassin au-dessus du sol dans l'animation (m).
+    pelvis_height: f32,
+    /// Sol supposé s'il n'y en a pas sous le corps.
+    fallback_floor: f32,
     pelvis_rot: Quat,
-    offset: Vec3,
+    /// Os et place visée de chaque pied.
+    feet: [Option<(usize, Vec3)>; 2],
     strength: f32,
-    h: f32,
+}
+
+/// Muscles d'équilibre, appelés à chaque sous-pas du monde physique commun.
+struct RagdollDriver {
+    rig: Arc<Rig>,
+    balance: Option<Balance>,
+}
+
+impl PhysicsDriver for RagdollDriver {
+    fn rate(&self) -> f32 {
+        SUBSTEP_RATE
+    }
+
+    fn before_substep(&mut self, world: &mut rp::PhysicsWorld, h: f32) {
+        if let Some(balance) = &self.balance {
+            apply_balance(&self.rig, world, balance, h);
+        }
+    }
 }
 
 /// Équilibre assisté pendant la titubation : bassin ramené à hauteur et droit (comme les
 /// jambes et le tronc d'un humain qui se rattrape), élan freiné par les appuis, pieds qui
 /// font des pas vers le dessous du corps. Agit sur les vitesses (stable à tout pas).
-fn apply_balance(s: &mut RagdollSim, bones: &Bones, b: &Balance<'_>, ground: &dyn GroundQuery) {
-    let (target_pos, target_pelvis_rot, offset, strength, h) =
-        (b.target_pos, b.pelvis_rot, b.offset, b.strength, b.h);
-    let target_pelvis = bones.pelvis.map_or(target_pos[0], |i| target_pos[i]);
-    let (p, r) = s.part_pose(0);
-    let floor = ground
-        .ground_height(p.x, p.z, p.y + 0.5)
-        .unwrap_or(target_pelvis.y - (target_pelvis.y - target_pos[0].y));
-    let height = floor + (target_pelvis.y - target_pos[0].y);
+fn apply_balance(s: &Rig, world: &mut rp::PhysicsWorld, b: &Balance, h: f32) {
+    let strength = b.strength;
+    let (p, r) = s.part_pose(world, 0);
+    let down = RayQuery3d {
+        origin: p + Vec3::Y * 0.5,
+        dir: Vec3::NEG_Y,
+        max_distance: GROUND_DEPTH,
+    };
+    let filter = QueryFilter3d::solid_ground().excluding(s.entity);
+    let floor = ray_in(world, &down, &filter).map_or(b.fallback_floor, |hit| hit.point.y);
+    let height = floor + b.pelvis_height;
+    let target_pelvis_rot = b.pelvis_rot;
     let wr = std::f32::consts::TAU * 3.0 * strength.clamp(0.3, 2.0).sqrt();
     let blend = (wr * h).min(1.0);
-    if let Some(b) = s.body_mut(0) {
+    if let Some(b) = s.body_mut(world, 0) {
         let v = gv(b.linvel());
         let vy = (height - p.y) * wr;
         b.set_linvel(rv(Vec3::new(v.x, v.y + (vy - v.y) * blend, v.z)), true);
@@ -1081,13 +1162,13 @@ fn apply_balance(s: &mut RagdollSim, bones: &Bones, b: &Balance<'_>, ground: &dy
         b.set_angvel(rv(ang + (want - ang) * blend), true);
     }
     // Freinage : les appuis absorbent l'élan horizontal.
-    let (_, com_vel) = s.center_of_mass();
+    let (_, com_vel) = s.center_of_mass(world);
     let hv = horizontal(com_vel);
     let speed = hv.length();
     if speed > 1e-4 {
         let dv = -hv / speed * (STEP_BRAKE * h).min(speed);
         for k in 0..s.parts.len() {
-            if let Some(b) = s.body_mut(k) {
+            if let Some(b) = s.body_mut(world, k) {
                 let v = gv(b.linvel());
                 b.set_linvel(rv(v + dv), true);
             }
@@ -1095,13 +1176,9 @@ fn apply_balance(s: &mut RagdollSim, bones: &Bones, b: &Balance<'_>, ground: &dy
     }
     // Pas : chaque pied rejoint sa place animée, décalée sous le corps.
     let wf = std::f32::consts::TAU * 3.0;
-    for foot in bones.feet.iter().flatten() {
-        let Some(k) = s.of_node.get(*foot).copied().flatten() else {
-            continue;
-        };
-        let (fp, _) = s.part_pose(k);
-        let goal = target_pos[*foot] + offset;
-        if let Some(b) = s.body_mut(k) {
+    for (k, goal) in b.feet.iter().flatten().copied() {
+        let (fp, _) = s.part_pose(world, k);
+        if let Some(b) = s.body_mut(world, k) {
             let v = gv(b.linvel());
             let want = horizontal(goal - fp) * wf;
             let nv = v + horizontal(want - v) * (wf * h).min(1.0);
@@ -1112,13 +1189,7 @@ fn apply_balance(s: &mut RagdollSim, bones: &Bones, b: &Balance<'_>, ground: &dy
 
 /// Réflexe de protection : bras tendus vers le sol dans le sens de la chute, coudes
 /// légèrement fléchis, tête rentrée.
-fn protect_pose(
-    s: &RagdollSim,
-    skeleton: &Skeleton,
-    goal: &mut [Quat],
-    dir: Vec3,
-    target_rot: &[Quat],
-) {
+fn protect_pose(s: &Rig, skeleton: &Skeleton, goal: &mut [Quat], dir: Vec3, target_rot: &[Quat]) {
     let dir = horizontal(dir).normalize_or(Vec3::NEG_Z);
     let reach = (dir * 0.8 + Vec3::NEG_Y * 0.6).normalize();
     for part in &s.parts {
@@ -1156,7 +1227,8 @@ fn protect_pose(
 
 /// Applique une poussée (vitesse) et un croc-en-jambe aux os.
 fn apply_impulses(
-    s: &mut RagdollSim,
+    s: &Rig,
+    world: &mut rp::PhysicsWorld,
     skeleton: &Skeleton,
     push_bone: &str,
     push: Vec3,
@@ -1169,10 +1241,10 @@ fn apply_impulses(
     };
     let pushed_pos = pushed
         .and_then(|i| s.of_node.get(i).copied().flatten())
-        .map(|k| s.part_pose(k).0);
+        .map(|k| s.part_pose(world, k).0);
     for k in 0..s.parts.len() {
         let role = s.parts[k].role;
-        let (p, _) = s.part_pose(k);
+        let (p, _) = s.part_pose(world, k);
         let mut v = Vec3::ZERO;
         if push.length_squared() > 0.0 {
             let w = match pushed_pos {
@@ -1190,7 +1262,7 @@ fn apply_impulses(
                 v -= trip * 0.35;
             }
         }
-        if let Some(b) = s.body_mut(k) {
+        if let Some(b) = s.body_mut(world, k) {
             let lin = gv(b.linvel()) + v;
             b.set_linvel(rv(lin), true);
         }
