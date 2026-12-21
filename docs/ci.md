@@ -22,6 +22,8 @@ son propre processus et remplit tous les cœurs, quels que soient les binaires.
 Profil `ci` (`.config/nextest.toml`) : pas d'arrêt au premier échec (tous les tests cassés sont
 listés d'un coup), un test bloqué plus de 10 minutes est tué. Les tests de documentation ne
 passent pas par nextest : `cargo test --doc` les lance à part.
+Les tests qui mesurent un temps (charge du serveur, gain FPS du FSR) tournent seuls, sans autre
+test en parallèle (`threads-required`), pour que la charge des voisins ne fausse pas la mesure.
 
 ### Dépendances optimisées en debug
 
