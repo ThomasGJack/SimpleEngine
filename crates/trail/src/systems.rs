@@ -8,7 +8,6 @@
 use std::path::Path;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
