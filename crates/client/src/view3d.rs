@@ -10,8 +10,8 @@ use bevy_ecs::world::World;
 use glam::Vec3;
 use se_core::{interpolated_transform3d, scene_entities};
 use se_ecs::{
-    Animator, Billboard, BillboardMode, ComponentRegistry, Model3d, RenderInfo, RenderQuality,
-    RenderSettings, ScatterField, Transform3d,
+    Animator, Billboard, BillboardMode, ComponentRegistry, Maille, Model3d, RenderInfo,
+    RenderQuality, RenderSettings, ScatterField, Transform3d,
 };
 use se_render::{
     AnimationPose, Camera3d, DirectionalLight, FieldId, FieldSettings, FrameStatus, GpuContext,
@@ -31,6 +31,13 @@ pub struct SceneModels {
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
     fields: HashMap<Entity, (String, FieldId)>,
+    /// Phase 72 : modèles découpés pour Maille, par chemin.
+    maille_meshes: HashMap<String, std::sync::Arc<se_render::MailleMesh>>,
+    /// Phase 72 : lots Maille envoyés au moteur 3D : (modèle, seuil, logiciel) → (lot,
+    /// occurrences envoyées).
+    maille: HashMap<String, (se_render::MailleModelId, Vec<glam::Mat4>)>,
+    /// Phase 72 : Maille indisponible sur ce GPU (prévenu une fois).
+    maille_warned: bool,
     /// Shaders de matériaux (phase 23), relus à chaud.
     shaders: crate::effects3d::ShaderCache,
     /// Résolution dynamique (phase 24) et instant de la dernière image à l'écran.
@@ -74,6 +81,117 @@ macro_rules! field_host {
 }
 field_host!(WindowRenderer);
 field_host!(OffscreenRenderer);
+
+/// Phase 72 : envoie à Maille les entités `Maille` du monde, regroupées par (modèle, seuil,
+/// logiciel) : un lot par groupe, une occurrence par `Transform3d`. Les `.glb` sont découpés
+/// en clusters au premier usage (import automatique). Renvoie le nombre d'occurrences.
+///
+/// # Errors
+/// Réglages invalides ([`Maille::validate`]) ou modèle introuvable.
+pub fn sync_maille(
+    world: &mut World,
+    models: &mut SceneModels,
+    gpu: &GpuContext,
+    three: &mut Renderer3d,
+) -> Result<usize> {
+    let mut groups: std::collections::BTreeMap<String, (Maille, Vec<glam::Mat4>)> =
+        std::collections::BTreeMap::new();
+    let mut entities: Vec<(Entity, Maille, glam::Mat4)> = world
+        .query::<(Entity, &Maille, Option<&Transform3d>)>()
+        .iter(world)
+        .map(|(e, m, t)| {
+            (
+                e,
+                m.clone(),
+                t.map_or(glam::Mat4::IDENTITY, Transform3d::matrix),
+            )
+        })
+        .collect();
+    entities.sort_by_key(|(e, _, _)| *e);
+    let count = entities.len();
+    for (entity, maille, matrix) in entities {
+        maille
+            .validate()
+            .map_err(|e| anyhow::anyhow!("entité {entity} : {e}"))?;
+        let key = format!("{}|{}|{}", maille.model, maille.threshold, maille.software);
+        groups
+            .entry(key)
+            .or_insert_with(|| (maille, Vec::new()))
+            .1
+            .push(matrix);
+    }
+    let gone: Vec<String> = models
+        .maille
+        .keys()
+        .filter(|k| !groups.contains_key(*k))
+        .cloned()
+        .collect();
+    for key in gone {
+        if let Some((id, _)) = models.maille.remove(&key) {
+            three.maille_mut().remove_model(id);
+        }
+    }
+    if groups.is_empty() {
+        return Ok(0);
+    }
+    if !three.maille().is_supported() {
+        if !models.maille_warned {
+            eprintln!(
+                "[rendu] Maille indisponible sur ce GPU (tampons de stockage insuffisants) : \
+                 {count} entité(s) Maille non dessinée(s) ; utilisez Model3d à la place"
+            );
+            models.maille_warned = true;
+        }
+        return Ok(0);
+    }
+    for (key, (maille, matrices)) in groups {
+        let instances: Vec<se_render::MailleInstance> = matrices
+            .iter()
+            .map(|m| se_render::MailleInstance { transform: *m })
+            .collect();
+        if let Some((id, sent)) = models.maille.get_mut(&key) {
+            if *sent != matrices {
+                three.maille_mut().set_instances(gpu, *id, instances)?;
+                *sent = matrices;
+            }
+            continue;
+        }
+        let mesh = match models.maille_meshes.get(&maille.model) {
+            Some(mesh) => mesh.clone(),
+            None => {
+                let path = if maille.model.starts_with('@') {
+                    PathBuf::from(&maille.model)
+                } else {
+                    models.asset_root.join(&maille.model)
+                };
+                let data = load_model_data(&path).with_context(|| {
+                    format!(
+                        "Maille : modèle « {} » (dossier d'assets : « {} »)",
+                        maille.model,
+                        models.asset_root.display()
+                    )
+                })?;
+                let mesh = std::sync::Arc::new(se_render::MailleMesh::build(&data).with_context(
+                    || format!("Maille : modèle « {} » sans triangle", maille.model),
+                )?);
+                models
+                    .maille_meshes
+                    .insert(maille.model.clone(), mesh.clone());
+                mesh
+            }
+        };
+        let settings = se_render::MailleSettings {
+            threshold: maille.threshold,
+            software_radius: if maille.software { 10.0 } else { 0.0 },
+            ..se_render::MailleSettings::default()
+        };
+        let id = three
+            .maille_mut()
+            .add_model(gpu, mesh, instances, settings)?;
+        models.maille.insert(key, (id, matrices));
+    }
+    Ok(count)
+}
 
 /// Envoie au moteur 3D les `ScatterField` du monde : ajout des nouveaux, remplacement des
 /// modifiés (graine, nombre, position…), retrait des disparus. Renvoie le nombre de champs.
@@ -162,6 +280,9 @@ impl SceneModels {
             by_path: HashMap::new(),
             catalog: None,
             fields: HashMap::new(),
+            maille_meshes: HashMap::new(),
+            maille: HashMap::new(),
+            maille_warned: false,
             dynamic: None,
         }
     }
@@ -515,6 +636,7 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::Camera3d>,
             bevy_ecs::query::With<se_character::Character>,
             bevy_ecs::query::With<ScatterField>,
+            bevy_ecs::query::With<Maille>,
             bevy_ecs::query::With<Billboard>,
             bevy_ecs::query::With<se_ecs::Environment>,
             bevy_ecs::query::With<se_ecs::Water>,
@@ -882,6 +1004,10 @@ pub fn render_window(
     dt: f32,
 ) -> Result<(FrameStatus, usize)> {
     sync_fields(world, models, renderer)?;
+    {
+        let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+        sync_maille(world, models, gpu, three)?;
+    }
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
@@ -1004,6 +1130,10 @@ fn offscreen_frame<T>(
 ) -> Result<T> {
     let alpha = engine.alpha();
     sync_fields(&mut engine.world, models, renderer)?;
+    {
+        let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+        sync_maille(&mut engine.world, models, gpu, three)?;
+    }
     let mut load =
         |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
     let mut scene = collect_3d(

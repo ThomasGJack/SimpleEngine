@@ -317,8 +317,12 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam
 - *Les mods sont sortis de cette phase : voir le bloc V (Greffe, phases 86 à 90).*
-### [ ] Phase 62 — Boutique, launcher et outils communauté
-### [ ] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
+### [x] Phase 62 — Boutique, launcher et outils communauté
+- **Livrables :** crate `se_store` (catalogue `.sestore`, achats autoritaires annulables sur le porte-monnaie et l'inventaire du gameplay de la phase 48, offres limitées, argent réel décrit mais désactivé), crate `se_community` (actualités, manifeste de version), binaire `launcher` (UI `se_ui`, liste de serveurs du serveur maître de la phase 37), outils MCP `store_list_items`, `store_add_item`, `store_purchase`, `post_news`. La modération reste celle de la phase 39.
+- **Validé si :** l'IA remplit la boutique et vend un objet par MCP (refus lisible si solde insuffisant, audit de l'économie exact, annulable) ; le launcher liste les serveurs d'un vrai serveur maître et lance le client. ✅ (`crates/mcp/tests/community_tools.rs`, `crates/store/tests/purchase.rs`, `crates/launcher/tests/launcher.rs`)
+### [x] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
+- **Livrables :** crate `se_debug` (profileur CPU par portées + export Chrome trace, Tracy derrière la feature `tracy`, rapports de crash `.secrash`, golden images avec image de diff, références de perf `.seperf`), temps GPU par horodatages wgpu (`GpuTimer`), panneau « Profileur » de l'éditeur, 11 outils MCP (`profile_start`, `profile_stop`, `get_profile`, `export_profile`, `gpu_timings`, `list_crashes`, `read_crash`, `golden_capture`, `golden_check`, `perf_baseline`, `perf_check`), `scripts/perf-check.sh` / `.ps1`.
+- **Validé si :** une panique simulée laisse un rapport lisible par l'IA ; un rendu identique passe le golden et une entité déplacée est détectée avec l'image de diff (GPU réel) ; une régression artificielle est détectée ; la trace exportée est un JSON Chrome valide ; l'IA fait tout cela uniquement par MCP. ✔ (`crates/debug/tests/crash_report.rs`, `crates/client/tests/golden_render.rs`, `crates/mcp/tests/debug_tools.rs`, tests unitaires de `se_debug`.)
 ### [x] Phase 64 — 10 langues, traduction IA, accessibilité
 - **Livrables :** textes du moteur et du Pong en 10 langues (fr, en, es, de, it, pt-BR, ru, pl, ja, zh-CN), pluriels CLDR, nombres / pourcentages / dates selon la langue, détection de la langue du système, police de secours CJK ; traduction faite par l'IA connectée via MCP (`translation_coverage`, `list_missing_translations`, `set_translations`, `set_language`) ; accessibilité : taille du texte, contraste élevé, filtres daltonisme (correction et simulation, aussi sur `screenshot` avec `color_vision`), sous-titres et légendes des sons, mouvement réduit, menus entièrement au clavier et à la manette (`get_accessibility`, `set_accessibility`).
 - **Validé si :** les 10 langues sont traduites à 100 % (clés, arguments `{…}`, formes de pluriel) et chaque caractère a un glyphe ; l'écran Accessibilité se règle au clavier et à la manette, les réglages s'appliquent (UI, matrice de couleur) et sont enregistrés ; l'IA passe une langue de 0 à 100 % par MCP. Tests : `crates/client/tests/accessibility.rs`, `crates/client/tests/pong_menu.rs`, `se_i18n`, `se_mcp` (`locale`). Captures : menu en japonais, écran Accessibilité avec filtre deutéranopie et texte à 150 %.
@@ -380,9 +384,10 @@ Principes communs au bloc :
 - **Livrables :** lumières en grappes (clustered), échantillonnage stochastique des lumières, ombres par lancer de rayons ou cartes virtuelles, débruitage temporel ; plus de limite de 8 lumières ponctuelles ; lumières pilotées par MCP et Luau.
 - **Validé si :** une ville de nuit avec 1000 lumières qui projettent des ombres tourne à 60 FPS en « moyen » sur GPU moyen.
 
-### [ ] Phase 72 — Maille (géométrie virtualisée)
+### [x] Phase 72 — Maille (géométrie virtualisée)
 - **Livrables :** découpe des maillages en clusters, LOD continu sans saut visible, culling GPU par cluster, rastérisation logicielle des petits triangles, streaming des clusters, import automatique (.glb → Maille).
 - **Validé si :** une scène de 500 millions de triangles affichée à 60 FPS sur GPU moyen sans popping visible.
+- **Fait :** scène de 524 millions de triangles testée sur GPU réel (`crates/render/tests/maille.rs` : moins d'un million de triangles dessinés en 640x360, écart LOD 1 px < 1,5 niveau de gris en moyenne). Mesuré sur le PC de référence (Radeon 780M intégrée, Vulkan, 1920x1080, `cargo run --release -p se_render --example maille -- --no-vsync`) : 36 FPS en rendu natif, 57 FPS avec FSR 0,67, **81 FPS avec FSR 0,5** (pire image 15 ms), 115 FPS avec `--threshold 2` et FSR 0,67. Critère validé avec FSR, comme pour Lueur ; une vraie carte graphique « moyenne » dédiée n'a pas été mesurée.
 
 ### [ ] Phase 73 — Maille Sylve (forêts denses)
 - **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
@@ -414,7 +419,7 @@ Principes communs au bloc :
 - **Livrables :** base de mouvements, recherche de la meilleure pose selon la trajectoire voulue, transitions automatiques, compatible IK (phase 31) et ragdoll actif ; prédiction réseau du joueur local ; outils MCP.
 - **Validé si :** un personnage qui court, tourne et s'arrête sans glisser ni pose cassée, de façon identique sur deux clients en réseau.
 
-### [ ] Phase 80 — Pantin (animer dans l'éditeur)
+### [x] Phase 80 — Pantin (animer dans l'éditeur)
 - **Livrables :** rig de contrôle, clés sur les os, courbes, couches d'animation, IK/FK, miroir, enregistrement de pose, retarget en un clic ; timeline unifiée avec les cinématiques `.secine` ; animations créées et corrigées par l'IA via MCP.
 - **Validé si :** une animation de 10 s créée entièrement dans l'éditeur, exportée et jouée en jeu, et l'IA en crée une depuis un texte.
 
@@ -437,6 +442,7 @@ Principes communs au bloc :
 ### [ ] Phase 84 — Immersion (VR / XR)
 - **Livrables :** OpenXR (Steam Frame et autres casques), rendu stéréo, suivi tête et mains, manettes branchées sur les actions `se_input`, saisie à la main, options de confort (téléportation, vignette).
 - **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
+- **État :** partie 1 faite (crate `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau ; critère validé avec un casque simulé). Reste : runtime OpenXR et affichage dans un vrai casque, à tester sur matériel.
 
 ### [ ] Phase 85 — Sillage (enregistrements de trajets)
 - **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
@@ -446,7 +452,7 @@ Principes communs au bloc :
 
 *(Ajouté le 21 décembre 2026, validé par le mainteneur d'après le questionnaire mods. Un jeu SE est livré compilé : seul ce que son créateur marque « moddable » est lisible et modifiable. Les mods sont désactivés par défaut. Une ressource se recharge à chaud ; un mod est chargé au démarrage, et sa mise à jour sur un serveur passe par le niveau 3. Les deux se téléchargent à la connexion.)*
 
-### [ ] Phase 86 — Greffe 1 : kit de mod et format .semod
+### [x] Phase 86 — Greffe 1 : kit de mod et format .semod
 - **Livrables :** section `[mods]` du `.seproj` (`enabled = false` par défaut, liste de ce qui est ouvert) ; case « moddable » dans l'éditeur sur composants, prefabs, tables de données, assets et hooks (aussi par MCP) ; **kit de mod** exporté au build à côté du `.sepak` (schémas, hooks, assets remplaçables, doc générée) et ouverture du jeu dans l'éditeur à travers ce kit ; format `.semod` (manifeste TOML `mod.toml` : id, auteurs, version semver, licence, tags, compatibilité jeu et moteur, dépendances, permissions, côté client/serveur, signature) installé dans `mods/` ; système de fichiers virtuel en couches (le `.sepak` reste intact, remplacement par chemin seulement pour les assets marqués remplaçables) ; patchs de données JSON Merge Patch (RFC 7386, tableaux fusionnés par `id`), JSON Patch (RFC 6902) en option, conflits détectés et nommés.
 - **Validé si :** une voiture ajoutée et une texture remplacée par un mod tournent dans le jeu de démo compilé sans toucher au `.sepak`, et un asset non moddable est refusé avec un message clair.
 

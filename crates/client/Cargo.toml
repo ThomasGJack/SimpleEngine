@@ -22,6 +22,7 @@ se_ui = { workspace = true, features = ["render"] }
 se_i18n.workspace = true
 se_mcp.workspace = true
 se_build.workspace = true
+se_mods.workspace = true
 se_platform.workspace = true
 serde.workspace = true
 toml.workspace = true
@@ -35,6 +36,7 @@ se_render2d.workspace = true
 se_tilemap.workspace = true
 image.workspace = true
 se_resources.workspace = true
+se_debug.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
 se_vehicle.workspace = true
