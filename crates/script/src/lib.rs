@@ -49,7 +49,10 @@ pub use flow::{
     flow_path_for,
 };
 pub use game::{AUDIO_BUSES, AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
-pub use host::{DEFAULT_TICK_BUDGET, EnvOverlay, LoadFilter, ScriptHost, run_scripts};
+pub use host::{
+    DEFAULT_MEMORY_LIMIT, DEFAULT_TICK_BUDGET, EnvOverlay, LoadFilter, MEMORY_LIMIT_ENV,
+    ScriptHost, memory_limit_from_env, run_scripts,
+};
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
 pub use testing::{
     SyntaxError, TEST_SUFFIX, TestCase, TestReport, check_source, list_test_files, run_tests,
