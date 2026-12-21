@@ -196,6 +196,8 @@ pub fn sync_maille(
             wind: 0.04,
             wind_height: height,
             volume_radius: 4.0,
+            // Feuilles en cartes : visibles des deux côtés.
+            double_sided: true,
             ..se_render::MailleSettings::default()
         };
         let id = three
