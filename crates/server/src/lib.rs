@@ -211,13 +211,14 @@ impl GameServer {
         se_vehicle::install_server(&mut engine)?;
         let mut replication = ReplicationRegistry::base();
         replication.add("Health", &engine.registry)?;
-        // Phase 31 : animation avancée décidée par le serveur.
+        // Phase 31 : animation avancée décidée par le serveur (phase 79 : Allure).
         for name in [
             "AnimGraph",
             "Emote",
             "Interaction",
             "Ragdoll",
             "ActiveRagdoll",
+            "Allure",
         ] {
             replication.add(name, &engine.registry)?;
         }
