@@ -40,3 +40,17 @@ server --headless --bots 200     # 200 joueurs simulés dès le démarrage
 ```
 
 L'outil MCP `spawn_bots(n)` ajoute n joueurs simulés ; `server_metrics` donne le temps par tick et la bande passante.
+
+## Jouer dans le navigateur (Toile)
+
+Un serveur peut accueillir des joueurs **navigateur** à côté des joueurs PC, dans la même partie. Il suffit d'ouvrir la section `[web]` du `.seserver` :
+
+```toml
+[web]
+websocket_port = 5001      # secours, marche partout
+webtransport_port = 5002   # plus rapide (UDP), certificat créé tout seul
+```
+
+Au démarrage, le serveur affiche l'adresse à donner à la page (`index.html?wt=…&cert=…&ws=…`). La page elle-même se construit en un clic : bouton **Build web** de l'éditeur, `sebuild --web`, ou en demandant à l'IA (`build_game` avec `platform: "web"`). Le dossier `dist/web` se sert avec n'importe quel serveur HTTP.
+
+Le navigateur utilise WebGPU, et WebGL2 s'il ne l'a pas. Pour l'instant, les joueurs y sont dessinés en marqueurs de couleur vus de dessus, et le mode `secure = true` n'accepte pas encore les navigateurs.

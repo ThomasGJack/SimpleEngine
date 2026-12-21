@@ -20,22 +20,8 @@ pub struct RunState {
     pub paused: bool,
 }
 
-/// Paramètres d'une capture d'écran.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ScreenshotRequest {
-    /// Largeur en pixels.
-    pub width: u32,
-    /// Hauteur en pixels.
-    pub height: u32,
-    /// Centre de la vue en mètres ; `None` = cadrer toute la scène.
-    pub center: Option<[f32; 2]>,
-    /// Hauteur visible en mètres ; `None` = cadrer toute la scène.
-    pub view_height: Option<f32>,
-    /// 3D : position de l'œil ; `None` = caméra de la scène.
-    pub eye: Option<[f32; 3]>,
-    /// 3D : point regardé (avec `eye`) ; `None` = centre de la scène.
-    pub look_at: Option<[f32; 3]>,
-}
+/// Paramètres d'une capture d'écran (défini dans `se_render`, phase 103).
+pub use se_render::ScreenshotRequest;
 
 /// Fonction de capture fournie par l'application (elle seule a le GPU). Renvoie un PNG.
 pub type ScreenshotFn<'a> =

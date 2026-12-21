@@ -56,6 +56,7 @@ pub enum NetError {
 }
 
 impl NetError {
+    #[cfg(feature = "native")]
     pub(crate) fn transport(err: impl std::fmt::Debug) -> Self {
         Self::Transport(format!("{err:?}"))
     }

@@ -31,6 +31,7 @@ pub mod ktx2;
 mod offscreen;
 mod perf_overlay;
 mod prepared;
+mod screenshot;
 mod sprite;
 mod texture;
 mod three;
@@ -52,6 +53,7 @@ pub use prepared::{
     PREPARED_MIN_BYTES, PreparedCacheStats, content_key, decode_png_prepared, prepared_cache_dir,
     prepared_cache_stats, set_prepared_cache_dir,
 };
+pub use screenshot::ScreenshotRequest;
 pub use se_color::{
     ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
     apply_color_matrix,
