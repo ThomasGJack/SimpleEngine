@@ -580,6 +580,264 @@ Principes communs au bloc :
 - **Livrables :** tutoriel interactif dans l'éditeur (premier objet, premier script, premier build) ; tutoriels du wiki réécrits sans terminal, un par modèle de jeu ; page « Créer son jeu de zéro » ; page « Ça ne marche pas » (carte graphique non prise en charge, pilote, antivirus, SmartScreen) ; nouveaux exemples commentés (3D, multijoueur, véhicules ou survie).
 - **Validé si :** une personne qui n'a jamais codé termine le tutoriel et obtient un petit jeu compilé, sans aide extérieure.
 
+## Roadmap par système — phases 110 à 148
+
+*(Ajoutée et validée par le mainteneur le 21 décembre 2026 : améliorer chaque système de base pour qu'il soit plus stable, plus optimisé, plus fonctionnel et plus réaliste. Constats et détails : <https://claude.ai/artifact/UWX6uC6XfQbPXEHrRycMi5>.)*
+
+**Règle : tout en Rust.** Une brique existante n'est reprise que si elle est en Rust, très bonne, et modifiable pour SE. Exceptions : Luau (C++, scripts), la DLL Steam et Tracy (en option). `rapier` est gardé, et modifié si une phase en a besoin.
+
+**Ordre :** par vagues, pas par numéro. La vague 1 est la base des suivantes.
+
+| Vague | Phases |
+|---|---|
+| 1 — socle | 110, 111, 114, 115, 120, 135 |
+| 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148 |
+| 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141 |
+| 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147 |
+
+## Bloc AA — Cœur
+
+*(Un objet attachable à un autre, un serveur qui survit à un plantage, plusieurs cœurs, de très grands mondes.)*
+
+### [ ] Phase 110 — Objets attachés
+- **Vague :** 1
+- **Livrables :** lien parent / enfant dans l'ECS, les scènes, les prefabs, l'éditeur, Luau, MCP et la réplication ; transform local et transform monde ; supprimer un parent traite ses enfants, annulable.
+- **Validé si :** une voiture avec 4 roues, 2 phares et un passager se déplace, se sauvegarde et se réplique d'un bloc.
+
+### [ ] Phase 111 — Cœur increvable
+- **Vague :** 1
+- **Livrables :** un système qui panique est isolé, signalé et désactivé sans arrêter le serveur ; conversion automatique des anciens fichiers (`.sescene`, `.seprefab`…) vers la version courante ; enregistrement des entrées et empreinte de l'état pour rejouer un bug.
+- **Validé si :** une panique provoquée n'arrête pas le serveur ; une partie rejouée donne la même empreinte à chaque tick ; une scène d'une version antérieure s'ouvre.
+
+### [ ] Phase 112 — Tick multicœur
+- **Vague :** 4
+- **Livrables :** systèmes sans conflit exécutés en parallèle, commandes appliquées dans un ordre fixe, même résultat avec 1 ou N fils.
+- **Validé si :** `banc_cpu` à 1 M d'objets va au moins 2 fois plus vite sur 8 cœurs, état identique au bit près.
+
+### [ ] Phase 113 — Très grands mondes
+- **Vague :** 4
+- **Livrables :** origine qui suit le joueur (rendu, physique, audio), positions précises loin du centre, compatible avec le découpage en tuiles et le réseau.
+- **Validé si :** à 100 km du centre, ni tremblement d'image ni écart de physique par rapport au centre.
+
+### [ ] Phase 148 — Tout Rust
+- **Vague :** 2
+- **Livrables :** `zstd` (C) et le chiffrement `ring` / `aws-lc` (C, assembleur) remplacés par des équivalents Rust s'ils sont aussi rapides et aussi sûrs, sinon le blocage est documenté ; liste des briques non Rust autorisées, vérifiée en CI.
+- **Validé si :** la CI refuse une nouvelle brique non Rust hors liste ; débit réseau et temps de chargement à 10 % près des mesures d'avant la phase.
+
+## Bloc AB — Physique
+
+*(Aujourd'hui, le déplacement réseau des joueurs ne teste aucune collision, les véhicules ne connaissent que le sol, le terrain est absent du monde physique et chaque ragdoll a le sien.)*
+
+### [ ] Phase 114 — Un seul monde physique
+- **Vague :** 1
+- **Livrables :** terrain, Relief, bâtiments, joueurs, véhicules, ragdolls et tirs dans le même monde `rapier3d` ; groupes de collision ; une seule API de rayons et de balayages pour tout le moteur.
+- **Validé si :** une caisse posée sur le terrain est poussée par une voiture, bloque un joueur et arrête une balle.
+
+### [ ] Phase 115 — Personnage solide
+- **Vague :** 1
+- **Livrables :** contrôleur de personnage 2D et 3D (murs, pentes, marches, saut, accroupi, plateformes mobiles), décidé au serveur et prédit chez le client avec les mêmes règles, client web compris.
+- **Validé si :** 200 bots dans une ville à 150 ms de latence : aucun ne traverse un mur et aucune correction n'est visible.
+
+### [ ] Phase 116 — Articulations, formes et contacts
+- **Vague :** 2
+- **Livrables :** charnières, glissières, ressorts, cordes ; formes convexes, maillages et formes composées ; matériaux (glace, bois, métal) ; détection continue en 3D ; événements de contact et de zone.
+- **Validé si :** une porte, un pont de corde et une grue fonctionnent ; un projectile à 300 m/s ne traverse pas un mur de 10 cm.
+
+### [ ] Phase 117 — Physique multicœur
+- **Vague :** 4
+- **Livrables :** solveur parallèle déterministe de `rapier`, régions endormies, budget par tick.
+- **Validé si :** 20 000 corps dont 5 000 actifs sous 10 ms par tick sur le PC fixe, résultat identique avec 1 ou N fils.
+
+### [ ] Phase 118 — Véhicules réalistes
+- **Vague :** 3
+- **Livrables :** pneus, suspension par roue, transmission, transfert de masse, chocs entre véhicules et avec le décor, dégâts ; le modèle actuel reste disponible (« arcade »).
+- **Validé si :** deux voitures se percutent de la même façon sur deux clients ; freinage et virage suivent des courbes de référence à 10 % près.
+
+### [ ] Phase 119 — Destruction, corps mous et eau
+- **Vague :** 3
+- **Livrables :** murs et vitres cassables, objets déformables, flottaison pour tout objet, débris limités par un budget.
+- **Validé si :** un mur se brise en 200 morceaux sur 10 clients en restant sous 20 Ko/s par joueur.
+
+## Bloc AC — Rendu et lumière
+
+*(Solidité face au pilote, lumières de base manquantes, image indépendante de la logique. Les phases 73 à 76, 91, 92 et 106 restent à leur place.)*
+
+### [ ] Phase 120 — Rendu solide
+- **Vague :** 1
+- **Livrables :** reprise après une perte du GPU (périphérique et ressources recréés), pipelines préparés avant la partie, `renderer.rs` découpé en modules, images de référence vérifiées sur les deux PC.
+- **Validé si :** une perte de GPU forcée en pleine partie : le jeu revient en moins de 5 s ; aucune saccade de compilation de shader dans la ville de démo.
+
+### [ ] Phase 121 — Lumières réalistes
+- **Vague :** 3
+- **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons.
+- **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe.
+
+### [ ] Phase 122 — Rendu sur son propre fil
+- **Vague :** 4
+- **Livrables :** extraction de l'état puis rendu en parallèle de la logique ; repli sur un seul fil dans le navigateur.
+- **Validé si :** un tick de 40 ms ne fait sauter aucune image à 60 FPS.
+
+### [ ] Phase 123 — Fumée, feu et particules réalistes
+- **Vague :** 3
+- **Livrables :** particules éclairées et ombrées, collisions avec le décor, fumée et feu volumétriques, tri correct avec la transparence.
+- **Validé si :** une explosion de nuit éclaire sa fumée et ses étincelles rebondissent au sol.
+
+### [ ] Phase 124 — Image finale
+- **Vague :** 3
+- **Livrables :** vecteurs de mouvement par objet (TAA, TAAU, flou de mouvement), sortie HDR, contrôle fin des couleurs.
+- **Validé si :** pas de traînée derrière une voiture à 100 km/h ; sortie HDR vérifiée sur un écran compatible.
+
+## Bloc AD — Animation
+
+*(Relier l'animation au reste du jeu.)*
+
+### [ ] Phase 125 — Animation qui agit
+- **Vague :** 2
+- **Livrables :** événements posés sur la timeline, déplacement porté par le clip (« root motion »), exposés à Luau, MCP et au réseau.
+- **Validé si :** un coup d'épée blesse à la bonne image et avance le personnage, à l'identique sur deux clients.
+
+### [ ] Phase 126 — Animation légère
+- **Vague :** 4
+- **Livrables :** clips compressés, chargés à la demande, calcul des poses sur plusieurs cœurs.
+- **Validé si :** mémoire des clips divisée par 4 au moins, écart de pose sous 1 mm.
+
+### [ ] Phase 127 — Corps crédible
+- **Vague :** 3
+- **Livrables :** mains posées sur les objets, regard, clips de relevé, ragdoll dans le monde physique commun (phase 114).
+- **Validé si :** un personnage ouvre une porte, tombe dans un escalier meublé puis se relève sans traverser le décor.
+
+## Bloc AE — Audio
+
+*(Un vrai mixage et une écoute en relief, écrits en Rust.)*
+
+### [ ] Phase 128 — Vrai mixage
+- **Vague :** 2
+- **Livrables :** bus libres (voix, ambiance, radio), réglages par état du jeu, musique qui baisse sous la voix, limiteur, reprise si le périphérique change ou apparaît après le lancement.
+- **Validé si :** casque débranché puis rebranché en partie : le son revient seul ; 200 sons simultanés ne saturent jamais.
+
+### [ ] Phase 129 — Son en relief
+- **Vague :** 3
+- **Livrables :** rendu binaural (HRTF) maison, son qui contourne par les ouvertures, premières réflexions selon la pièce, effet Doppler.
+- **Validé si :** au casque et à l'aveugle, on distingue devant, derrière et dessus dans 8 cas sur 10.
+
+### [ ] Phase 130 — Sons du monde
+- **Vague :** 3
+- **Livrables :** pas, chocs et frottements produits selon le matériau et la force du contact (phase 116) ; voix en Opus par une bibliothèque Rust, sur son propre bus.
+- **Validé si :** une caisse en bois qui tombe sur du métal sonne juste sans script ; la voix consomme moins qu'en ADPCM à qualité au moins égale.
+
+## Bloc AF — Entrées
+
+*(Aujourd'hui, `se_input` ne connaît que le clavier et la manette.)*
+
+### [ ] Phase 131 — Entrées complètes
+- **Vague :** 2
+- **Livrables :** souris et molette dans les actions, contextes (à pied, en voiture, menu), touches modifiables en jeu, vibrations, une manette par joueur local et écran partagé.
+- **Validé si :** un jeu de tir se joue à la souris ou à la manette, et 4 joueurs jouent sur un même écran.
+
+### [ ] Phase 132 — Tactile et gyroscope
+- **Vague :** 4
+- **Livrables :** gestes, joysticks et boutons à l'écran, visée au gyroscope.
+- **Validé si :** le Pong et une scène 3D se jouent entièrement au doigt.
+
+## Bloc AG — Ressources
+
+*(Des liens qui ne cassent plus et des textures pour chaque machine.)*
+
+### [ ] Phase 133 — Assets sans lien cassé
+- **Vague :** 2
+- **Livrables :** identifiant stable par asset, lisible dans un fichier texte à côté, chemins toujours acceptés ; réglages d'import par asset ; réimport du seul fichier modifié.
+- **Validé si :** déplacer 100 fichiers du projet de démo ne casse aucune scène.
+
+### [ ] Phase 134 — Textures pour chaque machine
+- **Vague :** 4
+- **Livrables :** ASTC et ETC2 pour mobile, BC5 pour les normales, BC6H pour le HDR, choisis au build ; encodeurs en Rust.
+- **Validé si :** le même projet produit un paquet PC et un paquet mobile, chacun avec ses textures compressées.
+
+## Bloc AH — Scripts Luau
+
+*(Aujourd'hui, un script n'a que `on_start` et `on_tick`.)*
+
+### [ ] Phase 135 — Événements et minuteries
+- **Vague :** 1
+- **Livrables :** contact, zone, clic, arrivée et départ d'un joueur, attente, messages entre scripts ; abonnements et minuteries rangés dans l'ECS, jamais dans Luau.
+- **Validé si :** une porte automatique s'écrit en moins de 10 lignes et survit à un rechargement du script.
+
+### [ ] Phase 136 — API complète et typée
+- **Vague :** 2
+- **Livrables :** physique, caméra, interface, navigation, réseau ; types, documentation et auto-complétion produits depuis une seule source.
+- **Validé si :** un test vérifie que chaque fonction a son type, sa documentation et un exemple qui tourne.
+
+## Bloc AI — IA et navigation
+
+*(Aujourd'hui, le navmesh n'a qu'un niveau et les PNJ ne perçoivent rien par eux-mêmes.)*
+
+### [ ] Phase 137 — Navigation à étages
+- **Vague :** 2
+- **Livrables :** navmesh à plusieurs niveaux, échelles, sauts, portes, ascenseurs, tailles d'agent différentes.
+- **Validé si :** 100 PNJ rejoignent le 5e étage d'un immeuble par l'escalier et l'ascenseur.
+
+### [ ] Phase 138 — Sens des PNJ
+- **Vague :** 3
+- **Livrables :** vue avec obstacles, ouïe reliée aux sons du jeu, mémoire de ce qui a été perçu ; utilisables par Instinct et les arbres de comportement.
+- **Validé si :** un garde entend un pas, cherche, perd le joueur caché derrière un mur, puis abandonne.
+
+### [ ] Phase 139 — Foules naturelles
+- **Vague :** 4
+- **Livrables :** évitement anticipé, files d'attente, groupes, abris au combat.
+- **Validé si :** deux foules de 500 PNJ se croisent dans une rue sans blocage ni chevauchement.
+
+## Bloc AJ — Réseau
+
+*(Confronter le réseau aux mauvaises connexions et à la durée.)*
+
+### [ ] Phase 140 — Fluide sur mauvaise connexion
+- **Vague :** 4
+- **Livrables :** retard d'interpolation adaptatif (fixe à 100 ms aujourd'hui), mouvement prolongé en cas de perte, graphique réseau à l'écran.
+- **Validé si :** 5 % de pertes et 50 ms de variation : aucun saut visible des autres joueurs.
+
+### [ ] Phase 141 — Actions instantanées
+- **Vague :** 3
+- **Livrables :** tirs, portes et objets prédits puis confirmés par le serveur ; touches par partie du corps en 3D, rembobinées.
+- **Validé si :** à 150 ms de latence, un tir et une porte réagissent dès l'image suivante ; les triches de la phase 41 restent détectées.
+
+### [ ] Phase 142 — Endurance
+- **Vague :** 4
+- **Livrables :** test de 24 h, coupures provoquées de la base, du serveur et du réseau, rapport automatique.
+- **Validé si :** 1000 bots pendant 24 h : mémoire stable, aucune perte d'inventaire, tick sous 50 ms.
+
+## Bloc AK — Interface en jeu
+
+*(Du texte pour toutes les langues et des écrans vivants.)*
+
+### [ ] Phase 143 — Texte complet
+- **Vague :** 4
+- **Livrables :** mise en forme de toutes les écritures (arabe, hébreu, hindi), saisie asiatique, gras, couleurs et icônes dans une phrase, par une bibliothèque Rust.
+- **Validé si :** le menu s'affiche correctement en arabe et en hindi, et le chat accepte une saisie japonaise.
+
+### [ ] Phase 144 — Interface vivante
+- **Vague :** 4
+- **Livrables :** transitions, minimap et carte reliées au monde, panneaux placés dans la 3D, thèmes, options d'accessibilité appliquées partout (rendu 3D compris).
+- **Validé si :** la minimap suit le joueur dans la ville de démo ; l'interface coûte moins de 1 ms par image.
+
+## Bloc AL — Éditeur et plateformes
+
+*(Les gestes de base pour construire une scène, des tests et le mobile.)*
+
+### [ ] Phase 145 — Construire vite
+- **Vague :** 2
+- **Livrables :** sélection multiple, grille et aimantation, glisser un asset dans la scène, arbre parent / enfant (phase 110), recherche.
+- **Validé si :** une pièce meublée de 50 objets se construit à la souris en moins de 10 minutes.
+
+### [ ] Phase 146 — Éditeur testé
+- **Vague :** 2
+- **Livrables :** parcours complets rejoués automatiquement, grands projets fluides.
+- **Validé si :** 20 parcours (créer, annuler, jouer, sauver, builder) passent en CI ; 100 000 objets à 60 FPS sur le PC fixe.
+
+### [ ] Phase 147 — Builds mobiles
+- **Vague :** 4
+- **Livrables :** Android puis iOS, depuis `sebuild` et le bouton « Build » ; iOS demande un Mac et un compte développeur Apple.
+- **Validé si :** le Pong et une scène 3D tournent à 30 FPS ou plus sur un téléphone Android réel.
+
 ---
 
 ## Jalons
@@ -602,3 +860,4 @@ Principes communs au bloc :
 | Jeux moddables | 90 | Les jeux SE accueillent des mods, en solo et en multijoueur |
 | Moteur affûté | 103 | Tout le moteur hors rendu mesuré et optimisé |
 | Version 0.2 | 109 | Un débutant crée son premier jeu sans terminal |
+| Socle solide | 110, 111, 114, 115, 120, 135 | Un monde physique commun, des objets attachés, des scripts qui réagissent, un moteur qui survit aux plantages |
