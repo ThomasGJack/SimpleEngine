@@ -37,6 +37,39 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Read,
         },
         ToolDef {
+            name: "collab_host",
+            description: "Héberge une session d'édition à plusieurs : d'autres éditeurs (humains ou IA) rejoignent cette scène et toutes les modifications sont partagées en direct. `port` (défaut 7979, 0 = libre), `lan` (true = réseau local, sinon 127.0.0.1), `name`. Renvoie l'adresse et le jeton à donner aux invités.",
+            schema: object(json!({
+                "port": { "type": "integer", "minimum": 0, "maximum": 65535 },
+                "lan": { "type": "boolean" },
+                "name": { "type": "string" }
+            })),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "collab_join",
+            description: "Rejoint la session d'édition à plusieurs de `address` (ex. 192.168.1.20:7979) avec son `token`. La scène de l'hôte remplace la scène ouverte. `kind` : \"human\" ou \"ai\" (affiché aux autres), `name`.",
+            schema: json!({ "type": "object", "properties": {
+                "address": { "type": "string" },
+                "token": { "type": "string" },
+                "name": { "type": "string" },
+                "kind": { "type": "string", "enum": ["human", "ai"] }
+            }, "required": ["address", "token"] }),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "collab_status",
+            description: "État de la session d'édition à plusieurs : hôte ou invité, adresse, jeton (hôte), éditeurs présents (nom, humain/IA, entité sélectionnée, nombre de modifications).",
+            schema: object(json!({})),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "collab_leave",
+            description: "Quitte la session d'édition à plusieurs (l'hôte la ferme pour tous). La scène reste telle quelle.",
+            schema: object(json!({})),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
             name: "clear_console",
             description: "Vide la console de l'éditeur (les logs restent lisibles par get_logs).",
             schema: object(json!({})),
@@ -92,6 +125,48 @@ impl EditorState {
                 Ok(id.map_or("vue cadrée sur la scène".into(), |id| {
                     format!("vue cadrée sur l'entité {id}")
                 }))
+            }
+            "collab_host" => {
+                let port = args
+                    .get("port")
+                    .and_then(Value::as_u64)
+                    .and_then(|p| u16::try_from(p).ok())
+                    .unwrap_or(crate::collab::DEFAULT_PORT);
+                let lan = args.get("lan").and_then(Value::as_bool).unwrap_or(false);
+                let name = args.get("name").and_then(Value::as_str).unwrap_or("hôte");
+                self.collab_host(port, lan, name)?;
+                Ok(self.collab_status().to_string())
+            }
+            "collab_join" => {
+                let field = |k: &str| {
+                    args.get(k)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| format!("argument « {k} » requis"))
+                };
+                let address = field("address")?.to_owned();
+                let token = field("token")?.to_owned();
+                let name = args
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("invité")
+                    .to_owned();
+                let kind = match args.get("kind").and_then(Value::as_str) {
+                    Some("ai") => se_collab::PeerKind::Ai,
+                    None | Some("human") => se_collab::PeerKind::Human,
+                    Some(other) => {
+                        return Err(format!("« kind » invalide : {other} (human ou ai)"));
+                    }
+                };
+                self.collab_join(&address, &token, &name, kind)?;
+                Ok(self.collab_status().to_string())
+            }
+            "collab_status" => Ok(self.collab_status().to_string()),
+            "collab_leave" => {
+                if self.collab_leave() {
+                    Ok("session de collaboration quittée".into())
+                } else {
+                    Err("aucune session de collaboration ouverte".into())
+                }
             }
             "clear_console" => {
                 let n = self.console.len();

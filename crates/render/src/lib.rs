@@ -9,11 +9,22 @@
 //! Phase 17 : rendu 3D ([`Renderer3d`]) — modèles `.glb` ([`ModelData`]), caméra perspective
 //! ([`Camera3d`]), lumière directionnelle avec ombre ([`DirectionalLight`]), PBR simple.
 //! [`WindowRenderer::render_3d`] et [`OffscreenRenderer::render_3d`] le branchent.
+//!
+//! Phase 19 : la scène 3D est rendue en HDR puis post-traitée (bloom, exposition auto, SSAO,
+//! SSR, TAA / FXAA / SMAA / MSAA, profondeur de champ, flou de mouvement, LUT…) selon
+//! [`PostSettings`] ; préréglages [`Quality`] bas → ultra et détection automatique du GPU.
+//!
+//! Phase 21 : géométrie massive ([`MassiveRenderer`]) — culling GPU, instancing, LOD auto,
+//! imposteurs, streaming par cellules. Accessible par [`Renderer3d::massive_mut`].
+//!
+//! Phase 22 : ciel physique, nuages volumétriques, brouillard, pluie / neige, eau, herbe dense,
+//! vent, neige accumulée, saisons : [`Frame3d::sky`], [`Frame3d::water`], [`Frame3d::grass`].
 
 mod camera;
 mod error;
 mod filter;
 mod gpu;
+pub mod ktx2;
 mod offscreen;
 mod sprite;
 mod texture;
@@ -23,13 +34,44 @@ mod window;
 pub use camera::Camera2d;
 pub use error::RenderError;
 pub use filter::TextureFilter;
-pub use gpu::GpuContext;
+pub use gpu::{GpuContext, RayTracingSupport};
 pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
-    AnimChannel, AnimProperty, AnimationClip, AnimationPose, Camera3d, DirectionalLight, Frame3d,
-    Interpolation, MaterialData, MeshData, ModelData, ModelId, ModelInstance, NodeData, Renderer3d,
-    SHADOW_MAP_SIZE, Skeleton, SkinData, SkinVertex, Vertex3d,
+    AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
+    Camera3d, ColorGrading, ContactShadows, DecalInstance, DecalKind, DepthOfField,
+    DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings,
+    FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
+    MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
+    MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData, ModelData, ModelId,
+    ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, ParticleParams,
+    ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality, ReflectionProbe, Reflections,
+    Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId, ShadingModel,
+    ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode,
+    StyleSettings, SurfacePattern, Tonemap, Vertex3d, Vignette, WaterSurface, sky_radiance_cpu,
+    sun_transmittance,
+};
+pub use three::{
+    BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
+    CrowdModelId, CrowdPlanner, CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
+    IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
+    impostor_fade, joint_names, quantize_time, select_level,
+};
+pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
+pub use three::{
+    FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
+    LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, Lueur, LueurCascade, LueurLayout, LueurMode, LueurStats,
+    MeshField,
 };
 pub use window::{FrameStatus, WindowRenderer};
+
+/// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,
+/// l'encodeur de l'image, la vue de la cible et sa taille en pixels.
+pub type CustomDraw<'a> = dyn FnMut(
+        &GpuContext,
+        &mut wgpu::CommandEncoder,
+        &wgpu::TextureView,
+        (u32, u32),
+    ) -> Result<(), RenderError>
+    + 'a;

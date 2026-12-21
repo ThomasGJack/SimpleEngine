@@ -7,17 +7,25 @@ use se_mcp::ScreenshotRequest;
 use se_render::{Camera2d, OffscreenRenderer, TextureFilter};
 
 use crate::view::{SceneTextures, collect_sprites, load_image, sprite_bounds};
+use crate::view2d::{self, Scene2d};
 use crate::view3d::{self, SceneModels};
+use se_render2d::Renderer2d;
 
 /// Rend la scène dans une image, avec son propre contexte GPU (indépendant de la fenêtre).
 pub struct Capturer {
     renderer: Option<(u32, u32, OffscreenRenderer)>,
     textures: SceneTextures,
     models: SceneModels,
+    /// Phase 25 : rendu 2D éclairé (créé à la première scène 2D avancée).
+    lit2d: Option<(Renderer2d, Scene2d)>,
     asset_root: std::path::PathBuf,
     filter: TextureFilter,
     /// Dernière synchronisation du streaming (réappliquée si le contexte GPU change).
     last_sync: Option<SyncReport>,
+    /// Phase 43 : textes `UiLabel` dessinés sur la capture (l'IA voit le HUD).
+    hud: crate::hud::Hud,
+    /// Rendu de l'UI en jeu (écrans `.seui` ouverts), par-dessus la scène.
+    ui: se_ui::UiRenderer,
 }
 
 impl Capturer {
@@ -29,6 +37,9 @@ impl Capturer {
             renderer: None,
             textures: SceneTextures::new(asset_root.clone()),
             models: SceneModels::new(asset_root.clone()),
+            lit2d: None,
+            hud: crate::hud::Hud::new(asset_root.clone()),
+            ui: se_ui::UiRenderer::new(asset_root.clone()),
             asset_root,
             filter,
             last_sync: None,
@@ -74,6 +85,8 @@ impl Capturer {
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
             self.models = SceneModels::new(self.asset_root.clone());
+            self.lit2d = None;
+            self.ui = se_ui::UiRenderer::new(self.asset_root.clone());
             if let Some(report) = &self.last_sync {
                 // Aucune texture chargée : seule la résolution vers le cache change.
                 let mut none = |_, _: &std::path::Path| Ok::<(), std::io::Error>(());
@@ -83,15 +96,50 @@ impl Capturer {
         let Some((_, _, renderer)) = self.renderer.as_mut() else {
             return Err("capture impossible : pas de rendu".to_owned());
         };
+        if !engine.world.contains_resource::<se_ecs::GpuCapabilities>() {
+            engine
+                .world
+                .insert_resource(gpu_capabilities(renderer.gpu()));
+        }
         if view3d::has_3d(&mut engine.world) {
             // Scène 3D : vue de sa caméra, ou de `eye` / `look_at` (`center` / `view_height`
             // ne servent qu'en 2D).
-            let image = view3d::render_offscreen(
+            let view = (request.eye.map(Vec3::from), request.look_at.map(Vec3::from));
+            // Phase 24 : capture path tracée si l'outil l'a demandé.
+            let image = match engine.world.remove_resource::<se_ecs::PathTraceRequest>() {
+                Some(pt) => view3d::render_offscreen_path_traced(
+                    renderer,
+                    size,
+                    engine,
+                    &mut self.models,
+                    view,
+                    se_render::PathTraceSettings {
+                        samples: pt.samples,
+                        bounces: pt.bounces,
+                    },
+                ),
+                None => view3d::render_offscreen(renderer, size, engine, &mut self.models, view),
+            }
+            .map_err(|e| format!("capture impossible : {e:#}"))?;
+            return image.to_png().map_err(|e| e.to_string());
+        }
+        if view2d::has_advanced_2d(&mut engine.world) {
+            let (r2d, scene) = self.lit2d.get_or_insert_with(|| {
+                let mut r2d = Renderer2d::new(renderer.gpu(), renderer.format());
+                r2d.set_default_filter(self.filter);
+                (r2d, Scene2d::new(self.asset_root.clone()))
+            });
+            let alpha = engine.alpha();
+            let time = view2d::scene_time(engine);
+            let image = view2d::render_offscreen(
                 renderer,
-                size,
-                engine,
-                &mut self.models,
-                (request.eye.map(Vec3::from), request.look_at.map(Vec3::from)),
+                r2d,
+                scene,
+                &mut engine.world,
+                &engine.registry,
+                alpha,
+                time,
+                (request.center.map(Vec2::from), request.view_height),
             )
             .map_err(|e| format!("capture impossible : {e:#}"))?;
             return image.to_png().map_err(|e| e.to_string());
@@ -114,7 +162,7 @@ impl Capturer {
             renderer.load_texture(&img).map(|id| (id, size))
         };
         let alpha = engine.alpha();
-        let sprites = collect_sprites(
+        let mut sprites = collect_sprites(
             &mut engine.world,
             &engine.registry,
             alpha,
@@ -122,12 +170,13 @@ impl Capturer {
             &mut load,
         )
         .map_err(|e| format!("{e:#}"))?;
+        let scene_sprites = sprites.len();
         let aspect = size.0 as f32 / size.1 as f32;
         let camera = match (request.center, request.view_height) {
             (Some(c), Some(h)) => Camera2d::new(Vec2::from(c), h),
             _ => {
-                let (min, max) =
-                    sprite_bounds(&sprites).unwrap_or((Vec2::splat(-5.0), Vec2::splat(5.0)));
+                let (min, max) = sprite_bounds(&sprites[..scene_sprites])
+                    .unwrap_or((Vec2::splat(-5.0), Vec2::splat(5.0)));
                 let extent = (max - min).max(Vec2::splat(1.0));
                 let center = request.center.map_or((min + max) * 0.5, Vec2::from);
                 let height = request
@@ -136,9 +185,38 @@ impl Capturer {
                 Camera2d::new(center, height)
             }
         };
+        let labels = crate::hud::visible_labels(engine);
+        let hud = self
+            .hud
+            .sprites(&labels, renderer, &camera, size)
+            .map_err(|e| format!("HUD : {e:#}"))?;
+        sprites.extend(hud);
+        // L'UI en jeu ouverte (HUD, menus) apparaît aussi : l'IA voit ce que voit le joueur.
+        if let Some(flow) = engine.world.get_non_send::<se_ui::UiFlow>() {
+            let layers = flow.visible();
+            if !layers.is_empty() {
+                let ui = self
+                    .ui
+                    .sprites_layers(renderer, &layers, &camera, size)
+                    .map_err(|e| format!("capture de l'UI impossible : {e}"))?;
+                sprites.extend(ui);
+            }
+        }
         let image = renderer
             .render(&camera, &sprites)
             .map_err(|e| format!("capture impossible : {e}"))?;
         image.to_png().map_err(|e| e.to_string())
+    }
+}
+
+/// Phase 24 : capacités du GPU (ray tracing) pour l'outil MCP `get_render_capabilities`.
+#[must_use]
+pub fn gpu_capabilities(gpu: &se_render::GpuContext) -> se_ecs::GpuCapabilities {
+    let rt = gpu.ray_tracing();
+    se_ecs::GpuCapabilities {
+        adapter: gpu.adapter_summary(),
+        ray_query: rt.ray_query,
+        path_tracing: rt.vertex_return,
+        reason: rt.reason,
     }
 }

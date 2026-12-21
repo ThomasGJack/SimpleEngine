@@ -42,6 +42,21 @@ pub enum RenderError {
         message: String,
     },
 
+    /// Ray tracing matériel demandé sur un GPU qui ne l'a pas (phase 24).
+    #[error(
+        "ray tracing indisponible : {0}. Le rendu classique (carte d'ombre, capture normale) reste utilisable"
+    )]
+    RayTracingUnavailable(String),
+
+    /// Shader de matériau WGSL invalide (phase 23).
+    #[error("shader de matériau « {name} » invalide : {message}")]
+    Shader {
+        /// Nom (chemin) du shader.
+        name: String,
+        /// Erreur avec ligne et colonne dans le fichier.
+        message: String,
+    },
+
     /// Encodage PNG impossible (capture d'écran).
     #[error("encodage PNG impossible : {0}")]
     EncodeImage(String),
@@ -103,6 +118,26 @@ pub enum RenderError {
     /// Une instance 3D référence un modèle qui n'a pas été chargé.
     #[error("modèle 3D {requested} introuvable ; modèles chargés : {existing}")]
     UnknownModel {
+        /// Identifiant demandé.
+        requested: u32,
+        /// Identifiants existants, déjà formatés.
+        existing: String,
+    },
+
+    /// LUT d'étalonnage aux mauvaises dimensions.
+    #[error(
+        "LUT invalide : {width}×{height} px ; attendu une bande de N tuiles N×N (largeur = hauteur², ex. 256×16 ou 1024×32)"
+    )]
+    InvalidLut {
+        /// Largeur reçue.
+        width: u32,
+        /// Hauteur reçue.
+        height: u32,
+    },
+
+    /// Un champ d'occurrences massif (phase 21) n'existe pas.
+    #[error("champ d'occurrences {requested} introuvable ; champs chargés : {existing}")]
+    UnknownField {
         /// Identifiant demandé.
         requested: u32,
         /// Identifiants existants, déjà formatés.

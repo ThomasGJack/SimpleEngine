@@ -140,6 +140,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "barre d'outils",
         mcp: tools(&["build_game", "build_status"]),
     },
+    EditorAction {
+        label: "(libellé calculé) Déployer / Déployer…",
+        place: "barre d'outils",
+        mcp: tools(&["deploy_server", "deploy_status"]),
+    },
+    // Fenêtre Déploiement (phase 40)
+    EditorAction {
+        label: "Déployer",
+        place: "Déploiement",
+        mcp: tools(&["deploy_server", "deploy_status"]),
+    },
+    EditorAction {
+        label: "Simuler",
+        place: "Déploiement",
+        mcp: tools(&["deploy_server"]),
+    },
     // Hiérarchie
     EditorAction {
         label: "+ Entité",
@@ -171,6 +187,58 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(glisser) position, rotation, taille",
         place: "Inspecteur, Viewport",
         mcp: tools(&["set_component"]),
+    },
+    // Phase 57 : palette, raccourcis, outils du viewport
+    EditorAction {
+        label: "Dupliquer l'entité",
+        place: "Édition, palette (Ctrl+D)",
+        mcp: tools(&["get_component", "create_entity"]),
+    },
+    EditorAction {
+        label: "Palette de commandes",
+        place: "Aide (Ctrl+K)",
+        mcp: tools(&["find_tools"]),
+    },
+    EditorAction {
+        label: "Ctrl+K",
+        place: "Barre d'outils (palette de commandes)",
+        mcp: tools(&["find_tools"]),
+    },
+    EditorAction {
+        label: "Raccourcis clavier",
+        place: "Aide (F1)",
+        mcp: tools(&["find_tools"]),
+    },
+    EditorAction {
+        label: "(outils Q / W / E / R, flèches) déplacer, tourner, redimensionner",
+        place: "Barre d'outils, Viewport",
+        mcp: tools(&["set_component"]),
+    },
+    EditorAction {
+        label: "(menu Fenêtre) afficher ou détacher un panneau",
+        place: "Fenêtre (Ctrl+1 … Ctrl+7)",
+        mcp: Mcp::UiOnly("disposition personnelle des panneaux"),
+    },
+    // Éditeur d'UI (phase 56)
+    EditorAction {
+        label: "+ Écran",
+        place: "Éditeur d'UI",
+        mcp: tools(&["ui_write_screen"]),
+    },
+    EditorAction {
+        label: "Enregistrer l'écran",
+        place: "Éditeur d'UI",
+        mcp: tools(&["ui_write_screen"]),
+    },
+    EditorAction {
+        label: "Annuler les modifications",
+        place: "Éditeur d'UI",
+        mcp: tools(&["ui_get_screen"]),
+    },
+    EditorAction {
+        label: "(aperçu) clic, flèches, Entrée, Échap : sélectionner, essayer à la manette",
+        place: "Éditeur d'UI",
+        mcp: tools(&["ui_list", "ui_input", "ui_click"]),
     },
     // Console, journal IA
     EditorAction {
@@ -255,6 +323,268 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(glisser) durée d'une frame",
         place: "Pixel art",
         mcp: tools(&["anim_set_timing"]),
+    },
+    // Cinématique (phase 59)
+    EditorAction {
+        label: "Nouvelle (30 s)",
+        place: "Cinématique",
+        mcp: tools(&["cine_create"]),
+    },
+    EditorAction {
+        label: "(libellé calculé) Lire / Pause",
+        place: "Cinématique",
+        mcp: tools(&["cine_preview"]),
+    },
+    EditorAction {
+        label: "Début",
+        place: "Cinématique",
+        mcp: tools(&["cine_preview"]),
+    },
+    EditorAction {
+        label: "(clic sur la timeline) tête de lecture, clés",
+        place: "Cinématique",
+        mcp: tools(&["cine_preview", "cine_list", "cine_add_key"]),
+    },
+    EditorAction {
+        label: "Exporter",
+        place: "Cinématique",
+        mcp: tools(&["cine_export_video"]),
+    },
+    EditorAction {
+        label: "Enregistrer la photo",
+        place: "Cinématique",
+        mcp: tools(&["photo_save", "photo_capture"]),
+    },
+    EditorAction {
+        label: "Enregistrer le replay",
+        place: "Cinématique (replay)",
+        mcp: tools(&["replay_record", "replay_stop"]),
+    },
+    EditorAction {
+        label: "Aller à cet instant",
+        place: "Cinématique (replay)",
+        mcp: tools(&["replay_play"]),
+    },
+    // Code (phase 58)
+    EditorAction {
+        label: "Enregistrer le script",
+        place: "Code",
+        mcp: tools(&["write_script"]),
+    },
+    EditorAction {
+        label: "Lancer les tests",
+        place: "Code",
+        mcp: tools(&["run_script_tests"]),
+    },
+    EditorAction {
+        label: "Nouveau script",
+        place: "Code",
+        mcp: tools(&["write_script"]),
+    },
+    EditorAction {
+        label: "(Ctrl+Espace, « . ») auto-complétion",
+        place: "Code",
+        mcp: tools(&["complete_script"]),
+    },
+    EditorAction {
+        label: "(en direct) vérification de syntaxe",
+        place: "Code",
+        mcp: tools(&["check_script"]),
+    },
+    // Débogueur Luau (phase 58)
+    EditorAction {
+        label: "(clic dans la marge du Code) point d'arrêt",
+        place: "Code",
+        mcp: tools(&[
+            "debug_set_breakpoint",
+            "debug_clear_breakpoint",
+            "debug_lines",
+        ]),
+    },
+    EditorAction {
+        label: "Continuer",
+        place: "Code (débogueur)",
+        mcp: tools(&["debug_continue", "debug_state"]),
+    },
+    EditorAction {
+        label: "Pas à pas",
+        place: "Code (débogueur)",
+        mcp: tools(&["debug_step", "debug_state"]),
+    },
+    EditorAction {
+        label: "Ouvrir le script arrêté",
+        place: "Code (débogueur)",
+        mcp: tools(&["debug_state", "debug_eval"]),
+    },
+    // Collaboration (phase 58)
+    EditorAction {
+        label: "Collaboration…",
+        place: "Fichier",
+        mcp: tools(&["collab_status"]),
+    },
+    EditorAction {
+        label: "Héberger",
+        place: "Collaboration",
+        mcp: tools(&["collab_host"]),
+    },
+    EditorAction {
+        label: "Rejoindre",
+        place: "Collaboration",
+        mcp: tools(&["collab_join"]),
+    },
+    EditorAction {
+        label: "Quitter la session",
+        place: "Collaboration",
+        mcp: tools(&["collab_leave"]),
+    },
+    EditorAction {
+        label: "(case) Réseau local",
+        place: "Collaboration",
+        mcp: tools(&["collab_host"]),
+    },
+    // Git (phase 58)
+    EditorAction {
+        label: "Actualiser Git",
+        place: "Git",
+        mcp: tools(&["git_status", "git_diff", "git_log"]),
+    },
+    EditorAction {
+        label: "Valider le commit",
+        place: "Git",
+        mcp: tools(&["git_commit"]),
+    },
+    // Réflexion IA (phase 44)
+    EditorAction {
+        label: "(liste) choisir le script à expliquer",
+        place: "Réflexion IA",
+        mcp: tools(&["get_script_flow"]),
+    },
+    EditorAction {
+        label: "Suivre l'exécution",
+        place: "Réflexion IA",
+        mcp: tools(&["get_script_flow"]),
+    },
+    // Instinct (phase 67)
+    EditorAction {
+        label: "(liste) choisir un cerveau",
+        place: "Instinct",
+        mcp: tools(&["brain_get", "brain_train_status"]),
+    },
+    EditorAction {
+        label: "Entraîner",
+        place: "Instinct",
+        mcp: tools(&["brain_train"]),
+    },
+    EditorAction {
+        label: "Arrêter l'entraînement",
+        place: "Instinct",
+        mcp: tools(&["brain_stop"]),
+    },
+    EditorAction {
+        label: "Geler",
+        place: "Instinct",
+        mcp: tools(&["brain_freeze"]),
+    },
+    EditorAction {
+        label: "Comparer avant / après",
+        place: "Instinct",
+        mcp: tools(&["brain_compare"]),
+    },
+    EditorAction {
+        label: "Voir un essai",
+        place: "Instinct",
+        mcp: tools(&["brain_eval"]),
+    },
+    EditorAction {
+        label: "Charger",
+        place: "Semis",
+        mcp: tools(&["proc_graph_run"]),
+    },
+    EditorAction {
+        label: "Depuis le texte",
+        place: "Semis",
+        mcp: tools(&["proc_graph_run"]),
+    },
+    EditorAction {
+        label: "Ajouter un nœud",
+        place: "Semis",
+        mcp: tools(&[
+            "proc_terrain",
+            "proc_forest",
+            "proc_maze",
+            "proc_dungeon",
+            "proc_caves",
+            "proc_rivers_roads",
+            "proc_village",
+            "proc_level_2d",
+        ]),
+    },
+    EditorAction {
+        label: "Supprimer le nœud",
+        place: "Semis",
+        mcp: tools(&["proc_graph_run"]),
+    },
+    EditorAction {
+        label: "Exécuter",
+        place: "Semis",
+        mcp: tools(&["proc_graph_run"]),
+    },
+    // Instinct — mini vies livrées (phase 69)
+    EditorAction {
+        label: "Banc d'essai",
+        place: "Instinct",
+        mcp: tools(&["brain_bench"]),
+    },
+    EditorAction {
+        label: "Revenir au cerveau gelé",
+        place: "Instinct",
+        mcp: tools(&["brain_learning_reset"]),
+    },
+    // Instinct — Dialogue (phase 68)
+    EditorAction {
+        label: "Cerveaux",
+        place: "Instinct",
+        mcp: tools(&["brain_get"]),
+    },
+    EditorAction {
+        label: "Dialogue",
+        place: "Instinct",
+        mcp: tools(&["talk_status"]),
+    },
+    EditorAction {
+        label: "(liste) choisir un modèle de dialogue",
+        place: "Instinct",
+        mcp: tools(&["talk_status"]),
+    },
+    EditorAction {
+        label: "Affiner (3 itérations)",
+        place: "Instinct",
+        mcp: tools(&["talk_train"]),
+    },
+    EditorAction {
+        label: "Arrêter l'affinage",
+        place: "Instinct",
+        mcp: tools(&["talk_status"]),
+    },
+    EditorAction {
+        label: "Enregistrer la meilleure version",
+        place: "Instinct",
+        mcp: tools(&["talk_save"]),
+    },
+    EditorAction {
+        label: "Évaluer",
+        place: "Instinct",
+        mcp: tools(&["talk_eval"]),
+    },
+    EditorAction {
+        label: "Envoyer",
+        place: "Instinct",
+        mcp: tools(&["talk_test"]),
+    },
+    EditorAction {
+        label: "(liste) parler à un PNJ",
+        place: "Instinct",
+        mcp: tools(&["talk_set_persona", "talk_test"]),
     },
 ];
 

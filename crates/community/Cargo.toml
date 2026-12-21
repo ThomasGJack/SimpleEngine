@@ -1,6 +1,6 @@
 [package]
 name = "se_community"
-description = "Outils communauté SimpleEngine : annuaire de serveurs, modération, actualités, manifeste du launcher"
+description = "Outils communauté SimpleEngine : actualités et manifeste du launcher"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,6 @@ publish.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
-axum.workspace = true
 ureq.workspace = true
 
 [lints]

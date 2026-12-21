@@ -5,19 +5,25 @@
 //! avec les outils propres au serveur (`list_players`, `server_metrics`, `spawn_bots`,
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
-pub mod community;
+pub mod admin;
+pub mod building;
+pub mod cluster;
+pub mod lobby;
 pub mod mcp;
 pub mod metrics;
 pub mod persistence;
 pub mod resources;
+pub mod shard_tools;
+pub mod social;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
+use se_combat::{Combat, CombatConfig};
 use se_core::Engine;
 use se_ecs::Transform3d;
 use se_net::{
@@ -26,6 +32,8 @@ use se_net::{
 };
 use se_resources::ResourceManager;
 
+pub use admin::{AdminSetup, ServerAdmin};
+pub use building::{BuildingMetrics, BuildingState, WorldPersistence};
 pub use mcp::{ServerMcp, server_tool_defs};
 pub use metrics::{ServerMetrics, TickMetrics};
 pub use persistence::{PersistMetrics, Persistence};
@@ -42,6 +50,11 @@ pub struct ServerSetup<'a> {
     /// Sauvegarde des joueurs (phase 10) : positions écrites par lots et à la
     /// déconnexion, relues quand un client revient avec son jeton.
     pub persistence: Option<Persistence>,
+    /// Administration (phase 39) : `admin.toml`, sanctions, console web.
+    pub admin: AdminSetup,
+    /// Sauvegarde du monde modifiable (phase 29) : constructions, meubles, sol, plantes,
+    /// arbres, propriétés écrits par lots et à l'arrêt, rechargés au démarrage.
+    pub world_persistence: Option<WorldPersistence>,
 }
 
 /// Moteur + réseau + mesures (+ MCP).
@@ -62,10 +75,53 @@ pub struct GameServer {
     pub restored: bool,
     /// Sauvegarde des joueurs (phase 10), si elle est branchée.
     pub persistence: Option<Persistence>,
-    /// Modération et annuaire (phase 62).
-    pub community: community::Community,
+    /// Chat et voix (phase 36).
+    pub social: social::Social,
+    /// Phase 34 : sharding (zone ou instance d'un cluster), s'il est branché.
+    pub shard: Option<se_shard::ShardNode>,
+    /// Phase 34 : durée de travail du tick en cours (logique puis réplication).
+    tick_work: Duration,
+    /// Combat (phase 35) : historique des positions, validation des tirs.
+    pub combat: Combat,
+    /// Phase 37 : battements de cœur vers le serveur maître (liste de serveurs).
+    pub registrar: Option<se_lobby::Registrar>,
+    /// Administration (phase 39) : rôles, sanctions, historique, alertes, console web.
+    pub admin: ServerAdmin,
+    /// Monde modifiable par les joueurs (phase 29) : sauvegarde et bots bâtisseurs.
+    pub building: BuildingState,
     next_tick: Instant,
     last_receive: Instant,
+}
+
+/// Phase 69 : installe la navigation, les cerveaux (racine : les ressources), les mini
+/// vies, les dialogues (racine : les assets, où vivent les modèles `talk/`) et
+/// l'apprentissage borné réglé par la section `[brain_learning]` du `.seserver`.
+///
+/// # Errors
+/// Nom de composant déjà pris.
+pub fn install_mini_ia(
+    engine: &mut Engine,
+    resources: &Path,
+    assets: &Path,
+    config: &ServerConfig,
+) -> Result<()> {
+    se_nav::install_nav(engine)?;
+    se_brain::install_brains(engine, resources.to_path_buf())?;
+    se_brain::living::install_living(engine)?;
+    se_brain::talk::ecs::install_talk_engine(engine, assets)?;
+    let l = &config.brain_learning;
+    se_brain::online::install_online_learning(
+        engine,
+        se_brain::online::OnlineLearning {
+            enabled: l.enabled,
+            brains: l.brains.clone(),
+            cpu_budget_ms: l.cpu_budget_ms,
+            max_change: l.max_change,
+            window_s: l.window_s,
+            ..se_brain::online::OnlineLearning::default()
+        },
+    );
+    Ok(())
 }
 
 impl GameServer {
@@ -87,17 +143,44 @@ impl GameServer {
             resources,
             restore,
             persistence,
+            admin,
+            world_persistence,
         } = setup;
         let mut engine = Engine::new(config.tick_rate)?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
+        // Phase 35 : santé, armes et importance réseau dans les scènes et le MCP.
+        se_combat::register_components(&mut engine.registry)?;
+        engine
+            .registry
+            .register::<se_net::NetImportance>("NetImportance")?;
         // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
         se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
+        // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
+        se_building::register_building_components(&mut engine.registry)?;
+        // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.
+        let data_root =
+            resources.map_or_else(|| PathBuf::from("assets/resources"), Path::to_path_buf);
+        for e in se_gameplay::install(
+            &mut engine,
+            se_gameplay::GameplayConfig::new(data_root.clone()),
+        )? {
+            println!("données de gameplay : {e}");
+        }
+        // Phase 69 : mini IA (cerveaux sur le navmesh, mini vies, dialogues, apprentissage
+        // borné), avant les ressources pour que leurs scripts aient `living.*` et `talk.*`.
+        install_mini_ia(&mut engine, &data_root, &asset_root_of(config), config)?;
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);
         }
         let resources = resources.is_some();
+        // Animation avancée (phase 31) : interactions à deux décidées ici, graphes, émotes.
+        se_anim::install_anim(&mut engine, asset_root_of(config), true)?;
+        // Sol réel (boîtes `Collider3d`) pour l'IK, le ragdoll et le ragdoll actif (phase 33 bis).
+        engine
+            .world
+            .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
@@ -113,7 +196,33 @@ impl GameServer {
             let count = load_replicated_scene(&mut engine, scene)?;
             println!("scène « {} » : {count} entités répliquées", scene.display());
         }
-        let mut net = NetServer::bind(config, ReplicationRegistry::base())?;
+        // `Data` porte l'inventaire et l'état de jeu des scripts : l'administration
+        // (rollback) et l'anti-triche le lisent même sans ressources.
+        if !engine.registry.contains("Data") {
+            se_script::register_script_component(&mut engine.registry)?;
+        }
+        let admin = ServerAdmin::start(&admin, &config.name)?;
+        // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
+        let building = BuildingState::start(&mut engine, world_persistence)?;
+        // Véhicules et montures (phase 30) : pas fixe serveur, réplication du composant
+        // `Vehicle`, conduite par les entrées des joueurs (crochet de contrôle).
+        se_vehicle::install_server(&mut engine)?;
+        let mut replication = ReplicationRegistry::base();
+        replication.add("Health", &engine.registry)?;
+        // Phase 31 : animation avancée décidée par le serveur.
+        for name in [
+            "AnimGraph",
+            "Emote",
+            "Interaction",
+            "Ragdoll",
+            "ActiveRagdoll",
+        ] {
+            replication.add(name, &engine.registry)?;
+        }
+        se_vehicle::add_replication(&mut replication, &engine.registry)?;
+        let mut net = NetServer::bind(config, replication)?;
+        se_vehicle::install_net_server(&mut net);
+        net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
         if let Some(p) = &persistence {
             net.set_session_loader(p.loader());
@@ -127,7 +236,13 @@ impl GameServer {
             resources,
             restored,
             persistence,
-            community: community::Community::default(),
+            social: social::Social::new(config.tick_rate),
+            shard: None,
+            tick_work: Duration::ZERO,
+            combat: Combat::new(CombatConfig::new(config.tick_rate)),
+            registrar: None,
+            admin,
+            building,
             next_tick: now,
             last_receive: now,
         })
@@ -135,13 +250,48 @@ impl GameServer {
 
     /// Un tick logique complet : entrées, logique, réplication. Mesuré.
     pub fn tick(&mut self) {
+        self.tick_simulate();
+        self.tick_replicate();
+    }
+
+    /// Première moitié du tick : entrées, logique, puis (phase 34) transferts aux
+    /// frontières et fantômes envoyés aux shards voisins.
+    pub fn tick_simulate(&mut self) {
         let begin = Instant::now();
         let step = self.engine.step().as_secs_f32();
         self.net.apply_inputs(&mut self.engine.world, step);
         equip_3d_avatars(&mut self.engine.world);
+        self.building.act(&mut self.engine);
         self.engine.tick();
+        building::mark_replicated(&mut self.engine.world);
+        self.net.assign_net_ids(&mut self.engine.world);
+        if let Some(shard) = self.shard.as_mut() {
+            shard.outgoing(&mut self.net, &mut self.engine.world, &self.engine.registry);
+        }
+        self.tick_work = begin.elapsed();
+    }
+
+    /// Seconde moitié du tick : (phase 34) messages des shards voisins, puis réplication.
+    /// Mesuré (les deux moitiés, sans l'attente entre elles).
+    pub fn tick_replicate(&mut self) {
+        let begin = Instant::now();
+        if let Some(shard) = self.shard.as_mut() {
+            shard.incoming(&mut self.net, &mut self.engine.world, &self.engine.registry);
+        }
+        self.combat.equip_players(&mut self.engine.world);
+        let step = self.engine.step().as_secs_f32();
+        self.social.tick(&mut self.net, &self.engine.world, step);
         self.net.send(&mut self.engine.world, &self.engine.registry);
-        self.ticks.record(begin.elapsed());
+        let step = self.engine.step().as_secs_f32();
+        self.net.sync_environment(&mut self.engine.world, step);
+        // Positions du tick qui vient de partir : base de la compensation de lag.
+        self.combat.record(self.net.tick(), &mut self.engine.world);
+        lobby::refresh_registration(self);
+        let work = std::mem::take(&mut self.tick_work) + begin.elapsed();
+        self.ticks.record(work);
+        if let Some(shard) = self.shard.as_mut() {
+            shard.record_tick(work);
+        }
     }
 
     /// Relève le réseau et les appels MCP ; exécute le tick s'il est dû. À appeler en boucle
@@ -151,7 +301,7 @@ impl GameServer {
         let dt = now - self.last_receive;
         self.last_receive = now;
         self.net.receive(dt, &mut self.engine.world);
-        self.community.poll(&mut self.net, &mut self.engine.world);
+        self.resolve_fire();
         if let Some(mut mcp) = self.mcp.take() {
             mcp.pump(self);
             self.mcp = Some(mcp);
@@ -166,6 +316,16 @@ impl GameServer {
             }
         }
         let events = self.net.drain_events();
+        admin::on_events(self, &events);
+        admin::maintain(self);
+        admin::pump_web(self);
+        self.building.queue_due(&mut self.engine);
+        for event in &events {
+            if let ServerEvent::PlayerJoined { client_id, .. } = event {
+                self.net
+                    .send_environment(*client_id, &mut self.engine.world);
+            }
+        }
         if let Some(p) = self.persistence.as_mut() {
             for session in self.net.drain_departed() {
                 p.save_now(&session);
@@ -183,6 +343,20 @@ impl GameServer {
                 }
             }
             self.engine.world.insert_non_send(manager);
+        }
+        events
+    }
+
+    /// Phase 35 : valide les tirs reçus (compensation de lag) et diffuse les résultats.
+    pub fn resolve_fire(&mut self) -> Vec<se_net::CombatEvent> {
+        let requests = self.net.drain_fire_requests();
+        let mut events = Vec::with_capacity(requests.len());
+        for request in requests {
+            let event = self
+                .combat
+                .resolve(&mut self.engine.world, &request, self.net.tick());
+            self.net.send_combat_event(&event);
+            events.push(event);
         }
         events
     }
@@ -205,6 +379,15 @@ impl GameServer {
         Ok(sessions.len())
     }
 
+    /// Sauvegarde tout de suite le monde modifiable et attend l'écriture (arrêt du
+    /// serveur, mise à jour). Renvoie le nombre d'objets du dernier lot (0 sans base).
+    ///
+    /// # Errors
+    /// Base injoignable.
+    pub fn save_world(&mut self) -> Result<usize> {
+        self.building.save_now(&mut self.engine)
+    }
+
     /// Fin du compte à rebours d'une mise à jour du cœur (phase 13) : sauvegarde des joueurs
     /// (positions, phase 10), message « redémarrage » à tous, instantané du monde dans
     /// `save_dir`, puis fermeture des connexions et du port UDP. Le serveur est consommé :
@@ -217,6 +400,9 @@ impl GameServer {
     /// n'arrête pas la mise à jour : il est rapporté dans [`UpdateShutdown::players`].
     pub fn shutdown_for_update(mut self, message: &str, save_dir: &Path) -> Result<UpdateShutdown> {
         let players = self.save_players().map_err(|e| format!("{e:#}"));
+        if let Err(e) = self.save_world() {
+            eprintln!("mise à jour : sauvegarde du monde modifiable impossible : {e:#}");
+        }
         let notified = self.net.announce_restart(message);
         let entities =
             save_world_snapshot(&mut self.engine.world, &self.engine.registry, save_dir)?;
@@ -230,48 +416,6 @@ impl GameServer {
             snapshot: save_dir.join(WORLD_SAVE_FILE),
         })
         // `self` est libéré ici : le port UDP est rendu pour le serveur suivant.
-    }
-
-    /// Phase 62 : refuse (et expulse) les joueurs bannis dans `path` (`moderation.json`,
-    /// relu à chaud quand il change, par exemple après l'outil MCP `ban_player`).
-    ///
-    /// # Errors
-    /// Fichier présent mais invalide.
-    pub fn enable_moderation(&mut self, path: &Path) -> Result<()> {
-        self.community.enable_moderation(&mut self.net, path)
-    }
-
-    /// Phase 62 : annonce ce serveur à l'annuaire `url` (battement toutes les 10 s).
-    /// `public_address` : adresse donnée aux joueurs (défaut : adresse d'écoute, boucle
-    /// locale si on écoute partout).
-    ///
-    /// # Errors
-    /// Fil impossible à créer.
-    pub fn announce_to_directory(
-        &mut self,
-        url: &str,
-        public_address: Option<String>,
-    ) -> Result<()> {
-        let config = self.net.config().clone();
-        let address = public_address.unwrap_or_else(|| {
-            let mut addr = self
-                .net
-                .local_addr()
-                .unwrap_or_else(|| std::net::SocketAddr::new(config.bind, config.port));
-            if addr.ip().is_unspecified() {
-                addr.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
-            }
-            addr.to_string()
-        });
-        let entry = se_community::ServerEntry {
-            name: config.name.clone(),
-            address,
-            players: 0,
-            max_players: u32::try_from(config.slots).unwrap_or(u32::MAX),
-            version: se_core::ENGINE_VERSION.to_owned(),
-            tags: Vec::new(),
-        };
-        self.community.announce(url, entry)
     }
 
     /// Exécute une ligne de la console des ressources (`restart <ressource>`, `list`…).
@@ -315,6 +459,19 @@ pub fn equip_3d_avatars(world: &mut World) {
             }),
         ));
     }
+}
+
+/// Dossier d'assets du serveur : celui qui contient le dossier `scenes/` de la scène de la
+/// configuration, sinon `assets` (chemins des modèles et des `.seanimgraph`).
+#[must_use]
+pub fn asset_root_of(config: &ServerConfig) -> std::path::PathBuf {
+    config
+        .scene
+        .as_ref()
+        .and_then(|scene| scene.parent())
+        .filter(|dir| dir.file_name().is_some_and(|n| n == "scenes"))
+        .and_then(Path::parent)
+        .map_or_else(|| std::path::PathBuf::from("assets"), Path::to_path_buf)
 }
 
 /// Bilan de [`GameServer::shutdown_for_update`].

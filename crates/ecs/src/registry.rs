@@ -13,7 +13,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::{
-    Animator, Camera3d, DirectionalLight, EcsError, Model3d, Name, Sprite, Transform, Transform3d,
+    Animator, Billboard, Camera3d, DirectionalLight, EcsError, Light2d, Lighting2d, Model3d, Name,
+    Occluder2d, ParallaxLayer, PixelStyle, PointLight, ReflectionProbe, RenderSettings, Sprite,
+    SpriteNormal, Tilemap, Transform, Transform3d, Weather2d,
 };
 
 /// Composants d'une entité sous forme JSON, triés par nom (sortie déterministe).
@@ -79,6 +81,31 @@ impl ComponentRegistry {
         let _ = registry.register::<Camera3d>("Camera3d");
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
         let _ = registry.register::<Animator>("Animator");
+        let _ = registry.register::<RenderSettings>("RenderSettings");
+        let _ = registry.register::<crate::CrowdPriority>("CrowdPriority");
+        let _ = registry.register::<crate::CrowdOutfit>("CrowdOutfit");
+        let _ = registry.register::<crate::ScatterField>("ScatterField");
+        // Phase 25 : 2D avancée.
+        let _ = registry.register::<Lighting2d>("Lighting2d");
+        let _ = registry.register::<Light2d>("Light2d");
+        let _ = registry.register::<Occluder2d>("Occluder2d");
+        let _ = registry.register::<SpriteNormal>("SpriteNormal");
+        let _ = registry.register::<ParallaxLayer>("ParallaxLayer");
+        let _ = registry.register::<Weather2d>("Weather2d");
+        let _ = registry.register::<PixelStyle>("PixelStyle");
+        let _ = registry.register::<Tilemap>("Tilemap");
+        let _ = registry.register::<Billboard>("Billboard");
+        let _ = registry.register::<crate::UiLabel>("UiLabel");
+        let _ = registry.register::<crate::Environment>("Environment");
+        let _ = registry.register::<crate::Water>("Water");
+        let _ = registry.register::<crate::GrassField>("GrassField");
+        let _ = registry.register::<crate::Material3d>("Material3d");
+        let _ = registry.register::<crate::Decal3d>("Decal3d");
+        let _ = registry.register::<crate::ParticleEmitter>("ParticleEmitter");
+        let _ = registry.register::<crate::RenderStyle>("RenderStyle");
+        let _ = registry.register::<crate::AdvancedRendering>("AdvancedRendering");
+        let _ = registry.register::<PointLight>("PointLight");
+        let _ = registry.register::<ReflectionProbe>("ReflectionProbe");
         registry
     }
 
@@ -252,7 +279,20 @@ mod tests {
             .to_string();
         assert!(
             err.starts_with("composant « Health » inconnu ; composants enregistrés : ")
-                && err.contains("Model3d, Name, Sprite, Transform, Transform3d"),
+                && [
+                    "Model3d",
+                    "Material3d",
+                    "Name",
+                    "ParticleEmitter",
+                    "Occluder2d",
+                    "ScatterField",
+                    "Sprite",
+                    "Tilemap",
+                    "Transform3d",
+                    "Water",
+                ]
+                .iter()
+                .all(|c| err.contains(c)),
             "{err}"
         );
     }

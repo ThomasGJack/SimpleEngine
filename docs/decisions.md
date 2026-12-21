@@ -1,6 +1,6 @@
 # Décisions techniques — SimpleEngine
 
-Toutes les décisions ci-dessous sont **validées**. Ne pas les modifier sans l'accord de Thomas.
+Toutes les décisions ci-dessous sont **validées**. Ne pas les modifier sans l'accord du mainteneur.
 Version détaillée (options écartées, avantages/inconvénients) : guide « Moteur de jeu IA – Choix techniques à faire ».
 
 ## Identité
@@ -9,11 +9,14 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 |---|---|
 | Nom | SimpleEngine, par SimpleGames |
 | Extensions | Préfixe `.se` |
-| Licence | Privé pour le moment (réévaluer après le MVP) |
+| Licence | Logiciel libre, modèle Blender (2026-12-20) : GNU GPL v3 ou ultérieure (`LICENSE`) + exception « Jeux libres » 1.0 (`EXCEPTION-JEUX.md`). Jeux et contenus créés : à leurs auteurs, vendables sans redevance, Steam/consoles autorisés ; modifications du moteur distribuées : publiées sous la même licence. Forks permis mais attribution « Basé sur SimpleEngine » obligatoire et nom/logo réservés (`TRADEMARK.md`). Thomas garde le droit de relicencier (voir `CONTRIBUTING.md`) |
 | Vision | Moteur assisté par IA pour créer facilement des jeux multijoueur massifs, 2D et 3D, optimisés et jolis |
 | Cible | 1000 joueurs par serveur |
 | Genres | Rythme lent : MMO, survie, RP, Life, type Sims |
 | Plateforme | Windows (client), cible Steam ; serveur Windows + Linux |
+| Distribution du moteur | Installeur maison **SimpleEngine Setup** (Rust, made by SimpleGames, écrans Braise + Atelier + Hub retenus le 2026-12-20) ; releases GitHub par tag `vX.Y.Z` avec installeur, version portable, zip des sources et `SHA256SUMS.txt` |
+| Dépôt | `main` protégée, fusion par pull request uniquement, seuls le mainteneur et son assistant IA fusionnent, via le contournement administrateur ; les autres PR exigent son approbation (2026-12-20) |
+| Signature de code | Aucune pour l'instant (2026-12-20) : certificat jugé trop cher (100 à 300 € par an). L'avertissement SmartScreen est documenté (README, wiki) et chaque release publie `SHA256SUMS.txt` |
 
 ## Moteur
 
@@ -128,7 +131,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Versions | `bevy_ecs` 0.20 (sans fonctions par défaut, `std` seul), `serde` 1, `serde_json` 1 ; MSRV du workspace relevée de 1.85 à **1.95** | Exigence de `bevy_ecs` 0.20 ; la toolchain `stable` suffit |
+| Versions | `bevy_ecs` 0.20 (sans fonctions par défaut, `std` seul), `serde` 1, `serde_json` 1 ; MSRV du workspace relevée de 1.85 à 1.95, puis alignée sur **1.100** (2026-12-20) | Exigence de `bevy_ecs` 0.20, puis demande du mainteneur : tout le monde sur la dernière version de Rust ; `rust-toolchain.toml` épingle `1.100` pour que la CI et les contributeurs voient les mêmes lints |
 | Exécution des systèmes | Un seul fil (`SingleThreadedExecutor`, feature `multi_threaded` désactivée), ordre d'ajout | Logique déterministe (règle d'or n° 4) ; le parallélisme pourra revenir plus tard sur des systèmes isolés |
 | Crates | `se_ecs` = composants + registre (sans GPU) ; `se_core` = `Engine`, pas fixe, scènes, headless ; binaire `client` créé dès la phase 2 comme runtime du jeu | Le serveur headless n'embarque pas wgpu ; le client recevra le réseau en phase 8 |
 | Composants de base | `Transform` 2D (`translation` Vec2, `rotation` en radians anti-horaire, `scale`), `Sprite` (`image` relatif au dossier `assets/`, `size` en mètres, `color`, `filter` optionnel), `Name` | 2D d'abord ; la rotation est appliquée au rendu (ajout de `rotation` à `se_render::Sprite`) |
@@ -188,7 +191,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sujet | Décision | Raison |
 |---|---|---|
 | Versions | `egui` / `egui-wgpu` (sans fonctionnalités par défaut) / `egui-winit` 0.38, `egui_dock` 0.23 ; **`wgpu` ramené de 31 à 30** | `egui-wgpu` 0.38 dépend de `wgpu` 30 ; deux versions de `wgpu` dans le même binaire sont incompatibles |
-| Thème | « Forge Doux » choisi par Thomas : fond #18191c, panneaux #232428, accent #f08a3c, rayons 10/6 px ; polices Manrope (UI) et JetBrains Mono (valeurs), licence OFL, embarquées | Maquettes validées |
+| Thème | « Forge Doux » choisi par le mainteneur : fond #18191c, panneaux #232428, accent #f08a3c, rayons 10/6 px ; polices Manrope (UI) et JetBrains Mono (valeurs), licence OFL, embarquées | Maquettes validées |
 | Viewport | Scène rendue par `SpriteRenderer` dans une texture sRGB, lue par egui via une vue `Rgba8Unorm` | Pas de double conversion gamma (surface egui non sRGB) |
 | Lecture | Play prend un instantané de la scène (IDs compris) ; Stop le restaure ; Step = pause + N ticks ; un `run` MCP passe aussi l'éditeur en lecture | Les écritures des scripts ne sont pas annulables (phase 4) |
 | Inspecteur | Transform en champs numériques avec aperçu en direct, une seule commande annulable au relâchement ; autres composants en JSON (« Appliquer ») | Undo propre, pas une entrée par pixel glissé |
@@ -242,6 +245,24 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 - Avatars 3D côté serveur : capsule `rapier3d` cinématique (déplacée par les entrées, pousse les objets dynamiques). La caméra 3D reste locale à chaque client (elle suit son joueur).
 - Validation : 200 bots 3D + 2 vrais clients, tick moyen 5,2 ms (max 6,8 ms) à 20 Hz en release, mesuré par `server_metrics`.
 
+## Foules (phase 33)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dépendances | Aucune nouvelle (`toml` ajouté à `se_ecs`, déjà dans le workspace) | — |
+| Animation sur GPU | Au chargement, chaque clip est échantillonné à 30 images/s (`BAKE_FPS`) dans une texture d'os (`BakedAnimation`) ; le vertex shader lit et mélange deux images. Par personnage, le CPU ne calcule que distance, test de champ et indices d'image. Compteur `Skeleton::cpu_pose_samples` (doit rester à 0) | 1000 poses CPU par image = goulot sur iGPU ; pré-calcul indépendant du nombre de personnages |
+| Chemin classique conservé | Une instance avec `ModelInstance::joints` (mélanges, IK, ragdoll des phases 31-32) ou un modèle sans squelette reste sur le chemin classique | Le chemin foule ne sait jouer que des clips pré-calculés |
+| LOD | 3 maillages + imposteur ; distances exprimées pour 1,8 m vu à 50° puis converties en taille à l'écran ; hystérésis relative (10 %) ; fondu tramé maillage ↔ imposteur ; `x_lod0.glb` → `x_lod1.glb`, `x_lod2.glb` s'ils existent, sinon simplification au chargement (`ModelData::simplified`) | Zoom et résolution changent le niveau correctement ; pas de clignotement |
+| Animation moins fréquente au loin | `anim_rates` (Hz) par niveau, temps quantifié avec un décalage par personnage (`quantize_time`) | Les lointains ne bougent pas tous en même temps |
+| Imposteurs | Atlas 8 angles × 8 images par clip (cases 48×96) rendu par le moteur lui-même au chargement (même shader), billboards orientés vers la caméra | Pas d'outil externe ; toujours fidèle au modèle |
+| Équipements | `ModelData::merge_parts` : pièces `.glb` riggées sur le même squelette (os reliés par nom) fusionnées en un maillage par niveau ; matériaux dans un tableau de textures | Un appel de dessin par niveau quel que soit l'équipement |
+| Appels de dessin | Un appel instancié par (modèle, niveau) + passes d'ombre des maillages : 1000 personnages = 7 appels (test) | Le CPU et le pilote ne grossissent pas avec la foule |
+| Amis | Composant `CrowdPriority` (ami / groupe) : LOD 0 et animation pleine fréquence à toute distance visible, hors `detailed_budget` (100 par défaut) ; au-delà du budget, rétrogradation au LOD 1 des plus lointains | « Priorité aux amis » ; coût borné |
+| Réglages | `assets/crowd.toml` (version 1), relu à chaud ; outils MCP `crowd_settings_get` / `crowd_settings_set` (`Command::WriteFile`, annulable) | Tout en texte, pilotable par l'IA |
+| MCP | `crowd_stats`, `crowd_spawn_test` (lot de `CreateEntity`, annulable d'un bloc), `crowd_set_friends` ; module `crates/mcp/src/crowd.rs`, 2 lignes dans `tools.rs` / `dispatch.rs` | Un outil = une action ; branchement minimal pour limiter les conflits entre phases |
+| Mesure | Exemple `crowd --bench N` : temps moyen CPU (jusqu'à la soumission) et CPU+GPU (`GpuContext::wait_idle` après chaque image, vsync coupé), écrit `crowd_bench.json` ; en fenêtre, l'acquisition de la surface compte dans le temps CPU | Le critère « 60 FPS sur GPU moyen » ne se mesure pas sur lavapipe : le bench est lancé sur le PC Windows AMD |
+| Mesuré (lavapipe, CPU 4 cœurs) | 1000 personnages : préparation du chemin foule ≈ 0,2-1 ms, image complète CPU ≈ 1,6 ms, rendu logiciel ≈ 84 ms ; 0 pose CPU, 7 appels de dessin | Le CPU n'est pas le goulot ; reste à confirmer le GPU réel |
+
 ## Réseau client / serveur (phase 8)
 
 | Sujet | Décision | Raison |
@@ -289,7 +310,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Lancement | Sans argument, l'exe cherche `data.sepak` à côté de lui, l'extrait une fois dans `<données joueur>/cache/data/<empreinte>` puis réutilise ce cache ; les anciennes versions sont purgées | Garde tout le code existant basé sur des fichiers ; extraction ~instantanée (assets déjà compressés stockés tels quels) |
 | `.sepak` | `project.seproj` + `assets/…`, ordre trié, dates fixes, fichiers cachés exclus (`.simpleengine/` contient le jeton MCP) ; empreinte FNV-1a 64 bits | Build reproductible ; aucun secret distribué |
 | Windows sans Rust | Cible MSVC avec `+crt-static` (dans `target/dist` pour ne pas invalider le cache de dev) ; `check-dist.ps1` refuse tout `vcruntime`/`msvcp`/`ucrtbase` et lance l'exe | Pas de « Visual C++ Redistributable » à installer |
-| Steam | App ID **480** (Spacewar) pour tous les tests : SimpleEngine est un moteur, pas un jeu (Thomas). `require_steam` (relance via Steam) désactivé par défaut. Steam absent → mode local, jamais de plantage | Tests possibles sans compte Steamworks |
+| Steam | App ID **480** (Spacewar) pour tous les tests : SimpleEngine est un moteur, pas un jeu. `require_steam` (relance via Steam) désactivé par défaut. Steam absent → mode local, jamais de plantage | Tests possibles sans compte Steamworks |
 | Steam Cloud | `settings.toml` (filtre, vsync) écrit en local **et** dans Steam Cloud ; lu depuis Steam Cloud d'abord | Réglages suivis d'un PC à l'autre |
 | Envoi | `steam/app_build_<app>.vdf`, `depot_build_<dépôt>.vdf` (exclut `*.pdb`, `steam_appid.txt`) et `upload.ps1` (`steamcmd +run_app_build`) ; jamais de mise en ligne automatique | Mettre en ligne reste une action humaine |
 | IA | Outils MCP `build_game` (build en arrière-plan, `confirm` pour remplacer un build) et `build_status` ; bouton « Build » de l'éditeur : même chemin (`se_mcp::start_build`), fin annoncée dans la console | Le build release dure plusieurs minutes : pas de blocage du moteur ni du délai MCP de 30 s |
@@ -310,3 +331,241 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sans base | Sessions en mémoire (reprise tant que le serveur tourne) ; `MemoryStore` pour les tests | Développement sans PostgreSQL |
 | Configuration | URL dans `--database` ou `SE_DATABASE_URL` ; mot de passe masqué dans tous les messages (`redact_url`) | Pas de secret dans les fichiers versionnés ni les journaux |
 | Tests | Tests PostgreSQL ignorés sans `SE_TEST_DATABASE_URL`, obligatoires avec `SE_REQUIRE_DB=1` ; `scripts/dev-postgres.sh` lance une base jetable | Même logique que les tests GPU (`SE_REQUIRE_GPU`) |
+
+## Pipeline HDR et post-traitement (phase 19)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Tampons | Scène en `Rgba16Float` + tampon normales monde / rugosité (`Rgba16Float`) à la résolution interne (`render_scale`) ; profondeur relue telle quelle (copie `R32Float` seulement avec MSAA) | HDR réel pour bloom / exposition ; SSAO et SSR sans G-buffer complet |
+| Passes | Passes plein écran en fragment (pas de compute) partageant une seule disposition de groupe (`common.wgsl`) | Marche avec les limites `downlevel_defaults` (iGPU AMD, Vulkan / DX12) ; code court |
+| Ordre | SSAO → éclairage écran (AO, SSR) → TAA → profondeur de champ → flou de mouvement → exposition auto → bloom → composition (tone mapping, étalonnage, LUT, vignette, grain, aberration) → FXAA / SMAA → mise à l'échelle | Effets physiques en HDR, effets « pellicule » après le tone mapping |
+| SMAA | Version simplifiée : contours par luminance, recherche de longueur (16 px), poids triangulaires, mélange ; sans les textures de surface précalculées du SMAA officiel | Pas de grosses tables binaires dans le dépôt ; qualité proche pour un coût similaire |
+| Exposition auto | Moyenne log de la luminance sur une grille 16×16, adaptation exponentielle, valeur dans une texture 1×1 ; luminance visée 0,45 | Sans compute ni lecture CPU ; une scène de jour garde son aspect |
+| Réglages | Composant ECS `RenderSettings` = préréglage (`auto`/`low`/`medium`/`high`/`ultra`) + surcharges optionnelles champ par champ ; valeurs des préréglages dans `se_render::PostSettings::preset` | Sauvé avec la scène, annulable par `Command`, l'IA ne change que ce qu'elle veut |
+| Détection | `auto` : iGPU et rendu logiciel → `low`, GPU dédié → `high`, autres → `medium` (type d'adaptateur wgpu) | Simple et sûr ; le joueur / l'IA peut forcer un préréglage |
+| Captures | Une capture MCP est une image isolée (`continuous: false`) : exposition calculée sur l'image, pas d'historique TAA ni de flou de mouvement | Captures reproductibles, `undo` redonne exactement la même image |
+| LUT | PNG en bande de N tuiles N×N (ex. 256×16), relatif aux assets, mélange réglable | Format standard des outils d'étalonnage |
+
+## Ombres et éclairage global (phase 20)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Soleil | Ombres en cascades (1 à 4, tableau de profondeur), découpage logarithmique / linéaire, projection calée sur le texel (pas de scintillement) ; filtre PCF (disque de Poisson 16 points, tourné par pixel) ou PCSS (recherche des bloqueurs puis pénombre) | Qualité réglable d'un préréglage à l'autre, sans compute |
+| Lumières ponctuelles | 8 au plus par image, les 4 premières avec `shadows` ont une cubemap d'ombre (6 couches d'un tableau de profondeur) | Budget fixe, un seul uniforme |
+| Passes | Un tampon d'emplacements à décalage dynamique (256 o) : une vue par passe (caméra, faces des sondes) et une matrice par passe d'ombre | Un seul groupe de liaison pour toutes les passes |
+| GI | « DDGI » simplifié : grille de sondes ajustée à la scène (256 au plus), chaque sonde capture la scène en 6 faces 16×16, projetée en harmoniques sphériques L1 (texture 256×3), quelques sondes par image avec hystérésis ; sans tracé de rayons | Marche sur iGPU (Vulkan / DX12) sans RT ni compute ; lumière rebondie qui suit le soleil |
+| Reflets | Une sonde de réflexion (cubemap HDR + mips filtrés en boîte), une face mise à jour par image ; captures sans la sonde elle-même | Métaux et verre crédibles à faible coût |
+| Ombres de contact | Pas de rayon court dans le tampon de profondeur, dans la passe d'éclairage écran du post-traitement | Détails fins que les cascades ratent |
+| Cycle jour / nuit | Pas de composant propre : l'heure est celle d'`Environment` (phase 22, outil MCP `set_time_of_day`) ; soleil, ambiante et fond viennent de `Sky::light()` / `fog_color()` ; les sondes voient la couleur du ciel physique | Une seule source de vérité pour l'heure, synchronisée par le serveur |
+| Déterminisme | Une capture MCP (image isolée) remet les sondes à zéro et les recalcule toutes | `undo` redonne exactement la même image |
+
+## Créateur de personnage (phase 32)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crates | `se_character` (données, sans GPU : catalogue, `Character`, `LipSync`, `Cloth`) et `se_cloth` (solveur CPU + WGSL) ; le dessin est dans `client` (`character_view`, `cloth_view`, `creator`) | Le serveur et le MCP manipulent les personnages sans tirer `wgpu` ; le tissu reste purement client |
+| Dépendances | Aucune nouvelle dépendance externe ; `client` utilise `taffy` (déjà dans le workspace) pour la mise en page du créateur | — |
+| Pièces modulaires | Un `.glb` par pièce, tous sur la même armature (mêmes os dans le même ordre, vérifié) ; une **palette d'os calculée une fois** depuis le squelette du corps, partagée par toutes les pièces (`ModelInstance::joints`) | Coût d'animation indépendant du nombre de pièces |
+| `.secharacter` | JSON versionné = valeur du composant `Character` (pièces par emplacement, couleurs `#rrggbb`, morphs 0..1, proportions 0,8..1,25) ; validé contre `characters/catalog.json` | Tout en texte ; l'IA et le créateur écrivent le même format |
+| Vêtements et carrure | Champ `fit` des corps dans le catalogue : poids de `corpulence` ajouté aux autres pièces (mince −0,45, costaud +0,62) | Vêtements taillés pour le corps moyen ; sans Blender dans le conteneur, les pièces n'ont pas pu être régénérées par carrure (de légers débords de peau restent sur les côtés du torse du corps costaud) |
+| Blend shapes | Deltas par maillage dans un tampon de stockage, poids par instance (`Frame3d::morph_weights`), 64 au plus par modèle, appliqués dans le shader de sommets avant le skinning | Une instance par personnage, aucun maillage recopié sur CPU |
+| Lip sync | Visèmes par règles graphème → phonème françaises (digrammes, e muet, h muet) ou enveloppe RMS d'un son (`se_audio::sound_envelope`) ; composant `LipSync` dans l'ECS, temps avancé à pas fixe | Pas de dépendance de synthèse vocale ; état dans l'ECS |
+| Aperçu MCP | `character_preview` utilise une fonction fournie par l'application qui a un GPU (`CharacterPreviewer`, ressource non-`Send`) | `se_mcp` reste sans GPU ; sur le serveur, l'outil répond une erreur lisible |
+| Tissu | Composant `Cloth` (données) ; `ClothSystem` côté client charge le vêtement une 2e fois sans skinning et le calcul WGSL écrit directement dans son tampon de sommets ; épingles = sommets du haut skinnés, corps = 9 capsules sur les os | Purement visuel, jamais répliqué (budget réseau, serveur autoritaire) |
+| WGSL tissu | Au plus 4 tampons de stockage par étape (limite par défaut de `wgpu`) : entiers, flottants (bits) et poids du réseau réunis dans un seul tampon en lecture ; pas d'atomiques flottantes (rassemblement par listes d'adjacence) | iGPU AMD de Thomas, lavapipe |
+| Cible partagée | Plusieurs worktrees dans une même `CARGO_TARGET_DIR` produisent des artefacts de même empreinte ; en cas d'erreur « introuvable » incohérente, `cargo clean -p <paquet>` | Constaté pendant la phase 32 |
+## Animation avancée (phase 31)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_anim` (CPU pur, aucune dépendance nouvelle) ; `skeleton.rs` déplacé de `se_render`, ré-exporté par `se_render` (API inchangée) | Serveur, MCP et tests évaluent les poses sans GPU |
+| Rendu | Entité avec composant d'animation avancée → palette d'os calculée sur le CPU (`se_anim::entity_palette`) et passée par `ModelInstance::joints` / `Frame3d::joint_palette` ; sinon l'`Animator` reste échantillonné par le GPU | Mélanges, IK et ragdoll impossibles dans le shader ; aucun coût pour les 200 bots simples |
+| État | Tout dans des composants sérialisables (`AnimGraph`, `Emote`, `FootIk`, `Ragdoll`, `Interaction`) avancés à pas fixe par `anim_step` (après physique et scripts), entités dans l'ordre des `EntityId` | Règle d'or n° 1 et 4 : rechargement sans perte, déterminisme |
+| Graphe | `.seanimgraph` JSON versionné (`version` = 1) : paramètres float/bool/trigger, états (clip, blend 1D, blend 2D « gradient band »), transitions testées dans l'ordre du fichier (`from` `"*"` possible, conditions, `exit_time`, fondu) ; enfants d'un blend synchronisés en phase ; relu à chaud (date du fichier) | Simple, lisible par une IA ; synchronisation de phase = pas de pieds qui se croisent |
+| IK des pieds | Trait `GroundQuery` ; dans le moteur, ressource `GroundProvider` = `se_physics::ground_height_3d` (rayon vertical contre les `Collider3d` boîtes/sphères, capsules ignorées, sans `rapier3d`) ; pied en appui = cheville animée basse et qui ne va pas vers l'avant → verrou monde jusqu'au décollage ; bassin abaissé juste assez pour que chaque jambe atteigne (descente immédiate, remontée lissée) ; IK analytique à deux os | Lecture seule, utilisable pendant le rendu ; aucun glissement par construction |
+| Clips du personnage | `tools/blender/personnage.py` calcule les poses (positions d'articulations → matrices d'os) ; cheville d'appui qui recule exactement à la vitesse annoncée (marche 1,1 m/s, course 2,3 m/s) ; os ajoutés `avant-bras/main/pied.G/D`, aucun os renommé ; le personnage regarde −Z (glTF) | Corps qui avance à cette vitesse = pieds immobiles |
+| Ragdoll | Verlet sur les nœuds du squelette (parent, grand-parent, frères = contraintes de distance), 12 itérations, sol par `GroundQuery`, `f32` en ordre fixe | Déterministe, sans dépendance, suffisant pour un MMO à rythme lent |
+| Retargeting | Table `mixamorig:*` → noms du moteur, préfixes retirés ; demi-tour (Mixamo regarde +Z) et côtés vérifiés par la géométrie ; **direction** de chaque os copiée de la source (indépendant des poses de repos et des axes locaux ; torsion non transférée), racine et extrémités en rotation relative au repos ; bassin mis à l'échelle (rapport des hauteurs) ; clip utilisé sous le nom `source.glb#clip` | Mixamo est en T-pose, le moteur bras le long du corps |
+| Import Mixamo | `tools/blender/mixamo_to_glb.py` (module `bpy`) : FBX → `.glb`, actions renommées ; `--demo` génère un squelette de test au format Mixamo | Pas de compte Mixamo nécessaire pour les tests |
+| Interactions | Décidées par le serveur (composant `Interaction` sur les deux, ID stable du partenaire) : placement face à face, tick de départ commun, durée ; répliqué (temps = champ local) ; chaque client calcule le temps d'après `NetClient::display_tick` (même horloge pour tous les personnages affichés) ; IK de la main côté +X vers le point de prise | Synchronisé à < 1 tick sans message dédié |
+| Réplication | Composants répliqués ajoutés par le serveur : `AnimGraph`, `Emote`, `Interaction`, `Ragdoll` ; champs locaux (`LOCAL_FIELDS`) : phase/état/fondu des graphes, temps des émotes et interactions, points du ragdoll ; **retrait d'un composant** envoyé comme `null` dans `Update` (version de protocole inchangée : un ancien client ignore le `null`) | Pas de renvoi à chaque tick ; fin d'interaction visible chez les clients |
+| MCP | Module `crates/mcp/src/anim.rs` (2 lignes dans `tools.rs`/`dispatch.rs`) : `anim_graph_create`, `anim_graph_set` (`Command::WriteFile`, confirmation avant écrasement), `anim_inspect`, `anim_set_param`, `anim_play_emote`, `anim_ragdoll`, `anim_foot_ik`, `anim_start_interaction`, `anim_retarget` ; `list_players` donne `entity_id` | Un outil = une action ; tout annulable |
+| Luau | `anim.set_param`, `anim.trigger`, `anim.play_emote`, `anim.ragdoll`, `anim.start_interaction` : raccourcis vers `Command::SetComponent` (aucune dépendance de `se_script` vers `se_anim`) | L'état reste dans l'ECS |
+## Sharding et zones multi-serveurs (phase 34) — 2026-12-19
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dépendances | Aucune nouvelle. `image` (déjà dans le workspace) ajouté en dépendance de développement du paquet `server` pour la capture `examples/shard_map.rs` ; `glam` passe en dépendance normale de `server` | Pas de bibliothèque externe pour le sharding |
+| Crate | `se_shard` : carte `.secluster`, `ShardNode`, lien entre shards ; `se_net` ne gagne que l'export / import d'un joueur (`server/handoff.rs`), les couches (`layer.rs`) et le message `Transfer` | Modifications de `server.rs` / `client.rs` petites et localisées |
+| Carte | `.secluster` (TOML, `version = 1`) : rectangles sans chevauchement, `handoff_margin` (hystérésis, 4 m) < `ghost_margin` (fantômes, 60 m), réglages des instances | Chaque point du monde a un seul propriétaire ; pas d'allers-retours sur la frontière |
+| Propriété | Un joueur / bot appartient à un seul shard ; transfert quand il dépasse sa zone de plus de `handoff_margin`. L'état complet part (cerveau du bot, entrées non appliquées, dernier numéro d'entrée, couleur, couche) | Le nouveau shard reprend la suite exacte : aucun saut, aucune entrée perdue ni appliquée deux fois |
+| Identifiants | Plage de `NetId` par shard (`(i + 1) × 2^20`, instances à partir de la plage 64) ; un `NetId` est conservé d'un shard à l'autre | Le monde miroir du client reste valable après un transfert |
+| Fantômes | Entités à moins de `ghost_margin` d'une zone voisine répliquées chez elle (composant `Ghost`, position / rotation / couche chaque tick, composants à l'apparition) ; disparition après 3 listes sans elles ; une entité transférée devient fantôme chez l'ancien propriétaire | Les joueurs voient au-delà de la frontière ; l'entité transférée ne disparaît jamais de leur écran |
+| Client | Message `Transfer { addr, session_token }` (protocole 10) : nouvelle connexion `netcode` avec le jeton, état `Connected` conservé, monde miroir et prédiction gardés, ticks recalés, entrées non confirmées renvoyées 3 ticks, entités non annoncées par le nouveau shard retirées après 1 s | Transfert invisible : pas d'écran de chargement ni de saut |
+| Lien | `MemoryHub` (JSON, un fil par shard dans un processus : `server --cluster F.secluster`) ; trait `ShardLink` pour un futur lien réseau entre machines | Suffisant pour valider 3000 bots sur 3 serveurs ; le lien inter-machines viendra avec le déploiement |
+| Couches | Composant `Layer(u32)` (0 = monde commun) ; l'AOI filtre par couche ; outil `set_layer` | Intérieurs, phases de quête, instances légères sans changer de serveur |
+| Instances | `create_instance` lance un serveur dédié (port choisi par le système, scène optionnelle) sur son fil ; `close_instance` renvoie les occupants vers `return_to` ; une instance vide depuis `idle_close_secs` se ferme seule | Donjons à la demande pilotables par l'IA |
+| Validation | `LockstepCluster` : zones en pas synchronisés sur un fil (mesure de chaque zone séparée) ; en release, 3 × 1000 bots dans 3 bandes de 600 × 1500 m (densité du test de charge de la phase 9) | Vérifie « chaque bot dans exactement un shard à chaque tick », sans dépendre de l'ordonnancement des fils |
+## Bande passante et combat (phase 35) — 2026-12-19
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dépendance | `zstd` 0.14 (sans fonctionnalités par défaut) dans `se_net` | Compression rapide avec dictionnaire (petits messages JSON) ; compile la libzstd C avec `cc` : fonctionne sous Windows MSVC avec les Build Tools déjà requis pour Luau |
+| Instantanés | Nouveau format bit à bit (type 4) : écarts d'id en codes gamma, coordonnées sur la largeur minimale de l'instantané (même pas 1/128 m qu'en phase 9), rotation nulle = 1 bit ; `PROTOCOL_VERSION` = 5 | 4,5 o par entité au lieu de 6,9 ; le bit-packing gagne plus que zstd sur des données déjà denses |
+| zstd | Lots de messages fiables d'un tick (apparitions, mises à jour, disparitions) compressés avec un dictionnaire intégré ; instantanés compressés seulement si gain ≥ 5 % (sinon pause de 20 ticks pour ce client) | Le JSON se compresse bien ; les instantanés compacts presque pas : on n'y gaspille pas de CPU |
+| Rotations 3D | Quaternions « smallest three » (2 + 3 × 10 bits) prêts dans `bitpack` | Utilisés quand la réplication 3D arrivera ; la 2D garde un angle sur 8 bits |
+| Budget | `client_budget_bytes_per_sec` dans le `.seserver` (défaut 8000, 2000 à 1 000 000), seau à jetons avec 2 ticks d'avance ; outil `set_bandwidth_budget` | 8 Ko/s laisse de la marge sous le critère de 10 Ko/s ; réglable par l'IA |
+| Priorité | Priorité accumulée par entité = importance (joueur 4, PNJ 2, décor immobile 1, ou composant `NetImportance`) × proximité × (1 + erreur de position) ; remise à 0 à l'envoi | Les entités importantes, proches et qui ont bougé passent d'abord ; les lointaines finissent toujours par passer |
+| Apparitions | Étalées sous le budget, les plus proches d'abord (3/4 du budget quand > 100 attendent) | Un joueur qui arrive dans une foule de 1000 la découvre en ≈ 8 s sans dépasser son budget |
+| Comparaison | `NetServer::set_legacy_replication(true)` garde la réplication de la phase 9 | Mesure avant / après dans le test et pour l'IA |
+| Combat | Crate `se_combat` : historique ≈ 1 s des positions (entités `NetId` + `Health`), rembobinage au tick affiché par le tireur (`render_tick` envoyé avec `fire`), plafond 300 ms ; validation serveur : tireur vivant, cadence (ticks), munitions, portée, tick ni futur ni trop ancien, ligne de vue (`Collider` immobiles), cible vivante | Combat juste jusqu'à ≈ 150 ms de RTT + 100 ms d'interpolation, sans laisser un tricheur tirer dans le passé lointain |
+| État | `Health` et `Weapon` sont des composants ECS (enregistrés, `Health` répliqué) ; `CombatEvent` envoyé au tireur et aux joueurs qui voient la cible ou le tireur | Le client ne décide jamais d'une touche (CLAUDE.md §2.3) |
+| Coût CPU | Dans la foule extrême du test (1000 × 1000 entités vues par tick), le tick moyen passe d'environ 55 à 75 ms sur la machine de CI partagée ; avec des bots répartis (test de la phase 9), il reste sous 25 ms | À optimiser plus tard si une foule aussi dense devient un cas réel |
+## Voix et chat (phase 36) — 2026-12-19
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dépendances | **Aucune nouvelle** : `se_chat` (serde, toml, thiserror, glam) et `se_voice` (idem ; `image` + `ab_glyph` en dev pour la capture) | Tout est déjà dans le workspace |
+| Codec | IMA ADPCM 4 bits maison, 8 kHz mono, trames de 20 ms indépendantes (en-tête = état du prédicteur) : 80 o d'audio, 92 o par trame descendante ≈ 4,6 Ko/s par voix. Trait `VoiceCodec` pour brancher Opus plus tard | Opus ≈ 2× plus compact mais bibliothèque C (cmake, liaison par plateforme) ; ADPCM = Rust pur, déterministe, une perte ne corrompt pas la suite |
+| Transport | Voix sur le canal non fiable de `renet2`, 1er octet `KIND_VOICE_UP` (6) / `KIND_VOICE_DOWN` (7) ; chat en JSON fiable : `ClientMessage::Chat` de la phase 41 (modération : sourdine, spam, toxicité) puis `se_chat` (commandes, canaux, portée), renvoyé par `ServerMessage::ChatMessage` avec le message `se_chat` opaque ; `PROTOCOL_VERSION` 12 | Une voix en retard ne vaut rien : pas de renvoi ; une seule entrée du chat, modérée avant d'être routée ; le réseau ne dépend pas du chat |
+| Routage | Serveur : chaque trame repart vers les auditeurs dans le rayon (25 m, grille), avec un **gain calculé par le serveur** (courbe `inverse` par défaut, plein volume sous 1,5 m, 0 au rayon) ; radio = même fréquence, pleine voix sans limite de distance ; téléphone 1 à 1 ; canaux nommés (`/vc`) | Serveur autoritaire : un client ne peut pas s'entendre « de loin » ; le client n'a qu'à appliquer le gain |
+| Débit | Au plus **4 voix par auditeur** et par tick (les plus fortes, radio/téléphone d'abord), voix sous 1 % non transmises → ≤ 18,4 Ko/s de voix par joueur même dans une foule | Objectif < 20 Ko/s par joueur (CLAUDE.md §9) |
+| Mixage client | `VoiceMixer` (effet radio passe-bande + saturation, téléphone passe-haut, limiteur doux) → blocs PCM 8 kHz joués sur le bus **effets** via `AudioEngine::play_pcm` (kira `StaticSoundData`) | Pas de nouvelle API audio bas niveau ; réglable par le volume du bus |
+| Chat | Canaux proximité (20 m), global, guilde, privé, système ; `/me`, `/do` = proximité avec bulle ; filtre de mots entiers (`chat_filter.json` v1, écrasement confirmé) ; seau à jetons 5 messages puis 1/s ; historique 500 | Rythme RP lent ; IA capable de modérer par MCP |
+| Traduction IA | Chaque message destiné à un joueur d'une autre langue (`/lang`) crée une tâche ; l'IA la traite par MCP (`chat_pending_translations` → `chat_submit_translation`) ou un `Translator` branché dans le serveur | Aucune clé d'API ni appel réseau dans le moteur ; l'IA qui pilote le serveur fait la traduction |
+| Bulles | Côté client, une bulle par entité (la plus récente), dessinée avec `se_ui` au-dessus de la position interpolée | egui réservé à l'éditeur |
+| Bots | `voice_bots_talk` : sinus par bot, une trame par 20 ms | Test de charge de la voix sans micro |
+## Comptes, liste de serveurs, file d'attente (phase 37, 2026-12-19)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_lobby` (+ binaire `semaster`) ; le branchement sur les connexions vit dans `crates/net/src/server/lobby.rs` | Logique testable seule ; modifications de `server.rs` minimes (3 autres phases y travaillent) |
+| Dépendances | Aucune nouvelle dépendance obligatoire : `axum`, `tokio`, `ureq`, `steamworks`, `renet2_netcode` déjà présents. Feature optionnelle `https` de `se_lobby` = `ureq/rustls` (ajoute `rustls`, `ring`/`aws-lc-rs`, `webpki-roots` au `Cargo.lock`, compilés seulement si la feature est activée) | Discord et l'API Web Steam sont en HTTPS ; sans la feature, seuls les tests (faux HTTP) et le serveur maître local en `http://` marchent |
+| Protocole | `PROTOCOL_VERSION` 4 → 5 : `hello` porte `account` et `password` (optionnels), message `queued { position, total, slots }` ajouté **en fin** de `ServerMessage`, refus `server_full`, `not_whitelisted`, `auth_failed`, `wrong_password` | Ancien client → « Mets à jour via Steam » comme avant |
+| File d'attente | Places `netcode` = `slots + queue_size` (défaut 256) ; les connexions en file restent connectées et reçoivent leur position à chaque changement ; entrée à chaque tick dans l'ordre : comptes `priority` d'abord, puis numéro d'arrivée ; file pleine → refus `server_full` | Entrée strictement dans l'ordre, sans reconnexion ; validé par 1200 arrivées / 1000 places |
+| Comptes | Identifiant `fournisseur:id` (`steam:…`, `discord:…`, `dev:…`) ; preuve vérifiée sur un fil dédié (`Authenticator`), jamais dans le tick ; un compte vérifié a la clé de session `account:<id>` (sauvegarde PostgreSQL par compte) ; même compte deux fois → refus | Le compte est lié au jeton de session ; un appel HTTP lent ne bloque pas les 20 Hz |
+| Steam | App ID **480** pour tous les tests ; vérification par l'API Web (`SE_STEAM_WEB_API_KEY`) ou par le SDK (feature `steam`, `SteamworksProvider`) | Décision de la phase 16 |
+| Discord | OAuth2 (code d'autorisation → jeton → `/users/@me`) via un `HttpClient` injectable ; testé avec un faux serveur | Pas de réseau ni de secret dans les tests |
+| Serveur maître | HTTP axum (`/v1/heartbeat`, `/v1/unregister`, `/v1/servers?filtres`), entrée expirée après 30 s sans battement (défaut ; battement toutes les 10 s), adresse = IP source de la requête (une adresse annoncée doit avoir la même IP) | Simple, sans base ; un serveur ne peut pas en annoncer un autre. C'est un service public (bind `0.0.0.0` possible), distinct du MCP qui reste sur 127.0.0.1 |
+| Favoris | `favorites.json` versionné dans `se_platform::user_data_dir(<jeu>)` | Côté joueur, même dossier que les réglages |
+| Liste blanche | Fichier TOML versionné (`[lobby] whitelist`), modifié par MCP (`whitelist_add/remove`) ; refus clair avec le compte présenté | Pilotable par l'IA |
+| Steam Datagram Relay | `SdrServerSocket` / `SdrClientSocket` (feature `steam`) = sockets `renet2_netcode` au-dessus de `ISteamNetworkingMessages`, pairs adressés par une IPv6 privée dérivée du SteamID ; `[lobby] transport = "udp" \| "steam_relay" \| "both"` ; compilé et vérifié par clippy, **non testé en réel** (il faut deux clients Steam connectés) | Même protocole `netcode` au-dessus des deux transports |
+
+
+## Agents IA et autonomie (phase 45)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_agents` (`crates/agents`), aucune nouvelle dépendance (réutilise `rmcp`, `axum`, `ureq`, `sha2`, `tokio` du workspace) | |
+| Modèles | Interface `LlmProvider` ; seul le faux fournisseur `ScriptedProvider` est livré. Aucun appel à une API payante sans l'accord du mainteneur | Le chat IA intégré reste hors périmètre (décision « client MCP externe ») |
+| Rôles | 6 rôles (level design, script, art, QA, économie, traduction), chacun limité à une liste d'outils MCP ; QA ne modifie rien | Un agent ne sort pas de son métier |
+| Exécution | Les agents appellent les mêmes outils que le serveur MCP (`se_mcp::handle_request`) : `Command`, undo, journal IA (client `agent:<nom>`) | Règle d'or 2 |
+| Sessions | JSON versionné (`.simpleengine/sessions/*.json`) ; rejeu sans modèle, résultat par résultat | Gratuit et reproductible |
+| Coût | `prices.toml` (prix par million de tokens et par modèle) ; modèle absent = 0 (local) ; `Budget` (tokens, coût) arrête l'agent | |
+| Branches | Copies de scène dans `.simpleengine/branches/` ; fusion à trois voies par entité (clé `Name`) et composant ; conflit = rien n'est écrit | Pas de dépendance à Git pour les scènes |
+| Mode nuit | `night.toml` ; un fil par agent, une branche `nuit-<agent>` ; fusion seulement si la vérification passe, puis revérification de `main` (retour arrière sinon) ; rapport du matin en Markdown | « Rien ne casse pendant la nuit » |
+| MCP distant | Passerelle de flotte : jetons OAuth 2 `client_credentials` (secrets hachés SHA-256, durée limitée, portée = permissions, révocables). Elle écoute **uniquement sur 127.0.0.1** comme le serveur du moteur ; l'accès depuis une autre machine passe par un tunnel choisi par l'exploitant | `CLAUDE.md` interdit d'exposer le MCP hors localhost : à rediscuter avec Thomas si besoin |
+## Génération de contenu (phase 46)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_gen` (`crates/gen`), dépendances déjà présentes (`image`, `serde`, `toml`) | |
+| Fournisseurs | Traits `ModelProvider`, `TextureProvider`, `AudioProvider` ; seul le générateur intégré (local, gratuit, déterministe) est livré. Un service payant (texte → 3D, musique, voix) ne se branche qu'avec l'accord du mainteneur | Pas de clé API sans accord |
+| Texte → 3D | Recettes de formes low poly reconnues par mots-clés (26 objets), variées par la graine ; un objet inconnu donne une erreur qui liste les objets connus | Résultat immédiat et reproductible |
+| Image → 3D | Extrusion de la silhouette (alpha ou fond = pixel du coin), 48 px au plus, couleurs ramenées à la palette | |
+| Pipeline | Soudure des sommets (normales gardées : arêtes vives), UV triplanaires (1 m = 1 tuile), LOD par grille chaînés (25 m, 60 m), squelette humanoïde 7 os, peau rigide | |
+| Format | `.glb` écrit à la main (glTF 2.0, `skin` compris) ; LOD dans des fichiers `<nom>_lodN.glb` ; manifeste `generated.json` versionné | Lisible par Blender et par `se_render` |
+| Style | `style.toml` : palette par rôle de matériau (bois, feuillage, pierre, toit…), rugosité, variation, budget de triangles, côtés des formes rondes, références (palette tirée par k-moyennes) ; note de cohérence (écart de couleur + budget) | « Style cohérent » mesurable |
+| Audio | WAV PCM 16 bits 44,1 kHz (lu par `kira`) : bruitages synthétisés, musique selon l'humeur, voix « babillage » | Pas de dépendance de synthèse vocale |
+| Blender (2026-12-20, demande du mainteneur) | `BlenderProvider` : l'IA écrit un script Python `bpy`, exécuté sans fenêtre (`blender --background` ou module `bpy`), export `.glb` relu par `read_glb` puis même chaîne (LOD, manifeste, note de style). Sans script : finition du modèle intégré. Outils MCP `blender_status`, `blender_model` (permission `scripts`, car Python sans bac à sable), `generate_model` `provider: "blender"`. Blender reste facultatif : tests sautés s'il manque. Dépendance `gltf` (déjà au workspace) ajoutée à `se_gen` | Blender est gratuit et libre ; marche en serveur/CI. Le MCP officiel de Blender (Blender Lab, Blender 5.1+) sert au travail interactif dans l'interface (voir `docs/blender.md`) |
+
+## Un jeu en une conversation (phase 47)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_gamegen` (`crates/gamegen`), aucune nouvelle dépendance | |
+| Lecture de la description | Mots-clés FR/EN déterministes (modèle, décor, métiers, nombre de joueurs) ; c'est l'IA connectée par MCP qui reformule ou enchaîne les outils. Aucun service payant | Pas de clé API sans accord |
+| Source de vérité | `data/*.json` versionnés (spec, niveau, PNJ, quêtes, économie) ; la scène et `server/coeur.luau` en sont régénérés à chaque outil | Tout en texte, modifiable par l'IA |
+| État du jeu | Argent, métier, quête, étape, paies dans le composant `Data` du joueur ; le script Luau ne garde que des tables de données constantes | Règle d'or n° 1 (état dans l'ECS) |
+| Joueurs | Reconnus par leur sprite (`net/player_16.png`, fixé dans le `.seserver` généré) | `Player` n'est pas un composant exposé aux scripts |
+| Gameplay RP | Embauche à 2 m d'un PNJ employeur, étapes de quête à 2–3 m, paie tous les `pay_interval_secs` ; tout est décidé par le serveur | Serveur autoritaire |
+| Équilibrage | Salaires dans 75–135 % du médian, argent de départ ≈ 1 h de salaire, prix bornés, récompense = étapes × `quest_reward_per_step` (± 30 %) | Règles simples et explicables |
+| Emplacement | Outils MCP : jeux dans `<racine du projet>/games/<nom>/` ; `create_game` et `generate_level` demandent `confirm` avant de remplacer | Confirmation avant écrasement |
+| Modèles MMO, survie, life, ferme | Même socle (lieux, PNJ, métiers, quêtes, économie) avec des métiers par défaut propres ; leurs mécaniques propres (combat, faim, besoins, cultures) viennent avec les phases 48 à 54 | Une phase à la fois |
+
+## Instinct : nom de marque des mini IA (bloc Q)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Nom | **Instinct** désigne la technologie de mini IA locales (cerveaux, apprentissage, dialogues maison) dans les docs, l'éditeur (panneau « Instinct ») et le MCP (groupe « Instinct » de `find_tools`) | Choix du mainteneur le 20 décembre 2026, dans l'esprit des noms Lueur et Semis |
+| Code | Les identifiants restent en anglais : crate `se_brain`, outils `brain_*` et `talk_*`, fichiers `.sebrain` / `.setalk` | Règle du projet : le nom de marque ne change pas le code |
+
+## Mini IA locales — cerveaux (phase 66)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate | `se_brain` (`crates/brain`), **aucune nouvelle dépendance** (réutilise `sha2`, `toml`, `serde`, `glam`, `bevy_ecs`) | Choix du mainteneur : tout le bloc Q en maison |
+| Réseaux | MLP et GRU écrits en Rust pur ; poids `f32` (référence, entraînement) ou `i8` quantifiés par ligne (défaut) | Petits, rapides, sur tous les CPU |
+| Calcul `i8` | Fichier en `i8`, calcul en `i16` (lignes complétées à 16) : l'instruction SSE2 `pmaddwd`, 2× plus rapide que `i8 × i8` sans SSE4 | Les vieux PC n'ont pas toujours SSE4 / AVX ; aucun `target-cpu` imposé |
+| Déterminisme | `tanh` (Padé 7/6), sinus, partie entière et arrondi faits à la main (pas de `libm`), produits scalaires en ordre fixe, entiers exacts en `i8` ; décisions lues au début du tick et appliquées dans l'ordre des `EntityId` | Mêmes décisions sur toutes les machines et d'une exécution à l'autre ; plusieurs fils sans changer un bit |
+| Fichiers | `.sebrain` TOML lisible + `.sebrain.bin` (seule exception binaire, comme `.sepak`) ; empreinte SHA-256 des poids dans le `.sebrain` ; forme des poids vérifiée contre l'architecture | Un fichier modifié à la main ou abîmé est refusé avec la marche à suivre |
+| État | Mémoire GRU, dernière décision (`BrainOutput`), valeurs lues (`BrainVars`) dans l'ECS ; le réseau est partagé et sans état | Règle d'or 1 : rechargeable à tout moment |
+| Sens | `target`, `nav_distance` (flow field `se_nav`), `rays` (navmesh, un échantillon par cellule), `nearby` (grille spatiale, cellule = plus petit rayon utilisé, 50 m au plus comme l'AOI), `var`, `clock`, `bias` | Ce qu'un PNJ de jeu lent a besoin de percevoir |
+| Actions | `move_to` et `speed` pilotent le `NavAgent` (seulement s'ils changent) ; `choice`, `flag`, `value` sont lus en Luau (`brain.decide`) ou par d'autres systèmes | Le cerveau décide, la navigation exécute |
+| Fréquence | `rate_hz` par cerveau (défaut 20), décalé par `EntityId` ; `lod` ralentit les PNJ loin de toute entité `BrainFocus` | Lisse la charge, coûte peu loin des joueurs |
+| Performance | Critère tenu : 1000 PNJ × 4 871 paramètres = 1,85 ms par tick sur un cœur (conteneur de test) | Test `--release`, ignoré en mode debug |
+| Outils MCP | 7 outils `brain_*` ; changer les sens ou les actions refait les poids, donc `confirm: true` | Confirmation avant écrasement |
+
+## Ragdoll actif (phase 33 bis) — 2026-12-20, révisé le même jour
+
+- **Corps rigides `rapier3d` par os, articulations anatomiques.** Première version (points Verlet + muscles) refusée par le mainteneur : les membres se tordaient comme sans os. Version actuelle : un solide par os (capsules, boîtes, volume qui touche le sol), articulations `rapier3d` limitées dans le repère de repos du personnage — genoux (0 à 145°) et coudes (0 à 145°) en charnière à un seul sens ; hanches, épaules, chevilles, poignets, colonne et cou en rotule avec amplitudes de flexion, d'écartement et de torsion humaines. Monde `rapier3d` privé par ragdoll (`enhanced-determinism`), sol = terrain échantillonné autour du corps depuis `GroundQuery` (le crate ne dépend pas de `se_physics`).
+- **Muscles = moteurs d'articulation** réglés en accélération (ressorts amortis implicites, stables à 120 Hz internes) qui visent l'angle de l'animation ; tonus par état et par groupe (jambes, tronc, cou, bras) × `strength`.
+- **Équilibre assisté pendant la titubation** : bassin ramené à hauteur et droit, élan freiné par les appuis, pieds qui font des pas sous le corps (sur les vitesses, pas de forces explicites raides).
+- **Décision au serveur, pose répliquée.** Seul le serveur simule (`RagdollSims`, ressource non répliquée) ; le composant `ActiveRagdoll` porte position + rotation de chaque os, le client affiche la pose reçue mélangée à l'animation (`physics_weight`). Si la simulation est perdue (composant réécrit), elle renaît depuis les os.
+- **Règle de chute lisible.** Chute si la vitesse horizontale dépasse 1,1 m/s × tonus, si le haut du corps penche plus que `fall_lean`, ou après 2 s de titubation ; un croc-en-jambe fait toujours tomber. En chute, les bras se tendent vers le sol dans le sens de la chute et la tête rentre.
+- **Relevé = fondu de 1,2 s** de la pose au sol vers l'animation (pas encore de clip de relevé dédié).
+
+## Mini IA locales — apprentissage (phase 67)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Méthode par défaut | Stratégies d'évolution : paires antithétiques, utilités par rang, Adam, épisodes répartis sur tous les cœurs ; le meilleur cerveau évalué est gardé | Simple, parallèle, insensible à l'échelle des récompenses, reproductible par graine |
+| Autres méthodes | Imitation (démonstrations `.sedemo`), distillation d'un comportement coûteux, PPO léger (actions discrètes seulement) ; MLP seulement pour le gradient, GRU par ES | Rétropropagation maison, aucune dépendance |
+| Terrains | Le vrai moteur headless (`Engine`, navmesh, mêmes sens et actions qu'en jeu), cartes générées par graine ; l'évaluation utilise d'autres graines (`EVAL_SEED_OFFSET`) ; trait `Environment` pour un terrain écrit pour un jeu | Ce qui est appris marche en jeu ; « jamais vues » est garanti |
+| Flow fields des terrains | `flow_factor = 1` | La grille grossière est optimiste : un passage fermé y paraît ouvert |
+| Cible d'étape | `Target::Step { var, of }` (ex. `{ var = "but", of = ["Puits", "Village"] }`) pour les sens | Le cerveau sait où est l'étape en cours ; apprendre seul à choisir entre deux directions selon une variable coûtait 10× plus de générations |
+| Action `steer` | Déplacement direct (composant `BrainMotor`, système `brain_move`) : collisions contre le navmesh et les joueurs, glissement à ±30°, ±60°, ±90° | Évitement fin appris par le cerveau, sans bloquer dans les coins |
+| Récompense | Fonction Luau pure `reward(before, after)` en sandbox, ou récompense par défaut (progrès, bonus par but, pénalité de collision) | Règle d'or 1 : aucun état dans Luau |
+| Fichiers | `[training]` dans le `.sebrain` ; poids gelés par `brain_freeze` (`Command::WriteFile`, `confirm`) ; démonstrations `.sedemo` (JSON versionné) | Tout en texte, annulable |
+| Dépendances | `mlua` ajouté à `se_brain` (déjà dans le workspace) ; `se_populate` et `image` en dépendances de développement (démo) | Aucune dépendance externe nouvelle |
+| Personnalités | Un seul cerveau, traits en entrée (`var`), récompense qui dépend des traits ; gestes de haut niveau exécutés par le jeu | Variété sans script par cas ; validé par la démo piétons |
+
+## Dialogues IA maison (phase 68)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Modèle | Petit transformeur décodeur écrit de zéro en Rust pur dans `se_brain::talk` (plongements appris, RMSNorm, attention causale multi-têtes, GELU, tête liée aux plongements) ; rétropropagation maison vérifiée par différences finies | Choix de Thomas : notre propre modèle, aucune dépendance ni modèle existant au départ |
+| Taille | Modèle de base de ≈ 4,5 M de paramètres (dim 256, 6 blocs, contexte 256), poids `i8` par blocs de 64 (≈ 4,8 Mo) | Tient sur un vieux PC : < 200 Mo de RAM, des centaines de mots par seconde sur un cœur |
+| Tokeniseur | BPE sur octets maison (2048 jetons), pré-découpage par mots, jetons spéciaux de structure (`<fiche>`, `<lore>`, `<quete>`, `<memoire>`, `<joueur>`, `<pnj>`, `<intention>`) | Tout texte s'encode, même un nom inventé ; structure explicite pour l'ancrage |
+| Ancrage | Les faits du lore utiles à la question (mots partagés), la fiche du PNJ, ses quêtes et sa mémoire courte sont placés dans le contexte à chaque réponse, lus dans l'ECS (`TalkNpc`, `TalkMemory`, ressource `TalkLore`) | Le modèle recopie ce qui est vrai au lieu d'inventer ; le lore peut changer sans réentraîner |
+| Intentions | Le modèle note seulement les intentions permises (`aucune`, `refuser`, `donner_quete <id>` des quêtes du PNJ, `vendre <objet>` de sa boutique) ; `validate_intent` côté serveur décide | Sortie toujours valide ; le serveur reste autoritaire |
+| Jeu de données | Générateur maison sans modèle extérieur : mondes inventés (noms, lieux, faits, quêtes, boutiques), 9 catégories de questions ; 1 tournure sur 4 gardée pour l'évaluation ; l'IA du développeur ajoute ses propres échanges par MCP | Aucune API payante ; « jamais vu » garanti |
+| Boucle d'itérations | Générer → entraîner (courtes itérations, taux décroissant) → évaluer (intention, ancrage, cohérence, français) → renforcer les catégories ratées → recommencer ; une version n'est publiée que si sa note dépasse la précédente (jusqu'à 4 essais) | Demande de Thomas (itérations internes, mode nuit possible) ; jamais de régression |
+| Copie contrainte | Pendant la génération, un nom propre (majuscule hors début de phrase) ou un nombre doit être un mot du contexte d'ancrage, recopié lettre à lettre | Un petit modèle écorche parfois un nom (« Sombrebbois ») ou invente un lieu : impossible ainsi, aucune contradiction possible sur les noms et les prix |
+| Base et affinage | Un modèle de base du moteur pré-entraîné une fois sur des mondes génériques (`assets/talk/base.setalk`), affiné par jeu sur sa fiche et son lore en quelques minutes | Chaque jeu part d'un modèle qui sait déjà parler et recopier |
+| Repli | Dialogues écrits (phase 49) si les dialogues IA sont désactivés, le modèle absent ou la machine plus lente que `min_words_per_s` (15 par défaut, mesuré une fois) | Marche partout |
+| Outils MCP | Préfixe `talk_` (`dialogue_` appartient déjà aux dialogues écrits de la phase 49) | Pas de conflit de noms |
+| Format | `.setalk` (TOML : architecture, fiche, lore, historique des versions notées) + `.setalk.bin` (tokeniseur + poids), empreinte SHA-256 | Tout en texte sauf les poids, vérifiés |
+
+## Mini vies livrées dans le jeu (phase 69)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Empaquetage | Le `.seproj` liste les ressources démarrées (`resources = ["mini-vie"]`) ; le build copie les ressources officielles absentes, leurs cerveaux et les modèles `talk/` du moteur dans le `.sepak`, et les garde malgré le tri des assets inutilisés ; le runtime démarre ces ressources depuis l'archive montée | Un jeu buildé emporte tout, sans Internet ; c'est le champ « ressources activées » prévu pour le `.seproj` |
+| Racines | Cerveaux relatifs au dossier des ressources (`mini-vie/data/x.sebrain`, comme `data.load`), modèles de dialogue relatifs aux assets (`talk/base.setalk`) | Les cerveaux vivent avec leur ressource ; les modèles sont des assets du moteur partagés |
+| Remplacement à chaud | `brain.reload({prefix})` et `talk.reload({prefix})` en Luau, appelés par le `on_start()` d'une ressource : `restart <ressource>` relit cerveaux et modèles. Les nouveaux fichiers arrivent par le manifeste d'assets (niveau 2) | Aucun mécanisme nouveau : la mise à jour à chaud des scripts (niveau 1) suffit, l'état reste dans l'ECS |
+| Mini vies | Composants `Living` (besoins 0-100, rythme propre à chacun) et `LivingPlace` (besoins comblés) ; le cerveau lit `besoin_*` et `ici_*` et choisit un lieu (`move_to`) ; satisfaction concave (`1 − manque²`) | Un besoin délaissé coûte plus qu'un besoin à moitié comblé : un cerveau ne peut pas « oublier de manger » pour gagner des points |
+| Apprentissage des routines | Hors ligne : imitation d'une règle écrite (« combler le plus urgent, rester jusqu'à être comblé ») puis stratégies d'évolution dans un village simplifié ; sans horloge en entrée | Sans départ par imitation l'évolution restait coincée (lieu lointain ignoré) ; avec une horloge, tout le village suivait le même horaire |
+| Apprentissage en partie | Désactivé par défaut ; section `[brain_learning]` du `.seserver` ; ES « en miroir » sur la population (ids pairs θ+σε, impairs θ−σε), seulement les cerveaux listés, écart des poids au gelé ≤ `max_change`, pause si le budget CPU moyen est dépassé, retour automatique au gelé si la satisfaction baisse trois fenêtres de suite ; le `.sebrain` n'est jamais réécrit ; `brain_learning_reset` revient au gelé | Demande de la roadmap : borné, sûr, réversible en un clic. Seule la pause de budget dépend de la machine (comme la mesure de vitesse des dialogues) |
+| Machine faible | ≤ 2 cœurs ou < 6 Go de mémoire (lue sans code natif : `/proc/meminfo`, `sysctl`) ; petit modèle si sa vitesse mesurée dépasse 2 × le minimum sur machine faible, sinon micro, sinon dialogues écrits (`TalkNpc.written`) | Le jeu tourne à côté des dialogues ; marche partout sans dépendance |
+| Modèle micro | `assets/talk/micro.setalk` : 0,95 M de paramètres (dim 128, 4 blocs), ≈ 1 Mo, note générique 0,77 | Pour les petites machines ; même format et même ancrage que le petit modèle |

@@ -80,6 +80,15 @@ pub enum DrawCmd {
         /// Couleur.
         color: Color,
     },
+    /// Rectangle aux coins arrondis (`radius` = 0 : rectangle ; `radius` ≥ moitié du côté : pastille ou disque).
+    RoundRect {
+        /// Zone.
+        rect: Rect,
+        /// Couleur.
+        color: Color,
+        /// Rayon des coins (unités virtuelles).
+        radius: f32,
+    },
     /// Image PNG.
     Image {
         /// Zone.

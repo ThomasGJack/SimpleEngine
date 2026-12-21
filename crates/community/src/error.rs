@@ -20,18 +20,10 @@ pub enum CommunityError {
         reason: String,
     },
     /// Requête HTTP échouée.
-    #[error("annuaire « {url} » injoignable ou en erreur : {message}")]
+    #[error("« {url} » injoignable ou en erreur : {message}")]
     Http {
         /// URL appelée.
         url: String,
-        /// Détail.
-        message: String,
-    },
-    /// Démarrage du serveur d'annuaire impossible.
-    #[error("annuaire sur « {addr} » : {message}")]
-    Server {
-        /// Adresse demandée.
-        addr: String,
         /// Détail.
         message: String,
     },

@@ -1,37 +1,37 @@
 //! Launcher SimpleEngine (phase 62) : écran affiché avant le jeu.
 //!
 //! - actualités (`news.json`) ;
-//! - navigateur de serveurs (annuaire `se_community`) ;
+//! - navigateur de serveurs : le serveur maître de la phase 37 (`se_lobby::MasterClient`) ;
 //! - vérification de version (`launcher.json`) : « Mets à jour via Steam » si trop ancien ;
 //! - bouton « Jouer » : lance le client sur le serveur choisi (`client --connect ip:port`).
 //!
 //! [`LauncherState`] ne dépend ni de la fenêtre ni du GPU : les tests et le mode
 //! `--headless` l'utilisent directement. [`LauncherView`] construit l'UI `se_ui` (jamais egui).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use glam::Vec2;
-use se_community::{
-    DirectoryClient, LauncherManifest, NewsFeed, NewsItem, ServerEntry, VersionStatus,
-};
+use se_community::{LauncherManifest, NewsFeed, NewsItem, VersionStatus, fetch_text};
+use se_lobby::{MasterClient, ServerEntry, ServerFilter, ServerList, UreqHttp};
 use se_ui::taffy::prelude::{auto, length};
 use se_ui::{ButtonStyle, Font, PanelStyle, TextStyle, Ui, UiInput, WidgetId, hex};
 use serde::Serialize;
 
-/// D'où viennent les données du launcher.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DataSource {
-    /// Annuaire HTTP (serveurs + `/news` + `/launcher`).
-    Directory(String),
-    /// Fichiers locaux (tests, jeu hors ligne).
-    Files {
-        /// `news.json`.
-        news: Option<PathBuf>,
-        /// `launcher.json`.
-        manifest: Option<PathBuf>,
-        /// Liste de serveurs fixe (JSON `{"version":1,"servers":[...]}`).
-        servers: Option<PathBuf>,
-    },
+/// D'où viennent les données du launcher. Chaque champ est un fichier local ou une URL
+/// `http(s)://` (hébergement statique), sauf `master` (URL du serveur maître `semaster`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DataSource {
+    /// `news.json`.
+    pub news: Option<String>,
+    /// `launcher.json`.
+    pub manifest: Option<String>,
+    /// Serveur maître (phase 37), ex. `http://127.0.0.1:7800`.
+    pub master: Option<String>,
+    /// Liste de serveurs fixe (même JSON que `GET /v1/servers` du serveur maître), pour un
+    /// jeu hors ligne ou les tests.
+    pub servers: Option<String>,
+    /// Filtre envoyé au serveur maître (jeu, nom, places libres…).
+    pub filter: ServerFilter,
 }
 
 /// État du launcher (sérialisé par `--headless`).
@@ -74,32 +74,28 @@ impl LauncherState {
     /// Recharge tout depuis `source`. Chaque partie peut échouer seule (erreur notée).
     pub fn refresh(&mut self, source: &DataSource) {
         self.errors.clear();
-        let (news, manifest, servers) = match source {
-            DataSource::Directory(url) => {
-                let client = DirectoryClient::new(url);
-                (
-                    Some(client.news().map_err(|e| e.to_string())),
-                    Some(client.launcher_manifest().map_err(|e| e.to_string())),
-                    Some(
-                        client
-                            .servers()
-                            .map(|l| l.servers)
-                            .map_err(|e| e.to_string()),
-                    ),
+        let news = source.news.as_deref().map(|src| {
+            fetch_text(src)
+                .map_err(|e| e.to_string())
+                .and_then(|t| NewsFeed::from_json(&t, src).map_err(|e| e.to_string()))
+        });
+        let manifest = source.manifest.as_deref().map(|src| {
+            fetch_text(src)
+                .map_err(|e| e.to_string())
+                .and_then(|t| LauncherManifest::from_json(&t, src).map_err(|e| e.to_string()))
+        });
+        let servers = match (&source.master, &source.servers) {
+            (Some(url), _) => Some(
+                MasterClient::new(
+                    url.as_str(),
+                    std::sync::Arc::new(UreqHttp::new(std::time::Duration::from_secs(5))),
                 )
-            }
-            DataSource::Files {
-                news,
-                manifest,
-                servers,
-            } => (
-                news.as_deref()
-                    .map(|p| NewsFeed::load(p).map_err(|e| e.to_string())),
-                manifest
-                    .as_deref()
-                    .map(|p| LauncherManifest::load(p).map_err(|e| e.to_string())),
-                servers.as_deref().map(load_servers),
+                .list(&source.filter)
+                .map(|l| l.servers)
+                .map_err(|e| e.to_string()),
             ),
+            (None, Some(src)) => Some(load_servers(src)),
+            (None, None) => None,
         };
         match news {
             Some(Ok(feed)) => self.news = feed.items,
@@ -152,22 +148,22 @@ impl LauncherState {
         let server = self
             .selected_server()
             .ok_or("Aucun serveur choisi : actualise la liste des serveurs.")?;
-        if server.max_players > 0 && server.players >= server.max_players {
+        let info = &server.info;
+        if info.max_players > 0 && info.players >= info.max_players {
             return Err(format!(
                 "« {} » est plein ({}/{}).",
-                server.name, server.players, server.max_players
+                info.name, info.players, info.max_players
             ));
         }
         Ok(server)
     }
 }
 
-fn load_servers(path: &Path) -> Result<Vec<ServerEntry>, String> {
-    let text =
-        std::fs::read_to_string(path).map_err(|e| format!("« {} » : {e}", path.display()))?;
-    serde_json::from_str::<se_community::ServerListing>(&text)
+fn load_servers(source: &str) -> Result<Vec<ServerEntry>, String> {
+    let text = fetch_text(source).map_err(|e| e.to_string())?;
+    serde_json::from_str::<ServerList>(&text)
         .map(|l| l.servers)
-        .map_err(|e| format!("« {} » invalide : {e}", path.display()))
+        .map_err(|e| format!("« {source} » invalide : {e}"))
 }
 
 /// Commande qui lance le client sur `server`.
@@ -330,9 +326,9 @@ impl LauncherView {
             let label = format!(
                 "{}{}  ·  {}/{}  ·  {}",
                 if Some(i) == state.selected { "» " } else { "" },
-                truncate(&s.name, 24),
-                s.players,
-                s.max_players,
+                truncate(&s.info.name, 24),
+                s.info.players,
+                s.info.max_players,
                 s.address
             );
             self.server_buttons
@@ -398,13 +394,14 @@ impl LauncherView {
         };
         if let Some(i) = self.server_buttons.iter().position(|b| *b == id) {
             state.selected = Some(i);
-            self.status = format!("Serveur choisi : {}", state.servers[i].name);
+            self.status = format!("Serveur choisi : {}", state.servers[i].info.name);
             return LauncherAction::None;
         }
         if Some(id) == self.play {
             return match state.can_play() {
                 Ok(server) => {
-                    self.status = format!("Connexion à « {} » ({})…", server.name, server.address);
+                    self.status =
+                        format!("Connexion à « {} » ({})…", server.info.name, server.address);
                     LauncherAction::Play
                 }
                 Err(reason) => {

@@ -1,8 +1,0 @@
-{
-  "version": 1,
-  "servers": [
-    { "name": "SimpleDemo FR #1", "address": "127.0.0.1:7777", "players": 812, "max_players": 1000, "version": "0.1.0", "tags": ["rp", "fr"] },
-    { "name": "SimpleDemo EU Survie", "address": "127.0.0.1:7778", "players": 455, "max_players": 1000, "version": "0.1.0", "tags": ["survie"] },
-    { "name": "Serveur de test", "address": "127.0.0.1:7779", "players": 3, "max_players": 64, "version": "0.1.0" }
-  ]
-}

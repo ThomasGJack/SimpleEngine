@@ -1,13 +1,15 @@
-//! Phase 62 : l'IA tient la boutique, la modération et les actualités uniquement par MCP.
+//! Phase 62 : l'IA tient la boutique et les actualités du launcher uniquement par MCP. La
+//! boutique débite le porte-monnaie du gameplay (phase 48) : `wallet_grant` crédite, l'audit
+//! de l'économie reste exact.
 
 #![allow(clippy::unwrap_used)]
 
 use std::path::PathBuf;
-use std::time::Duration;
 
-use se_command::CommandHistory;
-use se_community::{DirectoryOptions, DirectoryServer, ModerationList, NewsFeed, ServerEntry};
+use se_command::{CommandHistory, assign_ids};
+use se_community::NewsFeed;
 use se_core::Engine;
+use se_gameplay::{GameplayConfig, Inventory, Wallet, audit, install};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use serde_json::{Value, json};
 
@@ -47,12 +49,24 @@ impl Rig {
 }
 
 #[test]
-fn ai_runs_store_moderation_and_news() {
+fn ai_runs_store_and_news() {
     let assets = std::env::temp_dir().join(format!("se_mcp_community_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&assets);
-    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::create_dir_all(assets.join("boutique/data")).unwrap();
+    std::fs::write(
+        assets.join("boutique/data/objets.json"),
+        json!({ "version": 1, "items": [{ "id": "chapeau" }, { "id": "pack_or" }] }).to_string(),
+    )
+    .unwrap();
+    let mut engine = Engine::new(20.0).unwrap();
+    let errors = install(&mut engine, GameplayConfig::new(&assets)).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    engine
+        .world
+        .spawn((Wallet { coins: 0 }, Inventory::new(20)));
+    assign_ids(&mut engine.world, &engine.registry);
     let mut rig = Rig {
-        engine: Engine::new(20.0).unwrap(),
+        engine,
         history: CommandHistory::default(),
         run: RunState::default(),
         log: McpLog::default(),
@@ -85,20 +99,13 @@ fn ai_runs_store_moderation_and_news() {
         "{list}"
     );
 
-    let out = rig
-        .call(
-            "create_entity",
-            json!({ "components": { "Name": "joueur" } }),
-        )
-        .unwrap();
-    assert!(out.contains("\"id\": 1"), "{out}");
-    rig.call("store_grant_currency", json!({ "id": 1, "amount": 30 }))
+    rig.call("wallet_grant", json!({ "entity": 1, "coins": 30 }))
         .unwrap();
     let err = rig
         .call("store_purchase", json!({ "id": 1, "item": "chapeau" }))
         .unwrap_err();
     assert!(err.contains("solde 30") && err.contains("prix 50"), "{err}");
-    rig.call("store_grant_currency", json!({ "id": 1, "amount": 40 }))
+    rig.call("wallet_grant", json!({ "entity": 1, "coins": 40 }))
         .unwrap();
     let ok = rig
         .call("store_purchase", json!({ "id": 1, "item": "chapeau" }))
@@ -108,6 +115,8 @@ fn ai_runs_store_moderation_and_news() {
         .call("get_component", json!({ "id": 1, "name": "Inventory" }))
         .unwrap();
     assert!(inv.contains("chapeau"), "{inv}");
+    let report = audit(&mut rig.engine.world);
+    assert!(report.is_clean(), "{report:?}");
     rig.call("undo", json!({})).unwrap();
     let wallet = rig
         .call("get_component", json!({ "id": 1, "name": "Wallet" }))
@@ -121,68 +130,11 @@ fn ai_runs_store_moderation_and_news() {
         "{err}"
     );
 
-    // Modération : bannissement, confirmation, annulation.
-    rig.call(
-        "ban_player",
-        json!({ "player": "Troll", "reason": "insultes", "minutes": 60 }),
-    )
-    .unwrap();
-    let err = rig
-        .call("ban_player", json!({ "player": "troll", "reason": "x" }))
-        .unwrap_err();
-    assert!(err.contains("confirm"), "{err}");
-    let list = ModerationList::load(&assets.join("moderation.json")).unwrap();
-    assert!(list.refusal("troll", se_community::unix_now()).is_some());
-    rig.call("undo", json!({})).unwrap();
-    assert!(
-        !assets.join("moderation.json").exists(),
-        "undo retire le fichier créé"
-    );
-    rig.call(
-        "ban_player",
-        json!({ "player": "Troll", "reason": "insultes" }),
-    )
-    .unwrap();
-    let reports = rig.call("list_reports", json!({})).unwrap();
-    assert!(reports.contains("Troll"), "{reports}");
-    rig.call("unban_player", json!({ "player": "troll" }))
-        .unwrap();
-    let err = rig
-        .call("unban_player", json!({ "player": "troll" }))
-        .unwrap_err();
-    assert!(err.contains("aucun"), "{err}");
-
     // Actualités.
     rig.call("post_news", json!({ "title": "Boutique ouverte", "body": "Chapeaux à 50 pièces", "tags": ["boutique"] }))
         .unwrap();
     let feed = NewsFeed::load(&assets.join("news.json")).unwrap();
     assert_eq!(feed.items[0].title, "Boutique ouverte");
 
-    // Annuaire.
-    let directory = DirectoryServer::start(
-        "127.0.0.1:0".parse().unwrap(),
-        DirectoryOptions {
-            ttl: Duration::from_secs(30),
-            ..DirectoryOptions::default()
-        },
-    )
-    .unwrap();
-    se_community::DirectoryClient::new(&directory.url())
-        .register(&ServerEntry {
-            name: "Serveur FR".into(),
-            address: "127.0.0.1:7777".into(),
-            players: 12,
-            max_players: 1000,
-            version: "0.1.0".into(),
-            tags: vec![],
-        })
-        .unwrap();
-    let servers = rig
-        .call("list_servers", json!({ "url": directory.url() }))
-        .unwrap();
-    assert!(
-        servers.contains("Serveur FR") && servers.contains("12 joueur(s)"),
-        "{servers}"
-    );
     std::fs::remove_dir_all(&assets).ok();
 }

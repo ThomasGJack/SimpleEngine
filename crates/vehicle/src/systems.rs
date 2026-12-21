@@ -1,0 +1,208 @@
+//! Systèmes à pas fixe : physique des véhicules sans conducteur réseau, bots, passagers.
+
+use bevy_ecs::entity::Entity;
+use bevy_ecs::query::{With, Without};
+use bevy_ecs::world::World;
+use se_command::EntityId;
+use se_core::{Engine, FixedStep};
+use se_ecs::{ComponentRegistry, EcsError, Transform3d};
+use se_net::{Bot, MoveInput, Player, Replicated};
+
+use crate::bots::ai_input;
+use crate::components::{
+    Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
+};
+use crate::ground::GroundResource;
+use crate::physics::step;
+use crate::seats::{ensure_id, seat_transform};
+use crate::state::VehicleState;
+
+/// `true` si `driver` est un vrai joueur réseau : son véhicule avance par ses entrées
+/// (crochet réseau), jamais par le système.
+fn is_network_driver(world: &World, driver: Option<Entity>) -> bool {
+    driver.is_some_and(|d| world.get::<Player>(d).is_some() && world.get::<Bot>(d).is_none())
+}
+
+/// Avance un véhicule d'un pas : écrit `VehicleState` et `Transform3d`.
+pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) {
+    let ground = world
+        .get_resource::<GroundResource>()
+        .cloned()
+        .unwrap_or_default();
+    let Some(vehicle) = world.get::<Vehicle>(entity).cloned() else {
+        return;
+    };
+    let state = world
+        .get::<VehicleState>(entity)
+        .copied()
+        .unwrap_or_default();
+    let next = step(&vehicle.params, &state, input, ground.0.as_ref(), dt);
+    let mut e = world.entity_mut(entity);
+    let base = e.get::<Transform3d>().copied().unwrap_or_default();
+    e.insert((next, next.transform(&base)));
+}
+
+/// Système exclusif : chaque véhicule sans conducteur réseau avance d'un pas (bot, entrée
+/// locale `VehicleControls` ou entrée neutre), dans l'ordre des `EntityId` (déterministe),
+/// puis les passagers sont posés à leur place. Les places d'occupants disparus sont libérées.
+pub fn vehicle_step_system(world: &mut World) {
+    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    let ground = world
+        .get_resource_or_insert_with(GroundResource::default)
+        .clone();
+    // Véhicules sans identifiant (bots créés par le serveur) : on leur en donne un.
+    let missing: Vec<Entity> = world
+        .query_filtered::<Entity, (With<Vehicle>, Without<EntityId>)>()
+        .iter(world)
+        .collect();
+    for entity in missing {
+        ensure_id(world, entity);
+    }
+    let occupants: std::collections::HashMap<EntityId, (Entity, Option<Seated>)> = world
+        .query::<(Entity, &EntityId, Option<&Seated>)>()
+        .iter(world)
+        .map(|(e, id, s)| (*id, (e, s.copied())))
+        .collect();
+    let mut vehicles: Vec<(EntityId, Entity)> = world
+        .query_filtered::<(Entity, &EntityId), With<Vehicle>>()
+        .iter(world)
+        .map(|(e, id)| (*id, e))
+        .collect();
+    vehicles.sort_unstable_by_key(|(id, _)| *id);
+    for (id, entity) in vehicles {
+        let Some(vehicle) = world.get::<Vehicle>(entity).cloned() else {
+            continue;
+        };
+        // Places : taille juste, occupants encore là et assis ici.
+        let mut seats = world.get::<Seats>(entity).cloned().unwrap_or_default();
+        let before = seats.clone();
+        seats.occupants.resize(vehicle.seat_count(), None);
+        for (index, slot) in seats.occupants.iter_mut().enumerate() {
+            if let Some(occupant) = *slot {
+                let valid = occupants.get(&occupant).is_some_and(|(_, s)| {
+                    s.is_some_and(|s| s.vehicle == id && usize::from(s.seat) == index)
+                });
+                if !valid {
+                    *slot = None;
+                }
+            }
+        }
+        let driver = seats
+            .driver()
+            .and_then(|d| occupants.get(&d).map(|(e, _)| *e));
+        if seats != before || world.get::<Seats>(entity).is_none() {
+            world.entity_mut(entity).insert(seats);
+        }
+        if is_network_driver(world, driver) {
+            continue;
+        }
+        let state = world
+            .get::<VehicleState>(entity)
+            .copied()
+            .unwrap_or_default();
+        let input = if let Some(mut ai) = world.get::<VehicleAi>(entity).copied() {
+            let input = ai_input(&mut ai, &vehicle.params, &state, ground.0.as_ref());
+            world.entity_mut(entity).insert(ai);
+            input
+        } else {
+            world
+                .get::<VehicleControls>(entity)
+                .map_or_else(MoveInput::default, |c| c.input())
+        };
+        apply_step(world, entity, input, dt);
+    }
+    place_passengers(world);
+}
+
+/// Pose chaque passager (`Seated`) à sa place dans son véhicule ; un passager dont le
+/// véhicule a disparu redevient libre.
+pub fn place_passengers(world: &mut World) {
+    let seated: Vec<(Entity, Seated)> = world
+        .query::<(Entity, &Seated)>()
+        .iter(world)
+        .map(|(e, s)| (e, *s))
+        .collect();
+    if seated.is_empty() {
+        return;
+    }
+    let vehicles: std::collections::HashMap<EntityId, (Vehicle, VehicleState)> = world
+        .query::<(&EntityId, &Vehicle, Option<&VehicleState>)>()
+        .iter(world)
+        .map(|(id, v, s)| (*id, (v.clone(), s.copied().unwrap_or_default())))
+        .collect();
+    for (entity, s) in seated {
+        match vehicles.get(&s.vehicle) {
+            Some((vehicle, state)) => {
+                let pose = seat_transform(vehicle, state, usize::from(s.seat));
+                let mut e = world.entity_mut(entity);
+                if let Some(mut t) = e.get_mut::<Transform3d>() {
+                    t.translation = pose.translation;
+                    t.rotation = pose.rotation;
+                } else {
+                    e.insert(pose);
+                }
+            }
+            None => {
+                world.entity_mut(entity).remove::<Seated>();
+            }
+        }
+    }
+}
+
+/// Côté serveur : tout véhicule est répliqué (créé par une scène, un script ou le MCP).
+pub fn replicate_vehicles(world: &mut World) {
+    let new: Vec<Entity> = world
+        .query_filtered::<Entity, (With<Vehicle>, Without<Replicated>)>()
+        .iter(world)
+        .collect();
+    for entity in new {
+        world.entity_mut(entity).insert(Replicated);
+    }
+}
+
+/// Installe les véhicules dans un moteur local (client, éditeur, tests) : composants, sol
+/// par défaut (plat) s'il n'y en a pas, système à pas fixe. Sans effet si déjà fait.
+///
+/// # Errors
+/// Nom de composant déjà pris.
+pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
+    if engine.registry.contains("Vehicle") {
+        return Ok(());
+    }
+    register_vehicle_components(&mut engine.registry)?;
+    if engine.world.get_resource::<GroundResource>().is_none() {
+        engine.world.insert_resource(GroundResource::default());
+    }
+    engine.add_fixed_systems(vehicle_step_system);
+    Ok(())
+}
+
+/// Comme [`install`], plus la réplication automatique des véhicules (serveur).
+///
+/// # Errors
+/// Nom de composant déjà pris.
+pub fn install_server(engine: &mut Engine) -> Result<(), EcsError> {
+    if engine.registry.contains("Vehicle") {
+        return Ok(());
+    }
+    install(engine)?;
+    engine.add_fixed_systems(replicate_vehicles);
+    Ok(())
+}
+
+/// Composants de véhicule répliqués vers les clients (le conducteur relit les paramètres).
+pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle"];
+
+/// Ajoute les composants de véhicule à la réplication.
+///
+/// # Errors
+/// Composant pas enregistré dans `registry` (appeler [`install_server`] avant).
+pub fn add_replication(
+    replication: &mut se_net::ReplicationRegistry,
+    registry: &ComponentRegistry,
+) -> Result<(), se_net::NetError> {
+    for name in REPLICATED_COMPONENTS {
+        replication.add(name, registry)?;
+    }
+    Ok(())
+}

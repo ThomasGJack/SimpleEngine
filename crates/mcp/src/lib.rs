@@ -10,20 +10,50 @@
 //! - Les outils qui modifient le monde passent par `se_command` (annulables, journalisés
 //!   avec la source `Mcp { client, tool }`). Chaque appel est aussi noté dans [`McpLog`].
 
+mod anim;
+mod assetpipe;
 mod audio;
+mod brain;
+mod brain_live;
+mod brain_train;
 mod bridge;
 mod build;
+mod building;
 mod catalog;
+mod character;
+mod cine;
+mod code;
 mod community;
 mod config;
+mod crowd;
+mod debugger;
+mod deploy;
 mod dispatch;
 mod editing;
+mod environment;
+mod flow_tools;
 mod game_data;
+mod gamegen;
+mod gameplay;
+mod generation;
 mod journal;
+mod materials;
 mod model_info;
+mod nav;
 mod pixel;
+mod play;
+mod populate;
+mod proc;
+mod quality;
+mod render;
 mod server;
+mod talk;
+mod terrain;
 mod tools;
+mod twod;
+mod ui;
+mod vehicle;
+mod world;
 
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{BuildJobs, build_running, last_build, start_build};
@@ -31,7 +61,11 @@ pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_gr
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
 };
+pub use deploy::{DEFAULT_SAVE_DIR, DeployJobs, deploy_status, start_deploy};
 pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
 pub use journal::{McpLog, McpLogEntry};
+pub use play::{MAX_PLAY_TICKS, MAX_VIDEO_FRAMES};
+pub use populate::{DEFAULT_KIT_PATH, install_populate};
 pub use server::{McpServer, client_config_snippet};
+pub use terrain::TerrainCache;
 pub use tools::{ToolDef, tool_defs};

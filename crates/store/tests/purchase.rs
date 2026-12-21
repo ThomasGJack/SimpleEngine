@@ -4,25 +4,42 @@
 #![allow(clippy::unwrap_used)]
 
 use se_command::{CommandHistory, CommandSource, EntityId, assign_ids};
-use se_ecs::ComponentRegistry;
+use se_core::Engine;
+use se_gameplay::{GameplayConfig, Inventory, Tx, Wallet, add_coins, audit, install, note_created};
 use se_store::{
-    Inventory, LimitedOffer, PurchaseOrder, RealMoneyGate, RealMoneySku, StoreCatalog, StoreItem,
-    Wallet, plan_grant, purchase, register_store_components,
+    LimitedOffer, PurchaseOrder, RealMoneyGate, RealMoneySku, StoreCatalog, StoreItem, purchase,
 };
+use serde_json::json;
 
-fn setup() -> (
-    bevy_ecs::world::World,
-    ComponentRegistry,
-    CommandHistory,
-    EntityId,
-) {
-    let mut registry = ComponentRegistry::with_base_components();
-    register_store_components(&mut registry).unwrap();
-    register_store_components(&mut registry).unwrap(); // idempotent
-    let mut world = bevy_ecs::world::World::new();
-    world.spawn(Wallet { balance: 30 });
-    assign_ids(&mut world, &registry);
-    (world, registry, CommandHistory::default(), EntityId(1))
+/// Moteur avec le gameplay installé : objets « chapeau » et « noel », un joueur à 30 pièces.
+fn setup(tag: &str) -> (Engine, CommandHistory, EntityId) {
+    let dir = std::env::temp_dir().join(format!("se_store_{tag}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("boutique/data")).unwrap();
+    std::fs::write(
+        dir.join("boutique/data/objets.json"),
+        json!({ "version": 1, "items": [{ "id": "chapeau" }, { "id": "noel" }] }).to_string(),
+    )
+    .unwrap();
+    let mut engine = Engine::new(20.0).unwrap();
+    let errors = install(&mut engine, GameplayConfig::new(&dir)).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    engine
+        .world
+        .spawn((Wallet { coins: 0 }, Inventory::new(20)));
+    assign_ids(&mut engine.world, &engine.registry);
+    grant(&mut engine, EntityId(1), 30);
+    (engine, CommandHistory::default(), EntityId(1))
+}
+
+/// Crédit noté au grand livre, comme le service `wallet.grant` du gameplay.
+fn grant(engine: &mut Engine, id: EntityId, coins: i64) {
+    let mut tx = Tx::new(&mut engine.world, "crédit");
+    add_coins(&mut tx, id, coins).unwrap();
+    note_created(&mut tx, &[], coins.unsigned_abs());
+    tx.finish()
+        .apply(&mut engine.world, &engine.registry)
+        .unwrap();
 }
 
 fn catalog() -> StoreCatalog {
@@ -49,13 +66,21 @@ fn catalog() -> StoreCatalog {
     c
 }
 
-fn wallet(world: &mut bevy_ecs::world::World) -> u64 {
-    world.query::<&Wallet>().single(world).unwrap().balance
+fn wallet(world: &mut bevy_ecs::world::World) -> i64 {
+    world.query::<&Wallet>().single(world).unwrap().coins
+}
+
+fn owned(world: &mut bevy_ecs::world::World, item: &str) -> u64 {
+    world
+        .query::<&Inventory>()
+        .single(world)
+        .unwrap()
+        .count(item)
 }
 
 #[test]
 fn refused_then_accepted_then_undone() {
-    let (mut world, registry, mut history, id) = setup();
+    let (mut engine, mut history, id) = setup("achat");
     let catalog = catalog();
     let src = || CommandSource::Engine;
     let order = PurchaseOrder {
@@ -63,30 +88,39 @@ fn refused_then_accepted_then_undone() {
         ..PurchaseOrder::new(id, "chapeau", 1)
     };
 
-    let err = purchase(&mut world, &registry, &mut history, src(), &catalog, &order)
-        .unwrap_err()
-        .to_string();
+    let err = purchase(
+        &mut engine.world,
+        &engine.registry,
+        &mut history,
+        src(),
+        &catalog,
+        &order,
+    )
+    .unwrap_err()
+    .to_string();
     assert!(err.contains("solde 30") && err.contains("prix 50"), "{err}");
     assert_eq!(history.undo_len(), 0);
 
-    let (grant, balance) = plan_grant(&mut world, id, 40).unwrap();
-    assert_eq!(balance, 70);
-    history
-        .execute(&mut world, &registry, src(), grant)
-        .unwrap();
+    // Crédit par le gameplay (même porte-monnaie que les boutiques de PNJ).
+    grant(&mut engine, id, 40);
+    let Engine {
+        world, registry, ..
+    } = &mut engine;
 
-    let receipt = purchase(&mut world, &registry, &mut history, src(), &catalog, &order).unwrap();
+    let receipt = purchase(world, registry, &mut history, src(), &catalog, &order).unwrap();
     assert_eq!((receipt.balance_before, receipt.balance_after), (70, 20));
-    assert_eq!(wallet(&mut world), 20);
-    let inv = world.query::<&Inventory>().single(&world).unwrap().clone();
-    assert_eq!(inv.count("chapeau"), 1);
+    assert_eq!(wallet(world), 20);
+    assert_eq!(owned(world, "chapeau"), 1);
+    // Pièces détruites et objet créé sont notés au grand livre : l'audit reste exact.
+    let report = audit(world);
+    assert!(report.is_clean(), "{report:?}");
 
     // Annulation : solde et inventaire reviennent d'un bloc.
     history
-        .undo(&mut world, &registry, CommandSource::Engine)
+        .undo(world, registry, CommandSource::Engine)
         .unwrap();
-    assert_eq!(wallet(&mut world), 70);
-    assert_eq!(world.query::<&Inventory>().iter(&world).count(), 0);
+    assert_eq!(wallet(world), 70);
+    assert_eq!(owned(world, "chapeau"), 0);
     assert!(
         history
             .journal
@@ -97,15 +131,18 @@ fn refused_then_accepted_then_undone() {
 
 #[test]
 fn limited_offer_and_real_money() {
-    let (mut world, registry, mut history, id) = setup();
+    let (mut engine, mut history, id) = setup("limite");
+    let Engine {
+        world, registry, ..
+    } = &mut engine;
     let catalog = catalog();
     let order = PurchaseOrder {
         now: 1_000,
         ..PurchaseOrder::new(id, "noel", 1)
     };
     purchase(
-        &mut world,
-        &registry,
+        world,
+        registry,
         &mut history,
         CommandSource::Engine,
         &catalog,
@@ -113,8 +150,8 @@ fn limited_offer_and_real_money() {
     )
     .unwrap();
     let err = purchase(
-        &mut world,
-        &registry,
+        world,
+        registry,
         &mut history,
         CommandSource::Engine,
         &catalog,
@@ -128,8 +165,8 @@ fn limited_offer_and_real_money() {
         ..order
     };
     let err = purchase(
-        &mut world,
-        &registry,
+        world,
+        registry,
         &mut history,
         CommandSource::Engine,
         &catalog,
@@ -141,8 +178,8 @@ fn limited_offer_and_real_money() {
 
     let gold = PurchaseOrder::new(id, "pack_or", 1);
     let err = purchase(
-        &mut world,
-        &registry,
+        world,
+        registry,
         &mut history,
         CommandSource::Engine,
         &catalog,
@@ -157,8 +194,8 @@ fn limited_offer_and_real_money() {
     assert!(!RealMoneyGate.enabled());
     assert!(RealMoneyGate.start_purchase(&catalog, "pack_or").is_err());
     let err = purchase(
-        &mut world,
-        &registry,
+        world,
+        registry,
         &mut history,
         CommandSource::Engine,
         &catalog,

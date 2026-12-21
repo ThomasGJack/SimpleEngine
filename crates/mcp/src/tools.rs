@@ -35,7 +35,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     let mut defs = vec![
         ToolDef {
             name: "create_entity",
-            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Animer un modèle à squelette : {\"Animator\": {\"clip\": \"marche\", \"speed\": 1}} (clips listés par inspect_model). Renvoie l'ID. Annulable.",
+            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Lumière ponctuelle (torche, lampe ; position du Transform3d) : {\"PointLight\": {\"color\": [1, 0.8, 0.55], \"intensity\": 8, \"range\": 8, \"shadows\": true}} ; sonde de réflexion : {\"ReflectionProbe\": {}} ; cycle jour / nuit : outil set_time_of_day. Animer un modèle à squelette : {\"Animator\": {\"clip\": \"marche\", \"speed\": 1}} (clips listés par inspect_model). Renvoie l'ID. Annulable.",
             schema: object(
                 json!({ "components": { "type": "object", "description": "Composants par nom" } }),
                 &["components"],
@@ -187,12 +187,13 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "build_game",
-            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; remplacer un build existant demande `confirm: true`.",
+            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; remplacer un build existant demande `confirm: true`.",
             schema: object(
                 json!({
                     "project": { "type": "string" },
                     "out": { "type": "string" },
                     "steam": { "type": "boolean" },
+                    "optimize": { "type": "boolean" },
                     "confirm": { "type": "boolean" }
                 }),
                 &[],
@@ -249,10 +250,50 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 7 : actions d'entrée, traductions, sons.
     defs.extend(crate::game_data::defs());
     defs.extend(crate::pixel::pixel_tool_defs());
+    defs.extend(crate::ui::defs());
+    defs.extend(crate::render::render_tool_defs());
+    defs.extend(crate::crowd::defs());
+    defs.extend(crate::character::defs());
+    defs.extend(crate::anim::anim_tool_defs());
+    // Phase 25 : 2D avancée.
+    defs.extend(crate::twod::defs());
+    defs.extend(crate::code::code_tool_defs());
+    defs.extend(crate::debugger::debugger_tool_defs());
     defs.extend(crate::audio::audio_tool_defs());
+    defs.extend(crate::generation::defs());
+    defs.extend(crate::gamegen::defs());
+    defs.extend(crate::world::world_tool_defs());
+    defs.extend(crate::terrain::terrain_tool_defs());
+    defs.extend(crate::building::defs());
+    defs.extend(crate::vehicle::vehicle_tool_defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
-    // Phase 62 : boutique, annuaire, modération, actualités.
+    // Phases 48+ : gameplay prêt à l'emploi (inventaire, économie, fabrication…).
+    defs.extend(crate::gameplay::defs());
+    // Phase 43 : l'IA voit et joue.
+    defs.extend(crate::play::defs());
+    // Phase 40 : déploiement et sauvegardes.
+    defs.extend(crate::deploy::defs());
+    // Phase 59 : cinématiques, mode photo, replays.
+    defs.extend(crate::cine::cine_tool_defs());
+    // Phase 60 : pipeline d'assets et prefabs.
+    defs.extend(crate::assetpipe::assetpipe_tool_defs());
+    // Phase 44 : voir la réflexion de l'IA.
+    defs.extend(crate::flow_tools::defs());
+    defs.extend(crate::populate::defs());
+    // Phase 82 : Semis, génération procédurale par graphes.
+    defs.extend(crate::proc::defs());
+    // Phase 22 : environnement (heure, météo, saison, vent).
+    defs.extend(crate::environment::defs());
+    // Phase 66 : mini IA locales (cerveaux).
+    defs.extend(crate::brain::defs());
+    defs.extend(crate::brain_live::defs());
+    defs.extend(crate::brain_train::defs());
+    // Phase 68 : dialogues IA maison.
+    defs.extend(crate::talk::defs());
+    defs.extend(crate::materials::defs());
+    defs.extend(crate::quality::defs());
+    // Phase 62 : boutique et actualités du launcher.
     defs.extend(crate::community::defs());
     defs
 }

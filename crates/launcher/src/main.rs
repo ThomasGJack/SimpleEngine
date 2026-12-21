@@ -3,10 +3,11 @@
 //! ```text
 //! cargo run -p launcher -- [options]
 //!
-//!   --directory URL     annuaire (serveurs, /news, /launcher) ; ex. http://127.0.0.1:7880
-//!   --news F            news.json local (sans annuaire)
-//!   --manifest F        launcher.json local
-//!   --servers F         liste de serveurs locale (JSON {"version":1,"servers":[...]})
+//!   --master URL        serveur maître (phase 37, `semaster`) ; ex. http://127.0.0.1:7800
+//!   --game NOM          ne liste que les serveurs de ce jeu
+//!   --news F|URL        news.json (fichier ou URL http(s))
+//!   --manifest F|URL    launcher.json (fichier ou URL http(s))
+//!   --servers F|URL     liste fixe, même JSON que GET /v1/servers du serveur maître
 //!   --client EXE        client à lancer (défaut : « client » à côté du launcher)
 //!   --name NOM          nom du joueur (défaut « Joueur »)
 //!   --installed V       version installée (défaut : version du moteur)
@@ -35,7 +36,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-const OPTIONS: &str = "--directory, --news, --manifest, --servers, --client, --name, --installed, \
+const OPTIONS: &str = "--master, --game, --news, --manifest, --servers, --client, --name, --installed, \
                        --assets, --headless, --screenshot, --size, --seconds";
 const CLEAR: [f64; 4] = [0.035, 0.035, 0.045, 1.0];
 
@@ -75,14 +76,8 @@ fn default_client() -> PathBuf {
 
 impl Options {
     fn parse() -> Result<Self> {
-        let mut directory = None;
-        let (mut news, mut manifest, mut servers) = (None, None, None);
         let mut o = Self {
-            source: DataSource::Files {
-                news: None,
-                manifest: None,
-                servers: None,
-            },
+            source: DataSource::default(),
             client: default_client(),
             name: "Joueur".into(),
             installed: se_core::ENGINE_VERSION.into(),
@@ -99,10 +94,11 @@ impl Options {
                     .with_context(|| format!("{flag} attend une valeur"))
             };
             match arg.as_str() {
-                "--directory" => directory = Some(value("--directory")?),
-                "--news" => news = Some(PathBuf::from(value("--news")?)),
-                "--manifest" => manifest = Some(PathBuf::from(value("--manifest")?)),
-                "--servers" => servers = Some(PathBuf::from(value("--servers")?)),
+                "--master" => o.source.master = Some(value("--master")?),
+                "--game" => o.source.filter.game = Some(value("--game")?),
+                "--news" => o.source.news = Some(value("--news")?),
+                "--manifest" => o.source.manifest = Some(value("--manifest")?),
+                "--servers" => o.source.servers = Some(value("--servers")?),
                 "--client" => o.client = value("--client")?.into(),
                 "--name" => o.name = value("--name")?,
                 "--installed" => o.installed = value("--installed")?,
@@ -120,14 +116,6 @@ impl Options {
                 other => bail!("option « {other} » inconnue ; options : {OPTIONS}"),
             }
         }
-        o.source = match directory {
-            Some(url) => DataSource::Directory(url),
-            None => DataSource::Files {
-                news,
-                manifest,
-                servers,
-            },
-        };
         Ok(o)
     }
 

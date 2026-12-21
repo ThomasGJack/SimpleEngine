@@ -37,6 +37,51 @@ pub struct ProjectFile {
     /// Réglages Steam (absents : jeu sans Steam).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steam: Option<SteamSettings>,
+    /// Pipeline d'assets appliqué au build (phase 60), section `[pipeline]`.
+    #[serde(default, skip_serializing_if = "PipelineSettings::is_default")]
+    pub pipeline: PipelineSettings,
+    /// Phase 69 : ressources démarrées par le jeu (dossiers de `assets/resources/`) ; les
+    /// ressources officielles absentes du projet sont ajoutées au build.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<String>,
+}
+
+/// Section `[pipeline]` d'un `.seproj` (phase 60). Tout est activé par défaut.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct PipelineSettings {
+    /// Assets toujours inclus en plus de ceux atteints depuis la scène de départ (chemins
+    /// relatifs aux assets ; motifs `dossier/*.png` et dossiers acceptés). Ex. scènes
+    /// chargées par un script avec un nom calculé.
+    pub keep: Vec<String>,
+    /// Exclut les assets jamais référencés.
+    pub strip_unused: bool,
+    /// Regroupe les petites images de sprites dans un atlas.
+    pub atlas: bool,
+    /// Compression des textures : `auto` (BC7 hors pixel art), `bc7` ou `png`.
+    pub textures: String,
+    /// Compacte les JSON de données (scènes, prefabs, animations).
+    pub minify_json: bool,
+}
+
+impl Default for PipelineSettings {
+    fn default() -> Self {
+        Self {
+            keep: Vec::new(),
+            strip_unused: true,
+            atlas: true,
+            textures: "auto".to_owned(),
+            minify_json: true,
+        }
+    }
+}
+
+impl PipelineSettings {
+    /// `true` si tous les réglages ont leur valeur par défaut (section omise à l'écriture).
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Section `[steam]` d'un `.seproj`.
@@ -142,6 +187,26 @@ impl ProjectFile {
             return fail(format!(
                 "executable = « {exe} » contient des caractères interdits ; proposition : « {} »",
                 sanitize_file_name(exe)
+            ));
+        }
+        if !matches!(self.pipeline.textures.as_str(), "auto" | "bc7" | "png") {
+            return fail(format!(
+                "pipeline.textures = « {} » ; valeurs possibles : auto, bc7, png",
+                self.pipeline.textures
+            ));
+        }
+        if let Some(bad) = self
+            .resources
+            .iter()
+            .find(|r| r.is_empty() || r.contains(['/', '\\']) || r.contains(".."))
+        {
+            return fail(format!(
+                "resources : « {bad} » doit être un nom de ressource (dossier de assets/resources)"
+            ));
+        }
+        if let Some(bad) = self.pipeline.keep.iter().find(|k| !is_safe_relative(k)) {
+            return fail(format!(
+                "pipeline.keep : « {bad} » doit être relatif au dossier des assets, sans « .. »"
             ));
         }
         if self.steam.is_some_and(|s| s.app_id == 0) {

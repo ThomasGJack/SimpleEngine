@@ -32,7 +32,7 @@ use bevy_ecs::world::World;
 use glam::Vec2;
 use renet2::RenetServer;
 use renet2_netcode::{
-    NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig,
+    BoxedSocket, NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig,
     generate_random_bytes,
 };
 use se_ecs::{
@@ -40,20 +40,31 @@ use se_ecs::{
 };
 
 use crate::aoi::{AoiGrid, Cell, ENTER_RADIUS, LEAVE_RADIUS};
+use crate::bandwidth::{BandwidthBudget, BandwidthStats, BandwidthSummary};
+use crate::bitpack::{bits_needed, gamma_len, zigzag};
 use crate::bots::BotBrain;
+use crate::compress::PacketCodec;
 use crate::config::RespawnMode;
+use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
     MoveInput, NetId, Player, Replicated, apply_input, apply_input_facing, from_plane, plane_of,
     player_color,
 };
+use crate::packed::{self, PACKED_HEADER_BYTES};
+use crate::priority::{NetImportance, default_importance, keep_most_important, priority_gain};
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame,
-    NETCODE_PROTOCOL_ID, POSITION_STEP, PROTOCOL_VERSION, RejectReason, SNAPSHOT_DIMENSION_2D,
-    SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES_3D, ServerMessage, Snapshot, SnapshotEntity,
-    connection_config, decode_json, encode_json, entry_size_for, quantize_angle,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR,
+    FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, POSITION_STEP, PROTOCOL_VERSION,
+    RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES,
+    SNAPSHOT_HEADER_BYTES_3D, ServerMessage, Snapshot, SnapshotEntity, connection_config,
+    decode_json, encode_json, entry_size_for, quantize_angle, quantize_coord,
 };
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
+
+pub mod handoff;
+mod lobby;
+pub use lobby::{Admission, JoinReport, LobbyEvent, QueueMember, QueueRow};
 
 /// Délai laissé à un client pour envoyer `hello` après la connexion.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -78,9 +89,48 @@ const COMPONENT_CHECK_TICKS: u32 = 4;
 const MOVING_HOLD_TICKS: u8 = 4;
 /// Surcoût estimé par paquet (UDP + IP + `netcode` + `renet2`), pour les mesures de débit.
 pub const PACKET_OVERHEAD: usize = 28 + 40;
+/// Taille estimée d'un message d'apparition JSON (avant compression), pour étaler les
+/// apparitions sous le budget (phase 35).
+const SPAWN_JSON_ESTIMATE: usize = 200;
+/// Ticks sans essayer zstd sur les instantanés d'un client après un essai sans gain.
+const ZSTD_BACKOFF_TICKS: u8 = 20;
+
+/// Entité répliquée relevée à un tick : `(entité, NetId, Transform du plan, hauteur,
+/// avatar 3D ?, joueur ?, importance imposée, couche)`.
+type FoundEntity = (
+    Entity,
+    Option<NetId>,
+    Transform,
+    f32,
+    bool,
+    bool,
+    Option<f32>,
+    u32,
+);
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
 pub type SessionToken = String;
+
+/// Filtre d'entrée (phase 39) : reçoit le nom et le jeton présenté, renvoie un message de
+/// refus (joueur banni) ou `None` pour laisser entrer.
+pub type JoinFilter = Box<dyn FnMut(&str, Option<&str>) -> Option<String>>;
+
+/// Ce que l'administration sait d'un joueur ou d'un bot en jeu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewerInfo {
+    /// Entité contrôlée.
+    pub net_id: u32,
+    /// Entité ECS.
+    pub entity: Entity,
+    /// Nom.
+    pub name: String,
+    /// `true` pour un bot.
+    pub bot: bool,
+    /// Connexion (vrais joueurs).
+    pub client_id: Option<u64>,
+    /// Jeton de session (vrais joueurs).
+    pub token: Option<SessionToken>,
+}
 
 /// Événements à afficher / journaliser par le binaire serveur.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,6 +145,51 @@ pub enum ServerEvent {
         net_id: u32,
         /// Session reprise grâce au jeton.
         resumed: bool,
+    },
+    /// Commande du panneau d'admin en jeu (phase 39), à vérifier puis exécuter.
+    AdminCommand {
+        /// Connexion.
+        client_id: u64,
+        /// Entité du joueur.
+        net_id: u32,
+        /// Nom du joueur.
+        name: String,
+        /// Jeton d'administrateur présenté.
+        token: String,
+        /// Ligne de commande.
+        command: String,
+    },
+    /// Message du chat d'un joueur (phase 41) : **pas encore diffusé**, le serveur de jeu
+    /// le modère puis le confie à `se_chat` ([`NetServer::queue_chat`], phase 36).
+    Chat {
+        /// Connexion.
+        client_id: u64,
+        /// Entité du joueur.
+        net_id: u32,
+        /// Nom du joueur.
+        name: String,
+        /// Texte.
+        text: String,
+    },
+    /// Signalement d'un joueur par un autre (phase 41).
+    Report {
+        /// Entité de l'auteur.
+        net_id: u32,
+        /// Nom de l'auteur.
+        name: String,
+        /// Joueur signalé.
+        target: String,
+        /// Raison.
+        reason: String,
+    },
+    /// Message illisible ou inattendu d'un joueur en jeu (anti-triche, phase 41).
+    Suspicious {
+        /// Entité du joueur.
+        net_id: u32,
+        /// Nom du joueur.
+        name: String,
+        /// Ce qui a été reçu.
+        what: String,
     },
     /// Handshake refusé.
     Rejected {
@@ -132,9 +227,39 @@ pub struct PlayerSession {
 /// jeton. Appelé pendant le handshake : doit rester rapide.
 pub type SessionLoader = Box<dyn FnMut(&str) -> Option<PlayerSession>>;
 
-/// Contrôle d'admission (phase 62, modération) : reçoit le nom du joueur, renvoie
-/// `Some(message)` pour refuser la connexion (ex. joueur banni).
-pub type AdmissionCheck = Box<dyn FnMut(&str) -> Option<String>>;
+/// Contrôle d'une autre entité que l'avatar (phase 30 : véhicules, montures), branché par
+/// le gameplay avec [`NetServer::set_control_hook`] sans que le réseau en dépende.
+///
+/// Le crochet voit **chaque** entrée d'un vrai joueur, dans l'ordre de leur numéro, avant
+/// la marche de l'avatar : s'il la consomme (le joueur conduit), l'avatar ne marche pas.
+/// L'entité pilotée doit avancer d'un pas exactement par entrée consommée : c'est ce que le
+/// client rejoue pour sa prédiction, à partir de [`ControlHook::control_state`].
+pub trait ControlHook: Send {
+    /// Applique `input` (une entrée de `dt` secondes) du joueur dont l'avatar est `avatar`.
+    /// Renvoie `true` si l'entrée est consommée (l'avatar ne marche pas).
+    fn apply_input(&mut self, world: &mut World, avatar: Entity, input: MoveInput, dt: f32)
+    -> bool;
+
+    /// État complet de l'entité pilotée par `avatar` (joint à son instantané), ou `None`.
+    fn control_state(&mut self, world: &World, avatar: Entity) -> Option<ControlState>;
+}
+
+/// Demande de tir reçue d'un joueur (phase 35), à valider par `se_combat`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FireRequest {
+    /// Entité du tireur.
+    pub shooter: u32,
+    /// Connexion du tireur (0 pour un tir injecté par le serveur / l'IA).
+    pub client_id: u64,
+    /// Numéro du tir chez le client.
+    pub seq: u32,
+    /// Point visé (m).
+    pub aim: Vec2,
+    /// Tick affiché par le client au moment du tir.
+    pub render_tick: f64,
+    /// Tick réseau du serveur à la réception.
+    pub received_tick: u32,
+}
 
 /// Marque l'entité d'un bot (côté serveur).
 #[derive(bevy_ecs::component::Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -161,6 +286,12 @@ pub struct ViewerStats {
     pub rtt_ms: Option<f64>,
     /// Entités connues (dans la zone d'intérêt).
     pub visible: usize,
+    /// Budget d'envoi (octets/s, phase 35).
+    pub budget_bytes_per_sec: u32,
+    /// Apparitions en attente (budget atteint).
+    pub pending_spawns: usize,
+    /// Bande passante détaillée de la dernière seconde (phase 35).
+    pub bandwidth: BandwidthSummary,
 }
 
 #[derive(Debug)]
@@ -171,11 +302,27 @@ enum SlotState {
     Rejected { at: Instant },
     /// En jeu : contrôle l'entité `net_id`.
     Playing { net_id: u32, token: SessionToken },
+    /// Phase 34 : transféré vers un autre shard, coupure à `at` si le client ne part pas seul.
+    Transferred { at: Instant },
+    /// Phase 37 : preuve de compte en cours de vérification.
+    Authenticating {
+        since: Instant,
+        name: String,
+        token: Option<SessionToken>,
+    },
+    /// Phase 37 : serveur plein, en file d'attente (`sent` : dernière position envoyée).
+    Queued {
+        name: String,
+        token: Option<SessionToken>,
+        sent: u32,
+    },
 }
 
 #[derive(Debug)]
 struct ClientSlot {
     state: SlotState,
+    /// Phase 37 : compte vérifié de la connexion.
+    account: Option<se_lobby::AccountId>,
 }
 
 #[derive(Debug, Clone)]
@@ -203,6 +350,12 @@ struct Tracked {
     key: StateKey,
     /// Cellule de la grille AOI.
     cell: Cell,
+    /// Couche (phase 34).
+    layer: u32,
+    /// Importance réseau (phase 35).
+    importance: f32,
+    /// Ticks depuis le dernier mouvement (priorité, phase 35).
+    idle_ticks: u32,
 }
 
 /// Ce qu'un spectateur sait d'une entité.
@@ -210,6 +363,8 @@ struct Tracked {
 struct Known {
     sent: Option<StateKey>,
     redundant: u8,
+    /// Priorité accumulée depuis le dernier envoi (phase 35).
+    priority: f32,
 }
 
 #[derive(Debug)]
@@ -231,10 +386,21 @@ struct Viewer {
     /// Octets par tick sur la dernière seconde (tampon circulaire).
     bytes: Vec<u32>,
     ticks_seen: u32,
+    /// Couche vue au tick précédent (phase 34).
+    layer: u32,
+    /// Phase 35 : budget d'envoi, mesures, apparitions en attente, taux de compression
+    /// observé des messages fiables.
+    budget: BandwidthBudget,
+    stats: BandwidthStats,
+    pending: Vec<u32>,
+    reliable_ratio: f32,
+    /// Ticks pendant lesquels on n'essaie plus de compresser les instantanés de ce client
+    /// (zstd ne gagnait rien au dernier essai : économie de CPU).
+    zstd_backoff: u8,
 }
 
 impl Viewer {
-    fn new(entity: Entity, name: String, kind: ViewerKind, ring: usize) -> Self {
+    fn new(entity: Entity, name: String, kind: ViewerKind, ring: usize, budget: u32) -> Self {
         Self {
             entity,
             name,
@@ -245,6 +411,12 @@ impl Viewer {
             cell: None,
             bytes: vec![0; ring.max(1)],
             ticks_seen: 0,
+            layer: DEFAULT_LAYER,
+            budget: BandwidthBudget::new(budget),
+            stats: BandwidthStats::new(ring),
+            pending: Vec::new(),
+            reliable_ratio: 3.0,
+            zstd_backoff: 0,
         }
     }
 
@@ -273,9 +445,85 @@ pub struct NetServer {
     /// Dimension des instantanés de ce tick (3 dès qu'une entité répliquée est en 3D).
     dimension: u8,
     session_loader: Option<SessionLoader>,
-    admission: Option<AdmissionCheck>,
     departed: Vec<PlayerSession>,
+    /// Phase 34 : joueurs transférés depuis un autre shard, attendus avec leur jeton.
+    arrivals: HashMap<SessionToken, handoff::Arrival>,
+    /// Contrôle des véhicules / montures (phase 30), s'il est branché.
+    control_hook: Option<Box<dyn ControlHook>>,
+    /// Phase 35 : compression zstd, mode phase 9 (comparaison), demandes de tir reçues.
+    codec: PacketCodec,
+    legacy: bool,
+    compress_snapshots: bool,
+    fire_requests: Vec<FireRequest>,
+    /// Phase 37 : file d'attente, liste blanche, comptes.
+    lobby: lobby::LobbyState,
+    join_filter: Option<JoinFilter>,
+    /// Paquets d'entrées reçus par joueur (anti-triche, phase 41).
+    input_counts: HashMap<u32, u32>,
+    /// Clé du mode sécurisé (phase 41).
+    secure_key: Option<[u8; NET_KEY_BYTES]>,
+    /// Adresses annoncées dans les jetons de connexion.
+    public_addresses: Vec<SocketAddr>,
+    /// Dernier environnement envoyé et ticks depuis (phase 22).
+    environment_sent: Option<(se_ecs::Environment, u32)>,
+    /// Phase 36 : chat et voix reçus des joueurs, lus par `se_chat` / `se_voice`.
+    social: SocialInbox,
 }
+
+/// Phase 36 : lignes de chat et trames de voix reçues, par entité du joueur.
+#[derive(Debug, Default)]
+struct SocialInbox {
+    chat: Vec<(u32, String)>,
+    voice: Vec<(u32, Vec<u8>)>,
+}
+
+/// Variable d'environnement de la clé du mode sécurisé (phase 41).
+pub const NET_KEY_ENV: &str = "SE_NET_KEY";
+/// Taille de la clé du mode sécurisé.
+pub const NET_KEY_BYTES: usize = 32;
+/// Durée de validité d'un jeton de connexion (s).
+pub const CONNECT_TOKEN_SECONDS: u64 = 300;
+
+/// Lit une clé de 32 octets écrite en hexadécimal (64 caractères).
+///
+/// # Errors
+/// Longueur ou caractère invalide.
+pub fn parse_net_key(hex: &str) -> Result<[u8; NET_KEY_BYTES], NetError> {
+    let hex = hex.trim();
+    let bad = |reason: String| NetError::Config {
+        path: NET_KEY_ENV.to_owned(),
+        reason,
+    };
+    if hex.len() != NET_KEY_BYTES * 2 {
+        return Err(bad(format!(
+            "{} caractères au lieu de {} (32 octets en hexadécimal)",
+            hex.len(),
+            NET_KEY_BYTES * 2
+        )));
+    }
+    let mut key = [0u8; NET_KEY_BYTES];
+    for (i, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| {
+            bad(format!(
+                "caractère non hexadécimal vers la position {}",
+                i * 2
+            ))
+        })?;
+    }
+    Ok(key)
+}
+
+/// Nouvelle clé aléatoire, en hexadécimal (à mettre dans [`NET_KEY_ENV`]).
+#[must_use]
+pub fn new_net_key() -> String {
+    renet2_netcode::generate_random_bytes::<NET_KEY_BYTES>()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Envoi régulier de l'environnement pour recaler l'heure (en ticks).
+pub const ENVIRONMENT_RESYNC_TICKS: u32 = 100;
 
 fn now_since_epoch() -> Duration {
     SystemTime::now()
@@ -336,6 +584,65 @@ impl NetServer {
     /// # Errors
     /// [`NetError::Bind`] si le port est pris, [`NetError::Transport`] sinon.
     pub fn bind(config: &ServerConfig, replication: ReplicationRegistry) -> Result<Self, NetError> {
+        Self::bind_with_sockets(config, replication, Vec::new())
+    }
+
+    /// Clé du mode sécurisé lue dans [`NET_KEY_ENV`] si `config.secure` (phase 41).
+    fn env_key(config: &ServerConfig) -> Result<Option<[u8; NET_KEY_BYTES]>, NetError> {
+        if !config.secure {
+            return Ok(None);
+        }
+        let hex = std::env::var(NET_KEY_ENV).map_err(|_| NetError::Config {
+            path: "secure = true".to_owned(),
+            reason: format!(
+                "la variable {NET_KEY_ENV} (clé de 32 octets en hexadécimal) est absente ; \
+                 en créer une avec `server --new-net-key`"
+            ),
+        })?;
+        Ok(Some(parse_net_key(&hex)?))
+    }
+
+    /// Comme [`Self::bind`], avec la clé du mode sécurisé donnée directement (`None` = mode
+    /// non sécurisé, quel que soit `config.secure`).
+    ///
+    /// # Errors
+    /// [`NetError::Bind`] si le port est pris, [`NetError::Transport`] sinon.
+    pub fn bind_with_key(
+        config: &ServerConfig,
+        replication: ReplicationRegistry,
+        key: Option<[u8; NET_KEY_BYTES]>,
+    ) -> Result<Self, NetError> {
+        Self::bind_full(config, replication, Vec::new(), key)
+    }
+
+    /// Comme [`Self::bind`], avec des sockets supplémentaires (phase 37 : transport Steam
+    /// Datagram Relay, `se_lobby::relay::SdrServerSocket`), chacune avec ses adresses
+    /// publiques. Sans socket UDP si `config.lobby.transport` vaut `steam_relay`.
+    ///
+    /// # Errors
+    /// Comme [`Self::bind`] ; SDR demandé sans socket relais fournie.
+    pub fn bind_with_sockets(
+        config: &ServerConfig,
+        replication: ReplicationRegistry,
+        extra: Vec<(BoxedSocket, Vec<SocketAddr>)>,
+    ) -> Result<Self, NetError> {
+        let key = Self::env_key(config)?;
+        Self::bind_full(config, replication, extra, key)
+    }
+
+    fn bind_full(
+        config: &ServerConfig,
+        replication: ReplicationRegistry,
+        extra: Vec<(BoxedSocket, Vec<SocketAddr>)>,
+        key: Option<[u8; NET_KEY_BYTES]>,
+    ) -> Result<Self, NetError> {
+        if config.lobby.transport.uses_relay() && extra.is_empty() {
+            se_lobby::relay::require_steam("le transport Steam Datagram Relay")
+                .map_err(|e| NetError::Transport(e.to_string()))?;
+            return Err(NetError::Transport(
+                "transport Steam Datagram Relay demandé mais aucune socket relais fournie : crée `se_lobby::relay::SdrServerSocket` avec le serveur Steam et passe-la à `NetServer::bind_with_sockets`".into(),
+            ));
+        }
         let addr = SocketAddr::new(config.bind, config.port);
         let socket = UdpSocket::bind(addr).map_err(|e| NetError::Bind {
             addr,
@@ -356,16 +663,36 @@ impl NetServer {
                 public.push(*addr);
             }
         }
+        let mut sockets = Vec::new();
+        let mut addresses = Vec::new();
+        if config.lobby.transport.uses_udp() {
+            let native = NativeSocket::new(socket).map_err(NetError::transport)?;
+            sockets.push(BoxedSocket::new(native));
+            addresses.push(public);
+        }
+        for (socket, public) in extra {
+            sockets.push(socket);
+            addresses.push(public);
+        }
+        let token_addresses = addresses.first().cloned().unwrap_or_default();
         let setup = ServerSetupConfig {
             current_time: now_since_epoch(),
             max_token_lifetime: 30,
-            max_clients: config.slots,
+            // Phase 37 : les connexions en file d'attente occupent aussi une place `netcode`.
+            max_clients: config.slots + config.lobby.queue_size,
             protocol_id: NETCODE_PROTOCOL_ID,
-            socket_addresses: vec![public],
-            authentication: ServerAuthentication::Unsecure,
+            socket_addresses: addresses,
+            authentication: match key {
+                Some(private_key) => ServerAuthentication::Secure { private_key },
+                None => ServerAuthentication::Unsecure,
+            },
         };
-        let native = NativeSocket::new(socket).map_err(NetError::transport)?;
-        let transport = NetcodeServerTransport::new(setup, native).map_err(NetError::transport)?;
+        let transport = NetcodeServerTransport::new_with_sockets(setup, sockets)
+            .map_err(NetError::transport)?;
+        let lobby = lobby::LobbyState::new(config).map_err(|e| NetError::Config {
+            path: "[lobby]".into(),
+            reason: e.to_string(),
+        })?;
         Ok(Self {
             server: RenetServer::new(connection_config()),
             transport,
@@ -388,8 +715,20 @@ impl NetServer {
                 SNAPSHOT_DIMENSION_2D
             },
             session_loader: None,
-            admission: None,
             departed: Vec::new(),
+            arrivals: HashMap::new(),
+            control_hook: None,
+            codec: PacketCodec::new(),
+            legacy: false,
+            compress_snapshots: true,
+            fire_requests: Vec::new(),
+            social: SocialInbox::default(),
+            lobby,
+            join_filter: None,
+            input_counts: HashMap::new(),
+            secure_key: key,
+            public_addresses: token_addresses,
+            environment_sent: None,
         })
     }
 
@@ -414,6 +753,11 @@ impl NetServer {
     /// données). Sans elle, un jeton inconnu (serveur redémarré) donne une nouvelle session.
     pub fn set_session_loader(&mut self, loader: SessionLoader) {
         self.session_loader = Some(loader);
+    }
+
+    /// Branche le contrôle d'entités pilotées (phase 30 : véhicules), voir [`ControlHook`].
+    pub fn set_control_hook(&mut self, hook: Box<dyn ControlHook>) {
+        self.control_hook = Some(hook);
     }
 
     /// Sessions des joueurs en jeu, avec leur position actuelle (sauvegarde par lots).
@@ -507,6 +851,9 @@ impl NetServer {
                     measured_bytes_per_sec: client_id.map(|id| self.server.bytes_sent_per_sec(id)),
                     rtt_ms: client_id.map(|id| self.server.rtt(id) * 1000.0),
                     visible: v.known.len(),
+                    budget_bytes_per_sec: v.budget.bytes_per_sec,
+                    pending_spawns: v.pending.len(),
+                    bandwidth: v.stats.summary(),
                 }
             })
             .collect()
@@ -553,6 +900,7 @@ impl NetServer {
                             state: SlotState::AwaitingHello {
                                 since: Instant::now(),
                             },
+                            account: None,
                         },
                     );
                 }
@@ -567,12 +915,32 @@ impl NetServer {
                 self.on_reliable(client_id, &bytes, world);
             }
             while let Some(bytes) = self.server.receive_message(client_id, CHANNEL_UNRELIABLE) {
-                if let Ok(frame) = InputFrame::decode(&bytes) {
+                if bytes.first() == Some(&crate::protocol::KIND_VOICE_UP) {
+                    if let Some(net_id) = self.playing_net_id(client_id) {
+                        self.social.voice.push((net_id, bytes[1..].to_vec()));
+                    }
+                } else if let Ok(frame) = InputFrame::decode(&bytes) {
                     self.on_inputs(client_id, &frame);
+                } else if let Some(SlotState::Playing { net_id, .. }) =
+                    self.clients.get(&client_id).map(|s| &s.state)
+                {
+                    let net_id = *net_id;
+                    let name = self
+                        .viewers
+                        .get(&net_id)
+                        .map(|v| v.name.clone())
+                        .unwrap_or_default();
+                    self.events.push(ServerEvent::Suspicious {
+                        net_id,
+                        name,
+                        what: format!("paquet d'entrées illisible ({} octets)", bytes.len()),
+                    });
                 }
             }
         }
+        self.lobby_update(world);
         self.expire_slots();
+        self.expire_arrivals(world);
     }
 
     fn expire_slots(&mut self) {
@@ -583,7 +951,9 @@ impl NetServer {
                 SlotState::AwaitingHello { since } if now - since > HELLO_TIMEOUT => {
                     kick.push(*id);
                 }
-                SlotState::Rejected { at } if now >= at => kick.push(*id),
+                SlotState::Rejected { at } | SlotState::Transferred { at } if now >= at => {
+                    kick.push(*id);
+                }
                 _ => {}
             }
         }
@@ -597,6 +967,9 @@ impl NetServer {
             return;
         };
         let mut name = None;
+        if matches!(slot.state, SlotState::Queued { .. }) {
+            self.lobby.queue.remove(&QueueMember::Remote(client_id));
+        }
         if let SlotState::Playing { net_id, token } = slot.state
             && let Some(viewer) = self.viewers.remove(&net_id)
         {
@@ -622,45 +995,47 @@ impl NetServer {
         });
     }
 
-    /// Installe le contrôle d'admission (modération) appelé à chaque nouvelle connexion.
-    pub fn set_admission_check(&mut self, check: AdmissionCheck) {
-        self.admission = Some(check);
+    fn playing_net_id(&self, client_id: u64) -> Option<u32> {
+        match self.clients.get(&client_id).map(|s| &s.state) {
+            Some(SlotState::Playing { net_id, .. }) => Some(*net_id),
+            _ => None,
+        }
     }
 
-    /// Expulse les joueurs connectés dont le nom correspond (sans tenir compte de la casse) :
-    /// message `Reject` envoyé, avatar retiré, session sauvegardée. Renvoie le nombre
-    /// d'expulsés.
-    pub fn kick_player(&mut self, name: &str, message: &str, world: &mut World) -> usize {
-        let targets: Vec<u64> = self
-            .clients
-            .iter()
-            .filter_map(|(id, slot)| match &slot.state {
-                SlotState::Playing { net_id, .. } => self
-                    .viewers
-                    .get(net_id)
-                    .filter(|v| v.name.eq_ignore_ascii_case(name.trim()))
-                    .map(|_| *id),
-                _ => None,
-            })
-            .collect();
-        for &client_id in &targets {
-            let reason = RejectReason::Banned {
-                reason: message.to_owned(),
-            };
-            let reject = ServerMessage::Reject {
-                message: reason.message(),
-                reason,
-            };
-            self.send_reliable(client_id, &reject);
-        }
-        if !targets.is_empty() {
-            self.transport.send_packets(&mut self.server);
-        }
-        for &client_id in &targets {
-            self.on_disconnect(client_id, "expulsé par la modération", world);
-            self.server.disconnect(client_id);
-        }
-        targets.len()
+    /// Phase 36 : lignes de chat reçues depuis le dernier appel (entité du joueur, texte).
+    pub fn drain_chat(&mut self) -> Vec<(u32, String)> {
+        std::mem::take(&mut self.social.chat)
+    }
+
+    /// Phase 36 : trames de voix reçues depuis le dernier appel (entité du joueur, charge
+    /// utile `se_voice` sans l'octet de type).
+    pub fn drain_voice(&mut self) -> Vec<(u32, Vec<u8>)> {
+        std::mem::take(&mut self.social.voice)
+    }
+
+    /// Phase 36 : envoie un message de chat (JSON `se_chat`) à une connexion.
+    pub fn send_chat(&mut self, client_id: u64, message: &serde_json::Value) {
+        self.send_reliable(
+            client_id,
+            &ServerMessage::ChatMessage {
+                message: message.clone(),
+            },
+        );
+    }
+
+    /// Phase 36 : confie à `se_chat` une ligne de chat acceptée par la modération (phase
+    /// 41). Elle est lue au tick suivant par [`NetServer::drain_chat`].
+    pub fn queue_chat(&mut self, net_id: u32, text: &str) {
+        self.social.chat.push((net_id, text.to_owned()));
+    }
+
+    /// Phase 36 : envoie une trame de voix (canal non fiable) à une connexion.
+    pub fn send_voice(&mut self, client_id: u64, payload: &[u8]) {
+        let mut bytes = Vec::with_capacity(payload.len() + 1);
+        bytes.push(crate::protocol::KIND_VOICE_DOWN);
+        bytes.extend_from_slice(payload);
+        self.server
+            .send_message(client_id, CHANNEL_UNRELIABLE, bytes);
     }
 
     /// Envoie un paquet de ressource (JSON d'un `se_resources::ResourceBundle`) à un joueur.
@@ -677,6 +1052,59 @@ impl NetServer {
         self.broadcast(&ServerMessage::Resource {
             bundle: bundle.clone(),
         })
+    }
+
+    /// Envoie l'`Environment` du monde (heure, météo…) à tous les joueurs quand il a changé
+    /// (autre chose que l'heure et la neige qui avancent seules) ou toutes les
+    /// [`ENVIRONMENT_RESYNC_TICKS`] ticks. À appeler après chaque tick (`step` = durée d'un
+    /// tick en secondes). Renvoie `true` si un envoi a eu lieu.
+    pub fn sync_environment(&mut self, world: &mut World, step: f32) -> bool {
+        let Some(env) = world
+            .query::<&se_ecs::Environment>()
+            .iter(world)
+            .next()
+            .copied()
+        else {
+            self.environment_sent = None;
+            return false;
+        };
+        let due = match &mut self.environment_sent {
+            Some((last, ticks)) => {
+                *ticks += 1;
+                let changed = last.weather != env.weather
+                    || last.season != env.season
+                    || last.wind != env.wind
+                    || last.day_length != env.day_length
+                    || (last.snow - env.snow).abs() > 0.1
+                    // Heure changée à la main (pas seulement avancée).
+                    || {
+                        let expected = *ticks as f32 * step * 24.0
+                            / last.day_length.max(1e-3);
+                        let delta = (env.time_of_day - last.time_of_day - expected).rem_euclid(24.0);
+                        last.day_length > 0.0 && delta.min(24.0 - delta) > 0.05
+                            || last.day_length <= 0.0 && last.time_of_day != env.time_of_day
+                    };
+                changed || *ticks >= ENVIRONMENT_RESYNC_TICKS
+            }
+            None => true,
+        };
+        if due {
+            self.environment_sent = Some((env, 0));
+            self.broadcast(&ServerMessage::Environment { environment: env });
+        }
+        due
+    }
+
+    /// Envoie l'`Environment` actuel du monde à un joueur qui vient d'arriver.
+    pub fn send_environment(&mut self, client_id: u64, world: &mut World) {
+        if let Some(env) = world
+            .query::<&se_ecs::Environment>()
+            .iter(world)
+            .next()
+            .copied()
+        {
+            self.send_reliable(client_id, &ServerMessage::Environment { environment: env });
+        }
     }
 
     fn broadcast(&mut self, message: &ServerMessage) -> usize {
@@ -734,11 +1162,65 @@ impl NetServer {
     }
 
     fn on_reliable(&mut self, client_id: u64, bytes: &[u8], world: &mut World) {
-        let awaiting = self
-            .clients
-            .get(&client_id)
-            .is_some_and(|s| matches!(s.state, SlotState::AwaitingHello { .. }));
-        if !awaiting {
+        let playing = match self.clients.get(&client_id).map(|s| &s.state) {
+            Some(SlotState::AwaitingHello { .. }) => None,
+            Some(SlotState::Playing { net_id, .. }) => Some(*net_id),
+            _ => return,
+        };
+        if let Some(net_id) = playing {
+            // En jeu : tirs (phase 35), panneau d'admin, chat et signalements (phase 41).
+            let name = self
+                .viewers
+                .get(&net_id)
+                .map(|v| v.name.clone())
+                .unwrap_or_default();
+            let event = match decode_json::<ClientMessage>(bytes, "message") {
+                Ok(ClientMessage::Fire {
+                    seq,
+                    aim,
+                    render_tick,
+                }) => {
+                    self.fire_requests.push(FireRequest {
+                        shooter: net_id,
+                        client_id,
+                        seq,
+                        aim: Vec2::from(aim),
+                        render_tick,
+                        received_tick: self.tick,
+                    });
+                    return;
+                }
+                Ok(ClientMessage::Admin { token, command }) => ServerEvent::AdminCommand {
+                    client_id,
+                    net_id,
+                    name,
+                    token,
+                    command: command.chars().take(500).collect(),
+                },
+                Ok(ClientMessage::Chat { text }) => ServerEvent::Chat {
+                    client_id,
+                    net_id,
+                    name,
+                    text: text.chars().take(1000).collect(),
+                },
+                Ok(ClientMessage::Report { target, reason }) => ServerEvent::Report {
+                    net_id,
+                    name,
+                    target: target.chars().take(64).collect(),
+                    reason: reason.chars().take(300).collect(),
+                },
+                Ok(ClientMessage::Hello { .. }) => ServerEvent::Suspicious {
+                    net_id,
+                    name,
+                    what: "second hello".to_owned(),
+                },
+                Err(err) => ServerEvent::Suspicious {
+                    net_id,
+                    name,
+                    what: format!("message illisible ({} octets) : {err}", bytes.len()),
+                },
+            };
+            self.events.push(event);
             return;
         }
         let hello: ClientMessage = match decode_json(bytes, "hello") {
@@ -768,18 +1250,29 @@ impl NetServer {
             protocol_version,
             name,
             session_token,
-        } = hello;
+            account,
+            password,
+        } = hello
+        else {
+            self.reject(
+                client_id,
+                RejectReason::InvalidHello {
+                    detail: "premier message attendu : hello".into(),
+                },
+            );
+            return;
+        };
         if protocol_version != PROTOCOL_VERSION {
             self.reject(client_id, version_reason(protocol_version));
             return;
         }
-        if let Some(check) = self.admission.as_mut()
-            && let Some(reason) = check(name.trim())
+        if let Some(filter) = self.join_filter.as_mut()
+            && let Some(message) = filter(name.trim(), session_token.as_deref())
         {
-            self.reject(client_id, RejectReason::Banned { reason });
+            self.reject(client_id, RejectReason::Banned { message });
             return;
         }
-        self.accept(client_id, name, session_token, world);
+        self.on_hello(client_id, name, session_token, account, password, world);
     }
 
     fn alloc_net_id(&mut self) -> u32 {
@@ -833,12 +1326,26 @@ impl NetServer {
         token: Option<SessionToken>,
         world: &mut World,
     ) {
+        // Phase 37 : un compte vérifié retrouve toujours la même session (et sa sauvegarde) ;
+        // une clé de compte présentée sans compte vérifié est ignorée.
+        let account = self.clients.get(&client_id).and_then(|s| s.account.clone());
+        let token = match &account {
+            Some(a) => Some(a.session_key()),
+            None => token.filter(|t| !t.starts_with("account:")),
+        };
         let name: String = name.trim().chars().take(32).collect();
         let name = if name.is_empty() {
             format!("Joueur {client_id}")
         } else {
             name
         };
+        // Phase 34 : joueur transféré depuis un autre shard (son avatar existe déjà ici).
+        if let Some(t) = &token
+            && self.arrivals.contains_key(t)
+        {
+            self.accept_arrival(client_id, t.clone(), world);
+            return;
+        }
         // Jeton inconnu en mémoire (serveur redémarré) : la base de données le connaît peut-être.
         if let Some(t) = &token
             && !self.sessions.contains_key(t)
@@ -856,9 +1363,14 @@ impl NetServer {
                 },
             );
         }
-        let resumable = token.filter(|t| self.sessions.get(t).is_some_and(|s| !s.connected));
+        let resumable = token
+            .clone()
+            .filter(|t| self.sessions.get(t).is_some_and(|s| !s.connected));
         let resumed = resumable.is_some();
-        let token = resumable.unwrap_or_else(new_token);
+        // Phase 37 : un compte vérifié garde sa clé de session même à la première connexion.
+        let token = resumable
+            .or_else(|| account.as_ref().and(token))
+            .unwrap_or_else(new_token);
         let spawn = self.config.spawn;
         let next_color = &mut self.next_color;
         let session = self.sessions.entry(token.clone()).or_insert_with(|| {
@@ -881,7 +1393,13 @@ impl NetServer {
         let ring = self.ring_len();
         self.viewers.insert(
             net_id,
-            Viewer::new(entity, name.clone(), ViewerKind::Remote { client_id }, ring),
+            Viewer::new(
+                entity,
+                name.clone(),
+                ViewerKind::Remote { client_id },
+                ring,
+                self.config.client_budget_bytes_per_sec,
+            ),
         );
         if let Some(slot) = self.clients.get_mut(&client_id) {
             slot.state = SlotState::Playing {
@@ -915,6 +1433,7 @@ impl NetServer {
         else {
             return;
         };
+        *self.input_counts.entry(*net_id).or_default() += 1;
         let Some(viewer) = self.viewers.get_mut(net_id) else {
             return;
         };
@@ -962,11 +1481,215 @@ impl NetServer {
             world.entity_mut(entity).insert(Bot);
             self.viewers.insert(
                 net_id,
-                Viewer::new(entity, name, ViewerKind::Bot { brain }, ring),
+                Viewer::new(
+                    entity,
+                    name,
+                    ViewerKind::Bot { brain },
+                    ring,
+                    self.config.client_budget_bytes_per_sec,
+                ),
             );
             ids.push(net_id);
         }
         ids
+    }
+
+    /// Phase 43 : donne un but à un bot (piloté par une IA via MCP), ou le rend à la marche au
+    /// hasard avec `None`. Renvoie le nom du bot.
+    ///
+    /// # Errors
+    /// Message lisible si `net_id` n'est pas un bot, avec les bots existants.
+    pub fn set_bot_goal(&mut self, net_id: u32, goal: Option<Vec2>) -> Result<String, String> {
+        match self.viewers.get_mut(&net_id) {
+            Some(Viewer {
+                kind: ViewerKind::Bot { brain },
+                name,
+                ..
+            }) => {
+                brain.set_goal(goal);
+                Ok(name.clone())
+            }
+            _ => {
+                let mut bots: Vec<u32> = self
+                    .viewers
+                    .iter()
+                    .filter(|(_, v)| matches!(v.kind, ViewerKind::Bot { .. }))
+                    .map(|(id, _)| *id)
+                    .collect();
+                bots.sort_unstable();
+                let shown: Vec<String> = bots.iter().take(20).map(u32::to_string).collect();
+                Err(format!(
+                    "bot {net_id} introuvable ; bots existants ({}) : {}{}",
+                    bots.len(),
+                    if shown.is_empty() {
+                        "aucun (spawn_bots d'abord)".to_owned()
+                    } else {
+                        shown.join(", ")
+                    },
+                    if bots.len() > 20 { "…" } else { "" }
+                ))
+            }
+        }
+    }
+
+    /// But actuel d'un bot (`None` : marche au hasard ou pas un bot).
+    #[must_use]
+    pub fn bot_goal(&self, net_id: u32) -> Option<Vec2> {
+        match self.viewers.get(&net_id).map(|v| &v.kind) {
+            Some(ViewerKind::Bot { brain }) => brain.goal(),
+            _ => None,
+        }
+    }
+
+    /// Branche le filtre d'entrée (bans, phase 39), appelé à chaque `hello` valide.
+    pub fn set_join_filter(&mut self, filter: JoinFilter) {
+        self.join_filter = Some(filter);
+    }
+
+    /// Joueurs et bots en jeu (administration).
+    #[must_use]
+    pub fn viewers_info(&self) -> Vec<ViewerInfo> {
+        self.viewers
+            .keys()
+            .filter_map(|id| self.viewer_info(*id))
+            .collect()
+    }
+
+    /// Un joueur ou bot en jeu.
+    #[must_use]
+    pub fn viewer_info(&self, net_id: u32) -> Option<ViewerInfo> {
+        let viewer = self.viewers.get(&net_id)?;
+        let (bot, client_id) = match viewer.kind {
+            ViewerKind::Remote { client_id } => (false, Some(client_id)),
+            ViewerKind::Bot { .. } => (true, None),
+        };
+        let token = client_id.and_then(|id| match &self.clients.get(&id)?.state {
+            SlotState::Playing { token, .. } => Some(token.clone()),
+            _ => None,
+        });
+        Some(ViewerInfo {
+            net_id,
+            entity: viewer.entity,
+            name: viewer.name.clone(),
+            bot,
+            client_id,
+            token,
+        })
+    }
+
+    /// Envoie un message à afficher à un joueur (sans effet pour un bot). Renvoie `true`
+    /// si un vrai client l'a reçu.
+    pub fn notify(&mut self, net_id: u32, kind: NoticeKind, message: &str) -> bool {
+        let Some(ViewerKind::Remote { client_id }) = self.viewers.get(&net_id).map(|v| &v.kind)
+        else {
+            return false;
+        };
+        let client_id = *client_id;
+        self.send_reliable(
+            client_id,
+            &ServerMessage::Notice {
+                kind,
+                message: message.to_owned(),
+            },
+        );
+        true
+    }
+
+    /// `true` si le serveur tourne en mode sécurisé (chiffré, jetons obligatoires).
+    #[must_use]
+    pub fn is_secure(&self) -> bool {
+        self.secure_key.is_some()
+    }
+
+    /// Émet un jeton de connexion pour un client (mode sécurisé) : à remettre au client par
+    /// un canal sûr (service de connexion, Steam…), valable [`CONNECT_TOKEN_SECONDS`] s.
+    /// Il contient les clés de chiffrement de la session, signées par la clé du serveur.
+    ///
+    /// # Errors
+    /// Serveur non sécurisé, génération impossible.
+    pub fn issue_connect_token(&self, client_id: u64) -> Result<Vec<u8>, NetError> {
+        let Some(key) = &self.secure_key else {
+            return Err(NetError::Transport(
+                "serveur non sécurisé : pas besoin de jeton (mettre `secure = true`)".to_owned(),
+            ));
+        };
+        let token = renet2_netcode::ConnectToken::generate(
+            now_since_epoch(),
+            NETCODE_PROTOCOL_ID,
+            CONNECT_TOKEN_SECONDS,
+            client_id,
+            15,
+            0,
+            self.public_addresses.clone(),
+            None,
+            key,
+        )
+        .map_err(NetError::transport)?;
+        let mut bytes = Vec::new();
+        token.write(&mut bytes).map_err(NetError::transport)?;
+        Ok(bytes)
+    }
+
+    /// Oublie la session d'un jeton (effacement RGPD, phase 41) : le joueur ne pourra plus
+    /// la reprendre et elle ne sera pas sauvegardée à sa déconnexion. Renvoie `true` si
+    /// elle existait.
+    pub fn forget_session(&mut self, token: &str) -> bool {
+        self.departed.retain(|s| s.token != token);
+        self.sessions.remove(token).is_some()
+    }
+
+    /// Diffuse un message du chat accepté par la modération (phase 41). Renvoie le nombre
+    /// de destinataires.
+    pub fn broadcast_chat(&mut self, from: &str, text: &str) -> usize {
+        self.broadcast(&ServerMessage::Chat {
+            from: from.to_owned(),
+            text: text.to_owned(),
+        })
+    }
+
+    /// Paquets d'entrées reçus par joueur depuis le dernier appel (anti-triche : rafales).
+    pub fn take_input_counts(&mut self) -> Vec<(u32, String, u32)> {
+        let counts = std::mem::take(&mut self.input_counts);
+        counts
+            .into_iter()
+            .filter_map(|(net_id, n)| Some((net_id, self.viewers.get(&net_id)?.name.clone(), n)))
+            .collect()
+    }
+
+    /// Annonce à tous les joueurs en jeu. Renvoie le nombre de destinataires.
+    pub fn announce(&mut self, message: &str) -> usize {
+        self.broadcast(&ServerMessage::Notice {
+            kind: NoticeKind::Announce,
+            message: message.to_owned(),
+        })
+    }
+
+    /// Retire un joueur du jeu (kick, ban) : un bot disparaît tout de suite ; un vrai
+    /// joueur reçoit `message` puis sa connexion est coupée ~0,5 s plus tard (sa session
+    /// est sauvegardée comme pour une déconnexion normale). Renvoie le nom retiré.
+    pub fn remove_viewer(
+        &mut self,
+        world: &mut World,
+        net_id: u32,
+        kind: NoticeKind,
+        message: &str,
+    ) -> Option<String> {
+        let viewer = self.viewers.get(&net_id)?;
+        let name = viewer.name.clone();
+        match viewer.kind {
+            ViewerKind::Bot { .. } => {
+                if let Some(v) = self.viewers.remove(&net_id) {
+                    world.despawn(v.entity);
+                }
+            }
+            ViewerKind::Remote { client_id } => {
+                self.notify(net_id, kind, message);
+                self.transport.send_packets(&mut self.server);
+                // `on_disconnect` (événement renet) fera le ménage habituel.
+                self.server.disconnect(client_id);
+            }
+        }
+        Some(name)
     }
 
     /// Retire `count` bots (les plus récents), ou tous si `None`. Renvoie le nombre retiré.
@@ -1001,7 +1724,7 @@ impl NetServer {
             apply_input
         };
         for viewer in self.viewers.values_mut() {
-            let Some((start, _)) = plane_pose(world, viewer.entity) else {
+            let Some((mut start, _)) = plane_pose(world, viewer.entity) else {
                 continue;
             };
             let mut transform = start;
@@ -1017,6 +1740,17 @@ impl NetServer {
                             break;
                         };
                         viewer.last_applied = seq;
+                        if let Some(hook) = self.control_hook.as_mut()
+                            && hook.apply_input(world, viewer.entity, input, dt)
+                        {
+                            // Entrée consommée (conduite) : l'avatar a pu être déplacé par le
+                            // crochet (descente du véhicule), on repart de sa pose réelle.
+                            if let Some((now, _)) = plane_pose(world, viewer.entity) {
+                                start = now;
+                                transform = now;
+                            }
+                            continue;
+                        }
                         transform = step(transform, input, dt, speed);
                     }
                 }
@@ -1079,9 +1813,20 @@ impl NetServer {
         let Some(me) = self.tracked.get(&viewer_id) else {
             return 0;
         };
-        let (my_position, my_rotation, my_height, my_flags) =
-            (me.position, me.rotation, me.height, me.flags);
-        let dimension = self.dimension;
+        let (my_position, my_rotation, my_layer) = (me.position, me.rotation, me.layer);
+        if viewer.layer != my_layer {
+            // Changement de couche : zone d'intérêt recalculée entièrement.
+            viewer.layer = my_layer;
+            viewer.cell = None;
+        }
+        // Le format compact (phase 35) est 2D ; la 3D (phase 18) garde le format type 3.
+        let packed_ok = self.dimension == SNAPSHOT_DIMENSION_2D;
+        // Entité pilotée (véhicule, phase 30) : état complet pour la prédiction, et pas de
+        // doublon quantifié dans les entités de l'instantané.
+        let control = match (&viewer.kind, self.control_hook.as_mut()) {
+            (ViewerKind::Remote { .. }, Some(hook)) => hook.control_state(world, viewer.entity),
+            _ => None,
+        };
         let cell = self.grid.cell_of(my_position);
         let origin = self.grid.cell_center(cell);
         let mut reliable: Vec<Vec<u8>> = Vec::new();
@@ -1093,17 +1838,22 @@ impl NetServer {
             if viewer.known.remove(net_id).is_some() {
                 reliable.push(despawn(*net_id));
             }
+            viewer.pending.retain(|id| id != net_id);
         }
         let mut entering: Vec<u32> = Vec::new();
         if viewer.cell == Some(cell) {
             for (net_id, entity_cell) in &changes.moved {
                 let distance = AoiGrid::cell_distance(*entity_cell, cell);
+                let other_layer = self
+                    .tracked
+                    .get(net_id)
+                    .is_some_and(|t| t.layer != my_layer);
                 if viewer.known.contains_key(net_id) {
-                    if distance > LEAVE_RADIUS && *net_id != viewer_id {
+                    if (distance > LEAVE_RADIUS || other_layer) && *net_id != viewer_id {
                         viewer.known.remove(net_id);
                         reliable.push(despawn(*net_id));
                     }
-                } else if distance <= ENTER_RADIUS || *net_id == viewer_id {
+                } else if (distance <= ENTER_RADIUS && !other_layer) || *net_id == viewer_id {
                     entering.push(*net_id);
                 }
             }
@@ -1111,18 +1861,26 @@ impl NetServer {
             let tracked = &self.tracked;
             viewer.known.retain(|net_id, _| {
                 let keep = tracked.get(net_id).is_some_and(|t| {
-                    *net_id == viewer_id || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                    *net_id == viewer_id
+                        || (AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                            && t.layer == my_layer)
                 });
                 if !keep {
                     reliable.push(despawn(*net_id));
                 }
                 keep
             });
+            viewer.pending.retain(|net_id| {
+                tracked
+                    .get(net_id)
+                    .is_some_and(|t| AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS)
+            });
             entering.extend(
                 self.grid
                     .around(cell, ENTER_RADIUS)
                     .map(|(id, _)| id)
-                    .filter(|id| !viewer.known.contains_key(id)),
+                    .filter(|id| !viewer.known.contains_key(id))
+                    .filter(|id| tracked.get(id).is_some_and(|t| t.layer == my_layer)),
             );
             if !viewer.known.contains_key(&viewer_id) {
                 entering.push(viewer_id);
@@ -1131,6 +1889,24 @@ impl NetServer {
         }
         entering.sort_unstable();
         entering.dedup();
+        let optimized = !self.legacy;
+        let mut available = if optimized {
+            viewer.budget.refill(self.config.tick_rate)
+        } else {
+            usize::MAX
+        };
+        if optimized {
+            // Phase 35 : les apparitions attendent leur tour (les plus proches d'abord) au
+            // lieu d'arriver toutes d'un coup ; seul le joueur local apparaît tout de suite.
+            for net_id in entering.drain(..) {
+                if net_id == viewer_id {
+                    viewer.pending.insert(0, net_id);
+                } else if !viewer.pending.contains(&net_id) {
+                    viewer.pending.push(net_id);
+                }
+            }
+            entering = self.pick_spawns(viewer_id, viewer, my_position, cell, available);
+        }
         for net_id in entering {
             let Some(t) = self.tracked.get(&net_id) else {
                 continue;
@@ -1147,6 +1923,7 @@ impl NetServer {
                 Known {
                     sent: None,
                     redundant: 0,
+                    priority: 0.0,
                 },
             );
         }
@@ -1159,12 +1936,269 @@ impl NetServer {
             }
         }
 
-        // Instantané : delta, 10 Hz au loin, priorité par distance, budget d'octets.
-        let near = self.grid.cell_size();
+        // Messages fiables : un lot compressé (phase 35) ou un message par entité (phase 9).
+        let mut reliable_out: Vec<Vec<u8>> = Vec::new();
+        let (mut raw_bytes, mut wire_bytes) = (0usize, 0usize);
+        if optimized && !reliable.is_empty() {
+            let (batch, raw) = self.codec.pack_reliable(&reliable);
+            raw_bytes += raw;
+            wire_bytes += batch.len();
+            if raw >= crate::compress::COMPRESS_THRESHOLD {
+                let ratio = raw as f32 / batch.len().max(1) as f32;
+                viewer.reliable_ratio = 0.8 * viewer.reliable_ratio + 0.2 * ratio;
+            }
+            reliable_out.push(batch);
+        } else {
+            let n: usize = reliable.iter().map(Vec::len).sum();
+            raw_bytes += n;
+            wire_bytes += n;
+            reliable_out = reliable;
+        }
+
+        let (snapshot, snapshot_raw, entity_count, entity_bytes) =
+            if optimized && packed_ok && control.is_none() {
+                available =
+                    available.saturating_sub(wire_bytes + PACKET_OVERHEAD + PACKED_HEADER_BYTES);
+                self.packed_snapshot(
+                    viewer_id,
+                    viewer,
+                    my_position,
+                    my_rotation,
+                    origin,
+                    available,
+                )
+            } else {
+                self.legacy_snapshot(viewer_id, viewer, my_position, my_rotation, origin, control)
+            };
+        raw_bytes += snapshot_raw + PACKET_OVERHEAD;
+        wire_bytes += snapshot.len() + PACKET_OVERHEAD;
+        if optimized {
+            viewer.budget.spend(wire_bytes);
+        }
+        viewer
+            .stats
+            .record(self.tick, raw_bytes, wire_bytes, entity_count, entity_bytes);
+        if let ViewerKind::Remote { client_id } = viewer.kind {
+            for message in reliable_out {
+                self.server
+                    .send_message(client_id, CHANNEL_RELIABLE, message);
+            }
+            self.server
+                .send_message(client_id, CHANNEL_UNRELIABLE, snapshot);
+        }
+        wire_bytes
+    }
+
+    /// Phase 35 : choisit les apparitions en attente qui tiennent dans le budget (les plus
+    /// proches d'abord). Le reste attend les ticks suivants.
+    fn pick_spawns(
+        &self,
+        viewer_id: u32,
+        viewer: &mut Viewer,
+        my_position: Vec2,
+        cell: Cell,
+        available: usize,
+    ) -> Vec<u32> {
+        if viewer.pending.is_empty() {
+            return Vec::new();
+        }
+        let tracked = &self.tracked;
+        let known = &viewer.known;
+        viewer.pending.retain(|id| {
+            !known.contains_key(id)
+                && tracked.get(id).is_some_and(|t| {
+                    *id == viewer_id || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                })
+        });
+        let mut by_distance: Vec<(f32, u32)> = viewer
+            .pending
+            .iter()
+            .filter_map(|id| {
+                let t = tracked.get(id)?;
+                let d = if *id == viewer_id {
+                    -1.0
+                } else {
+                    t.position.distance(my_position)
+                };
+                Some((d, *id))
+            })
+            .collect();
+        let order = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+        const MAX_SPAWNS_PER_TICK: usize = 64;
+        if by_distance.len() > MAX_SPAWNS_PER_TICK {
+            by_distance.select_nth_unstable_by(MAX_SPAWNS_PER_TICK, order);
+            by_distance.truncate(MAX_SPAWNS_PER_TICK);
+        }
+        by_distance.sort_by(order);
+        // Les apparitions peuvent prendre la moitié du budget du tick ; leur taille JSON est
+        // divisée par le taux de compression observé pour ce client.
+        // Beaucoup d'apparitions en retard (arrivée dans une foule) : elles passent avant
+        // les mises à jour d'entités que le client ne connaît pas encore (3/4 du budget).
+        let share = if viewer.pending.len() > 100 {
+            0.75
+        } else {
+            0.5
+        };
+        let allowance = available as f32 * share * viewer.reliable_ratio.max(1.0);
+        let mut used = 0.0f32;
+        let mut chosen = Vec::new();
+        for (_, id) in by_distance {
+            let estimate = SPAWN_JSON_ESTIMATE as f32;
+            if !chosen.is_empty() && used + estimate > allowance && id != viewer_id {
+                break;
+            }
+            used += estimate;
+            chosen.push(id);
+        }
+        viewer.pending.retain(|id| !chosen.contains(id));
+        chosen
+    }
+
+    /// Phase 35 : instantané compact sous budget, entités choisies par importance.
+    /// Renvoie `(paquet, octets avant compression, entités, octets des entités)`.
+    fn packed_snapshot(
+        &mut self,
+        viewer_id: u32,
+        viewer: &mut Viewer,
+        my_position: Vec2,
+        my_rotation: f32,
+        origin: Vec2,
+        entity_budget: usize,
+    ) -> (Vec<u8>, usize, usize, usize) {
         let tick = self.tick;
         let mut candidates: Vec<(f32, u32)> = Vec::new();
-        for (net_id, known) in &viewer.known {
+        let mut max_coord = 0u32;
+        for (net_id, known) in &mut viewer.known {
             if *net_id == viewer_id {
+                continue;
+            }
+            let Some(t) = self.tracked.get(net_id) else {
+                continue;
+            };
+            let changed = known.sent != Some(t.key);
+            let refresh = (tick.wrapping_add(*net_id)) % REFRESH_TICKS == 0;
+            if !(changed || known.redundant > 0 || refresh) {
+                known.priority = 0.0;
+                continue;
+            }
+            let error = known.sent.map_or(4.0, |s| {
+                let dx = (t.key.0 - s.0) as f32 * POSITION_STEP;
+                let dy = (t.key.1 - s.1) as f32 * POSITION_STEP;
+                (dx * dx + dy * dy).sqrt()
+            });
+            let distance = t.position.distance(my_position);
+            known.priority += priority_gain(t.importance, distance, error);
+            let qx = zigzag(i32::from(quantize_coord(t.position.x, origin.x)));
+            let qy = zigzag(i32::from(quantize_coord(t.position.y, origin.y)));
+            max_coord = max_coord.max(qx).max(qy);
+            candidates.push((known.priority, *net_id));
+        }
+        // Estimation du coût d'une entrée, puis ajustement exact après encodage.
+        let width = bits_needed(max_coord).max(1);
+        let budget_bits = entity_budget * 8;
+        let mut keep = 0;
+        if !candidates.is_empty() && budget_bits > 0 {
+            let span = candidates.iter().map(|c| c.1).max().unwrap_or(1);
+            let mut guess = (budget_bits / (2 * width as usize + 12)).max(1);
+            for _ in 0..2 {
+                let id_bits = gamma_len(span / guess.max(1) as u32) as usize;
+                let entry = 2 * width as usize + 2 + id_bits;
+                guess = (budget_bits / entry).max(1);
+            }
+            keep = guess.min(candidates.len());
+        }
+        keep_most_important(&mut candidates, keep);
+        let mut entities: Vec<SnapshotEntity> = candidates
+            .iter()
+            .filter_map(|(_, id)| {
+                let t = self.tracked.get(id)?;
+                Some(SnapshotEntity {
+                    height: 0.0,
+                    flags: 0,
+                    net_id: *id,
+                    position: t.position,
+                    rotation: t.rotation,
+                })
+            })
+            .collect();
+        // Les moins prioritaires sortent jusqu'à tenir dans le budget.
+        let fits = |list: &[SnapshotEntity]| {
+            let mut sorted = list.to_vec();
+            sorted.sort_by_key(|e| e.net_id);
+            packed::entities_bits(&sorted, origin)
+        };
+        let mut bits = fits(&entities);
+        while bits > budget_bits && !entities.is_empty() {
+            let drop = (entities.len() / 10).max(1);
+            entities.truncate(entities.len() - drop);
+            bits = fits(&entities);
+        }
+        for e in &entities {
+            let (Some(t), Some(known)) =
+                (self.tracked.get(&e.net_id), viewer.known.get_mut(&e.net_id))
+            else {
+                continue;
+            };
+            known.priority = 0.0;
+            if known.sent == Some(t.key) {
+                known.redundant = known.redundant.saturating_sub(1);
+            } else {
+                known.redundant = REDUNDANT_SENDS;
+                known.sent = Some(t.key);
+            }
+        }
+        let count = entities.len();
+        let raw = packed::encode_packed(&Snapshot {
+            dimension: crate::protocol::SNAPSHOT_DIMENSION_2D,
+            tick,
+            ack_input: viewer.last_applied,
+            origin,
+            own: Some(SnapshotEntity {
+                height: 0.0,
+                flags: 0,
+                net_id: viewer_id,
+                position: my_position,
+                rotation: my_rotation,
+            }),
+            entities,
+            control: None,
+        });
+        let raw_len = raw.len();
+        let wire = if self.compress_snapshots && viewer.zstd_backoff == 0 {
+            let wire = self.codec.pack_unreliable(raw);
+            if wire.len() == raw_len {
+                viewer.zstd_backoff = ZSTD_BACKOFF_TICKS;
+            }
+            wire
+        } else {
+            viewer.zstd_backoff = viewer.zstd_backoff.saturating_sub(1);
+            raw
+        };
+        (wire, raw_len, count, bits.div_ceil(8))
+    }
+
+    /// Instantané de la phase 9 (format type 3, budget fixe, priorité par distance) :
+    /// gardé pour comparer avant / après (`set_legacy_replication`).
+    fn legacy_snapshot(
+        &mut self,
+        viewer_id: u32,
+        viewer: &mut Viewer,
+        my_position: Vec2,
+        my_rotation: f32,
+        origin: Vec2,
+        control: Option<ControlState>,
+    ) -> (Vec<u8>, usize, usize, usize) {
+        let controlled = control.as_ref().map(|c| c.net_id);
+        let near = self.grid.cell_size();
+        let tick = self.tick;
+        let dimension = self.dimension;
+        let (my_height, my_flags) = self
+            .tracked
+            .get(&viewer_id)
+            .map_or((0.0, 0), |t| (t.height, t.flags));
+        let mut candidates: Vec<(f32, u32)> = Vec::new();
+        for (net_id, known) in &viewer.known {
+            if *net_id == viewer_id || Some(*net_id) == controlled {
                 continue;
             }
             let Some(t) = self.tracked.get(net_id) else {
@@ -1217,6 +2251,7 @@ impl NetServer {
                 flags: t.flags,
             });
         }
+        let count = entities.len();
         let snapshot = Snapshot {
             dimension,
             tick,
@@ -1230,20 +2265,19 @@ impl NetServer {
                 flags: my_flags,
             }),
             entities,
+            control,
         }
         .encode();
-        debug_assert!(snapshot.len() <= SNAPSHOT_HEADER_BYTES_3D + SNAPSHOT_BUDGET);
-        let mut bytes = snapshot.len() + PACKET_OVERHEAD;
-        bytes += reliable.iter().map(Vec::len).sum::<usize>();
-        if let ViewerKind::Remote { client_id } = viewer.kind {
-            for message in reliable {
-                self.server
-                    .send_message(client_id, CHANNEL_RELIABLE, message);
-            }
-            self.server
-                .send_message(client_id, CHANNEL_UNRELIABLE, snapshot);
-        }
-        bytes
+        let header = if dimension == SNAPSHOT_DIMENSION_3D {
+            SNAPSHOT_HEADER_BYTES_3D
+        } else {
+            SNAPSHOT_HEADER_BYTES
+        };
+        debug_assert!(
+            snapshot.len() <= header + SNAPSHOT_BUDGET + 5 + crate::protocol::CONTROL_STATE_MAX
+        );
+        let len = snapshot.len();
+        (snapshot, len, count, len.saturating_sub(header))
     }
 
     /// Attribue les `NetId`, relève positions, cellules, disparitions et composants modifiés.
@@ -1255,11 +2289,13 @@ impl NetServer {
             Option<&Transform>,
             Option<&Transform3d>,
             bevy_ecs::query::Has<Player>,
+            Option<&NetImportance>,
+            Option<&Layer>,
         )>();
         let mut any_3d = self.config.is_3d();
-        let found: Vec<(Entity, Option<NetId>, Transform, f32, bool)> = query
+        let found: Vec<FoundEntity> = query
             .iter(world)
-            .map(|(e, _, id, t, t3, player)| {
+            .map(|(e, _, id, t, t3, player, importance, layer)| {
                 let (plane, height) = match t3 {
                     Some(t3) => {
                         any_3d = true;
@@ -1267,7 +2303,16 @@ impl NetServer {
                     }
                     None => (t.copied().unwrap_or_default(), 0.0),
                 };
-                (e, id.copied(), plane, height, player && t3.is_some())
+                (
+                    e,
+                    id.copied(),
+                    plane,
+                    height,
+                    player && t3.is_some(),
+                    player,
+                    importance.map(|i| i.0),
+                    layer.map_or(DEFAULT_LAYER, |l| l.0),
+                )
             })
             .collect();
         self.dimension = if any_3d {
@@ -1277,7 +2322,7 @@ impl NetServer {
         };
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
-        for (entity, id, transform, height, avatar) in found {
+        for (entity, id, transform, height, avatar, is_player, forced, layer) in found {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -1303,9 +2348,18 @@ impl NetServer {
                     let moving = entry.still_ticks < MOVING_HOLD_TICKS;
                     let flags = avatar_flag | if moving { FLAG_MOVING } else { 0 };
                     let key = key_of(transform.translation, height, transform.rotation, flags);
-                    if entry.cell != cell {
+                    // Un changement de couche est traité comme un changement de cellule.
+                    if entry.cell != cell || entry.layer != layer {
                         moved.push((net_id, cell));
                     }
+                    entry.layer = layer;
+                    if (entry.key.0, entry.key.1) == (key.0, key.1) {
+                        entry.idle_ticks = entry.idle_ticks.saturating_add(1);
+                    } else {
+                        entry.idle_ticks = 0;
+                    }
+                    entry.importance =
+                        forced.unwrap_or_else(|| default_importance(is_player, entry.idle_ticks));
                     entry.entity = entity;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
@@ -1334,6 +2388,9 @@ impl NetServer {
                             still_ticks: MOVING_HOLD_TICKS,
                             key,
                             cell,
+                            layer,
+                            importance: forced.unwrap_or_else(|| default_importance(is_player, 0)),
+                            idle_ticks: 0,
                         },
                     );
                 }
@@ -1359,11 +2416,17 @@ impl NetServer {
                 .replication
                 .serialize(world, registry, tracked.entity, false);
             if current != tracked.components {
-                let changed: SerializedComponents = current
+                let mut changed: SerializedComponents = current
                     .iter()
                     .filter(|(k, v)| tracked.components.get(*k) != Some(*v))
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
+                // Phase 31 : composant retiré (fin d'interaction, d'émote…) → `null`.
+                for k in tracked.components.keys() {
+                    if !current.contains_key(k) {
+                        changed.insert(k.clone(), serde_json::Value::Null);
+                    }
+                }
                 tracked.components = current;
                 if !first && !changed.is_empty() {
                     updated.insert(*net_id, changed);
@@ -1376,6 +2439,95 @@ impl NetServer {
             moved,
             removed,
         }
+    }
+
+    /// Demandes de tir reçues depuis le dernier appel (phase 35).
+    pub fn drain_fire_requests(&mut self) -> Vec<FireRequest> {
+        std::mem::take(&mut self.fire_requests)
+    }
+
+    /// Envoie le résultat d'un tir au tireur et à tous les joueurs qui voient la cible ou
+    /// le tireur. Renvoie le nombre de destinataires.
+    pub fn send_combat_event(&mut self, event: &CombatEvent) -> usize {
+        let bytes = encode_json(&ServerMessage::Combat(event.clone()));
+        let mut sent = 0;
+        for (id, viewer) in &self.viewers {
+            let ViewerKind::Remote { client_id } = viewer.kind else {
+                continue;
+            };
+            let concerned = *id == event.shooter
+                || viewer.known.contains_key(&event.shooter)
+                || event.target.is_some_and(|t| viewer.known.contains_key(&t));
+            if concerned {
+                self.server
+                    .send_message(client_id, CHANNEL_RELIABLE, bytes.clone());
+                sent += 1;
+            }
+        }
+        sent
+    }
+
+    /// Phase 35 : change le budget d'envoi (octets/s) d'un joueur / bot, ou de tous (et des
+    /// suivants) si `net_id` est `None`. Renvoie le nombre de spectateurs touchés.
+    ///
+    /// # Errors
+    /// Budget hors limites, ou joueur inconnu (avec la liste des joueurs).
+    pub fn set_client_budget(
+        &mut self,
+        bytes_per_sec: u32,
+        net_id: Option<u32>,
+    ) -> Result<usize, NetError> {
+        use crate::bandwidth::{MAX_CLIENT_BUDGET, MIN_CLIENT_BUDGET};
+        if !(MIN_CLIENT_BUDGET..=MAX_CLIENT_BUDGET).contains(&bytes_per_sec) {
+            return Err(NetError::InvalidValue {
+                what: "budget d'envoi".into(),
+                reason: format!(
+                    "{bytes_per_sec} octets/s hors limites ({MIN_CLIENT_BUDGET} à {MAX_CLIENT_BUDGET})"
+                ),
+            });
+        }
+        match net_id {
+            Some(id) => {
+                let Some(viewer) = self.viewers.get_mut(&id) else {
+                    let known: Vec<String> =
+                        self.viewers.keys().take(50).map(u32::to_string).collect();
+                    return Err(NetError::InvalidValue {
+                        what: "joueur".into(),
+                        reason: format!(
+                            "entité {id} introuvable ; joueurs et bots existants : {}",
+                            known.join(", ")
+                        ),
+                    });
+                };
+                viewer.budget.bytes_per_sec = bytes_per_sec;
+                Ok(1)
+            }
+            None => {
+                self.config.client_budget_bytes_per_sec = bytes_per_sec;
+                for viewer in self.viewers.values_mut() {
+                    viewer.budget.bytes_per_sec = bytes_per_sec;
+                }
+                Ok(self.viewers.len())
+            }
+        }
+    }
+
+    /// Phase 35 : revient à la réplication de la phase 9 (format type 3, budget fixe de
+    /// 700 o par tick, sans compression) pour comparer avant / après.
+    pub fn set_legacy_replication(&mut self, legacy: bool) {
+        self.legacy = legacy;
+    }
+
+    /// `true` si la réplication de la phase 9 est active.
+    #[must_use]
+    pub fn legacy_replication(&self) -> bool {
+        self.legacy
+    }
+
+    /// Active / coupe la tentative de compression zstd des instantanés (les lots fiables
+    /// restent compressés).
+    pub fn set_snapshot_compression(&mut self, enabled: bool) {
+        self.compress_snapshots = enabled;
     }
 
     /// Coupe toutes les connexions (arrêt propre du serveur).

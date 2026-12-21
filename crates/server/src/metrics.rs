@@ -126,6 +126,8 @@ pub struct ServerMetrics {
     pub within_targets: bool,
     /// Sauvegarde des joueurs (phase 10), `null` si elle n'est pas branchée.
     pub persistence: Option<crate::PersistMetrics>,
+    /// Monde modifiable (phase 29) : objets, bots bâtisseurs, sauvegarde.
+    pub building: crate::BuildingMetrics,
 }
 
 impl ServerMetrics {
@@ -152,6 +154,7 @@ impl ServerMetrics {
             kb_total: round2(kb_per_client_avg * viewers as f64),
             within_targets: tick_ms_avg < 25.0 && kb_per_client_max < 20.0,
             persistence: server.persistence.as_ref().map(crate::Persistence::metrics),
+            building: server.building.metrics(&server.engine.world),
         }
     }
 }

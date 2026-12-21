@@ -1,25 +1,27 @@
-//! Achats et crédits en monnaie virtuelle, décidés par le serveur.
+//! Achats en monnaie virtuelle, décidés par le serveur.
 //!
-//! Chaque opération devient une [`Command`] `Batch` (solde + inventaire) : elle passe par
-//! l'historique (annulable, journalisée avec sa source) comme toute modification du monde.
-//! Le client n'envoie qu'une demande ; seul le serveur appelle ces fonctions.
+//! La boutique ne garde aucun état à elle : elle débite le porte-monnaie et remplit
+//! l'inventaire du gameplay (`se_gameplay::Wallet`, `se_gameplay::Inventory`, phase 48) dans une
+//! seule transaction. L'achat est noté au grand livre (pièces détruites, objets créés), donc
+//! l'audit de l'économie reste exact, et il devient une [`Command`] `Batch` : annulable avec
+//! `undo` et journalisée avec sa source. Le client n'envoie qu'une demande.
 
 use bevy_ecs::world::World;
 use se_command::{Command, CommandHistory, CommandSource, EntityId, entity_by_id, existing_ids};
 use se_ecs::ComponentRegistry;
+use se_gameplay::{GameplayError, ItemStack, Tx, Wallet, add_coins, give, note_destroyed, publish};
 use serde::Serialize;
-use serde_json::to_value;
+use serde_json::json;
 
 use crate::catalog::StoreCatalog;
 use crate::error::StoreError;
-use crate::wallet::{INVENTORY_COMPONENT, Inventory, WALLET_COMPONENT, Wallet};
 
 /// Demande d'achat : qui, quoi, combien, quand.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurchaseOrder {
     /// Acheteur.
     pub buyer: EntityId,
-    /// Objet.
+    /// Objet du catalogue (même identifiant que l'objet du gameplay reçu).
     pub item: String,
     /// Quantité (≥ 1).
     pub quantity: u32,
@@ -49,51 +51,36 @@ pub struct Receipt {
     pub item: String,
     /// Quantité.
     pub quantity: u32,
-    /// Prix total.
-    pub price: u64,
+    /// Prix total (pièces).
+    pub price: i64,
     /// Solde avant.
-    pub balance_before: u64,
+    pub balance_before: i64,
     /// Solde après.
-    pub balance_after: u64,
+    pub balance_after: i64,
     /// Quantité possédée après l'achat.
-    pub owned_after: u32,
+    pub owned_after: u64,
 }
 
-fn find(world: &mut World, id: EntityId) -> Result<bevy_ecs::entity::Entity, StoreError> {
-    entity_by_id(world, id).map_err(|_| {
-        let ids = existing_ids(world);
-        StoreError::Entity(format!(
-            "entité {} introuvable ; IDs existants : {}",
-            id.0,
-            if ids.is_empty() {
-                "aucun".to_owned()
-            } else {
-                ids.iter()
-                    .map(|i| i.0.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            }
-        ))
-    })
-}
-
-fn set(id: EntityId, name: &str, value: serde_json::Value) -> Command {
-    Command::SetComponent {
-        id,
-        name: name.into(),
-        value,
+fn game_err(err: GameplayError) -> StoreError {
+    match err {
+        GameplayError::NoEntity { id } => {
+            StoreError::Entity(format!("entité {id} introuvable (acheteur)"))
+        }
+        other => StoreError::Invalid(other.to_string()),
     }
 }
 
-/// Prépare l'achat décrit par `order`.
+/// Prépare l'achat décrit par `order` : renvoie la commande (non exécutée), les événements
+/// du gameplay à publier et le reçu.
 ///
 /// # Errors
-/// Objet inconnu, offre fermée ou limite atteinte, argent réel seulement, solde insuffisant.
+/// Objet inconnu, offre fermée ou limite atteinte, argent réel seulement, solde insuffisant,
+/// objet absent des données du gameplay, inventaire plein.
 pub fn plan_purchase(
     world: &mut World,
     catalog: &StoreCatalog,
     order: &PurchaseOrder,
-) -> Result<(Command, Receipt), StoreError> {
+) -> Result<(Command, Vec<se_gameplay::GameEvent>, Receipt), StoreError> {
     let (id, item, quantity, now) = (order.buyer, order.item.as_str(), order.quantity, order.now);
     if quantity == 0 {
         return Err(StoreError::Invalid(
@@ -117,88 +104,68 @@ pub fn plan_purchase(
             reason,
         });
     }
-    let entity = find(world, id)?;
-    let wallet = world.get::<Wallet>(entity).copied().unwrap_or_default();
-    let mut inventory = world.get::<Inventory>(entity).cloned().unwrap_or_default();
-    let owned = inventory.count(item);
+    let price = unit
+        .checked_mul(u64::from(quantity))
+        .and_then(|p| i64::try_from(p).ok())
+        .ok_or_else(|| StoreError::Invalid("prix total trop grand".into()))?;
+
+    if entity_by_id(world, id).is_err() {
+        let ids = existing_ids(world);
+        let list = if ids.is_empty() {
+            "aucun".to_owned()
+        } else {
+            ids.iter()
+                .map(|i| i.0.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        return Err(StoreError::Entity(format!(
+            "acheteur : entité {} introuvable ; IDs existants : {list}",
+            id.0
+        )));
+    }
+    let mut tx = Tx::new(world, format!("achat de {quantity} × « {item} » ({price})"));
+    tx.check(id).map_err(game_err)?;
+    let before = tx.get::<Wallet>(id).map_err(game_err)?.unwrap_or_default();
+    let owned = tx
+        .get::<se_gameplay::Inventory>(id)
+        .map_err(game_err)?
+        .map_or(0, |inv| inv.count(item));
     if let Some(max) = entry.limited.as_ref().and_then(|l| l.max_per_player)
-        && owned.saturating_add(quantity) > max
+        && owned.saturating_add(u64::from(quantity)) > u64::from(max)
     {
         return Err(StoreError::Unavailable {
             item: item.into(),
             reason: format!("limite de {max} par joueur atteinte (déjà possédé : {owned})"),
         });
     }
-    let price = unit
-        .checked_mul(u64::from(quantity))
-        .ok_or_else(|| StoreError::Invalid("prix total trop grand".into()))?;
-    if wallet.balance < price {
+    if before.coins < price {
         return Err(StoreError::InsufficientFunds {
-            balance: wallet.balance,
+            balance: before.coins,
             price,
             currency: catalog.currency.name.clone(),
         });
     }
-    let after = Wallet {
-        balance: wallet.balance - price,
-    };
-    let owned_after = owned.saturating_add(quantity);
-    inventory.items.insert(item.into(), owned_after);
-    let command = Command::Batch {
-        label: format!("achat de {quantity} × « {item} » ({price})"),
-        commands: vec![
-            set(id, WALLET_COMPONENT, to_value(after).unwrap_or_default()),
-            set(
-                id,
-                INVENTORY_COMPONENT,
-                to_value(&inventory).unwrap_or_default(),
-            ),
-        ],
-    };
+    add_coins(&mut tx, id, -price).map_err(game_err)?;
+    note_destroyed(&mut tx, &[], price.unsigned_abs());
+    give(&mut tx, id, &[ItemStack::new(item, quantity)]).map_err(game_err)?;
+    tx.emit(
+        "store_purchase",
+        json!({ "entity": id.0, "item": item, "quantity": quantity, "price": price }),
+    );
+    let (command, events) = tx.finish().into_command();
+    let command =
+        command.ok_or_else(|| StoreError::Invalid("achat vide (rien à modifier)".into()))?;
     let receipt = Receipt {
         entity: id.0,
         item: item.into(),
         quantity,
         price,
-        balance_before: wallet.balance,
-        balance_after: after.balance,
-        owned_after,
+        balance_before: before.coins,
+        balance_after: before.coins - price,
+        owned_after: owned.saturating_add(u64::from(quantity)),
     };
-    Ok((command, receipt))
-}
-
-/// Prépare un crédit (montant positif) ou un débit (négatif) de monnaie virtuelle.
-/// Renvoie la commande et le nouveau solde.
-///
-/// # Errors
-/// Entité absente, débit supérieur au solde.
-pub fn plan_grant(
-    world: &mut World,
-    id: EntityId,
-    amount: i64,
-) -> Result<(Command, u64), StoreError> {
-    let entity = find(world, id)?;
-    let wallet = world.get::<Wallet>(entity).copied().unwrap_or_default();
-    let balance = if amount >= 0 {
-        wallet.balance.saturating_add(amount.unsigned_abs())
-    } else {
-        wallet
-            .balance
-            .checked_sub(amount.unsigned_abs())
-            .ok_or_else(|| {
-                StoreError::Invalid(format!(
-                    "débit de {} refusé : solde {}",
-                    amount.unsigned_abs(),
-                    wallet.balance
-                ))
-            })?
-    };
-    let command = set(
-        id,
-        WALLET_COMPONENT,
-        to_value(Wallet { balance }).unwrap_or_default(),
-    );
-    Ok((command, balance))
+    Ok((command, events, receipt))
 }
 
 /// Achète et exécute la commande dans l'historique (annulable avec `undo`).
@@ -213,10 +180,11 @@ pub fn purchase(
     catalog: &StoreCatalog,
     order: &PurchaseOrder,
 ) -> Result<Receipt, StoreError> {
-    let (command, receipt) = plan_purchase(world, catalog, order)?;
+    let (command, events, receipt) = plan_purchase(world, catalog, order)?;
     history
         .execute(world, registry, source, command)
         .map_err(|e| StoreError::Entity(e.to_string()))?;
+    publish(world, events);
     Ok(receipt)
 }
 

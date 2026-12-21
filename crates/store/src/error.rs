@@ -31,9 +31,9 @@ pub enum StoreError {
     #[error("solde insuffisant : solde {balance} {currency}, prix {price} {currency}")]
     InsufficientFunds {
         /// Solde actuel.
-        balance: u64,
+        balance: i64,
         /// Prix total demandé.
-        price: u64,
+        price: i64,
         /// Nom de la monnaie.
         currency: String,
     },

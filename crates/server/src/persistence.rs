@@ -51,7 +51,6 @@ impl Persistence {
     /// Recherche des sessions par jeton, pour [`se_net::NetServer::set_session_loader`].
     /// Une erreur de la base est affichée et traitée comme « session inconnue » : le joueur
     /// entre quand même, au point d'apparition.
-    #[must_use]
     pub fn loader(&self) -> SessionLoader {
         let saver = Arc::clone(&self.saver);
         Box::new(move |token| match saver.load(token) {
@@ -82,6 +81,14 @@ impl Persistence {
     /// Écrit un joueur qui vient de partir, sans attendre le lot (non bloquant).
     pub fn save_now(&self, session: &PlayerSession) {
         self.saver.save_now(record_of(session));
+    }
+
+    /// Supprime un joueur de la base (RGPD, phase 41). Renvoie `true` s'il existait.
+    ///
+    /// # Errors
+    /// Base injoignable.
+    pub fn delete(&self, token: &str) -> Result<bool> {
+        Ok(self.saver.delete(token)?)
     }
 
     /// Écrit tout ce qui est en attente et attend la fin (arrêt du serveur).

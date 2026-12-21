@@ -1,0 +1,29 @@
+#pragma code_page(65001)
+1 ICON "@DIR@/windows/setup.ico"
+1 24 "@DIR@/windows/setup.manifest"
+
+1 VERSIONINFO
+FILEVERSION @V1@,@V2@,@V3@,0
+PRODUCTVERSION @V1@,@V2@,@V3@,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040C04B0"
+    BEGIN
+      VALUE "CompanyName", "SimpleGames"
+      VALUE "FileDescription", "SimpleEngine Setup"
+      VALUE "FileVersion", "@VERSION@"
+      VALUE "InternalName", "simpleengine-setup"
+      VALUE "LegalCopyright", "SimpleGames. GPL v3 + exception Jeux libres"
+      VALUE "OriginalFilename", "simpleengine-setup.exe"
+      VALUE "ProductName", "SimpleEngine"
+      VALUE "ProductVersion", "@VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x040C, 1200
+  END
+END
