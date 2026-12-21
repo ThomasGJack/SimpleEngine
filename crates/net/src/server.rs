@@ -1541,6 +1541,25 @@ impl NetServer {
         (net_id, entity)
     }
 
+    /// Nom libre parmi les joueurs présents : « Ana » devient « Ana (2) » si une autre Ana
+    /// joue déjà. L'anti-triche, les sanctions et les commandes d'admin désignent un joueur par
+    /// son nom : deux joueurs homonymes y seraient confondus.
+    fn unique_name(&self, name: String) -> String {
+        let taken: std::collections::HashSet<String> = self
+            .viewers
+            .values()
+            .map(|v| v.name.to_lowercase())
+            .collect();
+        if !taken.contains(&name.to_lowercase()) {
+            return name;
+        }
+        let base: String = name.chars().take(24).collect();
+        (2u32..)
+            .map(|n| format!("{base} ({n})"))
+            .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+            .unwrap_or(name)
+    }
+
     fn accept(
         &mut self,
         client_id: u64,
@@ -1561,6 +1580,7 @@ impl NetServer {
         } else {
             name
         };
+        let name = self.unique_name(name);
         // Phase 34 : joueur transféré depuis un autre shard (son avatar existe déjà ici).
         if let Some(t) = &token
             && self.arrivals.contains_key(t)
@@ -1610,7 +1630,11 @@ impl NetServer {
         if resumed && self.config.respawn_mode == RespawnMode::Spawn {
             session.position = spawn_point(spawn, session.color_index);
         }
-        let (position, color) = (session.position, player_color(session.color_index));
+        let (mut position, color) = (session.position, player_color(session.color_index));
+        // Phase 65 : jamais d'arrivée dans un mur (point décalé, ville qui a changé).
+        if let Some(rule) = &self.walk_rule {
+            position = rule(position, position);
+        }
         let (net_id, entity) = self.spawn_avatar(world, &name, position, color, client_id);
         let ring = self.ring_len();
         self.viewers.insert(
