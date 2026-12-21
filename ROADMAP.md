@@ -551,6 +551,35 @@ Principes communs au bloc :
 - **Validé si :** sur un GPU RT, reflets, AO et ombres douces sont visibles et débruités, le path tracing converge quand la caméra est immobile ; le préréglage haut tient 60 FPS en 1080p sur GPU dédié récent (RTX 5070 Ti) ; sur un GPU sans RT, les mêmes réglages donnent le rendu classique sans erreur.
 - **Fait :** RTX 5070 Ti (pilote 621.40, Vulkan), banc `--example rayons`, 400 objets en 1080p : classique 1,71 ms, haut + RT (mi-résolution) 1,64 ms (le RT remplace SSAO et SSR, coût équivalent), ultra + RT 3,00 ms (333 FPS), path tracing temps réel 2,74 ms ; 2000 objets en 1440p : 2,73 / 2,77 / 4,69 / 4,07 ms. Tests `crates/render/tests/rayons.rs` et `crates/client/tests/rayons_mcp.rs` verts sur la 5070 Ti, sur lavapipe et avec `SE_RAYTRACING=off` (repli). Limites : le path tracing temps réel utilise la couleur de base des instances (pas de textures ni de lampes ponctuelles) ; DLSS et génération d'images restent hors de cette phase.
 
+## Bloc Y — Suites : fiabilité et finitions
+
+*(Ajouté le 21 décembre 2026 à la demande du mainteneur : les défauts et idées repérés en route, qui n'avaient pas encore de phase. Sources : audit de fiabilité de `main` et diagnostics de la PR 142.)*
+
+### [ ] Phase 105 — Captures et occlusion fidèles
+- **Livrables :** une capture isolée (`screenshot`, images de référence) repart d'un historique vierge (TAA, adaptation d'exposition, Lueur) au lieu de garder celui de la capture précédente (la remise à zéro du numéro d'image a ramené l'écart de 520 à environ 200 pixels sur un vrai GPU ; l'état restant est à identifier) ; cause de l'écart d'image de l'occlusion Hi-Z (phase 93) trouvée et corrigée : 53 pixels changent sur la RTX 5070 Ti alors qu'elle ne doit cacher que des objets invisibles ; la réponse de `set_render_effect` ne reprend plus le message d'une commande précédente (« entité 4 créée »).
+- **Validé si :** sur un vrai GPU, deux captures de suite de la même scène sont identiques (seuil du test `scene3d` ramené de 300 à 0 pixel) ; la même image est rendue avec et sans occlusion (le test `tamis_ombres` la réactive) ; `set_render_effect` ne décrit que son propre effet.
+
+### [ ] Phase 106 — Voûte (ciel moins cher)
+- **Livrables :** atmosphère par tables précalculées (transmittance, diffusion multiple, vue du ciel), nuages en résolution réduite avec reprojection temporelle, ciel rendu en demi-résolution ; réglages dans les préréglages de qualité.
+- **Validé si :** le ciel avec nuages coûte au moins deux fois moins qu'avant (environ 7 ms sur Radeon 780M avant la phase), sans traînée visible quand la caméra tourne ou que l'heure change.
+- **État :** idée gardée par le mainteneur, à ne lancer que sur sa demande.
+
+### [ ] Phase 107 — Socle : fin de l'audit de fiabilité
+- **Livrables :** la CI de `main` n'est plus annulée par la fusion suivante (`cancel-in-progress` réservé aux PR) ; argent et quantités calculés sans dépassement d'entier (`checked_add`, `overflow-checks` pour le serveur distribué) ; tests unitaires des règles d'inventaire, d'artisanat et d'économie de `se_gameplay`, et de l'éditeur ; fuzzing des décodeurs réseau et des chargeurs `.sescene` et `.semod` ; symboles de debug allégés en développement (la compilation des tests remplit 60 Go) ; jeton MCP comparé en temps constant ; dépendances signalées par `cargo audit` (abandonnées ou non sûres) remplacées ou justifiées ; essai à la main sous Windows de la confirmation de fermeture, de la restauration de l'autosave et de l'arrêt du serveur.
+- **Validé si :** un gain d'argent qui dépasserait la limite est refusé avec un message clair ; une heure de fuzzing par cible sans plantage ; deux fusions rapprochées donnent chacune un résultat de CI sur `main` ; les trois essais Windows sont réussis.
+
+## Bloc Z — Premiers pas : la version 0.2 pour débutants
+
+*(Ajouté le 21 décembre 2026 : la v0.2 vise les débutants. Aujourd'hui, créer un projet ou ouvrir un exemple demande un terminal.)*
+
+### [ ] Phase 108 — Nouveau projet et modèles de jeu
+- **Livrables :** assistant « Nouveau projet » dans l'éditeur et le hub (nom, dossier, modèle), modèles 2D, 3D et multijoueur jouables dès la création ; liste des projets récents ; bouton « Ouvrir un exemple » ; un `.seproj` à double-cliquer pour chaque exemple ; création de projet par MCP.
+- **Validé si :** sans terminal, depuis une installation neuve, un débutant crée un projet à partir de chacun des trois modèles, le lance et le modifie en moins de 5 minutes.
+
+### [ ] Phase 109 — Tutoriels et aide aux débutants
+- **Livrables :** tutoriel interactif dans l'éditeur (premier objet, premier script, premier build) ; tutoriels du wiki réécrits sans terminal, un par modèle de jeu ; page « Créer son jeu de zéro » ; page « Ça ne marche pas » (carte graphique non prise en charge, pilote, antivirus, SmartScreen) ; nouveaux exemples commentés (3D, multijoueur, véhicules ou survie).
+- **Validé si :** une personne qui n'a jamais codé termine le tutoriel et obtient un petit jeu compilé, sans aide extérieure.
+
 ---
 
 ## Jalons
@@ -572,3 +601,4 @@ Principes communs au bloc :
 | Technos maison | 85 | Nos équivalents libres des technologies AAA |
 | Jeux moddables | 90 | Les jeux SE accueillent des mods, en solo et en multijoueur |
 | Moteur affûté | 103 | Tout le moteur hors rendu mesuré et optimisé |
+| Version 0.2 | 109 | Un débutant crée son premier jeu sans terminal |
