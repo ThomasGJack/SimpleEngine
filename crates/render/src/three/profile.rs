@@ -47,6 +47,10 @@ pub struct RenderProfile {
     pub main_small: u32,
     /// Instances dessinées par la caméra avec un niveau de détail simplifié (phase 92).
     pub main_lod: u32,
+    /// Carrés lointains fusionnés (HLOD) dessinés (phase 92).
+    pub hlod_cells: u32,
+    /// Objets remplacés par ces carrés fusionnés (non comptés dans `instances`).
+    pub hlod_merged: u32,
     /// Instances dessinées dans toutes les cartes d'ombre.
     pub shadow_drawn: u32,
     /// Instances écartées des cartes d'ombre.
@@ -74,7 +78,7 @@ impl RenderProfile {
     #[must_use]
     pub fn summary(&self) -> String {
         let mut s = format!(
-            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}), ombres {} (écartés {}), sondes {} (écartés {}), {} vues, {} appels, {} triangles",
+            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}), ombres {} (écartés {}), sondes {} (écartés {}), {} vues, {} appels, {} triangles, HLOD {} carrés pour {} objets",
             self.cpu_ms,
             if self.gpu_timing {
                 format!("{:.2} ms", self.gpu_ms)
@@ -93,6 +97,8 @@ impl RenderProfile {
             self.views,
             self.draw_calls,
             self.triangles,
+            self.hlod_cells,
+            self.hlod_merged,
         );
         if !self.cpu_stages.is_empty() {
             s.push_str("\n CPU :");

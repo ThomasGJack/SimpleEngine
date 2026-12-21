@@ -4,7 +4,7 @@
 //! `cargo run --release -p se_render --example tamis -- [--scene dense|ville]
 //! [--objects N] [--low|--high] [--size 1920x1080] [--fsr 0.67] [--no-cull]
 //! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]
-//! [--detail] [--no-lod]`
+//! [--detail] [--no-lod] [--no-hlod]`
 //!
 //! - `dense` : 1000 cubes opaques serrés devant la caméra (banc de la phase 75).
 //! - `ville` : `--objects` objets (50 000 par défaut) sur une ville de 1 km, caméra dans
@@ -15,6 +15,7 @@
 //! - `--detail` (phase 92) : le mobilier de la ville devient des objets détaillés (rochers
 //!   et bornes lisses de 2 000 à 4 600 triangles) au lieu de cubes.
 //! - `--no-lod` : toujours le modèle complet (référence « avant » de la phase 92).
+//! - `--no-hlod` : pas de fusion des carrés lointains (HLOD).
 
 use std::time::Instant;
 
@@ -234,6 +235,9 @@ fn main() -> Result<()> {
     if has("--no-lod") {
         post.culling.lod_error_px = 0.0;
     }
+    if has("--no-hlod") {
+        post.culling.hlod_distance = 0.0;
+    }
     let scene = value("--scene").unwrap_or_else(|| "dense".to_owned());
     let objects: usize = value("--objects")
         .and_then(|s| s.parse().ok())
@@ -290,6 +294,24 @@ fn main() -> Result<()> {
         frame.continuous = continuous && i > 0;
         renderer.draw_3d(&frame)?;
         renderer.gpu().wait_idle()?;
+    }
+    // Phase 92 : les carrés lointains se fusionnent (HLOD) au fil des images ; on attend
+    // qu'il n'y en ait plus de nouveaux pendant 10 images (400 images au plus).
+    if continuous && frame.post.culling.hlod_distance > 0.0 {
+        let t = Instant::now();
+        let (mut last, mut calm, mut n) = (0, 0, 0);
+        while calm < 10 && n < 400 {
+            renderer.draw_3d(&frame)?;
+            let cells = renderer.gpu_and_renderer_3d()?.1.profile().hlod_cells;
+            calm = if cells == last { calm + 1 } else { 0 };
+            last = cells;
+            n += 1;
+        }
+        renderer.gpu().wait_idle()?;
+        println!(
+            "HLOD : {last} carrés fusionnés en {n} images ({:.0} ms)",
+            t.elapsed().as_secs_f64() * 1000.0
+        );
     }
     let begin = Instant::now();
     for _ in 0..frames {

@@ -338,6 +338,9 @@ overrides!(
         lod_error_px: f32,
         /// Phase 92 : tolérance des ombres et des sondes (× `lod_error_px`).
         shadow_lod_scale: f32,
+        /// Phase 92 : distance (m) au-delà de laquelle les objets immobiles d'un carré de
+        /// 64 m sont fusionnés (HLOD ; 0 = jamais).
+        hlod_distance: f32,
     }
 );
 

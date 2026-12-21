@@ -23,6 +23,7 @@ mod crowd;
 mod crowd_gpu;
 mod cull;
 mod effects;
+mod hlod;
 mod light;
 mod lighting;
 mod lights_gpu;
@@ -56,6 +57,7 @@ pub use effects::{
     DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
     StyleMode, StyleSettings,
 };
+pub use hlod::{HLOD_CELL, hlod_cell};
 pub use light::DirectionalLight;
 pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,

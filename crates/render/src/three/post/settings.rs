@@ -494,6 +494,9 @@ pub struct Culling {
     /// Phase 92 : tolérance des ombres et des sondes, multipliée par `lod_error_px` (leurs
     /// niveaux sont plus grossiers que ceux de la caméra).
     pub shadow_lod_scale: f32,
+    /// Phase 92 : au-delà de cette distance (mètres), les objets immobiles d'un carré de
+    /// 64 m sont fusionnés en un seul maillage (HLOD ; 0 = jamais).
+    pub hlod_distance: f32,
 }
 
 impl Default for Culling {
@@ -504,6 +507,7 @@ impl Default for Culling {
             shadow_min_texels: 1.5,
             lod_error_px: 1.0,
             shadow_lod_scale: 2.0,
+            hlod_distance: 250.0,
         }
     }
 }
@@ -644,6 +648,7 @@ impl PostSettings {
                     shadow_min_texels: 2.0,
                     lod_error_px: 2.0,
                     shadow_lod_scale: 3.0,
+                    hlod_distance: 150.0,
                     ..base.culling
                 },
                 bloom: Bloom {
@@ -744,6 +749,7 @@ impl PostSettings {
                     shadow_min_texels: 1.0,
                     lod_error_px: 0.5,
                     shadow_lod_scale: 1.5,
+                    hlod_distance: 400.0,
                     ..base.culling
                 },
                 lueur: Lueur {
@@ -855,6 +861,7 @@ impl PostSettings {
         s.culling.shadow_min_texels = finite_or(s.culling.shadow_min_texels, 1.5).clamp(0.0, 64.0);
         s.culling.lod_error_px = finite_or(s.culling.lod_error_px, 1.0).clamp(0.0, 64.0);
         s.culling.shadow_lod_scale = finite_or(s.culling.shadow_lod_scale, 2.0).clamp(1.0, 16.0);
+        s.culling.hlod_distance = finite_or(s.culling.hlod_distance, 250.0).clamp(0.0, 100_000.0);
         s.shadows.cascades = s.shadows.cascades.clamp(1, 4);
         s.shadows.resolution = s.shadows.resolution.clamp(512, 4096).next_power_of_two();
         s.shadows.distance = finite_or(s.shadows.distance, 60.0).clamp(5.0, 2000.0);
