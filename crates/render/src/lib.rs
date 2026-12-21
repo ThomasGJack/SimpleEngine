@@ -25,6 +25,7 @@ mod color_filter;
 mod error;
 mod filter;
 mod gpu;
+mod gpu_timer;
 pub mod ktx2;
 mod offscreen;
 mod sprite;
@@ -33,14 +34,16 @@ mod three;
 mod window;
 
 pub use camera::Camera2d;
-pub use color_filter::{
-    ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
-    apply_color_matrix, filter_image,
-};
+pub use color_filter::filter_image;
 pub use error::RenderError;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
+pub use gpu_timer::GpuTimer;
 pub use offscreen::OffscreenRenderer;
+pub use se_color::{
+    ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
+    apply_color_matrix,
+};
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
