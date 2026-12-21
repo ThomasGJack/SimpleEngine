@@ -5,7 +5,8 @@ et comment brancher un runner interne.
 
 ## Ce que fait la CI
 
-`.github/workflows/ci.yml`, à chaque pull request vers `main` et à chaque push sur `main` :
+`.github/workflows/ci.yml`, à chaque pull request vers `main` qui n'est pas en brouillon, à
+chaque push sur `main` et sur demande (« Run workflow ») :
 
 | Job | Machine | Contenu |
 |---|---|---|
@@ -37,6 +38,32 @@ beaucoup plus vite. Le premier build complet est un peu plus long.
 Sur les machines GitHub, `Swatinem/rust-cache` garde les dépendances compilées. Seul `main`
 écrit le cache ; les PR le relisent, ce qui évite que vingt PR se chassent les unes les autres
 dans la limite de 10 Go.
+
+## Flux de travail : une PR d'intégration, une CI à la fin
+
+Pour ne plus attendre la CI de dizaines de PR en parallèle, le travail passe par **une seule PR
+d'intégration ouverte à la fois** (branche `chore/integration-lot-<N>`, PR en brouillon vers
+`main`) :
+
+1. **On ajoute tout dans la même PR.** Chaque piste fusionne son travail (optimisations, ajouts,
+   suppressions) dans la branche d'intégration, ou pousse une branche courte que l'on y fusionne.
+   Les conflits se règlent dans la branche d'intégration, pas dans `main`.
+2. **Pas de CI GitHub tant que la PR est en brouillon.** Les workflows `ci.yml`,
+   `release-unix.yml` et `release-windows.yml` ignorent les PR en brouillon : un push ne lance
+   rien.
+3. **On compile et on teste en local** : `scripts/ci.sh` ou `scripts/ci.ps1` (format, clippy,
+   nextest, doctests), sur le PC fixe pour les grosses compilations. Seuls les tests du crate
+   touché pendant qu'on corrige, le workspace complet avant de déclarer son travail fini.
+4. **Quand il n'y a plus rien à ajouter et aucun bug connu**, on lance la CI complète une seule
+   fois : marquer la PR « prête » (événement `ready_for_review`) ou, depuis le PC fixe,
+   `gh workflow run CI --ref chore/integration-lot-<N> -f runner=se-interne`. Avec
+   `SE_RUNNER_PR=se-interne`, le job « Clippy et tests » d'une PR prête tourne sur le PC fixe.
+5. **CI verte → fusion** dans `main` par un **commit de fusion** (pas squash), pour garder
+   l'historique de chaque piste. On supprime la branche et on ouvre le lot suivant.
+
+Un correctif urgent peut encore passer par sa propre petite PR, marquée prête tout de suite.
+Après la fusion, la CI repasse une fois sur `main` (elle remplit le cache et vérifie le
+résultat de la fusion).
 
 ## Runner interne (PC fixe)
 

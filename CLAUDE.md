@@ -21,7 +21,8 @@ SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust,
 - **`INDEX.md` est mis à jour dans le même commit** dès qu'un module ou une fonction publique est ajouté ou déplacé.
 - Une phase n'est terminée que si son **critère de validation** (`ROADMAP.md`) est rempli et testé ; on coche alors la phase.
 - La section « Non publié » de [`CHANGELOG.md`](CHANGELOG.md) décrit le changement.
-- Branche nommée d'après le sujet (`phase-68-dialogue`, `fix-installeur-raccourcis`…), une pull request par sujet vers `main`, en suivant `.github/pull_request_template.md`.
+- Branche nommée d'après le sujet (`phase-68-dialogue`, `fix/installeur-raccourcis`…). Le travail rejoint la **PR d'intégration** en cours (branche `chore/integration-lot-<N>`, en brouillon vers `main`, qui suit `.github/pull_request_template.md`) au lieu d'ouvrir une PR par sujet.
+- **Pas de CI GitHub à chaque push** : une PR en brouillon ne lance aucun job. On compile et on teste en local (PC fixe pour les grosses compilations) ; la CI complète ne part qu'une fois, quand la PR d'intégration est terminée et sans bug connu, puis on fusionne. Détails : [`docs/ci.md`](docs/ci.md), « Flux de travail ».
 
 ---
 
