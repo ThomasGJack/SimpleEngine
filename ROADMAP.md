@@ -368,9 +368,10 @@ Principes communs au bloc :
 
 *(Ajouté le 20 décembre 2026, validé par le mainteneur : nos propres technologies, avec nos noms, libres et forkables sous la licence du moteur. Aucun code ni nom repris d'Epic. Dans le code, les identifiants restent en anglais ; le nom de marque sert dans les docs, l'éditeur et le MCP.)*
 
-### [ ] Phase 70 — Lueur (éclairage global dynamique)
+### [x] Phase 70 — Lueur (éclairage global dynamique)
 - **Livrables :** GI logicielle temps réel sans carte RT (scène simplifiée en champs de distance + traçage écran), **cache de radiance** (rebonds multiples stables), **cache monde** (éclairage des zones hors écran et lointaines), reflets diffus et brillants ; utilise le RT matériel s'il existe (phase 24) ; repli sur les sondes DDGI (phase 20) sur petit PC ; réglages et état par MCP.
 - **Validé si :** un intérieur éclairé seulement par une fenêtre suit le cycle jour/nuit sans précalcul, une porte qui s'ouvre change la lumière en moins d'une seconde, 60 FPS en « moyen » sur GPU moyen.
+- **Fait :** tests `crates/render/tests/lueur.rs` (fenêtre de 0 h à 21 h en logiciel et RT matériel, volet ouvert en 0,28 s et fermé en 0,62 s) ; 61,7 FPS en 1080p sur Radeon 780M (iGPU, sous un GPU moyen) avec FSR 0,67 et une cascade, critère validé ainsi par le mainteneur. Rayons dans le champ de distance ou la TLAS ; pas de traçage écran.
 
 ### [ ] Phase 71 — Myriade (des milliers de lumières ombrées)
 - **Livrables :** lumières en grappes (clustered), échantillonnage stochastique des lumières, ombres par lancer de rayons ou cartes virtuelles, débruitage temporel ; plus de limite de 8 lumières ponctuelles ; lumières pilotées par MCP et Luau.

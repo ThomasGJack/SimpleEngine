@@ -11,6 +11,7 @@
 //!
 //! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
 //! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
+//! Phase 70 : Lueur, éclairage global dynamique ([`LueurStats`], réglages [`Lueur`]).
 
 mod animation;
 mod builtin;
@@ -21,6 +22,7 @@ mod effects;
 mod light;
 mod lighting;
 mod lights_gpu;
+mod lueur;
 mod massive;
 mod material;
 mod model;
@@ -51,6 +53,10 @@ pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
     ProbeGrid, ReflectionProbe,
 };
+pub use lueur::{
+    FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
+    LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, LueurCascade, LueurLayout, LueurStats, MeshField,
+};
 pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
@@ -63,8 +69,8 @@ pub use nature::{
 };
 pub use post::{
     AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
-    MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
-    Tonemap, Vignette,
+    Lueur, LueurMode, MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows,
+    SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
 };
 pub use raytrace::PathTraceSettings;
 pub use renderer::{

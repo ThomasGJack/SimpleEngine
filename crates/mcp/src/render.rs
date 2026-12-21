@@ -1,5 +1,6 @@
 //! Outils MCP du rendu HDR et du post-traitement (phase 19) : `get_render_settings`,
-//! `set_render_quality`, `set_render_effect` ; ombres / GI / reflets (effets de la phase 20).
+//! `set_render_quality`, `set_render_effect` ; ombres / GI / reflets (effets de la phase 20) ;
+//! éclairage global dynamique Lueur (effet `lueur`, état par `get_lueur`, phase 70).
 //! L'heure (cycle jour / nuit) se règle avec `set_time_of_day` (composant `Environment`,
 //! phase 22).
 //!
@@ -16,7 +17,7 @@ use crate::tools::{ToolDef, object};
 use crate::{Permission, ToolContext};
 
 /// Effets réglables par `set_render_effect` (clés du composant `RenderSettings`).
-pub(crate) const EFFECTS: [&str; 19] = [
+pub(crate) const EFFECTS: [&str; 20] = [
     "render_scale",
     "anti_aliasing",
     "msaa",
@@ -36,11 +37,12 @@ pub(crate) const EFFECTS: [&str; 19] = [
     "contact_shadows",
     "gi",
     "reflections",
+    "lueur",
 ];
 
 macro_rules! effect_help {
     () => {
-        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, lut (PNG bande N tuiles N×N relative aux assets), lut_strength}, vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity, samples}, ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}"
+        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, lut (PNG bande N tuiles N×N relative aux assets), lut_strength}, vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity, samples}, ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur)"
     };
 }
 
@@ -54,6 +56,12 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "get_render_settings",
             description: "Réglages de rendu 3D (HDR, post-traitement) : préréglage et surcharges de la scène (composant RenderSettings), réglages effectifs complets appliqués à la dernière image, GPU détecté et préréglage conseillé. Faire une capture (screenshot) d'abord si « effective » est absent.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "get_lueur",
+            description: "État de Lueur (éclairage global dynamique, phase 70) après la dernière image : actif ou non, rayons « matériel » (RT, TLAS) ou « logiciel » (champ de distance) et pourquoi, volumes (origine, taille d'un voxel), sondes, rayons par image, reconstructions du champ, réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_render_effect {\"effect\": \"lueur\", ...}.",
             schema: object(json!({}), &[]),
             permission: Read,
         },
@@ -164,6 +172,51 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&value)], summary))
     }
 
+    fn get_lueur(&mut self) -> Out {
+        let current = self.render_settings_entity();
+        let info = self.engine.world.get_resource::<RenderInfo>().cloned();
+        let Some(info) = info else {
+            return Err(
+                "aucune image 3D rendue : faire une capture (screenshot) d'une scène 3D d'abord"
+                    .to_owned(),
+            );
+        };
+        let state = info.lueur.clone();
+        let value = json!({
+            "state": state,
+            "effective": info.effective.get("lueur").cloned(),
+            "scene_override": current
+                .as_ref()
+                .and_then(|(_, s)| s.lueur.as_ref())
+                .map(|l| serde_json::to_value(l).unwrap_or_default()),
+            "gpu": info.gpu,
+        });
+        let active = state.get("active").and_then(Value::as_bool) == Some(true);
+        let summary = if active {
+            format!(
+                "Lueur active, rayons {} ({} sondes, {} rayons par image)",
+                state.get("tracing").and_then(Value::as_str).unwrap_or("?"),
+                state.get("probes").and_then(Value::as_u64).unwrap_or(0),
+                state
+                    .get("rays_per_frame")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0),
+            )
+        } else {
+            format!(
+                "Lueur coupée : {}",
+                state
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .filter(|r| !r.is_empty())
+                    .unwrap_or(
+                        "désactivée dans les réglages (préréglage bas ou lueur.enabled = false)"
+                    )
+            )
+        };
+        Ok((vec![json_text(&value)], summary))
+    }
+
     fn set_render_quality(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let text = arg_str(args, "quality")?;
         let quality = RenderQuality::parse(text).ok_or_else(|| {
@@ -243,6 +296,7 @@ impl ToolContext<'_> {
     ) -> Option<Out> {
         Some(match tool {
             "get_render_settings" => self.get_render_settings(),
+            "get_lueur" => self.get_lueur(),
             "set_render_quality" => self.set_render_quality(client, args),
             "set_render_effect" => self.set_render_effect(client, args),
             _ => return None,

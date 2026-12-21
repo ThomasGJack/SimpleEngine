@@ -415,6 +415,69 @@ impl Default for Gi {
     }
 }
 
+/// Phase 70 : façon de lancer les rayons de Lueur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LueurMode {
+    /// RT matériel s'il existe, sinon logiciel.
+    #[default]
+    Auto,
+    /// Toujours le champ de distance (logiciel), même avec une carte RT.
+    Software,
+    /// RT matériel demandé (logiciel si le GPU n'en a pas).
+    Hardware,
+}
+
+impl LueurMode {
+    /// Nom JSON du mode.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Software => "software",
+            Self::Hardware => "hardware",
+        }
+    }
+}
+
+/// Phase 70 — Lueur : éclairage global dynamique (champs de distance, cache monde, cache de
+/// radiance). Quand il est actif, les sondes de la phase 20 (`gi`) ne sont pas utilisées.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Lueur {
+    /// Actif.
+    pub enabled: bool,
+    /// Rayons : `auto` (RT matériel s'il existe), `software`, `hardware`.
+    pub mode: LueurMode,
+    /// Force de la lumière indirecte.
+    pub intensity: f32,
+    /// Volumes emboîtés autour de la caméra (1 à 3 ; chacun 4 fois plus grand).
+    pub cascades: u32,
+    /// Côté d'un voxel du premier volume, en mètres (le volume fait 64 × 32 × 64 voxels).
+    pub voxel_size: f32,
+    /// Rayons par sonde et par image (16 à 64).
+    pub rays_per_probe: u32,
+    /// Temps de réponse de la lumière, en secondes (63 % du chemin parcouru).
+    pub response: f32,
+    /// Reflets brillants par rayon dans le cache monde (sinon sonde de réflexion + SSR).
+    pub reflections: bool,
+}
+
+impl Default for Lueur {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mode: LueurMode::Auto,
+            intensity: 1.0,
+            cascades: 2,
+            voxel_size: 0.25,
+            rays_per_probe: 32,
+            response: 0.15,
+            reflections: false,
+        }
+    }
+}
+
 /// Sonde de réflexion (cubemap de la scène, mise à jour en continu).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -481,6 +544,8 @@ pub struct PostSettings {
     pub gi: Gi,
     /// Sonde de réflexion (phase 20).
     pub reflections: Reflections,
+    /// Éclairage global dynamique Lueur (phase 70).
+    pub lueur: Lueur,
 }
 
 impl Default for PostSettings {
@@ -490,7 +555,7 @@ impl Default for PostSettings {
 }
 
 /// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
-pub const EFFECT_NAMES: [&str; 15] = [
+pub const EFFECT_NAMES: [&str; 16] = [
     "exposure",
     "bloom",
     "color_grading",
@@ -506,6 +571,7 @@ pub const EFFECT_NAMES: [&str; 15] = [
     "contact_shadows",
     "gi",
     "reflections",
+    "lueur",
 ];
 
 impl PostSettings {
@@ -536,6 +602,7 @@ impl PostSettings {
             contact_shadows: ContactShadows::default(),
             gi: Gi::default(),
             reflections: Reflections::default(),
+            lueur: Lueur::default(),
         };
         match quality {
             Quality::Low => Self {
@@ -553,6 +620,10 @@ impl PostSettings {
                 ..base
             },
             Quality::Medium => Self {
+                lueur: Lueur {
+                    enabled: true,
+                    ..base.lueur
+                },
                 contact_shadows: ContactShadows {
                     enabled: true,
                     ..base.contact_shadows
@@ -578,6 +649,13 @@ impl PostSettings {
                 ..base
             },
             Quality::High => Self {
+                lueur: Lueur {
+                    enabled: true,
+                    cascades: 3,
+                    rays_per_probe: 64,
+                    reflections: true,
+                    ..base.lueur
+                },
                 shadows: Shadows {
                     cascades: 4,
                     distance: 80.0,
@@ -621,6 +699,15 @@ impl PostSettings {
                 ..base
             },
             Quality::Ultra => Self {
+                lueur: Lueur {
+                    enabled: true,
+                    cascades: 3,
+                    voxel_size: 0.2,
+                    rays_per_probe: 64,
+                    response: 0.12,
+                    reflections: true,
+                    ..base.lueur
+                },
                 shadows: Shadows {
                     cascades: 4,
                     resolution: 4096,
@@ -734,6 +821,11 @@ impl PostSettings {
         s.gi.hysteresis = finite_or(s.gi.hysteresis, 0.7).clamp(0.0, 0.99);
         s.reflections.intensity = finite_or(s.reflections.intensity, 1.0).clamp(0.0, 4.0);
         s.reflections.resolution = s.reflections.resolution.clamp(32, 512).next_power_of_two();
+        s.lueur.intensity = finite_or(s.lueur.intensity, 1.0).clamp(0.0, 8.0);
+        s.lueur.cascades = s.lueur.cascades.clamp(1, 3);
+        s.lueur.voxel_size = finite_or(s.lueur.voxel_size, 0.25).clamp(0.05, 2.0);
+        s.lueur.rays_per_probe = s.lueur.rays_per_probe.clamp(16, 64);
+        s.lueur.response = finite_or(s.lueur.response, 0.15).clamp(0.02, 5.0);
         s
     }
 }
@@ -779,6 +871,20 @@ mod tests {
         assert_eq!(s.msaa, 4);
         assert_eq!(s.bloom.levels, 7);
         assert_eq!(s.ssr.steps, 8);
+    }
+
+    #[test]
+    fn lueur_is_off_on_low_and_on_from_medium() {
+        assert!(!PostSettings::preset(Quality::Low).lueur.enabled);
+        assert!(PostSettings::preset(Quality::Medium).lueur.enabled);
+        assert!(PostSettings::preset(Quality::High).lueur.reflections);
+        let mut s = PostSettings::preset(Quality::Medium);
+        s.lueur.cascades = 9;
+        s.lueur.rays_per_probe = 1000;
+        let s = s.sanitized();
+        assert_eq!((s.lueur.cascades, s.lueur.rays_per_probe), (3, 64));
+        let json: Lueur = serde_json::from_str(r#"{"mode": "software"}"#).unwrap();
+        assert_eq!(json.mode, LueurMode::Software);
     }
 
     #[test]
