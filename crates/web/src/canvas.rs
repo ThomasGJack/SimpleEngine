@@ -374,11 +374,16 @@ impl Renderer {
             config.view_formats.push(render_format);
         }
         surface.configure(&device, &config);
+        // Erreurs GPU suivies et journalisées, sans panique : dans le navigateur, une
+        // panique tuerait la page entière.
+        let health = se_render::GpuHealth::install(&device);
+        health.set_strict(false);
         let gpu = GpuContext {
             instance,
             adapter,
             device,
             queue,
+            health,
         };
         let mut sprites = SpriteRenderer::new(&gpu, render_format);
         sprites.clear_color = [0.094, 0.098, 0.11, 1.0];

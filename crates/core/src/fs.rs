@@ -34,10 +34,13 @@ pub fn write_atomic(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::
     let path = path.as_ref();
     let tmp = temp_path(path);
     let result = (|| {
-        let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(contents.as_ref())?;
-        file.sync_all()?;
-        drop(file);
+        {
+            // Fichier fermé à la fin du bloc, avant le renommage (Windows refuse de
+            // renommer un fichier ouvert).
+            let mut file = std::fs::File::create(&tmp)?;
+            file.write_all(contents.as_ref())?;
+            file.sync_all()?;
+        }
         std::fs::rename(&tmp, path)
     })();
     if result.is_err() {
