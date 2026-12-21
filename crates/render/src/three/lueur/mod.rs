@@ -119,6 +119,24 @@ pub struct LueurLayout {
 }
 
 impl LueurLayout {
+    /// Phase 91 : boîte couverte par tous les volumes, marge des champs comprise. Un objet
+    /// hors de cette boîte n'est vu par aucun rayon de Lueur.
+    #[must_use]
+    pub fn reach(&self) -> (Vec3, Vec3) {
+        let mut reach = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        for cascade in &self.cascades {
+            let extent = Vec3::new(
+                LUEUR_FIELD_DIMS[0] as f32,
+                LUEUR_FIELD_DIMS[1] as f32,
+                LUEUR_FIELD_DIMS[2] as f32,
+            ) * cascade.voxel;
+            let margin = Vec3::splat(MARGIN * cascade.voxel);
+            reach.0 = reach.0.min(cascade.origin - margin);
+            reach.1 = reach.1.max(cascade.origin + extent + margin);
+        }
+        reach
+    }
+
     /// Volumes centrés sur `eye` (un peu plus de place au-dessus qu'en dessous), calés sur
     /// la grille des sondes : ils ne bougent que d'une sonde entière à la fois.
     #[must_use]
@@ -757,6 +775,14 @@ impl Resources {
 }
 
 /// Plus petite échelle d'une matrice (longueur minimale des axes) : distances sûres.
+fn max_scale(m: &Mat4) -> f32 {
+    m.x_axis
+        .truncate()
+        .length()
+        .max(m.y_axis.truncate().length())
+        .max(m.z_axis.truncate().length())
+}
+
 fn min_scale(m: &Mat4) -> f32 {
     m.x_axis
         .truncate()
@@ -956,7 +982,7 @@ impl LueurRenderer {
         settings: &Lueur,
         eye: Vec3,
         light: &LueurLight,
-        instances: &[&ModelInstance],
+        (instances, spheres): (&[&ModelInstance], &[crate::three::cull::Sphere]),
         timing: (f32, bool),
         tlas: Option<&wgpu::Tlas>,
     ) -> bool {
@@ -969,10 +995,20 @@ impl LueurRenderer {
         self.upload_fields(gpu);
         let layout = LueurLayout::around(eye, settings.voxel_size, settings.cascades);
 
+        // Phase 91 : boîte couverte par les volumes (plus une marge) ; les instances hors
+        // de cette boîte n'entrent dans aucun volume et sont écartées avant le hachage.
+        let reach = layout.reach();
         // Instances assemblées : opaques, non animées, avec un champ.
         let mut hasher = DefaultHasher::new();
         let mut included: Vec<(&ModelInstance, &FieldSlot)> = Vec::new();
-        for instance in instances {
+        for (k, instance) in instances.iter().enumerate() {
+            // Phase 91 : test rapide sur la sphère déjà calculée par le tri des vues.
+            if let Some(s) = spheres.get(k)
+                && s.radius >= 0.0
+                && s.center.clamp(reach.0, reach.1).distance_squared(s.center) > s.radius * s.radius
+            {
+                continue;
+            }
             if instance
                 .material
                 .as_ref()
@@ -989,6 +1025,17 @@ impl LueurRenderer {
             };
             if !instance.transform.is_finite() {
                 continue;
+            }
+            {
+                let f = &slot.field;
+                let half =
+                    Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel * 0.5;
+                let center = instance.transform.transform_point3(f.origin + half);
+                let radius = half.length() * max_scale(&instance.transform);
+                let near = center.clamp(reach.0, reach.1);
+                if near.distance_squared(center) > radius * radius {
+                    continue;
+                }
             }
             instance.model.0.hash(&mut hasher);
             for v in instance.transform.to_cols_array() {

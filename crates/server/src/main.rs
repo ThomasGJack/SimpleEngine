@@ -72,7 +72,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use se_command::CommandHistory;
 use se_core::{ENGINE_NAME, ENGINE_VERSION};
-use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
+use se_mcp::{McpConfig, McpLog, McpServer, RunState, TOKEN_PLACEHOLDER, client_config_hint};
 use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent, save_world_snapshot};
 use server::{GameServer, Persistence, ServerMcp, ServerSetup, WorldPersistence, server_tool_defs};
 
@@ -475,9 +475,12 @@ fn start_mcp_with(
     if let Some(url) = server.url() {
         println!("MCP : {url} (configuration : « {} »)", mcp_config.display());
         if let Some(client) = config.clients.first() {
+            // Jamais le jeton en clair : la console du serveur finit dans les journaux.
             println!(
-                "MCP : pour Claude Code → {}",
-                client_config_snippet("claude-code", &url, &client.token).trim()
+                "MCP : pour Claude Code → {} ({TOKEN_PLACEHOLDER} : jeton du client « {} » dans « {} »)",
+                client_config_hint("claude-code", &url).trim(),
+                client.name,
+                mcp_config.display()
             );
         }
     }

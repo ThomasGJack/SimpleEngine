@@ -297,10 +297,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc N — Éditeur pro
 
-### [ ] Phase 57 — Ergonomie de l'éditeur
+### [x] Phase 57 — Ergonomie de l'éditeur
 - **Validé si :** gizmos, navigateur d'assets, palette de commandes et multi-écrans utilisables sans souris pour les raccourcis courants.
 - **Fait :** palette de commandes (Ctrl+K), outils Q/W/E/R avec gizmos déplacer/tourner/échelle, flèches pour décaler la sélection (annulable), Ctrl+1…8 pour les panneaux, ouverture d'assets depuis la palette, F1 (liste des raccourcis).
-- **Reste :** vraies fenêtres sur plusieurs écrans (aujourd'hui, panneaux détachés flottants dans la fenêtre principale seulement).
+- **Multi-écrans :** chaque panneau détaché a sa vraie fenêtre (sur un autre écran s'il y en a un), Ctrl+Maj+D détache ou ramène le panneau actif, Ctrl+Maj+→ / ← change la fenêtre d'écran. Test `crates/editor/tests/multi_window.rs`.
 
 ### [x] Phase 58 — Code Luau et collaboration
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
@@ -315,8 +315,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc O — Plateformes et finition
 
-### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam
+### [x] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam
 - *Les mods sont sortis de cette phase : voir le bloc V (Greffe, phases 86 à 90).*
+- **Livrables :** `sebuild --platform windows|linux|macos|steamdeck` (paquet `.app` macOS avec `Info.plist` et icône, lanceur `.desktop` et droits d'exécution sous Linux, liste « Deck Verified » pour le Deck, un dépôt Steam par plateforme et `upload.sh`), runtime qui trouve son archive dans le `.app` ; détection du Steam Deck (`SteamDeck=1`, SteamOS, DMI Valve, Steam) et profil appliqué (1280×800 plein écran, texte ≥ 1,25×, manette d'abord, rendu « bas ») ; `client --deck` pour simuler ; fonctions Steam avec repli local : présence enrichie, statistiques, classements, amis (App 480) ; outils MCP `platform_info`, `deck_check`, `steam_set_presence`, `steam_set_stat`, `steam_submit_score`, `steam_leaderboard`, `steam_friends`, `build_game` + `platform` ; CI `release-unix.yml` (Linux, Deck, macOS compilés avec Steamworks puis lancés).
+- **Validé si :** les builds Linux, Steam Deck et macOS sont produits et se lancent (CI) ; le `.app` contient l'exécutable, l'archive montable et l'`Info.plist` ; un Deck est reconnu et reçoit le profil 1280×800 ; l'IA vérifie par MCP qu'un `input.toml` est jouable à la manette, pose la présence, fait monter une statistique et un classement, le tout sans Steam (même API qu'avec). Tests : `se_platform`, `crates/build/tests/platforms.rs`, `crates/mcp/tests/platform_tools.rs`. Capture : client `--deck` en 1280×800.
 ### [x] Phase 62 — Boutique, launcher et outils communauté
 - **Livrables :** crate `se_store` (catalogue `.sestore`, achats autoritaires annulables sur le porte-monnaie et l'inventaire du gameplay de la phase 48, offres limitées, argent réel décrit mais désactivé), crate `se_community` (actualités, manifeste de version), binaire `launcher` (UI `se_ui`, liste de serveurs du serveur maître de la phase 37), outils MCP `store_list_items`, `store_add_item`, `store_purchase`, `post_news`. La modération reste celle de la phase 39.
 - **Validé si :** l'IA remplit la boutique et vend un objet par MCP (refus lisible si solde insuffisant, audit de l'économie exact, annulable) ; le launcher liste les serveurs d'un vrai serveur maître et lance le client. ✅ (`crates/mcp/tests/community_tools.rs`, `crates/store/tests/purchase.rs`, `crates/launcher/tests/launcher.rs`)
@@ -412,7 +414,7 @@ Principes communs au bloc :
 - **Livrables :** morphologie complète, visage par curseurs et mélanges, peau (pores, rides, maquillage), cheveux par mèches, yeux et dents réalistes, LOD automatiques ; étend le créateur de la phase 32 ; personnages créés par l'IA depuis une description.
 - **Validé si :** 50 personnages réalistes tous différents générés par l'IA, sauvegardés et rechargés.
 
-### [ ] Phase 78 — Miroir (capture faciale)
+### [x] Phase 78 — Miroir (capture faciale)
 - **Livrables :** animation du visage depuis une webcam, une vidéo ou la voix seule, entièrement en local (pas de cloud) ; enregistrement en clip d'animation ; en direct en jeu (option) ; appliqué à n'importe quelle Figure.
 - **Validé si :** une vidéo d'un visage qui parle anime une Figure avec un lip sync juste, et la voix seule suffit en mode dégradé.
 
@@ -424,9 +426,10 @@ Principes communs au bloc :
 - **Livrables :** rig de contrôle, clés sur les os, courbes, couches d'animation, IK/FK, miroir, enregistrement de pose, retarget en un clic ; timeline unifiée avec les cinématiques `.secine` ; animations créées et corrigées par l'IA via MCP.
 - **Validé si :** une animation de 10 s créée entièrement dans l'éditeur, exportée et jouée en jeu, et l'IA en crée une depuis un texte.
 
-### [ ] Phase 81 — Cohue (foules de personnages uniques)
+### [x] Phase 81 — Cohue (foules de personnages uniques)
 - **Livrables :** foules de Figures toutes différentes (variations automatiques de corps, visage, habits), Allure simplifié pour les foules, LOD et imposteurs animés (phase 33).
 - **Validé si :** 1000 personnages réalistes tous différents animés à l'écran à 60 FPS sur GPU moyen.
+- **Mesuré (2026-12-21) :** 1000 personnages tous différents (`crowd --unique`) sur Radeon 780M intégrée (Vulkan) : 126 FPS en 1280x720, 116 FPS en 1920x1080, 16 appels de dessin. Variété du visage laissée à la phase 77 (Figure).
 
 ## Bloc T — Technologies maison : monde procédural
 
@@ -434,7 +437,7 @@ Principes communs au bloc :
 - **Livrables :** graphes de nœuds procéduraux (éditeur visuel), exécution déterministe au serveur, graphes écrits par l'IA ; outils MCP dédiés, un par contenu : `proc_terrain` (montagnes, îles, canyons, plaines), `proc_forest` (essences, densité, clairières, lisières), `proc_maze` (labyrinthe 2D ou 3D, taille, difficulté, sorties), `proc_dungeon` (salles, couloirs, étages, portes et clés), `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d` (tilemaps), et `proc_graph_run` pour enchaîner un graphe complet ; graine pour retrouver le même résultat, capture d'aperçu, tout passe par `Command` (annulable). S'appuie sur la phase 26 (terrain) et la phase 28 (végétation, villes).
 - **Validé si :** depuis un seul texte (« île avec forêt, un labyrinthe et un donjon sous la montagne »), l'IA génère la zone par MCP et la vérifie par capture ; la même graine redonne le même monde.
 
-### [ ] Phase 83 — Relief (terrain en maillage)
+### [x] Phase 83 — Relief (terrain en maillage)
 - **Livrables :** terrain en maillage avec surplombs, arches, falaises verticales et tunnels, sculpture volumique, streaming par tuiles (phase 27), conversion depuis une heightmap (phase 26), compatible navigation et construction.
 - **Validé si :** une région de 4 km² avec arches et surplombs sculptés, traversable à pied et en véhicule sans trou ni saccade.
 
@@ -445,7 +448,7 @@ Principes communs au bloc :
 - **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
 - **État :** partie 1 faite (crate `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau ; critère validé avec un casque simulé). Reste : runtime OpenXR et affichage dans un vrai casque, à tester sur matériel.
 
-### [ ] Phase 85 — Sillage (enregistrements de trajets)
+### [x] Phase 85 — Sillage (enregistrements de trajets)
 - **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
 - **Validé si :** une poursuite enregistrée rejouée à l'identique sur deux clients, avec un obstacle évité puis le trajet rejoint.
 
@@ -457,7 +460,7 @@ Principes communs au bloc :
 - **Livrables :** section `[mods]` du `.seproj` (`enabled = false` par défaut, liste de ce qui est ouvert) ; case « moddable » dans l'éditeur sur composants, prefabs, tables de données, assets et hooks (aussi par MCP) ; **kit de mod** exporté au build à côté du `.sepak` (schémas, hooks, assets remplaçables, doc générée) et ouverture du jeu dans l'éditeur à travers ce kit ; format `.semod` (manifeste TOML `mod.toml` : id, auteurs, version semver, licence, tags, compatibilité jeu et moteur, dépendances, permissions, côté client/serveur, signature) installé dans `mods/` ; système de fichiers virtuel en couches (le `.sepak` reste intact, remplacement par chemin seulement pour les assets marqués remplaçables) ; patchs de données JSON Merge Patch (RFC 7386, tableaux fusionnés par `id`), JSON Patch (RFC 6902) en option, conflits détectés et nommés.
 - **Validé si :** une voiture ajoutée et une texture remplacée par un mod tournent dans le jeu de démo compilé sans toucher au `.sepak`, et un asset non moddable est refusé avec un message clair.
 
-### [ ] Phase 87 — Greffe 2 : API Luau des mods et sécurité
+### [x] Phase 87 — Greffe 2 : API Luau des mods et sécurité
 - **Livrables :** mods en Luau dans la sandbox des ressources ; hooks déclarés par le créateur, permissions par API demandées dans le manifeste ; composants et systèmes préfixés par l'id du mod ; écriture uniquement par `Command` ; exports façon FiveM et bus d'événements à espaces de noms ; API versionnée en semver avec avertissements de dépréciation ; kill switch, désactivation automatique après plantages, mode sans échec, bissection automatique du mod fautif ; erreurs qui nomment le mod, le fichier et la ligne ; conversions totales seulement si le créateur les autorise.
 - **Validé si :** 3 mods qui s'appellent entre eux tournent ; une permission refusée bloque le mod ; la bissection retrouve un mod qui plante.
 
@@ -472,6 +475,26 @@ Principes communs au bloc :
 ### [ ] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
 - **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
 - **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
+
+## Bloc W — Tamis : performance des scènes chargées
+
+*(Ajouté le 21 décembre 2026 à la demande du mainteneur : le rendu de base s'effondrait dès qu'il y avait beaucoup d'objets. Chaque phase est mesurée sur deux machines : un portable Radeon 780M et un PC fixe RTX 5070 Ti.)*
+
+### [ ] Phase 91 — Tamis 1 : profil et tri des objets par vue
+- **Livrables :** profil de chaque image (`RenderProfile` : temps GPU par passe par horodatages, temps CPU par étape, objets dessinés et écartés par la caméra, les ombres et les sondes, appels, triangles), outil MCP `get_render_profile` ; tri des objets par vue (grille au sol, pyramide de la caméra, de chaque cascade d'ombre, de chaque face de lumière et de sonde), objets trop petits écartés (`culling` dans `RenderSettings`, effet MCP `culling`) ; opaques dessinés de l'avant vers l'arrière ; Lueur et sa TLAS limitées à la portée de ses volumes, TLAS gardée tant que la scène ne bouge pas ; banc `--example tamis` (scène dense, ville de 50 000 objets).
+- **Validé si :** la ville de 50 000 objets tourne au moins deux fois plus vite qu'avant sur les deux machines, le tri sans seuil de taille ne change aucun pixel, et le profil désigne la passe la plus lente.
+
+### [ ] Phase 92 — Tamis 2 : LOD automatiques et HLOD
+- **Livrables :** niveaux de détail générés à l'import (simplification par contraction d'arêtes), choix par taille à l'écran avec fondu, regroupement des objets lointains d'un quartier en un seul maillage (HLOD), ombres avec un LOD plus grossier.
+- **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe et 30 FPS sur le portable.
+
+### [ ] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
+- **Livrables :** tri des instances sur le GPU (compute), dessin indirect, occlusion par pyramide de profondeur (Hi-Z, en reprenant celle de Maille), objets cachés derrière les immeubles non dessinés.
+- **Validé si :** dans une rue, les objets cachés par les bâtiments ne coûtent plus rien (mesuré par le profil).
+
+### [ ] Phase 94 — Tamis 4 : déchargement hors caméra et budgets
+- **Livrables :** maillages et textures non vus depuis un moment déchargés de la mémoire vidéo puis rechargés en arrière-plan à l'approche (budget mémoire), mise à jour moins fréquente de ce qui est loin (animations, particules), budget de temps par image avec baisse automatique de la qualité.
+- **Validé si :** une scène qui dépasse la mémoire vidéo du portable tourne sans saccade et reste sous le budget fixé.
 
 ---
 

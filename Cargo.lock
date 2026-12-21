@@ -774,10 +774,12 @@ dependencies = [
  "se_input",
  "se_mcp",
  "se_mods",
+ "se_nav",
  "se_net",
  "se_physics",
  "se_pixel",
  "se_platform",
+ "se_populate",
  "se_render",
  "se_render2d",
  "se_resources",
@@ -5013,6 +5015,7 @@ dependencies = [
  "se_input",
  "se_nav",
  "se_pixel",
+ "se_platform",
  "se_populate",
  "se_proc",
  "se_render",
@@ -5022,6 +5025,7 @@ dependencies = [
  "se_store",
  "se_terrain",
  "se_tilemap",
+ "se_trail",
  "se_ui",
  "se_vcs",
  "se_vehicle",
@@ -5039,9 +5043,14 @@ name = "se_mods"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bevy_ecs",
  "ed25519-dalek",
  "getrandom 0.2.17",
+ "mlua",
  "se_build",
+ "se_core",
+ "se_ecs",
+ "se_script",
  "semver",
  "serde",
  "serde_json",
@@ -5134,6 +5143,8 @@ dependencies = [
 name = "se_platform"
 version = "0.1.0"
 dependencies = [
+ "bevy_ecs",
+ "serde",
  "steamworks",
  "thiserror 2.0.21",
 ]
@@ -5173,6 +5184,7 @@ dependencies = [
 name = "se_render"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "bytemuck",
  "glam 0.34.3",
@@ -5292,6 +5304,22 @@ dependencies = [
  "base64 0.22.1",
  "glam 0.34.3",
  "se_ecs",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_trail"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_net",
+ "se_vehicle",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
