@@ -21,7 +21,9 @@ use super::lights_gpu::{
 };
 use super::lueur::{self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats};
 use super::material::{MaterialOverride, OverrideGpu, ShaderId};
+use super::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
 
+use super::maille::{MailleRenderer, MailleView};
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
 use super::post::{
@@ -387,9 +389,14 @@ pub struct Renderer3d {
     /// Ombres RT dans la dernière image.
     rt_used: bool,
     massive: MassiveRenderer,
+    /// Phase 72 : géométrie virtualisée.
+    maille: MailleRenderer,
     nature: NatureRenderer,
     /// Phase 70 : éclairage global dynamique.
     lueur: LueurRenderer,
+    /// Phase 71 : tampons de Myriade et état de la dernière image.
+    myriade: MyriadeGpu,
+    myriade_stats: MyriadeStats,
     /// Phase 91 : horodatages GPU entre les passes.
     timer: GpuTimer,
     /// Phase 91 : profil de la dernière image.
@@ -758,6 +765,8 @@ fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
     ];
     // Phase 70 : Lueur.
     entries.extend(lueur::pbr_layout_entries());
+    // Phase 71 : Myriade.
+    entries.extend(myriade::layout_entries());
     entries
 }
 
@@ -997,6 +1006,8 @@ struct GroupInputs<'a> {
     env_sampler: &'a wgpu::Sampler,
     /// Phase 70 : Lueur (liaisons 13 à 19).
     lueur: LueurBindings<'a>,
+    /// Phase 71 : Myriade (liaisons 20 à 22).
+    myriade: &'a MyriadeGpu,
 }
 
 /// Liaisons du groupe 0 de la passe PBR (`env` : cubemap de la sonde de réflexion).
@@ -1011,7 +1022,7 @@ fn scene_group_entries<'a>(
         .last()
         .unwrap_or(&i.sun_shadows.view);
     let texture = wgpu::BindingResource::TextureView;
-    vec![
+    let mut entries = vec![
         wgpu::BindGroupEntry {
             binding: 0,
             resource: slot_binding(i.view_buffer, std::mem::size_of::<SceneUniform>() as u64),
@@ -1092,7 +1103,9 @@ fn scene_group_entries<'a>(
             binding: 19,
             resource: wgpu::BindingResource::Sampler(i.lueur.sampler),
         },
-    ]
+    ];
+    entries.extend(i.myriade.bind_entries());
+    entries
 }
 
 /// Groupes de liaison de la scène (passe PBR), des captures et des passes d'ombre.
@@ -1243,6 +1256,8 @@ struct LightingPlan {
     /// Remise à zéro des sondes avant la mise à jour.
     gi_reset: bool,
     env_faces: Vec<usize>,
+    /// Indices (dans `Frame3d::point_lights`) des lumières ombrées par cubemap.
+    shadow_mapped: Vec<usize>,
 }
 
 fn override_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
@@ -1607,6 +1622,7 @@ impl Renderer3d {
         let morph_weight_capacity = 1024;
         let morph_weights = weight_buffer(device, morph_weight_capacity);
         let lueur = LueurRenderer::new(gpu, gpu.ray_tracing().ray_query);
+        let myriade = MyriadeGpu::new(device);
         let groups = make_groups(
             device,
             &GroupInputs {
@@ -1626,6 +1642,7 @@ impl Renderer3d {
                 dummy_cube: &dummy_cube,
                 env_sampler: &env_sampler,
                 lueur: lueur.bindings(),
+                myriade: &myriade,
             },
         );
         let rt = {
@@ -1761,6 +1778,7 @@ impl Renderer3d {
             rt,
             rt_used: false,
             massive: MassiveRenderer::new(gpu),
+            maille: MailleRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
             lueur,
             timer: GpuTimer::new(&gpu.device, &gpu.queue),
@@ -1773,6 +1791,8 @@ impl Renderer3d {
             clock: 0.0,
             stream_budget: u64::from(super::post::Streaming::default().budget_mb) * 1024 * 1024,
             budget: BudgetController::default(),
+            myriade,
+            myriade_stats: MyriadeStats::default(),
         })
     }
 
@@ -1801,7 +1821,14 @@ impl Renderer3d {
             dummy_cube: &self.dummy_cube,
             env_sampler: &self.env_sampler,
             lueur: self.lueur.bindings(),
+            myriade: &self.myriade,
         }
+    }
+
+    /// Phase 71 : état de Myriade après la dernière image (lumières, grappes, ombres).
+    #[must_use]
+    pub fn myriade_stats(&self) -> &MyriadeStats {
+        &self.myriade_stats
     }
 
     /// Phase 70 : état de Lueur après la dernière image (mode de traçage, volumes, sondes).
@@ -1887,6 +1914,7 @@ impl Renderer3d {
         }
         self.effects.ensure_samples(device, samples);
         self.massive.ensure_samples(device, samples);
+        self.maille.ensure_samples(device, samples);
         if let Some(crowd) = self.crowd.as_mut() {
             crowd.ensure_samples(device, samples);
         }
@@ -2392,6 +2420,17 @@ impl Renderer3d {
         &mut self.massive
     }
 
+    /// Phase 72 : géométrie virtualisée (modèles découpés en clusters, LOD continu).
+    #[must_use]
+    pub fn maille(&self) -> &MailleRenderer {
+        &self.maille
+    }
+
+    /// Géométrie virtualisée, modifiable (ajouter un modèle, changer ses occurrences…).
+    pub fn maille_mut(&mut self) -> &mut MailleRenderer {
+        &mut self.maille
+    }
+
     /// Ajoute un champ d'occurrences massif (forêt, rochers…), dessiné à chaque image.
     ///
     /// # Errors
@@ -2822,6 +2861,14 @@ impl Renderer3d {
             };
             self.lueur.disable(&gpu.queue, reason);
         }
+        // Phase 71 : Myriade (grappes de lumières, ombres par rayon).
+        self.prepare_myriade(
+            gpu,
+            frame,
+            &settings,
+            (view, proj, size),
+            (&plan.shadow_mapped, !empty, taa),
+        );
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
@@ -2836,6 +2883,16 @@ impl Renderer3d {
         let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.massive
             .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
+        self.maille.prepare(
+            gpu,
+            encoder,
+            &MailleView {
+                camera: &frame.camera,
+                size,
+                light: &frame.light,
+                wind: foliage.map_or((glam::Vec2::ZERO, frame.time), |f| (f.wind, f.time)),
+            },
+        );
         if let Some(sky) = &frame.sky {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
@@ -2959,6 +3016,95 @@ impl Renderer3d {
         Ok(())
     }
 
+    /// Phase 71 : range les lumières dans les grappes de la caméra et envoie le tout au GPU.
+    fn prepare_myriade(
+        &mut self,
+        gpu: &GpuContext,
+        frame: &Frame3d<'_>,
+        settings: &PostSettings,
+        (view, proj, size): (Mat4, Mat4, (u32, u32)),
+        (shadow_mapped, has_scene, taa): (&[usize], bool, bool),
+    ) {
+        let m = &settings.myriade;
+        let valid: Vec<(usize, &PointLight)> = frame
+            .point_lights
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+            .collect();
+        let active = m.enabled && has_scene;
+        let ray_field = self.lueur.stats().active;
+        let rays = if ray_field { m.shadow_rays } else { 0 };
+        let mut lights: Vec<ClusterLight> = valid
+            .iter()
+            .copied()
+            .filter(|(i, _)| !shadow_mapped.contains(i))
+            .map(|(_, p)| ClusterLight {
+                position: p.position,
+                range: p.range,
+                color: p.color * p.intensity,
+                ray_shadows: p.shadows,
+            })
+            .collect();
+        let camera = frame.camera.position;
+        lights
+            .sort_by(|a, b| myriade::priority(b, camera).total_cmp(&myriade::priority(a, camera)));
+        lights.truncate(myriade::MAX_MYRIADE_LIGHTS);
+        let near = frame.camera.near.max(1e-4);
+        let far = frame.camera.far.max(near * 2.0);
+        let clusters = if active {
+            myriade::build_clusters(view, proj, near, far, &lights)
+        } else {
+            myriade::Clusters::default()
+        };
+        let stochastic = m.stochastic && taa;
+        let flags = u32::from(active)
+            | (u32::from(stochastic) << 1)
+            | (u32::from(rays > 0) << 2)
+            | (u32::from(!m.half_res) << 3)
+            | (u32::from(std::env::var("SE_MYRIADE_DEBUG").as_deref() == Ok("1")) << 4);
+        let params = MyriadeParams {
+            grid: [
+                myriade::CLUSTER_X,
+                myriade::CLUSTER_Y,
+                myriade::CLUSTER_Z,
+                flags,
+            ],
+            screen: [
+                size.0 as f32,
+                size.1 as f32,
+                near,
+                myriade::CLUSTER_Z as f32 / (far / near).ln(),
+            ],
+            shadow: [
+                rays,
+                m.ray_steps,
+                self.post.frame_index(),
+                lights.len() as u32,
+            ],
+        };
+        self.myriade.upload(&gpu.queue, &params, &lights, &clusters);
+        self.myriade_stats = MyriadeStats {
+            active,
+            lights: valid.len() as u32,
+            clustered: if active { lights.len() as u32 } else { 0 },
+            visible: clusters.visible,
+            shadow_mapped: shadow_mapped.len() as u32,
+            ray_shadowed: if active && rays > 0 {
+                lights.iter().filter(|l| l.ray_shadows).count() as u32
+            } else {
+                0
+            },
+            shadow_rays: if active { rays } else { 0 },
+            stochastic: active && stochastic && rays > 0,
+            half_res: active && rays > 0 && m.half_res,
+            ray_field,
+            clusters_used: clusters.used,
+            max_per_cluster: clusters.max_per_cluster,
+            dropped: clusters.dropped,
+        };
+    }
+
     /// Prépare l'éclairage de l'image : cascades, lumières ponctuelles, textures d'ombre,
     /// sondes à mettre à jour, uniforme des lumières.
     fn plan_lighting(
@@ -3001,23 +3147,47 @@ impl Renderer3d {
         }
 
         // Lumières ponctuelles : les premières avec `shadows` reçoivent une cubemap d'ombre.
-        let points: Vec<&PointLight> = frame
+        // Phase 71 : avec Myriade et beaucoup de lumières, les plus importantes vues de la
+        // caméra d'abord (cartes d'ombre pour les proches, rayons pour les autres).
+        let mut valid: Vec<(usize, &PointLight)> = frame
             .point_lights
             .iter()
-            .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
-            .take(MAX_POINT_LIGHTS)
+            .enumerate()
+            .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
             .collect();
+        if settings.myriade.enabled && valid.len() > MAX_POINT_LIGHTS {
+            let camera = frame.camera.position;
+            let key = |p: &PointLight| {
+                myriade::priority(
+                    &ClusterLight {
+                        position: p.position,
+                        range: p.range,
+                        color: p.color * p.intensity,
+                        ray_shadows: p.shadows,
+                    },
+                    camera,
+                )
+            };
+            valid.sort_by(|a, b| key(b.1).total_cmp(&key(a.1)));
+        }
+        let points: Vec<(usize, &PointLight)> = valid.into_iter().take(MAX_POINT_LIGHTS).collect();
+        let max_maps = if settings.myriade.enabled {
+            (settings.myriade.shadow_maps as usize).min(MAX_SHADOWED_POINT_LIGHTS)
+        } else {
+            4
+        };
         let point_shadows_on = sh.enabled && sh.point_shadows && !empty;
         let mut shadowed: Vec<usize> = Vec::new();
+        let mut shadow_mapped: Vec<usize> = Vec::new();
         let mut raw_points = [PointLightRaw::default(); MAX_POINT_LIGHTS];
-        for (i, p) in points.iter().enumerate() {
-            let slot =
-                if point_shadows_on && p.shadows && shadowed.len() < MAX_SHADOWED_POINT_LIGHTS {
-                    shadowed.push(i);
-                    (shadowed.len() - 1) as f32
-                } else {
-                    -1.0
-                };
+        for (i, (original, p)) in points.iter().enumerate() {
+            let slot = if point_shadows_on && p.shadows && shadowed.len() < max_maps {
+                shadowed.push(i);
+                shadow_mapped.push(*original);
+                (shadowed.len() - 1) as f32
+            } else {
+                -1.0
+            };
             raw_points[i] = PointLightRaw {
                 pos_range: p.position.extend(p.range).to_array(),
                 color_shadow: (p.color * p.intensity).extend(slot).to_array(),
@@ -3045,7 +3215,7 @@ impl Renderer3d {
             .collect();
         let mut point_passes = Vec::new();
         for (slot, &index) in shadowed.iter().enumerate() {
-            let p = points[index];
+            let p = points[index].1;
             for (face, vp) in lighting::point_faces(p.position, p.range)
                 .iter()
                 .enumerate()
@@ -3209,6 +3379,7 @@ impl Renderer3d {
             gi_blend,
             gi_reset,
             env_faces,
+            shadow_mapped,
         }
     }
 
@@ -3925,6 +4096,7 @@ impl Renderer3d {
             self.nature.draw_sky(&mut pass, msaa);
         }
         self.massive.draw(&mut pass, msaa);
+        self.maille.draw(&mut pass, msaa);
         if let Some(crowd) = &self.crowd {
             crowd.draw_main(&mut pass, &self.groups.scene, msaa);
         }
