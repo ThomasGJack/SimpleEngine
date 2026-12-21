@@ -1190,7 +1190,7 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
     list.into_iter().map(|(_, _, e)| e).collect()
 }
 
-fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Camera3d {
+pub(crate) fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Camera3d {
     let target = camera
         .target
         .unwrap_or_else(|| transform.translation + transform.forward());

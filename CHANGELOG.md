@@ -6,6 +6,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Ajouté
+- **Phase 135 — événements et minuteries des scripts.** Un script réagit au lieu de tout surveiller à chaque tick : `on_enter` / `on_exit` (nouveau composant `Zone`), `on_contact` / `on_contact_end` (2D et 3D), `on_click`, `on_player_join` / `on_player_leave`, et `on_start(self)` pour les scripts d'entité. Attente avec `timer.after` et `timer.every`, messages entre scripts avec `message.on`, `send` et `broadcast`, `entity.patch` pour ne changer que quelques champs. Abonnements et minuteries sont dans l'ECS (composant `ScriptState`) : ils continuent après un rechargement et se sauvegardent avec la scène. Une porte automatique tient en 9 lignes (`assets/scripts/porte_auto.luau`). Outils MCP `script_events` (qui attend quoi) et `send_script_event` (provoquer un événement pour essayer).
+
 ### Modifié
 - **Nouvelle ligne directrice.** `ROADMAP.md` ne contient plus que les règles, l'ordre et les phases à faire ; les phases terminées sont dans `docs/roadmap-archive.md`.
 - **Roadmap par système.** 62 nouvelles phases (110 à 171) pour rendre chaque système de base plus stable, plus optimisé, plus fonctionnel et plus réaliste, en 4 vagues. Nouvelles règles : tout se crée par le MCP ; tout en Rust, sauf exceptions listées dans `docs/decisions.md` ; lumière et physique calculées juste d'abord, puis optimisées à résultat identique.

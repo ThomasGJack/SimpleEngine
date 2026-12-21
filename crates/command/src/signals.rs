@@ -1,0 +1,144 @@
+//! Phase 135 : signaux du moteur (contact, zone, clic, joueur, message), en attente d'être
+//! lus par les scripts.
+//!
+//! Les systèmes du moteur (physique, zones, fenêtre, serveur) déposent des [`Signal`] dans la
+//! ressource [`Signals`] ; l'hôte de scripts les distribue au tick suivant. La file est un
+//! journal circulaire numéroté : plusieurs lecteurs (scripts du jeu, scripts des mods) lisent
+//! chacun à leur rythme, sans se voler les signaux.
+
+use std::collections::VecDeque;
+
+use bevy_ecs::resource::Resource;
+use serde_json::Value;
+
+use crate::EntityId;
+
+/// Nombre de signaux gardés : au-delà, les plus anciens sont oubliés.
+pub const SIGNAL_CAPACITY: usize = 16_384;
+
+/// Quelque chose qui vient de se passer dans le monde.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Signal {
+    /// Deux entités commencent (`started`) ou cessent de se toucher.
+    Contact {
+        /// Première entité (plus petit ID).
+        a: EntityId,
+        /// Seconde entité.
+        b: EntityId,
+        /// `true` au début du contact, `false` à la fin.
+        started: bool,
+    },
+    /// Une entité entre dans une zone ou en sort.
+    Zone {
+        /// Entité qui porte la zone.
+        zone: EntityId,
+        /// Entité qui entre ou sort.
+        other: EntityId,
+        /// `true` à l'entrée, `false` à la sortie.
+        entered: bool,
+    },
+    /// Clic sur une entité.
+    Click {
+        /// Entité visée.
+        target: EntityId,
+        /// Bouton : `left`, `right` ou `middle`.
+        button: String,
+        /// Joueur qui a cliqué, s'il est connu.
+        by: Option<EntityId>,
+    },
+    /// Un joueur arrive ou part.
+    Player {
+        /// Entité du joueur (déjà supprimée au départ).
+        player: EntityId,
+        /// Nom du joueur.
+        name: String,
+        /// `true` à l'arrivée, `false` au départ.
+        joined: bool,
+    },
+    /// Message d'un script (ou d'un outil) à un ou à tous les abonnés.
+    Message {
+        /// Nom du message.
+        name: String,
+        /// Contenu.
+        data: Value,
+        /// Entité qui l'envoie, s'il y en a une.
+        from: Option<EntityId>,
+        /// Destinataire ; `None` = tous les abonnés.
+        to: Option<EntityId>,
+    },
+}
+
+/// File circulaire des signaux (ressource ECS).
+#[derive(Resource, Debug, Default)]
+pub struct Signals {
+    /// Numéro du dernier signal déposé (0 = aucun).
+    last: u64,
+    queue: VecDeque<Signal>,
+}
+
+impl Signals {
+    /// Dépose un signal.
+    pub fn push(&mut self, signal: Signal) {
+        if self.queue.len() == SIGNAL_CAPACITY {
+            self.queue.pop_front();
+        }
+        self.queue.push_back(signal);
+        self.last += 1;
+    }
+
+    /// Numéro du dernier signal déposé : à garder comme curseur de lecture.
+    #[must_use]
+    pub fn last_seq(&self) -> u64 {
+        self.last
+    }
+
+    /// Signaux déposés après `cursor`, dans l'ordre, et nombre de signaux perdus (déjà
+    /// sortis de la file avant d'avoir été lus).
+    pub fn since(&self, cursor: u64) -> (impl Iterator<Item = &Signal>, u64) {
+        let unread = self.last.saturating_sub(cursor);
+        let kept = self.queue.len() as u64;
+        let lost = unread.saturating_sub(kept);
+        #[allow(clippy::cast_possible_truncation)]
+        let skip = kept.saturating_sub(unread) as usize;
+        (self.queue.iter().skip(skip), lost)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(n: usize) -> Signal {
+        Signal::Message {
+            name: n.to_string(),
+            data: Value::Null,
+            from: None,
+            to: None,
+        }
+    }
+
+    #[test]
+    fn each_reader_has_its_own_cursor() {
+        let mut s = Signals::default();
+        s.push(message(1));
+        s.push(message(2));
+        assert_eq!(s.since(0).0.count(), 2);
+        let cursor = s.last_seq();
+        s.push(message(3));
+        let (new, lost) = s.since(cursor);
+        assert_eq!(new.cloned().collect::<Vec<_>>(), vec![message(3)]);
+        assert_eq!(lost, 0);
+        assert_eq!(s.since(0).0.count(), 3);
+    }
+
+    #[test]
+    fn full_queue_reports_lost_signals() {
+        let mut s = Signals::default();
+        for n in 0..SIGNAL_CAPACITY + 5 {
+            s.push(message(n));
+        }
+        let (kept, lost) = s.since(0);
+        assert_eq!(kept.count(), SIGNAL_CAPACITY);
+        assert_eq!(lost, 5);
+    }
+}

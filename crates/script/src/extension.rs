@@ -14,7 +14,9 @@ use se_ecs::ComponentRegistry;
 use serde_json::Value;
 
 /// Espaces de noms réservés à l'API de base.
-pub const RESERVED_NAMESPACES: &[&str] = &["entity", "world", "log", "input", "audio", "i18n"];
+pub const RESERVED_NAMESPACES: &[&str] = &[
+    "entity", "world", "log", "input", "audio", "i18n", "timer", "message", "zone",
+];
 
 /// Fonction d'extension appelée depuis Luau.
 pub type ScriptFn = Arc<

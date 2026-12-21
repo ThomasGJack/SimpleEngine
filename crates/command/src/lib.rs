@@ -13,6 +13,7 @@ mod file_bytes;
 mod history;
 mod id;
 mod journal;
+mod signals;
 
 pub use command::{Command, CommandOutput, resolve_ids};
 pub use error::CommandError;
@@ -22,3 +23,4 @@ pub use id::{
     world_snapshot,
 };
 pub use journal::{CommandSource, DEFAULT_JOURNAL_LIMIT, Journal, JournalAction, JournalEntry};
+pub use signals::{SIGNAL_CAPACITY, Signal, Signals};
