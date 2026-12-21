@@ -315,7 +315,8 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc O — Plateformes et finition
 
-### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam, mods
+### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam
+- *Les mods sont sortis de cette phase : voir le bloc V (Greffe, phases 86 à 90).*
 ### [ ] Phase 62 — Boutique, launcher et outils communauté
 ### [ ] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
 ### [ ] Phase 64 — 10 langues, traduction IA, accessibilité
@@ -439,6 +440,30 @@ Principes communs au bloc :
 - **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
 - **Validé si :** une poursuite enregistrée rejouée à l'identique sur deux clients, avec un obstacle évité puis le trajet rejoint.
 
+## Bloc V — Greffe : les mods
+
+*(Ajouté le 21 décembre 2026, validé par le mainteneur d'après le questionnaire mods. Un jeu SE est livré compilé : seul ce que son créateur marque « moddable » est lisible et modifiable. Les mods sont désactivés par défaut. Une ressource se recharge à chaud ; un mod est chargé au démarrage, et sa mise à jour sur un serveur passe par le niveau 3. Les deux se téléchargent à la connexion.)*
+
+### [ ] Phase 86 — Greffe 1 : kit de mod et format .semod
+- **Livrables :** section `[mods]` du `.seproj` (`enabled = false` par défaut, liste de ce qui est ouvert) ; case « moddable » dans l'éditeur sur composants, prefabs, tables de données, assets et hooks (aussi par MCP) ; **kit de mod** exporté au build à côté du `.sepak` (schémas, hooks, assets remplaçables, doc générée) et ouverture du jeu dans l'éditeur à travers ce kit ; format `.semod` (manifeste TOML `mod.toml` : id, auteurs, version semver, licence, tags, compatibilité jeu et moteur, dépendances, permissions, côté client/serveur, signature) installé dans `mods/` ; système de fichiers virtuel en couches (le `.sepak` reste intact, remplacement par chemin seulement pour les assets marqués remplaçables) ; patchs de données JSON Merge Patch (RFC 7386, tableaux fusionnés par `id`), JSON Patch (RFC 6902) en option, conflits détectés et nommés.
+- **Validé si :** une voiture ajoutée et une texture remplacée par un mod tournent dans le jeu de démo compilé sans toucher au `.sepak`, et un asset non moddable est refusé avec un message clair.
+
+### [ ] Phase 87 — Greffe 2 : API Luau des mods et sécurité
+- **Livrables :** mods en Luau dans la sandbox des ressources ; hooks déclarés par le créateur, permissions par API demandées dans le manifeste ; composants et systèmes préfixés par l'id du mod ; écriture uniquement par `Command` ; exports façon FiveM et bus d'événements à espaces de noms ; API versionnée en semver avec avertissements de dépréciation ; kill switch, désactivation automatique après plantages, mode sans échec, bissection automatique du mod fautif ; erreurs qui nomment le mod, le fichier et la ligne ; conversions totales seulement si le créateur les autorise.
+- **Validé si :** 3 mods qui s'appellent entre eux tournent ; une permission refusée bloque le mod ; la bissection retrouve un mod qui plante.
+
+### [ ] Phase 88 — Greffe 3 : mods en multijoueur
+- **Livrables :** le serveur impose ses mods ; liste des mods, taille à télécharger et étiquette moddé / vanilla avant de rejoindre ; téléchargement par hash via le streaming d'assets (niveau 2), CDN et miroirs ; vérification de hash et de signature, contrôle au handshake ; ordre de chargement par les dépendances seulement ; mise à jour d'un mod par le niveau 3 ; données des mods dans l'ECS et PostgreSQL sous leur espace de noms, migrations, nettoyage au retrait ; mods client optionnels sur liste blanche, hash vérifié par le serveur, mods désactivés en classé ; en multijoueur, seuls les mods vérifiés (portail, Workshop, serveur) sont acceptés par défaut.
+- **Validé si :** 200 bots rejoignent un serveur à 10 mods qu'ils n'ont pas, les téléchargent et jouent ; un client avec un mod modifié est refusé avec un message qui le nomme.
+
+### [ ] Phase 89 — Greffe 4 : navigateur, profils et outils IA
+- **Livrables :** navigateur de mods en jeu (recherche, tags, notes, captures, collections, tendances, mis en avant par le créateur, installation en un clic, mises à jour automatiques avec journal) ; Steam Workshop ; profils par joueur installés à part ; modpacks `.semodpack` partageables par fichier ou code court, modpack officiel d'un serveur ; graphe des dépendances ; outils MCP `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` ; test en un clic et serveur local multi-clients ; rapport de perf du mod ; mods sans code, tutoriels et exemples officiels ; doc API et doc des hooks de chaque jeu, en français et en anglais.
+- **Validé si :** l'IA crée, teste et publie un mod en une conversation ; un joueur installe un modpack depuis un code court.
+
+### [ ] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
+- **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
+- **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
+
 ---
 
 ## Jalons
@@ -458,3 +483,4 @@ Principes communs au bloc :
 | Premier jeu public | 65 | Un vrai jeu en ligne |
 | Mini vies | 69 | Des PNJ qui apprennent, livrés dans le jeu, sur un vieux PC |
 | Technos maison | 85 | Nos équivalents libres des technologies AAA |
+| Jeux moddables | 90 | Les jeux SE accueillent des mods, en solo et en multijoueur |
