@@ -1,5 +1,5 @@
-//! Pose finale d'une entité, dans cet ordre : animation de base (interaction, graphe ou
-//! `Animator`) → couche d'émote → IK des mains (interaction) → IK des pieds → ragdoll
+//! Pose finale d'une entité, dans cet ordre : animation de base (interaction, Allure, graphe
+//! ou `Animator`) → couche d'émote → IK des mains (interaction) → IK des pieds → ragdoll
 //! (remplace tout). Même calcul pour le pas fixe, le rendu, les tests et les outils MCP.
 
 use std::sync::Arc;
@@ -10,6 +10,7 @@ use glam::{Mat4, Vec3};
 use se_ecs::{Animator, Model3d, Transform3d};
 
 use crate::active_ragdoll::{self, ActiveRagdoll};
+use crate::allure::Allure;
 use crate::assets::AnimAssets;
 use crate::emote::Emote;
 use crate::foot_ik::{self, FootIk};
@@ -53,6 +54,7 @@ impl PoseResult {
 #[must_use]
 pub fn has_advanced_anim(entity: &EntityRef<'_>) -> bool {
     entity.contains::<AnimGraph>()
+        || entity.contains::<Allure>()
         || entity.contains::<Emote>()
         || entity.contains::<FootIk>()
         || entity.contains::<Ragdoll>()
@@ -74,6 +76,8 @@ pub(crate) fn base_pose(
             || LocalPose::rest(skeleton),
             |c| LocalPose::sample(skeleton, &c, i.time + extra, false),
         )
+    } else if let Some(allure) = entity.get::<Allure>() {
+        allure.pose(skeleton, &clips, extra)
     } else if let Some(graph) = entity.get::<AnimGraph>() {
         match assets.graph(&graph.graph) {
             Ok(asset) => graph.pose(&asset, skeleton, &clips, extra),
@@ -140,6 +144,10 @@ pub fn evaluate_entity(
         let mut i = i.clone();
         i.time += extra;
         interaction::apply_hand_ik(&i, &skeleton, &mut pose, root);
+    }
+    if let Some(allure) = entity.get::<Allure>() {
+        let clips = |name: &str| assets.clip(&model.model, name).ok();
+        crate::allure::apply_feet(allure, &skeleton, &clips, &mut pose, root, extra);
     }
     if let Some(fik) = entity.get::<FootIk>() {
         foot_ik::apply(fik, &skeleton, &mut pose, root);

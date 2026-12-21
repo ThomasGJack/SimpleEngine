@@ -410,7 +410,7 @@ Principes communs au bloc :
 - **Livrables :** animation du visage depuis une webcam, une vidéo ou la voix seule, entièrement en local (pas de cloud) ; enregistrement en clip d'animation ; en direct en jeu (option) ; appliqué à n'importe quelle Figure.
 - **Validé si :** une vidéo d'un visage qui parle anime une Figure avec un lip sync juste, et la voix seule suffit en mode dégradé.
 
-### [ ] Phase 79 — Allure (motion matching)
+### [x] Phase 79 — Allure (motion matching)
 - **Livrables :** base de mouvements, recherche de la meilleure pose selon la trajectoire voulue, transitions automatiques, compatible IK (phase 31) et ragdoll actif ; prédiction réseau du joueur local ; outils MCP.
 - **Validé si :** un personnage qui court, tourne et s'arrête sans glisser ni pose cassée, de façon identique sur deux clients en réseau.
 
@@ -418,9 +418,10 @@ Principes communs au bloc :
 - **Livrables :** rig de contrôle, clés sur les os, courbes, couches d'animation, IK/FK, miroir, enregistrement de pose, retarget en un clic ; timeline unifiée avec les cinématiques `.secine` ; animations créées et corrigées par l'IA via MCP.
 - **Validé si :** une animation de 10 s créée entièrement dans l'éditeur, exportée et jouée en jeu, et l'IA en crée une depuis un texte.
 
-### [ ] Phase 81 — Cohue (foules de personnages uniques)
+### [x] Phase 81 — Cohue (foules de personnages uniques)
 - **Livrables :** foules de Figures toutes différentes (variations automatiques de corps, visage, habits), Allure simplifié pour les foules, LOD et imposteurs animés (phase 33).
 - **Validé si :** 1000 personnages réalistes tous différents animés à l'écran à 60 FPS sur GPU moyen.
+- **Mesuré (2026-12-21) :** 1000 personnages tous différents (`crowd --unique`) sur Radeon 780M intégrée (Vulkan) : 126 FPS en 1280x720, 116 FPS en 1920x1080, 16 appels de dessin. Variété du visage laissée à la phase 77 (Figure).
 
 ## Bloc T — Technologies maison : monde procédural
 

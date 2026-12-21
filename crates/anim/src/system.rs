@@ -19,6 +19,7 @@ use se_core::{Engine, FixedStep, Tick};
 use se_ecs::{ComponentRegistry, EcsError, Model3d, Transform3d};
 
 use crate::active_ragdoll::{self, ActiveRagdoll, RagdollSims};
+use crate::allure::{self, Allure, AllureRoots, MotionDbCache, RootState, StepContext};
 use crate::assets::AnimAssets;
 use crate::emote::Emote;
 use crate::eval::base_pose;
@@ -42,8 +43,8 @@ impl Default for AnimSettings {
 }
 
 /// Enregistre les composants de l'animation avancée (scènes, MCP, réplication) :
-/// `AnimGraph`, `Emote`, `FootIk`, `Ragdoll`, `Interaction`, `ActiveRagdoll`, `CrowdGait`,
-/// `Stroll` (phase 81).
+/// `AnimGraph`, `Emote`, `FootIk`, `Ragdoll`, `Interaction`, `ActiveRagdoll`, `Allure`,
+/// `CrowdGait`, `Stroll` (phase 81).
 ///
 /// # Errors
 /// [`EcsError::DuplicateName`] si déjà enregistrés.
@@ -54,6 +55,7 @@ pub fn register_anim_components(registry: &mut ComponentRegistry) -> Result<(), 
     registry.register::<Ragdoll>("Ragdoll")?;
     registry.register::<Interaction>("Interaction")?;
     registry.register::<ActiveRagdoll>("ActiveRagdoll")?;
+    registry.register::<Allure>("Allure")?;
     registry.register::<crate::cohue::CrowdGait>("CrowdGait")?;
     registry.register::<crate::cohue::Stroll>("Stroll")
 }
@@ -87,6 +89,7 @@ type Animated = Or<(
     With<Ragdoll>,
     With<Interaction>,
     With<ActiveRagdoll>,
+    With<Allure>,
 )>;
 
 /// Entités animées (avec `Model3d`), dans l'ordre des `EntityId`.
@@ -118,6 +121,7 @@ pub fn anim_step(world: &mut World) {
         .is_none_or(|s| s.authority);
     if authority && dt > 0.0 && world.contains_resource::<AnimAssets>() {
         step_interactions(world, tick, 1.0 / dt);
+        step_allure(world, tick, dt);
     }
     step_world(world, dt, authority);
 }
@@ -129,9 +133,156 @@ pub fn anim_step(world: &mut World) {
 pub fn advance_local(world: &mut World, dt: f32, server_tick: Option<f64>) {
     if let Some(tick) = server_tick {
         sync_interaction_clock(world, tick);
+        sync_allure_clock(world, tick);
     }
     if dt > 0.0 {
         step_world(world, dt, false);
+    }
+}
+
+/// Côté client : tick affiché d'Allure = tick serveur affiché (le même pour tous les
+/// personnages à l'écran, donc la même pose sur tous les clients).
+pub fn sync_allure_clock(world: &mut World, server_tick: f64) {
+    let mut query = world.query::<&mut Allure>();
+    for mut a in query.iter_mut(world) {
+        if a.display_tick != server_tick {
+            a.display_tick = server_tick;
+        }
+    }
+}
+
+/// Côté client : prédiction d'Allure pour le joueur local (`entity`, déplacé par la règle
+/// réseau prédite) : la recherche est rejouée sur les ticks prédits (`now_tick`) avec sa
+/// position et son lacet prédits, sans attendre le serveur. Sans effet si l'entité n'a pas
+/// d'[`Allure`] en déplacement externe (`drive_root = false`).
+pub fn predict_local(
+    world: &mut World,
+    entity: Entity,
+    translation: glam::Vec3,
+    yaw_degrees: f32,
+    now_tick: f64,
+) {
+    let Some(mut allure) = world
+        .get::<Allure>(entity)
+        .filter(|a| !a.drive_root)
+        .cloned()
+    else {
+        return;
+    };
+    let Some(model) = world.get::<Model3d>(entity).map(|m| m.model.clone()) else {
+        return;
+    };
+    if !world.contains_resource::<MotionDbCache>() {
+        world.insert_resource(MotionDbCache::default());
+    }
+    let (Some(assets), Some(cache)) = (
+        world.get_resource::<AnimAssets>(),
+        world.get_resource::<MotionDbCache>(),
+    ) else {
+        return;
+    };
+    let Ok(db) = cache.get(assets, &model, &allure.clips) else {
+        return;
+    };
+    allure::predict_allure(&mut allure, &db, translation, yaw_degrees, now_tick);
+    if let Ok(mut e) = world.get_entity_mut(entity) {
+        e.insert(allure);
+    }
+}
+
+/// Motion matching (autorité) : recherche, rotation et déplacement par le pied d'appui des
+/// entités [`Allure`], dans l'ordre des `EntityId`. Les erreurs (modèle, clips) sont
+/// journalisées une fois par entité et l'entité garde sa pose.
+fn step_allure(world: &mut World, tick: u64, dt: f32) {
+    let mut query =
+        world.query_filtered::<(Entity, Option<&EntityId>), (With<Allure>, With<Model3d>)>();
+    let mut entities: Vec<(u64, Entity)> = query
+        .iter(world)
+        .map(|(e, id)| (id.map_or(u64::MAX, |i| i.0), e))
+        .collect();
+    if entities.is_empty() {
+        return;
+    }
+    entities.sort();
+    if !world.contains_resource::<MotionDbCache>() {
+        world.insert_resource(MotionDbCache::default());
+    }
+    let mut roots = world.remove_resource::<AllureRoots>().unwrap_or_default();
+    let mut kept = AllureRoots::default();
+    let mut updates = Vec::new();
+    if let (Some(assets), Some(cache)) = (
+        world.get_resource::<AnimAssets>(),
+        world.get_resource::<MotionDbCache>(),
+    ) {
+        for (_, e) in entities {
+            let Ok(entity) = world.get_entity(e) else {
+                continue;
+            };
+            let (Some(model), Some(allure)) = (entity.get::<Model3d>(), entity.get::<Allure>())
+            else {
+                continue;
+            };
+            let transform = entity.get::<Transform3d>().copied().unwrap_or_default();
+            let db = match cache.get(assets, &model.model, &allure.clips) {
+                Ok(db) => db,
+                Err(err) => {
+                    if allure.cost.is_finite() {
+                        eprintln!("Allure : {err}");
+                        let mut next = allure.clone();
+                        next.cost = f32::INFINITY;
+                        updates.push((e, next, None, None));
+                    }
+                    continue;
+                }
+            };
+            let Ok(skeleton) = assets.skeleton(&model.model) else {
+                continue;
+            };
+            let clips = |name: &str| assets.clip(&model.model, name).ok();
+            let move_root = entity
+                .get::<ActiveRagdoll>()
+                .is_none_or(|r| !r.drives_pose());
+            let mut root = roots.0.remove(&e).unwrap_or(RootState {
+                contact: None,
+                anchor: transform.translation,
+                velocity: glam::Vec3::ZERO,
+                simulated: glam::Vec3::ZERO,
+                last: transform.translation,
+            });
+            let mut next = allure.clone();
+            let ctx = StepContext {
+                db: &db,
+                skeleton: &skeleton,
+                clips: &clips,
+                tick,
+                dt,
+                translation: transform.translation,
+                yaw_degrees: transform.rotation.y,
+                move_root,
+            };
+            let out = allure::step(&mut next, &mut root, &ctx);
+            kept.0.insert(e, root);
+            updates.push((e, next, out.translation, out.yaw_degrees));
+        }
+    }
+    world.insert_resource(kept);
+    drop(roots);
+    for (e, next, translation, yaw) in updates {
+        if let Ok(mut entity) = world.get_entity_mut(e) {
+            if (translation.is_some() || yaw.is_some())
+                && let Some(mut t) = entity.get_mut::<Transform3d>()
+            {
+                if let Some(p) = translation {
+                    t.translation = p;
+                }
+                if let Some(y) = yaw {
+                    t.rotation.y = y;
+                }
+            }
+            if entity.get::<Allure>() != Some(&next) {
+                entity.insert(next);
+            }
+        }
     }
 }
 
