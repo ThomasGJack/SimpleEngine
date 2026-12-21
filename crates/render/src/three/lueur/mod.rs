@@ -984,6 +984,15 @@ impl LueurRenderer {
             self.res = Some(Resources::new(device));
         }
         self.upload_fields(gpu);
+        // Volumes provisoires (sol de l'image précédente) pour écarter les objets lointains ;
+        // le sol est recalculé plus bas sur les objets gardés.
+        let previous_ground = self.ground.and_then(|(_, _, g)| g);
+        let layout = LueurLayout::around_ground(
+            eye,
+            settings.voxel_size,
+            settings.cascades,
+            previous_ground,
+        );
 
         // Instances assemblées : opaques, non animées, avec un champ, et touchant les
         // cascades. Les objets hors des cascades sont écartés avant le hachage : dans une
