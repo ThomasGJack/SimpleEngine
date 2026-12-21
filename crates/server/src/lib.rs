@@ -295,6 +295,30 @@ impl GameServer {
         self.tick_replicate();
     }
 
+    /// Arrivée d'une téléportation VR (phase 84) : sur le sol du serveur, sans alerter
+    /// l'anti-triche.
+    fn land_teleport(&mut self, player: u32, from: glam::Vec3, to: glam::Vec3) {
+        let Some(viewer) = self
+            .net
+            .viewers_info()
+            .into_iter()
+            .find(|v| v.net_id == player)
+        else {
+            return;
+        };
+        let ground = se_vehicle::world_ground(&self.engine.world);
+        if let Some(mut transform) = self
+            .engine
+            .world
+            .get_mut::<se_ecs::Transform3d>(viewer.entity)
+        {
+            transform.translation.y = ground.0.height(to.x, to.z);
+        }
+        self.admin
+            .guard
+            .displace(&viewer.name, (to.x - from.x, from.z - to.z));
+    }
+
     /// Première moitié du tick : entrées, logique, puis (phase 34) transferts aux
     /// frontières et fantômes envoyés aux shards voisins.
     pub fn tick_simulate(&mut self) {
@@ -312,8 +336,14 @@ impl GameServer {
             self.net.apply_inputs(&mut self.engine.world, step);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
-                if let se_xr::XrEvent::Rejected { player, reason } = event {
-                    eprintln!("VR : joueur {player} : {reason}");
+                match event {
+                    se_xr::XrEvent::Teleported { player, from, to } => {
+                        self.land_teleport(player, from, to);
+                    }
+                    se_xr::XrEvent::Rejected { player, reason } => {
+                        eprintln!("VR : joueur {player} : {reason}");
+                    }
+                    _ => {}
                 }
             }
             equip_3d_avatars(&mut self.engine.world);

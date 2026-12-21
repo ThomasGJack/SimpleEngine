@@ -7,7 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Modifié
-- **Roadmap par système.** 61 nouvelles phases (110 à 170) pour rendre chaque système de base plus stable, plus optimisé, plus fonctionnel et plus réaliste, en 4 vagues. Nouvelles règles : tout en Rust, sauf exceptions listées dans `docs/decisions.md` ; lumière et physique calculées juste d'abord, puis optimisées à résultat identique.
+- **Nouvelle ligne directrice.** `ROADMAP.md` ne contient plus que les règles, l'ordre et les phases à faire ; les phases terminées sont dans `docs/roadmap-archive.md`.
+- **Roadmap par système.** 62 nouvelles phases (110 à 171) pour rendre chaque système de base plus stable, plus optimisé, plus fonctionnel et plus réaliste, en 4 vagues. Nouvelles règles : tout se crée par le MCP ; tout en Rust, sauf exceptions listées dans `docs/decisions.md` ; lumière et physique calculées juste d'abord, puis optimisées à résultat identique.
 - **Feuille de route complétée.** Cinq nouvelles phases : 105 (captures et occlusion fidèles), 106 Voûte (ciel moins cher, idée non lancée), 107 (fin de l'audit de fiabilité), 108 (nouveau projet et modèles de jeu) et 109 (tutoriels pour débutants) ; jalon « Version 0.2 ».
 - **Nouveau positionnement : permettre à tout le monde de créer un jeu vidéo.** README, site se.simplegames.fr, `docs/decisions.md` et `CLAUDE.md` réécrits dans un ton sobre ; site : galerie en mosaïque alignée, vidéo d'introduction en lecture automatique (muette), icônes vectorielles à la place des emojis, site ajouté à la page de statut.
 - **Wiki et site mis à jour avec le lot 139** (phases 98, 100 à 102, 104) : tableau des technologies maison dans le wiki, cartes Rayons, Tamis et Élan et nouveaux chiffres de performance sur le site.
@@ -19,7 +20,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - Une scène de serveur peut contenir des objets `Grabbable` : le composant n'était connu qu'après le chargement de la scène, qui échouait. `xr.toml` est toujours gardé dans un jeu exporté.
-- **Qualité haute et ultra dans les grandes scènes.** Avec le ray tracing (phase 104), la ville de 200 000 objets tombait à 8 images par seconde sur RTX 5070 Ti : le groupe de la scène, qui contient la structure de rayons, était relié pour chaque groupe d'objets dessiné, et wgpu revérifiait à chaque fois toutes ses instances. Il n'est plus relié que lorsqu'il change.
+- **Téléportation VR sûre en ligne.** Le serveur la traite comme une marche rapide : elle s'arrête aux murs, arrive sur le sol et se recharge avec le temps (en moyenne, au plus deux fois la vitesse de marche). L'anti-triche ne la confond plus avec une triche.
+- **Anti-triche : plus de bannissement d'innocents.** Deux joueurs du même nom étaient suivis comme un seul, qui semblait se téléporter : le serveur donne maintenant un nom distinct à chacun (« Ana », « Ana (2) »). Le rattrapage après une coupure réseau ne passe plus pour de la triche : la vitesse est jugée en moyenne sur 8 s, ou sur un seul relevé au-delà de 2,5 fois la vitesse du joueur. Un joueur n'arrive plus dans un mur.
+- **Qualité haute et ultra dans les grandes scènes.** Avec le ray tracing (phase 104), la ville de 200 000 objets tombait à 8 images par seconde sur RTX 5070 Ti : le groupe de la scène, qui contient la structure de rayons, était relié pour chaque groupe d'objets dessiné, et wgpu revérifiait à chaque fois toutes ses instances. Il n'est plus relié que lorsqu'il change : 49 images par seconde en attendant le GPU à chaque image, 75 avec 2 images en vol.
 - **Objets lointains dans les ombres et reflets ray tracés.** Les carrés lointains fusionnés (HLOD, phase 92) n'avaient pas de structure de rayons : leurs objets disparaissaient des ombres, des reflets et de l'occlusion ray tracés. Ils y sont de nouveau, avec la couleur moyenne du carré dans les reflets.
 - **Audit de fiabilité : les pertes de données et les plantages évitables.**
   - Le serveur s'arrête proprement sur Ctrl+C, `docker stop` ou `systemctl stop` (SIGINT / SIGTERM, et sous Windows Ctrl+Pause ou fermeture de la console) : joueurs, monde modifiable et instantané `--restore` sont enregistrés avant la sortie ; un second signal force l'arrêt. Le déploiement Docker laisse 30 s au serveur (`docker stop --time 30`, `--stop-timeout 30`, `stop_grace_period` dans `docker-compose.yml`) et l'unité systemd 60 s.
@@ -103,7 +106,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [0.1.0] - 2026-12-20
 
-Première version publique : phases 0 à 60 de la [feuille de route](ROADMAP.md) (fondations, multijoueur 1000 joueurs, ressources à chaud, éditeur, pixel art, 3D, rendu HDR, monde ouvert, personnages, IA pilote via MCP, gameplay, éditeur pro).
+Première version publique : phases 0 à 60 de la [feuille de route](docs/roadmap-archive.md) (fondations, multijoueur 1000 joueurs, ressources à chaud, éditeur, pixel art, 3D, rendu HDR, monde ouvert, personnages, IA pilote via MCP, gameplay, éditeur pro).
 
 ### Ajouté
 - Toolchain Rust épinglée sur **1.100** (`rust-toolchain.toml`), lints clippy de cette version corrigés.

@@ -12,14 +12,14 @@ SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust,
 
 1. **Lire [`INDEX.md`](INDEX.md) en premier** : il indique où se trouve chaque crate, module et fonction publique importante.
 2. N'ouvrir **que** les fichiers concernés par la tâche. Ne jamais charger tout le code.
-3. Lire [`ROADMAP.md`](ROADMAP.md) pour connaître la phase visée. **Une tâche = une phase (ou une sous-partie de phase).** Ne pas anticiper les phases suivantes.
+3. Lire [`ROADMAP.md`](ROADMAP.md), la ligne directrice : ses règles, l'ordre par vagues et la phase visée. Les phases terminées sont dans [`docs/roadmap-archive.md`](docs/roadmap-archive.md). **Une tâche = une phase (ou une sous-partie de phase).** Ne pas anticiper les phases suivantes.
 4. Les décisions techniques validées sont dans [`docs/decisions.md`](docs/decisions.md). Ne pas en changer une sans l'accord du mainteneur.
 
 ## 2. Avant de rendre
 
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` et `cargo test --workspace` passent (scripts : `scripts/ci.sh`, `scripts/ci.ps1`).
 - **`INDEX.md` est mis à jour dans le même commit** dès qu'un module ou une fonction publique est ajouté ou déplacé.
-- Une phase n'est terminée que si son **critère de validation** (`ROADMAP.md`) est rempli et testé ; on coche alors la phase.
+- Une phase n'est terminée que si son **critère de validation** (`ROADMAP.md`) est rempli et testé, y compris par MCP pour les phases 110 et suivantes ; on coche alors la phase.
 - La section « Non publié » de [`CHANGELOG.md`](CHANGELOG.md) décrit le changement.
 - Branche nommée d'après le sujet (`phase-68-dialogue`, `fix/installeur-raccourcis`…). Le travail rejoint la **PR d'intégration** en cours (branche `chore/integration-lot-<N>`, en brouillon vers `main`, qui suit `.github/pull_request_template.md`) au lieu d'ouvrir une PR par sujet.
 - **Pas de CI GitHub à chaque push** : une PR en brouillon ne lance aucun job. On compile et on teste en local (PC fixe pour les grosses compilations) ; la CI complète ne part qu'une fois, quand la PR d'intégration est terminée et sans bug connu, puis on fusionne. Détails : [`docs/ci.md`](docs/ci.md), « Flux de travail ».
@@ -65,7 +65,7 @@ Ajouter une dépendance hors de cette liste : le signaler et le justifier dans l
 
 **Tout en Rust :** une brique existante n'est reprise que si elle est en Rust, très bonne et modifiable pour SE. Exceptions dans `docs/decisions.md` (Luau, Steam, Tracy).
 
-**Juste d'abord, rapide ensuite :** lumière, physique et ragdolls partent des lois physiques et sont comparés à une référence, puis optimisés à fond sans changer le résultat (règle complète dans `ROADMAP.md`, « Roadmap par système »). Vérifier les reflets et les ombres sur une capture avant de rendre.
+**Juste d'abord, rapide ensuite :** lumière, physique et ragdolls partent des lois physiques et sont comparés à une référence, puis optimisés à fond sans changer le résultat (règle complète dans `ROADMAP.md`, « Règles »). Vérifier les reflets et les ombres sur une capture avant de rendre.
 
 ## 5. Organisation
 
@@ -128,6 +128,7 @@ Le handshake réseau porte une **version de protocole** : un client trop ancien 
 
 - Écoute sur `127.0.0.1` uniquement, jamais `0.0.0.0`. Token obligatoire.
 - Un outil = une action simple, un résultat structuré et une erreur explicite.
+- Toute nouveauté (phases 110 et suivantes) se crée, se règle et se teste par MCP dès sa sortie, avec des réglages par défaut qui marchent pour un débutant.
 - Chaque appel est enregistré dans le journal IA et passe par `Command` (annulable).
 - Permissions par client : `read`, `scenes`, `scripts`, `run`. Confirmation avant suppression ou écrasement.
 - `screenshot` et `sprite_preview` renvoient une image PNG pour que l'IA vérifie son travail.

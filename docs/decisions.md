@@ -650,6 +650,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Manettes | Profils simple, Touch, Index, Vive, WMR | Le Steam Frame se présente par défaut comme des manettes Touch (documentation Steamworks) ; son profil propre attendra un essai sur matériel |
 | Mode du client | Même boucle pour une scène locale et une partie en réseau (`vr::VrHost`) ; `vr = true` dans le `.seproj` démarre dans le casque, à l'écran si aucun ne répond | Un jeu VR reste jouable sans casque ; `--vr` seul exige le casque et dit quoi brancher |
 | Mains des autres joueurs | Dessinées en plus de la scène, sans entité (`SceneModels::overlay`) | Rien à sauvegarder ni à répliquer de plus |
+| Téléportation en ligne | Traitée par le serveur comme une marche rapide : arrêt aux murs (`NetServer::walk_towards`), arrivée sur le sol, 12 m au plus, rechargée à deux fois la vitesse de marche ; l'anti-triche en est prévenue (`CheatGuard::displace`) | Confort en VR sans offrir de vitesse ni de passe-muraille à un client modifié |
 | Tests | Monado, runtime libre avec casque simulé, lancé par le test s'il est installé | Un vrai runtime OpenXR sans matériel ; la qualité ressentie, elle, demande un casque |
 
 ## Greffe 3 : mods en multijoueur (phase 88)
@@ -716,7 +717,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
-## Roadmap par système (phases 110 à 170) — 2026-12-21
+## Roadmap par système (phases 110 à 171) — 2026-12-21
 
 | Sujet | Décision | Raison |
 |---|---|---|
@@ -727,6 +728,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Compatibilité | Un projet ancien doit s'ouvrir et se jouer avec une version plus récente (phase 157) | Des jeux seront vendus et doivent durer |
 | Véhicules | Un véhicule est un assemblage de pièces simulées, réglable d'« arcade » à « simulation » (phases 118 et 166 à 170) ; décidé au serveur, prédit chez le conducteur | Un seul système pour tout ce qui roule, flotte ou vole ; un débutant garde une conduite facile |
 | Données des joueurs | Rapports et statistiques envoyés seulement avec l'accord du joueur (phase 164) | Respect du RGPD |
+| Création par MCP | Chaque nouveauté des phases 110 et suivantes est utilisable par MCP dès sa sortie, et son critère est rejoué par l'IA | Un débutant crée son jeu en le décrivant |
 | Exceptions non Rust | Luau (C++) pour les scripts ; DLL Steam et Tracy en option ; pilotes et bibliothèques du système | Pas d'équivalent Rust éprouvé pour Luau ; Valve ne fournit que sa DLL |
 | Briques C à remplacer | `zstd`, `ring` / `aws-lc` : phase 148, seulement si l'équivalent Rust est aussi rapide et aussi sûr | La règle ne doit pas coûter en débit ni en sécurité |
 | Moteur physique | `rapier` gardé, modifié si besoin : réglages et points d'extension d'abord, copie modifiée ensuite, chaque changement noté ici | Rust, déterministe, multicœur depuis 0.35 ; une copie oblige à reporter les mises à jour |
