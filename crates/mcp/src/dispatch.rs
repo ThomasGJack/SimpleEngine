@@ -740,6 +740,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_assetpipe(client, other, args) => out,
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_proc(client, other, args) => out,
+            other if let Some(out) = self.call_figure(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
@@ -748,6 +749,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
+            other if let Some(out) = self.call_community(client, other, args) => out,
             other if let Some(out) = self.call_debug(client, other, args) => out,
             other
                 if let Some(out) =

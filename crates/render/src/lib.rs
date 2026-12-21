@@ -71,6 +71,11 @@ pub use three::{
     MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, Myriade, MyriadeStats,
     build_clusters, cluster_index, depth_slice,
 };
+pub use three::{
+    CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
+    MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
+    projected_error, rock_mesh,
+};
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use three::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
