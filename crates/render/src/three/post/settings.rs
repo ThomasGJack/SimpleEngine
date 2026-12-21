@@ -561,6 +561,66 @@ impl Default for Culling {
     }
 }
 
+/// Phase 94 — Tamis 4 : modèles en mémoire vidéo sous un budget. Ceux qui ne sont plus
+/// vus depuis un moment sont déchargés quand le budget serait dépassé, puis renvoyés en
+/// arrière-plan à l'approche, avec des textures plus ou moins fines selon leur taille à
+/// l'écran (niveaux de mip).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Streaming {
+    /// Actif (sinon tout reste en mémoire vidéo, comme avant la phase 94).
+    pub enabled: bool,
+    /// Budget de mémoire vidéo des modèles (maillages et textures), en Mo.
+    pub budget_mb: u32,
+    /// Données envoyées au GPU par image au plus, en Mo (un envoi plus gros passe seul).
+    pub upload_mb: f32,
+    /// Un modèle non vu depuis moins longtemps (s) n'est déchargé qu'en dernier recours.
+    pub keep_seconds: f32,
+    /// Distance (m) en deçà de laquelle un modèle hors champ est gardé ou préchargé.
+    pub prefetch_m: f32,
+}
+
+impl Default for Streaming {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            budget_mb: 1536,
+            upload_mb: 16.0,
+            keep_seconds: 5.0,
+            prefetch_m: 30.0,
+        }
+    }
+}
+
+/// Phase 94 — Tamis 4 : budget de temps par image. Quand l'image dépasse le temps visé,
+/// la qualité baisse d'un palier (reflets, échelle de rendu, ombres, SSAO…) ; elle remonte
+/// quand il reste de la marge. Les animations et particules lointaines sont aussi mises à
+/// jour moins souvent.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FrameBudget {
+    /// Baisse automatique de la qualité (désactivée par défaut).
+    pub enabled: bool,
+    /// Temps d'image visé, en millisecondes (16,7 = 60 FPS).
+    pub target_ms: f32,
+    /// Échelle de rendu minimale atteinte par les paliers.
+    pub min_render_scale: f32,
+    /// Distance (m) au-delà de laquelle animations et particules sont mises à jour moins
+    /// souvent (15 Hz, puis 7,5 Hz au double) ; 0 = toujours à chaque image.
+    pub far_update_m: f32,
+}
+
+impl Default for FrameBudget {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            target_ms: 16.7,
+            min_render_scale: 0.5,
+            far_update_m: 40.0,
+        }
+    }
+}
+
 /// Phase 97 — Tamis : travail du GPU réparti dans le temps.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -739,6 +799,10 @@ pub struct PostSettings {
     pub ray_tracing: RayTracingSettings,
     /// Objets écartés avant le dessin (phase 91).
     pub culling: Culling,
+    /// Modèles en mémoire vidéo sous un budget (phase 94).
+    pub streaming: Streaming,
+    /// Budget de temps par image et mises à jour lointaines espacées (phase 94).
+    pub budget: FrameBudget,
     /// Travail du GPU réparti dans le temps (phase 97).
     pub cadence: Cadence,
     /// Milliers de lumières ombrées Myriade (phase 71).
@@ -807,12 +871,18 @@ impl PostSettings {
             lueur: Lueur::default(),
             ray_tracing: RayTracingSettings::default(),
             culling: Culling::default(),
+            streaming: Streaming::default(),
+            budget: FrameBudget::default(),
             cadence: Cadence::default(),
             myriade: Myriade::default(),
             half_res_effects: true,
         };
         match quality {
             Quality::Low => Self {
+                streaming: Streaming {
+                    budget_mb: 768,
+                    ..base.streaming
+                },
                 culling: Culling {
                     min_screen_px: 3.0,
                     shadow_min_texels: 2.0,
@@ -869,6 +939,10 @@ impl PostSettings {
                 ..base
             },
             Quality::High => Self {
+                streaming: Streaming {
+                    budget_mb: 3072,
+                    ..base.streaming
+                },
                 ray_tracing: RayTracingSettings {
                     enabled: true,
                     ..base.ray_tracing
@@ -932,6 +1006,10 @@ impl PostSettings {
             },
             Quality::Ultra => Self {
                 half_res_effects: false,
+                streaming: Streaming {
+                    budget_mb: 6144,
+                    ..base.streaming
+                },
                 ray_tracing: RayTracingSettings {
                     enabled: true,
                     shadow_samples: 2,
@@ -1065,6 +1143,13 @@ impl PostSettings {
         s.ssr.max_distance = finite_or(s.ssr.max_distance, 20.0).clamp(1.0, 500.0);
         s.culling.min_screen_px = finite_or(s.culling.min_screen_px, 1.5).clamp(0.0, 64.0);
         s.culling.shadow_min_texels = finite_or(s.culling.shadow_min_texels, 1.5).clamp(0.0, 64.0);
+        s.streaming.budget_mb = s.streaming.budget_mb.clamp(64, 1 << 20);
+        s.streaming.upload_mb = finite_or(s.streaming.upload_mb, 16.0).clamp(0.25, 1024.0);
+        s.streaming.keep_seconds = finite_or(s.streaming.keep_seconds, 5.0).clamp(0.0, 3600.0);
+        s.streaming.prefetch_m = finite_or(s.streaming.prefetch_m, 30.0).clamp(0.0, 10_000.0);
+        s.budget.target_ms = finite_or(s.budget.target_ms, 16.7).clamp(0.01, 1000.0);
+        s.budget.min_render_scale = finite_or(s.budget.min_render_scale, 0.5).clamp(0.25, 1.0);
+        s.budget.far_update_m = finite_or(s.budget.far_update_m, 40.0).clamp(0.0, 100_000.0);
         s.culling.lod_error_px = finite_or(s.culling.lod_error_px, 1.0).clamp(0.0, 64.0);
         s.culling.shadow_lod_scale = finite_or(s.culling.shadow_lod_scale, 2.0).clamp(1.0, 16.0);
         s.culling.hlod_distance = finite_or(s.culling.hlod_distance, 250.0).clamp(0.0, 100_000.0);

@@ -1,9 +1,10 @@
 //! Phase 91 (Tamis) : banc d'essai du rendu de base avec beaucoup d'objets, hors écran,
 //! avec le profil de chaque passe (temps GPU) et les objets dessinés ou écartés.
 //!
-//! `cargo run --release -p se_render --example tamis -- [--scene dense|ville]
+//! `cargo run --release -p se_render --example tamis -- [--scene dense|ville|vram]
 //! [--objects N] [--low|--high] [--size 1920x1080] [--fsr 0.67] [--no-cull]
 //! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]
+//! [--models N] [--tex 2048] [--budget 1024] [--no-stream] [--auto-quality 16.7]
 //! [--ultra] [--taau 0.67] [--aa none|fxaa|smaa|taa] [--full-res-effects] [--unfused]
 //! [--detail] [--no-lod] [--no-hlod] [--no-early] [--no-spread] [--latency N]
 //! [--no-shadow-cache] [--walk] [--movers N] [--no-occlusion]`
@@ -17,7 +18,14 @@
 //!   une rue : la plupart des objets sont hors champ, loin ou minuscules.
 //! - `--capture` : images isolées (`continuous = false`), comme une capture d'écran :
 //!   toutes les sondes et Lueur repartent de zéro à chaque image (ancien banc Vitrail).
+//! - `vram` (phase 94) : `--models` modèles uniques (256 par défaut), chacun avec sa propre
+//!   texture de `--tex` pixels de côté (2048 : 16 Mo, 4 Go en tout), le long d'une avenue
+//!   que la caméra parcourt en entier à `--speed` m/s (20 par défaut). Le streaming garde la mémoire vidéo des modèles sous
+//!   `--budget` Mo ; le banc affiche le temps d'image médian, le 99e centile, le pire, les
+//!   saccades (images plus de deux fois plus longues que la médiane) et la plus haute
+//!   occupation. `--no-stream` : tout reste en mémoire vidéo (référence « avant »).
 //! - `--no-cull` : tout est dessiné dans chaque vue (référence « avant »).
+//! - `--auto-quality MS` : budget de temps par image (qualité baissée automatiquement).
 //! - `--detail` (phase 92) : le mobilier de la ville devient des objets détaillés (rochers
 //!   et bornes lisses de 2 000 à 4 600 triangles) au lieu de cubes.
 //! - `--no-lod` : toujours le modèle complet (référence « avant » de la phase 92).
@@ -36,7 +44,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
-    AntiAliasing, Camera3d, Frame3d, FrameStats, MaterialOverride, MeshData, ModelData,
+    AntiAliasing, Camera3d, Frame3d, FrameStats, ImageData, MaterialOverride, MeshData, ModelData,
     ModelInstance, OffscreenRenderer, PointLight, PostSettings, Quality, Upscaling, Vertex3d,
 };
 
@@ -214,6 +222,78 @@ fn city(
     (instances, camera)
 }
 
+/// Texture unique d'un modèle du banc `vram` : damier coloré propre à `seed`.
+fn unique_texture(side: u32, seed: u32) -> Result<ImageData> {
+    let mut rgba = vec![0u8; (side * side * 4) as usize];
+    let tint = [
+        (seed.wrapping_mul(97) % 200 + 55) as u8,
+        (seed.wrapping_mul(57) % 200 + 55) as u8,
+        (seed.wrapping_mul(31) % 200 + 55) as u8,
+    ];
+    let cell = (side / 16).max(1);
+    for y in 0..side {
+        for x in 0..side {
+            let dark = ((x / cell) + (y / cell)).is_multiple_of(2);
+            let o = ((y * side + x) * 4) as usize;
+            for k in 0..3 {
+                rgba[o + k] = if dark { tint[k] / 3 } else { tint[k] };
+            }
+            rgba[o + 3] = 255;
+        }
+    }
+    Ok(ImageData::from_rgba(side, side, rgba)?)
+}
+
+/// Banc `vram` : avenue de modèles uniques texturés, caméra qui avance.
+fn vram_scene(
+    renderer: &mut OffscreenRenderer,
+    models: u32,
+    side: u32,
+) -> Result<(Vec<ModelInstance>, Camera3d)> {
+    let ground = renderer.load_model(&ModelData::plane(60.0, [0.35, 0.36, 0.38, 1.0]))?;
+    let mut instances = vec![ModelInstance::new(
+        ground,
+        Mat4::from_scale(Vec3::new(1.0, 1.0, 40.0)),
+    )];
+    for i in 0..models {
+        let mut data = ModelData::cube(1.0, [1.0; 4]);
+        data.images = vec![unique_texture(side, i)?];
+        for m in &mut data.materials {
+            m.base_color_texture = Some(0);
+        }
+        data.origin = format!("vram_{i}");
+        let id = renderer.load_model(&data)?;
+        let side_x = if i.is_multiple_of(2) { -5.0 } else { 5.0 };
+        let z = -((i / 2) as f32) * 6.0;
+        instances.push(ModelInstance::new(
+            id,
+            Mat4::from_scale_rotation_translation(
+                Vec3::splat(3.0),
+                Quat::from_rotation_y(0.4),
+                Vec3::new(side_x, 1.5, z),
+            ),
+        ));
+    }
+    let camera = Camera3d {
+        far: 2000.0,
+        ..Camera3d::look_at(Vec3::new(0.0, 1.7, 10.0), Vec3::new(0.0, 1.7, -100.0))
+    };
+    Ok((instances, camera))
+}
+
+/// Médiane, 99e centile et pire temps d'une liste (ms).
+fn percentiles(times: &[f64]) -> (f64, f64, f64) {
+    let mut sorted = times.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let at = |q: f64| {
+        sorted
+            .get(((sorted.len() as f64 - 1.0) * q).round() as usize)
+            .copied()
+            .unwrap_or(0.0)
+    };
+    (at(0.5), at(0.99), sorted.last().copied().unwrap_or(0.0))
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
@@ -264,6 +344,16 @@ fn main() -> Result<()> {
             other => anyhow::bail!("AA « {other} » inconnu, valeurs : none, fxaa, smaa, taa"),
         };
     }
+    if has("--no-stream") {
+        post.streaming.enabled = false;
+    }
+    if let Some(mb) = value("--budget").and_then(|s| s.parse().ok()) {
+        post.streaming.budget_mb = mb;
+    }
+    if let Some(ms) = value("--auto-quality").and_then(|s| s.parse().ok()) {
+        post.budget.enabled = true;
+        post.budget.target_ms = ms;
+    }
     if has("--no-shadow-cache") {
         post.shadows.cache = false;
     }
@@ -290,6 +380,22 @@ fn main() -> Result<()> {
     let frames: u32 = value("--frames").and_then(|s| s.parse().ok()).unwrap_or(30);
     let continuous = !has("--capture");
     let mut renderer = OffscreenRenderer::new(w, h).context("GPU indisponible")?;
+    if scene == "vram" {
+        let models: u32 = value("--models")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(256);
+        let side: u32 = value("--tex").and_then(|s| s.parse().ok()).unwrap_or(2048);
+        let frames: u32 = value("--frames").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let speed: f32 = value("--speed")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(20.0);
+        return run_vram(
+            &mut renderer,
+            (models, side, frames, speed.max(0.1)),
+            post,
+            (w, h),
+        );
+    }
     let cube = renderer.load_model(&ModelData::cube(1.0, [1.0; 4]))?;
     let ground = renderer.load_model(&ModelData::plane(60.0, [0.35, 0.36, 0.38, 1.0]))?;
     let (instances, camera) = match scene.as_str() {
@@ -311,7 +417,9 @@ fn main() -> Result<()> {
             city(cube, ground, objects, &props)
         }
         "dense" => dense(cube, ground),
-        other => anyhow::bail!("scène « {other} » inconnue, scènes existantes : dense, ville"),
+        other => {
+            anyhow::bail!("scène « {other} » inconnue, scènes existantes : dense, ville, vram")
+        }
     };
     let n_lights: usize = value("--lights").and_then(|s| s.parse().ok()).unwrap_or(0);
     let lights: Vec<PointLight> = (0..n_lights)
@@ -469,6 +577,95 @@ fn main() -> Result<()> {
     if let Some(path) = value("--png") {
         std::fs::write(&path, renderer.render_3d(&frame)?.to_png()?)?;
         println!("image : {path}");
+    }
+    Ok(())
+}
+
+/// Banc `vram` (phase 94) : parcours d'une avenue de modèles uniques, temps de chaque image.
+fn run_vram(
+    renderer: &mut OffscreenRenderer,
+    (models, side, frames, speed): (u32, u32, u32, f32),
+    post: PostSettings,
+    (w, h): (u32, u32),
+) -> Result<()> {
+    // Une image vide d'abord : son budget sert déjà pendant le chargement.
+    let warm_instances: Vec<ModelInstance> = Vec::new();
+    let warm = Frame3d {
+        post: post.clone(),
+        ..Frame3d::new(Camera3d::default(), &warm_instances)
+    };
+    renderer.draw_3d(&warm)?;
+    let load = Instant::now();
+    let (instances, start) = vram_scene(renderer, models, side)?;
+    let load_s = load.elapsed().as_secs_f64();
+    let dt = 1.0 / 60.0;
+    // Par défaut : assez d'images pour parcourir toute l'avenue.
+    let length = (models / 2) as f32 * 6.0 + 20.0;
+    let frames = if frames == 0 {
+        (length / speed / dt).ceil() as u32
+    } else {
+        frames
+    };
+    let mut times = Vec::with_capacity(frames as usize);
+    let mut worst_resident = 0.0f32;
+    let mut over = 0u32;
+    let mut last_profile = None;
+    for i in 0..frames {
+        let travel = Vec3::new(0.0, 0.0, -speed * dt * i as f32);
+        let camera = Camera3d {
+            position: start.position + travel,
+            target: start.target + travel,
+            ..start
+        };
+        let frame = Frame3d {
+            post: post.clone(),
+            continuous: i > 0,
+            dt,
+            time: i as f32 * dt,
+            ..Frame3d::new(camera, &instances)
+        };
+        let begin = Instant::now();
+        renderer.draw_3d(&frame)?;
+        renderer.gpu().wait_idle()?;
+        times.push(begin.elapsed().as_secs_f64() * 1000.0);
+        let (_, r3d) = renderer.gpu_and_renderer_3d()?;
+        let st = &r3d.profile().streaming;
+        worst_resident = worst_resident.max(st.resident_mb);
+        if st.enabled && st.resident_mb > st.budget_mb {
+            over += 1;
+        }
+        last_profile = Some(r3d.profile().clone());
+    }
+    // Les premières images envoient ce qui est devant la caméra : mesurées à part.
+    let settle = (frames as usize / 10).min(60);
+    let (median, p99, worst) = percentiles(times.get(settle..).unwrap_or(&times));
+    let stutters = times
+        .iter()
+        .skip(settle)
+        .filter(|&&t| t > median * 2.0)
+        .count();
+    let (_, p99_start, worst_start) = percentiles(times.get(..settle).unwrap_or(&[]));
+    let summary = renderer.gpu().adapter_summary();
+    println!(
+        "{summary} — scène vram, {models} modèles uniques, {speed} m/s, textures {side}x{side} ({:.0} Mo s'ils étaient tous chargés), {w}x{h}, streaming {}, chargement {load_s:.1} s",
+        f64::from(models) * f64::from(side * side * 4) * 1.0 / (1024.0 * 1024.0),
+        if post.streaming.enabled {
+            format!("actif, budget {} Mo", post.streaming.budget_mb)
+        } else {
+            "coupé".to_owned()
+        }
+    );
+    println!(
+        "{frames} images : médiane {median:.2} ms, 99e centile {p99:.2} ms, pire {worst:.2} ms, {stutters} saccades (> 2× la médiane) ; {settle} premières images : 99e centile {p99_start:.2} ms, pire {worst_start:.2} ms"
+    );
+    if post.streaming.enabled {
+        println!(
+            "mémoire vidéo des modèles : plus haute occupation {worst_resident:.0} Mo pour un budget de {} Mo, {over} images au-dessus du budget",
+            post.streaming.budget_mb
+        );
+    }
+    if let Some(p) = last_profile {
+        println!("{}", p.summary());
     }
     Ok(())
 }

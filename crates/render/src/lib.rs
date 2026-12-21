@@ -84,6 +84,11 @@ pub use three::{
     impostor_fade, joint_names, look_slot_of, pack_look_color, quantize_time, select_level,
 };
 pub use three::{
+    BudgetController, BudgetStats, FrameBudget, MAX_BUDGET_LEVEL, MIN_STREAMED_SIDE, ModelNeed,
+    ResidencyAction, ResidencyLimits, ResidencyPlanner, Streaming, StreamingStats, apply_level,
+    far_update_period, half_image, image_pyramid,
+};
+pub use three::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
     MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, Myriade, MyriadeStats,
     build_clusters, cluster_index, depth_slice,
