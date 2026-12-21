@@ -78,6 +78,8 @@ pub struct BuildReport {
     pub steam_files: Vec<PathBuf>,
     /// Bilan du pipeline d'assets (`None` si désactivé).
     pub pipeline: Option<PipelineReport>,
+    /// Phase 86 : kit de mod exporté dans `game/modkit/` (`None` si les mods sont désactivés).
+    pub modkit: Option<crate::mods::ModKitReport>,
 }
 
 impl BuildReport {
@@ -112,6 +114,16 @@ impl BuildReport {
         }
         for f in &self.platform_files {
             let _ = writeln!(s, "{} : {}", self.platform.name(), f.display());
+        }
+        if let Some(kit) = &self.modkit {
+            let _ = writeln!(
+                s,
+                "kit de mod : {} ({} données, {} assets remplaçables, {} composants)",
+                kit.dir.display(),
+                kit.data.len(),
+                kit.replaceable.len(),
+                kit.components.len()
+            );
         }
         if self.steam_files.is_empty() {
             let _ = writeln!(s, "Steam : aucune section [steam] dans le projet");
@@ -218,6 +230,16 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         )
     };
 
+    // Phase 86 : kit de mod à côté du .sepak (le .sepak lui-même ne change pas).
+    let modkit = if project.mods.enabled {
+        Some(crate::mods::export_modkit(
+            &project,
+            &assets_dir,
+            &game_dir.join(crate::mods::MODKIT_DIR),
+        )?)
+    } else {
+        None
+    };
     let _ = std::fs::remove_dir_all(&resource_staging);
     if options.steam {
         copy_steam_runtime_lib(&runtime, &game_dir)?;
@@ -244,6 +266,7 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         pak,
         steam_files,
         pipeline,
+        modkit,
     };
     let report_path = options.out.join("build_report.txt");
     std::fs::write(&report_path, report.summary()).map_err(|e| BuildError::io(&report_path, &e))?;
@@ -268,6 +291,17 @@ pub fn run_pipeline(
     let settings = &project.pipeline;
     let mut roots = vec![project.start_scene.clone()];
     roots.extend(settings.keep.iter().cloned());
+    // Phase 86 : données et assets ouverts aux mods toujours gardés, et laissés tels quels
+    // (pas d'atlas ni de KTX2) pour qu'un mod puisse les remplacer par chemin.
+    let mods = &project.mods;
+    let moddable_assets = mods.enabled && !mods.replaceable.is_empty();
+    if mods.enabled {
+        for rel in crate::pak::list_files(assets_dir)? {
+            if mods.is_patchable(&rel) || mods.is_replaceable(&rel) {
+                roots.push(rel);
+            }
+        }
+    }
     // Phase 69 : les ressources démarrées et les modèles de dialogue ne sont référencés par
     // aucune scène (les scripts les nomment) : toujours gardés.
     if !project.resources.is_empty() {
@@ -280,8 +314,13 @@ pub fn run_pipeline(
     let options = se_assetpipe::PipelineOptions {
         roots,
         strip_unused: settings.strip_unused,
-        atlas: settings.atlas,
-        textures: TextureMode::parse(&settings.textures).map_err(|e| BuildError::Project {
+        atlas: settings.atlas && !moddable_assets,
+        textures: if moddable_assets {
+            Ok(TextureMode::Png)
+        } else {
+            TextureMode::parse(&settings.textures)
+        }
+        .map_err(|e| BuildError::Project {
             path: project.name.clone(),
             reason: e.to_string(),
         })?,

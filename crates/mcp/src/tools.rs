@@ -255,6 +255,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::ui::defs());
     defs.extend(crate::render::render_tool_defs());
     defs.extend(crate::crowd::defs());
+    defs.extend(crate::pantin::defs());
     defs.extend(crate::character::defs());
     defs.extend(crate::anim::anim_tool_defs());
     // Phase 25 : 2D avancée.
@@ -295,9 +296,15 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::talk::defs());
     defs.extend(crate::materials::defs());
     defs.extend(crate::quality::defs());
+    // Phase 62 : boutique et actualités du launcher.
+    defs.extend(crate::community::defs());
+    // Phase 63 : debug et performance.
+    defs.extend(crate::debug::defs());
     // Phase 64 : traduction par l'IA, accessibilité.
     defs.extend(crate::locale::defs());
     // Phase 61 : plateformes, Steam Deck, fonctions Steam.
     defs.extend(crate::platform::defs());
+    // Phase 86 : Greffe, les mods.
+    defs.extend(crate::mods::defs());
     defs
 }
