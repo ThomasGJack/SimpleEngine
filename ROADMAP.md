@@ -584,7 +584,7 @@ Principes communs au bloc :
 - **Livrables :** tutoriel interactif dans l'éditeur (premier objet, premier script, premier build) ; tutoriels du wiki réécrits sans terminal, un par modèle de jeu ; page « Créer son jeu de zéro » ; page « Ça ne marche pas » (carte graphique non prise en charge, pilote, antivirus, SmartScreen) ; nouveaux exemples commentés (3D, multijoueur, véhicules ou survie).
 - **Validé si :** une personne qui n'a jamais codé termine le tutoriel et obtient un petit jeu compilé, sans aide extérieure.
 
-## Roadmap par système — phases 110 à 159
+## Roadmap par système — phases 110 à 170
 
 *(Ajoutée et validée par le mainteneur le 21 décembre 2026 : améliorer chaque système de base pour qu'il soit plus stable, plus optimisé, plus fonctionnel et plus réaliste. Constats et détails : <https://claude.ai/artifact/UWX6uC6XfQbPXEHrRycMi5>.)*
 
@@ -603,8 +603,8 @@ Principes communs au bloc :
 |---|---|
 | 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150, 152 |
 | 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157 |
-| 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159 |
-| 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151 |
+| 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
+| 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
 
 ## Bloc AA — Cœur
 
@@ -678,12 +678,12 @@ Principes communs au bloc :
 
 ### [ ] Phase 118 — Véhicules réalistes
 - **Vague :** 3
-- **Livrables :** pneus, suspension par roue, transmission, transfert de masse, chocs entre véhicules et avec le décor, dégâts ; le modèle actuel reste disponible (« arcade »).
-- **Validé si :** deux voitures se percutent de la même façon sur deux clients ; freinage et virage suivent des courbes de référence à 10 % près.
+- **Livrables :** voitures et camions simulés pièce par pièce dans le monde physique commun (phase 114) : **pneus** (gomme tendre ou dure, température, usure, pression, carcasse, adhérence selon le sol sec, mouillé, neige ou terre, éclatement), **suspension** (ressort, amortisseur en compression et en détente, barre antiroulis, géométrie des roues), **freins** (disques et tambours, température, perte d'efficacité à chaud, répartition, ABS), moteur thermique ou électrique avec sa courbe de couple, embrayage, boîte, différentiels, antipatinage, direction, aérodynamique, masse du carburant ; chocs entre véhicules et avec le décor, dégâts qui changent la conduite ; le modèle actuel reste disponible (« arcade »), et tout réglage intermédiaire aussi.
+- **Validé si :** deux voitures se percutent de la même façon sur deux clients ; freinage et virage suivent des courbes de référence à 10 % près ; de 100 km/h à l'arrêt, une voiture à l'adhérence de 1 s'arrête en environ 39 m sur le sec, et bien plus loin sur la neige ; dix freinages de suite chauffent les disques et allongent la distance ; 100 voitures simulées tiennent dans le tick de 50 ms.
 
 ### [ ] Phase 119 — Destruction, corps mous et eau
 - **Vague :** 3
-- **Livrables :** murs et vitres cassables selon la résistance réelle du matériau (phase 152), objets déformables, flottaison pour tout objet, débris limités par un budget.
+- **Livrables :** *(l'effondrement des bâtiments est en phase 160)* murs et vitres cassables selon la résistance réelle du matériau (phase 152), objets déformables, flottaison pour tout objet, débris limités par un budget.
 - **Validé si :** un mur se brise en 200 morceaux sur 10 clients en restant sous 20 Ko/s par joueur.
 
 ### [ ] Phase 153 — Liquides et gaz réels
@@ -710,6 +710,16 @@ Principes communs au bloc :
 - **Vague :** 3 (après les phases 114 et 152)
 - **Livrables :** aujourd'hui, le vent est une seule valeur pour toute la carte et ne change que l'image (herbe, arbres, eau, nuages, pluie) ; il devient un champ calculé au serveur, identique pour tous : force et direction selon le lieu et l'altitude, rafales, turbulence, abri derrière un mur ou une colline, accélération entre les immeubles, courants d'air par les ouvertures ; il pousse les objets, véhicules, projectiles, voiles, drapeaux, vêtements, cheveux, fumée et particules par la loi de la traînée ; il attise et oriente le feu (phase 154) ; il s'entend (sifflement, feuillage) ; ventilateurs, souffle d'hélicoptère et tornades posés comme sources locales ; lisible et réglable dans l'éditeur, par Luau et par MCP (`set_wind` étendu).
 - **Validé si :** un panneau de 1 m² face à un vent de 20 m/s reçoit environ 290 N, à 5 % près ; une caisse légère s'envole en tempête et une caisse lourde ne bouge pas, sans réglage à la main ; derrière un mur, le vent mesuré baisse d'au moins moitié ; herbe, drapeau, fumée et particules penchent du même côté au même moment ; deux clients voient la même rafale ; moins de 0,5 ms par tick pour une ville de 1 km sur le PC fixe.
+
+### [ ] Phase 160 — Effondrement et fracture réels
+- **Vague :** 3 (après les phases 119 et 152)
+- **Livrables :** fracture propre à chaque matière (verre en éclats, bois en échardes, béton en blocs avec ses armatures, métal qui plie avant de rompre) ; bâtiments calculés comme des structures : chaque mur, poteau et poutre porte une charge, et la rupture d'un élément reporte l'effort sur ses voisins jusqu'à l'effondrement ; effet des explosions (phase 156), du feu (phase 154) et des véhicules ; débris qui restent, se déblaient et modifient la navigation ; pièces de la phase 29 compatibles ; état sauvegardé et répliqué.
+- **Validé si :** une poutre chargée casse à la charge prévue par la formule, à 10 % près ; retirer deux poteaux d'un immeuble de 5 étages fait tomber la partie qu'ils portaient, pas le reste ; l'effondrement est le même chez 10 clients, sous 20 Ko/s par joueur, et reste après un redémarrage du serveur.
+
+### [ ] Phase 161 — Fluides simulés
+- **Vague :** 3 (après les phases 153 et 160)
+- **Livrables :** eau qui coule, remplit, déborde et inonde, calculée sur une grille de hauteur d'eau pour les grandes étendues et par particules pour les petits volumes (seau, tuyau percé, éclaboussures) ; barrages, vannes, pompes, pluie qui ruisselle, évaporation ; vagues qui se brisent sur le rivage, sillage des bateaux, courants qui emportent objets et joueurs ; érosion et dépôt du terrain (phases 26 et 83) ; autres liquides selon leur viscosité (lave, boue, pétrole) ; quantité d'eau décidée au serveur, détails calculés chez le client ; calcul arrêté là où l'eau est immobile.
+- **Validé si :** aucune perte d'eau (moins de 0,1 % sur une heure) ; dans 1 m d'eau, une onde avance à environ 3,1 m/s, à 5 % près ; un barrage rompu inonde une ville de 1 km en suivant les rues, de la même façon chez tous les clients ; 60 FPS en « moyen » et moins de 5 ms par tick sur le PC fixe.
 
 ## Bloc AC — Rendu et lumière
 
@@ -744,6 +754,11 @@ Principes communs au bloc :
 - **Vague :** 3 (après les phases 121 et 158)
 - **Livrables :** plusieurs types de nuages (cumulus, stratus, cirrus, cumulonimbus) à leur altitude réelle, qui naissent, grossissent, se déforment et se dissipent, poussés par le vent de leur altitude (phase 158) ; météo locale qui se déplace sur la carte (averse visible au loin, front orageux) au lieu d'une météo unique partout ; ombres des nuages au sol, lumière diffusée dans le nuage, halo autour du soleil, arc-en-ciel ; éclairs qui illuminent le nuage et tonnerre retardé selon la distance ; pluie qui mouille les surfaces puis sèche ; état des nuages décidé au serveur ; coût du ciel traité par la phase 106 si le mainteneur la lance.
 - **Validé si :** un cumulus se forme et se dissipe en accéléré sans saut visible ; un orage traverse la carte et arrose une ville avant l'autre, au même moment pour tous les clients ; le tonnerre arrive 3 s après un éclair situé à 1 km, à 0,2 s près ; l'éclairage d'un nuage reste sous 10 % d'écart avec l'image de référence (phase 149, étendue aux volumes) ; 60 FPS en « moyen » sur le PC fixe.
+
+### [ ] Phase 162 — Saisons et cycle de vie
+- **Vague :** 3 (après les phases 73 et 159)
+- **Livrables :** la phase 22 ne fait que teinter la végétation et accumuler la neige ; ici, les plantes germent, poussent, fleurissent, donnent des fruits, vieillissent et meurent selon l'eau, la lumière, la température et le sol ; feuilles qui changent de couleur, tombent et s'accumulent ; neige qui se tasse, fond et gonfle les rivières (phase 161) ; gel des lacs ; cultures et forêts qui repoussent après une coupe ou un incendie ; animaux qui naissent, migrent et meurent ; vitesse du temps réglable ; calcul par zones, rattrapé d'un coup quand un joueur revient.
+- **Validé si :** en une année accélérée, une même forêt passe par les quatre saisons sans saut visible ; un champ sans eau meurt, le même arrosé donne une récolte ; une zone quittée puis retrouvée après 30 jours est dans le même état que si elle avait été calculée en continu, à 5 % près ; 1 million de plantes sous 1 ms par tick en moyenne.
 
 ### [ ] Phase 124 — Image finale
 - **Vague :** 3
@@ -785,8 +800,8 @@ Principes communs au bloc :
 
 ### [ ] Phase 129 — Son en relief
 - **Vague :** 3
-- **Livrables :** rendu binaural (HRTF) maison, son qui contourne par les ouvertures, premières réflexions selon la pièce, effet Doppler.
-- **Validé si :** au casque et à l'aveugle, on distingue devant, derrière et dessus dans 8 cas sur 10.
+- **Livrables :** rendu binaural (HRTF) maison, son qui contourne par les ouvertures, réflexions et réverbération calculées depuis la forme de la pièce et l'absorption réelle de ses matériaux (phase 152), par bande de fréquences ; son qui traverse les murs et passe sous les portes, étouffé selon la matière et l'épaisseur ; retard dû à la distance (343 m/s dans l'air, plus rapide dans l'eau) ; effet Doppler.
+- **Validé si :** au casque et à l'aveugle, on distingue devant, derrière et dessus dans 8 cas sur 10 ; la durée de réverbération d'une salle simple suit la formule de Sabine à 10 % près ; fermer une porte en bois étouffe surtout les aigus.
 
 ### [ ] Phase 130 — Sons du monde
 - **Vague :** 3
@@ -854,6 +869,11 @@ Principes communs au bloc :
 - **Livrables :** vue avec obstacles, ouïe reliée aux sons du jeu, mémoire de ce qui a été perçu ; utilisables par Instinct et les arbres de comportement.
 - **Validé si :** un garde entend un pas, cherche, perd le joueur caché derrière un mur, puis abandonne.
 
+### [ ] Phase 163 — Vies de PNJ reliées
+- **Vague :** 3 (après les phases 137 et 138)
+- **Livrables :** les routines (phase 54), les cerveaux (66 à 69) et les dialogues (68) existent séparément ; ici, ils forment une seule vie : logement, travail, famille, amis, horaires, besoins ; mémoire durable de ce que le PNJ a vu ou entendu (phase 138), relations et réputation, rumeurs qui circulent de proche en proche ; réaction au monde (pluie, incendie, panne, crime, mort d'un proche) ; dialogue de la mini IA locale nourri par ces souvenirs, sans Internet ; calcul réduit pour les PNJ lointains ; vie d'un PNJ lisible dans l'éditeur et par MCP.
+- **Validé si :** dans une ville de 1000 PNJ, un vol vu par un témoin est connu du voisinage le lendemain, et le marchand volé en parle au joueur avec les bons faits ; un incendie fait fuir les habitants, puis ils se relogent ; les souvenirs survivent à un redémarrage ; moins de 5 ms par tick.
+
 ### [ ] Phase 139 — Foules naturelles
 - **Vague :** 4
 - **Livrables :** évitement anticipé, files d'attente, groupes, abris au combat.
@@ -892,6 +912,11 @@ Principes communs au bloc :
 - **Livrables :** transitions, minimap et carte reliées au monde, panneaux placés dans la 3D, thèmes, options d'accessibilité appliquées partout (rendu 3D compris).
 - **Validé si :** la minimap suit le joueur dans la ville de démo ; l'interface coûte moins de 1 ms par image.
 
+### [ ] Phase 165 — Accessibilité complète
+- **Vague :** 4 (après les phases 131, 143 et 144)
+- **Livrables :** le daltonisme, les sous-titres, la taille du texte et le contraste existent (phase 64), et la phase 144 les applique partout ; il manque : lecture d'écran des menus et du HUD, dans les jeux et dans l'éditeur (une bibliothèque Rust comme AccessKit est à évaluer) ; commandes adaptées (jouer à une main, maintenir ou basculer, aide à la visée, vitesse du jeu réduite en solo, manettes adaptées) ; sons importants montrés à l'écran avec leur direction ; alerte sur les flashs dangereux ; vérification automatique d'un projet, avec la liste des défauts.
+- **Validé si :** une personne non-voyante crée une partie et règle ses options au lecteur d'écran, sous Windows ; un niveau de la démo se termine d'une seule main ; la vérification signale un texte trop peu contrasté et un flash trop rapide dans un projet piégé.
+
 ## Bloc AL — Éditeur et plateformes
 
 *(Les gestes de base pour construire une scène, des tests et le mobile.)*
@@ -906,10 +931,44 @@ Principes communs au bloc :
 - **Livrables :** parcours complets rejoués automatiquement, grands projets fluides.
 - **Validé si :** 20 parcours (créer, annuler, jouer, sauver, builder) passent en CI ; 100 000 objets à 60 FPS sur le PC fixe.
 
+### [ ] Phase 164 — Outils pour les créateurs
+- **Vague :** 4
+- **Livrables :** les rapports de plantage locaux (phase 63), les statistiques et sauvegardes Steam (61) et le portail de mods (90) existent ; il manque : envoi du rapport de plantage au créateur, avec l'accord du joueur, plantages identiques regroupés ; tableau de bord du jeu (joueurs, durée, niveau où ils abandonnent, FPS par machine) ; sauvegardes en ligne sans Steam, avec choix en cas de conflit ; hébergement par le créateur ou sur le portail ; rien n'est envoyé sans accord, données anonymes et effaçables (RGPD) ; lecture par MCP, pour que l'IA propose des corrections.
+- **Validé si :** 100 plantages identiques donnent une seule fiche avec la ligne en cause ; une partie commencée sur un PC continue sur un autre ; un joueur qui refuse n'envoie aucune donnée (vérifié sur le réseau) ; l'IA cite par MCP le niveau le plus abandonné.
+
 ### [ ] Phase 147 — Builds mobiles
 - **Vague :** 4
 - **Livrables :** Android puis iOS, depuis `sebuild` et le bouton « Build » ; iOS demande un Mac et un compte développeur Apple.
 - **Validé si :** le Pong et une scène 3D tournent à 30 FPS ou plus sur un téléphone Android réel.
+
+## Bloc AM — Véhicules
+
+*(Demande du mainteneur : créer n'importe quel véhicule et le simuler à fond. La phase 30 a cinq modèles simples (voiture, moto, bateau, avion, cheval). La phase 118 fait les voitures ; ce bloc ajoute l'atelier et les autres familles. Chaque véhicule se règle d'« arcade » à « simulation », et la règle « juste d'abord, rapide ensuite » s'applique.)*
+
+### [ ] Phase 166 — Atelier de véhicules
+- **Vague :** 3 (après les phases 110, 116 et 118)
+- **Livrables :** créer un véhicule en assemblant des pièces (châssis, moteurs, roues, pneus, amortisseurs, freins, ailes, hélices, rotors, coques, réservoirs, ballasts, propulseurs, sièges) sur un modèle 3D ; masse, centre de gravité et inertie calculés depuis les pièces et leurs matériaux (phase 152) ; assistant qui part d'un exemple ; banc d'essai (accélération, freinage, virage, soufflerie, bassin) avec courbes ; panne et usure par pièce, réparation, réglages en jeu ; création par Luau et par MCP (« fais une berline de 1 500 kg à traction ») ; anciens `.sevehicle` convertis.
+- **Validé si :** un débutant crée une voiture qui roule en moins de 10 minutes, sans code ; l'IA crée par MCP un véhicule de chaque famille et le vérifie au banc d'essai ; un même fichier donne le même résultat au serveur et chez le client ; les anciens véhicules s'ouvrent.
+
+### [ ] Phase 167 — Motos et engins terrestres
+- **Vague :** 3 (après la phase 166)
+- **Livrables :** motos et vélos (inclinaison, contre-braquage, poids du pilote, fourche, roue arrière, chute) ; quads, camions à remorque articulée, engins à chenilles, trains sur rails avec attelages, engins de chantier à bras hydraulique (phase 156).
+- **Validé si :** à 15 m/s dans un virage de 30 m de rayon, une moto penche d'environ 37°, à 2° près ; une remorque trop chargée à l'arrière se met à osciller ; un train de 20 wagons s'arrête sur la distance calculée, à 10 % près.
+
+### [ ] Phase 168 — Bateaux et sous-marins
+- **Vague :** 3 (après les phases 153, 161 et 166)
+- **Livrables :** flottaison calculée sur la vraie forme de la coque, stabilité, roulis et chavirement ; résistance de l'eau, hélice, gouvernail, voile poussée par le vent (phase 158) ; voie d'eau et compartiments qui se remplissent jusqu'au naufrage ; sous-marins : ballasts, barres de plongée, pression selon la profondeur et rupture de la coque (phase 156), sonar.
+- **Validé si :** le tirant d'eau d'une coque simple suit Archimède à 2 % près ; un bateau trop chargé en hauteur chavire ; en eau profonde, le sillage s'ouvre d'environ 19,5° de chaque côté ; un sous-marin équilibré garde sa profondeur, puis sa coque cède sous la limite calculée.
+
+### [ ] Phase 169 — Avions et hélicoptères
+- **Vague :** 3 (après les phases 158 et 166)
+- **Livrables :** forces calculées aile par aile selon l'angle, la vitesse et la densité de l'air ; décrochage, vrille, volets, train d'atterrissage, hélices et réacteurs, effet de sol, givre ; hélicoptères et drones : rotor principal et de queue, vol stationnaire, souffle au sol, autorotation ; planeurs, parachutes, montgolfières ; pilotage assisté ou réaliste, instruments de bord.
+- **Validé si :** un avion décroche à la vitesse prévue par la formule, à 5 % près ; moteur coupé, il plane selon sa finesse ; un hélicoptère en panne se pose en autorotation ; un vent de travers le fait dériver, comme calculé ; 100 aéronefs en réseau restent fluides à 150 ms de latence.
+
+### [ ] Phase 170 — Vaisseaux spatiaux
+- **Vague :** 4 (après les phases 113 et 169)
+- **Livrables :** gravité de plusieurs astres, orbites, vol sans air, propulseurs et rotation dans tous les axes, carburant qui allège le vaisseau, étages, amarrage ; rentrée dans l'atmosphère et échauffement (phase 154) ; décollage et atterrissage sans écran de chargement ; intérieur où l'on marche pendant le vol, avec sa propre gravité ; accélération du temps en solo ; mode « science-fiction » plus simple à piloter.
+- **Validé si :** à 400 km au-dessus d'une planète comme la Terre, une orbite dure environ 92 minutes, à 1 % près, et ne dérive pas après 100 tours ; un vaisseau décolle, s'amarre à une station et revient au sol sans saut ni chargement ; deux joueurs marchent dans un vaisseau en vol sans trembler.
 
 ---
 
