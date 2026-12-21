@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Modifié
+- **Nouvelle ligne directrice.** `ROADMAP.md` ne contient plus que les règles, l'ordre et les phases à faire ; les phases terminées sont dans `docs/roadmap-archive.md`.
 - **Roadmap par système.** 62 nouvelles phases (110 à 171) pour rendre chaque système de base plus stable, plus optimisé, plus fonctionnel et plus réaliste, en 4 vagues. Nouvelles règles : tout se crée par le MCP ; tout en Rust, sauf exceptions listées dans `docs/decisions.md` ; lumière et physique calculées juste d'abord, puis optimisées à résultat identique.
 - **Feuille de route complétée.** Cinq nouvelles phases : 105 (captures et occlusion fidèles), 106 Voûte (ciel moins cher, idée non lancée), 107 (fin de l'audit de fiabilité), 108 (nouveau projet et modèles de jeu) et 109 (tutoriels pour débutants) ; jalon « Version 0.2 ».
 - **Nouveau positionnement : permettre à tout le monde de créer un jeu vidéo.** README, site se.simplegames.fr, `docs/decisions.md` et `CLAUDE.md` réécrits dans un ton sobre ; site : galerie en mosaïque alignée, vidéo d'introduction en lecture automatique (muette), icônes vectorielles à la place des emojis, site ajouté à la page de statut.
@@ -102,7 +103,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [0.1.0] - 2026-12-20
 
-Première version publique : phases 0 à 60 de la [feuille de route](ROADMAP.md) (fondations, multijoueur 1000 joueurs, ressources à chaud, éditeur, pixel art, 3D, rendu HDR, monde ouvert, personnages, IA pilote via MCP, gameplay, éditeur pro).
+Première version publique : phases 0 à 60 de la [feuille de route](docs/roadmap-archive.md) (fondations, multijoueur 1000 joueurs, ressources à chaud, éditeur, pixel art, 3D, rendu HDR, monde ouvert, personnages, IA pilote via MCP, gameplay, éditeur pro).
 
 ### Ajouté
 - Toolchain Rust épinglée sur **1.100** (`rust-toolchain.toml`), lints clippy de cette version corrigés.
