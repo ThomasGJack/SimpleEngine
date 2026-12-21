@@ -392,9 +392,10 @@ Principes communs au bloc :
 - **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
 - **Validé si :** l'IA crée « voiture rouge vernie, rouillée sur le bas, couverte de poussière » via MCP et la vérifie par capture.
 
-### [x] Phase 75 — Vitrail (transparence sans tri)
+### [ ] Phase 75 — Vitrail (transparence sans tri)
 - **Livrables :** transparence indépendante de l'ordre (OIT) par voxels, repli « weighted blended » sur petit PC, verre, eau, fumée et feuillage translucide qui se croisent sans erreur.
 - **Validé si :** 1000 objets transparents qui se croisent s'affichent sans erreur d'ordre, à 60 FPS en « moyen ».
+- **État (2026-12-21) :** transparence exacte (listes de fragments par pixel, plutôt que des voxels) et repli weighted blended faits et testés (aucune erreur d'ordre sur 1000 transparents). Reste : 60 FPS en « moyen » non atteints sur Radeon 780M (1000 transparents : 4 FPS ; mais 1000 objets opaques : 5-6 FPS), le coût vient surtout du rendu de base avec 1000 objets en « moyen ».
 
 ### [x] Phase 76 — Trait (rendu stylisé)
 - **Livrables :** contours, cel-shading, hachures, aquarelle, encre, réglables par objet et mélangeables avec le PBR dans une même scène ; regroupe les styles toon / PS1 / peint de la phase 23 ; styles créés par l'IA depuis un texte.
@@ -410,7 +411,7 @@ Principes communs au bloc :
 - **Livrables :** animation du visage depuis une webcam, une vidéo ou la voix seule, entièrement en local (pas de cloud) ; enregistrement en clip d'animation ; en direct en jeu (option) ; appliqué à n'importe quelle Figure.
 - **Validé si :** une vidéo d'un visage qui parle anime une Figure avec un lip sync juste, et la voix seule suffit en mode dégradé.
 
-### [ ] Phase 79 — Allure (motion matching)
+### [x] Phase 79 — Allure (motion matching)
 - **Livrables :** base de mouvements, recherche de la meilleure pose selon la trajectoire voulue, transitions automatiques, compatible IK (phase 31) et ragdoll actif ; prédiction réseau du joueur local ; outils MCP.
 - **Validé si :** un personnage qui court, tourne et s'arrête sans glisser ni pose cassée, de façon identique sur deux clients en réseau.
 
