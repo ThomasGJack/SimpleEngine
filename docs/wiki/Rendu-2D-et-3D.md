@@ -33,6 +33,13 @@ Un **débruiteur** (accumulation dans le temps + filtre qui respecte les bords) 
 
 Côté IA : `set_raytracing` (`auto`, `off`, `shadows`, `full`, `path_tracing`), `set_render_effect` avec l'effet `ray_tracing` pour les réglages fins, `get_ray_tracing` pour l'état. Banc d'essai : `cargo run --release -p se_render --example rayons`.
 
+## Performance des scènes chargées (Tamis)
+
+- Chaque vue ne dessine que ce qu'elle voit : la caméra, chaque cascade d'ombre, chaque face de lumière et de sonde trient les objets (grille au sol, pyramide de vue). Les objets plus petits qu'un pixel sont écartés. Réglage `culling` (`enabled`, `min_screen_px`, `shadow_min_texels`) dans `RenderSettings`, ou par MCP : `set_render_effect {"effect": "culling", ...}`.
+- **Profil de l'image** : temps GPU de chaque passe, temps CPU par étape, objets dessinés et écartés. L'IA le lit avec `get_render_profile` après un `screenshot` pour savoir ce qui coûte dans une scène lente.
+- Banc d'essai : `cargo run --release -p se_render --example tamis -- --scene ville` (50 000 objets ; `--no-cull` pour comparer, `--capture` pour mesurer des captures isolées).
+- Attention aux mesures : une capture isolée (`screenshot`) recalcule tout l'éclairage global à chaque fois, elle est bien plus lente qu'une image en jeu.
+
 ## Monde ouvert
 
 - **Terrain** sculptable avec grottes, **streaming** par tuiles autour du joueur.

@@ -511,6 +511,28 @@ impl Default for Myriade {
     }
 }
 
+/// Phase 91 — Tamis : objets écartés avant le dessin (hors champ, trop petits).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Culling {
+    /// Actif (sinon tout est dessiné dans chaque vue, pour comparer).
+    pub enabled: bool,
+    /// Diamètre minimal à l'écran, en pixels, pour dessiner un objet (0 = aucun seuil).
+    pub min_screen_px: f32,
+    /// Diamètre minimal dans une carte d'ombre, en texels, pour projeter une ombre.
+    pub shadow_min_texels: f32,
+}
+
+impl Default for Culling {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_screen_px: 1.5,
+            shadow_min_texels: 1.5,
+        }
+    }
+}
+
 /// Sonde de réflexion (cubemap de la scène, mise à jour en continu).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -663,6 +685,8 @@ pub struct PostSettings {
     pub lueur: Lueur,
     /// Ray tracing matériel complet (phase 104).
     pub ray_tracing: RayTracingSettings,
+    /// Objets écartés avant le dessin (phase 91).
+    pub culling: Culling,
     /// Milliers de lumières ombrées Myriade (phase 71).
     pub myriade: Myriade,
 }
@@ -725,10 +749,16 @@ impl PostSettings {
             reflections: Reflections::default(),
             lueur: Lueur::default(),
             ray_tracing: RayTracingSettings::default(),
+            culling: Culling::default(),
             myriade: Myriade::default(),
         };
         match quality {
             Quality::Low => Self {
+                culling: Culling {
+                    min_screen_px: 3.0,
+                    shadow_min_texels: 2.0,
+                    ..base.culling
+                },
                 bloom: Bloom {
                     levels: 4,
                     ..base.bloom
@@ -846,6 +876,11 @@ impl PostSettings {
                     half_resolution: false,
                     ..base.ray_tracing
                 },
+                culling: Culling {
+                    min_screen_px: 0.75,
+                    shadow_min_texels: 1.0,
+                    ..base.culling
+                },
                 myriade: Myriade {
                     shadow_rays: 4,
                     ray_steps: 32,
@@ -959,6 +994,8 @@ impl PostSettings {
         s.ssao.radius = finite_or(s.ssao.radius, 0.6).clamp(0.05, 5.0);
         s.ssr.steps = s.ssr.steps.clamp(8, 128);
         s.ssr.max_distance = finite_or(s.ssr.max_distance, 20.0).clamp(1.0, 500.0);
+        s.culling.min_screen_px = finite_or(s.culling.min_screen_px, 1.5).clamp(0.0, 64.0);
+        s.culling.shadow_min_texels = finite_or(s.culling.shadow_min_texels, 1.5).clamp(0.0, 64.0);
         s.shadows.cascades = s.shadows.cascades.clamp(1, 4);
         s.shadows.resolution = s.shadows.resolution.clamp(512, 4096).next_power_of_two();
         s.shadows.distance = finite_or(s.shadows.distance, 60.0).clamp(5.0, 2000.0);

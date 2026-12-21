@@ -379,6 +379,18 @@ overrides!(
 );
 
 overrides!(
+    /// Tamis (phase 91) : objets écartés avant le dessin (hors champ, trop petits).
+    CullingOverride {
+        /// Actif (sinon tout est dessiné dans chaque vue, pour comparer).
+        enabled: bool,
+        /// Diamètre minimal à l'écran, en pixels (0 = aucun seuil).
+        min_screen_px: f32,
+        /// Diamètre minimal dans une carte d'ombre, en texels.
+        shadow_min_texels: f32,
+    }
+);
+
+overrides!(
     /// Composant `RenderSettings` : préréglage + surcharges par effet (voir le module).
     #[derive(Component)]
     RenderSettings {
@@ -426,6 +438,8 @@ overrides!(
         lueur: LueurOverride,
         /// Ray tracing matériel complet (phase 104).
         ray_tracing: RayTracingOverride,
+        /// Objets écartés avant le dessin (phase 91).
+        culling: CullingOverride,
         /// Milliers de lumières ombrées (phase 71).
         myriade: MyriadeOverride,
     }
@@ -448,6 +462,9 @@ pub struct RenderInfo {
     /// Phase 104 : état du ray tracing après la dernière image (outil MCP
     /// `get_ray_tracing`) ; `null` sans 3D.
     pub ray_tracing: serde_json::Value,
+    /// Profil de la dernière image (phase 91, outil MCP `get_render_profile`) : temps CPU,
+    /// temps GPU par passe, objets dessinés et écartés ; `null` sans 3D.
+    pub profile: serde_json::Value,
     /// État de Myriade après la dernière image (outil MCP `get_myriade`) ; `null` sans 3D.
     pub myriade: serde_json::Value,
 }

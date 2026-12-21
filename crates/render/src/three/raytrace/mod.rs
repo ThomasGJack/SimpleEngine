@@ -49,8 +49,31 @@ pub(crate) struct RayTracer {
     pub colors: Vec<[f32; 4]>,
     /// Nombre d'instances de la dernière TLAS.
     pub instance_count: u32,
-    /// Phase 104 : empreinte des instances de la dernière TLAS (relance du path tracing).
-    scene_key: u64,
+    /// Phase 91 : empreinte des instances de la dernière TLAS (reconstruite seulement si
+    /// elle change).
+    last_hash: Option<u64>,
+    /// Phase 91 : reconstructions de la TLAS depuis le début.
+    pub rebuilds: u64,
+}
+
+/// Empreinte rapide d'une liste d'instances (FNV-1a sur les bits).
+fn instances_hash(instances: &[TraceInstance]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |v: u32| {
+        h ^= u64::from(v);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    };
+    for i in instances {
+        mix(i.model);
+        mix(i.mesh as u32);
+        for v in i.transform.to_cols_array() {
+            mix(v.to_bits());
+        }
+        for v in i.color {
+            mix(v.to_bits());
+        }
+    }
+    h
 }
 
 /// Matrice 3×4 en lignes, format attendu par la TLAS.
@@ -63,19 +86,6 @@ fn rows_3x4(m: Mat4) -> [f32; 12] {
     ]
 }
 
-/// Empreinte des instances (maillage, transformation, couleur).
-fn scene_hash(instances: &[TraceInstance]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    for i in instances {
-        (i.model, i.mesh).hash(&mut h);
-        for v in i.transform.to_cols_array().iter().chain(&i.color) {
-            v.to_bits().hash(&mut h);
-        }
-    }
-    h.finish()
-}
-
 impl RayTracer {
     pub fn new(vertex_return: bool) -> Self {
         Self {
@@ -84,7 +94,8 @@ impl RayTracer {
             tlas: None,
             colors: Vec::new(),
             instance_count: 0,
-            scene_key: 0,
+            last_hash: None,
+            rebuilds: 0,
         }
     }
 
@@ -147,6 +158,16 @@ impl RayTracer {
         buffers: impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
         stride: u64,
     ) {
+        // Phase 91 : mêmes instances et toutes les BLAS prêtes : la TLAS reste valable.
+        let hash = instances_hash(instances);
+        if self.last_hash == Some(hash)
+            && self.tlas.is_some()
+            && self.blas.values().all(|b| b.built)
+        {
+            return;
+        }
+        self.last_hash = Some(hash);
+        self.rebuilds += 1;
         let count = instances
             .iter()
             .filter(|i| self.blas.contains_key(&(i.model, i.mesh)))
@@ -190,7 +211,6 @@ impl RayTracer {
             n += 1;
         }
         self.instance_count = n;
-        self.scene_key = scene_hash(instances);
         // Géométries des BLAS pas encore construites.
         let mut pending: Vec<(&wgpu::Blas, Vec<wgpu::BlasTriangleGeometry<'_>>)> = Vec::new();
         let mut keys = Vec::new();
@@ -231,9 +251,10 @@ impl RayTracer {
         }
     }
 
-    /// Empreinte des instances de la dernière construction.
+    /// Empreinte des instances de la dernière construction (phase 104 : relance du path
+    /// tracing quand la scène change).
     pub fn scene_key(&self) -> u64 {
-        self.scene_key
+        self.last_hash.unwrap_or(0)
     }
 
     /// TLAS de la dernière construction.

@@ -1089,6 +1089,7 @@ fn prepare_post(
         error,
         lueur: three.lueur_stats().to_json(),
         ray_tracing: three.ray_tracing_stats().to_json(),
+        profile: three.profile().to_json(),
         myriade: three.myriade_stats().to_json(),
     };
     if world.get_resource::<RenderInfo>() != Some(&info) {
@@ -1097,19 +1098,25 @@ fn prepare_post(
     post
 }
 
-/// Met à jour l'état de Lueur, de Myriade et du ray tracing dans [`RenderInfo`] après l'image (outils MCP
-/// `get_lueur`, `get_myriade`, `get_ray_tracing`).
+/// Met à jour l'état de Lueur, de Myriade et du ray tracing (outils MCP `get_lueur`,
+/// `get_myriade`, `get_ray_tracing`) et le profil de l'image (phase 91, `get_render_profile`)
+/// dans [`RenderInfo`] après l'image.
 fn publish_lueur(world: &mut World, three: &Renderer3d) {
     let state = three.lueur_stats().to_json();
     let lights = three.myriade_stats().to_json();
     let rt = three.ray_tracing_stats().to_json();
+    let profile = three.profile().to_json();
     if let Some(mut info) = world.get_resource_mut::<RenderInfo>()
-        && (info.lueur != state || info.myriade != lights || info.ray_tracing != rt)
+        && (info.lueur != state
+            || info.myriade != lights
+            || info.ray_tracing != rt
+            || info.profile != profile)
     {
         info.lueur = state;
         info.myriade = lights;
         // Phase 104 : état du ray tracing (outil MCP `get_ray_tracing`).
         info.ray_tracing = rt;
+        info.profile = profile;
     }
 }
 
