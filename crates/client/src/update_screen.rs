@@ -1,9 +1,12 @@
 //! Écran de mise à jour du cœur (phase 13) : bandeau de compte à rebours, puis écran plein
 //! pendant le redémarrage du serveur et la reconnexion automatique.
+//!
+//! Phase 64 : textes du moteur traduits dans les 10 langues (langue du système par défaut).
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use se_i18n::{SUPPORTED_LANGUAGES, Translator, detect_language, engine_translator};
 use se_net::UpdateNotice;
 use se_render::{Camera2d, Sprite};
 use se_ui::{Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
@@ -14,6 +17,7 @@ pub struct UpdateScreen {
     ui: Option<Ui>,
     renderer: UiRenderer,
     shown: Option<(bool, String)>,
+    tr: Option<Translator>,
 }
 
 impl UpdateScreen {
@@ -26,16 +30,39 @@ impl UpdateScreen {
             asset_root,
             ui: None,
             shown: None,
+            tr: None,
         }
+    }
+
+    /// Change la langue des textes (`fr`, `ja`…) ; langue non livrée → anglais.
+    ///
+    /// # Errors
+    /// Textes du moteur illisibles (bogue de build).
+    pub fn set_language(&mut self, language: &str) -> Result<()> {
+        self.tr = Some(engine_translator(language)?);
+        self.shown = None;
+        Ok(())
+    }
+
+    fn translator(&mut self) -> Result<&Translator> {
+        if self.tr.is_none() {
+            let codes: Vec<String> = SUPPORTED_LANGUAGES
+                .iter()
+                .map(|l| l.code.to_owned())
+                .collect();
+            self.tr = Some(engine_translator(&detect_language(&codes, "fr"))?);
+        }
+        self.tr.as_ref().context("textes du moteur indisponibles")
     }
 
     fn rebuild(&mut self, notice: &UpdateNotice) -> Result<()> {
         if self.ui.is_none() {
-            let path = self.asset_root.join("fonts/Manrope.ttf");
-            let font = Font::from_file(&path)
-                .with_context(|| format!("police « {} » introuvable", path.display()))?;
+            let font = Font::default_with_fallbacks(&self.asset_root).with_context(|| {
+                format!("polices de « {} » introuvables", self.asset_root.display())
+            })?;
             self.ui = Some(Ui::new(font));
         }
+        let tr = self.translator()?.clone();
         let Some(ui) = self.ui.as_mut() else {
             return Ok(());
         };
@@ -49,7 +76,7 @@ impl UpdateScreen {
                 height: se_ui::taffy::style_helpers::percent(1.0),
             };
             let screen = ui.panel(root, style);
-            ui.text(screen, "Mise à jour en cours", TextStyle::new(56.0));
+            ui.text(screen, tr.t("engine.update.title"), TextStyle::new(56.0));
             ui.text(
                 screen,
                 notice.message.clone(),
@@ -57,7 +84,7 @@ impl UpdateScreen {
             );
             ui.text(
                 screen,
-                "Sauvegarde du monde, redémarrage du serveur, reconnexion automatique…",
+                tr.t("engine.update.details"),
                 TextStyle::new(24.0).color(hex(0xc8_c8_d0, 1.0)),
             );
         } else {
@@ -67,9 +94,9 @@ impl UpdateScreen {
             );
             ui.text(
                 banner,
-                format!(
-                    "Mise à jour du serveur dans {} s",
-                    notice.seconds_left().ceil()
+                tr.t_args(
+                    "engine.update.countdown",
+                    &[("seconds", &format!("{}", notice.seconds_left().ceil()))],
                 ),
                 TextStyle::new(36.0).color(hex(0xf0_8a_3c, 1.0)),
             );

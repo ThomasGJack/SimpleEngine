@@ -3,7 +3,10 @@
 //! - mise en page flexbox par `taffy`, dans une **résolution virtuelle** (hauteur fixe, par défaut 720) ;
 //! - widgets minimaux : panneau, texte, image, bouton ;
 //! - focus au clavier / à la manette (navigation spatiale) et à la souris ;
-//! - rendu par sprites `se_render` (texte rastérisé par `ab_glyph`, mis en cache).
+//! - rendu par sprites `se_render` (texte rastérisé par `ab_glyph`, mis en cache) ;
+//! - polices de secours (japonais, chinois : [`Font::default_with_fallbacks`]) ;
+//! - accessibilité : taille des textes, contraste élevé, filtres daltonisme, sous-titres
+//!   ([`AccessibilitySettings`], [`Subtitles`]).
 //!
 //! ```no_run
 //! use se_ui::{Ui, Font, TextStyle, ButtonStyle, UiInput};
@@ -20,6 +23,7 @@
 //! # Ok(()) }
 //! ```
 
+mod accessibility;
 mod draw;
 mod error;
 mod flow;
@@ -31,10 +35,14 @@ pub mod templates;
 mod theme;
 mod tree;
 
+pub use accessibility::{
+    ACCESSIBILITY_FILE, ACCESSIBILITY_VERSION, AccessibilitySettings, MAX_SUBTITLE_LINES,
+    SUBTITLE_SCALE_RANGE, SubtitleKind, SubtitleLine, Subtitles,
+};
 pub use draw::{Color, DrawCmd, Rect, hex, srgb};
 pub use error::UiError;
 pub use flow::{FlowEvent, FlowSnapshot, Layer, UiFlow};
-pub use font::Font;
+pub use font::{CJK_FALLBACK_FONT, DEFAULT_FONT, Font};
 #[cfg(feature = "render")]
 pub use render::{TextureLoader, UiRenderer};
 pub use seui::{
@@ -43,6 +51,6 @@ pub use seui::{
 pub use taffy;
 pub use theme::{Theme, forge};
 pub use tree::{
-    ButtonStyle, DEFAULT_VIRTUAL_HEIGHT, Nav, PanelStyle, TextStyle, Ui, UiInput, UiResponse,
-    UiValue, WidgetId, WidgetInfo,
+    ButtonStyle, DEFAULT_VIRTUAL_HEIGHT, Nav, PanelStyle, TEXT_SCALE_RANGE, TextStyle, Ui, UiInput,
+    UiResponse, UiValue, WidgetId, WidgetInfo,
 };

@@ -1,9 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::I18nError;
+use crate::coverage::{LanguageCoverage, language_coverage};
+use crate::format::{format_integer, format_number, format_percent};
+use crate::plural::plural_category;
 
 /// Version actuelle du format des fichiers de langue.
 pub const LOCALE_VERSION: u32 = 1;
@@ -20,7 +23,51 @@ pub struct LocaleFile {
     /// Nom affiché de la langue (« Français »).
     pub name: String,
     /// Clé → texte. `{nom}` est remplacé par les arguments de [`Translator::t_args`].
+    /// Pluriel : `clé.one`, `clé.few`, `clé.many`, `clé.other` (voir [`Translator::t_count`]).
     pub strings: BTreeMap<String, String>,
+    /// Clé → note de contexte pour le traducteur (humain ou IA) : où le texte apparaît, longueur
+    /// maximale, ton… Facultatif, en général dans la langue de référence.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub context: BTreeMap<String, String>,
+}
+
+impl LocaleFile {
+    /// Fichier vide pour une langue.
+    #[must_use]
+    pub fn new(language: &str, name: &str) -> Self {
+        Self {
+            version: LOCALE_VERSION,
+            language: language.to_owned(),
+            name: name.to_owned(),
+            strings: BTreeMap::new(),
+            context: BTreeMap::new(),
+        }
+    }
+
+    /// Lit un fichier de langue depuis du texte JSON (`origin` pour les messages).
+    ///
+    /// # Errors
+    /// [`I18nError::Parse`] ou [`I18nError::Version`].
+    pub fn from_json(text: &str, origin: &Path) -> Result<Self, I18nError> {
+        let file: Self = serde_json::from_str(text).map_err(|e| I18nError::Parse {
+            path: origin.to_path_buf(),
+            reason: e.to_string(),
+        })?;
+        if file.version != LOCALE_VERSION {
+            return Err(I18nError::Version {
+                path: origin.to_path_buf(),
+                found: file.version,
+                expected: LOCALE_VERSION,
+            });
+        }
+        Ok(file)
+    }
+
+    /// Texte JSON indenté (avec retour à la ligne final).
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default() + "\n"
+    }
 }
 
 /// Toutes les langues chargées, la langue active et la langue de secours.
@@ -84,18 +131,7 @@ impl Translator {
             path: path.to_path_buf(),
             reason: e.to_string(),
         })?;
-        let file: LocaleFile = serde_json::from_str(&text).map_err(|e| I18nError::Parse {
-            path: path.to_path_buf(),
-            reason: e.to_string(),
-        })?;
-        if file.version != LOCALE_VERSION {
-            return Err(I18nError::Version {
-                path: path.to_path_buf(),
-                found: file.version,
-                expected: LOCALE_VERSION,
-            });
-        }
-        Ok(file)
+        LocaleFile::from_json(&text, path)
     }
 
     fn check_language(&self, language: &str) -> Result<(), I18nError> {
@@ -119,14 +155,35 @@ impl Translator {
         Ok(())
     }
 
-    /// Passe à la langue suivante (ordre alphabétique des codes), en boucle.
+    /// Passe à la langue suivante, en boucle : ordre des langues livrées
+    /// ([`crate::SUPPORTED_LANGUAGES`] : fr, en, es…), puis les autres par code.
     pub fn cycle_language(&mut self) {
-        let langs = self.languages();
+        self.cycle_language_by(1);
+    }
+
+    /// Avance de `step` langues (négatif : en arrière), en boucle (voir [`Self::cycle_language`]).
+    pub fn cycle_language_by(&mut self, step: i32) {
+        let langs = self.languages_in_menu_order();
+        let n = langs.len() as i32;
         if let Some(pos) = langs.iter().position(|l| *l == self.current)
-            && let Some(next) = langs.get((pos + 1) % langs.len())
+            && let Some(next) = langs.get(((pos as i32 + step).rem_euclid(n.max(1))) as usize)
         {
             next.clone_into(&mut self.current);
         }
+    }
+
+    /// Codes des langues chargées dans l'ordre des menus (langues livrées d'abord).
+    #[must_use]
+    pub fn languages_in_menu_order(&self) -> Vec<String> {
+        let rank = |code: &str| {
+            crate::SUPPORTED_LANGUAGES
+                .iter()
+                .position(|l| l.code == code)
+                .unwrap_or(usize::MAX)
+        };
+        let mut langs = self.languages();
+        langs.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
+        langs
     }
 
     /// Langue active.
@@ -175,23 +232,93 @@ impl Translator {
         text
     }
 
-    /// Clés présentes dans la langue de secours mais absentes de `language` (pour les tests de traduction).
+    /// Traduit une clé au pluriel selon `count` et la langue active : cherche `clé.one`,
+    /// `clé.few`, `clé.many` (selon les règles de la langue) puis `clé.other`, puis `clé`.
+    /// `{count}` est remplacé par le nombre formaté (séparateurs de la langue).
+    #[must_use]
+    pub fn t_count(&self, key: &str, count: u64, args: &[(&str, &str)]) -> String {
+        let category = plural_category(&self.current, count);
+        let candidates = [
+            format!("{key}.{}", category.suffix()),
+            format!("{key}.other"),
+            key.to_owned(),
+        ];
+        let text = candidates
+            .iter()
+            .find_map(|k| self.get(k))
+            .unwrap_or(key)
+            .to_owned();
+        let n = format_integer(&self.current, i64::try_from(count).unwrap_or(i64::MAX));
+        let mut text = text.replace("{count}", &n);
+        for (name, value) in args {
+            text = text.replace(&format!("{{{name}}}"), value);
+        }
+        text
+    }
+
+    /// Nombre formaté dans la langue active.
+    #[must_use]
+    pub fn number(&self, value: f64, decimals: usize) -> String {
+        format_number(&self.current, value, decimals)
+    }
+
+    /// Pourcentage formaté dans la langue active (0.5 → « 50 % »).
+    #[must_use]
+    pub fn percent(&self, fraction: f64) -> String {
+        format_percent(&self.current, fraction)
+    }
+
+    /// Langue de secours (référence des traductions).
+    #[must_use]
+    pub fn fallback(&self) -> &str {
+        &self.fallback
+    }
+
+    /// Fichier d'une langue chargée.
+    #[must_use]
+    pub fn locale(&self, language: &str) -> Option<&LocaleFile> {
+        self.locales.get(language)
+    }
+
+    /// Ajoute ou remplace une langue entière.
+    pub fn insert_locale(&mut self, locale: LocaleFile) {
+        self.locales.insert(locale.language.clone(), locale);
+    }
+
+    /// Écrit le texte d'une clé dans une langue chargée.
+    ///
+    /// # Errors
+    /// [`I18nError::UnknownLanguage`].
+    pub fn set_string(&mut self, language: &str, key: &str, text: &str) -> Result<(), I18nError> {
+        self.check_language(language)?;
+        if let Some(l) = self.locales.get_mut(language) {
+            l.strings.insert(key.to_owned(), text.to_owned());
+        }
+        Ok(())
+    }
+
+    /// Couverture de chaque langue par rapport à la langue de secours.
+    #[must_use]
+    pub fn coverage(&self) -> Vec<LanguageCoverage> {
+        let Some(reference) = self.locales.get(&self.fallback) else {
+            return Vec::new();
+        };
+        self.locales
+            .values()
+            .map(|l| language_coverage(reference, l))
+            .collect()
+    }
+
+    /// Clés attendues (pluriels adaptés à la langue) absentes de `language`.
     #[must_use]
     pub fn missing_keys(&self, language: &str) -> Vec<String> {
         let Some(reference) = self.locales.get(&self.fallback) else {
             return Vec::new();
         };
-        let have: BTreeSet<&String> = self
-            .locales
+        self.locales
             .get(language)
-            .map(|l| l.strings.keys().collect())
-            .unwrap_or_default();
-        reference
-            .strings
-            .keys()
-            .filter(|k| !have.contains(k))
-            .cloned()
-            .collect()
+            .map(|l| language_coverage(reference, l).missing)
+            .unwrap_or_else(|| reference.strings.keys().cloned().collect())
     }
 }
 
@@ -208,6 +335,7 @@ mod tests {
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect(),
+            context: BTreeMap::new(),
         }
     }
 
