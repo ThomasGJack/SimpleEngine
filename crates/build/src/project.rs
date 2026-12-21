@@ -98,6 +98,12 @@ pub struct SteamSettings {
     /// ID du dépôt Windows (par convention App ID + 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depot_id: Option<u32>,
+    /// Phase 61 : ID du dépôt Linux et Steam Deck (par défaut App ID + 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux_depot_id: Option<u32>,
+    /// Phase 61 : ID du dépôt macOS (par défaut App ID + 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub macos_depot_id: Option<u32>,
     /// Relance le jeu via Steam s'il est ouvert hors de Steam (recommandé pour la version
     /// publiée, désactivé par défaut pour les tests).
     #[serde(default)]
@@ -109,6 +115,18 @@ impl SteamSettings {
     #[must_use]
     pub fn depot(&self) -> u32 {
         self.depot_id.unwrap_or(self.app_id.saturating_add(1))
+    }
+
+    /// ID du dépôt Linux (et Steam Deck) : celui du fichier, sinon App ID + 2.
+    #[must_use]
+    pub fn linux_depot(&self) -> u32 {
+        self.linux_depot_id.unwrap_or(self.app_id.saturating_add(2))
+    }
+
+    /// ID du dépôt macOS : celui du fichier, sinon App ID + 3.
+    #[must_use]
+    pub fn macos_depot(&self) -> u32 {
+        self.macos_depot_id.unwrap_or(self.app_id.saturating_add(3))
     }
 }
 

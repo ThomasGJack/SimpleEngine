@@ -759,6 +759,16 @@ impl ToolContext<'_> {
             {
                 out
             }
+            other
+                if let Some(out) = crate::platform::call(
+                    &mut self.engine.world,
+                    self.assets_root,
+                    other,
+                    args,
+                ) =>
+            {
+                out
+            }
             other if let Some(out) = crate::mods::call(self.assets_root, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
                 Err(format!(
