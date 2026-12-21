@@ -324,6 +324,28 @@ overrides!(
     }
 );
 
+/// Mode de transparence (phase 75, Vitrail).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransparencyModeOption {
+    /// Listes de fragments par pixel, triées (exact).
+    Exact,
+    /// Une passe pondérée (approché, petits PC).
+    Weighted,
+}
+
+overrides!(
+    /// Transparence sans tri Vitrail (phase 75).
+    TransparencyOverride {
+        /// exact ou weighted (préréglage bas = weighted).
+        mode: TransparencyModeOption,
+        /// Couches gardées par pixel en mode exact (4 à 32).
+        max_layers: u32,
+        /// Mémoire des fragments : fragments moyens par pixel (1 à 16).
+        fragments_per_pixel: u32,
+    }
+);
+
 overrides!(
     /// Composant `RenderSettings` : préréglage + surcharges par effet (voir le module).
     #[derive(Component)]
@@ -370,6 +392,8 @@ overrides!(
         reflections: ReflectionsOverride,
         /// Éclairage global dynamique (phase 70).
         lueur: LueurOverride,
+        /// Transparence sans tri (phase 75).
+        transparency: TransparencyOverride,
     }
 );
 

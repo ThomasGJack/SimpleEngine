@@ -392,7 +392,7 @@ Principes communs au bloc :
 - **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
 - **Validé si :** l'IA crée « voiture rouge vernie, rouillée sur le bas, couverte de poussière » via MCP et la vérifie par capture.
 
-### [ ] Phase 75 — Vitrail (transparence sans tri)
+### [x] Phase 75 — Vitrail (transparence sans tri)
 - **Livrables :** transparence indépendante de l'ordre (OIT) par voxels, repli « weighted blended » sur petit PC, verre, eau, fumée et feuillage translucide qui se croisent sans erreur.
 - **Validé si :** 1000 objets transparents qui se croisent s'affichent sans erreur d'ordre, à 60 FPS en « moyen ».
 

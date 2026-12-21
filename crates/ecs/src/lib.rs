@@ -69,7 +69,7 @@ pub use render_settings::{
     DepthOfFieldOverride, ExposureOverride, GiOverride, LueurModeOption, LueurOverride,
     MotionBlurOverride, ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings,
     ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride,
-    TonemapMode, VignetteOverride,
+    TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;

@@ -243,6 +243,17 @@ struct GpuModel {
     _textures: Vec<wgpu::Texture>,
 }
 
+/// Morceau de la passe tardive (phase 75 : le verre de Vitrail s'intercale).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LatePart {
+    /// Décals, verre et particules d'une traite (pas de transparents).
+    All,
+    /// Décals seulement (l'image MSAA est gardée).
+    Decals,
+    /// Composition de Vitrail puis particules.
+    Rest,
+}
+
 /// Pipelines PBR d'un shader (celui du moteur ou un shader de matériau personnalisé).
 struct PbrSet {
     opaque: wgpu::RenderPipeline,
@@ -303,7 +314,11 @@ struct RtState {
     tracer: RayTracer,
     scene_layout: wgpu::BindGroupLayout,
     module: wgpu::ShaderModule,
-    layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
+    layouts: (
+        wgpu::PipelineLayout,
+        wgpu::PipelineLayout,
+        wgpu::PipelineLayout,
+    ),
     pipelines: Vec<(u32, PbrSet)>,
     path: Option<PathTracer>,
 }
@@ -329,6 +344,10 @@ pub struct Renderer3d {
     shadow_pipeline: wgpu::RenderPipeline,
     skinned_shadow_pipeline: wgpu::RenderPipeline,
     pbr_morph_layout: wgpu::PipelineLayout,
+    /// Phase 75 : scène + matériau + groupe 2 de Vitrail (pipelines transparents).
+    pbr_glass_layout: wgpu::PipelineLayout,
+    /// Phase 75 : transparence sans tri.
+    vitrail: super::vitrail::Vitrail,
     morph_layout: wgpu::BindGroupLayout,
     morph_weights: wgpu::Buffer,
     morph_weight_capacity: usize,
@@ -541,6 +560,41 @@ fn make_pipeline(
             count: samples,
             ..Default::default()
         },
+        fragment,
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Pipeline transparent de Vitrail (phase 75) : un échantillon, sans profondeur attachée,
+/// faces arrière comprises.
+fn make_oit_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::PipelineLayout,
+    (shader, vs_entry): (&wgpu::ShaderModule, &str),
+    skinned: bool,
+    fragment: Option<wgpu::FragmentState<'_>>,
+) -> wgpu::RenderPipeline {
+    let layouts = vertex_layouts();
+    let buffers = if skinned { &layouts[..] } else { &layouts[..2] };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs_entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers,
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
         fragment,
         multiview_mask: None,
         cache: None,
@@ -1004,36 +1058,49 @@ fn scene_targets(
 /// pour `samples` échantillons MSAA, vers les cibles HDR + normales.
 fn pbr_set(
     device: &wgpu::Device,
-    (layout, morph_layout): (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
+    (layout, morph_layout, glass_layout): (
+        &wgpu::PipelineLayout,
+        &wgpu::PipelineLayout,
+        &wgpu::PipelineLayout,
+    ),
     shader: &wgpu::ShaderModule,
     samples: u32,
 ) -> PbrSet {
     let opaque_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), true);
-    let glass_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), false);
+    // Phase 75 (Vitrail) : les transparents vont dans les cibles de la transparence sans
+    // tri (un seul échantillon, profondeur opaque relue par le shader).
+    let glass_targets = super::vitrail::oit_targets();
     let make = |label: &str, vs: &str, skinned: bool, transparent: bool| {
-        let layout = if vs.starts_with("vs_morph") {
+        let layout = if transparent {
+            glass_layout
+        } else if vs.starts_with("vs_morph") {
             morph_layout
         } else {
             layout
         };
-        make_pipeline(
-            device,
-            label,
-            layout,
-            (shader, vs),
-            (skinned, samples),
-            Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: if transparent {
-                    &glass_targets
-                } else {
-                    &opaque_targets
-                },
-            }),
-            (wgpu::DepthBiasState::default(), !transparent, None),
-        )
+        let fragment = Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(if transparent { "fs_oit" } else { "fs_main" }),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: if transparent {
+                &glass_targets
+            } else {
+                &opaque_targets
+            },
+        });
+        if transparent {
+            make_oit_pipeline(device, label, layout, (shader, vs), skinned, fragment)
+        } else {
+            make_pipeline(
+                device,
+                label,
+                layout,
+                (shader, vs),
+                (skinned, samples),
+                fragment,
+                (wgpu::DepthBiasState::default(), true, None),
+            )
+        }
     };
     PbrSet {
         opaque: make("se_render.pbr", "vs_main", false, false),
@@ -1204,6 +1271,17 @@ impl Renderer3d {
                 ],
                 immediate_size: 0,
             });
+        let vitrail = super::vitrail::Vitrail::new(device);
+        let glass_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.pbr_glass_pipeline_layout"),
+                bind_group_layouts: &[
+                    Some(&scene_layout),
+                    Some(&material_layout),
+                    Some(vitrail.glass_layout()),
+                ],
+                immediate_size: 0,
+            });
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_render.shadow_pipeline_layout"),
@@ -1336,10 +1414,10 @@ impl Renderer3d {
                     label: Some("se_render.scene3d_rt_layout"),
                     entries: &entries,
                 });
-                let layout = |label: &str, morph: bool| {
+                let layout = |label: &str, group2: Option<&wgpu::BindGroupLayout>| {
                     let mut groups = vec![Some(&rt_scene), Some(&material_layout)];
-                    if morph {
-                        groups.push(Some(&morph_layout));
+                    if let Some(g) = group2 {
+                        groups.push(Some(g));
                     }
                     device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                         label: Some(label),
@@ -1347,8 +1425,12 @@ impl Renderer3d {
                         immediate_size: 0,
                     })
                 };
-                let plain = layout("se_render.pbr_rt_layout", false);
-                let morph = layout("se_render.pbr_rt_morph_layout", true);
+                let plain = layout("se_render.pbr_rt_layout", None);
+                let morph = layout("se_render.pbr_rt_morph_layout", Some(&morph_layout));
+                let glass = layout(
+                    "se_render.pbr_rt_glass_layout",
+                    Some(vitrail.glass_layout()),
+                );
                 let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("se_render.pbr_rt_shader"),
                     source: wgpu::ShaderSource::Wgsl(pbr_source(None, true).into()),
@@ -1356,7 +1438,7 @@ impl Renderer3d {
                 RtState {
                     tracer: RayTracer::new(support.vertex_return),
                     module,
-                    layouts: (plain, morph),
+                    layouts: (plain, morph, glass),
                     pipelines: Vec::new(),
                     scene_layout: rt_scene,
                     path: support
@@ -1385,7 +1467,11 @@ impl Renderer3d {
             1,
             pbr_set(
                 device,
-                (&pipeline_layout, &morph_pipeline_layout),
+                (
+                    &pipeline_layout,
+                    &morph_pipeline_layout,
+                    &glass_pipeline_layout,
+                ),
                 &shader,
                 1,
             ),
@@ -1410,6 +1496,8 @@ impl Renderer3d {
             shadow_pipeline,
             skinned_shadow_pipeline,
             pbr_morph_layout: morph_pipeline_layout,
+            pbr_glass_layout: glass_pipeline_layout,
+            vitrail,
             morph_layout,
             morph_weights,
             morph_weight_capacity,
@@ -1547,7 +1635,12 @@ impl Renderer3d {
     /// Crée au besoin les pipelines (moteur, contours, shaders de matériau, effets, massif)
     /// pour `samples` échantillons MSAA.
     fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
-        let layouts = (&self.pbr_layout, &self.pbr_morph_layout);
+        let layouts = (
+            &self.pbr_layout,
+            &self.pbr_morph_layout,
+            &self.pbr_glass_layout,
+        );
+        self.vitrail.ensure_samples(device, samples);
         if for_samples(&self.base, samples).is_none() {
             let set = pbr_set(device, layouts, &self.base_module, samples);
             self.base.push((samples, set));
@@ -1563,7 +1656,7 @@ impl Renderer3d {
         if let Some(rt) = self.rt.as_mut()
             && for_samples(&rt.pipelines, samples).is_none()
         {
-            let layouts = (&rt.layouts.0, &rt.layouts.1);
+            let layouts = (&rt.layouts.0, &rt.layouts.1, &rt.layouts.2);
             let set = pbr_set(device, layouts, &rt.module, samples);
             rt.pipelines.push((samples, set));
         }
@@ -2376,9 +2469,31 @@ impl Renderer3d {
             rt_group.as_ref(),
         );
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
+        // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
+        // les particules.
         if late {
             self.post.copy_depth(&gpu.device, encoder);
-            self.draw_late(gpu, encoder, &groups, has_glass, (msaa, rt_group.as_ref()));
+            if has_glass {
+                let transparent = groups.iter().filter(|g| g.transparent).count() as u32;
+                if let Some(depth) = self.post.scene_views().map(|(d, _)| d) {
+                    self.vitrail.prepare(
+                        gpu,
+                        encoder,
+                        size,
+                        &settings.transparency,
+                        depth,
+                        transparent,
+                    );
+                }
+                self.draw_late(gpu, encoder, LatePart::Decals, msaa);
+                if let Some((mut pass, group)) = self.vitrail.begin_accumulate(encoder) {
+                    pass.set_bind_group(2, group, &[]);
+                    self.draw_groups(&mut pass, &groups, true, rt_group.as_ref(), msaa);
+                }
+                self.draw_late(gpu, encoder, LatePart::Rest, msaa);
+            } else {
+                self.draw_late(gpu, encoder, LatePart::All, msaa);
+            }
         }
         // Brouillard et pluie relisent la profondeur de la scène (copiée en R32Float si MSAA).
         if frame.sky.is_some() {
@@ -3108,14 +3223,15 @@ impl Renderer3d {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        groups: &[DrawGroup],
-        has_glass: bool,
-        (msaa, rt_group): (u32, Option<&wgpu::BindGroup>),
+        part: LatePart,
+        msaa: u32,
     ) {
         let Some(targets) = self.post.targets.as_ref() else {
             return;
         };
-        let Some(attachments) = self.scene_attachments(None, false) else {
+        // Entre les deux moitiés, l'image MSAA doit être gardée.
+        let keep = part == LatePart::Decals;
+        let Some(attachments) = self.scene_attachments(None, keep) else {
             return;
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -3130,12 +3246,16 @@ impl Renderer3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        self.effects
-            .draw_decals(gpu, &mut pass, targets.post_depth(), msaa);
-        if has_glass {
-            self.draw_groups(&mut pass, groups, true, rt_group, msaa);
+        if part != LatePart::Rest {
+            self.effects
+                .draw_decals(gpu, &mut pass, targets.post_depth(), msaa);
         }
-        self.effects.draw_particles(&mut pass, msaa);
+        if part == LatePart::Rest {
+            self.vitrail.composite(&mut pass, msaa);
+        }
+        if part != LatePart::Decals {
+            self.effects.draw_particles(&mut pass, msaa);
+        }
     }
 
     /// Construit les BLAS en attente et la TLAS des `instances` ; `None` sans ray tracing.
@@ -3330,6 +3450,13 @@ impl Renderer3d {
         }
     }
 
+    /// État de Vitrail (transparence sans tri, phase 75) à la dernière image avec des
+    /// objets transparents.
+    #[must_use]
+    pub fn vitrail_stats(&self) -> super::VitrailStats {
+        self.vitrail.stats()
+    }
+
     /// Charge (ou recharge à chaud) un shader de matériau : `source` définit
     /// `fn surface(s: Surface) -> Surface`. Un même `name` garde le même identifiant.
     ///
@@ -3358,7 +3485,11 @@ impl Renderer3d {
             .map(|(samples, _)| {
                 let set = pbr_set(
                     &gpu.device,
-                    (&self.pbr_layout, &self.pbr_morph_layout),
+                    (
+                        &self.pbr_layout,
+                        &self.pbr_morph_layout,
+                        &self.pbr_glass_layout,
+                    ),
                     &module,
                     *samples,
                 );

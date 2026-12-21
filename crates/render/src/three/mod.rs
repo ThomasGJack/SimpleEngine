@@ -31,6 +31,7 @@ mod post;
 mod raytrace;
 mod renderer;
 mod upscale;
+mod vitrail;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
@@ -73,10 +74,11 @@ pub use nature::{
 pub use post::{
     AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
     Lueur, LueurMode, MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows,
-    SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    SimpleEffect, Ssao, Ssr, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 pub use raytrace::PathTraceSettings;
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
 };
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
+pub use vitrail::VitrailStats;

@@ -642,6 +642,86 @@ fn apply_layers(s: ptr<function, Surface>, o: Override, p: vec3<f32>, n: vec3<f3
 
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
+    return shade(in, front);
+}
+
+// Phase 75 (Vitrail) : transparence sans tri. Les objets transparents passent par
+// `fs_oit` : profondeur opaque testée à la main (pas d'attache de profondeur), puis le
+// fragment est ajouté à la liste de son pixel (mode exact) ou mélangé de façon pondérée
+// (mode approché, et ce qui dépasse la mémoire du mode exact).
+struct OitParams {
+    // x : mode (0 approché, 1 exact), y : largeur, z : hauteur, w : capacité en fragments.
+    info: vec4<u32>,
+    // x : couches gardées par pixel (composition).
+    extra: vec4<u32>,
+};
+@group(2) @binding(2) var oit_depth: texture_2d<f32>;
+// [0] : fragments écrits, [1] : fragments en trop, puis tête de liste de chaque pixel
+// (indice du fragment + 1, 0 = vide).
+@group(2) @binding(3) var<storage, read_write> oit_heads: array<atomic<u32>>;
+// Fragment, 3 × u32 : couleur RGB9E5, alpha (8 bits) + profondeur (24 bits), suivant.
+@group(2) @binding(4) var<storage, read_write> oit_nodes: array<u32>;
+
+// Couleur HDR en 32 bits (3 × 9 bits de mantisse, exposant commun de 5 bits).
+fn encode_rgb9e5(c: vec3<f32>) -> u32 {
+    let rc = clamp(c, vec3<f32>(0.0), vec3<f32>(65000.0));
+    let m = max(rc.r, max(rc.g, rc.b));
+    var e = max(-16, i32(floor(log2(max(m, 1e-30))))) + 1;
+    var denom = exp2(f32(e - 9));
+    if floor(m / denom + 0.5) >= 512.0 {
+        e += 1;
+        denom *= 2.0;
+    }
+    let q = vec3<u32>(min(floor(rc / denom + 0.5), vec3<f32>(511.0)));
+    return q.r | (q.g << 9u) | (q.b << 18u) | (u32(e + 15) << 27u);
+}
+@group(2) @binding(5) var<uniform> oit: OitParams;
+
+struct OitOut {
+    // rgb × a × poids, a × poids (addition).
+    @location(0) accum: vec4<f32>,
+    // a (multiplie le fond par 1 − a).
+    @location(1) reveal: vec4<f32>,
+};
+
+@fragment
+fn fs_oit(in: VertexOut, @builtin(front_facing) front: bool) -> OitOut {
+    let shaded = shade(in, front);
+    var out: OitOut;
+    out.accum = vec4<f32>(0.0);
+    out.reveal = vec4<f32>(0.0);
+    let px = vec2<u32>(in.clip.xy);
+    if px.x >= oit.info.y || px.y >= oit.info.z {
+        return out;
+    }
+    let opaque = textureLoad(oit_depth, vec2<i32>(px), 0).r;
+    let a = clamp(shaded.color.a, 0.0, 1.0);
+    if in.clip.z > opaque + 1e-6 || a < 0.002 {
+        return out;
+    }
+    let rgb = shaded.color.rgb;
+    if oit.info.x == 1u {
+        let index = atomicAdd(&oit_heads[0], 1u);
+        if index < oit.info.w {
+            let slot = 2u + px.y * oit.info.y + px.x;
+            let next = atomicExchange(&oit_heads[slot], index + 1u);
+            oit_nodes[3u * index] = encode_rgb9e5(rgb);
+            oit_nodes[3u * index + 1u] = (u32(a * 255.0 + 0.5) << 24u)
+                | u32(clamp(in.clip.z, 0.0, 1.0) * 16777215.0);
+            oit_nodes[3u * index + 2u] = next;
+            return out;
+        }
+        atomicAdd(&oit_heads[1], 1u);
+    }
+    // Poids de McGuire et Bavoil : les fragments proches comptent davantage.
+    let d = distance(in.world_pos, scene.camera_pos.xyz);
+    let w = a * clamp(10.0 / (1e-5 + pow(d / 5.0, 2.0) + pow(d / 200.0, 6.0)), 1e-2, 3e3);
+    out.accum = vec4<f32>(rgb * w, w);
+    out.reveal = vec4<f32>(a);
+    return out;
+}
+
+fn shade(in: VertexOut, front: bool) -> FragmentOut {
     // Courbure à l'écran (masque « arêtes » des couches, phase 74) : calculée avant toute
     // branche (les dérivées exigent un flot uniforme).
     let curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;

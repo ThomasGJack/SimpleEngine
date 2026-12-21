@@ -63,11 +63,13 @@ pub use three::{
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
     impostor_fade, joint_names, quantize_time, select_level,
 };
-pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
+pub use three::{
+    DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling, VitrailStats,
+};
 pub use three::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, Lueur, LueurCascade, LueurLayout, LueurMode, LueurStats,
-    MeshField,
+    MeshField, Transparency, TransparencyMode,
 };
 pub use window::{FrameStatus, WindowRenderer};
 
