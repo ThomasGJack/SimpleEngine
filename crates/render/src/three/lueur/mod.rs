@@ -969,7 +969,22 @@ impl LueurRenderer {
         self.upload_fields(gpu);
         let layout = LueurLayout::around(eye, settings.voxel_size, settings.cascades);
 
-        // Instances assemblées : opaques, non animées, avec un champ.
+        // Instances assemblées : opaques, non animées, avec un champ, et touchant les
+        // cascades. Les objets hors des cascades sont écartés avant le hachage : dans une
+        // ville de 50 000 pièces où des voitures bougent, hacher puis réassembler toute la
+        // scène à chaque image coûtait des dizaines de ms de CPU (phase 65).
+        let (outer_lo, outer_hi) = layout.cascades.iter().fold(
+            (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+            |(lo, hi), c| {
+                let size = Vec3::new(
+                    LUEUR_FIELD_DIMS[0] as f32,
+                    LUEUR_FIELD_DIMS[1] as f32,
+                    LUEUR_FIELD_DIMS[2] as f32,
+                ) * c.voxel;
+                let margin = Vec3::splat(MARGIN * c.voxel);
+                (lo.min(c.origin - margin), hi.max(c.origin + size + margin))
+            },
+        );
         let mut hasher = DefaultHasher::new();
         let mut included: Vec<(&ModelInstance, &FieldSlot)> = Vec::new();
         for instance in instances {
@@ -988,6 +1003,23 @@ impl LueurRenderer {
                 continue;
             };
             if !instance.transform.is_finite() {
+                continue;
+            }
+            // Sphère englobante du champ dans le monde, contre la boîte des cascades.
+            let f = &slot.field;
+            let size = Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel;
+            let center = instance.transform.transform_point3(f.origin + size * 0.5);
+            let scale = instance
+                .transform
+                .x_axis
+                .truncate()
+                .length()
+                .max(instance.transform.y_axis.truncate().length())
+                .max(instance.transform.z_axis.truncate().length());
+            let radius = size.length() * 0.5 * scale;
+            if (center + Vec3::splat(radius)).cmplt(outer_lo).any()
+                || (center - Vec3::splat(radius)).cmpgt(outer_hi).any()
+            {
                 continue;
             }
             instance.model.0.hash(&mut hasher);
