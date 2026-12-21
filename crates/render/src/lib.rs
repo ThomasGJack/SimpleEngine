@@ -69,13 +69,14 @@ pub use three::{
     DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings,
     FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
     MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
-    MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData, ModelData, ModelId,
-    ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, ParticleParams,
-    ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality, RayTracingSettings,
-    RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance,
-    ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton,
-    SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode, StyleSettings, SurfacePattern, Tonemap,
-    Vertex3d, Vignette, WaterSurface, sky_radiance_cpu, sun_transmittance,
+    MAX_SURFACE_LAYERS, MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData,
+    ModelData, ModelId, ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, NprStyle,
+    ParticleParams, ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality,
+    RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE,
+    ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect,
+    Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode, StyleSettings, SurfaceLayer,
+    SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, Tonemap, Vertex3d, Vignette, WaterSurface,
+    sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
@@ -99,11 +100,13 @@ pub use three::{
     MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere,
     ViewCounts, projected_error, rock_mesh,
 };
-pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
+pub use three::{
+    DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling, VitrailStats,
+};
 pub use three::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, Lueur, LueurCascade, LueurLayout, LueurMode, LueurStats,
-    MeshField,
+    MeshField, Transparency, TransparencyMode,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
 pub use window::{FrameStatus, WindowRenderer};

@@ -32,8 +32,20 @@ struct Override {
     pattern: vec4<f32>,
     // x : motif ; y : répétitions par mètre ; z : 1 si toon ; w : contour (m).
     info: vec4<f32>,
-    // rgb : couleur du contour.
+    // rgb : couleur du contour ; w : nombre de couches (phase 74).
     outline: vec4<f32>,
+    // Phase 74 (Alliage) : 2 vec4 par couche — (rgb, quantité), (nature, masque,
+    // échelle, douceur). Natures : 0 peinture, 1 vernis, 2 rouille, 3 poussière, 4 neige,
+    // 5 peinture écaillée, 6 mouillé, 7 boue. Masques : 0 partout, 1 bas, 2 dessus,
+    // 3 taches, 4 arêtes, 5 haut.
+    layers: array<vec4<f32>, 8>,
+    // x : bas, y : haut du modèle (repère du modèle), pour les masques bas / haut.
+    extent: vec4<f32>,
+    // Phase 76 (Trait) — rgb : encre / hachures, w : finesse des traits.
+    ink: vec4<f32>,
+    // x : style (0 aucun, 1 hachures, 2 aquarelle, 3 encre, 4 PS1, 5 peinture),
+    // y : part du style mélangée au PBR, z : 1 = couleur, métal, rugosité du modèle gardés.
+    npr: vec4<f32>,
 };
 
 struct PointLightRaw {
@@ -856,8 +868,294 @@ fn apply_pattern(s: ptr<function, Surface>, o: Override, p: vec3<f32>) {
     }
 }
 
+// Masque d'une couche (phase 74) : 0 = absente, 1 = pleine. `p` en coordonnées du modèle,
+// `n` normale monde, `curv` courbure à l'écran (arêtes), `extent` bas et haut du modèle.
+fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft: f32, extent: vec2<f32>) -> f32 {
+    let s = max(soft, 0.02);
+    // Hauteur relative dans le modèle : 0 en bas, 1 en haut.
+    let h = (p.y - extent.x) / max(extent.y - extent.x, 1e-3);
+    // Bord irrégulier : un peu de bruit dans tous les masques à seuil.
+    let wobble = (se_fbm(p * 4.0) - 0.5) * s;
+    switch mask {
+        case 1u: {
+            let edge = s * 0.5;
+            return 1.0 - smoothstep(scale - edge, scale + edge, h + wobble);
+        }
+        case 2u: {
+            return smoothstep(0.35 - s * 0.3, 0.75, n.y + wobble);
+        }
+        case 3u: {
+            let v = se_fbm(p * scale);
+            return smoothstep(0.5 - s * 0.25, 0.5 + s * 0.25, v);
+        }
+        case 4u: {
+            let wear = curv * (0.6 + 0.8 * se_noise(p * scale * 3.0));
+            return smoothstep(0.5 - s * 0.4, 0.5 + s * 0.4, wear);
+        }
+        case 5u: {
+            let edge = s * 0.5;
+            return smoothstep(scale - edge, scale + edge, h + wobble);
+        }
+        default: {
+            return 1.0;
+        }
+    }
+}
+
+// Couches empilées (phase 74) : chacune couvre celles d'en dessous selon son masque et sa
+// quantité. Renvoie la force du vernis (clear coat) qui reste visible en haut de la pile.
+fn apply_layers(s: ptr<function, Surface>, o: Override, p: vec3<f32>, n: vec3<f32>, curv: f32) -> f32 {
+    var coat = 0.0;
+    let count = min(u32(o.outline.w + 0.5), 4u);
+    for (var i = 0u; i < count; i++) {
+        let look = o.layers[2u * i];
+        let info = o.layers[2u * i + 1u];
+        let kind = u32(info.x + 0.5);
+        let scale = info.z;
+        let soft = info.w;
+        var m = layer_mask(u32(info.y + 0.5), p, n, curv, scale, soft, o.extent.xy);
+        let amount = clamp(look.w, 0.0, 1.0);
+        let color = look.rgb;
+        let fine = se_noise(p * 37.0 + vec3<f32>(f32(i) * 13.1));
+        switch kind {
+            // Vernis : ne change pas la couleur, ajoute un reflet net par-dessus.
+            case 1u: {
+                coat = max(coat, m * amount);
+                (*s).base_color = vec4<f32>((*s).base_color.rgb * mix(1.0, 0.9, m * amount), (*s).base_color.a);
+            }
+            // Rouille : seuil de bruit selon la quantité, piqûres sombres.
+            case 2u: {
+                let q = p * 3.0;
+                let nz = se_fbm(q) + 0.25 * (se_noise(q * 7.0) - 0.5);
+                let edge = 1.0 - amount;
+                m = m * smoothstep(edge - 0.12, edge + 0.12, nz + 0.35 * m);
+                let rust = mix(color * 0.6, color * 1.9, fine) * (0.75 + 0.5 * se_noise(q * 23.0));
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, rust, m), (*s).base_color.a);
+                (*s).metallic = mix((*s).metallic, 0.05, m);
+                (*s).roughness = mix((*s).roughness, 0.92, m);
+                coat = coat * (1.0 - m);
+            }
+            // Poussière : voile clair et mat, plus épais sur le dessus.
+            case 3u: {
+                // Voile : la couleur du dessous reste lisible sur les flancs.
+                let up = 0.4 + 0.6 * clamp(n.y, 0.0, 1.0);
+                let k = m * amount * up * 0.7 * (0.75 + 0.5 * se_fbm(p * 9.0));
+                let dust = color * (0.85 + 0.3 * fine);
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, dust, clamp(k, 0.0, 1.0)), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.95, k);
+                (*s).metallic = mix((*s).metallic, 0.0, k);
+                coat = coat * (1.0 - clamp(k * 1.3, 0.0, 1.0));
+            }
+            // Neige : blanche, mate, quelques paillettes.
+            case 4u: {
+                let k = m * amount;
+                let sparkle = step(0.985, fine) * 2.0;
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color * (1.0 + sparkle), k), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.8, k);
+                (*s).metallic = mix((*s).metallic, 0.0, k);
+                coat = coat * (1.0 - k);
+            }
+            // Peinture écaillée : la peinture couvre tout sauf des éclats nets là où le
+            // masque l'use (le masque dit où ça s'écaille).
+            case 5u: {
+                let chips = step(amount, se_fbm(p * scale * 2.0) * 0.6 + m * 0.7);
+                let k = 1.0 - chips;
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color, k), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.55, k);
+                (*s).metallic = mix((*s).metallic, 0.0, k);
+            }
+            // Mouillé : couleurs plus sombres, surface lisse et brillante.
+            case 6u: {
+                let k = m * amount;
+                (*s).base_color = vec4<f32>((*s).base_color.rgb * mix(1.0, 0.5, k * (1.0 - (*s).metallic)), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.08, k);
+                coat = max(coat, k * 0.7);
+            }
+            // Boue : brune, mate, par taches.
+            case 7u: {
+                let k = m * amount * smoothstep(0.3, 0.6, se_fbm(p * 5.0) + 0.3 * m);
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color * (0.8 + 0.4 * fine), k), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.9, k);
+                (*s).metallic = mix((*s).metallic, 0.0, k);
+                coat = coat * (1.0 - k);
+            }
+            // Peinture.
+            default: {
+                let k = m * amount;
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color, k), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.45, k);
+                (*s).metallic = mix((*s).metallic, 0.0, k);
+                coat = coat * (1.0 - k);
+            }
+        }
+    }
+    return clamp(coat, 0.0, 1.0);
+}
+
+// Phase 76 (Trait) : rendu stylisé par objet, appliqué à la couleur éclairée. `lit` :
+// couleur PBR, `base` : couleur de base, `px` : pixel, `n_dot_v` : bords (silhouettes).
+// Le résultat reste dans l'échelle HDR de la scène (un objet bien éclairé ≈ base × 1,5).
+fn trait_bayer(px: vec2<u32>) -> f32 {
+    let x = px.x & 3u;
+    let y = px.y & 3u;
+    let m = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+    return (m[y * 4u + x] + 0.5) / 16.0;
+}
+
+fn trait_style(lit: vec3<f32>, base: vec3<f32>, o: Override, px: vec2<f32>, p: vec3<f32>, n_dot_v: f32) -> vec3<f32> {
+    let kind = u32(o.npr.x + 0.5);
+    if kind == 0u {
+        return lit;
+    }
+    let scale = max(o.ink.w, 0.1);
+    let ink = o.ink.rgb;
+    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+    // Éclairement relatif (0 = ombre, 1 = plein soleil).
+    let light = clamp(dot(lit, luma) / max(dot(base, luma), 0.02) / 1.5, 0.0, 1.0);
+    let paper = vec3<f32>(0.96, 0.94, 0.88);
+    var styled = lit;
+    switch kind {
+        // Hachures : traits diagonaux, puis croisés, puis serrés quand l'ombre s'épaissit.
+        case 1u: {
+            let period = 7.0 / scale;
+            let wobble = se_noise(vec3<f32>(px * 0.05, 0.0)) * 1.5;
+            let d1 = fract((px.x + px.y + wobble) / period);
+            let d2 = fract((px.x - px.y + wobble) / period);
+            let d3 = fract((px.x + wobble) / (period * 0.5));
+            var h = 0.0;
+            if light < 0.8 {
+                h = max(h, 1.0 - smoothstep(0.0, 0.22, abs(d1 - 0.5) - 0.28));
+            }
+            if light < 0.5 {
+                h = max(h, 1.0 - smoothstep(0.0, 0.22, abs(d2 - 0.5) - 0.28));
+            }
+            if light < 0.25 {
+                h = max(h, 1.0 - smoothstep(0.0, 0.22, abs(d3 - 0.5) - 0.3));
+            }
+            let tinted = mix(paper, base, 0.35);
+            styled = mix(tinted, ink, h * 0.9) * 1.5;
+        }
+        // Aquarelle : lavis clair en quelques valeurs, grain du papier, pigment qui
+        // s'accumule sur les bords.
+        case 2u: {
+            let grain = se_fbm(p * 6.0 * scale) - 0.5;
+            let tone = floor((light + grain * 0.15) * 4.0 + 0.5) / 4.0;
+            var wash = mix(paper, base, 0.55 + 0.35 * (1.0 - tone));
+            wash *= 0.85 + 0.25 * tone + grain * 0.12;
+            let edge = pow(1.0 - n_dot_v, 3.0);
+            wash = mix(wash, base * 0.55, edge * 0.6);
+            styled = wash * 1.5;
+        }
+        // Encre : noir et blanc tranché, ombres en aplat (silhouettes : contour de l'objet).
+        case 3u: {
+            let jitter = (se_noise(vec3<f32>(px * 0.15 * scale, 0.0)) - 0.5) * 0.12;
+            let dark = 1.0 - step(0.42, light + jitter);
+            styled = mix(paper, ink, dark) * 1.5;
+        }
+        // PS1 : couleurs ramenées à quelques niveaux avec un tramage ordonné.
+        case 4u: {
+            let levels = 6.0 * scale;
+            let c = lit / 1.5;
+            let q = floor(c * levels + trait_bayer(vec2<u32>(px))) / levels;
+            styled = max(q, vec3<f32>(0.0)) * 1.5;
+        }
+        // Peinture : touches allongées, couleurs regroupées.
+        case 5u: {
+            let stroke = se_noise(vec3<f32>(px.x * 0.03 * scale, px.y * 0.12 * scale, p.y));
+            let c = lit / 1.5;
+            let q = floor(c * 5.0 + stroke * 0.8) / 5.0;
+            styled = mix(c, q, 0.7) * (0.85 + 0.3 * stroke) * 1.5;
+        }
+        default: {}
+    }
+    return mix(lit, styled, clamp(o.npr.y, 0.0, 1.0));
+}
+
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
+    return shade(in, front);
+}
+
+// Phase 75 (Vitrail) : transparence sans tri. Les objets transparents passent par
+// `fs_oit` : profondeur opaque testée à la main (pas d'attache de profondeur), puis le
+// fragment est ajouté à la liste de son pixel (mode exact) ou mélangé de façon pondérée
+// (mode approché, et ce qui dépasse la mémoire du mode exact).
+struct OitParams {
+    // x : mode (0 approché, 1 exact), y : largeur, z : hauteur, w : capacité en fragments.
+    info: vec4<u32>,
+    // x : couches gardées par pixel (composition).
+    extra: vec4<u32>,
+};
+@group(2) @binding(2) var oit_depth: texture_2d<f32>;
+// [0] : fragments écrits, [1] : fragments en trop, puis tête de liste de chaque pixel
+// (indice du fragment + 1, 0 = vide).
+@group(2) @binding(3) var<storage, read_write> oit_heads: array<atomic<u32>>;
+// Fragment, 3 × u32 : couleur RGB9E5, alpha (8 bits) + profondeur (24 bits), suivant.
+@group(2) @binding(4) var<storage, read_write> oit_nodes: array<u32>;
+
+// Couleur HDR en 32 bits (3 × 9 bits de mantisse, exposant commun de 5 bits).
+fn encode_rgb9e5(c: vec3<f32>) -> u32 {
+    let rc = clamp(c, vec3<f32>(0.0), vec3<f32>(65000.0));
+    let m = max(rc.r, max(rc.g, rc.b));
+    var e = max(-16, i32(floor(log2(max(m, 1e-30))))) + 1;
+    var denom = exp2(f32(e - 9));
+    if floor(m / denom + 0.5) >= 512.0 {
+        e += 1;
+        denom *= 2.0;
+    }
+    let q = vec3<u32>(min(floor(rc / denom + 0.5), vec3<f32>(511.0)));
+    return q.r | (q.g << 9u) | (q.b << 18u) | (u32(e + 15) << 27u);
+}
+@group(2) @binding(5) var<uniform> oit: OitParams;
+
+struct OitOut {
+    // rgb × a × poids, a × poids (addition).
+    @location(0) accum: vec4<f32>,
+    // a (multiplie le fond par 1 − a).
+    @location(1) reveal: vec4<f32>,
+};
+
+@fragment
+fn fs_oit(in: VertexOut, @builtin(front_facing) front: bool) -> OitOut {
+    let shaded = shade(in, front);
+    var out: OitOut;
+    out.accum = vec4<f32>(0.0);
+    out.reveal = vec4<f32>(0.0);
+    let px = vec2<u32>(in.clip.xy);
+    if px.x >= oit.info.y || px.y >= oit.info.z {
+        return out;
+    }
+    let opaque = textureLoad(oit_depth, vec2<i32>(px), 0).r;
+    let a = clamp(shaded.color.a, 0.0, 1.0);
+    if in.clip.z > opaque + 1e-6 || a < 0.002 {
+        return out;
+    }
+    let rgb = shaded.color.rgb;
+    if oit.info.x == 1u {
+        let index = atomicAdd(&oit_heads[0], 1u);
+        if index < oit.info.w {
+            let slot = 2u + px.y * oit.info.y + px.x;
+            let next = atomicExchange(&oit_heads[slot], index + 1u);
+            oit_nodes[3u * index] = encode_rgb9e5(rgb);
+            oit_nodes[3u * index + 1u] = (u32(a * 255.0 + 0.5) << 24u)
+                | u32(clamp(in.clip.z, 0.0, 1.0) * 16777215.0);
+            oit_nodes[3u * index + 2u] = next;
+            return out;
+        }
+        atomicAdd(&oit_heads[1], 1u);
+    }
+    // Poids de McGuire et Bavoil : les fragments proches comptent davantage.
+    let d = distance(in.world_pos, scene.camera_pos.xyz);
+    let w = a * clamp(10.0 / (1e-5 + pow(d / 5.0, 2.0) + pow(d / 200.0, 6.0)), 1e-2, 3e3);
+    out.accum = vec4<f32>(rgb * w, w);
+    out.reveal = vec4<f32>(a);
+    return out;
+}
+
+fn shade(in: VertexOut, front: bool) -> FragmentOut {
+    // Courbure à l'écran (masque « arêtes » des couches, phase 74) : calculée avant toute
+    // branche (les dérivées exigent un flot uniforme).
+    let curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
     // Échantillonné hors de toute branche : WebGPU (Tint) exige un flot de contrôle
     // uniforme pour `textureSample`, et la branche des surcharges dépend de l'instance.
     let base_tex = textureSample(base_texture, base_sampler, in.uv);
@@ -885,6 +1183,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     var toon = false;
     var sss = vec4<f32>(0.0);
     var ior = 1.5;
+    var coat = 0.0;
     if in.material_index > 0u {
         let o = overrides[in.material_index];
         var color = o.base_color * in.tint;
@@ -895,12 +1194,20 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         s.emissive = o.emissive.rgb;
         s.metallic = o.params.x;
         s.roughness = o.params.y;
+        if o.npr.z > 0.5 {
+            // Phase 76 : couleur, métal et rugosité du modèle gardés (style seul).
+            s.base_color = color * material.base_color;
+            s.emissive = material.emissive.rgb;
+            s.metallic = clamp(material.params.x, 0.0, 1.0);
+            s.roughness = material.params.y;
+        }
         s.opacity = o.params.z;
         ior = o.params.w;
         shading = u32(o.emissive.w + 0.5);
         sss = o.sss;
         toon = o.info.z > 0.5;
         apply_pattern(&s, o, in.local_pos);
+        coat = apply_layers(&s, o, in.local_pos, n, curv);
     }
     s = surface(s);
 
@@ -921,7 +1228,11 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         return scene_out(myriade_light, 1.0, n, roughness);
     }
     if shading == 5u {
-        return scene_out(base.rgb + s.emissive, base.a, n, roughness);
+        var flat_color = base.rgb + s.emissive;
+        if in.material_index > 0u {
+            flat_color = trait_style(flat_color * 1.5, base.rgb, overrides[in.material_index], in.clip.xy, in.local_pos, 1.0) / 1.5;
+        }
+        return scene_out(flat_color, base.a, n, roughness);
     }
 
     // Neige accumulée (phase 22) : les surfaces tournées vers le ciel blanchissent.
@@ -1069,6 +1380,24 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         return scene_out(color, alpha, n, roughness);
     }
     let ambient = ambient_diffuse + ambient_specular;
-    let color = direct + extra + ambient + s.emissive;
+    var color = direct + extra + ambient + s.emissive;
+    if coat > 0.0 {
+        // Vernis (phase 74) : second reflet très net par-dessus, de Fresnel diélectrique ;
+        // il retire à la couche du dessous la lumière qu'il réfléchit.
+        let fc = fresnel_schlick(n_dot_v, vec3<f32>(0.04)).x * coat;
+        var coat_env = scene.ambient.rgb * (2.0 + 4.0 * max(reflected.y, 0.0));
+        if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
+            coat_env = textureSampleLevel(env_cube, env_sampler, reflected, 0.0).rgb * lights.sky.w;
+        }
+        let coat_r = 0.06;
+        let n_dot_l_coat = max(n_dot_l_raw, 0.0);
+        let coat_spec = distribution_ggx(n_dot_h, coat_r) * geometry_smith(n_dot_v, n_dot_l_coat, coat_r)
+            * 0.04 / (4.0 * n_dot_v * n_dot_l_coat + 1e-4);
+        color = color * (1.0 - fc) + coat_env * fc
+            + vec3<f32>(coat_spec * coat) * n_dot_l_coat * shadow * scene.light_color.rgb;
+    }
+    if in.material_index > 0u {
+        color = trait_style(color, base.rgb, overrides[in.material_index], in.clip.xy, in.local_pos, n_dot_v);
+    }
     return scene_out(color, base.a, n, roughness);
 }
