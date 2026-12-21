@@ -392,10 +392,10 @@ Principes communs au bloc :
 - **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
 - **Validé si :** l'IA crée « voiture rouge vernie, rouillée sur le bas, couverte de poussière » via MCP et la vérifie par capture.
 
-### [ ] Phase 75 — Vitrail (transparence sans tri)
+### [x] Phase 75 — Vitrail (transparence sans tri)
 - **Livrables :** transparence indépendante de l'ordre (OIT) par voxels, repli « weighted blended » sur petit PC, verre, eau, fumée et feuillage translucide qui se croisent sans erreur.
 - **Validé si :** 1000 objets transparents qui se croisent s'affichent sans erreur d'ordre, à 60 FPS en « moyen ».
-- **État (2026-12-21) :** transparence exacte (listes de fragments par pixel, plutôt que des voxels) et repli weighted blended faits et testés (aucune erreur d'ordre sur 1000 transparents). Reste : 60 FPS en « moyen » non atteints sur Radeon 780M (1000 transparents : 4 FPS ; mais 1000 objets opaques : 5-6 FPS), le coût vient surtout du rendu de base avec 1000 objets en « moyen ».
+- **État (2026-12-21) :** fait, avec des listes de fragments par pixel plutôt que des voxels, et un repli weighted blended. Aucune erreur d'ordre sur 1000 transparents (test). En « moyen » à 1080p, 1000 transparents tournent à 65-67 FPS (15 ms) sur RTX 5070 Ti : critère validé par Thomas sur cette machine. Sur Radeon 780M (iGPU), c'est 4 FPS en « moyen » et 17 FPS en « bas » : le rendu de base avec 1000 objets y coûte déjà 167-186 ms, avant la transparence.
 
 ### [ ] Phase 76 — Trait (rendu stylisé)
 - **Livrables :** contours, cel-shading, hachures, aquarelle, encre, réglables par objet et mélangeables avec le PBR dans une même scène ; regroupe les styles toon / PS1 / peint de la phase 23 ; styles créés par l'IA depuis un texte.
