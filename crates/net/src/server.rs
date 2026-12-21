@@ -54,10 +54,10 @@ use crate::packed::{self, PACKED_HEADER_BYTES};
 use crate::priority::{NetImportance, default_importance, keep_most_important, priority_gain};
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR,
-    FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, POSITION_STEP, PROTOCOL_VERSION,
-    RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, SNAPSHOT_HEADER_BYTES,
-    SNAPSHOT_HEADER_BYTES_3D, ServerMessage, Snapshot, SnapshotEntity, connection_config,
-    decode_json, encode_json, entry_size_for, quantize_angle, quantize_coord,
+    FLAG_MOVING, InputFrame, MAX_EXTENSION_BYTES, NETCODE_PROTOCOL_ID, NoticeKind, POSITION_STEP,
+    PROTOCOL_VERSION, RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D,
+    SNAPSHOT_HEADER_BYTES, SNAPSHOT_HEADER_BYTES_3D, ServerMessage, Snapshot, SnapshotEntity,
+    connection_config, decode_json, encode_json, entry_size_for, quantize_angle, quantize_coord,
 };
 use crate::replication::ReplicationRegistry;
 use crate::{NetError, ServerConfig};
@@ -242,6 +242,22 @@ pub trait ControlHook: Send {
 
     /// État complet de l'entité pilotée par `avatar` (joint à son instantané), ou `None`.
     fn control_state(&mut self, world: &World, avatar: Entity) -> Option<ControlState>;
+}
+
+/// Message de module reçu d'un joueur (phase 84, [`ClientMessage::Extension`]), à valider
+/// par le module qui le lit (ex. `se_xr`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExtensionMessage {
+    /// Entité (avatar) de l'expéditeur.
+    pub net_id: u32,
+    /// Connexion de l'expéditeur.
+    pub client_id: u64,
+    /// Sorte du message.
+    pub kind: String,
+    /// Contenu.
+    pub payload: serde_json::Value,
+    /// Tick réseau du serveur à la réception.
+    pub received_tick: u32,
 }
 
 /// Demande de tir reçue d'un joueur (phase 35), à valider par `se_combat`.
@@ -455,6 +471,7 @@ pub struct NetServer {
     legacy: bool,
     compress_snapshots: bool,
     fire_requests: Vec<FireRequest>,
+    extensions: Vec<ExtensionMessage>,
     /// Phase 37 : file d'attente, liste blanche, comptes.
     lobby: lobby::LobbyState,
     join_filter: Option<JoinFilter>,
@@ -722,6 +739,7 @@ impl NetServer {
             legacy: false,
             compress_snapshots: true,
             fire_requests: Vec::new(),
+            extensions: Vec::new(),
             social: SocialInbox::default(),
             lobby,
             join_filter: None,
@@ -1189,6 +1207,29 @@ impl NetServer {
                         received_tick: self.tick,
                     });
                     return;
+                }
+                Ok(ClientMessage::Extension { kind, payload }) => {
+                    let size = payload.to_string().len();
+                    if kind.is_empty() || kind.len() > 32 || size > MAX_EXTENSION_BYTES {
+                        ServerEvent::Suspicious {
+                            net_id,
+                            name,
+                            what: format!(
+                                "message de module « {} » refusé ({size} octets, {} au plus)",
+                                kind.chars().take(32).collect::<String>(),
+                                MAX_EXTENSION_BYTES
+                            ),
+                        }
+                    } else {
+                        self.extensions.push(ExtensionMessage {
+                            net_id,
+                            client_id,
+                            kind,
+                            payload,
+                            received_tick: self.tick,
+                        });
+                        return;
+                    }
                 }
                 Ok(ClientMessage::Admin { token, command }) => ServerEvent::AdminCommand {
                     client_id,
@@ -2439,6 +2480,20 @@ impl NetServer {
             moved,
             removed,
         }
+    }
+
+    /// Messages de module reçus depuis le dernier appel (phase 84), dans l'ordre d'arrivée.
+    pub fn drain_extensions(&mut self) -> Vec<ExtensionMessage> {
+        std::mem::take(&mut self.extensions)
+    }
+
+    /// Messages de module de la sorte `kind` (les autres restent en attente).
+    pub fn drain_extensions_of(&mut self, kind: &str) -> Vec<ExtensionMessage> {
+        let (mine, rest) = std::mem::take(&mut self.extensions)
+            .into_iter()
+            .partition(|m| m.kind == kind);
+        self.extensions = rest;
+        mine
     }
 
     /// Demandes de tir reçues depuis le dernier appel (phase 35).
