@@ -104,6 +104,57 @@ pub(crate) fn json_text(value: &Value) -> ToolContent {
     ToolContent::Text(serde_json::to_string_pretty(value).unwrap_or_default())
 }
 
+/// Paramètres de capture lus dans les arguments d'un outil (`width`, `height`, `center`,
+/// `view_height`, `eye`, `look_at`).
+pub(crate) fn screenshot_request(args: &Map<String, Value>) -> Result<ScreenshotRequest, String> {
+    let dim = |name: &str, default: u32| -> Result<u32, String> {
+        match args.get(name) {
+            None => Ok(default),
+            Some(v) => v
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| (16..=4096).contains(n))
+                .ok_or_else(|| format!("« {name} » doit être un entier entre 16 et 4096")),
+        }
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let center = args
+        .get("center")
+        .and_then(Value::as_array)
+        .and_then(|a| Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32]));
+    #[allow(clippy::cast_possible_truncation)]
+    let vec3 = |name: &str| -> Result<Option<[f32; 3]>, String> {
+        match args.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => v
+                .as_array()
+                .filter(|a| a.len() == 3)
+                .and_then(|a| {
+                    Some([
+                        a[0].as_f64()? as f32,
+                        a[1].as_f64()? as f32,
+                        a[2].as_f64()? as f32,
+                    ])
+                })
+                .map(Some)
+                .ok_or_else(|| format!("« {name} » doit être un tableau de 3 nombres [x, y, z]")),
+        }
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let request = ScreenshotRequest {
+        eye: vec3("eye")?,
+        look_at: vec3("look_at")?,
+        width: dim("width", 960)?,
+        height: dim("height", 540)?,
+        center,
+        view_height: args
+            .get("view_height")
+            .and_then(Value::as_f64)
+            .map(|v| v as f32),
+    };
+    Ok(request)
+}
+
 impl ToolContext<'_> {
     pub(crate) fn execute(
         &mut self,
@@ -366,53 +417,7 @@ impl ToolContext<'_> {
     }
 
     fn screenshot(&mut self, args: &Map<String, Value>) -> Out {
-        let dim = |name: &str, default: u32| -> Result<u32, String> {
-            match args.get(name) {
-                None => Ok(default),
-                Some(v) => v
-                    .as_u64()
-                    .and_then(|n| u32::try_from(n).ok())
-                    .filter(|n| (16..=4096).contains(n))
-                    .ok_or_else(|| format!("« {name} » doit être un entier entre 16 et 4096")),
-            }
-        };
-        #[allow(clippy::cast_possible_truncation)]
-        let center = args
-            .get("center")
-            .and_then(Value::as_array)
-            .and_then(|a| Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32]));
-        #[allow(clippy::cast_possible_truncation)]
-        let vec3 = |name: &str| -> Result<Option<[f32; 3]>, String> {
-            match args.get(name) {
-                None | Some(Value::Null) => Ok(None),
-                Some(v) => v
-                    .as_array()
-                    .filter(|a| a.len() == 3)
-                    .and_then(|a| {
-                        Some([
-                            a[0].as_f64()? as f32,
-                            a[1].as_f64()? as f32,
-                            a[2].as_f64()? as f32,
-                        ])
-                    })
-                    .map(Some)
-                    .ok_or_else(|| {
-                        format!("« {name} » doit être un tableau de 3 nombres [x, y, z]")
-                    }),
-            }
-        };
-        #[allow(clippy::cast_possible_truncation)]
-        let request = ScreenshotRequest {
-            eye: vec3("eye")?,
-            look_at: vec3("look_at")?,
-            width: dim("width", 960)?,
-            height: dim("height", 540)?,
-            center,
-            view_height: args
-                .get("view_height")
-                .and_then(Value::as_f64)
-                .map(|v| v as f32),
-        };
+        let request = screenshot_request(args)?;
         let Some(capture) = self.screenshot.as_mut() else {
             return Err(
                 "capture indisponible : ce moteur tourne sans rendu (pas de GPU)".to_owned(),
@@ -735,6 +740,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_assetpipe(client, other, args) => out,
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_proc(client, other, args) => out,
+            other if let Some(out) = self.call_figure(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
@@ -743,6 +749,8 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
+            other if let Some(out) = self.call_community(client, other, args) => out,
+            other if let Some(out) = self.call_debug(client, other, args) => out,
             other
                 if let Some(out) =
                     crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>

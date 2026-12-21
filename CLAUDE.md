@@ -89,6 +89,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin` : tokeniseur et poids) | TOML |
 | `.seflow` | Déroulé expliqué d'un script, à côté du `.luau` | JSON |
 | `.seproc` | Graphe de génération procédurale Semis (nœuds, graine) | JSON |
+| `.sefigure` | Personnage réaliste Figure (corps, visage, peau, cheveux, yeux, dents, tenue) | JSON |
 | `.seclip` | Clip d'animation créé dans l'éditeur Pantin (clés sur les os, courbes, couches, IK, poses) | JSON |
 | `.semodpack` | Modpack : liste de mods épinglés par version et empreinte, partageable par fichier ou code court | TOML |
 | `.semod` | Mod d'un jeu : dossier ou archive avec manifeste `mod.toml` (id, semver, compatibilité, dépendances, permissions, signature), `assets/`, `patches/` | Zip + TOML |
