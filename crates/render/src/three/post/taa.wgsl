@@ -1,38 +1,141 @@
-// Anticrénelage temporel : image courante (src) + historique reprojeté (aux1), écrêtage par
-// le voisinage 3×3 pour éviter les traînées.
+// Anticrénelage temporel et upscaling temporel (TAAU, phase 96).
+//
+// La passe tourne à la taille de sortie du post-traitement (`post.post_size`), qui vaut la
+// résolution interne (TAA classique) ou la taille de l'écran (TAAU : la scène est rendue
+// plus petite et l'historique accumule les détails des positions décalées de chaque image).
+//
+// - Image courante (src) reconstruite autour du point visé : les 3×3 échantillons voisins,
+//   replacés à leur position sans gigue, pondérés par une gaussienne (≈ Blackman-Harris)
+//   mesurée en pixels de sortie.
+// - Historique (aux1) relu à la position de l'image précédente (profondeur la plus proche du
+//   voisinage, pour suivre les bords des objets), filtré en Catmull-Rom (net, sans flou).
+// - Historique ramené vers la boîte de variance du voisinage en YCoCg (pas de traînées).
+// - Mélange pondéré par la luminance (moins de scintillement sur les reflets forts) ; le
+//   poids de l'image courante suit la proximité de son échantillon le plus proche.
+
+fn rgb_to_ycocg(c: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
+        0.5 * c.r - 0.5 * c.b,
+        -0.25 * c.r + 0.5 * c.g - 0.25 * c.b,
+    );
+}
+
+fn ycocg_to_rgb(c: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+}
+
+// Historique en Catmull-Rom avec 5 lectures bilinéaires (coins négligés).
+fn history_catmull_rom(uv: vec2<f32>) -> vec3<f32> {
+    let dims = post.post_size.xy;
+    let p = uv * dims;
+    let c1 = floor(p - 0.5) + 0.5;
+    let f = p - c1;
+    let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    let w3 = f * f * (-0.5 + 0.5 * f);
+    let w12 = w1 + w2;
+    let o12 = w2 / w12;
+    let t0 = (c1 - 1.0) * post.post_size.zw;
+    let t3 = (c1 + 2.0) * post.post_size.zw;
+    let t12 = (c1 + o12) * post.post_size.zw;
+    var sum = textureSampleLevel(aux1_tex, lin_sampler, vec2<f32>(t12.x, t0.y), 0.0).rgb * (w12.x * w0.y);
+    sum += textureSampleLevel(aux1_tex, lin_sampler, vec2<f32>(t0.x, t12.y), 0.0).rgb * (w0.x * w12.y);
+    sum += textureSampleLevel(aux1_tex, lin_sampler, vec2<f32>(t12.x, t12.y), 0.0).rgb * (w12.x * w12.y);
+    sum += textureSampleLevel(aux1_tex, lin_sampler, vec2<f32>(t3.x, t12.y), 0.0).rgb * (w3.x * w12.y);
+    sum += textureSampleLevel(aux1_tex, lin_sampler, vec2<f32>(t12.x, t3.y), 0.0).rgb * (w12.x * w3.y);
+    let total = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(sum / total, vec3<f32>(0.0));
+}
+
+// Ramène `h` vers le centre de la boîte [lo, hi] (au lieu d'écrêter chaque canal).
+fn clip_to_box(h: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> vec3<f32> {
+    let center = 0.5 * (hi + lo);
+    let extent = 0.5 * (hi - lo) + 1e-4;
+    let offset = h - center;
+    let ratio = abs(offset / extent);
+    let m = max(ratio.x, max(ratio.y, ratio.z));
+    if m > 1.0 {
+        return center + offset / m;
+    }
+    return h;
+}
 
 @fragment
 fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
-    let current = textureSampleLevel(src_tex, point_sampler, in.uv, 0.0);
-    if post.frame.w > 0.5 {
-        return current;
-    }
-    let texel = post.size.zw;
-    var lo = current.rgb;
-    var hi = current.rgb;
-    var mean = vec3<f32>(0.0);
-    var sq = vec3<f32>(0.0);
+    let in_dims = vec2<i32>(textureDimensions(src_tex));
+    let in_size = vec2<f32>(in_dims);
+    // Point visé (UV sans gigue), puis sa position dans la grille de l'image interne : la
+    // gigue a décalé la géométrie de `jitter` (en UV), donc le pixel interne qui voit ce
+    // point est décalé d'autant.
+    let target_uv = in.uv;
+    let p = (target_uv + post.jitter.xy) * in_size - 0.5;
+    let center = vec2<i32>(round(p));
+    let out_per_in = post.post_size.xy / in_size;
+
+    var sum = vec3<f32>(0.0);
+    var total = 0.0;
+    var best = 0.0;
+    var alpha = 1.0;
+    var m1 = vec3<f32>(0.0);
+    var m2 = vec3<f32>(0.0);
+    var closest = 1.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            let c = textureSampleLevel(src_tex, point_sampler, in.uv + vec2<f32>(f32(x), f32(y)) * texel, 0.0).rgb;
-            lo = min(lo, c);
-            hi = max(hi, c);
-            mean += c;
-            sq += c * c;
+            let texel = clamp(center + vec2<i32>(x, y), vec2<i32>(0), in_dims - vec2<i32>(1));
+            let c = textureLoad(src_tex, texel, 0);
+            let rgb = max(c.rgb, vec3<f32>(0.0));
+            // Distance (en pixels de sortie) entre l'échantillon et le point visé : le noyau
+            // garde la finesse de la sortie, l'historique comble les trous entre images.
+            let d = (vec2<f32>(texel) - p) * out_per_in;
+            let w = exp(-2.29 * dot(d, d));
+            // Poids « tonemappé » : un pixel très lumineux ne domine pas la moyenne.
+            let tw = w / (1.0 + luma(rgb));
+            sum += rgb * tw;
+            total += tw;
+            if w > best {
+                best = w;
+                alpha = c.a;
+            }
+            let y_c = rgb_to_ycocg(rgb);
+            m1 += y_c;
+            m2 += y_c * y_c;
+            let tuv = (vec2<f32>(texel) + 0.5) / in_size - post.jitter.xy;
+            let z = depth_at(tuv);
+            if z < closest {
+                closest = z;
+            }
         }
     }
-    mean /= 9.0;
-    let sigma = sqrt(max(sq / 9.0 - mean * mean, vec3<f32>(0.0)));
-    lo = max(lo, mean - sigma * 1.25);
-    hi = min(hi, mean + sigma * 1.25);
-
-    let prev = previous_uv(in.uv, depth_at(in.uv));
-    if any(prev < vec2<f32>(0.0)) || any(prev > vec2<f32>(1.0)) {
-        return current;
+    let current = sum / max(total, 1e-5);
+    if post.frame.w > 0.5 {
+        return vec4<f32>(current, alpha);
     }
-    let history = clamp(textureSampleLevel(aux1_tex, lin_sampler, prev, 0.0).rgb, lo, hi);
-    // Moins d'historique quand le pixel bouge beaucoup (évite le flou de mouvement parasite).
-    let motion = length((prev - in.uv) * post.size.xy);
-    let blend = clamp(0.1 + motion * 0.02, 0.1, 0.5);
-    return vec4<f32>(mix(history, current.rgb, blend), current.a);
+
+    // Reprojection par la profondeur la plus proche (bords nets des objets en mouvement).
+    let prev = previous_uv(target_uv, closest);
+    if any(prev < vec2<f32>(0.0)) || any(prev > vec2<f32>(1.0)) {
+        return vec4<f32>(current, alpha);
+    }
+    let mean = m1 / 9.0;
+    let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));
+    // Boîte large au repos (les détails plus fins qu'un pixel interne, vus une image sur
+    // deux, restent), serrée dès que l'image bouge (pas de fantômes).
+    let motion_px = length((prev - target_uv) * post.post_size.xy);
+    let gamma = mix(1.75, 1.0, clamp(motion_px / 2.0, 0.0, 1.0));
+    let history_y = clip_to_box(
+        rgb_to_ycocg(history_catmull_rom(prev)),
+        mean - sigma * gamma,
+        mean + sigma * gamma,
+    );
+    let history = max(ycocg_to_rgb(history_y), vec3<f32>(0.0));
+
+    // Poids de l'image courante : un échantillon pile sur le point compte plein, un point
+    // entre deux échantillons (TAAU) garde surtout l'historique.
+    let base = clamp(0.1 * best / 0.95, 0.03, 0.1);
+    let blend = clamp(base + motion_px * 0.015, base, 0.5);
+    let wc = blend / (1.0 + luma(current));
+    let wh = (1.0 - blend) / (1.0 + luma(history));
+    return vec4<f32>((current * wc + history * wh) / (wc + wh), alpha);
 }

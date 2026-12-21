@@ -727,6 +727,9 @@ pub struct PostSettings {
     pub cadence: Cadence,
     /// Milliers de lumières ombrées Myriade (phase 71).
     pub myriade: Myriade,
+    /// Phase 96 : SSAO et reflets en espace écran calculés en demi-résolution (quatre fois
+    /// moins de pixels), puis ramenés à pleine résolution en suivant la profondeur.
+    pub half_res_effects: bool,
 }
 
 impl Default for PostSettings {
@@ -790,6 +793,7 @@ impl PostSettings {
             culling: Culling::default(),
             cadence: Cadence::default(),
             myriade: Myriade::default(),
+            half_res_effects: true,
         };
         match quality {
             Quality::Low => Self {
@@ -910,6 +914,7 @@ impl PostSettings {
                 ..base
             },
             Quality::Ultra => Self {
+                half_res_effects: false,
                 ray_tracing: RayTracingSettings {
                     enabled: true,
                     shadow_samples: 2,

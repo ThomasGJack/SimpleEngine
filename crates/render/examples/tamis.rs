@@ -4,7 +4,12 @@
 //! `cargo run --release -p se_render --example tamis -- [--scene dense|ville]
 //! [--objects N] [--low|--high] [--size 1920x1080] [--fsr 0.67] [--no-cull]
 //! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]
+//! [--ultra] [--taau 0.67] [--aa none|fxaa|smaa|taa] [--full-res-effects] [--unfused]
 //! [--detail] [--no-lod] [--no-hlod] [--no-early] [--no-spread] [--latency N]`
+//!
+//! Phase 96 : `--taau` rend la scène plus petite et l'agrandit par la TAA (upscaling
+//! temporel) ; `--full-res-effects` remet SSAO et SSR en pleine résolution et `--unfused`
+//! garde la passe finale séparée (références « avant » du post-traitement).
 //!
 //! - `dense` : 1000 cubes opaques serrés devant la caméra (banc de la phase 75).
 //! - `ville` : `--objects` objets (50 000 par défaut) sur une ville de 1 km, caméra dans
@@ -26,8 +31,8 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
-    Camera3d, Frame3d, FrameStats, MaterialOverride, MeshData, ModelData, ModelInstance,
-    OffscreenRenderer, PointLight, PostSettings, Quality, Upscaling, Vertex3d,
+    AntiAliasing, Camera3d, Frame3d, FrameStats, MaterialOverride, MeshData, ModelData,
+    ModelInstance, OffscreenRenderer, PointLight, PostSettings, Quality, Upscaling, Vertex3d,
 };
 
 /// Objet lisse détaillé : sphère déformée (`bumps` > 0, rocher) ou colonne arrondie.
@@ -221,6 +226,8 @@ fn main() -> Result<()> {
         .unwrap_or((1920u32, 1080u32));
     let quality = if has("--low") {
         Quality::Low
+    } else if has("--ultra") {
+        Quality::Ultra
     } else if has("--high") {
         Quality::High
     } else {
@@ -235,6 +242,22 @@ fn main() -> Result<()> {
     }
     if has("--no-cull") {
         post.culling.enabled = false;
+    }
+    if has("--full-res-effects") {
+        post.half_res_effects = false;
+    }
+    if has("--unfused") {
+        // Netteté invisible (< 1/255) : force la passe finale séparée d'avant la phase 96.
+        post.sharpen = 1e-4;
+    }
+    if let Some(aa) = value("--aa") {
+        post.anti_aliasing = match aa.as_str() {
+            "none" => AntiAliasing::None,
+            "fxaa" => AntiAliasing::Fxaa,
+            "smaa" => AntiAliasing::Smaa,
+            "taa" => AntiAliasing::Taa,
+            other => anyhow::bail!("AA « {other} » inconnu, valeurs : none, fxaa, smaa, taa"),
+        };
     }
     if has("--no-lod") {
         post.culling.lod_error_px = 0.0;
@@ -290,9 +313,11 @@ fn main() -> Result<()> {
             shadows: true,
         })
         .collect();
-    let upscaling = value("--fsr")
-        .and_then(|s| s.parse::<f32>().ok())
-        .map_or(Upscaling::default(), Upscaling::fsr);
+    let upscaling = match (value("--fsr"), value("--taau")) {
+        (Some(s), _) => Upscaling::fsr(s.parse().context("--fsr attend une échelle")?),
+        (None, Some(s)) => Upscaling::temporal(s.parse().context("--taau attend une échelle")?),
+        (None, None) => Upscaling::default(),
+    };
     let mut frame = Frame3d {
         post,
         upscaling,

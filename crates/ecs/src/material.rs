@@ -647,6 +647,8 @@ named_enum!(
         Bilinear = "bilinear",
         /// AMD FidelityFX Super Resolution 1 (EASU + RCAS).
         Fsr = "fsr",
+        /// Phase 96 : upscaling temporel maison (TAAU), plus fidèle que FSR 1 ; active la TAA.
+        Temporal = "temporal",
     }
 );
 
@@ -685,7 +687,7 @@ named_enum!(
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdvancedRendering {
-    /// Agrandissement (`off`, `bilinear`, `fsr`).
+    /// Agrandissement (`off`, `bilinear`, `fsr`, `temporal`).
     #[serde(default)]
     pub upscaler: Upscaler,
     /// Échelle de rendu par axe (0.25 à 1) ; 0.67 ≈ « qualité », 0.5 ≈ « performance ».
