@@ -13,6 +13,8 @@
 //! - [`retarget`] : correspondance des noms d'os (Mixamo) et correction des proportions.
 //! - [`emote`] : clips ponctuels par-dessus ([`Emote`]).
 //! - [`interaction`] : interactions à deux, ex. poignée de main ([`Interaction`]).
+//! - [`cohue`] : démarche des foules (phase 81), un « Allure simplifié » : clip et vitesse
+//!   de lecture choisis d'après le déplacement, phase du pas gardée ; passants ([`Stroll`]).
 //! - [`assets`] : cache des squelettes, clips et graphes ([`AnimAssets`]).
 //! - [`eval`] : pose finale d'une entité (palette d'os pour le rendu).
 //! - [`system`] : installation dans le moteur ([`install_anim`]) et pas fixe.
@@ -22,6 +24,7 @@
 pub mod active_ragdoll;
 pub mod assets;
 pub mod blend_tree;
+pub mod cohue;
 pub mod emote;
 pub mod error;
 pub mod eval;
@@ -38,6 +41,7 @@ pub mod system;
 pub use active_ragdoll::{ActiveRagdoll, RagdollState};
 pub use assets::AnimAssets;
 pub use blend_tree::{weights_1d, weights_2d};
+pub use cohue::{CrowdGait, Stroll, cohue_step, natural_speed};
 pub use emote::Emote;
 pub use error::AnimError;
 pub use eval::{

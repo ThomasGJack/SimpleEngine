@@ -7,6 +7,7 @@ use std::time::Instant;
 use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
+use super::crowd::look_slot_of;
 use super::crowd::{
     BakedAnimation, CROWD_LEVELS, CrowdConfig, CrowdFrameStats, CrowdModelId, CrowdPlanner,
     CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS, IMPOSTOR_ANGLES, IMPOSTOR_LEVEL,
@@ -49,6 +50,8 @@ struct CrowdInstanceRaw {
     anim: [f32; 4],
     /// x, y : lignes des deux images ; z : ligne de l'atlas d'imposteurs.
     frames: [u32; 4],
+    /// Phase 81 : couleurs RGBA8 des emplacements peau, haut, bas, cheveux (0 = modèle).
+    colors: [u32; 4],
 }
 
 #[repr(C)]
@@ -56,6 +59,8 @@ struct CrowdInstanceRaw {
 struct CrowdModelUniform {
     dims: [u32; 4],
     billboard: [f32; 4],
+    /// Phase 81 : luminance d'origine de chaque emplacement (recoloration des imposteurs).
+    slot_luma: [f32; 4],
 }
 
 #[repr(C)]
@@ -120,9 +125,9 @@ fn crowd_vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
 }
 
 fn instance_layout() -> wgpu::VertexBufferLayout<'static> {
-    const INSTANCE: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
+    const INSTANCE: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
         3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
-        7 => Float32x4, 8 => Float32x4, 9 => Uint32x4
+        7 => Float32x4, 8 => Float32x4, 9 => Uint32x4, 13 => Uint32x4
     ];
     wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<CrowdInstanceRaw>() as wgpu::BufferAddress,
@@ -314,6 +319,14 @@ impl CrowdRenderer {
                 ),
                 layout_entry(
                     5,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                layout_entry(
+                    6,
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -577,7 +590,7 @@ impl CrowdRenderer {
                         m.base_color_texture
                             .map_or(-1.0, |i| (layer_offset + i as u32) as f32),
                     ],
-                    params: [m.metallic, m.roughness, 0.0, 0.0],
+                    params: [m.metallic, m.roughness, look_slot_of(&m.name) as f32, 0.0],
                 }
             }));
             let (vertices, indices) = flatten_lod(model, material_offset)?;
@@ -649,6 +662,10 @@ impl CrowdRenderer {
             .bounds()
             .unwrap_or((Vec3::ZERO, Vec3::new(0.5, 1.8, 0.5)));
         let (atlas, billboard) = bake_impostors(gpu, full, &anim, (bounds_min, bounds_max))?;
+        // Masque des emplacements recolorables (phase 81) : même cadrage, matériaux émissifs.
+        let (mask_atlas, _) =
+            bake_impostors(gpu, &look_mask_model(full), &anim, (bounds_min, bounds_max))?;
+        let slot_luma = slot_luminance(full);
         let uniform = CrowdModelUniform {
             dims: [
                 anim.width,
@@ -657,6 +674,7 @@ impl CrowdRenderer {
                 anim.impostor_rows,
             ],
             billboard,
+            slot_luma,
         };
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("se_render.crowd_model_uniform"),
@@ -675,6 +693,7 @@ impl CrowdRenderer {
                 ..Default::default()
             }),
             atlas.create_view(&wgpu::TextureViewDescriptor::default()),
+            mask_atlas.create_view(&wgpu::TextureViewDescriptor::default()),
         ];
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.crowd_model_group"),
@@ -703,6 +722,10 @@ impl CrowdRenderer {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(&views[2]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&views[3]),
                 },
             ],
         });
@@ -780,6 +803,7 @@ impl CrowdRenderer {
             tint: [0.0; 4],
             anim: [0.0; 4],
             frames: [0; 4],
+            colors: [0; 4],
         };
         let mut raw = vec![zero; planned.len()];
         let mut cursor = offsets.clone();
@@ -810,6 +834,11 @@ impl CrowdRenderer {
                     model.anim.impostor_row(agent.clip, p.time, agent.looping),
                     0,
                 ],
+                colors: if config.debug_colors {
+                    [0; 4]
+                } else {
+                    agent.colors
+                },
             };
             cursor[bucket] += 1;
             if (p.level as usize) < IMPOSTOR_LEVEL {
@@ -936,6 +965,54 @@ impl CrowdRenderer {
 /// Pré-rend l'atlas d'imposteurs : [`IMPOSTOR_ANGLES`] angles × (repos + images de chaque
 /// clip), avec un [`Renderer3d`] temporaire (le moteur se photographie lui-même). Renvoie la
 /// texture et le cadre du billboard (demi-largeur, bas, haut).
+/// Couleurs du masque des emplacements (émissives) : peau rouge, haut vert, bas bleu,
+/// cheveux blanc.
+const SLOT_MASK: [[f32; 3]; 4] = [
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0],
+    [1.0, 1.0, 1.0],
+];
+
+/// Copie du modèle où chaque matériau recolorable émet la couleur de son emplacement et les
+/// autres restent noirs : l'atlas obtenu dit, pixel par pixel, quel emplacement recolorer.
+fn look_mask_model(model: &ModelData) -> ModelData {
+    let mut mask = model.clone();
+    for m in &mut mask.materials {
+        let slot = look_slot_of(&m.name) as usize;
+        m.base_color = [0.0, 0.0, 0.0, 1.0];
+        m.base_color_texture = None;
+        m.metallic = 0.0;
+        m.roughness = 1.0;
+        m.emissive = slot
+            .checked_sub(1)
+            .and_then(|i| SLOT_MASK.get(i))
+            .copied()
+            .unwrap_or([0.0; 3]);
+    }
+    mask
+}
+
+/// Luminance moyenne (linéaire) des matériaux de chaque emplacement ; 0,5 si aucun.
+fn slot_luminance(model: &ModelData) -> [f32; 4] {
+    let mut sum = [0.0_f32; 4];
+    let mut count = [0u32; 4];
+    for m in &model.materials {
+        if let Some(i) = (look_slot_of(&m.name) as usize).checked_sub(1) {
+            let [r, g, b, _] = m.base_color;
+            sum[i] += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            count[i] += 1;
+        }
+    }
+    std::array::from_fn(|i| {
+        if count[i] == 0 {
+            0.5
+        } else {
+            (sum[i] / count[i] as f32).max(0.02)
+        }
+    })
+}
+
 fn bake_impostors(
     gpu: &GpuContext,
     model: &ModelData,
@@ -1075,8 +1152,8 @@ mod tests {
     #[test]
     fn gpu_layouts_have_expected_sizes() {
         assert_eq!(std::mem::size_of::<CrowdVertex>(), 56);
-        assert_eq!(std::mem::size_of::<CrowdInstanceRaw>(), 112);
-        assert_eq!(std::mem::size_of::<CrowdModelUniform>(), 32);
+        assert_eq!(std::mem::size_of::<CrowdInstanceRaw>(), 128);
+        assert_eq!(std::mem::size_of::<CrowdModelUniform>(), 48);
         assert_eq!(std::mem::size_of::<CrowdMaterialRaw>(), 48);
     }
 }

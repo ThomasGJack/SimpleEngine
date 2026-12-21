@@ -42,7 +42,8 @@ impl Default for AnimSettings {
 }
 
 /// Enregistre les composants de l'animation avancée (scènes, MCP, réplication) :
-/// `AnimGraph`, `Emote`, `FootIk`, `Ragdoll`, `Interaction`, `ActiveRagdoll`.
+/// `AnimGraph`, `Emote`, `FootIk`, `Ragdoll`, `Interaction`, `ActiveRagdoll`, `CrowdGait`,
+/// `Stroll` (phase 81).
 ///
 /// # Errors
 /// [`EcsError::DuplicateName`] si déjà enregistrés.
@@ -52,7 +53,9 @@ pub fn register_anim_components(registry: &mut ComponentRegistry) -> Result<(), 
     registry.register::<FootIk>("FootIk")?;
     registry.register::<Ragdoll>("Ragdoll")?;
     registry.register::<Interaction>("Interaction")?;
-    registry.register::<ActiveRagdoll>("ActiveRagdoll")
+    registry.register::<ActiveRagdoll>("ActiveRagdoll")?;
+    registry.register::<crate::cohue::CrowdGait>("CrowdGait")?;
+    registry.register::<crate::cohue::Stroll>("Stroll")
 }
 
 /// Installe l'animation avancée : composants, cache [`AnimAssets`] (dossier `assets_root`,
@@ -73,6 +76,7 @@ pub fn install_anim(
     }
     engine.world.insert_resource(AnimSettings { authority });
     engine.add_fixed_systems(anim_step);
+    engine.add_fixed_systems(crate::cohue::cohue_step);
     Ok(())
 }
 
