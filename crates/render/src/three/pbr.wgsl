@@ -226,7 +226,9 @@ fn myriade_visibility(p: vec3<f32>, n: vec3<f32>, light_pos: vec3<f32>) -> f32 {
         let gate = select(0.0, 1.0 - smoothstep(0.75, 1.0, s.x / limit), limit > 0.0)
             * clamp(2.0 * (t / s.y - 1.0), 0.0, 1.0);
         if gate > 0.0 {
-            vis = min(vis, mix(1.0, clamp(MYRIADE_SOFTNESS * s.x / t, 0.0, 1.0), gate));
+            // Pénombre élargie dans les volumes grossiers : elle cache les marches des voxels.
+            let k = MYRIADE_SOFTNESS * sqrt(lueur_voxel(0) / s.y);
+            vis = min(vis, mix(1.0, clamp(k * s.x / t, 0.0, 1.0), gate));
             if vis < 0.02 {
                 vis = 0.0;
                 break;
