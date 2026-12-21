@@ -42,6 +42,8 @@ pub struct ModsSettings {
     pub replaceable: Vec<String>,
     /// Hooks Luau ouverts aux mods (`on_item_used`…).
     pub hooks: Vec<String>,
+    /// Phase 87 : parties de l'API Luau accordées aux mods (`entities`, `ui`, `audio`…).
+    pub permissions: Vec<String>,
     /// Conversions totales autorisées (défaut : non).
     pub total_conversion: bool,
 }
@@ -195,16 +197,13 @@ impl ModsSettings {
     /// `true` si le fichier `path` (relatif aux assets) peut être patché par un mod.
     #[must_use]
     pub fn is_patchable(&self, path: &str) -> bool {
-        self.enabled
-            && (matches_any(&self.data, path)
-                || matches_any(&self.prefabs, path)
-                || self.total_conversion)
+        self.enabled && (matches_any(&self.data, path) || matches_any(&self.prefabs, path))
     }
 
     /// `true` si l'asset `path` peut être remplacé par chemin.
     #[must_use]
     pub fn is_replaceable(&self, path: &str) -> bool {
-        self.enabled && (matches_any(&self.replaceable, path) || self.total_conversion)
+        self.enabled && matches_any(&self.replaceable, path)
     }
 
     /// `true` si le composant peut être ajouté ou modifié par un mod.

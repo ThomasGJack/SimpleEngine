@@ -106,6 +106,10 @@ pub struct ModsActivation {
     pub refused: Vec<RefusedMod>,
     /// `true` si la couche existait déjà dans le cache.
     pub reused: bool,
+    /// Phase 87 : paquets des mods actifs (scripts Luau à charger) et leur ordre.
+    pub packages: Vec<ModPackage>,
+    /// Ordre de chargement des mods actifs.
+    pub order: LoadOrder,
 }
 
 impl ModsActivation {
@@ -174,6 +178,8 @@ pub fn activate(
             active: Vec::new(),
             refused,
             reused: true,
+            packages: Vec::new(),
+            order: load_order(&[])?,
         });
     }
     for path in find_mods(mods_dir) {
@@ -201,12 +207,19 @@ pub fn activate(
             }),
         }
     }
+    let kept: Vec<ModPackage> = packages
+        .into_iter()
+        .filter(|p| active.iter().any(|a| a.id == p.id()))
+        .collect();
+    let order = load_order(&kept.iter().map(|p| &p.manifest).collect::<Vec<_>>())?;
     if active.is_empty() {
         return Ok(ModsActivation {
             assets: base.to_path_buf(),
             active,
             refused,
             reused: true,
+            packages: kept,
+            order,
         });
     }
     let (assets, reused) = fs.materialize(cache, &active)?;
@@ -215,6 +228,8 @@ pub fn activate(
         active,
         refused,
         reused,
+        packages: kept,
+        order,
     })
 }
 
@@ -371,6 +386,13 @@ impl Layers {
             files_hash: pkg.files_hash.clone(),
             ..ModLayer::default()
         };
+        // Phase 87 : une conversion totale passe outre les listes, si le créateur l'autorise.
+        let total = pkg.manifest.total_conversion;
+        if total && !rules.total_conversion {
+            return Err(refuse(
+                "conversion totale refusée : le créateur du jeu ne l'autorise pas ([mods] total_conversion = false)".to_owned(),
+            ));
+        }
         let mut new_files: BTreeMap<String, Source> = BTreeMap::new();
         let mut new_owner = Vec::new();
         let mut new_touched = Vec::new();
@@ -380,7 +402,7 @@ impl Layers {
                 path: pkg.root.join("assets").join(rel),
             };
             if self.base_files.contains(rel) {
-                if !rules.is_replaceable(rel) {
+                if !total && !rules.is_replaceable(rel) {
                     return Err(refuse(format!(
                         "l'asset « {rel} » n'est pas remplaçable (le créateur du jeu ne l'a pas ouvert) ; assets remplaçables : {}",
                         if rules.replaceable.is_empty() {
@@ -420,7 +442,7 @@ impl Layers {
                 reason,
             };
             let from_base = self.base_files.contains(target);
-            if from_base && !rules.is_patchable(target) {
+            if from_base && !total && !rules.is_patchable(target) {
                 return Err(refuse(format!(
                     "« {target} » n'est pas moddable (le créateur du jeu ne l'a pas ouvert) ; données moddables : {}",
                     if rules.data.is_empty() && rules.prefabs.is_empty() {
@@ -464,7 +486,7 @@ impl Layers {
                 json_patch(&mut after, &patch_value).map_err(patch_err)?;
             }
             let changed = diff_paths(&before, &after);
-            if target.ends_with(".sescene") || target.ends_with(".seprefab") {
+            if !total && (target.ends_with(".sescene") || target.ends_with(".seprefab")) {
                 check_components(&before, &after, &changed, rules).map_err(&refuse)?;
             }
             for pointer in changed {
