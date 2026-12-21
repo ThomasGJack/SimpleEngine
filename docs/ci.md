@@ -46,9 +46,9 @@ incrémentale).
 
 - **Choix du runner** : variable de dépôt Actions `SE_RUNNER` (Settings → Secrets and variables
   → Actions → Variables). Valeur `se-interne` = nos runners ; vide ou absente = machines GitHub.
-- **Sécurité (dépôt public)** : seuls `main` et les PR ouvertes depuis ce dépôt vont sur le
-  runner interne. Une PR venant d'un fork tourne toujours chez GitHub : jamais de code inconnu
-  sur nos machines.
+- **Qui y va** : seuls les pushs sur `main`. Les PR tournent chez GitHub, gratuitement et
+  toutes en parallèle : avec une vingtaine de PR ouvertes, deux runners internes faisaient la
+  queue. Une PR venant d'un fork ne touche donc jamais nos machines (dépôt public).
 - **Essai sans changer la variable** : Actions → CI → Run workflow, champ « runner » =
   `se-interne` (ou `gh workflow run CI --ref <branche> -f runner=se-interne`).
 - **PC éteint** : les jobs attendent qu'un runner revienne. Vider `SE_RUNNER` renvoie tout chez
