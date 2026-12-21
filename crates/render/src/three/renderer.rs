@@ -21,6 +21,7 @@ use super::lights_gpu::{
 use super::lueur::{self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats};
 use super::material::{MaterialOverride, OverrideGpu, ShaderId};
 
+use super::maille::{MailleRenderer, MailleView};
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
 use super::post::{
@@ -382,6 +383,8 @@ pub struct Renderer3d {
     /// Ombres RT dans la dernière image.
     rt_used: bool,
     massive: MassiveRenderer,
+    /// Phase 72 : géométrie virtualisée.
+    maille: MailleRenderer,
     nature: NatureRenderer,
     /// Phase 70 : éclairage global dynamique.
     lueur: LueurRenderer,
@@ -1633,6 +1636,7 @@ impl Renderer3d {
             rt,
             rt_used: false,
             massive: MassiveRenderer::new(gpu),
+            maille: MailleRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
             lueur,
             timer: GpuTimer::new(&gpu.device, &gpu.queue),
@@ -1753,6 +1757,7 @@ impl Renderer3d {
         }
         self.effects.ensure_samples(device, samples);
         self.massive.ensure_samples(device, samples);
+        self.maille.ensure_samples(device, samples);
         if let Some(crowd) = self.crowd.as_mut() {
             crowd.ensure_samples(device, samples);
         }
@@ -2087,6 +2092,17 @@ impl Renderer3d {
     /// Géométrie massive, modifiable (retirer un champ…).
     pub fn massive_mut(&mut self) -> &mut MassiveRenderer {
         &mut self.massive
+    }
+
+    /// Phase 72 : géométrie virtualisée (modèles découpés en clusters, LOD continu).
+    #[must_use]
+    pub fn maille(&self) -> &MailleRenderer {
+        &self.maille
+    }
+
+    /// Géométrie virtualisée, modifiable (ajouter un modèle, changer ses occurrences…).
+    pub fn maille_mut(&mut self) -> &mut MailleRenderer {
+        &mut self.maille
     }
 
     /// Ajoute un champ d'occurrences massif (forêt, rochers…), dessiné à chaque image.
@@ -2490,6 +2506,16 @@ impl Renderer3d {
         let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.massive
             .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
+        self.maille.prepare(
+            gpu,
+            encoder,
+            &MailleView {
+                camera: &frame.camera,
+                size,
+                light: &frame.light,
+                wind: foliage.map_or((glam::Vec2::ZERO, frame.time), |f| (f.wind, f.time)),
+            },
+        );
         if let Some(sky) = &frame.sky {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
@@ -3546,6 +3572,7 @@ impl Renderer3d {
             self.nature.draw_sky(&mut pass, msaa);
         }
         self.massive.draw(&mut pass, msaa);
+        self.maille.draw(&mut pass, msaa);
         if let Some(crowd) = &self.crowd {
             crowd.draw_main(&mut pass, &self.groups.scene, msaa);
         }
