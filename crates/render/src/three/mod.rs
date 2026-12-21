@@ -12,6 +12,7 @@
 //! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
 //! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
 //! Phase 70 : Lueur, éclairage global dynamique ([`LueurStats`], réglages [`Lueur`]).
+//! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
 mod builtin;
@@ -23,6 +24,7 @@ mod light;
 mod lighting;
 mod lights_gpu;
 mod lueur;
+mod maille;
 mod massive;
 mod material;
 mod model;
@@ -56,6 +58,11 @@ pub use lighting::{
 pub use lueur::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, LueurCascade, LueurLayout, LueurStats, MeshField,
+};
+pub use maille::{
+    CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
+    MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
+    projected_error, rock_mesh,
 };
 pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
