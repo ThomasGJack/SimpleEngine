@@ -388,7 +388,7 @@ Principes communs au bloc :
 - **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
 - **Validé si :** une forêt dense de 1 million d'arbres en vraie géométrie, avec vent, à 60 FPS sur GPU moyen.
 
-### [ ] Phase 74 — Alliage (matériaux en couches)
+### [x] Phase 74 — Alliage (matériaux en couches)
 - **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
 - **Validé si :** l'IA crée « voiture rouge vernie, rouillée sur le bas, couverte de poussière » via MCP et la vérifie par capture.
 

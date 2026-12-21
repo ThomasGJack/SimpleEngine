@@ -42,7 +42,7 @@ const FILLERS: &[&str] = &[
 ];
 
 /// Couleur linéaire nommée (FR/EN, masculin/féminin/pluriel).
-fn color(word: &str) -> Option<[f32; 3]> {
+pub(crate) fn named_color(word: &str) -> Option<[f32; 3]> {
     let w = word.trim_end_matches('s');
     Some(match w {
         "rouge" | "red" => [0.8, 0.05, 0.04],
@@ -73,7 +73,7 @@ pub fn material_from_text(text: &str) -> Parsed<Material3d> {
     let (mut dark, mut light, mut very, mut glow) = (false, false, false, false);
     for word in words(text) {
         let w = word.as_str();
-        let known = if let Some(c) = color(w) {
+        let known = if let Some(c) = named_color(w) {
             tint = Some(c);
             true
         } else {
@@ -267,7 +267,7 @@ pub fn effect_from_text(text: &str) -> Parsed<ParticleEmitter> {
     let mut magic = false;
     for word in words(text) {
         let w = word.as_str();
-        let known = if let Some(c) = color(w) {
+        let known = if let Some(c) = named_color(w) {
             tint = Some(c);
             true
         } else {

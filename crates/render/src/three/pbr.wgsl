@@ -32,8 +32,15 @@ struct Override {
     pattern: vec4<f32>,
     // x : motif ; y : répétitions par mètre ; z : 1 si toon ; w : contour (m).
     info: vec4<f32>,
-    // rgb : couleur du contour.
+    // rgb : couleur du contour ; w : nombre de couches (phase 74).
     outline: vec4<f32>,
+    // Phase 74 (Alliage) : 2 vec4 par couche — (rgb, quantité), (nature, masque,
+    // échelle, douceur). Natures : 0 peinture, 1 vernis, 2 rouille, 3 poussière, 4 neige,
+    // 5 peinture écaillée, 6 mouillé, 7 boue. Masques : 0 partout, 1 bas, 2 dessus,
+    // 3 taches, 4 arêtes, 5 haut.
+    layers: array<vec4<f32>, 8>,
+    // x : bas, y : haut du modèle (repère du modèle), pour les masques bas / haut.
+    extent: vec4<f32>,
 };
 
 struct PointLightRaw {
@@ -509,8 +516,135 @@ fn apply_pattern(s: ptr<function, Surface>, o: Override, p: vec3<f32>) {
     }
 }
 
+// Masque d'une couche (phase 74) : 0 = absente, 1 = pleine. `p` en coordonnées du modèle,
+// `n` normale monde, `curv` courbure à l'écran (arêtes), `extent` bas et haut du modèle.
+fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft: f32, extent: vec2<f32>) -> f32 {
+    let s = max(soft, 0.02);
+    // Hauteur relative dans le modèle : 0 en bas, 1 en haut.
+    let h = (p.y - extent.x) / max(extent.y - extent.x, 1e-3);
+    // Bord irrégulier : un peu de bruit dans tous les masques à seuil.
+    let wobble = (se_fbm(p * 4.0) - 0.5) * s;
+    switch mask {
+        case 1u: {
+            let edge = s * 0.5;
+            return 1.0 - smoothstep(scale - edge, scale + edge, h + wobble);
+        }
+        case 2u: {
+            return smoothstep(0.35 - s * 0.3, 0.75, n.y + wobble);
+        }
+        case 3u: {
+            let v = se_fbm(p * scale);
+            return smoothstep(0.5 - s * 0.25, 0.5 + s * 0.25, v);
+        }
+        case 4u: {
+            let wear = curv * (0.6 + 0.8 * se_noise(p * scale * 3.0));
+            return smoothstep(0.5 - s * 0.4, 0.5 + s * 0.4, wear);
+        }
+        case 5u: {
+            let edge = s * 0.5;
+            return smoothstep(scale - edge, scale + edge, h + wobble);
+        }
+        default: {
+            return 1.0;
+        }
+    }
+}
+
+// Couches empilées (phase 74) : chacune couvre celles d'en dessous selon son masque et sa
+// quantité. Renvoie la force du vernis (clear coat) qui reste visible en haut de la pile.
+fn apply_layers(s: ptr<function, Surface>, o: Override, p: vec3<f32>, n: vec3<f32>, curv: f32) -> f32 {
+    var coat = 0.0;
+    let count = min(u32(o.outline.w + 0.5), 4u);
+    for (var i = 0u; i < count; i++) {
+        let look = o.layers[2u * i];
+        let info = o.layers[2u * i + 1u];
+        let kind = u32(info.x + 0.5);
+        let scale = info.z;
+        let soft = info.w;
+        var m = layer_mask(u32(info.y + 0.5), p, n, curv, scale, soft, o.extent.xy);
+        let amount = clamp(look.w, 0.0, 1.0);
+        let color = look.rgb;
+        let fine = se_noise(p * 37.0 + vec3<f32>(f32(i) * 13.1));
+        switch kind {
+            // Vernis : ne change pas la couleur, ajoute un reflet net par-dessus.
+            case 1u: {
+                coat = max(coat, m * amount);
+                (*s).base_color = vec4<f32>((*s).base_color.rgb * mix(1.0, 0.9, m * amount), (*s).base_color.a);
+            }
+            // Rouille : seuil de bruit selon la quantité, piqûres sombres.
+            case 2u: {
+                let q = p * 3.0;
+                let nz = se_fbm(q) + 0.25 * (se_noise(q * 7.0) - 0.5);
+                let edge = 1.0 - amount;
+                m = m * smoothstep(edge - 0.12, edge + 0.12, nz + 0.35 * m);
+                let rust = mix(color * 0.6, color * 1.9, fine) * (0.75 + 0.5 * se_noise(q * 23.0));
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, rust, m), (*s).base_color.a);
+                (*s).metallic = mix((*s).metallic, 0.05, m);
+                (*s).roughness = mix((*s).roughness, 0.92, m);
+                coat = coat * (1.0 - m);
+            }
+            // Poussière : voile clair et mat, plus épais sur le dessus.
+            case 3u: {
+                // Voile : la couleur du dessous reste lisible sur les flancs.
+                let up = 0.4 + 0.6 * clamp(n.y, 0.0, 1.0);
+                let k = m * amount * up * 0.7 * (0.75 + 0.5 * se_fbm(p * 9.0));
+                let dust = color * (0.85 + 0.3 * fine);
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, dust, clamp(k, 0.0, 1.0)), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.95, k);
+                (*s).metallic = mix((*s).metallic, 0.0, k);
+                coat = coat * (1.0 - clamp(k * 1.3, 0.0, 1.0));
+            }
+            // Neige : blanche, mate, quelques paillettes.
+            case 4u: {
+                let k = m * amount;
+                let sparkle = step(0.985, fine) * 2.0;
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color * (1.0 + sparkle), k), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.8, k);
+                (*s).metallic = mix((*s).metallic, 0.0, k);
+                coat = coat * (1.0 - k);
+            }
+            // Peinture écaillée : la peinture couvre tout sauf des éclats nets là où le
+            // masque l'use (le masque dit où ça s'écaille).
+            case 5u: {
+                let chips = step(amount, se_fbm(p * scale * 2.0) * 0.6 + m * 0.7);
+                let k = 1.0 - chips;
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color, k), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.55, k);
+                (*s).metallic = mix((*s).metallic, 0.0, k);
+            }
+            // Mouillé : couleurs plus sombres, surface lisse et brillante.
+            case 6u: {
+                let k = m * amount;
+                (*s).base_color = vec4<f32>((*s).base_color.rgb * mix(1.0, 0.5, k * (1.0 - (*s).metallic)), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.08, k);
+                coat = max(coat, k * 0.7);
+            }
+            // Boue : brune, mate, par taches.
+            case 7u: {
+                let k = m * amount * smoothstep(0.3, 0.6, se_fbm(p * 5.0) + 0.3 * m);
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color * (0.8 + 0.4 * fine), k), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.9, k);
+                (*s).metallic = mix((*s).metallic, 0.0, k);
+                coat = coat * (1.0 - k);
+            }
+            // Peinture.
+            default: {
+                let k = m * amount;
+                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color, k), (*s).base_color.a);
+                (*s).roughness = mix((*s).roughness, 0.45, k);
+                (*s).metallic = mix((*s).metallic, 0.0, k);
+                coat = coat * (1.0 - k);
+            }
+        }
+    }
+    return clamp(coat, 0.0, 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
+    // Courbure à l'écran (masque « arêtes » des couches, phase 74) : calculée avant toute
+    // branche (les dérivées exigent un flot uniforme).
+    let curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
     var base = material.base_color * in.tint;
     if material.params.z > 0.5 {
         base = base * textureSample(base_texture, base_sampler, in.uv);
@@ -535,6 +669,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     var toon = false;
     var sss = vec4<f32>(0.0);
     var ior = 1.5;
+    var coat = 0.0;
     if in.material_index > 0u {
         let o = overrides[in.material_index];
         var color = o.base_color * in.tint;
@@ -551,6 +686,7 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         sss = o.sss;
         toon = o.info.z > 0.5;
         apply_pattern(&s, o, in.local_pos);
+        coat = apply_layers(&s, o, in.local_pos, n, curv);
     }
     s = surface(s);
 
@@ -707,6 +843,21 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         return scene_out(color, alpha, n, roughness);
     }
     let ambient = ambient_diffuse + ambient_specular;
-    let color = direct + extra + ambient + s.emissive;
+    var color = direct + extra + ambient + s.emissive;
+    if coat > 0.0 {
+        // Vernis (phase 74) : second reflet très net par-dessus, de Fresnel diélectrique ;
+        // il retire à la couche du dessous la lumière qu'il réfléchit.
+        let fc = fresnel_schlick(n_dot_v, vec3<f32>(0.04)).x * coat;
+        var coat_env = scene.ambient.rgb * (2.0 + 4.0 * max(reflected.y, 0.0));
+        if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
+            coat_env = textureSampleLevel(env_cube, env_sampler, reflected, 0.0).rgb * lights.sky.w;
+        }
+        let coat_r = 0.06;
+        let n_dot_l_coat = max(n_dot_l_raw, 0.0);
+        let coat_spec = distribution_ggx(n_dot_h, coat_r) * geometry_smith(n_dot_v, n_dot_l_coat, coat_r)
+            * 0.04 / (4.0 * n_dot_v * n_dot_l_coat + 1e-4);
+        color = color * (1.0 - fc) + coat_env * fc
+            + vec3<f32>(coat_spec * coat) * n_dot_l_coat * shadow * scene.light_color.rgb;
+    }
     return scene_out(color, base.a, n, roughness);
 }

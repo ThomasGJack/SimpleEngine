@@ -2084,7 +2084,10 @@ impl Renderer3d {
             let mut r = InstanceRaw::from_instance(instance);
             if let Some(material) = &instance.material {
                 r.joints[2] = overrides.len() as u32;
-                overrides.push(OverrideGpu::from(material));
+                let (lo, hi) = self
+                    .model_bounds(instance.model)
+                    .unwrap_or((Vec3::ZERO, Vec3::ONE));
+                overrides.push(OverrideGpu::from(material).with_extent(lo.y, hi.y));
             }
             let morph_count = self
                 .models

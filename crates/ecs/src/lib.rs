@@ -30,6 +30,7 @@ mod components3d;
 mod crowd;
 mod environment;
 mod error;
+mod layers;
 mod lights;
 mod material;
 mod material_text;
@@ -52,6 +53,9 @@ pub use crowd::{
 };
 pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
+pub use layers::{
+    LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
+};
 pub use lights::{PointLight, ReflectionProbe};
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d,

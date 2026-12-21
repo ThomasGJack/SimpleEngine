@@ -9,11 +9,14 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use glam::{Mat4, Vec3};
-use se_ecs::{DecalShape, EmitterShape, MaterialStyle, ParticleBlend, Pattern, Shading, Style};
+use se_ecs::{
+    DecalShape, EmitterShape, LayerKind, LayerMask, MaterialStyle, ParticleBlend, Pattern, Shading,
+    Style,
+};
 use se_render::{
-    DecalInstance, DecalKind, EmitterKind, MaterialOverride, OffscreenRenderer, ParticleParams,
-    ParticleSystem, RenderError, ShaderId, ShadingModel, StyleMode, StyleSettings, SurfacePattern,
-    WindowRenderer,
+    DecalInstance, DecalKind, EmitterKind, MAX_SURFACE_LAYERS, MaterialOverride, OffscreenRenderer,
+    ParticleParams, ParticleSystem, RenderError, ShaderId, ShadingModel, StyleMode, StyleSettings,
+    SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, WindowRenderer,
 };
 
 /// Matériau du moteur de rendu (sans shader personnalisé : voir [`ShaderCache`]).
@@ -53,7 +56,43 @@ pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
         outline: m.outline.clamp(0.0, 1.0),
         outline_color: m.outline_color,
         shader: None,
+        layers: surface_layers(&m.layers),
     }
+}
+
+/// Phase 74 : couches de l'ECS → couches du rendu (les couches en trop sont ignorées).
+#[must_use]
+pub fn surface_layers(
+    layers: &[se_ecs::MaterialLayer],
+) -> [Option<SurfaceLayer>; MAX_SURFACE_LAYERS] {
+    let mut out = [None; MAX_SURFACE_LAYERS];
+    for (slot, l) in out.iter_mut().zip(layers) {
+        *slot = Some(SurfaceLayer {
+            kind: match l.kind {
+                LayerKind::Paint => SurfaceLayerKind::Paint,
+                LayerKind::Varnish => SurfaceLayerKind::Varnish,
+                LayerKind::Rust => SurfaceLayerKind::Rust,
+                LayerKind::Dust => SurfaceLayerKind::Dust,
+                LayerKind::Snow => SurfaceLayerKind::Snow,
+                LayerKind::ChippedPaint => SurfaceLayerKind::ChippedPaint,
+                LayerKind::Wet => SurfaceLayerKind::Wet,
+                LayerKind::Dirt => SurfaceLayerKind::Dirt,
+            },
+            color: l.effective_color(),
+            amount: l.amount.clamp(0.0, 1.0),
+            mask: match l.mask {
+                LayerMask::Uniform => SurfaceLayerMask::Uniform,
+                LayerMask::Bottom => SurfaceLayerMask::Bottom,
+                LayerMask::Top => SurfaceLayerMask::Top,
+                LayerMask::Noise => SurfaceLayerMask::Noise,
+                LayerMask::Edges => SurfaceLayerMask::Edges,
+                LayerMask::Above => SurfaceLayerMask::Above,
+            },
+            scale: l.scale.clamp(1e-3, 1000.0),
+            softness: l.softness.clamp(0.0, 1.0),
+        });
+    }
+    out
 }
 
 /// Émetteur du moteur de rendu ; `key` = identifiant stable de l'entité.

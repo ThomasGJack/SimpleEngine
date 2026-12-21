@@ -5,12 +5,18 @@
 //! - `effect_from_text` : « feu magique bleu » → nouvelle entité avec `ParticleEmitter` ;
 //! - `check_shader` / `write_shader` : shader de surface WGSL vérifié sans GPU, puis écrit
 //!   (`Command::WriteFile`, annulable) et relu à chaud par le rendu ;
-//! - `set_render_style` : style global (réaliste, cartoon, PS1, peint).
+//! - `set_render_style` : style global (réaliste, cartoon, PS1, peint) ;
+//! - phase 74 (Alliage) : `layered_material_from_text` (« voiture rouge vernie, rouillée
+//!   sur le bas ») et `set_material_layers` (pile de couches d'une entité).
 //!
 //! Toute modification passe par `Command` (annulable, notée au journal IA).
 
+use se_command::entity_by_id;
 use se_command::{Command, EntityId, assign_ids, id_of};
-use se_ecs::{RenderStyle, Style, effect_from_text, material_from_text};
+use se_ecs::{
+    LayerKind, LayerMask, Material3d, MaterialLayer, RenderStyle, Style, effect_from_text,
+    layered_material_from_text, material_from_text,
+};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path};
@@ -24,11 +30,50 @@ pub(crate) const TOOLS: &[&str] = &[
     "check_shader",
     "write_shader",
     "set_render_style",
+    "layered_material_from_text",
+    "set_material_layers",
 ];
 
 pub(crate) fn defs() -> Vec<ToolDef> {
     let styles: Vec<&str> = Style::ALL.iter().map(|s| s.name()).collect();
+    let kinds: Vec<&str> = LayerKind::ALL.iter().map(|s| s.name()).collect();
+    let masks: Vec<&str> = LayerMask::ALL.iter().map(|s| s.name()).collect();
     vec![
+        ToolDef {
+            name: "layered_material_from_text",
+            description: "Crée un matériau EN COUCHES à partir d'une description libre (FR ou EN), une couche par segment séparé par une virgule : « voiture rouge vernie, rouillée sur le bas, couverte de poussière », « métal, peinture verte écaillée sur les bords », « pierre, neige sur le dessus ». Couches : vernis, rouille, poussière, neige, peinture écaillée, mouillé, boue ; masques : sur le bas, sur le dessus, sur le haut, sur les bords, par taches, couvert de ; quantités : un peu, très. Avec `id`, pose le Material3d sur l'entité (annulable). Vérifiez ensuite avec `screenshot`.",
+            schema: object(
+                json!({
+                    "text": { "type": "string" },
+                    "id": { "type": "integer", "description": "entité qui reçoit le matériau" }
+                }),
+                &["text"],
+            ),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "set_material_layers",
+            description: "Remplace la pile de couches (de bas en haut, 4 au plus) du Material3d de l'entité `id` (créé par défaut s'il manque), sans toucher au reste du matériau. Chaque couche : `kind`, `color` (RGB linéaire, optionnelle), `amount` 0-1, `mask`, `scale` (part 0-1 de la hauteur de l'objet pour bottom/above, taches par mètre sinon), `softness` 0-1. `layers: []` retire toutes les couches. Annulable.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer" },
+                    "layers": { "type": "array", "maxItems": se_ecs::MAX_MATERIAL_LAYERS, "items": {
+                        "type": "object",
+                        "properties": {
+                            "kind": { "type": "string", "enum": kinds },
+                            "color": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                            "amount": { "type": "number", "minimum": 0, "maximum": 1 },
+                            "mask": { "type": "string", "enum": masks },
+                            "scale": { "type": "number", "exclusiveMinimum": 0 },
+                            "softness": { "type": "number", "minimum": 0, "maximum": 1 }
+                        },
+                        "required": ["kind"]
+                    } }
+                }),
+                &["id", "layers"],
+            ),
+            permission: Permission::Scenes,
+        },
         ToolDef {
             name: "material_from_text",
             description: "Crée un matériau à partir d'une description libre (FR ou EN) : « métal rouillé », « verre bleu », « bois foncé ciré », « lave lumineuse », « tissu rouge cartoon ». Avec `id`, le pose sur l'entité (composant Material3d, annulable) ; sans `id`, renvoie seulement le matériau. Indique les mots compris et ignorés.",
@@ -134,6 +179,86 @@ impl ToolContext<'_> {
             None => format!("matériau « {text} » ({report})"),
         };
         Ok((vec![json_text(&out)], summary))
+    }
+
+    fn layered_material_from_text(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let text = arg_str(args, "text")?;
+        let parsed = layered_material_from_text(text);
+        if parsed.recognized.is_empty() {
+            return Err(format!(
+                "aucun mot reconnu dans « {text} ». Exemple : « voiture rouge vernie, rouillée sur le bas, couverte de poussière » (couches : vernis, rouille, poussière, neige, écaillé, mouillé, boue)"
+            ));
+        }
+        let layers: Vec<&str> = parsed.value.layers.iter().map(|l| l.kind.name()).collect();
+        let layers = layers.join(", ");
+        let value = serde_json::to_value(&parsed.value).map_err(|e| e.to_string())?;
+        let report = words_report(&parsed.recognized, &parsed.ignored);
+        let mut out = json!({ "material": value, "recognized": parsed.recognized,
+                              "ignored": parsed.ignored });
+        let summary = match args.get("id").and_then(Value::as_u64) {
+            Some(id) => {
+                self.execute(
+                    client,
+                    "layered_material_from_text",
+                    Command::SetComponent {
+                        id: EntityId(id),
+                        name: "Material3d".into(),
+                        value,
+                    },
+                )?;
+                out["id"] = json!(id);
+                format!(
+                    "matériau en couches posé sur l'entité {id} (couches : {layers} ; {report})"
+                )
+            }
+            None => format!("matériau en couches (couches : {layers} ; {report})"),
+        };
+        Ok((vec![json_text(&out)], summary))
+    }
+
+    fn set_material_layers(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = args
+            .get("id")
+            .and_then(Value::as_u64)
+            .ok_or("paramètre « id » (entier) manquant")?;
+        let layers: Vec<MaterialLayer> = serde_json::from_value(
+            args.get("layers").cloned().unwrap_or(Value::Null),
+        )
+        .map_err(|e| {
+            format!(
+                "« layers » invalide : {e}. Natures : {} ; masques : {}",
+                LayerKind::ALL
+                    .iter()
+                    .map(|k| k.name())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                LayerMask::ALL
+                    .iter()
+                    .map(|k| k.name())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
+        let world = &mut self.engine.world;
+        let entity = entity_by_id(world, EntityId(id)).map_err(|e| e.to_string())?;
+        let mut material = world.get::<Material3d>(entity).cloned().unwrap_or_default();
+        material.layers = layers;
+        material.validate()?;
+        let count = material.layers.len();
+        let value = serde_json::to_value(&material).map_err(|e| e.to_string())?;
+        self.execute(
+            client,
+            "set_material_layers",
+            Command::SetComponent {
+                id: EntityId(id),
+                name: "Material3d".into(),
+                value: value.clone(),
+            },
+        )?;
+        Ok((
+            vec![json_text(&json!({ "id": id, "material": value }))],
+            format!("{count} couche(s) posée(s) sur l'entité {id}"),
+        ))
     }
 
     fn effect_from_text(&mut self, client: &str, args: &Map<String, Value>) -> Out {
@@ -287,6 +412,8 @@ impl ToolContext<'_> {
             "check_shader" => self.check_shader(args),
             "write_shader" => self.write_shader(client, args),
             "set_render_style" => self.set_render_style(client, args),
+            "layered_material_from_text" => self.layered_material_from_text(client, args),
+            "set_material_layers" => self.set_material_layers(client, args),
             _ => return None,
         })
     }

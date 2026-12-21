@@ -61,7 +61,10 @@ pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
 };
-pub use material::{MaterialOverride, ShaderId, ShadingModel, SurfacePattern};
+pub use material::{
+    MAX_SURFACE_LAYERS, MaterialOverride, ShaderId, ShadingModel, SurfaceLayer, SurfaceLayerKind,
+    SurfaceLayerMask, SurfacePattern,
+};
 pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,

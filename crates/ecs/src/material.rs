@@ -51,6 +51,8 @@ macro_rules! named_enum {
     };
 }
 
+pub(crate) use named_enum;
+
 named_enum!(
     /// Modèle d'éclairage d'un matériau.
     Shading, "éclairage", {
@@ -235,6 +237,10 @@ pub struct Material3d {
     /// `surface(s: Surface) -> Surface` modifie la surface avant l'éclairage. Rechargé à chaud.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shader: Option<String>,
+    /// Phase 74 (Alliage) : couches empilées par-dessus ce matériau (vernis, rouille,
+    /// poussière…), de bas en haut, au plus [`crate::MAX_MATERIAL_LAYERS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<crate::MaterialLayer>,
 }
 
 impl Default for Material3d {
@@ -257,6 +263,7 @@ impl Default for Material3d {
             outline: 0.0,
             outline_color: [0.0; 3],
             shader: None,
+            layers: Vec::new(),
         }
     }
 }
@@ -327,6 +334,7 @@ impl Material3d {
                 "« shader » doit être un fichier .wgsl relatif aux assets (reçu « {shader} »)"
             ));
         }
+        crate::layers::validate_layers(&self.layers).map_err(|e| format!("« layers » : {e}"))?;
         Ok(())
     }
 }
