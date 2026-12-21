@@ -75,7 +75,13 @@ const GROUPS: &[(&str, &[&str])] = &[
             "complete_script",
             "run_script_tests",
             "script_budget",
+            "script_events",
+            "send_script_event",
         ],
+    ),
+    (
+        "physique",
+        &["physics_raycast", "physics_sweep", "physics_world"],
     ),
     (
         "débogueur",

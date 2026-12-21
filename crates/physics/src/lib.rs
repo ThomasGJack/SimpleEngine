@@ -16,6 +16,7 @@
 
 pub mod aabb;
 pub mod components;
+mod contacts;
 pub mod error;
 pub mod ground3d;
 pub mod layers;
@@ -34,7 +35,7 @@ pub use physics3d::{
     PhysicsDriver, RigidBody3d, add_physics3d_systems, install_physics3d, physics3d_step,
     register_physics3d_components,
 };
-pub use query3d::{QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, ray_in};
+pub use query3d::{QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, ray_in, ray_shape};
 pub use statics::{StaticCollider3d, StaticShape3d};
 pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,

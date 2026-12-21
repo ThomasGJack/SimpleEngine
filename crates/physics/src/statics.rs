@@ -181,6 +181,7 @@ impl Physics3d {
             .user_data(u128::from(owner.to_bits()));
         self.remove_static(owner, key);
         let handle = self.rapier_mut().insert_collider(built, None);
+        self.statics_changed = true;
         self.statics.entry(owner).or_default().insert(key, handle);
         Ok(())
     }
@@ -197,6 +198,7 @@ impl Physics3d {
             self.statics.remove(&owner);
         }
         self.rapier_mut().remove_collider(handle);
+        self.statics_changed = true;
         true
     }
 
@@ -208,6 +210,7 @@ impl Physics3d {
         for handle in parts.values() {
             self.rapier_mut().remove_collider(*handle);
         }
+        self.statics_changed = true;
         parts.len()
     }
 

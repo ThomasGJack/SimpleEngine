@@ -14,6 +14,7 @@ pub mod metrics;
 pub mod mods;
 pub mod persistence;
 pub mod resources;
+pub mod script_players;
 pub mod shard_tools;
 pub mod shutdown;
 pub mod social;
@@ -97,6 +98,8 @@ pub struct GameServer {
     pub xr: se_xr::XrServer,
     /// Phase 65 : ville vivante, si la scène contient un `LivingCity`.
     pub city: Option<se_living_city::CityServer>,
+    /// Phase 135 : joueurs annoncés aux scripts.
+    script_players: script_players::ScriptPlayers,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -283,6 +286,7 @@ impl GameServer {
             mods: None,
             xr: se_xr::XrServer::default(),
             city,
+            script_players: script_players::ScriptPlayers::default(),
             next_tick: now,
             last_receive: now,
         })
@@ -316,6 +320,14 @@ impl GameServer {
                 }
             }
             equip_3d_avatars(&mut self.engine.world);
+            if self
+                .engine
+                .world
+                .contains_non_send::<se_script::ScriptHost>()
+            {
+                self.script_players
+                    .update(&mut self.engine.world, &self.engine.registry);
+            }
         }
         {
             let _s = profiler.scope("logique");
@@ -527,7 +539,10 @@ pub fn equip_3d_avatars(world: &mut World) {
             se_physics::Collider3d::new(se_physics::ColliderShape3d::Capsule {
                 half_height: 0.6,
                 radius: 0.3,
-            }),
+            })
+            .in_layer(se_physics::CollisionLayer::Character)
+            // La position d'un personnage est celle de ses pieds.
+            .at_offset(glam::Vec3::Y * 0.9),
         ));
     }
 }

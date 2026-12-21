@@ -24,6 +24,7 @@ use se_core::{Engine, FixedStep};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use serde::{Deserialize, Serialize};
 
+use crate::contacts::ContactRecorder3d;
 use crate::layers::{CollisionLayer, CollisionMask};
 use crate::{BodyKind, PhysicsError};
 
@@ -109,6 +110,32 @@ pub enum ColliderShape3d {
 }
 
 impl ColliderShape3d {
+    /// Vérifie que les tailles sont positives et finies.
+    ///
+    /// # Errors
+    /// La taille fautive, avec sa valeur.
+    pub fn validate(&self) -> Result<(), String> {
+        match *self {
+            Self::Box { half_extents } => {
+                positive("half_extents.x", half_extents.x)?;
+                positive("half_extents.y", half_extents.y)?;
+                positive("half_extents.z", half_extents.z)
+            }
+            Self::Sphere { radius } => positive("radius", radius),
+            Self::Capsule {
+                half_height,
+                radius,
+            } => {
+                positive("radius", radius)?;
+                if half_height.is_finite() && half_height >= 0.0 {
+                    Ok(())
+                } else {
+                    Err(format!("half_height = {half_height} (doit être ≥ 0)"))
+                }
+            }
+        }
+    }
+
     /// Forme `rapier3d`, à l'échelle `scale` (positive).
     pub(crate) fn shared(&self, scale: Vec3) -> rp::SharedShape {
         match *self {
@@ -200,30 +227,7 @@ impl Collider3d {
     }
 
     fn validate(&self) -> Result<(), String> {
-        let positive = |name: &str, v: f32| {
-            if v.is_finite() && v > 0.0 {
-                Ok(())
-            } else {
-                Err(format!("{name} = {v} (doit être > 0)"))
-            }
-        };
-        match self.shape {
-            ColliderShape3d::Box { half_extents } => {
-                positive("half_extents.x", half_extents.x)?;
-                positive("half_extents.y", half_extents.y)?;
-                positive("half_extents.z", half_extents.z)?;
-            }
-            ColliderShape3d::Sphere { radius } => positive("radius", radius)?,
-            ColliderShape3d::Capsule {
-                half_height,
-                radius,
-            } => {
-                positive("radius", radius)?;
-                if !(half_height.is_finite() && half_height >= 0.0) {
-                    return Err(format!("half_height = {half_height} (doit être ≥ 0)"));
-                }
-            }
-        }
+        self.shape.validate()?;
         if !self.offset.is_finite() {
             return Err(format!("offset = {} (valeur non finie)", self.offset));
         }
@@ -231,6 +235,14 @@ impl Collider3d {
             return Err(format!("friction = {} (doit être ≥ 0)", self.friction));
         }
         positive("density", self.density)
+    }
+}
+
+fn positive(name: &str, v: f32) -> Result<(), String> {
+    if v.is_finite() && v > 0.0 {
+        Ok(())
+    } else {
+        Err(format!("{name} = {v} (doit être > 0)"))
     }
 }
 
@@ -362,6 +374,8 @@ struct KinematicMove {
 
 #[derive(Debug, Clone, Copy)]
 struct Link {
+    /// `EntityId` au dernier passage (contacts signalés aux scripts).
+    id: Option<u64>,
     body: Option<rp::RigidBodyHandle>,
     collider: rp::ColliderHandle,
     body_settings: Option<RigidBody3d>,
@@ -395,6 +409,10 @@ struct Entry {
 pub struct Physics3d {
     world: rp::PhysicsWorld,
     links: HashMap<Entity, Link>,
+    /// Contacts du pas en cours (phase 135).
+    contacts: ContactRecorder3d,
+    /// Colliders retirés depuis le dernier pas : leur fin de contact arrive après eux.
+    removed_colliders: Vec<(rp::ColliderHandle, Option<u64>)>,
     /// Entités vues (liées ou ignorées) : sert à repérer les disparitions sans tout relire.
     known: HashSet<Entity>,
     /// Entités ignorées, avec la raison (gardées tant qu'elles ne changent pas).
@@ -416,6 +434,8 @@ pub struct Physics3d {
     queries: Option<Queries3d>,
     /// Décor fixe, par entité propriétaire (voir [`crate::statics`]).
     pub(crate) statics: BTreeMap<Entity, BTreeMap<u64, rp::ColliderHandle>>,
+    /// Décor posé ou retiré depuis la dernière mise à jour des requêtes.
+    pub(crate) statics_changed: bool,
     /// Pilotes des sous-pas, dans l'ordre des entités.
     drivers: BTreeMap<Entity, Box<dyn PhysicsDriver>>,
     kinematic_moves: Vec<KinematicMove>,
@@ -555,6 +575,11 @@ impl Physics3d {
         self.reactions.remove(&entity).unwrap_or(Vec3::ZERO)
     }
 
+    /// Corps `rapier3d` de `entity`, s'il en a un.
+    pub(crate) fn body_of(&self, entity: Entity) -> Option<rp::RigidBodyHandle> {
+        self.links.get(&entity)?.body
+    }
+
     /// Entité d'un collider `rapier3d` (résultat d'une requête avancée).
     #[must_use]
     pub fn entity_of_collider(&self, handle: rp::ColliderHandle) -> Option<Entity> {
@@ -568,6 +593,44 @@ impl Physics3d {
     /// secondes, `rapier3d` → ECS (corps éveillés seulement).
     pub fn step(&mut self, world: &mut World, dt: f32, config: Physics3dConfig) {
         let started = std::time::Instant::now();
+        let (synced, removed) = self.sync(world, dt, &config);
+        let synced_at = std::time::Instant::now();
+        self.advance(world, dt, &config);
+        let stepped = std::time::Instant::now();
+        let written = self.write_back_all(world);
+        let done = std::time::Instant::now();
+        self.stats = Physics3dStats {
+            bodies: self.world.bodies.len(),
+            active_bodies: self.world.islands.active_bodies().count(),
+            synced,
+            written_back: written,
+            removed,
+            substeps: self.stats.substeps,
+            statics: self.static_count(),
+            sync_ms: (synced_at - started).as_secs_f32() * 1000.0,
+            step_ms: (stepped - synced_at).as_secs_f32() * 1000.0,
+            write_back_ms: (done - stepped).as_secs_f32() * 1000.0,
+        };
+    }
+
+    /// Recopie l'ECS sans avancer la simulation : les requêtes (rayons, balayages) voient
+    /// aussitôt les entités de `world`. Sert au monde miroir d'un client réseau, qui ne
+    /// simule rien, et aux outils quand la partie est en pause.
+    pub fn mirror(&mut self, world: &mut World) {
+        let config = world
+            .get_resource::<Physics3dConfig>()
+            .copied()
+            .unwrap_or_default();
+        // Tick de durée nulle : les corps cinématiques sont posés à leur place, sans balayage.
+        let (synced, removed) = self.sync(world, 0.0, &config);
+        self.since = Some(world.increment_change_tick());
+        if synced + removed > 0 || self.statics_changed {
+            self.refresh_queries();
+        }
+    }
+
+    /// ECS → `rapier3d`. Renvoie les nombres d'entités relues et retirées.
+    fn sync(&mut self, world: &mut World, dt: f32, config: &Physics3dConfig) -> (usize, usize) {
         self.kinematic_moves.clear();
         self.tick_dt = dt;
         self.drop_orphan_statics(world);
@@ -604,7 +667,7 @@ impl Physics3d {
             }
         }
         let removed = bodies_before - self.links.len();
-        if self.applied.is_none_or(|a| !a.same_activation(&config)) {
+        if self.applied.is_none_or(|a| !a.same_activation(config)) {
             let handles: Vec<rp::RigidBodyHandle> =
                 self.world.bodies.iter().map(|(h, _)| h).collect();
             for h in handles {
@@ -615,11 +678,11 @@ impl Physics3d {
                 }
             }
         }
-        self.applied = Some(config);
+        self.applied = Some(*config);
         let entries = std::mem::take(&mut self.entries);
         for (key, entry) in &entries {
             self.known.insert(entry.entity);
-            match self.sync_entry(entry, &config) {
+            match self.sync_entry(entry, config) {
                 Ok(()) => {
                     if self.skipped.remove(&entry.entity).is_some() {
                         self.warnings_dirty = true;
@@ -648,15 +711,24 @@ impl Physics3d {
             self.warnings = list.into_iter().map(|(_, e)| e.clone()).collect();
             self.warnings_dirty = false;
         }
-        let synced_at = std::time::Instant::now();
+        (synced, removed)
+    }
+
+    /// Un tick de simulation, contacts signalés aux scripts.
+    fn advance(&mut self, world: &mut World, dt: f32, config: &Physics3dConfig) {
         // Corps éveillés avant le pas (ceux qui s'endorment pendant le pas sont relus une
         // dernière fois) puis après (ceux que le pas a réveillés).
         self.handles.clear();
         self.handles.extend(self.world.islands.active_bodies());
         self.world.gravity = v(config.gravity);
         self.world.integration_parameters.num_solver_iterations = config.solver_iterations.max(1);
-        let substeps = self.substeps(dt, &config);
-        let stepped = std::time::Instant::now();
+        self.stats.substeps = self.substeps(dt, config);
+        self.statics_changed = false;
+        self.report_contacts(world);
+    }
+
+    /// `rapier3d` → ECS, corps éveillés avant ou après le pas. Renvoie leur nombre.
+    fn write_back_all(&mut self, world: &mut World) -> usize {
         self.handles.extend(self.world.islands.active_bodies());
         self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
         self.handles.dedup();
@@ -668,19 +740,7 @@ impl Physics3d {
         self.handles = handles;
         // Les réécritures ci-dessus ne compteront pas comme des changements au prochain tick.
         self.since = Some(world.increment_change_tick());
-        let done = std::time::Instant::now();
-        self.stats = Physics3dStats {
-            bodies: self.world.bodies.len(),
-            active_bodies: self.world.islands.active_bodies().count(),
-            synced,
-            written_back: written,
-            removed,
-            substeps,
-            statics: self.static_count(),
-            sync_ms: (synced_at - started).as_secs_f32() * 1000.0,
-            step_ms: (stepped - synced_at).as_secs_f32() * 1000.0,
-            write_back_ms: (done - stepped).as_secs_f32() * 1000.0,
-        };
+        written
     }
 
     /// Avance d'un tick de `dt` secondes en sous-pas égaux. Renvoie leur nombre.
@@ -714,7 +774,7 @@ impl Physics3d {
             for driver in drivers.values_mut() {
                 driver.before_substep(&mut self.world, h);
             }
-            self.world.step_with_events(&SameOwner, &());
+            self.world.step_with_events(&SameOwner, &self.contacts);
             self.collect_reactions();
         }
         self.drivers = drivers;
@@ -872,11 +932,34 @@ impl Physics3d {
         self.gone = gone;
     }
 
+    /// Dépose les débuts et fins de contact du pas dans [`se_command::Signals`], si quelqu'un
+    /// les lit (hôte de scripts).
+    fn report_contacts(&mut self, world: &mut World) {
+        let (colliders, links, removed) =
+            (&self.world.colliders, &self.links, &self.removed_colliders);
+        let signals = self.contacts.drain(|handle| match colliders.get(handle) {
+            Some(c) => links
+                .get(&Entity::from_bits(c.user_data as u64))
+                .and_then(|l| l.id),
+            None => removed
+                .iter()
+                .find(|(h, _)| *h == handle)
+                .and_then(|(_, id)| *id),
+        });
+        self.removed_colliders.clear();
+        if let Some(mut queue) = world.get_resource_mut::<se_command::Signals>() {
+            for signal in signals {
+                queue.push(signal);
+            }
+        }
+    }
+
     fn unlink(&mut self, entity: Entity) {
         let Some(link) = self.links.remove(&entity) else {
             return;
         };
         self.pushers.remove(&entity);
+        self.removed_colliders.push((link.collider, link.id));
         match link.body {
             Some(body) => {
                 self.world.remove_body(body);
@@ -965,6 +1048,7 @@ impl Physics3d {
                 }
             }
         }
+        link.id = entry.id;
         link.translation = t.translation;
         link.rotation = t.rotation;
         if let Some(body) = entry.body {
@@ -988,7 +1072,8 @@ impl Physics3d {
             .density(collider.density)
             .sensor(collider.sensor)
             .collision_groups(collider.collides_with.groups(collider.layer))
-            .user_data(u128::from(entry.entity.to_bits()));
+            .user_data(u128::from(entry.entity.to_bits()))
+            .active_events(rp::ActiveEvents::COLLISION_EVENTS);
         let (body_handle, collider_handle) = match entry.body {
             Some(body) => {
                 let builder = match body.kind {
@@ -1030,6 +1115,7 @@ impl Physics3d {
         self.links.insert(
             entry.entity,
             Link {
+                id: entry.id,
                 body: body_handle,
                 collider: collider_handle,
                 body_settings: entry.body,

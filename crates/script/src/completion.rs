@@ -53,6 +53,12 @@ pub const API_DOCS: &[ApiDoc] = &[
     ),
     (
         "entity",
+        "patch",
+        "entity.patch(id: number, composant: string, champs: table)",
+        "Change seulement les champs donnés d'un composant.",
+    ),
+    (
+        "entity",
         "remove",
         "entity.remove(id: number, composant: string)",
         "Retire un composant.",
@@ -86,6 +92,66 @@ pub const API_DOCS: &[ApiDoc] = &[
         "tick",
         "world.tick(): number",
         "Numéro du tick courant.",
+    ),
+    (
+        "timer",
+        "after",
+        "timer.after(secondes: number, fonction: string, donnee: any?): number",
+        "Appelle une fonction du script après une attente ; renvoie le numéro de la minuterie.",
+    ),
+    (
+        "timer",
+        "every",
+        "timer.every(secondes: number, fonction: string, donnee: any?): number",
+        "Appelle une fonction du script à intervalle régulier.",
+    ),
+    (
+        "timer",
+        "cancel",
+        "timer.cancel(minuterie: number | string): number",
+        "Arrête une minuterie (numéro) ou toutes celles d'une fonction (nom).",
+    ),
+    (
+        "timer",
+        "remaining",
+        "timer.remaining(minuterie: number | string): number?",
+        "Secondes restantes, ou nil si aucune minuterie ne correspond.",
+    ),
+    (
+        "message",
+        "on",
+        "message.on(nom: string, fonction: string)",
+        "S'abonne : fonction(self, donnee, expediteur) est appelée à chaque message.",
+    ),
+    (
+        "message",
+        "off",
+        "message.off(nom: string, fonction: string?): number",
+        "Se désabonne d'un message.",
+    ),
+    (
+        "message",
+        "send",
+        "message.send(id: number, nom: string, donnee: any?)",
+        "Envoie un message à une entité, reçu au tick suivant.",
+    ),
+    (
+        "message",
+        "broadcast",
+        "message.broadcast(nom: string, donnee: any?)",
+        "Envoie un message à tous les abonnés, reçu au tick suivant.",
+    ),
+    (
+        "zone",
+        "inside",
+        "zone.inside(id: number): {number}",
+        "IDs des entités présentes dans la Zone d'une entité.",
+    ),
+    (
+        "zone",
+        "count",
+        "zone.count(id: number): number",
+        "Nombre d'entités dans la Zone d'une entité.",
     ),
     (
         "input",
@@ -471,6 +537,9 @@ fn module_doc(module: &str) -> &'static str {
     match module {
         "entity" => "Entités et composants de l'ECS",
         "world" => "Requêtes sur le monde",
+        "timer" => "Attendre, répéter",
+        "message" => "Messages entre scripts",
+        "zone" => "Qui est dans une zone",
         "input" => "Actions du joueur (input.toml)",
         "audio" => "Sons et musique",
         "i18n" => "Traductions",
@@ -671,7 +740,7 @@ mod tests {
         assert_eq!(labels(&c), vec!["get"]);
         assert!(c[0].detail.contains("composant"));
         let all = complete("entity.", 1, 8, &[]);
-        assert_eq!(all.len(), 6);
+        assert_eq!(all.len(), 7);
     }
 
     #[test]

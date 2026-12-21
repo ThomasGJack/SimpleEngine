@@ -38,6 +38,7 @@ pub mod mcp_runtime;
 pub mod mod_browser;
 pub mod net_game;
 pub mod pacing;
+pub mod pick;
 pub mod pong;
 pub mod update_screen;
 pub mod view;

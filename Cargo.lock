@@ -5190,6 +5190,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_command",
  "se_ecs",
  "se_net",
  "se_physics",
@@ -5419,6 +5420,7 @@ dependencies = [
  "se_input",
  "se_mods",
  "se_nav",
+ "se_physics",
  "se_pixel",
  "se_platform",
  "se_populate",
@@ -5683,6 +5685,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "se_physics",
  "serde",
  "serde_json",
  "sha2 0.10.9",

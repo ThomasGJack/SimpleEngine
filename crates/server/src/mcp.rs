@@ -88,11 +88,11 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "combat_fire",
-            description: "Fait tirer l'entité `shooter` (ID d'entité d'un joueur, bot ou PNJ avec NetId) vers le point `aim` [x, y] (m), comme si le tireur voyait le monde `rewind_ms` ms dans le passé (défaut 0 ; plafond 300 ms). Passe par la même validation que les vrais clients (cadence, munitions, portée, ligne de vue, cible vivante) : sert à tester le combat. Renvoie le résultat (touché, cible, dégâts, santé restante ou raison du refus).",
+            description: "Fait tirer l'entité `shooter` (ID d'entité d'un joueur, bot ou PNJ avec NetId) vers le point `aim` (m ; [x, y] dans un monde 2D, [x, y, z] dans un monde 3D), comme si le tireur voyait le monde `rewind_ms` ms dans le passé (défaut 0 ; plafond 300 ms). Passe par la même validation que les vrais clients (cadence, munitions, portée, ligne de vue, cible vivante) : sert à tester le combat. Renvoie le résultat (touché, cible, dégâts, santé restante ou raison du refus).",
             schema: object(
                 json!({
                     "shooter": { "type": "integer", "minimum": 1 },
-                    "aim": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "aim": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 3 },
                     "rewind_ms": { "type": "number", "minimum": 0 }
                 }),
                 &["shooter", "aim"],
@@ -388,12 +388,23 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
                 .and_then(Value::as_u64)
                 .and_then(|n| u32::try_from(n).ok())
                 .ok_or("argument « shooter » manquant (ID d'entité attendu)")?;
-            let aim = args
+            let aim: Vec<f32> = args
                 .get("aim")
                 .and_then(Value::as_array)
-                .filter(|a| a.len() == 2)
-                .and_then(|a| Some([a[0].as_f64()? as f32, a[1].as_f64()? as f32]))
-                .ok_or("argument « aim » invalide : [x, y] en mètres attendu")?;
+                .and_then(|a| a.iter().map(|v| v.as_f64().map(|f| f as f32)).collect())
+                .unwrap_or_default();
+            // Un point du monde 3D [x, y, z] devient le plan du réseau (x, −z) et sa hauteur.
+            let (aim, aim_height) = match aim[..] {
+                [x, y] => ([x, y], None),
+                [x, y, z] => ([x, -z], Some(y)),
+                _ => {
+                    return Err(
+                        "argument « aim » invalide : [x, y] (monde 2D) ou [x, y, z] \
+                                (monde 3D) en mètres attendu"
+                            .into(),
+                    );
+                }
+            };
             let rewind_ms = args.get("rewind_ms").and_then(Value::as_f64).unwrap_or(0.0);
             let now = game.net.tick();
             let request = se_net::FireRequest {
@@ -401,6 +412,7 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out
                 client_id: 0,
                 seq: 0,
                 aim: aim.into(),
+                aim_height,
                 render_tick: f64::from(now) - rewind_ms * game.combat.config.tick_rate / 1000.0,
                 received_tick: now,
             };

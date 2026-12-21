@@ -8,6 +8,7 @@ publish.workspace = true
 description = "Combat SimpleEngine : compensation de lag, validation serveur des tirs, santé"
 
 [dependencies]
+se_command.workspace = true
 se_ecs.workspace = true
 se_net.workspace = true
 se_physics.workspace = true

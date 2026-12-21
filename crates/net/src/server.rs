@@ -294,6 +294,8 @@ pub struct FireRequest {
     pub seq: u32,
     /// Point visé (m).
     pub aim: Vec2,
+    /// Hauteur du point visé (m), monde 3D seulement (phase 114). `None` : tir horizontal.
+    pub aim_height: Option<f32>,
     /// Tick affiché par le client au moment du tir.
     pub render_tick: f64,
     /// Tick réseau du serveur à la réception.
@@ -1368,6 +1370,7 @@ impl NetServer {
                 Ok(ClientMessage::Fire {
                     seq,
                     aim,
+                    aim_height,
                     render_tick,
                 }) => {
                     self.fire_requests.push(FireRequest {
@@ -1375,6 +1378,7 @@ impl NetServer {
                         client_id,
                         seq,
                         aim: Vec2::from(aim),
+                        aim_height,
                         render_tick,
                         received_tick: self.tick,
                     });

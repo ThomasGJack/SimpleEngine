@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use renet2::RenetClient;
 use renet2_netcode::{ClientAuthentication, NetcodeClientTransport, generate_random_bytes};
 use se_core::SceneOrder;
@@ -1160,8 +1160,18 @@ impl NetClient {
         true
     }
 
+    /// Phase 114 : tire vers un point du monde 3D (m, Y vers le haut).
+    pub fn fire_3d(&mut self, aim: Vec3) -> Option<u32> {
+        let tick = self.render_tick()?;
+        self.send_fire(Vec2::new(aim.x, -aim.z), Some(aim.y), tick)
+    }
+
     /// Comme [`Self::fire`] avec un tick affiché imposé (tests de triche).
     pub fn fire_at_tick(&mut self, aim: Vec2, render_tick: f64) -> Option<u32> {
+        self.send_fire(aim, None, render_tick)
+    }
+
+    fn send_fire(&mut self, aim: Vec2, aim_height: Option<f32>, render_tick: f64) -> Option<u32> {
         if self.state != ClientState::Connected {
             return None;
         }
@@ -1169,6 +1179,7 @@ impl NetClient {
         let message = ClientMessage::Fire {
             seq: self.fire_seq,
             aim: aim.to_array(),
+            aim_height,
             render_tick,
         };
         self.client

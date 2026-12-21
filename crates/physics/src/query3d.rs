@@ -109,8 +109,13 @@ impl QueryFilter3d {
     }
 
     /// Exécute `run` avec le filtre `rapier3d` équivalent.
-    pub(crate) fn with<R>(&self, run: impl FnOnce(rp::QueryFilter<'_>) -> R) -> R {
-        let predicate = |_: rp::ColliderHandle, c: &rp::Collider| self.accepts(c);
+    pub(crate) fn with<R>(
+        &self,
+        accept: &dyn Fn(Entity) -> bool,
+        run: impl FnOnce(rp::QueryFilter<'_>) -> R,
+    ) -> R {
+        let predicate =
+            |_: rp::ColliderHandle, c: &rp::Collider| self.accepts(c) && accept(owner(c));
         let base = if self.fixed_only {
             rp::QueryFilter::only_fixed()
         } else {
@@ -125,6 +130,25 @@ pub(crate) fn owner(collider: &rp::Collider) -> Entity {
     Entity::from_bits(collider.user_data as u64)
 }
 
+/// Distance (m) à laquelle un rayon touche `shape` posée en `at`, sans passer par le monde
+/// physique : cible rembobinée d'un tir, aperçu.
+#[must_use]
+pub fn ray_shape(
+    query: &RayQuery3d,
+    shape: &ColliderShape3d,
+    at: Vec3,
+    rotation: Quat,
+) -> Option<f32> {
+    let dir = query.dir.normalize_or_zero();
+    if dir == Vec3::ZERO || !(query.max_distance > 0.0) {
+        return None;
+    }
+    let ray = rp::Ray::new(v(query.origin), v(dir));
+    shape
+        .shared(Vec3::ONE)
+        .cast_ray(&pose_of(at, rotation), &ray, query.max_distance, true)
+}
+
 /// Rayon dans un monde `rapier3d` (utilisable pendant un pas, par un pilote).
 #[must_use]
 pub fn ray_in(
@@ -132,13 +156,23 @@ pub fn ray_in(
     query: &RayQuery3d,
     filter: &QueryFilter3d,
 ) -> Option<RayHit3d> {
+    ray_where(world, query, filter, &|_| true)
+}
+
+fn ray_where(
+    world: &rp::PhysicsWorld,
+    query: &RayQuery3d,
+    filter: &QueryFilter3d,
+    accept: &dyn Fn(Entity) -> bool,
+) -> Option<RayHit3d> {
     let dir = query.dir.normalize_or_zero();
     if dir == Vec3::ZERO || query.max_distance.is_nan() || query.max_distance <= 0.0 {
         return None;
     }
     let ray = rp::Ray::new(v(query.origin), v(dir));
-    let (handle, hit) =
-        filter.with(|f| world.cast_ray_and_get_normal(&ray, query.max_distance, true, f))?;
+    let (handle, hit) = filter.with(accept, |f| {
+        world.cast_ray_and_get_normal(&ray, query.max_distance, true, f)
+    })?;
     let collider = world.colliders.get(handle)?;
     Some(RayHit3d {
         entity: owner(collider),
@@ -154,6 +188,33 @@ impl Physics3d {
     #[must_use]
     pub fn cast_ray(&self, query: &RayQuery3d, filter: &QueryFilter3d) -> Option<RayHit3d> {
         ray_in(self.rapier(), query, filter)
+    }
+
+    /// Comme [`Physics3d::cast_ray`], en ignorant les entités que `accept` refuse.
+    #[must_use]
+    pub fn cast_ray_where(
+        &self,
+        query: &RayQuery3d,
+        filter: &QueryFilter3d,
+        accept: &dyn Fn(Entity) -> bool,
+    ) -> Option<RayHit3d> {
+        ray_where(self.rapier(), query, filter, accept)
+    }
+
+    /// Pousse le corps dynamique de `entity` d'une impulsion (N·s) au point `at` (balle,
+    /// explosion). `false` s'il n'en a pas.
+    pub fn apply_impulse(&mut self, entity: Entity, impulse: Vec3, at: Vec3) -> bool {
+        let Some(handle) = self.body_of(entity) else {
+            return false;
+        };
+        let Some(body) = self.rapier_mut().bodies.get_mut(handle) else {
+            return false;
+        };
+        if !body.is_dynamic() {
+            return false;
+        }
+        body.apply_impulse_at_point(v(impulse), v(at), true);
+        true
     }
 
     /// Requêtes spatiales groupées : lance tous les rayons d'un coup, en parallèle sur les
@@ -208,7 +269,7 @@ impl Physics3d {
         };
         let shape = shape.shared(Vec3::ONE);
         let start = pose_of(from, rotation);
-        let (handle, hit) = filter.with(|f| {
+        let (handle, hit) = filter.with(&|_| true, |f| {
             self.rapier()
                 .cast_shape(&start, v(delta), &*shape, options, f)
         })?;
@@ -232,7 +293,7 @@ impl Physics3d {
         filter: &QueryFilter3d,
     ) -> Vec<Entity> {
         let shape = shape.shared(Vec3::ONE);
-        let mut found: Vec<Entity> = filter.with(|f| {
+        let mut found: Vec<Entity> = filter.with(&|_| true, |f| {
             self.rapier()
                 .intersect_shape(pose_of(at, rotation), &*shape, f)
                 .map(|(_, c)| owner(c))
@@ -260,7 +321,7 @@ impl Physics3d {
         for _ in 0..6 {
             let here = pose_of(p, rotation);
             let mut deepest = Vec3::ZERO;
-            filter.with(|f| {
+            filter.with(&|_| true, |f| {
                 for (_, c) in self.rapier().intersect_shape(here, &*shape, f) {
                     let Ok(Some(hit)) = contact(c.position(), c.shape(), &here, &*shape, 0.0)
                     else {
@@ -294,5 +355,6 @@ impl Physics3d {
     /// retiré des colliders entre deux pas ; monde miroir d'un client).
     pub fn refresh_queries(&mut self) {
         self.rapier_mut().detect_collisions(&(), &());
+        self.statics_changed = false;
     }
 }

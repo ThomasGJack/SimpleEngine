@@ -141,6 +141,9 @@ pub enum ClientMessage {
         seq: u32,
         /// Point visé (m).
         aim: [f32; 2],
+        /// Hauteur du point visé (m) dans un monde 3D (phase 114).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        aim_height: Option<f32>,
         /// Tick serveur affiché par le client au moment du tir.
         render_tick: f64,
     },

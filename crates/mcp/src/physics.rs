@@ -1,0 +1,250 @@
+//! Phase 114 : outils MCP du monde physique commun (terrain, bâtiments, personnages,
+//! véhicules, ragdolls, objets).
+//!
+//! - `physics_raycast` : premier objet touché par un rayon.
+//! - `physics_sweep` : premier contact d'une forme déplacée d'un point à un autre.
+//! - `physics_world` : ce que contient le monde physique, et ce qui y manque.
+
+use bevy_ecs::world::Mut;
+use glam::{Quat, Vec3};
+use se_command::{EntityId, entity_by_id};
+use se_ecs::Name;
+use se_physics::{
+    ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, QueryFilter3d, RayQuery3d,
+};
+use serde_json::{Map, Value, json};
+
+use crate::dispatch::{Out, ToolContext, json_text};
+use crate::tools::object;
+use crate::{Permission, ToolDef};
+
+/// Portée (m) d'un rayon donné par une direction, sans `max_distance`.
+const DEFAULT_REACH: f32 = 1000.0;
+
+pub(crate) fn defs() -> Vec<ToolDef> {
+    let point = |what: &str| {
+        json!({
+            "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3,
+            "description": what
+        })
+    };
+    let layers = json!({
+        "type": "array",
+        "items": { "type": "string", "enum": CollisionLayer::ALL.map(CollisionLayer::name) },
+        "description": "Couches testées (toutes par défaut)"
+    });
+    let fixed = json!({ "type": "boolean", "description": "Seulement le décor immobile" });
+    let ignore =
+        json!({ "type": "integer", "minimum": 1, "description": "ID d'une entité ignorée" });
+    vec![
+        ToolDef {
+            name: "physics_raycast",
+            description: "Lance un rayon dans le monde physique 3D (terrain, bâtiments, personnages, véhicules, ragdolls, objets) de `from` vers `to`, ou dans la direction `dir` sur `max_distance` mètres (1000 par défaut). Renvoie le premier objet touché : distance, point, normale, couche, ID et nom de l'entité ; `hit: null` si rien. Sert à trouver le sol sous un point, à vérifier une ligne de vue ou qu'un mur est solide.",
+            schema: object(
+                json!({
+                    "from": point("Départ [x, y, z] (m)"),
+                    "to": point("Arrivée [x, y, z] (m)"),
+                    "dir": point("Direction, à la place de `to`"),
+                    "max_distance": { "type": "number", "exclusiveMinimum": 0 },
+                    "layers": layers, "fixed_only": fixed, "ignore": ignore
+                }),
+                &["from"],
+            ),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "physics_sweep",
+            description: "Déplace une forme de `from` à `to` dans le monde physique 3D et renvoie le premier contact : part du trajet parcourue (0 à 1), position atteinte, point, normale, couche et entité ; `hit: null` si le passage est libre. `shape` comme dans Collider3d : {\"capsule\": {\"half_height\": 0.6, \"radius\": 0.3}} (un personnage), {\"sphere\": {\"radius\": 0.5}} ou {\"box\": {\"half_extents\": [1, 1, 1]}}. Sert à vérifier qu'un personnage ou un véhicule passe.",
+            schema: object(
+                json!({
+                    "shape": { "type": "object" },
+                    "from": point("Centre de la forme au départ (m)"),
+                    "to": point("Centre de la forme à l'arrivée (m)"),
+                    "layers": layers, "fixed_only": fixed, "ignore": ignore
+                }),
+                &["shape", "from", "to"],
+            ),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "physics_world",
+            description: "État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, entités ignorées avec la raison et fichiers de terrain illisibles.",
+            schema: object(json!({}), &[]),
+            permission: Permission::Read,
+        },
+    ]
+}
+
+fn point(args: &Map<String, Value>, name: &str) -> Result<Option<Vec3>, String> {
+    let Some(value) = args.get(name).filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    serde_json::from_value::<[f32; 3]>(value.clone())
+        .map(|p| Some(Vec3::from(p)))
+        .map_err(|_| format!("argument « {name} » invalide : [x, y, z] en mètres attendu"))
+}
+
+fn required_point(args: &Map<String, Value>, name: &str) -> Result<Vec3, String> {
+    point(args, name)?.ok_or_else(|| format!("argument « {name} » manquant ([x, y, z] en mètres)"))
+}
+
+impl ToolContext<'_> {
+    fn query_filter(&mut self, args: &Map<String, Value>) -> Result<QueryFilter3d, String> {
+        let layers = match args.get("layers") {
+            None | Some(Value::Null) => CollisionMask::ALL,
+            Some(v) => serde_json::from_value(v.clone())
+                .map_err(|e| format!("argument « layers » invalide : {e}"))?,
+        };
+        let exclude = match args.get("ignore") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let id = v
+                    .as_u64()
+                    .ok_or("argument « ignore » invalide (ID d'entité attendu)")?;
+                Some(
+                    entity_by_id(&mut self.engine.world, EntityId(id))
+                        .map_err(|e| e.to_string())?,
+                )
+            }
+        };
+        Ok(QueryFilter3d {
+            layers,
+            fixed_only: args.get("fixed_only").and_then(Value::as_bool) == Some(true),
+            exclude,
+        })
+    }
+
+    /// Monde physique à jour avec la scène, même en pause.
+    fn with_physics<R>(&mut self, read: impl FnOnce(&Physics3d) -> R) -> R {
+        let world = &mut self.engine.world;
+        world.get_resource_or_insert_with(Physics3d::default);
+        world.resource_scope(|world, mut physics: Mut<Physics3d>| {
+            physics.mirror(world);
+            read(&physics)
+        })
+    }
+
+    fn describe(&self, entity: bevy_ecs::entity::Entity) -> (Value, String) {
+        let world = &self.engine.world;
+        let id = world.get::<EntityId>(entity).map(|id| id.0);
+        let name = world.get::<Name>(entity).map(|n| n.0.clone());
+        let label = match (&name, id) {
+            (Some(name), Some(id)) => format!("« {name} » ({id})"),
+            (Some(name), None) => format!("« {name} »"),
+            (None, Some(id)) => format!("entité {id}"),
+            (None, None) => "décor sans ID".to_owned(),
+        };
+        (json!({ "id": id, "name": name }), label)
+    }
+
+    fn physics_raycast(&mut self, args: &Map<String, Value>) -> Out {
+        let from = required_point(args, "from")?;
+        let (dir, reach) = match (point(args, "to")?, point(args, "dir")?) {
+            (Some(to), _) => (to - from, from.distance(to)),
+            (None, Some(dir)) => {
+                let reach = args.get("max_distance").and_then(Value::as_f64);
+                (dir, reach.map_or(DEFAULT_REACH, |d| d as f32))
+            }
+            (None, None) => return Err("donner `to` (arrivée) ou `dir` (direction)".into()),
+        };
+        if dir.length_squared() < 1e-12 {
+            return Err("rayon de longueur nulle : `to` ou `dir` doit s'écarter de `from`".into());
+        }
+        let filter = self.query_filter(args)?;
+        let query = RayQuery3d {
+            origin: from,
+            dir,
+            max_distance: reach,
+        };
+        let Some(hit) = self.with_physics(|p| p.cast_ray(&query, &filter)) else {
+            let summary = format!("rien sur {reach:.1} m");
+            return Ok((vec![json_text(&json!({ "hit": null }))], summary));
+        };
+        let (entity, label) = self.describe(hit.entity);
+        let value = json!({ "hit": {
+            "entity": entity,
+            "distance": hit.distance,
+            "point": hit.point.to_array(),
+            "normal": hit.normal.to_array(),
+            "layer": hit.layer.name(),
+        }});
+        let summary = format!(
+            "{label} touché à {:.2} m (couche « {} »)",
+            hit.distance,
+            hit.layer.name()
+        );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn physics_sweep(&mut self, args: &Map<String, Value>) -> Out {
+        let shape: ColliderShape3d = serde_json::from_value(
+            args.get("shape").cloned().unwrap_or_default(),
+        )
+        .map_err(|e| {
+            format!(
+                "argument « shape » invalide : {e} ; exemple : \
+                         {{\"capsule\": {{\"half_height\": 0.6, \"radius\": 0.3}}}}"
+            )
+        })?;
+        shape
+            .validate()
+            .map_err(|e| format!("argument « shape » invalide : {e}"))?;
+        let (from, to) = (required_point(args, "from")?, required_point(args, "to")?);
+        let filter = self.query_filter(args)?;
+        let hit = self.with_physics(|p| p.sweep(&shape, from, Quat::IDENTITY, to - from, &filter));
+        let Some(hit) = hit else {
+            let summary = format!("passage libre sur {:.1} m", from.distance(to));
+            return Ok((vec![json_text(&json!({ "hit": null }))], summary));
+        };
+        let (entity, label) = self.describe(hit.entity);
+        let value = json!({ "hit": {
+            "entity": entity,
+            "fraction": hit.fraction,
+            "position": (from + (to - from) * hit.fraction).to_array(),
+            "point": hit.point.to_array(),
+            "normal": hit.normal.to_array(),
+            "layer": hit.layer.name(),
+        }});
+        let summary = format!(
+            "arrêté par {label} après {:.2} m",
+            from.distance(to) * hit.fraction
+        );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn physics_world(&mut self) -> Out {
+        let terrain: Vec<String> = self
+            .engine
+            .world
+            .get_resource::<se_terrain::TerrainSolids>()
+            .map(|t| t.errors().to_vec())
+            .unwrap_or_default();
+        let value = self.with_physics(|p| {
+            let s = p.stats();
+            json!({
+                "bodies": p.body_count(),
+                "active_bodies": p.active_body_count(),
+                "static_parts": p.static_count(),
+                "substeps_per_tick": s.substeps,
+                "step_ms": s.step_ms,
+                "sync_ms": s.sync_ms,
+                "skipped_entities": p.warnings().iter().map(ToString::to_string).collect::<Vec<_>>(),
+                "terrain_errors": terrain,
+            })
+        });
+        let summary = format!(
+            "{} corps, {} morceaux de décor",
+            value["bodies"], value["static_parts"]
+        );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    pub(crate) fn call_physics(&mut self, tool: &str, args: &Map<String, Value>) -> Option<Out> {
+        Some(match tool {
+            "physics_raycast" => self.physics_raycast(args),
+            "physics_sweep" => self.physics_sweep(args),
+            "physics_world" => self.physics_world(),
+            _ => return None,
+        })
+    }
+}
