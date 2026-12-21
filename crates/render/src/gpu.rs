@@ -69,7 +69,12 @@ impl GpuContext {
         // pilote refuse quand même, on recrée le périphérique sans (le RT se coupe proprement).
         let rt = ray_tracing_request(&adapter);
         let base_features = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
-        let base_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let mut base_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        // Phase 72 : Maille lie jusqu'à 8 tampons de stockage par étape quand le GPU le permet.
+        base_limits.max_storage_buffers_per_shader_stage = adapter
+            .limits()
+            .max_storage_buffers_per_shader_stage
+            .clamp(base_limits.max_storage_buffers_per_shader_stage, 8);
         let attempt = |rt: Option<&(wgpu::Features, wgpu::ExperimentalFeatures)>| {
             let mut desc = wgpu::DeviceDescriptor {
                 label: Some("se_render.device"),

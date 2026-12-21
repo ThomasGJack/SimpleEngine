@@ -66,6 +66,11 @@ pub use three::{
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
     impostor_fade, joint_names, quantize_time, select_level,
 };
+pub use three::{
+    CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
+    MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
+    projected_error, rock_mesh,
+};
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use three::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
