@@ -982,7 +982,7 @@ impl LueurRenderer {
         settings: &Lueur,
         eye: Vec3,
         light: &LueurLight,
-        instances: &[&ModelInstance],
+        (instances, spheres): (&[&ModelInstance], &[crate::three::cull::Sphere]),
         timing: (f32, bool),
         tlas: Option<&wgpu::Tlas>,
     ) -> bool {
@@ -1001,7 +1001,14 @@ impl LueurRenderer {
         // Instances assemblées : opaques, non animées, avec un champ.
         let mut hasher = DefaultHasher::new();
         let mut included: Vec<(&ModelInstance, &FieldSlot)> = Vec::new();
-        for instance in instances {
+        for (k, instance) in instances.iter().enumerate() {
+            // Phase 91 : test rapide sur la sphère déjà calculée par le tri des vues.
+            if let Some(s) = spheres.get(k)
+                && s.radius >= 0.0
+                && s.center.clamp(reach.0, reach.1).distance_squared(s.center) > s.radius * s.radius
+            {
+                continue;
+            }
             if instance
                 .material
                 .as_ref()

@@ -201,6 +201,8 @@ pub struct CullGrid {
 
 /// Côté maximal de la grille, en cases.
 const MAX_DIM: usize = 64;
+/// Instances au-delà desquelles un tri se répartit sur plusieurs fils (par tranche).
+const PARALLEL_MIN: usize = 16_384;
 /// Côté minimal d'une case, en mètres.
 const MIN_CELL: f32 = 8.0;
 
@@ -292,6 +294,56 @@ impl CullGrid {
                 ..ViewCounts::default()
             };
         }
+        // Grosses scènes : les cases sont réparties entre plusieurs fils.
+        let cells = self.boxes.len();
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .min(8)
+            .min(self.total / PARALLEL_MIN)
+            .clamp(1, cells.max(1));
+        let mut counts = ViewCounts::default();
+        if threads == 1 {
+            counts = self.query_cells(spheres, frustum, size, 0..cells, true, out);
+        } else {
+            let chunk = cells.div_ceil(threads);
+            let parts: Vec<(Vec<u32>, ViewCounts)> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..threads)
+                    .map(|t| {
+                        let range = (t * chunk).min(cells)..((t + 1) * chunk).min(cells);
+                        scope.spawn(move || {
+                            let mut part = Vec::new();
+                            let c =
+                                self.query_cells(spheres, frustum, size, range, t == 0, &mut part);
+                            (part, c)
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_default())
+                    .collect()
+            });
+            for (part, c) in parts {
+                out.extend_from_slice(&part);
+                counts.outside += c.outside;
+                counts.small += c.small;
+            }
+        }
+        out.sort_unstable();
+        counts.kept = out.len() as u32;
+        counts
+    }
+
+    /// Cases `cells` (et objets libres si `loose`) contre la pyramide, ajoutés à `out`.
+    fn query_cells(
+        &self,
+        spheres: &[Sphere],
+        frustum: &Frustum,
+        size: SizeTest,
+        cells: std::ops::Range<usize>,
+        loose: bool,
+        out: &mut Vec<u32>,
+    ) -> ViewCounts {
         let mut counts = ViewCounts::default();
         let mut skipped = 0u32;
         let mut test = |i: u32, check_frustum: bool, out: &mut Vec<u32>| {
@@ -310,7 +362,7 @@ impl CullGrid {
                 counts.small += 1;
             }
         };
-        for c in 0..self.boxes.len() {
+        for c in cells {
             let (center, half) = self.boxes[c];
             if half.x < 0.0 {
                 continue;
@@ -330,12 +382,12 @@ impl CullGrid {
                 }
             }
         }
-        for &i in &self.loose {
-            test(i, true, out);
+        if loose {
+            for &i in &self.loose {
+                test(i, true, out);
+            }
         }
-        out.sort_unstable();
         counts.outside += skipped;
-        counts.kept = out.len() as u32;
         counts
     }
 }
@@ -416,6 +468,37 @@ mod tests {
         assert!(counts.outside > 4000, "{counts:?}");
         let all = grid.query(&spheres, &f, SizeTest::None, false, &mut out);
         assert_eq!(all.kept as usize, spheres.len());
+    }
+
+    #[test]
+    fn parallel_query_matches_brute_force() {
+        let mut spheres = Vec::new();
+        let mut seed = 11u32;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        for _ in 0..60_000 {
+            spheres.push(sphere(
+                (rnd() - 0.5) * 800.0,
+                rnd() * 20.0,
+                (rnd() - 0.5) * 800.0,
+                0.1 + rnd() * 2.0,
+            ));
+        }
+        let mut grid = CullGrid::default();
+        grid.build(&spheres);
+        let f = Frustum::from_view_proj(camera());
+        let mut out = Vec::new();
+        let counts = grid.query(&spheres, &f, SizeTest::None, true, &mut out);
+        let brute: Vec<u32> = spheres
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| f.sphere(s.center, s.radius) != Side::Outside)
+            .map(|(i, _)| i as u32)
+            .collect();
+        assert_eq!(out, brute);
+        assert_eq!(counts.kept + counts.outside, spheres.len() as u32);
     }
 
     #[test]

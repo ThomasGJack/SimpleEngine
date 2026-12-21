@@ -440,20 +440,93 @@ fn draw_key(i: &ModelInstance) -> (bool, Option<ShaderId>, bool, ModelId) {
     )
 }
 
+/// Phase 91 : clé compacte, sphère et boîte monde d'une instance.
+type Prepared = (u128, Sphere, Option<(Vec3, Vec3)>);
+
+/// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127 ; les 32 bits bas
+/// reçoivent l'indice de l'instance).
+fn pack_key(
+    (transparent, shader, outline, model): (bool, Option<ShaderId>, bool, ModelId),
+) -> u128 {
+    (u128::from(transparent) << 98)
+        | (shader.map_or(0, |s| u128::from(s.0) + 1) << 65)
+        | (u128::from(outline) << 64)
+        | (u128::from(model.0) << 32)
+}
+
+/// Phase 91 : la clé compacte (sans indice) désigne-t-elle un objet transparent ?
+fn key_transparent(key: u128) -> bool {
+    (key >> 66) & 1 == 1
+}
+
+/// Phase 91 : sphère englobante (tri des vues) et boîte monde exacte d'une instance.
+fn instance_bounds(i: &ModelInstance, model: &GpuModel) -> (Sphere, Option<(Vec3, Vec3)>) {
+    let (lo, hi) = model.bounds;
+    if !(lo.cmple(hi).all() && lo.is_finite() && hi.is_finite()) {
+        return (Sphere::unknown(), None);
+    }
+    // Os et blend shapes peuvent sortir de la boîte de repos.
+    let deformable = model.skeleton.is_some() || !model.morph_names.is_empty();
+    let sphere = Sphere::of_box(&i.transform, (lo, hi), if deformable { 1.5 } else { 1.0 });
+    // Boîte monde exacte : centre transformé, demi-taille par la matrice absolue.
+    let m = Mat3::from_mat4(i.transform);
+    let center = i.transform.transform_point3((lo + hi) * 0.5);
+    let half = (hi - lo) * 0.5;
+    let half = Vec3::new(
+        m.row(0).abs().dot(half),
+        m.row(1).abs().dot(half),
+        m.row(2).abs().dot(half),
+    );
+    (sphere, Some((center - half, center + half)))
+}
+
+/// Phase 91 : `f(0..n)` en parallèle par blocs (fils du système) au-delà de quelques
+/// dizaines de milliers d'éléments ; même résultat, dans le même ordre, qu'en séquentiel.
+fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
+    const MIN_PER_THREAD: usize = 8192;
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8)
+        .min(n / MIN_PER_THREAD)
+        .max(1);
+    if threads == 1 {
+        return (0..n).map(f).collect();
+    }
+    let chunk = n.div_ceil(threads);
+    let f = &f;
+    let parts: Vec<Vec<T>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                let range = (t * chunk).min(n)..((t + 1) * chunk).min(n);
+                scope.spawn(move || range.map(f).collect::<Vec<T>>())
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    let mut out = Vec::with_capacity(n);
+    for part in parts {
+        out.extend(part);
+    }
+    out
+}
+
 /// Phase 91 : dans chaque groupe de dessin de `list`, opaques de l'avant vers l'arrière
 /// (le test de profondeur rejette les pixels cachés avant l'éclairage), transparents de
 /// l'arrière vers l'avant.
-fn sort_by_depth(order: &[&ModelInstance], spheres: &[Sphere], eye: Vec3, list: &mut [u32]) {
+fn sort_by_depth(keys: &[u128], spheres: &[Sphere], eye: Vec3, list: &mut [u32]) {
     let mut start = 0;
     while start < list.len() {
-        let key = draw_key(order[list[start] as usize]);
+        let key = keys[list[start] as usize];
         let mut end = start + 1;
-        while end < list.len() && draw_key(order[list[end] as usize]) == key {
+        while end < list.len() && keys[list[end] as usize] == key {
             end += 1;
         }
         let run = &mut list[start..end];
         let depth = |i: &u32| spheres[*i as usize].center.distance_squared(eye);
-        if key.0 {
+        if key_transparent(key) {
             run.sort_by(|a, b| depth(b).total_cmp(&depth(a)));
         } else {
             run.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
@@ -464,28 +537,27 @@ fn sort_by_depth(order: &[&ModelInstance], spheres: &[Sphere], eye: Vec3, list: 
 
 /// Groupes consécutifs de `list` (indices triés dans `order`), placés à partir de `start`
 /// dans le tampon d'instances.
-fn groups_of(order: &[&ModelInstance], list: &[u32], start: u32) -> Vec<DrawGroup> {
+fn groups_of(order: &[&ModelInstance], keys: &[u128], list: &[u32], start: u32) -> Vec<DrawGroup> {
     let mut groups: Vec<DrawGroup> = Vec::new();
+    let mut last_key = None;
     for (k, &i) in list.iter().enumerate() {
         let index = start + k as u32;
-        let (transparent, shader, outline, model) = draw_key(order[i as usize]);
+        let key = keys[i as usize];
         match groups.last_mut() {
-            Some(g)
-                if g.model == model
-                    && g.shader == shader
-                    && g.transparent == transparent
-                    && g.outline == outline
-                    && g.range.end == index =>
-            {
+            Some(g) if last_key == Some(key) && g.range.end == index => {
                 g.range.end = index + 1;
             }
-            _ => groups.push(DrawGroup {
-                model,
-                shader,
-                transparent,
-                outline,
-                range: index..index + 1,
-            }),
+            _ => {
+                let (transparent, shader, outline, model) = draw_key(order[i as usize]);
+                groups.push(DrawGroup {
+                    model,
+                    shader,
+                    transparent,
+                    outline,
+                    range: index..index + 1,
+                });
+                last_key = Some(key);
+            }
         }
     }
     groups
@@ -2176,59 +2248,43 @@ impl Renderer3d {
 
         cpu.mark("cibles et réglages");
         // Instances triées : opaques puis transparentes, par shader, contour, modèle.
-        // Phase 91 : clé compacte (u128) puis tri instable avec l'indice : même ordre qu'un
-        // tri stable, bien plus rapide sur des dizaines de milliers d'instances.
-        let mut keyed: Vec<(u128, u32)> = frame
-            .instances
+        // Phase 91 : une seule passe (en parallèle sur les grosses scènes) calcule la clé
+        // compacte, la sphère et la boîte de chaque instance ; puis tri instable avec
+        // l'indice : même ordre qu'un tri stable, bien plus rapide.
+        let models = &self.models;
+        let prepared: Vec<Prepared> = par_map(frame.instances.len(), |index| {
+            let i = &frame.instances[index];
+            let key = pack_key(draw_key(i));
+            match models.get(i.model.0 as usize) {
+                Some(model) => {
+                    let (sphere, aabb) = instance_bounds(i, model);
+                    (key, sphere, aabb)
+                }
+                None => (key, Sphere::unknown(), None),
+            }
+        });
+        let mut keyed: Vec<(u128, u32)> = prepared
             .iter()
             .enumerate()
-            .map(|(index, i)| {
-                let (transparent, shader, outline, model) = draw_key(i);
-                let key = (u128::from(transparent) << 98)
-                    | (shader.map_or(0, |s| u128::from(s.0) + 1) << 65)
-                    | (u128::from(outline) << 64)
-                    | (u128::from(model.0) << 32)
-                    | index as u128;
-                (key, index as u32)
-            })
+            .map(|(index, p)| (p.0 | index as u128, index as u32))
             .collect();
         keyed.sort_unstable_by_key(|k| k.0);
         let order: Vec<&ModelInstance> = keyed
             .iter()
             .map(|&(_, index)| &frame.instances[index as usize])
             .collect();
-        // Phase 91 : sphère englobante de chaque instance (tri des vues) et boîte de la scène.
-        let mut spheres: Vec<Sphere> = Vec::with_capacity(order.len());
+        let keys: Vec<u128> = keyed.iter().map(|k| k.0 >> 32).collect();
+        let spheres: Vec<Sphere> = keyed
+            .iter()
+            .map(|&(_, index)| prepared[index as usize].1)
+            .collect();
         let mut bounds: Option<(Vec3, Vec3)> = None;
-        for instance in &order {
-            let Some(model) = self.models.get(instance.model.0 as usize) else {
-                spheres.push(Sphere::unknown());
-                continue;
-            };
-            let (lo, hi) = model.bounds;
-            if !(lo.cmple(hi).all() && lo.is_finite() && hi.is_finite()) {
-                spheres.push(Sphere::unknown());
-                continue;
+        for (_, _, aabb) in &prepared {
+            if let Some((a, b)) = *aabb {
+                bounds = Some(bounds.map_or((a, b), |(lo, hi)| (lo.min(a), hi.max(b))));
             }
-            // Os et blend shapes peuvent sortir de la boîte de repos.
-            let deformable = model.skeleton.is_some() || !model.morph_names.is_empty();
-            spheres.push(Sphere::of_box(
-                &instance.transform,
-                (lo, hi),
-                if deformable { 1.5 } else { 1.0 },
-            ));
-            // Boîte monde exacte : centre transformé, demi-taille par la matrice absolue.
-            let m = Mat3::from_mat4(instance.transform);
-            let center = instance.transform.transform_point3((lo + hi) * 0.5);
-            let half = (hi - lo) * 0.5;
-            let half = Vec3::new(
-                m.row(0).abs().dot(half),
-                m.row(1).abs().dot(half),
-                m.row(2).abs().dot(half),
-            );
-            let (a, b) = (center - half, center + half);
-            bounds = Some(bounds.map_or((a, b), |(lo, hi)| (lo.min(a), hi.max(b))));
         }
+        drop(prepared);
         cpu.mark("tri des instances et bornes");
 
         let aspect = out_size.0 as f32 / out_size.1 as f32;
@@ -2333,7 +2389,13 @@ impl Renderer3d {
         // Seuil de taille en pixels de l'image de sortie (indépendant de l'échelle de rendu).
         let focal = out_size.1 as f32 * 0.5 / (frame.camera.fov_y * 0.5).tan().max(1e-4);
         let cull_views = self.cull_views(frame, &settings, &plan, &views, (proj * view, focal));
-        let culled = self.upload_instances(gpu, frame, &order, &spheres, &settings, &cull_views);
+        let culled = self.upload_instances(
+            gpu,
+            frame,
+            (&order, &keys, &spheres),
+            &settings,
+            &cull_views,
+        );
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
@@ -2397,7 +2459,7 @@ impl Renderer3d {
                 &settings.lueur,
                 frame.camera.position,
                 &lueur_light,
-                &order,
+                (&order, &spheres),
                 (frame.dt, frame.continuous),
                 tlas,
             ) {
@@ -2869,8 +2931,7 @@ impl Renderer3d {
         &mut self,
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
-        order: &[&ModelInstance],
-        spheres: &[Sphere],
+        (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
         settings: &PostSettings,
         views: &[CullView],
     ) -> CulledViews {
@@ -2895,13 +2956,23 @@ impl Renderer3d {
         let mut overrides: Vec<OverrideGpu> = vec![OverrideGpu::none()];
         let mut weights: Vec<f32> = vec![0.0; MAX_MORPH_TARGETS];
         weights.extend_from_slice(frame.morph_weights);
-        let mut base: Vec<InstanceRaw> = Vec::new();
-        for (index, instance) in order.iter().enumerate() {
-            if slot_of[index] == u32::MAX {
-                continue;
-            }
-            slot_of[index] = base.len() as u32;
-            base.push(self.instance_raw(instance, frame, &mut pose, &mut overrides));
+        // Matrices (dont la normale, inversée) en parallèle, puis os et matériaux dans
+        // l'ordre (leurs tampons se remplissent à la suite).
+        let needed: Vec<u32> = (0..order.len() as u32)
+            .filter(|&i| slot_of[i as usize] != u32::MAX)
+            .collect();
+        let mut base: Vec<InstanceRaw> = par_map(needed.len(), |k| {
+            InstanceRaw::from_instance(order[needed[k] as usize])
+        });
+        for (k, &index) in needed.iter().enumerate() {
+            slot_of[index as usize] = k as u32;
+            self.finish_instance_raw(
+                &mut base[k],
+                order[index as usize],
+                frame,
+                &mut pose,
+                &mut overrides,
+            );
         }
         let mut regroup = false;
         if pose.len() > self.joint_capacity {
@@ -2940,11 +3011,11 @@ impl Renderer3d {
         };
         for (v, (list, counts)) in views.iter().zip(lists.iter_mut()) {
             if v.kind == ViewKind::Main {
-                sort_by_depth(order, spheres, frame.camera.position, list);
+                sort_by_depth(keys, spheres, frame.camera.position, list);
             }
             let start = raw.len() as u32;
             raw.extend(list.iter().map(|&i| base[slot_of[i as usize] as usize]));
-            let groups = groups_of(order, list, start);
+            let groups = groups_of(order, keys, list, start);
             match v.kind {
                 ViewKind::Main => {
                     profile.main_drawn = counts.kept;
@@ -2989,16 +3060,16 @@ impl Renderer3d {
         culled
     }
 
-    /// Données GPU d'une instance : os (ajoutés à `pose`), matériau (ajouté à `overrides`),
-    /// blend shapes.
-    fn instance_raw(
+    /// Complète les données GPU d'une instance : os (ajoutés à `pose`), matériau (ajouté à
+    /// `overrides`), blend shapes.
+    fn finish_instance_raw(
         &self,
+        r: &mut InstanceRaw,
         instance: &ModelInstance,
         frame: &Frame3d<'_>,
         pose: &mut Vec<Mat4>,
         overrides: &mut Vec<OverrideGpu>,
-    ) -> InstanceRaw {
-        let mut r = InstanceRaw::from_instance(instance);
+    ) {
         if let Some(material) = &instance.material {
             r.joints[2] = overrides.len() as u32;
             overrides.push(OverrideGpu::from(material));
@@ -3023,7 +3094,7 @@ impl Renderer3d {
                 })
             {
                 pose.extend_from_slice(joints);
-                return r;
+                return;
             }
             let p = instance.pose.unwrap_or(AnimationPose {
                 clip: None,
@@ -3032,7 +3103,6 @@ impl Renderer3d {
             });
             skeleton.sample_pose(p.clip, p.time, p.looping, pose);
         }
-        r
     }
 
     /// Profil de la dernière image : temps CPU, temps GPU par passe (deux images de
