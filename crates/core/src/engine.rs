@@ -3,12 +3,14 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use bevy_ecs::query::QueryState;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::{IntoScheduleConfigs, Schedule, SingleThreadedExecutor};
 use bevy_ecs::system::ScheduleSystem;
-use bevy_ecs::world::World;
+use bevy_ecs::world::{World, WorldId};
 use se_ecs::ComponentRegistry;
 
+use crate::memory::{AllocCounters, alloc_counters, alloc_probe_installed};
 use crate::profile::{TickProfile, short_system_name};
 use crate::{CoreError, FixedClock, scene, snapshot_previous_transforms};
 
@@ -48,6 +50,11 @@ pub fn advance_environment(world: &mut World, dt: f32) {
 struct StageClock {
     last: Instant,
     times: Vec<Duration>,
+    /// Compteurs d'allocation relevés à chaque marque quand une sonde est installée
+    /// (phase 101, voir [`crate::set_alloc_probe`]) ; sinon `allocs` reste vide.
+    probe: bool,
+    last_alloc: AllocCounters,
+    allocs: Vec<AllocCounters>,
 }
 
 /// Les marques se reconnaissent à leur nom dans la liste des systèmes (nom des étapes).
@@ -61,6 +68,12 @@ fn stage_mark(world: &mut World) {
         let spent = now - clock.last;
         clock.last = now;
         clock.times.push(spent);
+        if clock.probe {
+            let counters = alloc_counters();
+            let since = counters.since(clock.last_alloc);
+            clock.last_alloc = counters;
+            clock.allocs.push(since);
+        }
     }
 }
 
@@ -86,6 +99,11 @@ pub struct Engine {
     stage_names: Vec<String>,
     /// Durées du tick en cours (réutilisé : aucune allocation par tick).
     stage_times: Vec<Duration>,
+    /// Allocations de chaque étape du tick en cours, puis du tick complet (phase 101 ; vide
+    /// sans sonde, voir [`crate::set_alloc_probe`]).
+    stage_allocs: Vec<AllocCounters>,
+    /// Requête de l'étape `advance_environment`, gardée (créer une requête alloue).
+    env_query: Option<(WorldId, QueryState<&'static mut se_ecs::Environment>)>,
 }
 
 impl Engine {
@@ -110,6 +128,8 @@ impl Engine {
             clock,
             stage_names: Vec::new(),
             stage_times: Vec::new(),
+            stage_allocs: Vec::new(),
+            env_query: None,
         };
         // Animations squelettiques : temps avancé à pas fixe (no-op sans `Animator`).
         engine.add_fixed_systems(crate::animation::advance_animators);
@@ -174,33 +194,70 @@ impl Engine {
 
     /// Exécute exactement un tick logique.
     pub fn tick(&mut self) {
+        let probe = alloc_probe_installed();
+        let alloc_start = alloc_counters();
         let started = Instant::now();
         self.stage_times.clear();
+        self.stage_allocs.clear();
         snapshot_previous_transforms(&mut self.world);
         let t1 = Instant::now();
         self.stage_times.push(t1 - started);
-        advance_environment(&mut self.world, self.clock.step().as_secs_f32());
+        let alloc_t1 = alloc_counters();
+        if probe {
+            self.stage_allocs.push(alloc_t1.since(alloc_start));
+        }
+        // Le monde est un champ public : s'il a été remplacé, la requête est recréée.
+        let world_id = self.world.id();
+        if self
+            .env_query
+            .as_ref()
+            .is_none_or(|(id, _)| *id != world_id)
+        {
+            self.env_query = Some((world_id, self.world.query()));
+        }
+        let dt = self.clock.step().as_secs_f32();
+        if let Some((_, query)) = self.env_query.as_mut() {
+            for mut env in query.iter_mut(&mut self.world) {
+                env.advance(dt);
+            }
+        }
         let start = Instant::now();
         self.stage_times.push(start - t1);
+        let alloc_t2 = alloc_counters();
+        if probe {
+            self.stage_allocs.push(alloc_t2.since(alloc_t1));
+        }
         match self.world.get_resource_mut::<StageClock>() {
             Some(mut clock) => {
                 clock.last = start;
                 clock.times.clear();
+                clock.probe = probe;
+                clock.last_alloc = alloc_t2;
+                clock.allocs.clear();
             }
             None => self.world.insert_resource(StageClock {
                 last: start,
                 times: Vec::with_capacity(self.stages),
+                probe,
+                last_alloc: alloc_t2,
+                allocs: Vec::with_capacity(self.stages),
             }),
         }
         self.fixed.run(&mut self.world);
         let end = Instant::now();
         if let Some(clock) = self.world.get_resource::<StageClock>() {
             self.stage_times.extend_from_slice(&clock.times);
+            self.stage_allocs.extend_from_slice(&clock.allocs);
         }
         // Étapes sans marque exécutée (schedule pas encore reconstruit) : zéro.
         self.stage_times
             .resize(BUILTIN_STAGES + self.stages, Duration::ZERO);
         let total = end - started;
+        if probe {
+            self.stage_allocs
+                .resize(BUILTIN_STAGES + self.stages, AllocCounters::default());
+            self.stage_allocs.push(alloc_counters().since(alloc_start));
+        }
         if self.stage_names.len() != BUILTIN_STAGES + self.stages {
             self.stage_names = vec![
                 "snapshot_previous_transforms".to_owned(),
@@ -211,7 +268,12 @@ impl Engine {
         let mut profile = self
             .world
             .get_resource_or_insert_with(|| TickProfile::new(self.clock.step()));
-        profile.record(&self.stage_names, &self.stage_times, total);
+        profile.record_with_allocs(
+            &self.stage_names,
+            &self.stage_times,
+            &self.stage_allocs,
+            total,
+        );
         let mut tick = self.world.get_resource_or_insert_with(Tick::default);
         tick.0 += 1;
     }

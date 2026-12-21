@@ -518,9 +518,10 @@ Principes communs au bloc :
 - **Livrables :** compression par dictionnaire entraîné (zstd) des instantanés, delta par champ, priorités et budget par client affinés, intérêt par couches (visible, audible, proche), regroupement des messages, mesures par client dans `bandwidth_report`.
 - **Validé si :** 1000 bots dans la ville de la démo restent sous 20 Ko/s par joueur avec un tick serveur sous le budget.
 
-### [ ] Phase 101 — Élan 4 : mémoire et chargement
+### [x] Phase 101 — Élan 4 : mémoire et chargement
 - **Livrables :** pools et arènes pour les allocations par tick (zéro allocation par tick sur les chemins chauds, vérifiée par un compteur en test) ; chargement asynchrone des assets sur plusieurs fils (décodage, décompression) ; assets compressés dans les `.sepak` ; cache disque des assets préparés ; mesure de la mémoire par système.
 - **Validé si :** la ville de la démo se charge 2× plus vite qu'avant la phase et le tick n'alloue plus de mémoire une fois chaud.
+- **Fait :** banc `crates/client/examples/banc_chargement.rs` (conteneur 4 cœurs) : ville de la démo (254 319 entités, `.sescene` de 87 Mo) lue en 0,39 s au lieu de 1,94 s, chargement complet (scène + modèles + 16 textures 1024²) 2,05 s → 0,42 s (×4,9) ; sur le PC fixe (Ryzen 7 9800X3D, 16 fils) 2,03 s → 0,26 s (×7,9) et, avec 1 M d'objets (1 054 319 entités, 332 Mo), 9,19 s → 1,01 s (×9,1). Tick chaud : 0 allocation dans le code du moteur (`crates/server/tests/tick_sans_allocation.rs`, allocateur compteur) ; sur le banc CPU, 416 → 8 allocations par tick, les 8 restantes dans rapier3d (bibliothèque) et les nouveaux chemins A*.
 
 ### [ ] Phase 102 — Élan 5 : Luau, pathfinding et IA, audio
 - **Livrables :** Luau : bytecode précompilé et mis en cache, génération de code native de Luau quand elle est disponible, budget par script et par tick avec rapport ; pathfinding : chemins hiérarchiques (HPA*), cache de chemins partagés, flow fields partagés ; IA et mini IA : inférence groupée, décisions espacées à distance ; audio : voix virtuelles au-delà d'un plafond, décodage en flux.

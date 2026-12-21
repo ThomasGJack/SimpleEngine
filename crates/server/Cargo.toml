@@ -41,6 +41,8 @@ glam.workspace = true
 [dev-dependencies]
 # Phase 98 : banc CPU (ville procédurale de la démo RP, sans GPU).
 se_populate.workspace = true
+# Phase 101 : allocations par étape du tick (banc CPU, test « zéro allocation »).
+stats_alloc.workspace = true
 # Phase 69 : jeu de démo buildé (.sepak) et manifeste d'assets dans le test mini_vie.
 se_build.workspace = true
 se_assets.workspace = true

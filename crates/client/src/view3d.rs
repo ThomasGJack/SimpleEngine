@@ -42,6 +42,29 @@ pub struct SceneModels {
     shaders: crate::effects3d::ShaderCache,
     /// Résolution dynamique (phase 24) et instant de la dernière image à l'écran.
     dynamic: Option<(se_render::DynamicResolution, std::time::Instant)>,
+    /// Nombre d'entités `Model3d` vues au dernier préchargement (phase 101) : on ne
+    /// réexamine la scène que s'il change.
+    preload_seen: Option<usize>,
+}
+
+/// Bilan d'un préchargement des modèles d'une scène (phase 101).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PreloadReport {
+    /// Modèles décodés puis envoyés au GPU.
+    pub loaded: usize,
+    /// Modèles en échec (laissés au chargement à la demande, qui donnera l'erreur détaillée).
+    pub failed: usize,
+    /// Temps de décodage sur les fils de travail, en millisecondes.
+    pub decode_ms: f64,
+    /// Temps d'envoi au GPU, en millisecondes.
+    pub upload_ms: f64,
+}
+
+/// Décode en parallèle (fils de [`se_core::par_map`]) les modèles `paths`, dans l'ordre.
+/// Les textures passent par le cache des assets préparés s'il est actif.
+#[must_use]
+pub fn decode_models_parallel(paths: &[PathBuf]) -> Vec<Result<ModelData, se_render::RenderError>> {
+    se_core::par_map(paths, 1, |_, path| load_model_data(path))
 }
 
 /// Moteur de rendu qui accepte des champs d'occurrences (fenêtre ou hors écran).
@@ -284,7 +307,75 @@ impl SceneModels {
             maille: HashMap::new(),
             maille_warned: false,
             dynamic: None,
+            preload_seen: None,
         }
+    }
+
+    /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
+    /// nombre d'entités `Model3d` n'a pas changé depuis le dernier appel : rien à faire).
+    pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
+        let mut query = world.query::<&Model3d>();
+        let count = query.iter(world).len();
+        if self.preload_seen == Some(count) {
+            return None;
+        }
+        self.preload_seen = Some(count);
+        let mut missing: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for model in query.iter(world) {
+            let path = model.model.as_str();
+            if !self.by_path.contains_key(path) && seen.insert(path) {
+                missing.push(path.to_owned());
+            }
+        }
+        missing.sort_unstable();
+        Some(missing)
+    }
+
+    /// Précharge les modèles de la scène (phase 101) : tous les `.glb` manquants sont décodés
+    /// en même temps sur plusieurs fils, puis envoyés au GPU avec `upload`. Sans effet si la
+    /// scène n'a pas gagné ou perdu de `Model3d` depuis l'appel précédent. Les échecs sont
+    /// laissés au chargement à la demande (message d'erreur complet au moment du dessin).
+    pub fn preload<E>(
+        &mut self,
+        world: &mut World,
+        mut upload: impl FnMut(&ModelData) -> Result<ModelId, E>,
+    ) -> PreloadReport {
+        let Some(missing) = self.missing_models(world) else {
+            return PreloadReport::default();
+        };
+        if missing.is_empty() {
+            return PreloadReport::default();
+        }
+        let full: Vec<PathBuf> = missing
+            .iter()
+            .map(|p| {
+                if p.starts_with('@') {
+                    PathBuf::from(p)
+                } else {
+                    self.asset_root.join(p)
+                }
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let decoded = decode_models_parallel(&full);
+        let decode_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = std::time::Instant::now();
+        let mut report = PreloadReport {
+            decode_ms,
+            ..PreloadReport::default()
+        };
+        for (path, model) in missing.into_iter().zip(decoded) {
+            match model.ok().map(|m| upload(&m)) {
+                Some(Ok(id)) => {
+                    self.by_path.insert(path, id);
+                    report.loaded += 1;
+                }
+                _ => report.failed += 1,
+            }
+        }
+        report.upload_ms = started.elapsed().as_secs_f64() * 1000.0;
+        report
     }
 
     /// Agrandissement de l'image suivante à l'écran : échelle fixe, ou ajustée au temps des
@@ -1138,6 +1229,7 @@ pub fn render_window(
     dt: f32,
 ) -> Result<(FrameStatus, usize)> {
     sync_fields(world, models, renderer)?;
+    models.preload(world, |model| renderer.load_model(model));
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         sync_maille(world, models, gpu, three)?;
@@ -1264,6 +1356,7 @@ fn offscreen_frame<T>(
 ) -> Result<T> {
     let alpha = engine.alpha();
     sync_fields(&mut engine.world, models, renderer)?;
+    models.preload(&mut engine.world, |model| renderer.load_model(model));
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         sync_maille(&mut engine.world, models, gpu, three)?;

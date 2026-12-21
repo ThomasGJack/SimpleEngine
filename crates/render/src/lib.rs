@@ -30,6 +30,7 @@ mod gpu_timer;
 pub mod ktx2;
 mod offscreen;
 mod perf_overlay;
+mod prepared;
 mod screenshot;
 mod sprite;
 mod texture;
@@ -47,6 +48,10 @@ pub use offscreen::OffscreenRenderer;
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,
+};
+pub use prepared::{
+    PREPARED_MIN_BYTES, PreparedCacheStats, content_key, decode_png_prepared, prepared_cache_dir,
+    prepared_cache_stats, set_prepared_cache_dir,
 };
 pub use screenshot::ScreenshotRequest;
 pub use se_color::{

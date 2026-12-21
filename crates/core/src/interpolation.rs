@@ -5,7 +5,7 @@
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Changed, Without};
+use bevy_ecs::query::{Changed, QueryState, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::{EntityRef, Ref, World};
 use se_ecs::{Transform, Transform3d};
@@ -18,49 +18,74 @@ pub struct PreviousTransform(pub Transform);
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct PreviousTransform3d(pub Transform3d);
 
-/// Tick ECS du dernier [`snapshot_previous_transforms`] (ressource interne, phase 98).
-#[derive(Resource, Debug, Clone, Copy)]
-struct SnapshotTick(bevy_ecs::change_detection::Tick);
+/// Requêtes du snapshot, gardées d'un tick à l'autre (phase 101 : créer une requête
+/// alloue ; une requête gardée ne réalloue que si de nouveaux archétypes apparaissent).
+struct SnapshotQueries<T, P>
+where
+    T: Component,
+    P: Component<Mutability = bevy_ecs::component::Mutable>,
+{
+    changed: QueryState<(Ref<'static, T>, &'static mut P), Changed<T>>,
+    all: QueryState<(&'static T, &'static mut P)>,
+    missing: QueryState<(Entity, &'static T), Without<P>>,
+}
 
-/// Copie un type de transform dans son « précédent » : seulement les entités dont le
-/// transform a changé depuis `since` (toutes si `None`), puis ajoute les précédents manquants.
-fn snapshot<T, P>(
-    world: &mut World,
-    since: Option<bevy_ecs::change_detection::Tick>,
-    wrap: fn(T) -> P,
-    get: fn(&P) -> T,
-) where
+impl<T, P> SnapshotQueries<T, P>
+where
     T: Component<Mutability = bevy_ecs::component::Mutable> + Copy + PartialEq,
     P: Component<Mutability = bevy_ecs::component::Mutable>,
 {
-    let copy = |world: &mut World| {
-        let mut query = world.query_filtered::<(Ref<T>, &mut P), Changed<T>>();
-        for (transform, mut previous) in query.iter_mut(world) {
-            if get(&previous) != *transform {
-                *previous = wrap(*transform);
-            }
+    fn new(world: &mut World) -> Self {
+        Self {
+            changed: world.query_filtered(),
+            all: world.query(),
+            missing: world.query_filtered(),
         }
-    };
-    match since {
-        Some(tick) => world.last_change_tick_scope(tick, copy),
-        None => {
-            let mut query = world.query::<(&T, &mut P)>();
-            for (transform, mut previous) in query.iter_mut(world) {
-                if get(&previous) != *transform {
-                    *previous = wrap(*transform);
+    }
+
+    /// Copie le transform dans son « précédent » : seulement les entités dont le transform a
+    /// changé depuis `since` (toutes si `None`), puis ajoute les précédents manquants.
+    fn run(
+        &mut self,
+        world: &mut World,
+        since: Option<bevy_ecs::change_detection::Tick>,
+        wrap: fn(T) -> P,
+        get: fn(&P) -> T,
+    ) {
+        match since {
+            Some(tick) => world.last_change_tick_scope(tick, |world| {
+                for (transform, mut previous) in self.changed.iter_mut(world) {
+                    if get(&previous) != *transform {
+                        *previous = wrap(*transform);
+                    }
+                }
+            }),
+            None => {
+                for (transform, mut previous) in self.all.iter_mut(world) {
+                    if get(&previous) != *transform {
+                        *previous = wrap(*transform);
+                    }
                 }
             }
         }
+        // Liste vide : aucune allocation.
+        let batch: Vec<(Entity, P)> = self
+            .missing
+            .iter(world)
+            .map(|(e, t)| (e, wrap(*t)))
+            .collect();
+        if !batch.is_empty() {
+            world.insert_batch(batch);
+        }
     }
-    let missing: Vec<(Entity, T)> = world
-        .query_filtered::<(Entity, &T), Without<P>>()
-        .iter(world)
-        .map(|(e, t)| (e, *t))
-        .collect();
-    if !missing.is_empty() {
-        let batch: Vec<(Entity, P)> = missing.into_iter().map(|(e, t)| (e, wrap(t))).collect();
-        world.insert_batch(batch);
-    }
+}
+
+/// État interne du snapshot (ressource) : tick ECS du dernier appel et requêtes gardées.
+#[derive(Resource)]
+struct SnapshotState {
+    tick: bevy_ecs::change_detection::Tick,
+    flat: SnapshotQueries<Transform, PreviousTransform>,
+    three: SnapshotQueries<Transform3d, PreviousTransform3d>,
 }
 
 /// Copie le `Transform` courant de chaque entité dans son [`PreviousTransform`]
@@ -69,14 +94,26 @@ fn snapshot<T, P>(
 ///
 /// Phase 98 : seules les entités dont le transform a changé depuis l'appel précédent sont
 /// lues (détection de changement de l'ECS) ; un million d'objets immobiles ne coûtent plus
-/// que la lecture de leurs marques de changement.
+/// que la lecture de leurs marques de changement. Phase 101 : aucune allocation une fois
+/// chaud (requêtes gardées dans une ressource).
 pub fn snapshot_previous_transforms(world: &mut World) {
-    let since = world.get_resource::<SnapshotTick>().map(|t| t.0);
-    snapshot::<Transform, PreviousTransform>(world, since, PreviousTransform, |p| p.0);
-    snapshot::<Transform3d, PreviousTransform3d>(world, since, PreviousTransform3d, |p| p.0);
-    // Tout changement à partir d'ici porte un tick plus récent que `now`.
-    let now = world.increment_change_tick();
-    world.insert_resource(SnapshotTick(now));
+    if world.contains_resource::<SnapshotState>() {
+        world.resource_scope(|world, mut state: bevy_ecs::world::Mut<SnapshotState>| {
+            let since = Some(state.tick);
+            let state = &mut *state;
+            state.flat.run(world, since, PreviousTransform, |p| p.0);
+            state.three.run(world, since, PreviousTransform3d, |p| p.0);
+            // Tout changement à partir d'ici porte un tick plus récent que `tick`.
+            state.tick = world.increment_change_tick();
+        });
+    } else {
+        let mut flat = SnapshotQueries::new(world);
+        let mut three = SnapshotQueries::new(world);
+        flat.run(world, None, PreviousTransform, |p| p.0);
+        three.run(world, None, PreviousTransform3d, |p| p.0);
+        let tick = world.increment_change_tick();
+        world.insert_resource(SnapshotState { tick, flat, three });
+    }
 }
 
 /// `Transform3d` à afficher pour `entity`, interpolé comme [`interpolated_transform`].
