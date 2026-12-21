@@ -61,7 +61,9 @@ impl Canvas {
             width,
             height,
             pixels: rgba
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|c| Rgba([c[0], c[1], c[2], c[3]]).normalized())
                 .collect(),
         })

@@ -51,7 +51,7 @@ pub fn import_aseprite(bytes: &[u8], file: &str) -> Result<SpriteDoc, PixelError
             let opacity = u32::from(layer.opacity().max(1));
             let mut rgba = img.as_raw().clone();
             if opacity < 255 {
-                for px in rgba.chunks_exact_mut(4) {
+                for px in rgba.as_chunks_mut::<4>().0 {
                     px[3] = u8::try_from((u32::from(px[3]) * 255).div_ceil(opacity).min(255))
                         .unwrap_or(255);
                 }

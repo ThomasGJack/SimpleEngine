@@ -18,7 +18,19 @@ pub const TRANSFORM3D: &str = "Transform3d";
 /// Champs calculés par chaque client et jamais envoyés (composant, champ) : le temps d'une
 /// animation avance à chaque tick ; l'envoyer ferait renvoyer le composant sans cesse.
 /// Le client garde sa propre valeur (voir [`ReplicationRegistry::strip_local`]).
-pub const LOCAL_FIELDS: &[(&str, &str)] = &[("Animator", "time")];
+///
+/// Phase 31 : temps des interactions (recalculé d'après le tick serveur), des émotes, phase et
+/// fondu des graphes d'animation, points du ragdoll (simulés par chaque machine).
+pub const LOCAL_FIELDS: &[(&str, &str)] = &[
+    ("Animator", "time"),
+    ("AnimGraph", "phase"),
+    ("AnimGraph", "blending"),
+    ("AnimGraph", "state"),
+    ("Emote", "time"),
+    ("Interaction", "time"),
+    ("Ragdoll", "points"),
+    ("Ragdoll", "previous"),
+];
 
 /// `true` si `name` voyage dans les instantanés binaires plutôt qu'en JSON.
 #[must_use]

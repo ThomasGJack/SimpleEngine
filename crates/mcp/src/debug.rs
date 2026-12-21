@@ -190,7 +190,7 @@ impl ToolContext<'_> {
             .clone()
     }
 
-    fn write_file(
+    fn debug_write_file(
         &mut self,
         client: &str,
         tool: &str,
@@ -275,7 +275,7 @@ impl ToolContext<'_> {
             ));
         }
         let text = serde_json::to_string(&trace).map_err(|e| e.to_string())?;
-        self.write_file(client, "export_profile", &path, text.into_bytes())?;
+        self.debug_write_file(client, "export_profile", &path, text.into_bytes())?;
         let summary = format!(
             "trace de {frames} image(s) écrite dans « {rel} » (ouvrir dans https://ui.perfetto.dev)"
         );
@@ -350,7 +350,7 @@ impl ToolContext<'_> {
         ))
     }
 
-    fn capture(&mut self, args: &Map<String, Value>) -> Result<Vec<u8>, String> {
+    fn debug_capture(&mut self, args: &Map<String, Value>) -> Result<Vec<u8>, String> {
         let request = screenshot_request(args)?;
         let Some(capture) = self.screenshot.as_mut() else {
             return Err(
@@ -370,7 +370,7 @@ impl ToolContext<'_> {
                  Rappelez golden_capture avec \"confirm\": true"
             ));
         }
-        let png = self.capture(args)?;
+        let png = self.debug_capture(args)?;
         let mut params: Map<String, Value> = args
             .iter()
             .filter(|(k, _)| {
@@ -434,7 +434,7 @@ impl ToolContext<'_> {
             }
             tolerance.max_ratio = r;
         }
-        let png = self.capture(&params)?;
+        let png = self.debug_capture(&params)?;
         let diff_path = dir.join(format!("{name}.diff.png"));
         let result = golden::check_file(&png_path, &png, tolerance, Some(&diff_path))
             .map_err(|e| e.to_string())?;
@@ -499,7 +499,7 @@ impl ToolContext<'_> {
         let samples = self.perf_samples(args)?;
         let baseline = PerfBaseline::from_samples(&name, &samples);
         let text = serde_json::to_string_pretty(&baseline).map_err(|e| e.to_string())? + "\n";
-        self.write_file(client, "perf_baseline", &path, text.into_bytes())?;
+        self.debug_write_file(client, "perf_baseline", &path, text.into_bytes())?;
         let summary = format!(
             "référence « {rel} » enregistrée : {}",
             baseline

@@ -189,3 +189,61 @@ fn gpu_frame_time_is_measured_when_supported() {
         assert_eq!(r.gpu_frame_ms(), None);
     }
 }
+
+#[test]
+fn ktx2_bc7_texture_renders_like_its_source() {
+    let Some(mut r) = renderer() else { return };
+    // Quatre quadrants de couleurs franches 8×8, compressés en BC7 puis en KTX2 + zstd.
+    let mut rgba = Vec::new();
+    for y in 0..8u32 {
+        for x in 0..8u32 {
+            let c: [u8; 4] = match (x < 4, y < 4) {
+                (true, true) => [240, 138, 60, 255],
+                (false, true) => [40, 200, 90, 255],
+                (true, false) => [30, 60, 220, 255],
+                (false, false) => [250, 250, 250, 255],
+            };
+            rgba.extend_from_slice(&c);
+        }
+    }
+    let blocks = se_render::ktx2::encode_bc7(8, 8, &rgba).unwrap();
+    let file = se_render::ktx2::write_ktx2(
+        &se_render::ktx2::Ktx2Texture {
+            width: 8,
+            height: 8,
+            format: se_render::ktx2::TextureFormat::Bc7Srgb,
+            data: blocks,
+        },
+        true,
+    )
+    .unwrap();
+    let image = ImageData::from_ktx2_bytes(&file, "test.ktx2").unwrap();
+    assert!(image.bc7_blocks().is_some());
+    let bc = r
+        .gpu()
+        .device
+        .features()
+        .contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
+    eprintln!("BC7 lu par le GPU : {bc}");
+    let texture = r.load_texture(&image).unwrap();
+    r.sprites_mut().set_default_filter(TextureFilter::Nearest);
+    let out = r
+        .render(
+            &Camera2d::new(Vec2::ZERO, 4.0),
+            &[Sprite::new(texture, Vec2::ZERO, Vec2::splat(4.0))],
+        )
+        .unwrap();
+    let close = |p: [u8; 4], q: [u8; 4]| p.iter().zip(q).all(|(a, b)| a.abs_diff(b) <= 3);
+    let q = SIZE / 4;
+    assert!(
+        close(out.pixel(q, q).unwrap(), [240, 138, 60, 255]),
+        "{:?}",
+        out.pixel(q, q)
+    );
+    assert!(close(out.pixel(3 * q, q).unwrap(), [40, 200, 90, 255]));
+    assert!(close(out.pixel(q, 3 * q).unwrap(), [30, 60, 220, 255]));
+    assert!(close(
+        out.pixel(3 * q, 3 * q).unwrap(),
+        [250, 250, 250, 255]
+    ));
+}

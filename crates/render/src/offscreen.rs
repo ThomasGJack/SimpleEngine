@@ -133,6 +133,55 @@ impl OffscreenRenderer {
         self.read_back(encoder)
     }
 
+    /// Contexte GPU et moteur 3D à la fois (calculs GPU qui écrivent dans les maillages,
+    /// ex. tissu simulé de la phase 32).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::new`].
+    pub fn gpu_and_3d(&mut self) -> Result<(&GpuContext, &mut Renderer3d), RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => Ok((&self.gpu, three)),
+            None => Err(RenderError::SurfaceLost(
+                "moteur 3D indisponible".to_owned(),
+            )),
+        }
+    }
+
+    /// Format de la cible (pour créer un pipeline externe, ex. `se_render2d`).
+    #[must_use]
+    pub fn format(&self) -> wgpu::TextureFormat {
+        OFFSCREEN_FORMAT
+    }
+
+    /// Taille de la cible en pixels.
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// Rend une image dessinée par `draw` (encodeur, vue de la cible, taille) et relit les
+    /// pixels.
+    ///
+    /// # Errors
+    /// Erreur renvoyée par `draw`, ou [`RenderError::Readback`].
+    pub fn render_custom(
+        &mut self,
+        draw: &mut crate::CustomDraw<'_>,
+    ) -> Result<ImageData, RenderError> {
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_encoder_custom"),
+            });
+        draw(&self.gpu, &mut encoder, &view, (self.width, self.height))?;
+        self.read_back(encoder)
+    }
+
     /// Moteur 3D, créé à la première demande.
     ///
     /// # Errors
@@ -144,6 +193,66 @@ impl OffscreenRenderer {
         self.three
             .as_mut()
             .ok_or_else(|| RenderError::Readback("moteur 3D indisponible".to_owned()))
+    }
+
+    /// Contexte GPU et moteur 3D (créé à la première demande), empruntés ensemble.
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::new`].
+    pub fn gpu_and_renderer_3d(&mut self) -> Result<(&GpuContext, &mut Renderer3d), RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => Ok((&self.gpu, three)),
+            None => Err(RenderError::SurfaceLost(
+                "moteur 3D indisponible".to_owned(),
+            )),
+        }
+    }
+
+    /// Ajoute un champ d'occurrences massif (phase 21).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::add_field`].
+    pub fn add_field(
+        &mut self,
+        model: &ModelData,
+        instances: Vec<crate::ScatterInstance>,
+        settings: crate::FieldSettings,
+    ) -> Result<crate::FieldId, RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => three.add_field(&self.gpu, model, instances, settings),
+            None => Err(RenderError::Readback("moteur 3D indisponible".to_owned())),
+        }
+    }
+
+    /// Occurrences dessinées à la dernière image, par champ (relecture GPU bloquante).
+    ///
+    /// # Errors
+    /// [`RenderError::Readback`] si la relecture échoue.
+    pub fn massive_visible_counts(
+        &mut self,
+    ) -> Result<Vec<(crate::FieldId, [u32; 3])>, RenderError> {
+        match self.three.as_ref() {
+            Some(three) => three.massive().visible_counts(&self.gpu),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Charge ou recharge à chaud un shader de matériau (phase 23).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::set_material_shader`].
+    pub fn set_material_shader(
+        &mut self,
+        name: &str,
+        source: &str,
+    ) -> Result<crate::ShaderId, RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => three.set_material_shader(&self.gpu, name, source),
+            None => Err(RenderError::Readback("moteur 3D indisponible".to_owned())),
+        }
     }
 
     /// Charge un modèle 3D sur le GPU.
@@ -186,6 +295,76 @@ impl OffscreenRenderer {
             )?;
         }
         self.read_back(encoder)
+    }
+
+    /// Phase 24 : rend une image 3D en path tracing (GPU à ray tracing matériel seulement).
+    ///
+    /// # Errors
+    /// [`RenderError::RayTracingUnavailable`] (avec la raison) sur un GPU sans ray tracing.
+    pub fn render_3d_path_traced(
+        &mut self,
+        frame: &Frame3d<'_>,
+        settings: crate::PathTraceSettings,
+    ) -> Result<ImageData, RenderError> {
+        self.renderer_3d()?;
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_path_trace"),
+            });
+        if let Some(three) = self.three.as_mut() {
+            three.path_trace(
+                &self.gpu,
+                &mut encoder,
+                (&view, (self.width, self.height)),
+                frame,
+                settings,
+            )?;
+        }
+        self.read_back(encoder)
+    }
+
+    /// Rend une image 3D et la soumet au GPU sans relire les pixels (mesures de
+    /// performance : `GpuContext::wait_idle` pour attendre la fin du rendu).
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownModel`].
+    pub fn draw_3d(&mut self, frame: &Frame3d<'_>) -> Result<(), RenderError> {
+        self.renderer_3d()?;
+        let view = self
+            .target
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.offscreen_encoder_3d"),
+            });
+        if let Some(three) = self.three.as_mut() {
+            three.draw(
+                &self.gpu,
+                &mut encoder,
+                &view,
+                (self.width, self.height),
+                frame,
+            )?;
+        }
+        self.gpu.queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
+    /// Rend une image 3D sans relire les pixels et attend la fin du GPU (mesure de
+    /// performance : le temps de cet appel ≈ temps GPU d'une image).
+    ///
+    /// # Errors
+    /// Voir [`Self::render_3d`].
+    pub fn render_3d_wait(&mut self, frame: &Frame3d<'_>) -> Result<(), RenderError> {
+        self.draw_3d(frame)?;
+        self.gpu.wait_idle()
     }
 
     /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels.

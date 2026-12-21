@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimpleEngine — Administration</title>
+<style>
+  :root { --bg:#16171a; --panel:#1f2125; --panel2:#26292e; --line:#33363c; --text:#e8e6e3;
+          --muted:#9a9ca1; --accent:#f08a3c; --ok:#5fbf7f; --warn:#e8b14a; --err:#e05a4f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font: 14px/1.45 Manrope, "Segoe UI", system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:12px 20px;
+           border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; color:var(--accent); font-weight:700; }
+  header .who { margin-left:auto; color:var(--muted); }
+  main { display:grid; grid-template-columns: 2fr 1fr; gap:16px; padding:16px 20px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted);
+             margin:0 0 10px; font-weight:600; }
+  .stats { grid-column: 1 / -1; display:grid; grid-template-columns: repeat(6, 1fr); gap:12px; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .stat b { display:block; font-size:22px; font-weight:700; }
+  .stat span { color:var(--muted); font-size:12px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  td.mono, .mono { font-family: ui-monospace, Consolas, monospace; font-size:12px; }
+  button { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px;
+           padding:3px 9px; font: inherit; font-size:12px; cursor:pointer; margin-right:4px; }
+  button:hover { border-color:var(--accent); }
+  button.danger { color:#ffb4ad; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#1b1206; font-weight:700; }
+  input { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px;
+          padding:6px 10px; font:inherit; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:99px; font-size:11px; background:var(--panel2); }
+  .badge.bot { color:var(--muted); } .badge.ban { color:var(--err); } .badge.mute { color:var(--warn); }
+  .alert { padding:6px 0; border-bottom:1px solid var(--line); }
+  .alert .lvl-critical { color:var(--err); } .alert .lvl-warning { color:var(--warn); } .alert .lvl-info { color:var(--ok); }
+  #toast { position:fixed; bottom:16px; right:16px; background:var(--panel2); border:1px solid var(--accent);
+           border-radius:10px; padding:10px 14px; display:none; max-width:420px; }
+  #login { max-width:420px; margin:12vh auto; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .muted { color:var(--muted); }
+  .scroll { max-height: 420px; overflow:auto; }
+</style>
+</head>
+<body>
+<header><h1>SimpleEngine · Administration</h1><span id="server" class="muted"></span><span class="who" id="who"></span></header>
+<div id="login" class="card" style="display:none">
+  <h2>Connexion</h2>
+  <p class="muted">Jeton d'administrateur (voir <span class="mono">admin.toml</span>).</p>
+  <div class="row"><input id="token" type="password" placeholder="jeton" style="flex:1"><button class="primary" id="loginBtn">Entrer</button></div>
+</div>
+<main id="app" style="display:none">
+  <section class="stats" id="stats"></section>
+  <section class="card">
+    <h2>Joueurs</h2>
+    <div class="row" style="margin-bottom:8px"><input id="filter" placeholder="Filtrer par nom…" style="flex:1"></div>
+    <div class="scroll"><table><thead><tr><th>Nom</th><th>ID</th><th>Position</th><th>Inventaire</th><th>Actions</th></tr></thead>
+    <tbody id="players"></tbody></table></div>
+  </section>
+  <section style="display:flex; flex-direction:column; gap:16px">
+    <div class="card"><h2>Annonce</h2>
+      <div class="row"><input id="announce" placeholder="Message à tous les joueurs" style="flex:1"><button class="primary" id="announceBtn">Envoyer</button></div>
+    </div>
+    <div class="card"><h2>Sanctions</h2><table><tbody id="sanctions"></tbody></table></div>
+    <div class="card"><h2>Alertes</h2><div id="alerts" class="scroll"></div></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+"use strict";
+let token = localStorage.getItem("se_admin_token") || "";
+let state = null;
+const $ = (id) => document.getElementById(id);
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+function toast(text) { const t = $("toast"); t.textContent = text; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 4000); }
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET",
+    headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({ error: "réponse illisible" }));
+  if (r.status === 401) { showLogin(); throw new Error(data.error); }
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+async function call(tool, args) {
+  try { const out = await api("/api/call", { tool, args }); toast(out.summary || "fait"); refresh(); }
+  catch (e) { toast("Erreur : " + e.message); }
+}
+function can(p) { return state && state.me && state.me.permissions.includes(p); }
+function button(label, cls, perm, fn) { const b = el("button", label, cls); b.disabled = !can(perm); b.addEventListener("click", fn); return b; }
+function render() {
+  $("server").textContent = state.server.name + " · protocole " + state.server.protocol;
+  $("who").textContent = state.me.name + " (" + state.me.role + ")";
+  const s = state.server, stats = $("stats"); stats.replaceChildren();
+  for (const [v, l] of [[s.players, "joueurs"], [s.bots, "bots"], [s.tick_ms_avg.toFixed(2) + " ms", "tick moyen"],
+                        [s.tick_hz.toFixed(1) + " Hz", "fréquence"], [s.kb_per_client_avg.toFixed(1) + " Ko/s", "par client"],
+                        [state.sanctions.length, "sanctions"]]) {
+    const d = el("div", undefined, "stat"); d.append(el("b", String(v)), el("span", l)); stats.append(d);
+  }
+  const f = $("filter").value.toLowerCase(), body = $("players"); body.replaceChildren();
+  for (const p of state.players.filter(p => p.name.toLowerCase().includes(f)).slice(0, 300)) {
+    const tr = el("tr"), name = el("td", p.name);
+    if (p.bot) name.append(" ", el("span", "bot", "badge bot"));
+    if (p.muted) name.append(" ", el("span", "muet", "badge mute"));
+    const inv = p.inventory ? JSON.stringify(p.inventory) : "—";
+    tr.append(name, el("td", String(p.id), "mono"), el("td", p.position.map(n => n.toFixed(1)).join(", "), "mono"), el("td", inv, "mono"));
+    const actions = el("td");
+    actions.append(
+      button("Kick", "", "kick", () => { const r = prompt("Raison du kick de " + p.name + " ?", ""); if (r !== null) call("admin_kick", { player: p.name, reason: r }); }),
+      button("Ban", "danger", "ban", () => { const r = prompt("Raison du ban de " + p.name + " ? (définitif)", "triche"); if (r !== null) call("admin_ban", { player: p.name, reason: r }); }),
+      button("Mute 10 min", "", "mute", () => call("admin_mute", { player: p.name, seconds: 600, reason: "console web" })),
+      button("Rollback 5 min", "", "rollback", () => { if (confirm("Remettre " + p.name + " dans son état d'il y a 5 minutes ?")) call("admin_rollback", { player: p.name, seconds_ago: 300 }); }));
+    tr.append(actions); body.append(tr);
+  }
+  const sb = $("sanctions"); sb.replaceChildren();
+  if (!state.sanctions.length) sb.append(el("tr")).append(el("td", "Aucune sanction en cours.", "muted"));
+  for (const x of state.sanctions) {
+    const tr = el("tr"), who = el("td"); who.append(el("span", x.kind === "ban" ? "ban" : "muet", "badge " + x.kind), " " + x.player);
+    tr.append(who, el("td", x.reason), el("td", x.remaining || "définitif", "muted"));
+    const td = el("td"); td.append(button("Lever", "", x.kind === "ban" ? "ban" : "mute", () => call(x.kind === "ban" ? "admin_unban" : "admin_unmute", { player: x.player })));
+    tr.append(td); sb.append(tr);
+  }
+  const al = $("alerts"); al.replaceChildren();
+  for (const a of state.alerts.slice().reverse()) {
+    const d = el("div", undefined, "alert"); d.append(el("b", a.title + " ", "lvl-" + a.level), el("span", a.text), el("div", new Date(a.at * 1000).toLocaleTimeString() + (a.sent ? " · Discord ✓" : ""), "muted"));
+    al.append(d);
+  }
+}
+async function refresh() {
+  try { state = await api("/api/state"); $("app").style.display = "grid"; $("login").style.display = "none"; render(); }
+  catch (e) { if (token) toast(e.message); }
+}
+function showLogin() { $("app").style.display = "none"; $("login").style.display = "block"; }
+$("loginBtn").addEventListener("click", () => { token = $("token").value.trim(); localStorage.setItem("se_admin_token", token); refresh(); });
+$("announceBtn").addEventListener("click", () => { const m = $("announce").value.trim(); if (m) { call("admin_announce", { message: m }); $("announce").value = ""; } });
+$("filter").addEventListener("input", () => state && render());
+const fromHash = new URLSearchParams(location.hash.slice(1)).get("token");
+if (fromHash) { token = fromHash; localStorage.setItem("se_admin_token", token); history.replaceState(null, "", "/"); }
+if (token) refresh(); else showLogin();
+setInterval(() => { if (token && $("app").style.display !== "none") refresh(); }, 2000);
+</script>
+</body>
+</html>

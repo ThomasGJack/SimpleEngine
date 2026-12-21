@@ -146,10 +146,8 @@ impl GpuTimer {
             Some(Ok(())) => {
                 if let Ok(data) = self.readback.get_mapped_range(..) {
                     let mut ts = [0u64; 2];
-                    for (slot, chunk) in ts.iter_mut().zip(data.chunks_exact(8)) {
-                        let mut bytes = [0u8; 8];
-                        bytes.copy_from_slice(chunk);
-                        *slot = u64::from_le_bytes(bytes);
+                    for (slot, chunk) in ts.iter_mut().zip(data.as_chunks::<8>().0) {
+                        *slot = u64::from_le_bytes(*chunk);
                     }
                     // Horodatages invalides (pilote) : on garde l'ancienne valeur.
                     if ts[1] > ts[0] {

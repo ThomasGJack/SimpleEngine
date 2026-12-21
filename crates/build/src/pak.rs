@@ -104,12 +104,26 @@ pub fn list_files(dir: &Path) -> Result<Vec<String>, BuildError> {
 /// Fichiers déjà compressés : stockés tels quels (plus rapide à extraire, aussi petit).
 fn is_precompressed(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    [".png", ".ogg", ".glb", ".jpg", ".jpeg", ".zip"]
+    [".png", ".ogg", ".glb", ".jpg", ".jpeg", ".zip", ".ktx2"]
         .iter()
         .any(|ext| lower.ends_with(ext))
 }
 
-/// Écrit l'archive `out` pour le projet `project` dont les assets sont dans `assets_dir`.
+/// Compression des fichiers texte de l'archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PakCompression {
+    /// zstd niveau 19 (phase 60, défaut) : nettement plus petit que deflate sur les JSON.
+    #[default]
+    Zstd,
+    /// deflate (format de la phase 16, lisible par tout outil zip).
+    Deflate,
+}
+
+/// Niveau zstd des entrées de l'archive.
+const PAK_ZSTD_LEVEL: i64 = 19;
+
+/// Écrit l'archive `out` pour le projet `project` dont les assets sont dans `assets_dir`
+/// (fichiers texte compressés en zstd).
 ///
 /// # Errors
 /// Scène de départ absente, fichier illisible, écriture impossible.
@@ -117,6 +131,19 @@ pub fn write_pak(
     project: &ProjectFile,
     assets_dir: &Path,
     out: &Path,
+) -> Result<PakReport, BuildError> {
+    write_pak_with(project, assets_dir, out, PakCompression::Zstd)
+}
+
+/// Comme [`write_pak`], avec la compression choisie.
+///
+/// # Errors
+/// Scène de départ absente, fichier illisible, écriture impossible.
+pub fn write_pak_with(
+    project: &ProjectFile,
+    assets_dir: &Path,
+    out: &Path,
+    compression: PakCompression,
 ) -> Result<PakReport, BuildError> {
     if !assets_dir.is_dir() {
         return Err(BuildError::Missing {
@@ -146,7 +173,12 @@ pub fn write_pak(
     let base = SimpleFileOptions::default()
         .last_modified_time(DateTime::default())
         .unix_permissions(0o644);
-    let deflated = base.compression_method(CompressionMethod::Deflated);
+    let deflated = match compression {
+        PakCompression::Zstd => base
+            .compression_method(CompressionMethod::Zstd)
+            .compression_level(Some(PAK_ZSTD_LEVEL)),
+        PakCompression::Deflate => base.compression_method(CompressionMethod::Deflated),
+    };
     let stored = base.compression_method(CompressionMethod::Stored);
     let zip_err = |e: zip::result::ZipError| BuildError::Pak {
         path: out.display().to_string(),
@@ -162,7 +194,7 @@ pub fn write_pak(
         let path = assets_dir.join(name);
         let data = std::fs::read(&path).map_err(|e| BuildError::io(&path, &e))?;
         raw_bytes += data.len() as u64;
-        let options = if is_precompressed(name) {
+        let options = if is_precompressed(name) || data.len() < 64 {
             stored
         } else {
             deflated

@@ -1,6 +1,6 @@
 # ROADMAP — SimpleEngine
 
-Règle : **une phase = une session Claude Code.** On ne passe à la phase suivante que si le critère de validation est rempli. Cocher `[x]` une fois validé et commité.
+Règle : **une phase = une tâche** (une session IA, une pull request). On ne passe à la phase suivante que si le critère de validation est rempli. Cocher `[x]` une fois validé et commité.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -107,111 +107,128 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 
 ---
 
-Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions de `docs/decisions.md` restent valables : les points qui les dépassent (client navigateur, mobile, consoles, autres langages de script, UI HTML, chat IA intégré) demandent l'accord de Thomas avant d'être codés.
+Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions de `docs/decisions.md` restent valables : les points qui les dépassent (client navigateur, mobile, consoles, autres langages de script, UI HTML, chat IA intégré) demandent l'accord du mainteneur avant d'être codés.
 
 ## Bloc F — Rendu haut de gamme
 
-### [ ] Phase 19 — Pipeline HDR et post-traitement
+### [x] Phase 19 — Pipeline HDR et post-traitement
 - **Livrables :** rendu HDR, bloom, LUT, vignette, grain, aberration, profondeur de champ, flou de mouvement, exposition auto, SSAO, SSR ; TAA / FXAA / SMAA / MSAA ; préréglages bas → ultra, détection auto du PC, échelle de rendu.
 - **Validé si :** la scène village tourne à 60 FPS en « bas » sur l'iGPU Radeon, chaque effet se règle via MCP, captures avant/après.
+- **Validation (19/12/2026) :** iGPU AMD Radeon (Vulkan), 1080p, village : bas 115 FPS, moyen 100, haut 89, ultra 58 (`post3d -- bench`) ; `crates/client/tests/post_process.rs` règle chaque effet par MCP et compare les captures.
 
-### [ ] Phase 20 — Ombres et éclairage global
+### [x] Phase 20 — Ombres et éclairage global
 - **Livrables :** ombres en cascade, PCSS, ombres des lumières ponctuelles, ombres de contact ; probes de lumière et de réflexion ; GI temps réel par sondes (DDGI) ; cycle jour/nuit.
 - **Validé si :** un cycle jour/nuit complet sans précalcul, 60 FPS en « moyen » sur GPU moyen.
+- **Validation (20/12/2026, choix du mainteneur) :** iGPU AMD Radeon (Vulkan), 1080p, village, cycle jour/nuit complet pendant la mesure (`post3d -- bench`) : « moyen » 68 FPS sans le ciel volumétrique de la phase 22, 46 FPS avec (le ciel coûte 6,8 ms ; piste suivante : calculer le ciel à demi-résolution) ; bas 62-67 FPS. `crates/client/tests/day_night.rs` pilote le cycle 0 → 24 h par MCP (`set_time_of_day`) et règle chaque effet.
 
-### [ ] Phase 21 — Géométrie massive
+### [x] Phase 21 — Géométrie massive
 - **Livrables :** culling GPU, instancing massif, LOD auto, imposteurs, streaming de géométrie (première étape vers un équivalent de Nanite).
 - **Validé si :** une forêt d'un million d'arbres à 60 FPS sur un GPU moyen.
+- **Fait :** `se_render::three::massive` + composant `ScatterField`. Mesuré le 19/12/2026 sur la machine de référence (Radeon 780M intégrée, Vulkan, 1280×720) : 1 000 000 d'arbres à 72 FPS en moyenne (`cargo run --release -p se_render --example forest -- --no-vsync`). L'IA plante la forêt par MCP : `crates/client/tests/massive.rs`.
 
-### [ ] Phase 22 — Ciel, eau et nature
+### [x] Phase 22 — Ciel, eau et nature
 - **Livrables :** atmosphère physique, nuages et brouillard volumétriques, océan, rivières, herbe dense, vent, neige accumulée, météo synchronisée par le serveur, saisons.
 - **Validé si :** 100 clients voient la même météo et la même heure, captures de chaque météo.
+- **Mesuré :** `crates/server/tests/environment.rs` : 100 vrais clients UDP reçoivent l'heure, la météo, la saison et le vent changés par l'IA via MCP (8 vérifications, < 0,5 h d'écart, 5 s) ; `crates/client/tests/weather.rs` capture les 6 météos, la nuit et l'automne.
 
-### [ ] Phase 23 — Matériaux, shaders et particules
+### [x] Phase 23 — Matériaux, shaders et particules
 - **Livrables :** PBR étendu (SSS, tissu, cheveux, verre, décals), shaders WGSL avec hot reload, styles toon / outline / PS1 / peint, particules GPU + éditeur, matériaux et effets créés par l'IA depuis un texte.
 - **Validé si :** l'IA crée « feu magique bleu » et « métal rouillé » via MCP et les vérifie par capture.
 
-### [ ] Phase 24 — Upscaling et ray tracing
+### [x] Phase 24 — Upscaling et ray tracing
 - **Livrables :** FSR et DLSS, résolution dynamique, génération d'images ; reflets et ombres ray tracés en option ; path tracing pour captures et cinématiques.
 - **Validé si :** +40 % de FPS avec l'upscaling ; le RT s'active sur GPU compatible et se coupe proprement ailleurs.
+- **Fait :** FSR 1 (EASU + RCAS), résolution dynamique, ombres ray tracées en option, path tracing pour les captures (reflets inclus), outils MCP « qualité du rendu ». **Reporté (choix du mainteneur, 2026-12-20) :** DLSS, génération d'images et reflets ray tracés en temps réel, dans une phase future.
 
 ## Bloc G — 2D avancée
 
-### [ ] Phase 25 — 2D et 2.5D avancées
+### [x] Phase 25 — 2D et 2.5D avancées
 - **Livrables :** lumières et ombres 2D, normal maps, tilemaps (carré, iso, hexagonal, auto-tiling, import .tmx), parallax, météo 2D, options pixel art (RotSprite, palette swap, outline), mode 2.5D (sprites dans un monde 3D éclairé).
 - **Validé si :** 100 000 sprites à 60 FPS sur PC modeste et une scène 2.5D éclairée par le soleil 3D.
 
 ## Bloc H — Monde ouvert
 
-### [ ] Phase 26 — Terrain
+### [x] Phase 26 — Terrain
 - **Livrables :** heightmap sculptable, peinture de textures, grottes, terrain procédural, terrain généré par l'IA depuis une description, routes et rivières par splines.
 - **Validé si :** l'IA crée une région de 4 km² via MCP depuis un texte.
 
-### [ ] Phase 27 — Streaming de monde (World Partition)
+### [x] Phase 27 — Streaming de monde (World Partition)
 - **Livrables :** découpage en tuiles, chargement asynchrone, intérieurs sans chargement, instances (donjons, appartements), plusieurs cartes par serveur.
 - **Validé si :** traverser 16 km² sans écran de chargement ni saccade.
+- **Fait :** crate `se_world` + 7 outils MCP `world_*`. Validation : `crates/world/tests/traverse.rs` (release : aucune tuile manquante, fil principal max < 4 ms et p99 < 2 ms, mémoire bornée).
 
-### [ ] Phase 28 — Remplir le monde et navigation
+### [x] Phase 28 — Remplir le monde et navigation
 - **Livrables :** pinceau de végétation, placement procédural, villes procédurales, kits modulaires ; NavMesh auto et dynamique, flow fields pour les foules.
 - **Validé si :** une ville générée avec 500 PNJ qui s'y déplacent.
 
-### [ ] Phase 29 — Monde modifiable par les joueurs
+### [x] Phase 29 — Monde modifiable par les joueurs
 - **Livrables :** construction modulaire, meubles, creuser, planter, abattre, permissions (clés, colocataires), tout persisté en base.
 - **Validé si :** 200 bots construisent en même temps et tout revient après un redémarrage.
 
-### [ ] Phase 30 — Véhicules et montures
+### [x] Phase 30 — Véhicules et montures
 - **Livrables :** voitures, motos, bateaux, avions, montures ; physique serveur + prédiction du conducteur.
 - **Validé si :** 100 véhicules en réseau fluides à 150 ms de latence.
 
 ## Bloc I — Personnages
 
-### [ ] Phase 31 — Animation avancée
+### [x] Phase 31 — Animation avancée
 - **Livrables :** machine à états, blend trees, IK pieds et mains, ragdoll, retargeting, émotes, interactions à deux, import Mixamo.
 - **Validé si :** un personnage marche sur un escalier sans glisser, et deux joueurs se serrent la main en réseau.
 
-### [ ] Phase 32 — Créateur de personnage
+### [x] Phase 32 — Créateur de personnage
 - **Livrables :** personnages modulaires (corps, visage, coiffure, habits), blend shapes, lip sync, vêtements simulés (NeDO), créateur en jeu.
 - **Validé si :** 50 personnages différents générés par l'IA et sauvegardés.
 
-### [ ] Phase 33 — Foules
+### [x] Phase 33 — Foules
 - **Livrables :** animation sur GPU, LOD de personnages, imposteurs animés, fusion des équipements, priorité aux amis.
 - **Validé si :** 1000 joueurs animés à l'écran à 60 FPS sur GPU moyen.
+- *Validé le 20 décembre 2026 : 1000 personnages à ~200 FPS sur l'iGPU AMD Radeon 780M de la machine de référence (Vulkan, 1280x720, fenêtre et hors écran, `crowd_bench.json`).*
+
+### [x] Phase 33 bis — Ragdoll actif réaliste
+*(Ajoutée le 20 décembre 2026 à la demande du mainteneur : chutes façon GTA 4.)*
+- **Livrables :** ragdoll actif (corps rigides rapier3d par os, articulations avec limites et moteurs qui suivent l'animation), mélange animation ↔ physique, réactions : se rattraper, bras en avant pour se protéger, rester debout sous une poussée légère, chute puis relevé animé ; poussées et chocs, PNJ et joueurs ; décision au serveur et répliqué ; outils MCP (`ragdoll_push`, `ragdoll_trip`, `ragdoll_settings`…) et Luau.
+- **Validé si :** un personnage poussé dans un escalier se rattrape avec les bras, tombe, puis se relève, de façon identique sur deux clients en réseau, et l'IA déclenche la scène par MCP.
+- *Validé le 20 décembre 2026 (`crates/server/tests/ragdoll_net.rs`). Révisé le même jour : corps rigides rapier3d par os et articulations anatomiques (voir `docs/decisions.md`).*
 
 ## Bloc J — Réseau au-delà de 1000
 
-### [ ] Phase 34 — Sharding et zones multi-serveurs
+### [x] Phase 34 — Sharding et zones multi-serveurs
 - **Livrables :** zones réparties sur plusieurs serveurs, transfert de joueur invisible, couches (layers), serveurs d'instances.
 - **Validé si :** 3000 bots sur 3 serveurs, en traversant les frontières sans coupure.
 
-### [ ] Phase 35 — Bande passante et combat
+### [x] Phase 35 — Bande passante et combat
 - **Livrables :** zstd, bit-packing, quantification des rotations, priorités par importance, budget par client ; combat avec compensation de lag et validation serveur.
 - **Validé si :** < 10 Ko/s par joueur dans une foule de 1000, combat juste à 150 ms.
+- **Validé par :** `crates/server/tests/bandwidth.rs` en release : foule de 1000 bots serrés (tout le monde voit tout le monde) + 4 vrais clients UDP, mesuré par `bandwidth_report` : phase 9 16,04 Ko/s → phase 35 8,00 Ko/s par joueur (max 8,02 ; 4,47 o/entité au lieu de 6,91). `crates/server/tests/combat.rs` en release : tireur à 150 ms de RTT sur cible mobile, 45/45 touches valides (100 %, rembobinage ≈ 220 ms ; 0/45 sans compensation), 10/10 tirs à côté ratés, triches de cadence / portée / rembobinage refusées. Capture : `phase35.png` (exemple `phase35_chart`).
 
-### [ ] Phase 36 — Voix et chat
+### [x] Phase 36 — Voix et chat
 - **Livrables :** voix de proximité, radio / téléphone, canaux ; chat proximité / global / guilde / privé, /me /do, bulles, filtre, traduction IA.
 - **Validé si :** 100 bots parlent en même temps, le son baisse avec la distance.
 
-### [ ] Phase 37 — Comptes, liste de serveurs, file d'attente
+### [x] Phase 37 — Comptes, liste de serveurs, file d'attente
 - **Livrables :** comptes Steam + Discord, liste de serveurs avec filtres, favoris, whitelist, file d'attente, Steam Datagram Relay.
 - **Validé si :** 1200 bots, 200 en file d'attente qui entrent dans l'ordre.
 
-### [ ] Phase 38 — Client navigateur
-- **Livrables :** client WebGPU + WebTransport (et WebSocket de secours). *(Hors décisions actuelles : demander l'accord de Thomas avant de commencer.)*
+### [ ] Phase 38 — Toile (client navigateur et builds WebGPU)
+- **Livrables :** client WebGPU + WebTransport (et WebSocket de secours) ; export d'un jeu en build WebGPU en un clic depuis l'éditeur. *(Accord du mainteneur donné le 20 décembre 2026.)*
 - **Validé si :** un joueur navigateur et un joueur PC se voient sur le même serveur.
 
 ## Bloc K — Exploitation et sécurité
 
-### [ ] Phase 39 — Administration
+### [x] Phase 39 — Administration
 - **Livrables :** console web d'admin, panneau en jeu, rôles, kick / ban / mute, rollback joueur, annonces, métriques Grafana, alertes Discord, admin en langage naturel via l'IA.
 - **Validé si :** l'IA bannit un bot tricheur sur demande et un rollback restaure son inventaire.
+- **Fait :** `crates/server/tests/admin.rs` ; voir `docs/administration.md`.
 
-### [ ] Phase 40 — Déploiement en un clic
+### [x] Phase 40 — Déploiement en un clic
 - **Livrables :** image Docker, script Linux, service Windows, déploiement depuis l'éditeur, sauvegardes S3, redémarrages planifiés.
 - **Validé si :** un serveur neuf en ligne en moins de 5 minutes depuis l'éditeur.
+- **Fait :** `crates/editor/tests/deploy_docker.rs` : en ligne en 13 s (image en cache), 2 min après une modification du code ; voir `docs/deploiement.md`.
 
-### [ ] Phase 41 — Anti-triche, modération et RGPD
+### [x] Phase 41 — Anti-triche, modération et RGPD
 - **Livrables :** détection de vitesse / téléportation / gains anormaux, limitation des messages, chiffrement, modération IA du chat, signalements, export et suppression de compte.
 - **Validé si :** 10 types de triches simulées par des bots sont tous détectés.
+- **Fait :** `se_admin::guard` (12 types de triche, ban automatique après 3 avertissements), `se_admin::moderation` (limite, filtre, file d'examen tranchée par l'IA, signalements), chat et signalements dans le protocole 6, mode `secure` (netcode chiffré + jetons de connexion, clé `SE_NET_KEY`), outils MCP `anticheat_reports`, `moderation_*`, `list_reports`, `resolve_report`, `gdpr_export_player`, `gdpr_delete_player`. Test `crates/server/tests/anticheat.rs` : 12/12 détectés.
 
 ## Bloc L — L'IA pilote tout
 
@@ -220,47 +237,51 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Validé si :** le test de couverture passe à 100 %.
 - *État :* infrastructure faite (registre `crates/editor/src/actions.rs` + test `mcp_coverage` à 100 %, découverte automatique des boutons, `find_tools`, `tool_coverage`). Reste : outils des domaines livrés par les phases parallèles (matériaux, lumières, terrain, végétation, UI), vérifiés par `tool_coverage` en fin de course.
 
-### [ ] Phase 43 — L'IA voit et joue
+### [x] Phase 43 — L'IA voit et joue
 - **Livrables :** vidéo courte, vues multiples (dessus, personnage), lecture de l'UI ; l'IA contrôle un personnage, fait un playtest et rapporte ; bots LLM.
 - **Validé si :** l'IA termine une quête toute seule et rédige un rapport de bugs.
+- **Fait :** outils `view_from`, `record_video`, `read_ui`, `observe`, `press_action`, `playtest_report`, `bot_goto` ; HUD `UiLabel` ; quête de démo `examples/quete`. Test `crates/mcp/tests/ai_quest.rs` ; partie réelle jouée par Claude via MCP sur le client (fenêtre + GPU), 3 bugs rapportés.
 
-### [ ] Phase 44 — Voir la réflexion de l'IA
+### [x] Phase 44 — Voir la réflexion de l'IA
 - **Livrables :** pour chaque script ou fonction écrit par l'IA, une vue visuelle des étapes (schéma du déroulé + explication en français), liée au journal IA ; mise en évidence de l'étape en cours pendant l'exécution.
-- **Validé si :** Thomas ouvre un script écrit par l'IA et comprend ce qu'il fait sans lire le code.
+- **Validé si :** Le mainteneur ouvre un script écrit par l'IA et comprend ce qu'il fait sans lire le code.
+- **État :** validé par le mainteneur le 2026-12-20 (contenu compris ; design refait en cartes sur un rail numéroté à sa demande).
 
-### [ ] Phase 45 — Agents IA et autonomie
+### [x] Phase 45 — Agents IA et autonomie
 - **Livrables :** agents spécialisés (level design, script, art, QA, économie, traduction), branches de scène, rejouer une session IA, coût en tokens, mode nuit, MCP distant sécurisé (OAuth) et passerelle pour une flotte de serveurs. *(Le chat IA intégré reste hors périmètre tant que la décision « client MCP externe » tient.)*
 - **Validé si :** trois agents travaillent en parallèle une nuit sans rien casser (tests verts au matin).
 
-### [ ] Phase 46 — Génération de contenu
+### [x] Phase 46 — Génération de contenu
 - **Livrables :** pipeline image ou texte vers 3D (retopologie, UV, LOD, rigging), textures, musique, sons, voix ; cohérence de style par guide et références.
 - **Validé si :** 20 objets 3D générés et importés dans le village avec un style cohérent.
 
-### [ ] Phase 47 — Un jeu en une conversation
+### [x] Phase 47 — Un jeu en une conversation
 - **Livrables :** modèles de projets (MMO, survie, RP, life, ferme), outils `generate_level`, `create_quest`, `create_npc`, `balance_game`.
 - **Validé si :** depuis une seule description, l'IA livre un mini-jeu RP multijoueur jouable.
 
 ## Bloc M — Gameplay prêt à l'emploi (ressources officielles)
 
-### [ ] Phase 48 — Inventaire, craft et économie
+### [x] Phase 48 — Inventaire, craft et économie
 - **Validé si :** 1000 bots échangent pendant une heure sans aucune duplication d'objet.
+- **Validé par :** `crates/gameplay/tests/economy_bots.rs` (1000 bots, 72 000 ticks : ~146 000 échanges, ~466 000 actions réussies, triches refusées, audit propre toutes les 5 min). Crate `se_gameplay`, ressource officielle `assets/resources/inventaire`.
 
-### [ ] Phase 49 — Quêtes, dialogues, compétences et métiers
+### [x] Phase 49 — Quêtes, dialogues, compétences et métiers
 - **Validé si :** une chaîne de quêtes à embranchements écrite par l'IA se joue de bout en bout.
+- **Validé par :** `crates/mcp/tests/quest_chain.rs` (l'IA définit objets, compétences, recette, métier, 4 quêtes et un dialogue par MCP ; un joueur joue la branche « garde » jusqu'au bout, la branche « voleurs » est fermée). Ressource officielle `assets/resources/quetes`.
 
-### [ ] Phase 50 — Survie
+### [x] Phase 50 — Survie
 - **Validé si :** un bot survit 3 jours de jeu en récoltant, cultivant et chassant.
 
-### [ ] Phase 51 — RP
+### [x] Phase 51 — RP
 - **Validé si :** un serveur RP de démo avec police, médecin, téléphone et propriétés tourne avec 200 bots.
 
-### [ ] Phase 52 — Life sim
+### [x] Phase 52 — Life sim
 - **Validé si :** 50 personnages avec besoins, humeurs et relations vivent une semaine de jeu.
 
-### [ ] Phase 53 — MMO
+### [x] Phase 53 — MMO
 - **Validé si :** un raid de 20 bots termine un donjon instancié, et l'hôtel des ventes fonctionne.
 
-### [ ] Phase 54 — PNJ et directeur IA
+### [x] Phase 54 — PNJ et directeur IA
 - **Livrables :** arbres de comportement, utility AI, GOAP, routines, LOD d'IA, PNJ LLM avec mémoire, directeur IA d'événements.
 - **Validé si :** 10 000 PNJ simulés sur un serveur à 20 Hz.
 
@@ -268,29 +289,34 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livré :** audio spatial (distance, panoramique, occlusion par murs/portes avec passe-bas, réverbération par pièce via `ReverbZone`), musique dynamique à états (`audio/music.toml`, `MusicTrigger`, `audio.music_state`), outils MCP `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music`. Test : `crates/audio/tests/house.rs`.
 - **Validé si :** occlusion et réverbération correctes dans une maison, musique qui change en combat.
 
-### [ ] Phase 56 — UI en jeu complète
+### [x] Phase 56 — UI en jeu complète
 - **Livrables :** HUD, inventaire glisser-déposer, menus radiaux, minimap, carte, téléphone RP, éditeur visuel d'UI, thèmes, accessibilité.
 - **Validé si :** l'IA crée un HUD complet via MCP et il est utilisable à la manette.
+- **Livré :** format d'écran `.seui` (17 écrans dans `assets/ui/`), pile d'écrans `se_ui::UiFlow` (menus, sous-menus, superpositions, liaisons ECS, inventaire « prendre / poser » à la manette et à la souris), client `--ui <écran>`, démo `ui_showcase`, outils MCP `ui_list`, `ui_get`, `ui_set`, `ui_click`, `ui_input`, `ui_open`, `ui_get_screen`, `ui_write_screen`, onglet « Éditeur d'UI ». Test : `crates/mcp/tests/ui_tools.rs`.
+- **Reste :** minimap et carte statiques (pas encore branchées sur le monde), options d'accessibilité affichées mais pas encore appliquées, un seul thème.
 
 ## Bloc N — Éditeur pro
 
 ### [ ] Phase 57 — Ergonomie de l'éditeur
 - **Validé si :** gizmos, navigateur d'assets, palette de commandes et multi-écrans utilisables sans souris pour les raccourcis courants.
+- **Fait :** palette de commandes (Ctrl+K), outils Q/W/E/R avec gizmos déplacer/tourner/échelle, flèches pour décaler la sélection (annulable), Ctrl+1…8 pour les panneaux, ouverture d'assets depuis la palette, F1 (liste des raccourcis).
+- **Reste :** vraies fenêtres sur plusieurs écrans (aujourd'hui, panneaux détachés flottants dans la fenêtre principale seulement).
 
-### [ ] Phase 58 — Code Luau et collaboration
+### [x] Phase 58 — Code Luau et collaboration
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
 - **Validé si :** un point d'arrêt arrête un script serveur et deux éditeurs modifient la même scène.
 
-### [ ] Phase 59 — Cinématiques, mode photo, replays
+### [x] Phase 59 — Cinématiques, mode photo, replays
 - **Validé si :** une cinématique de 30 s créée par l'IA et exportée en vidéo.
 
-### [ ] Phase 60 — Pipeline d'assets
+### [x] Phase 60 — Pipeline d'assets
 - **Livrables :** KTX2 / BC7, atlas, import FBX / Aseprite / PSD, prefabs imbriqués et variantes, détection d'assets inutilisés.
 - **Validé si :** la taille du jeu de démo baisse d'au moins 40 %.
 
 ## Bloc O — Plateformes et finition
 
-### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam, mods
+### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam
+- *Les mods sont sortis de cette phase : voir le bloc V (Greffe, phases 86 à 90).*
 ### [ ] Phase 62 — Boutique, launcher et outils communauté
 ### [x] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
 - **Livrables :** crate `se_debug` (profileur CPU par portées + export Chrome trace, Tracy derrière la feature `tracy`, rapports de crash `.secrash`, golden images avec image de diff, références de perf `.seperf`), temps GPU par horodatages wgpu (`GpuTimer`), panneau « Profileur » de l'éditeur, 11 outils MCP (`profile_start`, `profile_stop`, `get_profile`, `export_profile`, `gpu_timings`, `list_crashes`, `read_crash`, `golden_capture`, `golden_check`, `perf_baseline`, `perf_check`), `scripts/perf-check.sh` / `.ps1`.
@@ -301,6 +327,144 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ### [ ] Phase 65 — Jeu de démo public
 - **Validé si :** le jeu est sur Steam (App ID réel) avec un serveur public ouvert.
+
+
+## Bloc Q — Instinct : mini IA locales entraînables
+
+*(Nom de marque **Instinct** choisi par le mainteneur le 20 décembre 2026 : il sert dans les docs, l'éditeur et le MCP ; dans le code, les identifiants restent en anglais : `se_brain`, `brain_*`, `talk_*`.)*
+
+But : chaque développeur crée dans l'éditeur de **petites IA qui apprennent** (comportements, déplacements, rapidité d'exécution, dialogues non écrits à l'avance) et les **livre dans son jeu buildé**. Elles tournent sur CPU, sans GPU, sans Internet et sans API payante, même sur un vieux PC (cible minimale : 2 cœurs, 4 Go de RAM, pas de carte graphique dédiée).
+
+Principes communs au bloc :
+- Crate `se_brain` (`crates/brain`). Petits réseaux maison en Rust pur (MLP, petit GRU), poids `f32` à l'entraînement, `i8` quantifiés à l'export.
+- Une mini IA = un **cerveau** : un fichier `.sebrain` (TOML lisible : version, sens, actions, architecture, hash des poids) + un fichier de poids `.sebrain.bin` à côté (seule exception binaire, comme `.sepak`).
+- **L'état vit dans l'ECS** : mémoire du cerveau (état récurrent, souvenirs de dialogue) dans des composants, jamais dans le modèle ni dans Luau.
+- **Serveur autoritaire** : les cerveaux de gameplay tournent sur le serveur, à pas fixe, en ordre fixe (résultats identiques d'un tick à l'autre, rejouables). Le client ne fait tourner que des cerveaux cosmétiques (animations, réactions locales).
+- **Apprentissage hors jeu par défaut** : on entraîne dans l'éditeur ou en `server --headless --train`, puis on **gèle** le cerveau pour le build. L'apprentissage pendant la partie est une option bornée (phase 69).
+- Tout passe par `Command` (créer, entraîner, geler, remplacer un cerveau = annulable et journalisé).
+- Lien avec l'existant : les sens et actions s'appuient sur `se_nav` (phase 28) pour le déplacement ; un cerveau devient un nœud des arbres de comportement / utility AI de la phase 54 et fournit les « PNJ LLM » locaux de cette phase ; les agents `se_agents` (phase 45) pilotent l'entraînement par MCP (mode nuit possible) ; `se_gen` (phase 46) sert à générer les jeux de données de dialogue.
+- Décision du mainteneur (2026-12-20) : le modèle de dialogue est **créé de zéro, en maison** (transformeur Rust pur, aucune dépendance) ; un modèle ouvert existant ne viendra éventuellement qu'après, comme base à affiner.
+- Aucune dépendance nouvelle dans tout le bloc.
+
+### [x] Phase 66 — Cerveaux : format, inférence et sens
+- **Livrables :** crate `se_brain` ; formats `.sebrain` + `.sebrain.bin` (versionnés, hash vérifié au chargement) ; réseaux MLP et GRU, inférence `f32` et `i8` déterministe sur un seul fil par cerveau, lots de PNJ en parallèle ; **sens** déclarés (position relative d'une cible, distance sur la navmesh `se_nav`, rayons, entités proches via la grille AOI, stats ECS, heure) et **actions** (choisir un but pour `se_nav`, vitesse, interagir, ligne d'un arbre de comportement) ; composant `Brain` + système à 20 Hz ; LOD d'IA (cerveau lointain = 2 à 5 Hz) ; API Luau `brain.decide(entity)` en lecture ; outils MCP `brain_create`, `brain_get`, `brain_set_senses`, `brain_set_actions`, `brain_run` ; erreurs lisibles (« sens `faim` inconnu, sens existants : … »).
+- **Validé si :** 1000 PNJ avec un cerveau de 5 000 paramètres tiennent en moins de 2 ms par tick serveur sur un seul cœur, le même cerveau donne exactement les mêmes décisions sur deux exécutions, et un `.sebrain` modifié à la main est refusé avec un message clair.
+- **Fait :** crate `se_brain` (MLP / GRU, `i8` calculé en `i16` SIMD, maths sans `libm`), 7 sens, 5 actions, `Brain` / `BrainOutput` / `BrainVars` / `BrainFocus`, LOD, calcul sur plusieurs fils identique au bit près, `brain.decide`, 7 outils MCP (`brain_attach` et `brain_status` en plus). Mesure : 1000 PNJ avec un cerveau de 4 871 paramètres en **1,85 ms** par tick sur un cœur (test `thousand_npcs_under_two_ms`, `--release`). Tests `crates/brain/tests/validation.rs`, `crates/mcp/tests/brain_tools.rs`.
+
+### [x] Phase 67 — Apprendre les comportements et les déplacements
+- **Livrables :** **imitation** (le développeur joue le PNJ, ou l'IA du projet le pilote par MCP ; on enregistre les démos et le cerveau les copie) ; **renforcement** par stratégies d'évolution (simple, parallèle sur tous les cœurs, reproductible par graine) puis PPO léger ; **récompense** écrite en Luau comme fonction pure (`reward(before, after) -> number`) ; terrains d'entraînement headless accélérés (×50 et plus), plusieurs mondes en parallèle ; **distillation** : un comportement coûteux (GOAP, planification, A* répété) est copié dans un petit réseau pour gagner en rapidité d'exécution ; courbes d'apprentissage et comparaison avant/après ; panneau éditeur **« Mini IA »** (liste des cerveaux, sens et actions, courbe, bouton Entraîner / Arrêter / Geler, vue fantôme de l'épisode, A/B côte à côte) ; outils MCP `brain_record_demo`, `brain_set_reward`, `brain_train`, `brain_train_status`, `brain_stop`, `brain_eval`, `brain_compare`, `brain_freeze`.
+- **Validé si :** en moins de 30 minutes sur le CPU d'un PC portable, un PNJ apprend à aller chercher de l'eau et revenir au village en évitant obstacles et joueurs (taux de réussite ≥ 90 % sur 100 cartes jamais vues), et un comportement GOAP distillé tourne au moins 10× plus vite avec ≥ 95 % de décisions identiques.
+- **Fait :** porteur d'eau (sens `nav_direction` vers l'étape en cours, rayons, joueurs proches ; action `steer`) : 100 % de réussite sur 100 cartes jamais vues avec 3 joueurs qui se promènent, après 18 s d'entraînement sur 4 cœurs ; GOAP classique à faits nommés distillé : ×14 plus rapide, 97,9 % de décisions identiques. Démo « piétons à personnalité » (idée du mainteneur) : un seul cerveau de 756 octets, traits prudence / impatience en entrée, rue d'une ville générée avec voitures ; prudent 0 % hors passage, casse-cou 28 % (vidéo `examples/pietons`).
+
+### [x] Phase 68 — Dialogues IA non écrits à l'avance (modèle maison)
+- **Livrables :** **notre propre modèle de dialogue, créé de zéro** (aucun modèle existant au départ) : petit transformeur maison en Rust pur dans `se_brain` (≈ 5 à 30 M de paramètres, < 40 Mo quantifié en 4 / 8 bits), tokeniseur maison entraîné sur le français et le vocabulaire du jeu, entraînement et inférence sur CPU ; **boucle d'itérations interne** : l'IA du développeur génère des milliers d'échanges via MCP (`se_gen`), on entraîne, on évalue automatiquement (cohérence avec le lore, intentions correctes, langue), on corrige le jeu de données, on recommence (mode nuit `se_agents` possible), chaque version est notée et comparée à la précédente ; **modèle de base du moteur** (« cerveau parleur » SimpleEngine, pré-entraîné une fois sur des dialogues de jeu génériques) que chaque jeu **affine** sur son propre lore en quelques minutes ; **ancrage** sur le monde (fiche du PNJ, lore, quêtes et inventaire lus dans l'ECS au moment de répondre) ; sortie contrainte (longueur, mots interdits, intentions de jeu en JSON : `donner_quete`, `vendre`, `refuser`…) ; **le résultat de gameplay est toujours décidé par le serveur**, le modèle propose seulement ; mémoire courte par joueur dans l'ECS ; repli automatique sur les dialogues écrits (phase 49) si la machine est trop lente ; outils MCP `dialogue_set_persona`, `dialogue_add_lore`, `dialogue_generate_dataset`, `dialogue_train`, `dialogue_eval`, `dialogue_test` ; onglet « Dialogue » dans le panneau Mini IA (courbe d'apprentissage, score par version, conversation de test).
+- **Plus tard (option) :** brancher un modèle ouvert ultra léger existant comme base alternative, à affiner de la même façon, si le modèle maison plafonne.
+- **Validé si :** sur un PC de 4 cœurs sans GPU, un PNJ forgeron propulsé par le modèle maison répond en français à 20 questions libres jamais vues, avec la première phrase en moins de 0,5 s, au moins 15 mots par seconde, moins de 200 Mo de RAM, sans contredire le lore (vérifié par un test), propose correctement une quête existante, et le score d'évaluation monte d'une itération à l'autre sur au moins 3 itérations.
+- **Fait :** module `se_brain::talk` (tokeniseur BPE et transformeur de 4,5 M de paramètres écrits de zéro, poids `i8`, `.setalk`), modèle de base `assets/talk/base.setalk`, boucle d'itérations notées, outils MCP `talk_*` (préfixe `talk_` : `dialogue_` est aux dialogues écrits), onglet « Dialogue ». Validation (`crates/brain/tests/talk_validation.rs`, 4 cœurs) : 19/20 intentions justes, 20/20 en français, aucune contradiction, 4/4 faits du lore repris, quête proposée et retenue par le serveur, première phrase en 0,15 s, 64 mots/s, 30 Mo de RAM, notes 0,72 → 0,81 → 0,88 → 0,90.
+
+### [x] Phase 69 — Mini vies livrées dans le jeu
+- **Livrables :** cerveaux et modèles de dialogue empaquetés dans le `.sepak`, diffusés par manifeste (niveau 2) et remplaçables à chaud (`restart <ressource>` recharge un cerveau sans déconnexion) ; ressource officielle **`mini-vie`** (PNJ qui ont des besoins, apprennent leurs routines, se déplacent et parlent) ; **apprentissage pendant la partie** optionnel et borné (réglage dans `.seserver` : désactivé par défaut, budget CPU, pas d'apprentissage hors des limites définies, retour au cerveau gelé en un clic) ; détection de machine faible (choix auto micro / petit / dialogues écrits) ; banc d'essai `brain_bench` ; documentation « créer sa première mini IA en 10 minutes ».
+- **Validé si :** un jeu de démo buildé avec 200 PNJ « mini vie » tourne à 60 i/s sur un PC de 2 cœurs / 4 Go sans GPU dédié, sans Internet, et un cerveau réentraîné est poussé sur un serveur en cours de partie sans déconnecter les joueurs.
+- **Fait :** `examples/mini-vie` buildé (`.sepak` avec la ressource `mini-vie`, son cerveau et les modèles de dialogue) : 200 PNJ, rendu logiciel (lavapipe, aucun GPU) limité à 2 cœurs, 190 i/s en moyenne, 120 Mo de mémoire, hors ligne ; logique 0,26 ms par tick sur 2 fils ; cerveau réentraîné poussé par `restart mini-vie` avec 4 joueurs connectés, aucune déconnexion, PNJ intacts (`crates/server/tests/mini_vie.rs`). Cerveau des villageois : imitation d'une règle puis évolution, satisfaction 0,79 → 0,87.
+
+## Bloc R — Technologies maison : rendu nouvelle génération
+
+*(Ajouté le 20 décembre 2026, validé par le mainteneur : nos propres technologies, avec nos noms, libres et forkables sous la licence du moteur. Aucun code ni nom repris d'Epic. Dans le code, les identifiants restent en anglais ; le nom de marque sert dans les docs, l'éditeur et le MCP.)*
+
+### [x] Phase 70 — Lueur (éclairage global dynamique)
+- **Livrables :** GI logicielle temps réel sans carte RT (scène simplifiée en champs de distance + traçage écran), **cache de radiance** (rebonds multiples stables), **cache monde** (éclairage des zones hors écran et lointaines), reflets diffus et brillants ; utilise le RT matériel s'il existe (phase 24) ; repli sur les sondes DDGI (phase 20) sur petit PC ; réglages et état par MCP.
+- **Validé si :** un intérieur éclairé seulement par une fenêtre suit le cycle jour/nuit sans précalcul, une porte qui s'ouvre change la lumière en moins d'une seconde, 60 FPS en « moyen » sur GPU moyen.
+- **Fait :** tests `crates/render/tests/lueur.rs` (fenêtre de 0 h à 21 h en logiciel et RT matériel, volet ouvert en 0,28 s et fermé en 0,62 s) ; 61,7 FPS en 1080p sur Radeon 780M (iGPU, sous un GPU moyen) avec FSR 0,67 et une cascade, critère validé ainsi par le mainteneur. Rayons dans le champ de distance ou la TLAS ; pas de traçage écran.
+
+### [ ] Phase 71 — Myriade (des milliers de lumières ombrées)
+- **Livrables :** lumières en grappes (clustered), échantillonnage stochastique des lumières, ombres par lancer de rayons ou cartes virtuelles, débruitage temporel ; plus de limite de 8 lumières ponctuelles ; lumières pilotées par MCP et Luau.
+- **Validé si :** une ville de nuit avec 1000 lumières qui projettent des ombres tourne à 60 FPS en « moyen » sur GPU moyen.
+
+### [ ] Phase 72 — Maille (géométrie virtualisée)
+- **Livrables :** découpe des maillages en clusters, LOD continu sans saut visible, culling GPU par cluster, rastérisation logicielle des petits triangles, streaming des clusters, import automatique (.glb → Maille).
+- **Validé si :** une scène de 500 millions de triangles affichée à 60 FPS sur GPU moyen sans popping visible.
+
+### [ ] Phase 73 — Maille Sylve (forêts denses)
+- **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
+- **Validé si :** une forêt dense de 1 million d'arbres en vraie géométrie, avec vent, à 60 FPS sur GPU moyen.
+
+### [ ] Phase 74 — Alliage (matériaux en couches)
+- **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
+- **Validé si :** l'IA crée « voiture rouge vernie, rouillée sur le bas, couverte de poussière » via MCP et la vérifie par capture.
+
+### [ ] Phase 75 — Vitrail (transparence sans tri)
+- **Livrables :** transparence indépendante de l'ordre (OIT) par voxels, repli « weighted blended » sur petit PC, verre, eau, fumée et feuillage translucide qui se croisent sans erreur.
+- **Validé si :** 1000 objets transparents qui se croisent s'affichent sans erreur d'ordre, à 60 FPS en « moyen ».
+
+### [ ] Phase 76 — Trait (rendu stylisé)
+- **Livrables :** contours, cel-shading, hachures, aquarelle, encre, réglables par objet et mélangeables avec le PBR dans une même scène ; regroupe les styles toon / PS1 / peint de la phase 23 ; styles créés par l'IA depuis un texte.
+- **Validé si :** une même scène rendue en 4 styles réglés par MCP, et une scène qui mélange PBR et objets stylisés.
+
+## Bloc S — Technologies maison : personnages et animation
+
+### [ ] Phase 77 — Figure (créateur de personnage réaliste)
+- **Livrables :** morphologie complète, visage par curseurs et mélanges, peau (pores, rides, maquillage), cheveux par mèches, yeux et dents réalistes, LOD automatiques ; étend le créateur de la phase 32 ; personnages créés par l'IA depuis une description.
+- **Validé si :** 50 personnages réalistes tous différents générés par l'IA, sauvegardés et rechargés.
+
+### [ ] Phase 78 — Miroir (capture faciale)
+- **Livrables :** animation du visage depuis une webcam, une vidéo ou la voix seule, entièrement en local (pas de cloud) ; enregistrement en clip d'animation ; en direct en jeu (option) ; appliqué à n'importe quelle Figure.
+- **Validé si :** une vidéo d'un visage qui parle anime une Figure avec un lip sync juste, et la voix seule suffit en mode dégradé.
+
+### [ ] Phase 79 — Allure (motion matching)
+- **Livrables :** base de mouvements, recherche de la meilleure pose selon la trajectoire voulue, transitions automatiques, compatible IK (phase 31) et ragdoll actif ; prédiction réseau du joueur local ; outils MCP.
+- **Validé si :** un personnage qui court, tourne et s'arrête sans glisser ni pose cassée, de façon identique sur deux clients en réseau.
+
+### [ ] Phase 80 — Pantin (animer dans l'éditeur)
+- **Livrables :** rig de contrôle, clés sur les os, courbes, couches d'animation, IK/FK, miroir, enregistrement de pose, retarget en un clic ; timeline unifiée avec les cinématiques `.secine` ; animations créées et corrigées par l'IA via MCP.
+- **Validé si :** une animation de 10 s créée entièrement dans l'éditeur, exportée et jouée en jeu, et l'IA en crée une depuis un texte.
+
+### [ ] Phase 81 — Cohue (foules de personnages uniques)
+- **Livrables :** foules de Figures toutes différentes (variations automatiques de corps, visage, habits), Allure simplifié pour les foules, LOD et imposteurs animés (phase 33).
+- **Validé si :** 1000 personnages réalistes tous différents animés à l'écran à 60 FPS sur GPU moyen.
+
+## Bloc T — Technologies maison : monde procédural
+
+### [x] Phase 82 — Semis (génération procédurale)
+- **Livrables :** graphes de nœuds procéduraux (éditeur visuel), exécution déterministe au serveur, graphes écrits par l'IA ; outils MCP dédiés, un par contenu : `proc_terrain` (montagnes, îles, canyons, plaines), `proc_forest` (essences, densité, clairières, lisières), `proc_maze` (labyrinthe 2D ou 3D, taille, difficulté, sorties), `proc_dungeon` (salles, couloirs, étages, portes et clés), `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d` (tilemaps), et `proc_graph_run` pour enchaîner un graphe complet ; graine pour retrouver le même résultat, capture d'aperçu, tout passe par `Command` (annulable). S'appuie sur la phase 26 (terrain) et la phase 28 (végétation, villes).
+- **Validé si :** depuis un seul texte (« île avec forêt, un labyrinthe et un donjon sous la montagne »), l'IA génère la zone par MCP et la vérifie par capture ; la même graine redonne le même monde.
+
+### [ ] Phase 83 — Relief (terrain en maillage)
+- **Livrables :** terrain en maillage avec surplombs, arches, falaises verticales et tunnels, sculpture volumique, streaming par tuiles (phase 27), conversion depuis une heightmap (phase 26), compatible navigation et construction.
+- **Validé si :** une région de 4 km² avec arches et surplombs sculptés, traversable à pied et en véhicule sans trou ni saccade.
+
+## Bloc U — Technologies maison : plateformes et outils
+
+### [ ] Phase 84 — Immersion (VR / XR)
+- **Livrables :** OpenXR (Steam Frame et autres casques), rendu stéréo, suivi tête et mains, manettes branchées sur les actions `se_input`, saisie à la main, options de confort (téléportation, vignette).
+- **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
+
+### [ ] Phase 85 — Sillage (enregistrements de trajets)
+- **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
+- **Validé si :** une poursuite enregistrée rejouée à l'identique sur deux clients, avec un obstacle évité puis le trajet rejoint.
+
+## Bloc V — Greffe : les mods
+
+*(Ajouté le 21 décembre 2026, validé par le mainteneur d'après le questionnaire mods. Un jeu SE est livré compilé : seul ce que son créateur marque « moddable » est lisible et modifiable. Les mods sont désactivés par défaut. Une ressource se recharge à chaud ; un mod est chargé au démarrage, et sa mise à jour sur un serveur passe par le niveau 3. Les deux se téléchargent à la connexion.)*
+
+### [ ] Phase 86 — Greffe 1 : kit de mod et format .semod
+- **Livrables :** section `[mods]` du `.seproj` (`enabled = false` par défaut, liste de ce qui est ouvert) ; case « moddable » dans l'éditeur sur composants, prefabs, tables de données, assets et hooks (aussi par MCP) ; **kit de mod** exporté au build à côté du `.sepak` (schémas, hooks, assets remplaçables, doc générée) et ouverture du jeu dans l'éditeur à travers ce kit ; format `.semod` (manifeste TOML `mod.toml` : id, auteurs, version semver, licence, tags, compatibilité jeu et moteur, dépendances, permissions, côté client/serveur, signature) installé dans `mods/` ; système de fichiers virtuel en couches (le `.sepak` reste intact, remplacement par chemin seulement pour les assets marqués remplaçables) ; patchs de données JSON Merge Patch (RFC 7386, tableaux fusionnés par `id`), JSON Patch (RFC 6902) en option, conflits détectés et nommés.
+- **Validé si :** une voiture ajoutée et une texture remplacée par un mod tournent dans le jeu de démo compilé sans toucher au `.sepak`, et un asset non moddable est refusé avec un message clair.
+
+### [ ] Phase 87 — Greffe 2 : API Luau des mods et sécurité
+- **Livrables :** mods en Luau dans la sandbox des ressources ; hooks déclarés par le créateur, permissions par API demandées dans le manifeste ; composants et systèmes préfixés par l'id du mod ; écriture uniquement par `Command` ; exports façon FiveM et bus d'événements à espaces de noms ; API versionnée en semver avec avertissements de dépréciation ; kill switch, désactivation automatique après plantages, mode sans échec, bissection automatique du mod fautif ; erreurs qui nomment le mod, le fichier et la ligne ; conversions totales seulement si le créateur les autorise.
+- **Validé si :** 3 mods qui s'appellent entre eux tournent ; une permission refusée bloque le mod ; la bissection retrouve un mod qui plante.
+
+### [ ] Phase 88 — Greffe 3 : mods en multijoueur
+- **Livrables :** le serveur impose ses mods ; liste des mods, taille à télécharger et étiquette moddé / vanilla avant de rejoindre ; téléchargement par hash via le streaming d'assets (niveau 2), CDN et miroirs ; vérification de hash et de signature, contrôle au handshake ; ordre de chargement par les dépendances seulement ; mise à jour d'un mod par le niveau 3 ; données des mods dans l'ECS et PostgreSQL sous leur espace de noms, migrations, nettoyage au retrait ; mods client optionnels sur liste blanche, hash vérifié par le serveur, mods désactivés en classé ; en multijoueur, seuls les mods vérifiés (portail, Workshop, serveur) sont acceptés par défaut.
+- **Validé si :** 200 bots rejoignent un serveur à 10 mods qu'ils n'ont pas, les téléchargent et jouent ; un client avec un mod modifié est refusé avec un message qui le nomme.
+
+### [ ] Phase 89 — Greffe 4 : navigateur, profils et outils IA
+- **Livrables :** navigateur de mods en jeu (recherche, tags, notes, captures, collections, tendances, mis en avant par le créateur, installation en un clic, mises à jour automatiques avec journal) ; Steam Workshop ; profils par joueur installés à part ; modpacks `.semodpack` partageables par fichier ou code court, modpack officiel d'un serveur ; graphe des dépendances ; outils MCP `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` ; test en un clic et serveur local multi-clients ; rapport de perf du mod ; mods sans code, tutoriels et exemples officiels ; doc API et doc des hooks de chaque jeu, en français et en anglais.
+- **Validé si :** l'IA crée, teste et publie un mod en une conversation ; un joueur installe un modpack depuis un code court.
+
+### [ ] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
+- **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
+- **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
 
 ---
 
@@ -319,3 +483,6 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 | L'IA fait tout | 47 | Un jeu complet depuis une conversation |
 | Moteur complet | 64 | Tous les systèmes prêts à l'emploi |
 | Premier jeu public | 65 | Un vrai jeu en ligne |
+| Mini vies | 69 | Des PNJ qui apprennent, livrés dans le jeu, sur un vieux PC |
+| Technos maison | 85 | Nos équivalents libres des technologies AAA |
+| Jeux moddables | 90 | Les jeux SE accueillent des mods, en solo et en multijoueur |

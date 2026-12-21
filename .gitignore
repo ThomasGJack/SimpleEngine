@@ -20,3 +20,4 @@ Thumbs.db
 
 # Références de performance propres à chaque machine (scripts/perf-check)
 /perf/
+__pycache__/

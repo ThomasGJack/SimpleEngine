@@ -42,6 +42,17 @@ pub enum NetError {
         /// Noms disponibles.
         known: String,
     },
+    /// Phase 34 : transfert impossible (joueur ou bot inconnu, adresse manquante…).
+    #[error("transfert impossible : {0}")]
+    Handoff(String),
+    /// Valeur refusée (budget hors limites, joueur inconnu…).
+    #[error("{what} : {reason}")]
+    InvalidValue {
+        /// Ce qui est refusé.
+        what: String,
+        /// Pourquoi, et ce qui existe.
+        reason: String,
+    },
 }
 
 impl NetError {

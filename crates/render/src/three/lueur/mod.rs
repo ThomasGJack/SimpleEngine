@@ -1,0 +1,1611 @@
+//! Phase 70 — **Lueur** : éclairage global dynamique, sans précalcul, avec ou sans carte RT.
+//!
+//! - **Scène simplifiée en champs de distance** : chaque modèle statique reçoit au
+//!   chargement un petit champ de distance ([`MeshField`]) ; à chaque changement (objet qui
+//!   bouge, porte, caméra qui change de cellule), les champs des instances sont assemblés
+//!   sur le GPU dans 1 à 3 volumes emboîtés autour de la caméra ([`LueurLayout`]).
+//! - **Cache monde** : chaque voxel de surface garde la lumière qu'il renvoie, pour ses
+//!   6 faces (un mur éclairé dehors ne fait pas briller l'intérieur) : soleil avec ombre,
+//!   lumières ponctuelles, lumière indirecte. Il couvre ce qui est hors écran et loin.
+//! - **Cache de radiance** : une grille de sondes par volume (16 × 8 × 16) lance des rayons
+//!   et lit le cache monde là où ils touchent ; irradiance et visibilité (distances
+//!   moyennes) sont mélangées dans le temps avec un temps de réponse en secondes. Les
+//!   rebonds multiples viennent de la boucle cache monde → sondes → cache monde.
+//! - **RT matériel** (phase 24) : s'il existe, les rayons des sondes et les ombres du cache
+//!   monde passent par la TLAS (triangles exacts) ; sinon, marche dans le champ de distance.
+//! - Le shader PBR lit l'irradiance (reflets diffus) et, si demandé, lance un rayon dans le
+//!   champ pour les reflets brillants (le SSR de la phase 19 garde la main à l'écran).
+//!
+//! Sur petit PC (préréglage « bas »), Lueur est coupée et les sondes DDGI de la phase 20
+//! servent de repli.
+
+mod field;
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+use glam::{IVec3, Mat4, Vec3};
+
+pub use field::{FIELD_MAX_RES, MeshField};
+
+use super::post::{Lueur, LueurMode};
+use super::renderer::ModelInstance;
+use crate::GpuContext;
+
+/// Voxels d'un volume de la scène (x, y, z).
+pub const LUEUR_FIELD_DIMS: [u32; 3] = [64, 32, 64];
+/// Sondes d'un volume (x, y, z) ; une sonde tous les [`LUEUR_PROBE_STEP`] voxels.
+pub const LUEUR_PROBE_DIMS: [u32; 3] = [16, 8, 16];
+/// Écart entre deux sondes, en voxels du volume.
+pub const LUEUR_PROBE_STEP: u32 = 4;
+/// Nombre maximal de volumes emboîtés (chacun 4 fois plus grand que le précédent).
+pub const LUEUR_MAX_CASCADES: u32 = 3;
+/// Rayons par sonde au plus.
+pub const LUEUR_MAX_RAYS: u32 = 64;
+/// Itérations d'une capture isolée (sans historique) : autant de rebonds.
+pub const LUEUR_CAPTURE_ITERATIONS: u32 = 16;
+
+const PROBES_PER_CASCADE: u32 = LUEUR_PROBE_DIMS[0] * LUEUR_PROBE_DIMS[1] * LUEUR_PROBE_DIMS[2];
+const VOXELS_PER_CASCADE: u32 = LUEUR_FIELD_DIMS[0] * LUEUR_FIELD_DIMS[1] * LUEUR_FIELD_DIMS[2];
+const TILE: u32 = 8;
+const ATLAS_SIZE: (u32, u32) = (
+    LUEUR_PROBE_DIMS[0] * LUEUR_PROBE_DIMS[1] * TILE,
+    LUEUR_PROBE_DIMS[2] * LUEUR_MAX_CASCADES * TILE,
+);
+/// Épaississement des surfaces dans le champ assemblé (voxels) : un mur fin reste
+/// détecté même par un rayon qui l'effleure dans un volume grossier.
+const THICKEN: f32 = 0.35;
+/// Seuil de contact d'un rayon (voxels).
+const HIT: f32 = 0.25;
+/// Marge autour de la boîte de chaque instance (voxels) : au-delà, le vide.
+const MARGIN: f32 = 4.0;
+/// Pas maximal d'un rayon.
+const MAX_STEPS: f32 = 64.0;
+/// Voxels assemblés au plus par reconstruction (protège les très grosses scènes).
+/// Durée (s) de la convergence accélérée après un changement de la scène.
+const FAST_CONVERGENCE_TIME: f32 = 0.5;
+const MAX_SPLAT_VOXELS: u32 = 16 * 1024 * 1024;
+/// Taille d'un emplacement de paramètres (tampon à décalage dynamique).
+const PARAM_STRIDE: u64 = 512;
+/// Emplacements : image courante + itérations d'une capture isolée.
+const PARAM_SLOTS: u64 = LUEUR_CAPTURE_ITERATIONS as u64 + 1;
+
+/// Format de la texture du champ assemblé : distance (m) + couleur de surface.
+const FIELD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const CACHE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
+const ATLAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// Un volume de la scène autour de la caméra.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LueurCascade {
+    /// Coin minimal (m), multiple de l'écart entre sondes.
+    pub origin: Vec3,
+    /// Côté d'un voxel (m).
+    pub voxel: f32,
+    /// Coordonnée monde, en sondes, de la première sonde.
+    pub base: IVec3,
+}
+
+impl LueurCascade {
+    /// Écart entre deux sondes (m).
+    #[must_use]
+    pub fn spacing(&self) -> f32 {
+        self.voxel * LUEUR_PROBE_STEP as f32
+    }
+
+    /// Taille du volume (m).
+    #[must_use]
+    pub fn extent(&self) -> Vec3 {
+        Vec3::new(
+            LUEUR_FIELD_DIMS[0] as f32,
+            LUEUR_FIELD_DIMS[1] as f32,
+            LUEUR_FIELD_DIMS[2] as f32,
+        ) * self.voxel
+    }
+
+    /// Vrai si `p` est dans le volume.
+    #[must_use]
+    pub fn contains(&self, p: Vec3) -> bool {
+        let max = self.origin + self.extent();
+        p.cmpge(self.origin).all() && p.cmple(max).all()
+    }
+}
+
+/// Disposition des volumes emboîtés autour d'un point (CPU, testable).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LueurLayout {
+    /// Volumes, du plus fin au plus grossier.
+    pub cascades: Vec<LueurCascade>,
+}
+
+impl LueurLayout {
+    /// Volumes centrés sur `eye` (un peu plus de place au-dessus qu'en dessous), calés sur
+    /// la grille des sondes : ils ne bougent que d'une sonde entière à la fois.
+    #[must_use]
+    pub fn around(eye: Vec3, voxel_size: f32, count: u32) -> Self {
+        let count = count.clamp(1, LUEUR_MAX_CASCADES);
+        let mut cascades = Vec::with_capacity(count as usize);
+        let mut voxel = voxel_size.max(0.01);
+        for _ in 0..count {
+            let spacing = voxel * LUEUR_PROBE_STEP as f32;
+            let extent = Vec3::new(
+                LUEUR_FIELD_DIMS[0] as f32,
+                LUEUR_FIELD_DIMS[1] as f32,
+                LUEUR_FIELD_DIMS[2] as f32,
+            ) * voxel;
+            let wanted = eye - extent * Vec3::new(0.5, 0.4, 0.5);
+            let base = (wanted / spacing).floor();
+            let base = if base.is_finite() { base } else { Vec3::ZERO };
+            cascades.push(LueurCascade {
+                origin: base * spacing,
+                voxel,
+                base: base.as_ivec3(),
+            });
+            voxel *= 4.0;
+        }
+        Self { cascades }
+    }
+}
+
+/// État de Lueur après la dernière image (outil MCP `get_lueur`, éditeur).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LueurStats {
+    /// Actif dans la dernière image.
+    pub active: bool,
+    /// « matériel » (RT, TLAS), « logiciel » (champ de distance) ou « coupé ».
+    pub tracing: &'static str,
+    /// Pourquoi ce mode (RT absent, forcé…).
+    pub reason: String,
+    /// Volumes : (coin minimal, côté d'un voxel).
+    pub cascades: Vec<(Vec3, f32)>,
+    /// Sondes mises à jour par image.
+    pub probes: u32,
+    /// Rayons des sondes par image.
+    pub rays_per_frame: u32,
+    /// Modèles qui ont un champ de distance.
+    pub fields: u32,
+    /// Instances assemblées dans le champ de la scène (dernière reconstruction).
+    pub instances: u32,
+    /// Voxels écrits par la dernière reconstruction.
+    pub splat_voxels: u32,
+    /// Reconstructions du champ de la scène depuis la création.
+    pub rebuilds: u64,
+    /// La dernière image a reconstruit le champ (scène ou caméra qui a bougé).
+    pub rebuilt_last_frame: bool,
+    /// Poids de la nouvelle valeur des sondes dans la dernière image.
+    pub blend: f32,
+    /// Itérations de la dernière image (1 en continu, plus pour une capture isolée).
+    pub iterations: u32,
+}
+
+impl LueurStats {
+    /// Version JSON (outil MCP `get_lueur`).
+    #[must_use]
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "active": self.active,
+            "tracing": self.tracing,
+            "reason": self.reason,
+            "cascades": self
+                .cascades
+                .iter()
+                .map(|(origin, voxel)| serde_json::json!({
+                    "origin": [origin.x, origin.y, origin.z],
+                    "voxel_size": voxel,
+                    "size_m": [
+                        voxel * LUEUR_FIELD_DIMS[0] as f32,
+                        voxel * LUEUR_FIELD_DIMS[1] as f32,
+                        voxel * LUEUR_FIELD_DIMS[2] as f32,
+                    ],
+                }))
+                .collect::<Vec<_>>(),
+            "probes": self.probes,
+            "rays_per_frame": self.rays_per_frame,
+            "fields": self.fields,
+            "instances": self.instances,
+            "splat_voxels": self.splat_voxels,
+            "rebuilds": self.rebuilds,
+            "rebuilt_last_frame": self.rebuilt_last_frame,
+            "blend": self.blend,
+            "iterations": self.iterations,
+        })
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct LueurParams {
+    cascades: [[f32; 4]; 3],
+    bases: [[i32; 4]; 3],
+    sun_dir: [f32; 4],
+    sun_color: [f32; 4],
+    sky: [f32; 4],
+    ground: [f32; 4],
+    settings: [f32; 4],
+    misc: [f32; 4],
+    frame: [u32; 4],
+    jobs: [u32; 4],
+    points: [[f32; 4]; 16],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SplatRaw {
+    inv: [[f32; 4]; 4],
+    fwd: [[f32; 4]; 4],
+    dims: [u32; 4],
+    scale_tint: [f32; 4],
+    box_min: [i32; 4],
+    box_size: [i32; 4],
+}
+
+/// Champ d'un modèle rangé dans le tampon GPU.
+struct FieldSlot {
+    field: MeshField,
+    offset: u32,
+}
+
+/// Lumière de l'image utile à Lueur (fournie par le moteur de rendu).
+pub(crate) struct LueurLight {
+    pub sun_dir: Vec3,
+    pub sun_color: Vec3,
+    pub sun_on: bool,
+    pub sky: Vec3,
+    pub points: Vec<(Vec3, f32, Vec3)>,
+}
+
+/// Ressources lourdes, créées à la première image où Lueur est actif.
+struct Resources {
+    params: wgpu::Buffer,
+    keys: wgpu::Buffer,
+    probes: wgpu::Buffer,
+    rays: wgpu::Buffer,
+    field_view: wgpu::TextureView,
+    cache_view: wgpu::TextureView,
+    irr_a: wgpu::Texture,
+    irr_a_view: wgpu::TextureView,
+    irr_b: wgpu::Texture,
+    irr_b_view: wgpu::TextureView,
+    vis_a: wgpu::Texture,
+    vis_a_view: wgpu::TextureView,
+    vis_b: wgpu::Texture,
+    vis_b_view: wgpu::TextureView,
+    _field: wgpu::Texture,
+    _cache: wgpu::Texture,
+}
+
+/// Pipelines d'une variante (logicielle ou RT).
+struct Variant {
+    light: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    trace: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+}
+
+/// Liaisons de Lueur pour le shader PBR (vraies ressources ou remplaçants 1×1).
+pub(crate) struct LueurBindings<'a> {
+    pub params: &'a wgpu::Buffer,
+    pub field: &'a wgpu::TextureView,
+    pub cache: &'a wgpu::TextureView,
+    pub irr: &'a wgpu::TextureView,
+    pub vis: &'a wgpu::TextureView,
+    pub probes: &'a wgpu::Buffer,
+    pub sampler: &'a wgpu::Sampler,
+}
+
+struct Dummies {
+    params: wgpu::Buffer,
+    probes: wgpu::Buffer,
+    field: wgpu::TextureView,
+    cache: wgpu::TextureView,
+    atlas: wgpu::TextureView,
+    _textures: Vec<wgpu::Texture>,
+}
+
+/// Lueur côté GPU : champs des modèles, volumes, caches et passes de calcul.
+pub(crate) struct LueurRenderer {
+    fields: Vec<Option<FieldSlot>>,
+    fields_dirty: bool,
+    mesh_fields: wgpu::Buffer,
+    mesh_fields_len: u64,
+    splats: wgpu::Buffer,
+    splats_len: u64,
+    sampler: wgpu::Sampler,
+    dummies: Dummies,
+    res: Option<Resources>,
+    clear: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    splat: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    finalize: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    relocate: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    blend: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    software: Variant,
+    hardware: Option<Variant>,
+    layout: Option<LueurLayout>,
+    scene_hash: u64,
+    frame: u32,
+    stats: LueurStats,
+    /// Vue de diagnostic : `SE_LUEUR_DEBUG=1` irradiance indirecte seule, `2` cache monde.
+    debug_view: u32,
+    /// Temps restant (s) de convergence accélérée après un changement de la scène.
+    fast_time: f32,
+}
+
+/// Source WGSL des passes de Lueur (avec rayons logiciels ou RT matériel).
+pub(crate) fn compute_source(hardware: bool) -> String {
+    let body = include_str!("lueur.wgsl").replacen(
+        "//#lueur_trace",
+        if hardware {
+            include_str!("trace_rt.wgsl")
+        } else {
+            include_str!("trace_sdf.wgsl")
+        },
+        1,
+    );
+    let source = format!("{}\n{}", include_str!("common.wgsl"), body);
+    if hardware {
+        format!("enable wgpu_ray_query;\n{source}")
+    } else {
+        source
+    }
+}
+
+/// Déclarations du PBR (groupe 0, liaisons 13 à 19) suivies des fonctions communes.
+pub(crate) fn pbr_block() -> String {
+    format!(
+        "@group(0) @binding(13) var<uniform> lueur: LueurParams;\n\
+         @group(0) @binding(14) var lueur_field: texture_3d<f32>;\n\
+         @group(0) @binding(15) var lueur_cache: texture_3d<u32>;\n\
+         @group(0) @binding(16) var lueur_irr: texture_2d<f32>;\n\
+         @group(0) @binding(17) var lueur_vis: texture_2d<f32>;\n\
+         @group(0) @binding(18) var<storage, read> lueur_probes: array<ProbeState>;\n\
+         @group(0) @binding(19) var lueur_sampler: sampler;\n{}",
+        include_str!("common.wgsl")
+    )
+}
+
+/// Entrées de disposition du PBR pour Lueur (liaisons 13 à 19).
+pub(crate) fn pbr_layout_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
+    let f = wgpu::ShaderStages::FRAGMENT;
+    vec![
+        uniform(13, f),
+        texture(
+            14,
+            f,
+            wgpu::TextureSampleType::Float { filterable: true },
+            wgpu::TextureViewDimension::D3,
+        ),
+        texture(
+            15,
+            f,
+            wgpu::TextureSampleType::Uint,
+            wgpu::TextureViewDimension::D3,
+        ),
+        texture(
+            16,
+            f,
+            wgpu::TextureSampleType::Float { filterable: true },
+            wgpu::TextureViewDimension::D2,
+        ),
+        texture(
+            17,
+            f,
+            wgpu::TextureSampleType::Float { filterable: true },
+            wgpu::TextureViewDimension::D2,
+        ),
+        storage(18, f, true),
+        wgpu::BindGroupLayoutEntry {
+            binding: 19,
+            visibility: f,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        },
+    ]
+}
+
+fn uniform(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<LueurParams>() as u64),
+        },
+        count: None,
+    }
+}
+
+fn texture(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    sample_type: wgpu::TextureSampleType,
+    view_dimension: wgpu::TextureViewDimension,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn storage(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    read_only: bool,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn storage_texture(
+    binding: u32,
+    format: wgpu::TextureFormat,
+    view_dimension: wgpu::TextureViewDimension,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::StorageTexture {
+            access: wgpu::StorageTextureAccess::WriteOnly,
+            format,
+            view_dimension,
+        },
+        count: None,
+    }
+}
+
+/// Liaisons utilisées par une passe de calcul (numéros de `lueur.wgsl`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Params,
+    Keys,
+    MeshFields,
+    Splats,
+    FieldOut,
+    Field,
+    Sampler,
+    Irr,
+    Vis,
+    Probes,
+    ProbesRw,
+    CacheOut,
+    Cache,
+    RaysRw,
+    RaysRo,
+    IrrOut,
+    VisOut,
+    Tlas,
+}
+
+impl Slot {
+    fn binding(self) -> u32 {
+        match self {
+            Slot::Params => 0,
+            Slot::Keys => 1,
+            Slot::MeshFields => 2,
+            Slot::Splats => 3,
+            Slot::FieldOut => 5,
+            Slot::Field => 6,
+            Slot::Sampler => 7,
+            Slot::Irr => 8,
+            Slot::Vis => 9,
+            Slot::Probes => 10,
+            Slot::ProbesRw => 11,
+            Slot::CacheOut => 12,
+            Slot::Cache => 13,
+            Slot::RaysRw => 14,
+            Slot::RaysRo => 15,
+            Slot::IrrOut => 16,
+            Slot::VisOut => 17,
+            Slot::Tlas => 18,
+        }
+    }
+
+    fn entry(self) -> wgpu::BindGroupLayoutEntry {
+        let c = wgpu::ShaderStages::COMPUTE;
+        let b = self.binding();
+        let float3 = wgpu::TextureSampleType::Float { filterable: true };
+        match self {
+            Slot::Params => wgpu::BindGroupLayoutEntry {
+                binding: b,
+                visibility: c,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(
+                        std::mem::size_of::<LueurParams>() as u64
+                    ),
+                },
+                count: None,
+            },
+            Slot::Keys | Slot::ProbesRw | Slot::RaysRw => storage(b, c, false),
+            Slot::MeshFields | Slot::Splats | Slot::Probes | Slot::RaysRo => storage(b, c, true),
+            Slot::FieldOut => storage_texture(b, FIELD_FORMAT, wgpu::TextureViewDimension::D3),
+            Slot::CacheOut => storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3),
+            Slot::IrrOut | Slot::VisOut => {
+                storage_texture(b, ATLAS_FORMAT, wgpu::TextureViewDimension::D2)
+            }
+            Slot::Field => texture(b, c, float3, wgpu::TextureViewDimension::D3),
+            Slot::Cache => texture(
+                b,
+                c,
+                wgpu::TextureSampleType::Uint,
+                wgpu::TextureViewDimension::D3,
+            ),
+            Slot::Irr | Slot::Vis => texture(b, c, float3, wgpu::TextureViewDimension::D2),
+            Slot::Sampler => wgpu::BindGroupLayoutEntry {
+                binding: b,
+                visibility: c,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            Slot::Tlas => wgpu::BindGroupLayoutEntry {
+                binding: b,
+                visibility: c,
+                ty: wgpu::BindingType::AccelerationStructure {
+                    vertex_return: false,
+                },
+                count: None,
+            },
+        }
+    }
+}
+
+const CLEAR_SLOTS: &[Slot] = &[Slot::Params, Slot::Keys];
+const SPLAT_SLOTS: &[Slot] = &[Slot::Params, Slot::Keys, Slot::MeshFields, Slot::Splats];
+const FINALIZE_SLOTS: &[Slot] = &[Slot::Params, Slot::Keys, Slot::FieldOut];
+const LIGHT_SLOTS: &[Slot] = &[
+    Slot::Params,
+    Slot::Field,
+    Slot::Sampler,
+    Slot::Irr,
+    Slot::Vis,
+    Slot::Probes,
+    Slot::CacheOut,
+];
+const RELOCATE_SLOTS: &[Slot] = &[Slot::Params, Slot::Field, Slot::Sampler, Slot::ProbesRw];
+const TRACE_SLOTS: &[Slot] = &[
+    Slot::Params,
+    Slot::Field,
+    Slot::Sampler,
+    Slot::Probes,
+    Slot::Cache,
+    Slot::RaysRw,
+];
+const BLEND_SLOTS: &[Slot] = &[
+    Slot::Params,
+    Slot::Irr,
+    Slot::Vis,
+    Slot::Probes,
+    Slot::RaysRo,
+    Slot::IrrOut,
+    Slot::VisOut,
+];
+
+fn with_tlas(slots: &[Slot]) -> Vec<Slot> {
+    let mut v = slots.to_vec();
+    v.push(Slot::Tlas);
+    v
+}
+
+fn pass(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    entry: &str,
+    slots: &[Slot],
+) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+    let label = format!("se_render.lueur_{entry}");
+    let entries: Vec<_> = slots.iter().map(|s| s.entry()).collect();
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some(&label),
+        entries: &entries,
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(&label),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(&label),
+        layout: Some(&pipeline_layout),
+        module,
+        entry_point: Some(entry),
+        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        cache: None,
+    });
+    (layout, pipeline)
+}
+
+fn make_texture(
+    device: &wgpu::Device,
+    label: &str,
+    size: (u32, u32, u32),
+    dimension: wgpu::TextureDimension,
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: size.2,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension,
+        format,
+        usage,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    (texture, view)
+}
+
+fn buffer(
+    device: &wgpu::Device,
+    label: &str,
+    size: u64,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size.max(16),
+        usage,
+        mapped_at_creation: false,
+    })
+}
+
+impl Resources {
+    fn new(device: &wgpu::Device) -> Self {
+        let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let params = buffer(
+            device,
+            "se_render.lueur_params",
+            PARAM_STRIDE * PARAM_SLOTS,
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        );
+        let keys = buffer(
+            device,
+            "se_render.lueur_keys",
+            u64::from(VOXELS_PER_CASCADE * LUEUR_MAX_CASCADES) * 4,
+            storage,
+        );
+        let probe_count = u64::from(PROBES_PER_CASCADE * LUEUR_MAX_CASCADES);
+        let probes = buffer(device, "se_render.lueur_probes", probe_count * 32, storage);
+        let rays = buffer(
+            device,
+            "se_render.lueur_rays",
+            probe_count * u64::from(LUEUR_MAX_RAYS) * 16,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        );
+        let [fx, fy, fz] = LUEUR_FIELD_DIMS;
+        let (field, field_view) = make_texture(
+            device,
+            "se_render.lueur_field",
+            (fx, fy * LUEUR_MAX_CASCADES, fz),
+            wgpu::TextureDimension::D3,
+            FIELD_FORMAT,
+            wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let (cache, cache_view) = make_texture(
+            device,
+            "se_render.lueur_cache",
+            // 6 faces de radiance puis 6 faces d'irradiance indirecte (lue par le PBR).
+            (fx * 3, fy * LUEUR_MAX_CASCADES, fz * 4),
+            wgpu::TextureDimension::D3,
+            CACHE_FORMAT,
+            wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let read = wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let write = wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC;
+        let atlas = (ATLAS_SIZE.0, ATLAS_SIZE.1, 1);
+        let d2 = wgpu::TextureDimension::D2;
+        let (irr_a, irr_a_view) =
+            make_texture(device, "se_render.lueur_irr", atlas, d2, ATLAS_FORMAT, read);
+        let (irr_b, irr_b_view) = make_texture(
+            device,
+            "se_render.lueur_irr_next",
+            atlas,
+            d2,
+            ATLAS_FORMAT,
+            write,
+        );
+        let (vis_a, vis_a_view) =
+            make_texture(device, "se_render.lueur_vis", atlas, d2, ATLAS_FORMAT, read);
+        let (vis_b, vis_b_view) = make_texture(
+            device,
+            "se_render.lueur_vis_next",
+            atlas,
+            d2,
+            ATLAS_FORMAT,
+            write,
+        );
+        Self {
+            params,
+            keys,
+            probes,
+            rays,
+            field_view,
+            cache_view,
+            irr_a,
+            irr_a_view,
+            irr_b,
+            irr_b_view,
+            vis_a,
+            vis_a_view,
+            vis_b,
+            vis_b_view,
+            _field: field,
+            _cache: cache,
+        }
+    }
+}
+
+/// Plus petite échelle d'une matrice (longueur minimale des axes) : distances sûres.
+fn min_scale(m: &Mat4) -> f32 {
+    m.x_axis
+        .truncate()
+        .length()
+        .min(m.y_axis.truncate().length())
+        .min(m.z_axis.truncate().length())
+}
+
+impl LueurRenderer {
+    pub fn new(gpu: &GpuContext, ray_query: bool) -> Self {
+        let device = &gpu.device;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.lueur"),
+            source: wgpu::ShaderSource::Wgsl(compute_source(false).into()),
+        });
+        let software = Variant {
+            light: pass(device, &module, "light", LIGHT_SLOTS),
+            trace: pass(device, &module, "trace", TRACE_SLOTS),
+        };
+        let hardware = ray_query.then(|| {
+            let rt = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("se_render.lueur_rt"),
+                source: wgpu::ShaderSource::Wgsl(compute_source(true).into()),
+            });
+            Variant {
+                light: pass(device, &rt, "light", &with_tlas(LIGHT_SLOTS)),
+                trace: pass(device, &rt, "trace", &with_tlas(TRACE_SLOTS)),
+            }
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.lueur_sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let dummy_tex = |label, dim, format, size: (u32, u32, u32)| {
+            make_texture(
+                device,
+                label,
+                size,
+                dim,
+                format,
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            )
+        };
+        let (t1, field) = dummy_tex(
+            "se_render.lueur_dummy_field",
+            wgpu::TextureDimension::D3,
+            FIELD_FORMAT,
+            (1, 1, 1),
+        );
+        let (t2, cache) = dummy_tex(
+            "se_render.lueur_dummy_cache",
+            wgpu::TextureDimension::D3,
+            CACHE_FORMAT,
+            (1, 1, 1),
+        );
+        let (t3, atlas) = dummy_tex(
+            "se_render.lueur_dummy_atlas",
+            wgpu::TextureDimension::D2,
+            ATLAS_FORMAT,
+            (1, 1, 1),
+        );
+        let dummies = Dummies {
+            params: buffer(
+                device,
+                "se_render.lueur_dummy_params",
+                std::mem::size_of::<LueurParams>() as u64,
+                wgpu::BufferUsages::UNIFORM,
+            ),
+            probes: buffer(device, "se_render.lueur_dummy_probes", 32, storage),
+            field,
+            cache,
+            atlas,
+            _textures: vec![t1, t2, t3],
+        };
+        Self {
+            fields: Vec::new(),
+            fields_dirty: false,
+            mesh_fields: buffer(device, "se_render.lueur_mesh_fields", 16, storage),
+            mesh_fields_len: 16,
+            splats: buffer(device, "se_render.lueur_splats", 256, storage),
+            splats_len: 256,
+            sampler,
+            dummies,
+            res: None,
+            clear: pass(device, &module, "clear", CLEAR_SLOTS),
+            splat: pass(device, &module, "splat", SPLAT_SLOTS),
+            finalize: pass(device, &module, "finalize", FINALIZE_SLOTS),
+            relocate: pass(device, &module, "relocate", RELOCATE_SLOTS),
+            blend: pass(device, &module, "blend", BLEND_SLOTS),
+            software,
+            hardware,
+            layout: None,
+            scene_hash: 0,
+            frame: 0,
+            fast_time: 0.0,
+            debug_view: match std::env::var("SE_LUEUR_DEBUG").as_deref() {
+                Ok("1") => 16,
+                Ok("2") => 32,
+                _ => 0,
+            },
+            stats: LueurStats {
+                tracing: "coupé",
+                ..LueurStats::default()
+            },
+        }
+    }
+
+    /// Calcule le champ de distance d'un modèle qui vient d'être chargé (indice = `ModelId`).
+    pub fn add_model(&mut self, model: u32, data: &super::model::ModelData) {
+        let index = model as usize;
+        if self.fields.len() <= index {
+            self.fields.resize_with(index + 1, || None);
+        }
+        self.fields[index] =
+            MeshField::from_model(data).map(|field| FieldSlot { field, offset: 0 });
+        self.fields_dirty = true;
+    }
+
+    /// Champ de distance d'un modèle (diagnostic, tests).
+    pub fn field(&self, model: u32) -> Option<&MeshField> {
+        self.fields.get(model as usize)?.as_ref().map(|s| &s.field)
+    }
+
+    /// État après la dernière image.
+    pub fn stats(&self) -> &LueurStats {
+        &self.stats
+    }
+
+    /// Le RT matériel est-il possible pour Lueur ?
+    pub fn hardware_available(&self) -> bool {
+        self.hardware.is_some()
+    }
+
+    /// Mode de traçage choisi pour ces réglages : `true` = RT matériel.
+    pub fn wants_hardware(&self, settings: &Lueur) -> bool {
+        match settings.mode {
+            LueurMode::Software => false,
+            LueurMode::Auto | LueurMode::Hardware => self.hardware.is_some(),
+        }
+    }
+
+    /// Liaisons pour le shader PBR.
+    pub fn bindings(&self) -> LueurBindings<'_> {
+        match &self.res {
+            Some(r) => LueurBindings {
+                params: &r.params,
+                field: &r.field_view,
+                cache: &r.cache_view,
+                irr: &r.irr_a_view,
+                vis: &r.vis_a_view,
+                probes: &r.probes,
+                sampler: &self.sampler,
+            },
+            None => LueurBindings {
+                params: &self.dummies.params,
+                field: &self.dummies.field,
+                cache: &self.dummies.cache,
+                irr: &self.dummies.atlas,
+                vis: &self.dummies.atlas,
+                probes: &self.dummies.probes,
+                sampler: &self.sampler,
+            },
+        }
+    }
+
+    /// Lueur coupée : l'état le dit (les ressources restent pour une reprise rapide).
+    pub fn disable(&mut self, queue: &wgpu::Queue, reason: &str) {
+        if self.stats.active
+            && let Some(res) = &self.res
+        {
+            // Le PBR lit les options dans l'emplacement 0 : « inactif ».
+            queue.write_buffer(&res.params, 0, &[0u8; std::mem::size_of::<LueurParams>()]);
+        }
+        if !self.stats.active && self.stats.reason == reason {
+            return;
+        }
+        self.stats = LueurStats {
+            tracing: "coupé",
+            reason: reason.to_owned(),
+            fields: self.fields.iter().filter(|f| f.is_some()).count() as u32,
+            rebuilds: self.stats.rebuilds,
+            ..LueurStats::default()
+        };
+        self.layout = None;
+    }
+
+    /// Prépare et lance les passes de Lueur pour cette image. Renvoie `true` si les
+    /// ressources viennent d'être créées (les groupes du PBR sont à refaire).
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        settings: &Lueur,
+        eye: Vec3,
+        light: &LueurLight,
+        instances: &[&ModelInstance],
+        timing: (f32, bool),
+        tlas: Option<&wgpu::Tlas>,
+    ) -> bool {
+        let (dt, continuous) = timing;
+        let device = &gpu.device;
+        let created = self.res.is_none();
+        if created {
+            self.res = Some(Resources::new(device));
+        }
+        self.upload_fields(gpu);
+        let layout = LueurLayout::around(eye, settings.voxel_size, settings.cascades);
+
+        // Instances assemblées : opaques, non animées, avec un champ.
+        let mut hasher = DefaultHasher::new();
+        let mut included: Vec<(&ModelInstance, &FieldSlot)> = Vec::new();
+        for instance in instances {
+            if instance
+                .material
+                .as_ref()
+                .is_some_and(super::material::MaterialOverride::is_transparent)
+            {
+                continue;
+            }
+            let Some(slot) = self
+                .fields
+                .get(instance.model.0 as usize)
+                .and_then(Option::as_ref)
+            else {
+                continue;
+            };
+            if !instance.transform.is_finite() {
+                continue;
+            }
+            instance.model.0.hash(&mut hasher);
+            for v in instance.transform.to_cols_array() {
+                v.to_bits().hash(&mut hasher);
+            }
+            let tint = instance
+                .material
+                .as_ref()
+                .map_or([1.0; 4], |m| m.base_color);
+            for v in instance.tint.iter().chain(tint.iter()) {
+                v.to_bits().hash(&mut hasher);
+            }
+            included.push((instance, slot));
+        }
+        let scene_hash = hasher.finish();
+        let scene_changed = scene_hash != self.scene_hash || created;
+        let mut dirty = 0u32;
+        for (c, cascade) in layout.cascades.iter().enumerate() {
+            let moved = self
+                .layout
+                .as_ref()
+                .and_then(|l| l.cascades.get(c))
+                .is_none_or(|old| old != cascade);
+            if scene_changed || moved {
+                dirty |= 1 << c;
+            }
+        }
+        self.scene_hash = scene_hash;
+
+        // Travaux d'assemblage des cascades à refaire.
+        let mut raw: Vec<SplatRaw> = Vec::new();
+        let mut total = 0u32;
+        let mut splat_instances = 0u32;
+        if dirty != 0 {
+            for (instance, slot) in &included {
+                let f = &slot.field;
+                let size =
+                    Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel;
+                let (lo, hi) = world_box(&instance.transform, f.origin, f.origin + size);
+                let extent = (hi - lo).max_element();
+                let to_field = Mat4::from_scale(Vec3::splat(1.0 / f.voxel))
+                    * Mat4::from_translation(-f.origin)
+                    * instance.transform.inverse();
+                if !to_field.is_finite() {
+                    continue;
+                }
+                let tint = instance
+                    .material
+                    .as_ref()
+                    .map_or([1.0; 4], |m| m.base_color);
+                let t = instance.tint;
+                let mut used = false;
+                for (c, cascade) in layout.cascades.iter().enumerate() {
+                    if dirty & (1 << c) == 0 || (c > 0 && extent < cascade.voxel * 0.5) {
+                        continue;
+                    }
+                    let margin = Vec3::splat(MARGIN * cascade.voxel);
+                    let a = ((lo - margin - cascade.origin) / cascade.voxel)
+                        .floor()
+                        .as_ivec3();
+                    let b = ((hi + margin - cascade.origin) / cascade.voxel)
+                        .ceil()
+                        .as_ivec3();
+                    let dims = IVec3::new(
+                        LUEUR_FIELD_DIMS[0] as i32,
+                        LUEUR_FIELD_DIMS[1] as i32,
+                        LUEUR_FIELD_DIMS[2] as i32,
+                    );
+                    let a = a.clamp(IVec3::ZERO, dims);
+                    let b = b.clamp(IVec3::ZERO, dims);
+                    let box_size = b - a;
+                    if box_size.min_element() <= 0 {
+                        continue;
+                    }
+                    let count = (box_size.x * box_size.y * box_size.z) as u32;
+                    if total.saturating_add(count) > MAX_SPLAT_VOXELS {
+                        continue;
+                    }
+                    raw.push(SplatRaw {
+                        inv: to_field.to_cols_array_2d(),
+                        fwd: to_field.inverse().to_cols_array_2d(),
+                        dims: [f.dims[0], f.dims[1], f.dims[2], slot.offset],
+                        scale_tint: [
+                            min_scale(&instance.transform) * f.voxel,
+                            t[0] * tint[0],
+                            t[1] * tint[1],
+                            t[2] * tint[2],
+                        ],
+                        box_min: [a.x, a.y, a.z, c as i32],
+                        box_size: [box_size.x, box_size.y, box_size.z, total as i32],
+                    });
+                    total += count;
+                    used = true;
+                }
+                splat_instances += u32::from(used);
+            }
+            let bytes = (raw.len().max(1) * std::mem::size_of::<SplatRaw>()) as u64;
+            if bytes > self.splats_len {
+                self.splats_len = bytes.next_power_of_two();
+                self.splats = buffer(
+                    device,
+                    "se_render.lueur_splats",
+                    self.splats_len,
+                    wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                );
+            }
+            if !raw.is_empty() {
+                gpu.queue
+                    .write_buffer(&self.splats, 0, bytemuck::cast_slice(&raw));
+            }
+        }
+
+        // Mode de traçage.
+        let hardware = self.wants_hardware(settings) && tlas.is_some();
+        let reason = match (settings.mode, self.hardware.is_some(), hardware) {
+            (_, _, true) => "RT matériel : rayons dans la TLAS (triangles exacts)".to_owned(),
+            (LueurMode::Software, _, _) => "logiciel forcé (mode « software »)".to_owned(),
+            (_, false, _) => {
+                "pas de RT matériel sur ce GPU : rayons dans le champ de distance".to_owned()
+            }
+            _ => "TLAS indisponible pour cette image : rayons dans le champ de distance".to_owned(),
+        };
+
+        // Paramètres : emplacement 0 (image + PBR) puis itérations d'une capture isolée.
+        let iterations = if continuous {
+            1
+        } else {
+            LUEUR_CAPTURE_ITERATIONS
+        };
+        // Après un changement de la scène (porte, volet, objet déplacé), la lumière converge
+        // quatre fois plus vite pendant une demi-seconde : les rebonds multiples suivent.
+        if dirty != 0 && continuous {
+            self.fast_time = FAST_CONVERGENCE_TIME;
+        }
+        let mut response = settings.response.max(0.01);
+        // En régime calme, le cache monde n'éclaire qu'un voxel sur quatre par image
+        // (le plus gros coût de calcul) ; tout est recalculé après un changement.
+        let partial = continuous && self.fast_time <= 0.0;
+        if continuous && self.fast_time > 0.0 {
+            response = (response * 0.25).max(0.02);
+            self.fast_time -= dt.max(0.0);
+        }
+        let blend = if continuous {
+            (1.0 - (-dt.max(0.0) / response).exp()).clamp(0.02, 1.0)
+        } else {
+            1.0
+        };
+        let workgroups = total.div_ceil(64);
+        let wg_x = workgroups.clamp(1, 65535);
+        let wg_y = workgroups.div_ceil(wg_x).max(1);
+        let mut points = [[0.0f32; 4]; 16];
+        let point_count = light.points.len().min(8);
+        for (i, (pos, range, color)) in light.points.iter().take(8).enumerate() {
+            points[i * 2] = pos.extend(*range).to_array();
+            points[i * 2 + 1] = color.extend(0.0).to_array();
+        }
+        let mut cascades = [[0.0f32; 4]; 3];
+        let mut bases = [[0i32; 4]; 3];
+        for (c, cascade) in layout.cascades.iter().enumerate() {
+            cascades[c] = cascade.origin.extend(cascade.voxel).to_array();
+            bases[c] = cascade.base.extend(1).to_array();
+        }
+        let mut flags = 1u32;
+        if settings.reflections {
+            flags |= 2;
+        }
+        if hardware {
+            flags |= 4;
+        }
+        if partial {
+            flags |= 64;
+        }
+        flags |= self.debug_view;
+        let base_params = LueurParams {
+            cascades,
+            bases,
+            sun_dir: light
+                .sun_dir
+                .normalize_or(Vec3::NEG_Y)
+                .extend(f32::from(u8::from(light.sun_on)))
+                .to_array(),
+            sun_color: light.sun_color.extend(1.0).to_array(),
+            sky: light.sky.extend(1.0).to_array(),
+            ground: (light.sky * 0.3).extend(1.0).to_array(),
+            settings: [
+                layout.cascades.len() as f32,
+                settings.rays_per_probe as f32,
+                blend,
+                settings.intensity,
+            ],
+            misc: [THICKEN, HIT, MARGIN, MAX_STEPS],
+            frame: [self.frame, flags, point_count as u32, dirty],
+            jobs: [raw.len() as u32, total, wg_x, 0],
+            points,
+        };
+        let mut slots = vec![0u8; (PARAM_STRIDE * u64::from(iterations)) as usize];
+        for k in 0..iterations {
+            let mut p = base_params;
+            // Capture isolée : mêmes rayons à chaque fois (captures identiques, undo exact).
+            p.frame[0] = if continuous {
+                self.frame.wrapping_add(k)
+            } else {
+                k
+            };
+            if !continuous {
+                // Première moitié : les rebonds se propagent (un de plus par itération) ;
+                // seconde moitié : moyenne des rayons tournés (moins de bruit).
+                let warm = iterations / 2;
+                p.settings[2] = if k < warm {
+                    1.0
+                } else {
+                    1.0 / ((k - warm) as f32 + 1.0)
+                };
+                if k == 0 {
+                    p.frame[1] |= 8;
+                }
+            }
+            let at = (u64::from(k) * PARAM_STRIDE) as usize;
+            let bytes = bytemuck::bytes_of(&p);
+            slots[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        let Some(res) = self.res.as_ref() else {
+            return created;
+        };
+        gpu.queue.write_buffer(&res.params, 0, &slots);
+
+        let variant = match (&self.hardware, hardware) {
+            (Some(v), true) => v,
+            _ => &self.software,
+        };
+        let bind = |slots: &[Slot], layout: &wgpu::BindGroupLayout| {
+            let entries: Vec<wgpu::BindGroupEntry<'_>> = slots
+                .iter()
+                .filter_map(|s| {
+                    let resource = match s {
+                        Slot::Params => wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &res.params,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(std::mem::size_of::<LueurParams>() as u64),
+                        }),
+                        Slot::Keys => res.keys.as_entire_binding(),
+                        Slot::MeshFields => self.mesh_fields.as_entire_binding(),
+                        Slot::Splats => self.splats.as_entire_binding(),
+                        Slot::FieldOut | Slot::Field => {
+                            wgpu::BindingResource::TextureView(&res.field_view)
+                        }
+                        Slot::Sampler => wgpu::BindingResource::Sampler(&self.sampler),
+                        Slot::Irr => wgpu::BindingResource::TextureView(&res.irr_a_view),
+                        Slot::Vis => wgpu::BindingResource::TextureView(&res.vis_a_view),
+                        Slot::Probes | Slot::ProbesRw => res.probes.as_entire_binding(),
+                        Slot::CacheOut | Slot::Cache => {
+                            wgpu::BindingResource::TextureView(&res.cache_view)
+                        }
+                        Slot::RaysRw | Slot::RaysRo => res.rays.as_entire_binding(),
+                        Slot::IrrOut => wgpu::BindingResource::TextureView(&res.irr_b_view),
+                        Slot::VisOut => wgpu::BindingResource::TextureView(&res.vis_b_view),
+                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(tlas?),
+                    };
+                    Some(wgpu::BindGroupEntry {
+                        binding: s.binding(),
+                        resource,
+                    })
+                })
+                .collect();
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.lueur_group"),
+                layout,
+                entries: &entries,
+            })
+        };
+        let light_slots = if hardware {
+            with_tlas(LIGHT_SLOTS)
+        } else {
+            LIGHT_SLOTS.to_vec()
+        };
+        let trace_slots = if hardware {
+            with_tlas(TRACE_SLOTS)
+        } else {
+            TRACE_SLOTS.to_vec()
+        };
+        let probe_count = PROBES_PER_CASCADE * layout.cascades.len() as u32;
+
+        if !continuous {
+            // Capture isolée : on repart de zéro (rendu déterministe).
+            for view in [&res.irr_a_view, &res.vis_a_view] {
+                encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("se_render.lueur_reset"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+            }
+        }
+        {
+            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("se_render.lueur_scene"),
+                timestamp_writes: None,
+            });
+            if dirty != 0 {
+                let g = bind(CLEAR_SLOTS, &self.clear.0);
+                cpass.set_pipeline(&self.clear.1);
+                cpass.set_bind_group(0, &g, &[0]);
+                cpass.dispatch_workgroups(
+                    (VOXELS_PER_CASCADE * LUEUR_MAX_CASCADES).div_ceil(64),
+                    1,
+                    1,
+                );
+                if total > 0 {
+                    let g = bind(SPLAT_SLOTS, &self.splat.0);
+                    cpass.set_pipeline(&self.splat.1);
+                    cpass.set_bind_group(0, &g, &[0]);
+                    cpass.dispatch_workgroups(wg_x, wg_y, 1);
+                }
+                let g = bind(FINALIZE_SLOTS, &self.finalize.0);
+                cpass.set_pipeline(&self.finalize.1);
+                cpass.set_bind_group(0, &g, &[0]);
+                cpass.dispatch_workgroups(
+                    LUEUR_FIELD_DIMS[0] / 4,
+                    LUEUR_FIELD_DIMS[1] * LUEUR_MAX_CASCADES / 4,
+                    LUEUR_FIELD_DIMS[2] / 4,
+                );
+            }
+        }
+        let light_group = bind(&light_slots, &variant.light.0);
+        let relocate_group = bind(RELOCATE_SLOTS, &self.relocate.0);
+        let trace_group = bind(&trace_slots, &variant.trace.0);
+        let blend_group = bind(BLEND_SLOTS, &self.blend.0);
+        let cascades_used = layout.cascades.len() as u32;
+        for k in 0..iterations {
+            let offset = (u64::from(k) * PARAM_STRIDE) as u32;
+            {
+                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("se_render.lueur_light"),
+                    timestamp_writes: None,
+                });
+                cpass.set_pipeline(&variant.light.1);
+                cpass.set_bind_group(0, &light_group, &[offset]);
+                cpass.dispatch_workgroups(
+                    LUEUR_FIELD_DIMS[0] / 4,
+                    LUEUR_FIELD_DIMS[1] * cascades_used / 4,
+                    LUEUR_FIELD_DIMS[2] / 4,
+                );
+                cpass.set_pipeline(&self.relocate.1);
+                cpass.set_bind_group(0, &relocate_group, &[offset]);
+                cpass.dispatch_workgroups(probe_count.div_ceil(64), 1, 1);
+                cpass.set_pipeline(&variant.trace.1);
+                cpass.set_bind_group(0, &trace_group, &[offset]);
+                cpass.dispatch_workgroups(probe_count, 1, 1);
+                cpass.set_pipeline(&self.blend.1);
+                cpass.set_bind_group(0, &blend_group, &[offset]);
+                cpass.dispatch_workgroups(probe_count, 1, 1);
+            }
+            let size = wgpu::Extent3d {
+                width: ATLAS_SIZE.0,
+                height: ATLAS_SIZE.1,
+                depth_or_array_layers: 1,
+            };
+            encoder.copy_texture_to_texture(
+                res.irr_b.as_image_copy(),
+                res.irr_a.as_image_copy(),
+                size,
+            );
+            encoder.copy_texture_to_texture(
+                res.vis_b.as_image_copy(),
+                res.vis_a.as_image_copy(),
+                size,
+            );
+        }
+        self.frame = self.frame.wrapping_add(iterations);
+        let rebuilt = dirty != 0;
+        let previous = std::mem::take(&mut self.stats);
+        self.stats = LueurStats {
+            active: true,
+            tracing: if hardware { "matériel" } else { "logiciel" },
+            reason,
+            cascades: layout
+                .cascades
+                .iter()
+                .map(|c| (c.origin, c.voxel))
+                .collect(),
+            probes: probe_count,
+            rays_per_frame: probe_count * settings.rays_per_probe * iterations,
+            fields: self.fields.iter().filter(|f| f.is_some()).count() as u32,
+            instances: if rebuilt {
+                splat_instances
+            } else {
+                previous.instances
+            },
+            splat_voxels: if rebuilt {
+                total
+            } else {
+                previous.splat_voxels
+            },
+            rebuilds: previous.rebuilds + u64::from(rebuilt),
+            rebuilt_last_frame: rebuilt,
+            blend,
+            iterations,
+        };
+        self.layout = Some(layout);
+        created
+    }
+
+    /// Diagnostic : rayons (radiance, distance) de la sonde de la cascade 0 la plus proche
+    /// de `p`, lus sur le GPU (lent : attend le GPU).
+    pub fn debug_rays(&self, gpu: &GpuContext, p: Vec3) -> Vec<[f32; 4]> {
+        let (Some(res), Some(layout)) = (&self.res, &self.layout) else {
+            return Vec::new();
+        };
+        let c = layout.cascades[0];
+        let i = ((p - c.origin) / c.spacing()).floor().as_ivec3();
+        let g = c.base + i;
+        let m = |a: i32, n: u32| a.rem_euclid(n as i32) as u32;
+        let slot = m(g.x, LUEUR_PROBE_DIMS[0])
+            + LUEUR_PROBE_DIMS[0]
+                * (m(g.y, LUEUR_PROBE_DIMS[1]) + LUEUR_PROBE_DIMS[1] * m(g.z, LUEUR_PROBE_DIMS[2]));
+        let size = u64::from(LUEUR_MAX_RAYS) * 16;
+        // Tuile de visibilité (8×8 texels f16 × 4) de la sonde, à la suite des rayons.
+        let tile_x = slot % (LUEUR_PROBE_DIMS[0] * LUEUR_PROBE_DIMS[1]);
+        let tile_y = slot / (LUEUR_PROBE_DIMS[0] * LUEUR_PROBE_DIMS[1]);
+        let vis = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.lueur_debug_vis"),
+            size: 256 * 8,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let read = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.lueur_debug"),
+            size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        encoder.copy_buffer_to_buffer(&res.rays, u64::from(slot) * size, &read, 0, size);
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &res.vis_a,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: tile_x * TILE,
+                    y: tile_y * TILE,
+                    z: 0,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &vis,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d {
+                width: TILE,
+                height: TILE,
+                depth_or_array_layers: 1,
+            },
+        );
+        gpu.queue.submit([encoder.finish()]);
+        read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        vis.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let _ = gpu.wait_idle();
+        let Ok(data) = read.slice(..).get_mapped_range() else {
+            return Vec::new();
+        };
+        let mut out: Vec<[f32; 4]> = data
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .map(|c| bytemuck::pod_read_unaligned::<[f32; 4]>(c))
+            .collect();
+        if let Ok(v) = vis.slice(..).get_mapped_range() {
+            for row in 0..TILE as usize {
+                for col in 0..TILE as usize {
+                    let at = row * 256 + col * 8;
+                    let h = |i: usize| {
+                        half_to_f32(u16::from_le_bytes([v[at + i * 2], v[at + i * 2 + 1]]))
+                    };
+                    out.push([h(0), h(1), col as f32, row as f32]);
+                }
+            }
+        }
+        out
+    }
+
+    /// Envoie les champs des modèles au GPU (après un chargement).
+    fn upload_fields(&mut self, gpu: &GpuContext) {
+        if !self.fields_dirty {
+            return;
+        }
+        self.fields_dirty = false;
+        let mut words: Vec<u32> = Vec::new();
+        for slot in self.fields.iter_mut().flatten() {
+            slot.offset = words.len() as u32;
+            words.extend_from_slice(&slot.field.data);
+        }
+        if words.is_empty() {
+            words.push(0);
+        }
+        let bytes = (words.len() * 4) as u64;
+        if bytes > self.mesh_fields_len {
+            self.mesh_fields_len = bytes.next_power_of_two();
+            self.mesh_fields = buffer(
+                &gpu.device,
+                "se_render.lueur_mesh_fields",
+                self.mesh_fields_len,
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            );
+        }
+        gpu.queue
+            .write_buffer(&self.mesh_fields, 0, bytemuck::cast_slice(&words));
+        // Les décalages ont pu changer : tout le champ de la scène est à refaire.
+        self.scene_hash = 0;
+    }
+}
+
+/// Demi-flottant IEEE → f32 (diagnostic).
+fn half_to_f32(h: u16) -> f32 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exp = i32::from((h >> 10) & 0x1F);
+    let mant = f32::from(h & 0x3FF);
+    sign * match exp {
+        0 => mant * 2f32.powi(-24),
+        31 => f32::INFINITY,
+        e => (1.0 + mant / 1024.0) * 2f32.powi(e - 15),
+    }
+}
+
+/// Boîte monde (alignée sur les axes) d'une boîte locale transformée.
+fn world_box(m: &Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for i in 0..8 {
+        let p = Vec3::new(
+            if i & 1 == 0 { lo.x } else { hi.x },
+            if i & 2 == 0 { lo.y } else { hi.y },
+            if i & 4 == 0 { lo.z } else { hi.z },
+        );
+        let w = m.transform_point3(p);
+        min = min.min(w);
+        max = max.max(w);
+    }
+    (min, max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn params_match_wgsl_layout() {
+        assert_eq!(std::mem::size_of::<LueurParams>(), 480);
+        assert!(std::mem::size_of::<LueurParams>() as u64 <= PARAM_STRIDE);
+        assert_eq!(std::mem::size_of::<SplatRaw>(), 192);
+        assert_eq!(ATLAS_SIZE, (1024, 384));
+    }
+
+    #[test]
+    fn layout_is_nested_and_snapped_to_probes() {
+        let eye = Vec3::new(3.3, 1.7, -12.9);
+        let layout = LueurLayout::around(eye, 0.25, 3);
+        assert_eq!(layout.cascades.len(), 3);
+        for (i, c) in layout.cascades.iter().enumerate() {
+            assert!(c.contains(eye), "cascade {i} ne contient pas l'œil");
+            let snapped = c.origin / c.spacing();
+            assert!((snapped - snapped.round()).abs().max_element() < 1e-4);
+            assert_eq!(c.base, snapped.round().as_ivec3());
+            if i > 0 {
+                assert!((c.voxel / layout.cascades[i - 1].voxel - 4.0).abs() < 1e-5);
+            }
+        }
+        // Un petit pas de caméra (moins d'une sonde) ne déplace pas les volumes.
+        let moved = LueurLayout::around(eye + Vec3::new(0.1, 0.0, 0.0), 0.25, 3);
+        assert_eq!(moved, layout);
+        // Bornes : 1 à 3 volumes.
+        assert_eq!(LueurLayout::around(eye, 0.25, 9).cascades.len(), 3);
+        assert_eq!(LueurLayout::around(eye, 0.25, 0).cascades.len(), 1);
+    }
+
+    #[test]
+    fn world_box_of_rotated_unit_box() {
+        let m = Mat4::from_rotation_y(std::f32::consts::FRAC_PI_4);
+        let (lo, hi) = world_box(&m, Vec3::splat(-0.5), Vec3::splat(0.5));
+        let half = 0.5 * std::f32::consts::SQRT_2;
+        assert!((hi.x - half).abs() < 1e-5 && (lo.x + half).abs() < 1e-5);
+        assert!((hi.y - 0.5).abs() < 1e-5);
+    }
+
+    fn validate(source: &str) {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+    }
+
+    #[test]
+    fn wgsl_sources_validate() {
+        validate(&compute_source(false));
+        validate(&compute_source(true));
+        validate(&super::super::renderer::pbr_source(None, false));
+        validate(&super::super::renderer::pbr_source(None, true));
+        assert!(pbr_block().contains("@binding(19)"));
+    }
+}
