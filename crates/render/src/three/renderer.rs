@@ -440,6 +440,8 @@ pub struct Renderer3d {
     hlod: HlodCache,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
     hlod_stats: (u32, u32),
+    /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
+    hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.
     maille: MailleRenderer,
     nature: NatureRenderer,
@@ -617,6 +619,36 @@ fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
         out.extend(part);
     }
     out
+}
+
+/// Phase 92 : comme [`par_map`], mais écrit dans `out` (sa mémoire est gardée d'une
+/// image à l'autre : pas de nouvelles pages à chaque image sur de grosses scènes).
+fn par_fill<T: Copy + Send + Default, F: Fn(usize) -> T + Sync>(out: &mut Vec<T>, n: usize, f: F) {
+    out.clear();
+    out.resize(n, T::default());
+    const MIN_PER_THREAD: usize = 8192;
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8)
+        .min(n / MIN_PER_THREAD)
+        .max(1);
+    let chunk = n.div_ceil(threads).max(1);
+    let f = &f;
+    if threads == 1 {
+        for (k, slot) in out.iter_mut().enumerate() {
+            *slot = f(k);
+        }
+        return;
+    }
+    std::thread::scope(|scope| {
+        for (c, part) in out.chunks_mut(chunk).enumerate() {
+            scope.spawn(move || {
+                for (k, slot) in part.iter_mut().enumerate() {
+                    *slot = f(c * chunk + k);
+                }
+            });
+        }
+    });
 }
 
 /// Phase 92 : `f(bloc, début du bloc)` sur des blocs de `items` répartis entre les fils
@@ -1780,6 +1812,7 @@ impl Renderer3d {
             massive: MassiveRenderer::new(gpu),
             hlod: HlodCache::default(),
             hlod_stats: (0, 0),
+            hlod_scratch: Vec::new(),
             maille: MailleRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
             lueur,
@@ -3541,7 +3574,8 @@ impl Renderer3d {
         }
         let models = &self.models;
         // Carré, empreinte et rayon de chaque instance (None : jamais fusionnée).
-        let info: Vec<Option<HlodInfo>> = par_map(frame.instances.len(), |index| {
+        let mut info = std::mem::take(&mut self.hlod_scratch);
+        par_fill(&mut info, frame.instances.len(), |index| {
             let i = &frame.instances[index];
             let (transparent, shader, outline, _) = draw_key(i);
             let model = models.get(i.model.0 as usize)?;
@@ -3595,6 +3629,7 @@ impl Renderer3d {
         let width = i64::from(max.0) - i64::from(min.0) + 1;
         let depth = i64::from(max.1) - i64::from(min.1) + 1;
         if min.0 > max.0 || width * depth > 1 << 22 {
+            self.hlod_scratch = info;
             return Ok((None, Vec::new()));
         }
         let width = width as usize;
@@ -3741,6 +3776,7 @@ impl Renderer3d {
             }
         }
         if active.is_empty() {
+            self.hlod_scratch = info;
             return Ok((None, Vec::new()));
         }
         let mut active_grid = vec![false; grid.len()];
@@ -3772,6 +3808,7 @@ impl Renderer3d {
             })
             .collect();
         self.hlod_stats = (instances.len() as u32, merged_count as u32);
+        self.hlod_scratch = info;
         Ok((Some(kept), instances))
     }
 
