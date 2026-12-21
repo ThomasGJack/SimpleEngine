@@ -807,6 +807,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_world(client, other, args) => out,
             other if let Some(out) = self.call_terrain(client, other, args) => out,
             other if let Some(out) = self.call_vehicle(client, other, args) => out,
+            other if let Some(out) = self.call_trail(client, other, args) => out,
             other if let Some(out) = self.call_editing(client, other, args) => out,
             other if let Some(out) = self.call_gameplay(client, other, args) => out,
             other if let Some(out) = self.call_play(client, other, args) => out,
