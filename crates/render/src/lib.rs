@@ -82,8 +82,9 @@ pub use three::{
     build_clusters, cluster_index, depth_slice,
 };
 pub use three::{
-    CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
-    MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
+    CLUSTER_TRIANGLES, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster, MailleInstance,
+    MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer, MailleSettings,
+    MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere, ViewCounts,
     projected_error, rock_mesh,
 };
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};

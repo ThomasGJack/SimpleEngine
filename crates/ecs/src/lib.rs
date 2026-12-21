@@ -64,7 +64,7 @@ pub use material::{
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
-    AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride,
+    AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride, CullingOverride,
     DepthOfFieldOverride, ExposureOverride, GiOverride, LueurModeOption, LueurOverride,
     MotionBlurOverride, MyriadeOverride, ReflectionsOverride, RenderInfo, RenderQuality,
     RenderSettings, ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride,
