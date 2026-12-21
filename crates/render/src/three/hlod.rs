@@ -327,6 +327,41 @@ pub(crate) fn merge_cell(
     })
 }
 
+/// Couleur moyenne (linéaire) d'un modèle fusionné, pondérée par la surface des triangles :
+/// un rayon qui touche un carré HLOD ne lit qu'une couleur par instance (phase 104).
+pub(crate) fn mean_color(model: &ModelData) -> [f32; 4] {
+    let (Some(mesh), Some(palette)) = (model.meshes.first(), model.images.first()) else {
+        return [0.8; 4];
+    };
+    let (width, height) = (palette.width(), palette.height());
+    let rgba = palette.rgba();
+    let (mut sum, mut total) = (Vec3::ZERO, 0.0_f32);
+    for t in mesh.indices.as_chunks::<3>().0 {
+        let [Some(a), Some(b), Some(c)] = t.map(|i| mesh.vertices.get(i as usize)) else {
+            continue;
+        };
+        let origin = Vec3::from(a.position);
+        let area = (Vec3::from(b.position) - origin)
+            .cross(Vec3::from(c.position) - origin)
+            .length();
+        let x = ((a.uv[0] * width as f32) as u32).min(width.saturating_sub(1));
+        let y = ((a.uv[1] * height as f32) as u32).min(height.saturating_sub(1));
+        let px = ((y * width + x) * 4) as usize;
+        let Some(texel) = rgba.get(px..px + 3) else {
+            continue;
+        };
+        let color = Vec3::from_array(std::array::from_fn(|k| {
+            srgb_to_linear(f32::from(texel[k]) / 255.0)
+        }));
+        sum += color * area;
+        total += area;
+    }
+    if total <= 0.0 {
+        return [0.8; 4];
+    }
+    (sum / total).extend(1.0).to_array()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,6 +421,9 @@ mod tests {
         let rgba = merged.images[0].rgba();
         assert_eq!(&rgba[0..4], &[255, 0, 0, 255]);
         assert_eq!(&rgba[4..8], &[0, 0, 0, 255]);
+        // Couleur vue par les rayons : a rouge (surface 1), b noir (surface 4).
+        let mean = mean_color(&merged);
+        assert!((mean[0] - 0.2).abs() < 1e-3 && mean[1] < 1e-3, "{mean:?}");
         // Petits objets : a (diamètre 1,7 m) disparaît, b (3,5 m) devient une boîte.
         let sizes = MergeSizes {
             drop_below: 2.0,

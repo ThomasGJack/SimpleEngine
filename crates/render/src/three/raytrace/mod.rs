@@ -52,6 +52,9 @@ pub(crate) struct RayTracer {
     /// Phase 91 : empreinte des instances de la dernière TLAS (reconstruite seulement si
     /// elle change).
     last_hash: Option<u64>,
+    /// Maillages ajoutés ou remplacés depuis le début : un carré HLOD refait garde son
+    /// identifiant et sa position, mais plus sa géométrie.
+    meshes_added: u64,
     /// Phase 91 : reconstructions de la TLAS depuis le début.
     pub rebuilds: u64,
 }
@@ -95,6 +98,7 @@ impl RayTracer {
             colors: Vec::new(),
             instance_count: 0,
             last_hash: None,
+            meshes_added: 0,
             rebuilds: 0,
         }
     }
@@ -132,6 +136,7 @@ impl RayTracer {
                 descriptors: vec![size.clone()],
             },
         );
+        self.meshes_added += 1;
         self.blas.insert(
             key,
             MeshBlas {
@@ -159,7 +164,7 @@ impl RayTracer {
         stride: u64,
     ) {
         // Phase 91 : mêmes instances et toutes les BLAS prêtes : la TLAS reste valable.
-        let hash = instances_hash(instances);
+        let hash = instances_hash(instances) ^ self.meshes_added.rotate_left(32);
         if self.last_hash == Some(hash)
             && self.tlas.is_some()
             && self.blas.values().all(|b| b.built)
