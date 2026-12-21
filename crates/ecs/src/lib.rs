@@ -49,8 +49,8 @@ pub use components2d::{
 };
 pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
 pub use crowd::{
-    CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdOutfit, CrowdPriority, CrowdPriorityLevel,
-    CrowdSettings, CrowdStats,
+    CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
+    CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
 };
 pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
@@ -66,9 +66,9 @@ pub use registry::{ComponentRegistry, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride,
     DepthOfFieldOverride, ExposureOverride, GiOverride, LueurModeOption, LueurOverride,
-    MotionBlurOverride, ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings,
-    ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride,
-    TonemapMode, VignetteOverride,
+    MotionBlurOverride, MyriadeOverride, ReflectionsOverride, RenderInfo, RenderQuality,
+    RenderSettings, ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride,
+    SsrOverride, TonemapMode, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;
