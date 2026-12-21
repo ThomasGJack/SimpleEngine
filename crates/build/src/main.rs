@@ -5,7 +5,8 @@
 //!
 //!   --out DOSSIER     sortie (défaut : dist/<exécutable>)
 //!   --steam           runtime compilé avec Steamworks (+ steam_api64.dll)
-//!   --target CIBLE    cible Rust (ex. x86_64-pc-windows-msvc)
+//!   --platform NOM    windows | linux | macos | steamdeck (défaut : machine actuelle)
+//!   --target CIBLE    cible Rust (ex. x86_64-pc-windows-msvc ; défaut : celle de la plateforme)
 //!   --runtime FICHIER runtime déjà compilé (saute cargo build)
 //!   --no-optimize     sans pipeline d'assets (tous les assets, archive deflate)
 //!   --web             build navigateur (WebGPU, phase 38) : index.html + client wasm
@@ -15,11 +16,11 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use se_build::{BuildOptions, ProjectFile, build};
+use se_build::{BuildOptions, DistPlatform, ProjectFile, build};
 
 const USAGE: &str = "usage : sebuild <projet.seproj> [--out DOSSIER] [--steam] \
-                     [--target CIBLE] [--runtime FICHIER] [--no-optimize] \
-                     [--web [--server PARAMS]]";
+                     [--platform windows|linux|macos|steamdeck] [--target CIBLE] [--runtime FICHIER] \
+                     [--no-optimize] [--web [--server PARAMS]]";
 
 fn main() -> Result<()> {
     let workspace = se_build::default_workspace();
@@ -27,6 +28,7 @@ fn main() -> Result<()> {
     let mut out = None;
     let mut steam = false;
     let mut target = None;
+    let mut platform = None;
     let mut runtime = None;
     let mut optimize = true;
     let mut web = false;
@@ -43,6 +45,10 @@ fn main() -> Result<()> {
             "--no-optimize" => optimize = false,
             "--web" => web = true,
             "--server" => server = Some(args.next().context("--server attend des paramètres")?),
+            "--platform" => {
+                let name = args.next().context("--platform attend un nom")?;
+                platform = Some(DistPlatform::from_name(&name).map_err(anyhow::Error::msg)?);
+            }
             "--target" => target = Some(args.next().context("--target attend une cible")?),
             "--runtime" => {
                 runtime = Some(PathBuf::from(
@@ -86,6 +92,7 @@ fn main() -> Result<()> {
         out,
         steam,
         target,
+        platform,
         runtime,
         workspace,
         optimize,

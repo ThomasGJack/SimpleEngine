@@ -101,15 +101,7 @@ fn list_projects(root: &Path) -> Vec<String> {
 pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Value>) -> Out {
     let root = assets_root.parent().unwrap_or(Path::new(".")).to_path_buf();
     let projects = list_projects(&root);
-    let web = match args.get("platform").and_then(Value::as_str) {
-        None | Some("pc") => false,
-        Some("web") => true,
-        Some(other) => {
-            return Err(format!(
-                "plateforme « {other} » inconnue ; plateformes : pc (défaut), web"
-            ));
-        }
-    };
+    let web = args.get("platform").and_then(Value::as_str) == Some("web");
     let rel = match args.get("project").and_then(Value::as_str) {
         Some(p) => Some(p.to_owned()),
         None => match projects.as_slice() {
@@ -164,6 +156,15 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
         ));
     }
     let steam = args.get("steam").and_then(Value::as_bool).unwrap_or(false);
+    // « web » : version navigateur (phase 38) ; « pc » : la machine actuelle ; sinon une
+    // plateforme de distribution (phase 61).
+    let platform = match args.get("platform").and_then(Value::as_str) {
+        Some("web" | "pc") | None => None,
+        Some(name) => Some(
+            se_build::DistPlatform::from_name(name)
+                .map_err(|e| format!("{e} ; ou web (version navigateur)"))?,
+        ),
+    };
     let optimize = args
         .get("optimize")
         .and_then(Value::as_bool)
@@ -217,6 +218,7 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
             out,
             steam,
             target: None,
+            platform,
             runtime: None,
             workspace: se_build::default_workspace(),
             optimize,
@@ -225,9 +227,10 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
             build(&options)
                 .map(|r| {
                     json!({
-                        "platform": "pc",
                         "game_dir": r.game_dir.display().to_string(),
                         "executable": r.executable.display().to_string(),
+                        "platform": r.platform.name(),
+                        "platform_files": r.platform_files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>(),
                         "pak_files": r.pak.files.len(),
                         "pak_bytes": r.pak.pak_bytes,
                         "pak_hash": r.pak.hash,
