@@ -39,14 +39,17 @@ mod gamegen;
 mod gameplay;
 mod generation;
 mod journal;
+mod lights;
 mod locale;
 mod materials;
+mod mirror;
 mod mod_tools;
 mod model_info;
 mod mods;
 mod nav;
 mod pantin;
 mod pixel;
+mod platform;
 mod play;
 mod populate;
 mod proc;
@@ -56,13 +59,14 @@ mod server;
 mod talk;
 mod terrain;
 mod tools;
+mod trail;
 mod twod;
 mod ui;
 mod vehicle;
 mod world;
 
 pub use bridge::{McpRequest, ToolContent, ToolReply};
-pub use build::{BuildJobs, build_running, last_build, start_build};
+pub use build::{BuildJobs, build_running, last_build, start_build, start_web_build};
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
@@ -72,6 +76,6 @@ pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handl
 pub use journal::{McpLog, McpLogEntry};
 pub use play::{MAX_PLAY_TICKS, MAX_VIDEO_FRAMES};
 pub use populate::{DEFAULT_KIT_PATH, install_populate};
-pub use server::{McpServer, client_config_snippet};
+pub use server::{McpServer, TOKEN_PLACEHOLDER, client_config_hint, client_config_snippet};
 pub use terrain::TerrainCache;
 pub use tools::{ToolDef, tool_defs};

@@ -72,7 +72,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use se_command::CommandHistory;
 use se_core::{ENGINE_NAME, ENGINE_VERSION};
-use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
+use se_mcp::{McpConfig, McpLog, McpServer, RunState, TOKEN_PLACEHOLDER, client_config_hint};
 use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent, save_world_snapshot};
 use server::{GameServer, Persistence, ServerMcp, ServerSetup, WorldPersistence, server_tool_defs};
 
@@ -485,9 +485,12 @@ fn start_mcp_with(
     if let Some(url) = server.url() {
         println!("MCP : {url} (configuration : « {} »)", mcp_config.display());
         if let Some(client) = config.clients.first() {
+            // Jamais le jeton en clair : la console du serveur finit dans les journaux.
             println!(
-                "MCP : pour Claude Code → {}",
-                client_config_snippet("claude-code", &url, &client.token).trim()
+                "MCP : pour Claude Code → {} ({TOKEN_PLACEHOLDER} : jeton du client « {} » dans « {} »)",
+                client_config_hint("claude-code", &url).trim(),
+                client.name,
+                mcp_config.display()
             );
         }
     }
@@ -613,6 +616,20 @@ fn main() -> Result<()> {
         "{ENGINE_NAME} {ENGINE_VERSION} — serveur « {} » sur UDP {addr}, protocole {PROTOCOL_VERSION}, {} Hz, {} places, {} bots",
         config.name, config.tick_rate, config.slots, options.bots
     );
+    // Phase 38 (Toile) : adresse à donner à la page du client navigateur.
+    let web = game.net.web_access();
+    if let Some((url, _)) = &web.webtransport {
+        println!("navigateur : WebTransport {url}");
+    }
+    if let Some((url, _)) = &web.websocket {
+        println!("navigateur : WebSocket {url}");
+    }
+    if web.websocket.is_some() || web.webtransport.is_some() {
+        println!(
+            "navigateur : ouvrir index.html?{} (build : sebuild --web)",
+            web.join_query()
+        );
+    }
     let mut update: Option<RunningUpdate> = None;
     let mut restarts = ops::restart_tracker(config)?;
     let mut health = options.health_file.clone().map(ops::HealthFile::new);

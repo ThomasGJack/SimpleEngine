@@ -14,7 +14,8 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_ecs::{
-    Animator, CROWD_SETTINGS_FILE, CrowdOutfit, CrowdPriority, CrowdSettings, CrowdStats, Model3d,
+    Animator, CROWD_SETTINGS_FILE, CrowdLook, CrowdOutfit, CrowdPriority, CrowdSettings,
+    CrowdStats, Model3d,
 };
 use se_render::{
     CrowdAgent, CrowdConfig, CrowdModelId, GpuContext, ModelData, ModelInstance, Renderer3d,
@@ -244,10 +245,20 @@ impl CrowdView {
                 let key = entity_ref
                     .get::<EntityId>()
                     .map_or_else(|| entity.to_bits(), |id| id.0);
+                // Phase 81 (Cohue) : apparence propre (couleurs par pièce, taille, carrure).
+                let look = entity_ref.get::<CrowdLook>();
+                let transform = look.map_or(instance.transform, |l| {
+                    instance.transform
+                        * glam::Mat4::from_scale(glam::Vec3::new(l.build, l.height, l.build))
+                });
+                let colors = look.map_or([0; 4], |l| {
+                    l.slots().map(|c| c.map_or(0, se_render::pack_look_color))
+                });
                 Some(CrowdAgent {
                     model: id,
                     key,
-                    transform: instance.transform,
+                    transform,
+                    colors,
                     tint: instance.tint,
                     clip: crowd.clip_index(id, clip).ok(),
                     time: *time,
