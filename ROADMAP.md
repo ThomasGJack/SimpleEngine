@@ -584,7 +584,7 @@ Principes communs au bloc :
 - **Livrables :** tutoriel interactif dans l'éditeur (premier objet, premier script, premier build) ; tutoriels du wiki réécrits sans terminal, un par modèle de jeu ; page « Créer son jeu de zéro » ; page « Ça ne marche pas » (carte graphique non prise en charge, pilote, antivirus, SmartScreen) ; nouveaux exemples commentés (3D, multijoueur, véhicules ou survie).
 - **Validé si :** une personne qui n'a jamais codé termine le tutoriel et obtient un petit jeu compilé, sans aide extérieure.
 
-## Roadmap par système — phases 110 à 153
+## Roadmap par système — phases 110 à 157
 
 *(Ajoutée et validée par le mainteneur le 21 décembre 2026 : améliorer chaque système de base pour qu'il soit plus stable, plus optimisé, plus fonctionnel et plus réaliste. Constats et détails : <https://claude.ai/artifact/UWX6uC6XfQbPXEHrRycMi5>.)*
 
@@ -602,8 +602,8 @@ Principes communs au bloc :
 | Vague | Phases |
 |---|---|
 | 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150, 152 |
-| 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148 |
-| 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153 |
+| 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157 |
+| 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151 |
 
 ## Bloc AA — Cœur
@@ -690,6 +690,21 @@ Principes communs au bloc :
 - **Vague :** 3 (après les phases 119, 121 et 152)
 - **Livrables :** au moins 60 liquides et 20 gaz dans la bibliothèque de la phase 152 (eau douce, eau de mer, huiles, essence, alcool, lait, sang, miel, mercure, lave…) : densité, viscosité, tension de surface, points de gel et d'ébullition, indice optique, absorption et diffusion par couleur ; reflet et réfraction calculés par les équations de Fresnel, couleur selon l'épaisseur traversée (loi de Beer-Lambert) ; flottaison, traînée et écoulement tirés de la densité et de la viscosité ; surfaces mouillées.
 - **Validé si :** le reflet de l'eau suit Fresnel à 1 % près à tous les angles ; la glace flotte avec environ 90 % de son volume sous l'eau et l'acier coule, sans réglage à la main ; l'huile reste au-dessus de l'eau ; le miel coule nettement moins vite que l'eau, dans le rapport de leurs viscosités ; l'eau profonde est bleutée et un verre d'eau reste clair avec les mêmes valeurs.
+
+### [ ] Phase 154 — Chaleur et feu
+- **Vague :** 3 (après les phases 119 et 152)
+- **Livrables :** température par objet et par zone ; échanges par conduction, convection et rayonnement, tirés des valeurs réelles des matériaux (chaleur massique, conductivité, points de fusion et d'ébullition, température d'inflammation, pouvoir calorifique, ajoutés à la bibliothèque de la phase 152) ; fusion, ébullition, gel ; feu qui se propage selon la matière, l'humidité, le vent et l'oxygène disponible, consomme son combustible, affaiblit les structures et s'éteint (eau, mousse, manque d'air) ; métal chauffé qui rougit selon sa température (corps noir) ; décidé au serveur, calculé seulement là où la température change ; fumée et flammes affichées par la phase 123.
+- **Validé si :** une barre d'acier chauffée à un bout suit la solution connue de l'équation de la chaleur à 5 % près ; un litre d'eau chauffé à 1 kW passe de 20 à 100 °C dans le temps calculé, à 5 % près ; un feu passe d'une table en bois à un rideau, pas à un mur en béton, et l'eau l'éteint ; 10 clients voient le même incendie, sous 20 Ko/s par joueur.
+
+### [ ] Phase 155 — Électricité
+- **Vague :** 3 (après les phases 152 et 154)
+- **Livrables :** circuits en jeu (piles, générateurs, câbles, interrupteurs, lampes, moteurs, batteries, fusibles) calculés par les lois d'Ohm et de Kirchhoff ; résistance réelle des matériaux ; échauffement des câbles, court-circuit et départ de feu (phase 154) ; courant dans l'eau et dans les objets conducteurs, électrocution, foudre, aimants et électroaimants ; pose des câbles dans l'éditeur, en jeu, par Luau et par MCP.
+- **Validé si :** tensions et courants de 10 circuits de référence justes à 1 % près ; un câble trop fin chauffe puis fait sauter le fusible ; une ville de 10 000 appareils se met à jour en moins de 2 ms par tick sur le PC fixe ; une coupure éteint le quartier de la même façon chez tous les clients.
+
+### [ ] Phase 156 — Gaz, pression et pneumatique
+- **Vague :** 3 (après les phases 153 et 154)
+- **Livrables :** pression, température et composition du gaz par volume fermé (pièce, réservoir, pneu, cabine), par la loi des gaz parfaits, corrigée aux fortes pressions ; écoulement par les ouvertures, tuyaux, vannes et pompes ; vérins pneumatiques et hydrauliques, compresseurs, pneus qui se gonflent et crèvent (utilisés par la phase 118) ; fuite de gaz, explosion et onde de choc ; réservoir qui éclate selon la résistance de sa matière ; pression de l'eau avec la profondeur, pression de l'air avec l'altitude, décompression ; portance des ballons.
+- **Validé si :** un réservoir chauffé voit sa pression monter comme prévu par la formule, à 2 % près ; un vérin de 5 cm de diamètre à 6 bars pousse avec environ 1 180 N ; deux pièces reliées s'équilibrent sans perte de gaz (moins de 0,1 %) ; un ballon d'hélium monte, le même rempli d'air ne monte pas ; un pneu crevé change la tenue de route.
 
 ## Bloc AC — Rendu et lumière
 
@@ -809,6 +824,11 @@ Principes communs au bloc :
 - **Vague :** 2
 - **Livrables :** physique, caméra, interface, navigation, réseau ; types, documentation et auto-complétion produits depuis une seule source.
 - **Validé si :** un test vérifie que chaque fonction a son type, sa documentation et un exemple qui tourne.
+
+### [ ] Phase 157 — Compatibilité dans le temps
+- **Vague :** 2 (après les phases 111 et 136)
+- **Livrables :** version du moteur inscrite dans chaque projet ; règle publique sur ce qui peut changer entre deux versions ; fonction Luau, outil MCP ou format remplacé gardé pendant une période annoncée, avec un avertissement qui donne la nouvelle écriture ; outil qui met un projet à jour, avec aperçu et retour arrière ; plusieurs versions du moteur installables côte à côte ; projets témoins des anciennes versions rejoués avant chaque sortie.
+- **Validé si :** les projets d'exemple de chaque version publiée depuis la 0.2 s'ouvrent, se jouent et se compilent avec la version courante sans modification à la main ; retirer une fonction publique sans période de remplacement fait échouer la CI.
 
 ## Bloc AI — IA et navigation
 
