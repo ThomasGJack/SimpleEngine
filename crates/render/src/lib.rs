@@ -40,8 +40,8 @@ pub use color_filter::{
 };
 pub use error::RenderError;
 pub use filter::TextureFilter;
-pub use gpu_timer::GpuTimer;
 pub use gpu::{GpuContext, RayTracingSupport};
+pub use gpu_timer::GpuTimer;
 pub use offscreen::OffscreenRenderer;
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};

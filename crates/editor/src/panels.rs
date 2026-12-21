@@ -120,7 +120,13 @@ pub fn default_layout() -> DockState<Tab> {
     surface.split_below(
         center,
         0.7,
-        vec![Tab::Console, Tab::Journal, Tab::Assets, Tab::Git, Tab::Profiler],
+        vec![
+            Tab::Console,
+            Tab::Journal,
+            Tab::Assets,
+            Tab::Git,
+            Tab::Profiler,
+        ],
     );
     dock
 }
