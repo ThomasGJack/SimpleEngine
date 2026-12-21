@@ -28,6 +28,7 @@ type RemoveFn = fn(&mut EntityWorldMut<'_>) -> bool;
 #[derive(Clone, Copy)]
 struct Registration {
     name: &'static str,
+    contains: fn(&EntityRef<'_>) -> bool,
     serialize: SerializeFn,
     insert: InsertFn,
     remove: RemoveFn,
@@ -35,6 +36,10 @@ struct Registration {
 
 fn remove_component<T: Component>(entity: &mut EntityWorldMut<'_>) -> bool {
     entity.take::<T>().is_some()
+}
+
+fn contains_component<T: Component>(entity: &EntityRef<'_>) -> bool {
+    entity.contains::<T>()
 }
 
 fn serialize_component<T: Component + Serialize>(
@@ -84,6 +89,7 @@ impl ComponentRegistry {
         let _ = registry.register::<RenderSettings>("RenderSettings");
         let _ = registry.register::<crate::CrowdPriority>("CrowdPriority");
         let _ = registry.register::<crate::CrowdOutfit>("CrowdOutfit");
+        let _ = registry.register::<crate::CrowdLook>("CrowdLook");
         let _ = registry.register::<crate::ScatterField>("ScatterField");
         // Phase 72 : géométrie virtualisée.
         let _ = registry.register::<crate::Maille>("Maille");
@@ -124,6 +130,7 @@ impl ComponentRegistry {
         }
         self.entries.push(Registration {
             name,
+            contains: contains_component::<T>,
             serialize: serialize_component::<T>,
             insert: insert_component::<T>,
             remove: remove_component::<T>,
@@ -219,11 +226,11 @@ impl ComponentRegistry {
     /// `true` si `entity` porte au moins un composant enregistré.
     #[must_use]
     pub fn has_any(&self, world: &World, entity: Entity) -> bool {
-        world.get_entity(entity).is_ok_and(|e| {
-            self.entries
-                .iter()
-                .any(|entry| (entry.serialize)(&e).is_some())
-        })
+        // Simple test de présence : sérialiser chaque composant coûtait ~40 ms par image
+        // pour 46 000 entités (rendu, phase 65).
+        world
+            .get_entity(entity)
+            .is_ok_and(|e| self.entries.iter().any(|entry| (entry.contains)(&e)))
     }
 
     /// Ajoute (ou remplace) le composant `name` sur `entity` à partir de son JSON.

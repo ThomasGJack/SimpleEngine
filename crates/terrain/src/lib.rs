@@ -9,6 +9,9 @@
 //! [`Terrain::is_cave`], [`Terrain::ground_below`], [`Terrain::sample`],
 //! [`Terrain::apply_dig`], [`Terrain::chunk_grid`], [`Terrain::chunk_rect`],
 //! [`Terrain::chunk_at`], [`mesh::chunk_mesh`].
+//!
+//! Phase 83 : [`relief`] (**Relief**), terrain volumique en maillage (surplombs, arches,
+//! falaises, tunnels), converti depuis la heightmap et streamé par tuiles.
 
 pub mod bake;
 pub mod brush;
@@ -24,6 +27,7 @@ pub mod layers;
 pub mod mesh;
 pub mod noise;
 pub mod recipe;
+pub mod relief;
 pub mod spline;
 pub mod stream;
 pub mod terrain;
@@ -40,6 +44,10 @@ pub use heightmap::Heightmap;
 pub use layers::{LayerDef, Layers, PaintRules, default_layers};
 pub use mesh::{TerrainMesh, chunk_mesh, chunk_mesh_skirted, water_mesh};
 pub use recipe::{Feature, RECIPE_VERSION, Side, TerrainRecipe};
+pub use relief::{
+    ChunkKey, RELIEF_EXTENSION, RELIEF_VERSION, Relief, ReliefBase, ReliefView, SculptMode,
+    SculptOp, Shape, bake_relief, bake_relief_columns, relief_chunk_mesh, relief_column_mesh,
+};
 pub use spline::{SplineKind, TerrainSpline};
 pub use stream::TerrainTileLoader;
 pub use terrain::{ChunkCoord, SurfaceSample, Terrain};

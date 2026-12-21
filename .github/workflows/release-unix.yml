@@ -1,0 +1,54 @@
+# Builds de distribution Linux, Steam Deck et macOS (phase 61) : sebuild compile le runtime
+# avec Steamworks (App 480), produit le dossier prêt pour Steam (paquet .app sur macOS) et
+# vérifie que le jeu se lance (headless, mode local sans client Steam).
+name: Build Linux, Steam Deck, macOS (distribution)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "crates/build/**"
+      - "crates/platform/**"
+      - ".github/workflows/release-unix.yml"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            exe: game/SimpleDemo
+          - os: ubuntu-latest
+            platform: steamdeck
+            exe: game/SimpleDemo
+          - os: macos-latest
+            platform: macos
+            exe: game/SimpleDemo.app/Contents/MacOS/SimpleDemo
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup show active-toolchain
+      - name: Paquets Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: dist-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Build de distribution
+        run: cargo run --release -p se_build --bin sebuild -- demo.seproj --platform ${{ matrix.platform }} --steam --out dist/SimpleDemo-${{ matrix.platform }}
+      - name: Le jeu se lance (headless)
+        run: ./dist/SimpleDemo-${{ matrix.platform }}/${{ matrix.exe }} --headless --ticks 20 --fast
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SimpleDemo-${{ matrix.platform }}
+          path: dist/SimpleDemo-${{ matrix.platform }}
+          include-hidden-files: false

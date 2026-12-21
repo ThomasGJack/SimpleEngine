@@ -61,7 +61,7 @@ pub struct ToolContext<'a> {
 
 pub(crate) type Out = Result<(Vec<ToolContent>, String), String>;
 
-fn arg_id(args: &Map<String, Value>) -> Result<EntityId, String> {
+pub(crate) fn arg_id(args: &Map<String, Value>) -> Result<EntityId, String> {
     args.get("id")
         .and_then(Value::as_u64)
         .filter(|id| *id >= 1)
@@ -741,6 +741,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_proc(client, other, args) => out,
             other if let Some(out) = self.call_figure(client, other, args) => out,
+            other if let Some(out) = self.call_mirror(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
@@ -748,12 +749,23 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_brain_train(client, other, args) => out,
             other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
+            other if let Some(out) = self.call_lights(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
             other if let Some(out) = self.call_community(client, other, args) => out,
             other if let Some(out) = self.call_debug(client, other, args) => out,
             other
                 if let Some(out) =
                     crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>
+            {
+                out
+            }
+            other
+                if let Some(out) = crate::platform::call(
+                    &mut self.engine.world,
+                    self.assets_root,
+                    other,
+                    args,
+                ) =>
             {
                 out
             }

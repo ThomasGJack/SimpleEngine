@@ -70,6 +70,37 @@ pub fn defs() -> Vec<ToolDef> {
             ),
             permission: Scenes,
         },
+        ToolDef {
+            name: "crowd_spawn_unique",
+            description: "Phase 81 (Cohue) : crée une foule de `count` personnages tous différents (défaut 1000, max 5000) qui se promènent : apparence propre à chacun (CrowdLook : teinte de peau, cheveux, couleurs du haut et du bas, taille, carrure, tirées de `seed`), tenues variées (avec ou sans chapeau, sac), boucles de promenade de vitesses différentes (certains s'arrêtent), démarche CrowdGait (clip repos / marche / course et vitesse de lecture choisis d'après le déplacement, sans glissement). Rendu sur le chemin foule (GPU, LOD, imposteurs recolorés). Ajoute caméra, sol et soleil si la scène est vide. Un seul lot annulable.",
+            schema: object(
+                json!({
+                    "count": { "type": "integer", "minimum": 1, "maximum": 5000 },
+                    "seed": { "type": "integer", "minimum": 0 },
+                    "model": { "type": "string" },
+                    "area": { "type": "number", "exclusiveMinimum": 0, "description": "Côté de la place (m), défaut d'après count" },
+                    "outfits": { "type": "array", "items": { "type": "array", "items": { "type": "string" } }, "description": "Tenues possibles (listes de .glb) ; défaut : rien, chapeau, sac, chapeau + sac" }
+                }),
+                &[],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "crowd_look_set",
+            description: "Phase 81 : apparence d'un personnage de foule (`id`) : `seed` (nouvelle apparence tirée au sort) ou `look` {skin, top, bottom, hair : [r, g, b] sRGB 0..1, height 0,6..1,5, build 0,6..1,6} (champs absents gardés). Annulable.",
+            schema: object(
+                json!({ "id": { "type": "integer", "minimum": 1 }, "seed": { "type": "integer", "minimum": 0 },
+                        "look": { "type": "object" } }),
+                &["id"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "crowd_uniqueness",
+            description: "Phase 81 : compte les personnages de foule (Model3d + Animator) et combien sont uniques (apparence CrowdLook + tenue + modèle) ; liste quelques doublons s'il y en a. Avec crowd_stats (rendu) : vérifier « 1000 personnages tous différents ».",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
     ]
 }
 
@@ -110,6 +141,9 @@ pub(crate) fn call(
         },
         "crowd_spawn_test" => spawn_test(ctx, client, args),
         "crowd_set_friends" => set_friends(ctx, client, args),
+        "crowd_spawn_unique" => spawn_unique(ctx, client, args),
+        "crowd_look_set" => look_set(ctx, client, args),
+        "crowd_uniqueness" => uniqueness(ctx),
         _ => return None,
     })
 }
@@ -394,6 +428,266 @@ fn set_friends(ctx: &mut ToolContext<'_>, client: &str, args: &Map<String, Value
             ids.len()
         ),
         &out,
+    )
+}
+
+/// Petit générateur déterministe (SplitMix64) pour placer la foule unique.
+fn unit(state: &mut u64) -> f32 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 40) as f32 / (1u64 << 24) as f32
+}
+
+fn object_of(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+/// Composants d'un passant unique (phase 81).
+fn unique_components(
+    index: u32,
+    seed: u64,
+    area: f32,
+    model: &str,
+    outfits: &[Vec<String>],
+) -> Map<String, Value> {
+    let mut state = seed.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ u64::from(index);
+    let mut r = || unit(&mut state);
+    let look = se_ecs::CrowdLook::generate(seed.wrapping_add(u64::from(index) * 7919));
+    let half = area * 0.5;
+    let center = [(r() - 0.5) * area * 0.8, -half + (r() - 0.5) * area * 0.8];
+    let radius = [1.5 + r() * area * 0.15, 1.5 + r() * area * 0.15];
+    let speed = if r() < 0.08 { 0.0 } else { 0.8 + r() * 0.9 };
+    let pause = if r() < 0.3 { 2.0 + r() * 4.0 } else { 0.0 };
+    let outfit = outfits
+        .get(((r() * outfits.len() as f32) as usize).min(outfits.len().saturating_sub(1)))
+        .cloned()
+        .unwrap_or_default();
+    let angle = r() * std::f32::consts::TAU;
+    let direction = if r() < 0.5 { 1.0 } else { -1.0 };
+    let mut components = json!({
+        "Name": format!("passant_{index}"),
+        "Transform3d": {
+            "translation": [center[0] + radius[0] * angle.cos(), 0.0, center[1] + radius[1] * angle.sin()],
+            "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]
+        },
+        "Model3d": { "model": model },
+        "Animator": { "clip": if speed > 0.0 { "marche" } else { "repos" }, "time": r() * 2.0, "speed": 1.0, "looping": true },
+        "CrowdLook": serde_json::to_value(look).unwrap_or_default(),
+        "CrowdGait": {},
+        "Stroll": { "center": center, "radius": radius, "speed": speed, "angle": angle,
+                    "direction": direction, "pause": pause },
+    });
+    if !outfit.is_empty() {
+        components["CrowdOutfit"] = json!({ "parts": outfit });
+    }
+    object_of(components)
+}
+
+fn spawn_unique(ctx: &mut ToolContext<'_>, client: &str, args: &Map<String, Value>) -> Out {
+    let count = args.get("count").and_then(Value::as_u64).unwrap_or(1000);
+    if !(1..=5000).contains(&count) {
+        return Err(format!("« count » = {count} : entre 1 et 5000 attendu"));
+    }
+    let count = count as u32;
+    let seed = args.get("seed").and_then(Value::as_u64).unwrap_or(81);
+    let model = args
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or(TEST_MODEL)
+        .to_owned();
+    let area = args
+        .get("area")
+        .and_then(Value::as_f64)
+        .map_or_else(|| (count as f32).sqrt() * 2.6, |a| a as f32)
+        .max(4.0);
+    let outfits: Vec<Vec<String>> = match args.get("outfits") {
+        None | Some(Value::Null) => vec![
+            Vec::new(),
+            vec!["models/chapeau.glb".to_owned()],
+            vec!["models/sac.glb".to_owned()],
+            vec!["models/chapeau.glb".to_owned(), "models/sac.glb".to_owned()],
+        ],
+        Some(v) => serde_json::from_value(v.clone())
+            .map_err(|_| "argument « outfits » : liste de listes de .glb attendue".to_owned())?,
+    };
+    for path in std::iter::once(&model).chain(outfits.iter().flatten()) {
+        crate::dispatch::safe_path(ctx.assets_root, path, "glb")?;
+        if !ctx.assets_root.join(path).is_file() {
+            return Err(format!(
+                "modèle « {path} » introuvable dans « {} »",
+                ctx.assets_root.display()
+            ));
+        }
+    }
+    let registry = &ctx.engine.registry;
+    for name in ["CrowdGait", "Stroll", "CrowdLook"] {
+        if !registry.contains(name) {
+            return Err(format!(
+                "composant « {name} » non enregistré : l'animation avancée (se_anim) doit être installée"
+            ));
+        }
+    }
+    let mut commands: Vec<Command> = (0..count)
+        .map(|i| Command::CreateEntity {
+            id: None,
+            components: unique_components(i, seed, area, &model, &outfits)
+                .into_iter()
+                .collect(),
+            scene_order: None,
+        })
+        .collect();
+    let world = &mut ctx.engine.world;
+    let has_camera = world
+        .query::<&se_ecs::Camera3d>()
+        .iter(world)
+        .next()
+        .is_some();
+    let has_light = world
+        .query::<&se_ecs::DirectionalLight>()
+        .iter(world)
+        .next()
+        .is_some();
+    if !has_camera {
+        commands.push(Command::CreateEntity {
+            id: None,
+            components: object_of(json!({
+                "Name": "camera_cohue",
+                "Transform3d": { "translation": [0.0, area * 0.22 + 3.0, area * 0.18 + 4.0] },
+                "Camera3d": { "fov": 55.0, "far": (area * 3.0).max(300.0), "target": [0.0, 0.0, -area * 0.4] }
+            }))
+            .into_iter()
+            .collect(),
+            scene_order: None,
+        });
+        if ctx.assets_root.join("models/sol.glb").is_file() {
+            let scale = (area * 1.4 / 100.0).max(1.0);
+            commands.push(Command::CreateEntity {
+                id: None,
+                components: object_of(json!({
+                    "Name": "sol_cohue",
+                    "Transform3d": { "translation": [0.0, 0.0, -area * 0.5], "scale": [scale, 1.0, scale] },
+                    "Model3d": { "model": "models/sol.glb" }
+                }))
+                .into_iter()
+                .collect(),
+                scene_order: None,
+            });
+        }
+    }
+    if !has_light {
+        commands.push(Command::CreateEntity {
+            id: None,
+            components: object_of(json!({
+                "Name": "soleil_cohue",
+                "DirectionalLight": { "direction": [-0.4, -1.0, -0.3], "intensity": 3.0 }
+            }))
+            .into_iter()
+            .collect(),
+            scene_order: None,
+        });
+    }
+    let out = ctx.execute(
+        client,
+        "crowd_spawn_unique",
+        Command::Batch {
+            label: format!("foule unique : {count} personnages"),
+            commands,
+        },
+    )?;
+    text(
+        format!(
+            "{count} personnages tous différents créés (graine {seed}, place de {area:.0} m) ; \
+             run quelques ticks, screenshot puis crowd_stats et crowd_uniqueness"
+        ),
+        &json!({ "count": count, "seed": seed, "area": area, "outfits": outfits.len(), "batch": out }),
+    )
+}
+
+fn look_set(ctx: &mut ToolContext<'_>, client: &str, args: &Map<String, Value>) -> Out {
+    let id = args
+        .get("id")
+        .and_then(Value::as_u64)
+        .filter(|id| *id >= 1)
+        .map(EntityId)
+        .ok_or("argument « id » manquant ou invalide (entier ≥ 1 attendu)")?;
+    let entity = entity_by_id(&mut ctx.engine.world, id).map_err(|e| e.to_string())?;
+    let current = ctx
+        .engine
+        .world
+        .get::<se_ecs::CrowdLook>(entity)
+        .copied()
+        .unwrap_or_default();
+    let mut look = match args.get("seed").and_then(Value::as_u64) {
+        Some(seed) => se_ecs::CrowdLook::generate(seed),
+        None => current,
+    };
+    if let Some(Value::Object(patch)) = args.get("look") {
+        let mut value = serde_json::to_value(look).unwrap_or_default();
+        for (k, v) in patch {
+            if !["skin", "top", "bottom", "hair", "height", "build"].contains(&k.as_str()) {
+                return Err(format!(
+                    "champ « {k} » inconnu ; champs : skin, top, bottom, hair, height, build"
+                ));
+            }
+            value[k] = v.clone();
+        }
+        look = serde_json::from_value(value).map_err(|e| format!("apparence invalide : {e}"))?;
+    }
+    look.validate()?;
+    let value = serde_json::to_value(look).unwrap_or_default();
+    ctx.execute(
+        client,
+        "crowd_look_set",
+        Command::SetComponent {
+            id,
+            name: "CrowdLook".to_owned(),
+            value: value.clone(),
+        },
+    )?;
+    text(
+        format!("apparence de l'entité {} mise à jour", id.0),
+        &value,
+    )
+}
+
+fn uniqueness(ctx: &mut ToolContext<'_>) -> Out {
+    let world = &mut ctx.engine.world;
+    let mut query = world.query::<(
+        &EntityId,
+        &se_ecs::Model3d,
+        &se_ecs::Animator,
+        Option<&se_ecs::CrowdLook>,
+        Option<&se_ecs::CrowdOutfit>,
+    )>();
+    let mut seen: std::collections::HashMap<String, Vec<u64>> = std::collections::HashMap::new();
+    let mut total = 0u32;
+    let mut with_look = 0u32;
+    for (id, model, _, look, outfit) in query.iter(world) {
+        total += 1;
+        with_look += u32::from(look.is_some());
+        let key = format!(
+            "{}|{:?}|{:?}",
+            model.model,
+            look.map(|l| serde_json::to_string(l).unwrap_or_default()),
+            outfit.map(|o| o.parts.clone())
+        );
+        seen.entry(key).or_default().push(id.0);
+    }
+    let unique = seen.len() as u32;
+    let mut duplicates: Vec<Vec<u64>> = seen.into_values().filter(|ids| ids.len() > 1).collect();
+    duplicates.sort();
+    duplicates.truncate(5);
+    text(
+        format!(
+            "{total} personnages, {unique} apparences différentes ({with_look} avec CrowdLook)"
+        ),
+        &json!({ "total": total, "unique": unique, "with_look": with_look, "duplicates": duplicates }),
     )
 }
 

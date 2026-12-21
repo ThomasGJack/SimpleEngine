@@ -1,18 +1,21 @@
 //! Démo et banc d'essai des foules (phase 33) : N personnages animés par le chemin foule
 //! (animation sur GPU, LOD, imposteurs, équipements fusionnés, amis), créés par l'outil MCP
-//! `crowd_spawn_test` comme le ferait l'IA.
+//! `crowd_spawn_test` comme le ferait l'IA. Phase 81 (Cohue) : `--unique` crée par
+//! `crowd_spawn_unique` des passants tous différents (apparence, tenue, taille, carrure)
+//! qui se promènent avec la démarche `CrowdGait`.
 //!
 //! ```text
 //! cargo run -p client --release --example crowd -- --count 1000
 //! cargo run -p client --release --example crowd -- --count 1000 --bench 600
 //! cargo run -p client --release --example crowd -- --count 1000 --offscreen --bench 100
+//! cargo run -p client --release --example crowd -- --count 1000 --unique --bench 600
 //! ```
 //!
 //! Options : `--count N` (défaut 1000), `--bench N` (mesure N images après 60 de chauffe,
 //! écrit `crowd_bench.json` puis quitte), `--offscreen` (sans fenêtre), `--size 1280x720`,
 //! `--friends N` (défaut 3), `--debug` (couleurs par niveau), `--vsync`,
 //! `--out fichier.json`, `--png fichier.png` (hors écran : dernière image),
-//! `--assets dossier`.
+//! `--assets dossier`, `--unique` (phase 81 : foule de passants tous différents).
 //!
 //! La fenêtre affiche les FPS et la répartition LOD dans son titre (et chaque seconde dans
 //! la console). Échap ou fermer : quitter.
@@ -50,6 +53,7 @@ struct Options {
     out: PathBuf,
     png: Option<PathBuf>,
     assets: PathBuf,
+    unique: bool,
 }
 
 fn parse_options() -> Result<Options> {
@@ -64,6 +68,7 @@ fn parse_options() -> Result<Options> {
         out: PathBuf::from("crowd_bench.json"),
         png: None,
         assets: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets")),
+        unique: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -92,9 +97,11 @@ fn parse_options() -> Result<Options> {
             "--offscreen" => options.offscreen = true,
             "--debug" => options.debug = true,
             "--vsync" => options.vsync = true,
+            "--unique" => options.unique = true,
             other => bail!(
                 "option « {other} » inconnue ; options : --count N, --bench N, --offscreen, \
-                 --size LxH, --friends N, --debug, --vsync, --out f.json, --png f.png, --assets d"
+                 --size LxH, --friends N, --debug, --vsync, --out f.json, --png f.png, --assets d, \
+                 --unique"
             ),
         }
     }
@@ -106,11 +113,16 @@ fn spawn(engine: &mut Engine, options: &Options) -> Result<()> {
     let mut history = CommandHistory::default();
     let mut run = RunState::default();
     let mut log = McpLog::default();
-    let (request, rx) = McpRequest::new(
-        "crowd_example",
-        "crowd_spawn_test",
-        json!({ "count": options.count, "friends": options.friends }),
-    );
+    let (tool, args) = if options.unique {
+        se_anim::install_anim(engine, &options.assets, true).map_err(anyhow::Error::msg)?;
+        ("crowd_spawn_unique", json!({ "count": options.count }))
+    } else {
+        (
+            "crowd_spawn_test",
+            json!({ "count": options.count, "friends": options.friends }),
+        )
+    };
+    let (request, rx) = McpRequest::new("crowd_example", tool, args);
     let mut ctx = ToolContext {
         engine,
         history: &mut history,
@@ -123,7 +135,7 @@ fn spawn(engine: &mut Engine, options: &Options) -> Result<()> {
     handle_request(&mut ctx, request);
     let reply = rx
         .blocking_recv()
-        .context("pas de réponse de crowd_spawn_test")?
+        .with_context(|| format!("pas de réponse de {tool}"))?
         .map_err(anyhow::Error::msg)?;
     if let Some(ToolContent::Text(text)) = reply.first() {
         println!("{text}");
@@ -172,6 +184,7 @@ impl Bench {
             "mode": if options.offscreen { "offscreen" } else { "window" },
             "size": [options.size.0, options.size.1],
             "characters": options.count,
+            "unique": options.unique,
             "frames": self.frames,
             "cpu_ms_avg": Self::ms(self.cpu, self.frames),
             "frame_ms_avg": total_ms,
