@@ -481,9 +481,10 @@ Principes communs au bloc :
 
 *(Ajouté le 21 décembre 2026 à la demande du mainteneur : le rendu de base s'effondrait dès qu'il y avait beaucoup d'objets. Chaque phase est mesurée sur deux machines : un portable Radeon 780M et un PC fixe RTX 5070 Ti.)*
 
-### [ ] Phase 91 — Tamis 1 : profil et tri des objets par vue
+### [x] Phase 91 — Tamis 1 : profil et tri des objets par vue
 - **Livrables :** profil de chaque image (`RenderProfile` : temps GPU par passe par horodatages, temps CPU par étape, objets dessinés et écartés par la caméra, les ombres et les sondes, appels, triangles), outil MCP `get_render_profile` ; tri des objets par vue (grille au sol, pyramide de la caméra, de chaque cascade d'ombre, de chaque face de lumière et de sonde), objets trop petits écartés (`culling` dans `RenderSettings`, effet MCP `culling`) ; opaques dessinés de l'avant vers l'arrière ; Lueur et sa TLAS limitées à la portée de ses volumes, TLAS gardée tant que la scène ne bouge pas ; banc `--example tamis` (scène dense, ville de 50 000 objets).
 - **Validé si :** la ville de 50 000 objets tourne au moins deux fois plus vite qu'avant sur les deux machines, le tri sans seuil de taille ne change aucun pixel, et le profil désigne la passe la plus lente.
+- **Mesuré (ville de 50 000 objets, 1080p, moyen) :** 159 → 65 ms sur Radeon 780M et 22,7 → 11,3 ms sur RTX 5070 Ti à la fin de la phase ; revérifié sur le PC fixe après les phases 92 à 104 : 16,3 → 4,7 ms (213 FPS), et 16,6 → 7,2 ms avec le tri seul. Tests `crates/render/tests/tamis.rs`, `crates/client/tests/tamis_mcp.rs`.
 
 ### [ ] Phase 92 — Tamis 2 : LOD automatiques et HLOD
 - **Livrables :** niveaux de détail générés à l'import (simplification par contraction d'arêtes), choix par taille à l'écran avec fondu, regroupement des objets lointains d'un quartier en un seul maillage (HLOD), ombres avec un LOD plus grossier.
