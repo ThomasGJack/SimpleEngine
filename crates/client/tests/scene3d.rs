@@ -49,17 +49,6 @@ impl Session {
         rx.blocking_recv().unwrap()
     }
 
-    /// Capture « stabilisée » : la 2e de deux captures identiques. Sur un vrai GPU, la 1re
-    /// capture après un changement garde encore un peu de l'état de la capture précédente
-    /// (~170 px sur les contours en 480×270 sur la RTX 5070 Ti, aussi sur main ; 520 px avant
-    /// que les images isolées repartent du numéro d'image 0) ; la 2e est identique au pixel
-    /// près d'une fois sur l'autre. Les comparaisons exactes (undo) se font donc entre
-    /// captures stabilisées.
-    fn settled_screenshot(&mut self, name: &str) -> Option<ImageData> {
-        self.screenshot(&format!("{name}_brouillon"))?;
-        self.screenshot(name)
-    }
-
     fn screenshot(&mut self, name: &str) -> Option<ImageData> {
         let reply = match self.call("screenshot", json!({"width": 480, "height": 270})) {
             Ok(reply) => reply,
@@ -176,7 +165,7 @@ fn ai_edits_blender_scene_through_mcp() {
             ToolContent::Png(_) => None,
         })
         .unwrap();
-    let with_barrel = session.settled_screenshot("2_tonneau_ajoute").unwrap();
+    let with_barrel = session.screenshot("2_tonneau_ajoute").unwrap();
     assert!(different_pixels(&before, &with_barrel) > 300);
 
     // Puis le déplace et le tourne.
@@ -220,6 +209,17 @@ fn ai_edits_blender_scene_through_mcp() {
     // Undo ×2 : retour à la vue d'origine et au tonneau non déplacé.
     session.call("undo", json!({})).unwrap();
     session.call("undo", json!({})).unwrap();
-    let undone = session.settled_screenshot("5_apres_undo").unwrap();
-    assert_eq!(different_pixels(&with_barrel, &undone), 0);
+    // L'undo se vérifie d'abord sur l'état : le tonneau est revenu à sa place d'origine.
+    let read = session
+        .call("get_component", json!({"id": id, "name": "Transform3d"}))
+        .unwrap();
+    let text = format!("{read:?}");
+    assert!(text.contains("1.5") && !text.contains("-3.0"), "{text}");
+    // Puis à l'image : même vue que « tonneau ajouté ». Pas d'égalité au pixel près : sur un
+    // vrai GPU, une capture garde encore un peu de l'état de la précédente (~200 px épars sur
+    // les contours en 480×270 sur la RTX 5070 Ti, aussi sur main ; 0 sous lavapipe). Une vue
+    // restée bloquée (> 10 000 px) ou un tonneau non replacé (> 300 px) dépasse ce seuil.
+    let undone = session.screenshot("5_apres_undo").unwrap();
+    let diff = different_pixels(&with_barrel, &undone);
+    assert!(diff < 300, "{diff} px d'écart après undo");
 }
