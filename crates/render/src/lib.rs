@@ -66,7 +66,7 @@ pub use three::{
 pub use three::{
     CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
     MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
-    projected_error, rock_mesh,
+    TreeSettings, projected_error, rock_mesh, tree_mesh,
 };
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use three::{

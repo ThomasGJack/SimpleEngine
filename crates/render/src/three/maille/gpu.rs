@@ -13,11 +13,12 @@ use crate::{Camera3d, DirectionalLight, GpuContext, RenderError};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Compteurs par modèle (voir `common.wgsl`).
-const COUNTERS: usize = 20;
-const COUNTER_TEMPLATE: [u32; COUNTERS] =
-    [0, 0, 0, 0, 384, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const COUNTERS: usize = 24;
+const COUNTER_TEMPLATE: [u32; COUNTERS] = [
+    0, 0, 0, 0, 384, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 384, 0, 0, 0,
+];
 /// Stockages par étape exigés par Maille (au-delà des 4 garantis partout).
-pub const REQUIRED_STORAGE_BUFFERS: u32 = 7;
+pub const REQUIRED_STORAGE_BUFFERS: u32 = 8;
 
 /// Identifiant d'un modèle Maille.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -64,6 +65,12 @@ pub struct MailleSettings {
     /// Deux faces (feuilles, tissus) ; sinon les faces arrière sont éliminées (deux fois
     /// moins de triangles pour un objet fermé).
     pub double_sided: bool,
+    /// Phase 73 : le modèle projette son ombre (soleil).
+    pub shadows: bool,
+    /// Phase 73 : rayon à l'écran (px) sous lequel une occurrence entière est remplacée par
+    /// son niveau le plus haut (volume des modèles faits par
+    /// [`MailleMesh::from_lod_mesh_with_volume`]) ; 0 = jamais (erreur stricte).
+    pub volume_radius: f32,
 }
 
 impl Default for MailleSettings {
@@ -76,6 +83,8 @@ impl Default for MailleSettings {
             wind: 0.0,
             wind_height: 1.0,
             double_sided: false,
+            shadows: true,
+            volume_radius: 0.0,
         }
     }
 }
@@ -178,6 +187,10 @@ struct Model {
     params: wgpu::Buffer,
     sw_base: u32,
     groups: Option<ModelGroups>,
+    /// Boîte englobante des occurrences (monde).
+    bounds: Option<(Vec3, Vec3)>,
+    /// Caméra et échelle du dernier calcul de streaming (refait seulement si la caméra bouge).
+    streamed_from: Option<(Vec3, f32)>,
 }
 
 struct ModelGroups {
@@ -205,6 +218,8 @@ pub struct MailleRenderer {
     /// Pipelines (matériel une face, matériel deux faces, résolution) par nombre
     /// d'échantillons MSAA.
     draw_pipelines: Vec<(u32, [wgpu::RenderPipeline; 3])>,
+    /// Phase 73 : passe d'ombre du soleil.
+    shadow_pipeline: Option<wgpu::RenderPipeline>,
     cull_layout: Option<wgpu::BindGroupLayout>,
     args_layout: Option<wgpu::BindGroupLayout>,
     raster_layout: Option<wgpu::BindGroupLayout>,
@@ -319,8 +334,14 @@ impl MailleRenderer {
     /// Crée les pipelines si le GPU offre assez de tampons de stockage par étape
     /// ([`REQUIRED_STORAGE_BUFFERS`]) ; sinon Maille reste désactivé (voir
     /// [`Self::is_supported`]).
+    /// `scene_layout` / `shadow_layout` sont ceux du `Renderer3d` (soleil + carte d'ombre,
+    /// passe d'ombre).
     #[must_use]
-    pub fn new(gpu: &GpuContext) -> Self {
+    pub(crate) fn new(
+        gpu: &GpuContext,
+        scene_layout: &wgpu::BindGroupLayout,
+        shadow_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
         let device = &gpu.device;
         let limits = device.limits();
         let supported = limits.max_storage_buffers_per_shader_stage >= REQUIRED_STORAGE_BUFFERS
@@ -378,6 +399,7 @@ impl MailleRenderer {
             draw_shader: None,
             draw_layout: None,
             draw_pipelines: Vec::new(),
+            shadow_pipeline: None,
             cull_layout: None,
             args_layout: None,
             raster_layout: None,
@@ -393,12 +415,17 @@ impl MailleRenderer {
             active: false,
         };
         if supported {
-            renderer.create_pipelines(device);
+            renderer.create_pipelines(device, scene_layout, shadow_layout);
         }
         renderer
     }
 
-    fn create_pipelines(&mut self, device: &wgpu::Device) {
+    fn create_pipelines(
+        &mut self,
+        device: &wgpu::Device,
+        scene_layout: &wgpu::BindGroupLayout,
+        shadow_layout: &wgpu::BindGroupLayout,
+    ) {
         let c = wgpu::ShaderStages::COMPUTE;
         let cull_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.maille_cull_layout"),
@@ -478,7 +505,51 @@ impl MailleRenderer {
             "se_render.maille_draw",
             concat!(include_str!("draw.wgsl"), include_str!("vertex.wgsl")),
         ));
-        self.draw_layout = Some(layout(&draw_group_layout));
+        self.draw_layout = Some(
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.maille_draw_pipeline_layout"),
+                bind_group_layouts: &[Some(scene_layout), Some(&draw_group_layout)],
+                immediate_size: 0,
+            }),
+        );
+        let shadow_shader = shader(
+            device,
+            "se_render.maille_shadow",
+            concat!(include_str!("shadow.wgsl"), include_str!("vertex.wgsl")),
+        );
+        let shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.maille_shadow_layout"),
+            bind_group_layouts: &[Some(shadow_layout), Some(&draw_group_layout)],
+            immediate_size: 0,
+        });
+        self.shadow_pipeline = Some(device.create_render_pipeline(
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("se_render.maille_shadow"),
+                layout: Some(&shadow_layout),
+                vertex: wgpu::VertexState {
+                    module: &shadow_shader,
+                    entry_point: Some("vs_shadow"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: 2,
+                        slope_scale: 2.0,
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: None,
+                multiview_mask: None,
+                cache: None,
+            },
+        ));
         self.cull_layout = Some(cull_layout);
         self.args_layout = Some(args_layout);
         self.raster_layout = Some(raster_layout);
@@ -678,6 +749,8 @@ impl MailleRenderer {
             }),
             sw_base,
             groups: None,
+            streamed_from: None,
+            bounds: instance_bounds(&mesh, &instances),
             mesh,
             settings: MailleSettings {
                 visible_capacity: capacity,
@@ -704,8 +777,10 @@ impl MailleRenderer {
         let unknown = self.unknown_model(id);
         let model = self.model_mut(id).ok_or(unknown)?;
         model.instance_buffer = instance_buffer(&gpu.device, &instances);
+        model.bounds = instance_bounds(&model.mesh, &instances);
         model.instances = instances;
         model.groups = None;
+        model.streamed_from = None;
         Ok(())
     }
 
@@ -720,6 +795,15 @@ impl MailleRenderer {
     #[must_use]
     pub fn model_ids(&self) -> Vec<MailleModelId> {
         self.models.iter().map(|(id, _)| *id).collect()
+    }
+
+    /// Boîte englobante de toutes les occurrences (volume des ombres du soleil).
+    #[must_use]
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.models
+            .iter()
+            .filter_map(|(_, m)| m.bounds)
+            .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
     }
 
     /// Aucun modèle.
@@ -801,13 +885,21 @@ impl MailleRenderer {
             if !m.settings.streaming || m.instances.is_empty() {
                 continue;
             }
+            // Un million d'arbres : on ne refait le calcul que si la caméra a bougé.
+            if let Some((from, ppr)) = m.streamed_from
+                && from.distance(camera.position) < 0.5
+                && (ppr - pixels_per_radian).abs() < 1.0
+            {
+                continue;
+            }
+            m.streamed_from = Some((camera.position, pixels_per_radian));
             let mut needed = m.mesh.top_level();
             for inst in &m.instances {
-                let (scale, _, pos) = inst.transform.to_scale_rotation_translation();
-                let center = pos + inst.transform.transform_vector3(m.mesh.bounds.0);
+                let t = &inst.transform;
+                let center = t.transform_point3(m.mesh.bounds.0);
                 let level = m.mesh.needed_level(
                     center.distance(camera.position),
-                    scale.max_element(),
+                    t.x_axis.truncate().length(),
                     pixels_per_radian,
                     m.settings.threshold,
                     near,
@@ -831,6 +923,8 @@ impl MailleRenderer {
                 m.indices = i;
                 m.resident_level = level;
                 m.groups = None;
+                // Libération progressive : on refait le calcul à l'image suivante.
+                m.streamed_from = None;
             }
         }
 
@@ -881,7 +975,12 @@ impl MailleRenderer {
                     .to_array(),
                 light_color: (light.color * light.intensity).extend(1.0).to_array(),
                 ambient: light.ambient.extend(1.0).to_array(),
-                wind: [m.settings.wind, m.settings.wind_height, 0.0, 0.0],
+                wind: [
+                    m.settings.wind,
+                    m.settings.wind_height,
+                    m.settings.volume_radius,
+                    m.mesh.top_level() as f32,
+                ],
                 flags: [u32::from(m.settings.double_sided), 0, 0, 0],
             };
             gpu.queue
@@ -950,7 +1049,12 @@ impl MailleRenderer {
 
     /// Dessine les modèles dans la passe HDR (`samples` échantillons, préparés par
     /// [`Self::ensure_samples`]).
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
+    pub(crate) fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        scene_group: &wgpu::BindGroup,
+        samples: u32,
+    ) {
         if !self.active {
             return;
         }
@@ -959,10 +1063,12 @@ impl MailleRenderer {
         else {
             return;
         };
+        // Emplacement 0 : vue de la caméra principale.
+        pass.set_bind_group(0, scene_group, &[0]);
         for (_, m) in &self.models {
             if let Some(groups) = &m.groups {
                 pass.set_pipeline(if m.settings.double_sided { two } else { one });
-                pass.set_bind_group(0, &groups.draw, &[]);
+                pass.set_bind_group(1, &groups.draw, &[]);
                 pass.draw_indirect(&m.counters, 4 * 4);
             }
         }
@@ -971,8 +1077,34 @@ impl MailleRenderer {
             if let Some(groups) = &m.groups
                 && m.settings.software_radius > 0.0
             {
-                pass.set_bind_group(0, &groups.draw, &[]);
+                pass.set_bind_group(1, &groups.draw, &[]);
                 pass.draw(0..3, 0..1);
+            }
+        }
+    }
+
+    /// Phase 73 : dessine dans une carte d'ombre du soleil les clusters retenus pour la
+    /// caméra (matériels et logiciels). À appeler après [`Self::prepare`].
+    pub(crate) fn draw_shadow(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        (shadow_group, offset): (&wgpu::BindGroup, u32),
+    ) {
+        let Some(pipeline) = &self.shadow_pipeline else {
+            return;
+        };
+        if !self.active {
+            return;
+        }
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, shadow_group, &[offset]);
+        for (_, m) in &self.models {
+            if let Some(groups) = &m.groups
+                && m.settings.shadows
+            {
+                pass.set_bind_group(1, &groups.draw, &[]);
+                pass.draw_indirect(&m.counters, 4 * 4);
+                pass.draw_indirect(&m.counters, 20 * 4);
             }
         }
     }
@@ -1028,6 +1160,17 @@ impl MailleRenderer {
         }
         Ok(stats)
     }
+}
+
+fn instance_bounds(mesh: &MailleMesh, instances: &[MailleInstance]) -> Option<(Vec3, Vec3)> {
+    instances
+        .iter()
+        .map(|i| {
+            let c = i.transform.transform_point3(mesh.bounds.0);
+            let r = mesh.bounds.1 * i.transform.x_axis.truncate().length();
+            (c - Vec3::splat(r), c + Vec3::splat(r))
+        })
+        .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
 }
 
 fn instance_buffer(device: &wgpu::Device, instances: &[MailleInstance]) -> wgpu::Buffer {

@@ -20,7 +20,7 @@ struct Dir {
 @group(0) @binding(3) var<storage, read> instances: array<Instance>;
 @group(0) @binding(4) var<storage, read> queue_in: array<vec2<u32>>;
 @group(0) @binding(5) var<storage, read_write> queue_out: array<vec2<u32>>;
-@group(0) @binding(6) var<storage, read_write> counters: array<atomic<u32>, 20>;
+@group(0) @binding(6) var<storage, read_write> counters: array<atomic<u32>, 24>;
 @group(0) @binding(7) var<storage, read_write> visible: array<vec2<u32>>;
 @group(0) @binding(8) var<uniform> dir: Dir;
 // Arguments de dispatch indirect (0..3 : parcours, 4..7 : rastérisation logicielle), dans un
@@ -83,7 +83,9 @@ fn evaluate(inst: u32, node_id: u32) {
     }
     let d = max(distance(center, params.camera.xyz) - radius, params.lod.z);
     let err = node.error * scale * params.camera.w / d;
-    if node.level <= params.info.z || err <= params.lod.x || node.child_count == 0u {
+    // Phase 73 : objet minuscule à l'écran → son volume (niveau du haut) suffit.
+    let tiny = node.level == u32(params.wind.w) && radius * params.camera.w / d < params.wind.z;
+    if node.level <= params.info.z || err <= params.lod.x || node.child_count == 0u || tiny {
         atomicAdd(&counters[C_NODES], 1u);
         emit_clusters(inst, node, m, scale);
         return;
@@ -152,4 +154,8 @@ fn finalize_main() {
     atomicStore(&counters[C_SW], sw);
     atomicStore(&counters[C_HW], min(atomicLoad(&counters[C_HW]), cap));
     write_groups(4u, sw, 1u);
+    // Phase 73 : les clusters logiciels passent aussi en matériel dans les cartes d'ombre
+    // (premier « instance_index » = cap : début de la liste logicielle).
+    atomicStore(&counters[21u], sw);
+    atomicStore(&counters[23u], cap);
 }

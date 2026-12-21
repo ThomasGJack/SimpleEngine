@@ -58,6 +58,8 @@ pub trait FieldHost {
     ) -> Result<FieldId, RenderError>;
     /// Retire un champ.
     fn remove_field(&mut self, id: FieldId);
+    /// Phase 73 : Maille fonctionne (les `ScatterField` à `maille: true` lui reviennent).
+    fn maille_supported(&mut self) -> bool;
 }
 
 macro_rules! field_host {
@@ -75,6 +77,10 @@ macro_rules! field_host {
                 if let Ok(three) = self.renderer_3d() {
                     three.massive_mut().remove_field(id);
                 }
+            }
+            fn maille_supported(&mut self) -> bool {
+                self.renderer_3d()
+                    .is_ok_and(|three| three.maille().is_supported())
             }
         }
     };
@@ -120,10 +126,87 @@ pub fn sync_maille(
             .1
             .push(matrix);
     }
+    // Phase 73 : forêts `ScatterField { maille: true }` → un lot Maille par champ (arbres en
+    // vraie géométrie, volume au loin, vent, ombres).
+    let forests: Vec<(Entity, ScatterField, Vec3)> = if three.maille().is_supported() {
+        let mut v: Vec<_> = world
+            .query::<(Entity, &ScatterField, Option<&Transform3d>)>()
+            .iter(world)
+            .filter(|(_, f, _)| f.maille)
+            .map(|(e, f, t)| (e, f.clone(), t.map_or(Vec3::ZERO, |t| t.translation)))
+            .collect();
+        v.sort_by_key(|(e, _, _)| *e);
+        v
+    } else {
+        Vec::new()
+    };
+    let mut forest_keys = std::collections::HashSet::new();
+    for (entity, field, center) in forests {
+        field
+            .validate()
+            .map_err(|e| anyhow::anyhow!("entité {entity} : {e}"))?;
+        let key = format!(
+            "forêt {entity} {}@{center}",
+            serde_json::to_string(&field).unwrap_or_default()
+        );
+        forest_keys.insert(key.clone());
+        if models.maille.contains_key(&key) {
+            continue;
+        }
+        let mesh_key = format!("{}#volume", field.model);
+        let mesh = match models.maille_meshes.get(&mesh_key) {
+            Some(mesh) => mesh.clone(),
+            None => {
+                let path = if field.model.starts_with('@') {
+                    PathBuf::from(&field.model)
+                } else {
+                    models.asset_root.join(&field.model)
+                };
+                let data = load_model_data(&path).with_context(|| {
+                    format!(
+                        "ScatterField (Maille) de l'entité {entity} : modèle « {} »",
+                        field.model
+                    )
+                })?;
+                let mesh = std::sync::Arc::new(
+                    se_render::MailleMesh::from_lod_mesh_with_volume(
+                        &se_render::LodMesh::from_model(&data),
+                        &data.origin,
+                    )
+                    .with_context(|| format!("modèle « {} » sans triangle", field.model))?,
+                );
+                models.maille_meshes.insert(mesh_key, mesh.clone());
+                mesh
+            }
+        };
+        let instances: Vec<se_render::MailleInstance> = ScatterSettings {
+            count: field.count as usize,
+            center,
+            area: glam::Vec2::from(field.area),
+            seed: field.seed,
+            scale: (field.scale[0], field.scale[1]),
+        }
+        .generate()
+        .iter()
+        .map(|i| se_render::MailleInstance::new(i.position, i.yaw, i.scale))
+        .collect();
+        let height = (mesh.bounds.0.y + mesh.bounds.1).max(0.5);
+        let settings = se_render::MailleSettings {
+            visible_capacity: 1 << 21,
+            wind: 0.04,
+            wind_height: height,
+            volume_radius: 4.0,
+            ..se_render::MailleSettings::default()
+        };
+        let id = three
+            .maille_mut()
+            .add_model(gpu, mesh, instances, settings)?;
+        models.maille.insert(key, (id, Vec::new()));
+    }
     let gone: Vec<String> = models
         .maille
         .keys()
-        .filter(|k| !groups.contains_key(*k))
+        .filter(|k| !groups.contains_key(*k) && !forest_keys.contains(*k))
         .cloned()
         .collect();
     for key in gone {
@@ -132,7 +215,7 @@ pub fn sync_maille(
         }
     }
     if groups.is_empty() {
-        return Ok(0);
+        return Ok(count);
     }
     if !three.maille().is_supported() {
         if !models.maille_warned {
@@ -203,9 +286,13 @@ pub fn sync_fields(
     models: &mut SceneModels,
     host: &mut impl FieldHost,
 ) -> Result<usize> {
+    // Phase 73 : les champs `maille: true` passent par Maille quand le GPU le permet
+    // (`sync_maille`) ; sinon ils restent ici (LOD + imposteurs de la phase 21).
+    let to_maille = host.maille_supported();
     let mut current: Vec<(Entity, ScatterField, Vec3)> = world
         .query::<(Entity, &ScatterField, Option<&Transform3d>)>()
         .iter(world)
+        .filter(|(_, f, _)| !(f.maille && to_maille))
         .map(|(e, f, t)| (e, f.clone(), t.map_or(Vec3::ZERO, |t| t.translation)))
         .collect();
     current.sort_by_key(|(e, _, _)| *e);

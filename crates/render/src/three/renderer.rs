@@ -1396,6 +1396,7 @@ impl Renderer3d {
         let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
         let capture_pipelines = capture_set(device, &pipeline_layout, &shader);
         let post = PostProcessor::new(gpu, target_format)?;
+        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout);
         Ok(Self {
             base_module: shader,
             base,
@@ -1456,7 +1457,7 @@ impl Renderer3d {
             rt,
             rt_used: false,
             massive: MassiveRenderer::new(gpu),
-            maille: MailleRenderer::new(gpu),
+            maille,
             nature: NatureRenderer::new(gpu),
             lueur,
         })
@@ -2213,6 +2214,10 @@ impl Renderer3d {
                 existing: "aucun modèle de foule (Renderer3d::load_crowd_model)".to_owned(),
             });
         }
+        // Phase 73 : les modèles Maille comptent pour le volume des ombres.
+        if let Some((lo, hi)) = self.maille.bounds() {
+            bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+        }
         let empty = raw.is_empty();
         // Phase 70 : Lueur remplace les sondes de la phase 20 (qui restent le repli).
         let lueur_on = settings.lueur.enabled && !empty;
@@ -2239,7 +2244,11 @@ impl Renderer3d {
             gpu,
             frame,
             &settings,
-            (aspect, bounds, empty && !crowd_shadows),
+            (
+                aspect,
+                bounds,
+                empty && !crowd_shadows && self.maille.is_empty(),
+            ),
         );
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
@@ -2294,6 +2303,18 @@ impl Renderer3d {
         gpu.queue
             .write_buffer(&self.lights_buffer, 0, bytemuck::bytes_of(&plan.uniform));
 
+        // Maille d'abord : ses clusters retenus pour la caméra projettent aussi leur ombre.
+        let foliage_now = frame.sky.as_ref().map(FoliageParams::from);
+        self.maille.prepare(
+            gpu,
+            encoder,
+            &MailleView {
+                camera: &frame.camera,
+                size,
+                light: &frame.light,
+                wind: foliage_now.map_or((glam::Vec2::ZERO, frame.time), |f| (f.wind, f.time)),
+            },
+        );
         self.shadow_passes(encoder, &groups, &plan, crowd_shadows);
         self.gi_passes(gpu, encoder, frame, &groups, &plan);
         self.env_passes(gpu, encoder, frame, &groups, &plan);
@@ -2361,16 +2382,6 @@ impl Renderer3d {
         let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.massive
             .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
-        self.maille.prepare(
-            gpu,
-            encoder,
-            &MailleView {
-                camera: &frame.camera,
-                size,
-                light: &frame.light,
-                wind: foliage.map_or((glam::Vec2::ZERO, frame.time), |f| (f.wind, f.time)),
-            },
-        );
         if let Some(sky) = &frame.sky {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
@@ -2802,6 +2813,10 @@ impl Renderer3d {
             {
                 crowd.draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
             }
+            if is_sun {
+                self.maille
+                    .draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+            }
         }
     }
 
@@ -3114,7 +3129,7 @@ impl Renderer3d {
             self.nature.draw_sky(&mut pass, msaa);
         }
         self.massive.draw(&mut pass, msaa);
-        self.maille.draw(&mut pass, msaa);
+        self.maille.draw(&mut pass, &self.groups.scene, msaa);
         if let Some(crowd) = &self.crowd {
             crowd.draw_main(&mut pass, &self.groups.scene, msaa);
         }

@@ -24,6 +24,7 @@
 //! des occurrences (voir [`MailleMesh::needed_level`]).
 
 mod gpu;
+mod sylve;
 
 use std::collections::HashMap;
 
@@ -32,6 +33,7 @@ use glam::{IVec3, Vec3};
 pub use gpu::{
     MailleInstance, MailleModelId, MailleRenderer, MailleSettings, MailleStats, MailleView,
 };
+pub use sylve::{TreeSettings, tree_mesh};
 
 use super::massive::{LodMesh, LodVertex};
 use crate::ModelData;
@@ -89,7 +91,7 @@ pub struct MailleCluster {
 }
 
 /// Données d'un niveau dans les tampons communs (niveaux rangés du plus grossier au plus fin).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MailleLevel {
     /// Triangles du niveau.
     pub triangles: usize,
@@ -97,6 +99,8 @@ pub struct MailleLevel {
     pub vertex_end: usize,
     /// Fin (exclue) des indices de ce niveau et des niveaux plus grossiers.
     pub index_end: usize,
+    /// Erreur géométrique (mètres, repère du modèle ; 0 au niveau 0).
+    pub error: f32,
 }
 
 /// Modèle découpé pour Maille (voir le module).
@@ -148,6 +152,19 @@ impl MailleMesh {
     /// Découpe un maillage à couleurs par sommet.
     #[must_use]
     pub fn from_lod_mesh(base: &LodMesh, origin: &str) -> Option<Self> {
+        Self::cut(base, origin, false)
+    }
+
+    /// Phase 73 : comme [`Self::from_lod_mesh`], avec un niveau « volume » tout en haut : une
+    /// enveloppe de 8 triangles (bipyramide aux couleurs moyennes du haut et du bas) qui
+    /// représente l'objet entier au loin. Une forêt d'un million d'arbres coûte alors 8
+    /// triangles par arbre lointain.
+    #[must_use]
+    pub fn from_lod_mesh_with_volume(base: &LodMesh, origin: &str) -> Option<Self> {
+        Self::cut(base, origin, true)
+    }
+
+    fn cut(base: &LodMesh, origin: &str, volume: bool) -> Option<Self> {
         let (min, max) = base.bounds()?;
         if base.triangle_count() == 0 {
             return None;
@@ -178,7 +195,22 @@ impl MailleMesh {
             meshes.push(simplified);
             errors.push(step * ERROR_PER_STEP);
         }
+        if volume {
+            let error =
+                (errors.last().copied().unwrap_or(0.0) * 2.0).max((max - min).length() * 0.25);
+            meshes.push(volume_mesh(base, (min, max)));
+            errors.push(error);
+        }
         let top = meshes.len() - 1;
+        let volume_level = volume.then_some(top);
+        // Cellule parente : la moitié (octree), sauf sous le volume qui n'a qu'une cellule.
+        let parent_of = |child_level: usize, key: IVec3| {
+            if Some(child_level + 1) == volume_level {
+                IVec3::ZERO
+            } else {
+                key.div_euclid(IVec3::splat(2))
+            }
+        };
 
         // Cellules de chaque niveau : celles qui ont des triangles + parents des cellules filles.
         let mut cells: Vec<HashMap<IVec3, Vec<u32>>> = Vec::with_capacity(meshes.len());
@@ -188,16 +220,20 @@ impl MailleMesh {
             let mut tri_cell = Vec::with_capacity(mesh.triangle_count());
             for (t, tri) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
                 let c = centroid(mesh, tri);
-                let key = ((c - origin_point) / cell).floor().as_ivec3();
+                let key = if Some(level) == volume_level {
+                    IVec3::ZERO
+                } else {
+                    ((c - origin_point) / cell).floor().as_ivec3()
+                };
                 map.entry(key).or_default().push(t as u32);
                 tri_cell.push(key);
             }
-            if level > 0 {
+            if level > 0 && Some(level) != volume_level {
                 add_skirts(mesh, &tri_cell, &mut map, errors[level] * SKIRT_PER_ERROR);
             }
             if let Some(children) = cells.last() {
                 for key in children.keys() {
-                    map.entry(key.div_euclid(IVec3::splat(2))).or_default();
+                    map.entry(parent_of(level - 1, *key)).or_default();
                 }
             }
             cells.push(map);
@@ -225,7 +261,7 @@ impl MailleMesh {
             }
             if level > 0 {
                 for (child, sphere) in &spheres[level - 1] {
-                    let parent = child.div_euclid(IVec3::splat(2));
+                    let parent = parent_of(level - 1, *child);
                     if let Some(s) = current.get_mut(&parent) {
                         *s = enclose(*s, *sphere);
                     }
@@ -239,7 +275,7 @@ impl MailleMesh {
         for level in 1..meshes.len() {
             for key in cells[level - 1].keys() {
                 children_of[level]
-                    .entry(key.div_euclid(IVec3::splat(2)))
+                    .entry(parent_of(level - 1, *key))
                     .or_default()
                     .push(*key);
             }
@@ -271,7 +307,8 @@ impl MailleMesh {
             MailleLevel {
                 triangles: 0,
                 vertex_end: 0,
-                index_end: 0
+                index_end: 0,
+                error: 0.0,
             };
             meshes.len()
         ];
@@ -280,6 +317,7 @@ impl MailleMesh {
             vertices.extend_from_slice(&meshes[level].vertices);
             levels[level].triangles = meshes[level].triangle_count();
             levels[level].vertex_end = vertices.len();
+            levels[level].error = errors[level];
         }
         // Les nœuds sont déjà rangés par niveau décroissant (largeur d'abord) : les indices
         // suivent le même ordre, donc chaque niveau forme un préfixe avec les plus grossiers.
@@ -392,11 +430,7 @@ impl MailleMesh {
     /// Erreur géométrique d'un niveau (mètres, repère du modèle).
     #[must_use]
     pub fn level_error(&self, level: u32) -> f32 {
-        if level == 0 {
-            0.0
-        } else {
-            self.leaf_cell * (1u32 << level) as f32 / CELL_PER_STEP * ERROR_PER_STEP
-        }
+        self.levels.get(level as usize).map_or(0.0, |l| l.error)
     }
 
     /// Coupe de la hiérarchie (référence CPU du parcours GPU, sans culling de vue) : nœuds
@@ -513,6 +547,66 @@ fn add_skirts(
             list.extend([first, first + 1]);
         }
     }
+}
+
+/// Enveloppe « volume » : bipyramide à 6 sommets ajustée à la boîte, couleur moyenne des
+/// sommets du haut (feuillage) en haut et au milieu, du bas (tronc) en bas.
+fn volume_mesh(base: &LodMesh, (min, max): (Vec3, Vec3)) -> LodMesh {
+    let mid_y = min.y + (max.y - min.y) * 0.45;
+    let average = |upper: bool| {
+        let mut sum = [0u64; 4];
+        let mut n = 0u64;
+        for v in &base.vertices {
+            if (v.position[1] >= mid_y) == upper {
+                for k in 0..4 {
+                    sum[k] += u64::from(v.color[k]);
+                }
+                n += 1;
+            }
+        }
+        if n == 0 {
+            [150, 150, 150, 255]
+        } else {
+            sum.map(|x| (x / n) as u8)
+        }
+    };
+    let (top_color, bottom_color) = (average(true), average(false));
+    let c = (min + max) * 0.5;
+    let h = (max - min) * 0.5;
+    let ring_y = min.y + (max.y - min.y) * 0.6;
+    let ring = [
+        Vec3::new(c.x + h.x, ring_y, c.z),
+        Vec3::new(c.x, ring_y, c.z + h.z),
+        Vec3::new(c.x - h.x, ring_y, c.z),
+        Vec3::new(c.x, ring_y, c.z - h.z),
+    ];
+    let mut vertices: Vec<LodVertex> = ring
+        .iter()
+        .map(|p| LodVertex {
+            position: p.to_array(),
+            normal: (*p - Vec3::new(c.x, ring_y, c.z))
+                .normalize_or(Vec3::X)
+                .to_array(),
+            color: top_color,
+        })
+        .collect();
+    vertices.push(LodVertex {
+        position: [c.x, max.y, c.z],
+        normal: [0.0, 1.0, 0.0],
+        color: top_color,
+    });
+    vertices.push(LodVertex {
+        position: [c.x, min.y, c.z],
+        normal: [0.0, -1.0, 0.0],
+        color: bottom_color,
+    });
+    let mut indices = Vec::new();
+    for k in 0..4u32 {
+        let next = (k + 1) % 4;
+        indices.extend([k, next, 4]);
+        indices.extend([next, k, 5]);
+    }
+    LodMesh { vertices, indices }
 }
 
 /// Côté des cellules feuilles : divisé par 2 jusqu'à ~[`LEAF_TRIANGLES`] triangles par cellule

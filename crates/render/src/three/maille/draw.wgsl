@@ -1,14 +1,63 @@
 // Maille : dessin des clusters matériels (dessin indirect, 128 triangles par instance, les
 // triangles en trop sont dégénérés) et résolution du tampon de visibilité logiciel (passe plein
 // écran qui écrit couleur + profondeur dans la passe HDR, avec test de profondeur).
+// Phase 73 : groupe 0 = scène du moteur (soleil + carte d'ombre, comme les foules).
 
-@group(0) @binding(0) var<uniform> params: Params;
-@group(0) @binding(1) var<storage, read> visible: array<vec2<u32>>;
-@group(0) @binding(2) var<storage, read> clusters: array<Cluster>;
-@group(0) @binding(3) var<storage, read> instances: array<Instance>;
-@group(0) @binding(4) var<storage, read> vertices: array<u32>;
-@group(0) @binding(5) var<storage, read> indices: array<u32>;
-@group(0) @binding(6) var<storage, read> vis: array<u32>;
+struct Scene {
+    view_proj: mat4x4<f32>,
+    light_view_proj: mat4x4<f32>,
+    camera_pos: vec4<f32>,
+    light_dir: vec4<f32>,
+    light_color: vec4<f32>,
+    ambient: vec4<f32>,
+    shadow: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> scene: Scene;
+@group(0) @binding(1) var shadow_map: texture_depth_2d;
+@group(0) @binding(2) var shadow_sampler: sampler_comparison;
+
+fn shadow_factor(world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
+    if scene.light_dir.w < 0.5 {
+        return 1.0;
+    }
+    let p = scene.light_view_proj * vec4<f32>(world_pos, 1.0);
+    let ndc = p.xyz / p.w;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z > 1.0 {
+        return 1.0;
+    }
+    let bias = max(0.0025 * (1.0 - n_dot_l), 0.0006);
+    let texel = scene.shadow.x;
+    var lit = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let offset = vec2<f32>(f32(x), f32(y)) * texel;
+            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, ndc.z - bias);
+        }
+    }
+    return lit / 9.0;
+}
+
+// Soleil ombré + ambiante ; un peu de lumière traverse les feuilles éclairées par derrière.
+fn shade_lit(albedo: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let l = normalize(-params.light_dir.xyz);
+    let n_dot_l = dot(n, l);
+    let foliage = select(0.0, 0.35, albedo.g > albedo.r && albedo.g > albedo.b);
+    let wrap = max(n_dot_l, 0.0) + foliage * max(-n_dot_l, 0.0);
+    let sun = shadow_factor(world, max(n_dot_l, 0.0));
+    let direct = albedo / PI * params.light_color.rgb * wrap * sun;
+    let ambient = params.ambient.rgb * (0.75 + 0.25 * n.y) * albedo;
+    return direct + ambient;
+}
+
+@group(1) @binding(0) var<uniform> params: Params;
+@group(1) @binding(1) var<storage, read> visible: array<vec2<u32>>;
+@group(1) @binding(2) var<storage, read> clusters: array<Cluster>;
+@group(1) @binding(3) var<storage, read> instances: array<Instance>;
+@group(1) @binding(4) var<storage, read> vertices: array<u32>;
+@group(1) @binding(5) var<storage, read> indices: array<u32>;
+@group(1) @binding(6) var<storage, read> vis: array<u32>;
 
 struct HwOut {
     @builtin(position) clip: vec4<f32>,
@@ -51,7 +100,7 @@ fn vs_hw(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Hw
 @fragment
 fn fs_hw(in: HwOut) -> @location(0) vec4<f32> {
     let n = facing(normalize(in.normal), in.world);
-    return vec4<f32>(shade(params, in.color.rgb, n), 1.0);
+    return vec4<f32>(shade_lit(in.color.rgb, n, in.world), 1.0);
 }
 
 struct ResolveOut {
@@ -122,7 +171,7 @@ fn fs_resolve(in: ResolveOut) -> FragOut {
     let n = facing(normalize(nrm[0] * b.x + nrm[1] * b.y + nrm[2] * b.z), pos);
     let albedo = col[0] * b.x + col[1] * b.y + col[2] * b.z;
     var out: FragOut;
-    out.color = vec4<f32>(shade(params, albedo, n), 1.0);
+    out.color = vec4<f32>(shade_lit(albedo, n, pos), 1.0);
     out.depth = 1.0 - bitcast<f32>(bits);
     return out;
 }
