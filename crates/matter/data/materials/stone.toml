@@ -1,0 +1,584 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "stone"
+temperature = 293.15
+
+[[material]]
+id = "granite"
+name_fr = "Granit"
+name_en = "Granite"
+tags = ["stone", "mineral"]
+finish = "raw"
+pattern = "noise"
+color = { value = [0.275, 0.235, 0.216], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2690.0, unit = "kg/m3", source = "pnnl-15870", range = [2690.0, 2700.0], check = { value = 2700.0, source = "psu-geol615" } }
+young_modulus = { value = 40.0, unit = "GPa", source = "psu-geol615", range = [10.0, 70.0], check = { value = 45.0, source = "openstax-young" } }
+poisson_ratio = { value = 0.2, unit = "1", source = "psu-geol615", range = [0.1, 0.3] }
+tensile_strength = { value = 16.0, unit = "MPa", source = "psu-geol615", range = [7.0, 25.0] }
+compressive_strength = { value = 175.0, unit = "MPa", source = "psu-geol615", range = [100.0, 250.0] }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", range = [790.0, 1000.0], note = "valeur de calcul arrondie de la norme ; sources en désaccord, marge élargie (wikipedia-heat)" }
+thermal_conductivity = { value = 2.8, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "basalt"
+name_fr = "Basalte"
+name_en = "Basalt"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.0497, 0.0529, 0.0578], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 3010.0, unit = "kg/m3", source = "pnnl-15870", range = [3000.0, 3010.0], check = { value = 3000.0, source = "wikipedia-density" } }
+tensile_strength = { value = 20.0, unit = "MPa", source = "psu-geol615", range = [10.0, 30.0] }
+compressive_strength = { value = 200.0, unit = "MPa", source = "psu-geol615", range = [100.0, 300.0] }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 3.5, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "marble"
+name_fr = "Marbre"
+name_en = "Marble"
+tags = ["stone", "mineral"]
+finish = "polished"
+pattern = "marble"
+color = { value = [0.83, 0.791, 0.753], unit = "sRGB linear", source = "physicallybased" }
+sound_absorption = { value = [0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.02], unit = "1 (125 Hz à 8 kHz)", source = "vorlander", note = "Marble floor" }
+density = { value = 2800.0, unit = "kg/m3", source = "en-12524", range = [2700.0, 2800.0], check = { value = 2700.0, source = "physicallybased" } }
+young_modulus = { value = 60.0, unit = "GPa", source = "psu-geol615", range = [50.0, 70.0], check = { value = 60.0, source = "openstax-young" } }
+poisson_ratio = { value = 0.14, unit = "1", source = "psu-geol615", range = [0.06, 0.22] }
+tensile_strength = { value = 15.0, unit = "MPa", source = "psu-geol615", check = { value = 15.0, source = "wikipedia-strength" } }
+compressive_strength = { value = 47.5, unit = "MPa", source = "psu-geol615", range = [35.0, 60.0] }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", range = [880.0, 1000.0], check = { value = 880.0, source = "wikipedia-heat" }, note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 3.5, unit = "W/(m.K)", source = "en-12524", range = [2.07, 3.5], note = "sources en désaccord, marge élargie (wikipedia-conductivity)" }
+emissivity = { value = 0.905, unit = "1", source = "wikipedia-emissivity", range = [0.89, 0.92] }
+ior = { value = 1.5, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "limestone"
+name_fr = "Calcaire"
+name_en = "Limestone"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.584, 0.521, 0.376], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+sound_absorption = { value = [0.02, 0.02, 0.03, 0.04, 0.05, 0.05, 0.05], unit = "1 (125 Hz à 8 kHz)", source = "vorlander", note = "Limestone walls" }
+density = { value = 2600.0, unit = "kg/m3", source = "pnnl-15870", check = { value = 2600.0, source = "en-12524" } }
+young_modulus = { value = 35.0, unit = "GPa", source = "psu-geol615", range = [15.0, 55.0] }
+poisson_ratio = { value = 0.255, unit = "1", source = "psu-geol615", range = [0.18, 0.33] }
+tensile_strength = { value = 15.0, unit = "MPa", source = "psu-geol615", range = [5.0, 25.0] }
+compressive_strength = { value = 140.0, unit = "MPa", source = "psu-geol615", range = [30.0, 250.0] }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 2.3, unit = "W/(m.K)", source = "en-12524" }
+emissivity = { value = 0.92, unit = "1", source = "wikipedia-emissivity" }
+
+[[material]]
+id = "limestone_soft"
+name_fr = "Calcaire tendre"
+name_en = "Soft limestone"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.687, 0.624, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1800.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 1.1, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "limestone_extra_soft"
+name_fr = "Tuffeau (calcaire très tendre)"
+name_en = "Extra soft limestone"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.761, 0.701, 0.552], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1600.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.85, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "limestone_semi_hard"
+name_fr = "Calcaire mi-dur"
+name_en = "Semi-hard limestone"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.624, 0.558, 0.407], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2000.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 1.4, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "sandstone"
+name_fr = "Grès"
+name_en = "Sandstone"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.539, 0.361, 0.188], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2370.0, unit = "kg/m3", source = "pnnl-15870", range = [2370.0, 2600.0], check = { value = 2600.0, source = "en-12524" } }
+young_modulus = { value = 10.5, unit = "GPa", source = "psu-geol615", range = [1.0, 20.0] }
+poisson_ratio = { value = 0.295, unit = "1", source = "psu-geol615", range = [0.21, 0.38] }
+tensile_strength = { value = 14.5, unit = "MPa", source = "psu-geol615", range = [4.0, 25.0] }
+compressive_strength = { value = 95.0, unit = "MPa", source = "psu-geol615", range = [20.0, 170.0] }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 2.3, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "shale"
+name_fr = "Schiste argileux"
+name_en = "Shale"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.114, 0.109, 0.102], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2600.0, unit = "kg/m3", source = "pnnl-15870", range = [2500.0, 2600.0], check = { value = 2500.0, source = "psu-geol615" } }
+young_modulus = { value = 35.5, unit = "GPa", source = "psu-geol615", range = [1.0, 70.0] }
+poisson_ratio = { value = 0.3, unit = "1", source = "psu-geol615", range = [0.2, 0.4] }
+tensile_strength = { value = 6.0, unit = "MPa", source = "psu-geol615", range = [2.0, 10.0] }
+compressive_strength = { value = 52.5, unit = "MPa", source = "psu-geol615", range = [5.0, 100.0] }
+
+[[material]]
+id = "slate"
+name_fr = "Ardoise"
+name_en = "Slate"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.0685, 0.0782, 0.0953], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2400.0, unit = "kg/m3", source = "en-12524" }
+compressive_strength = { value = 150.0, unit = "MPa", source = "psu-geol615", range = [100.0, 200.0] }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 2.2, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "gneiss"
+name_fr = "Gneiss"
+name_en = "Gneiss"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.227, 0.205, 0.188], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2550.0, unit = "kg/m3", source = "en-12524", range = [2550.0, 2700.0], check = { value = 2700.0, source = "wikipedia-density" } }
+tensile_strength = { value = 12.5, unit = "MPa", source = "psu-geol615", range = [5.0, 20.0] }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 3.5, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "quartzite"
+name_fr = "Quartzite"
+name_en = "Quartzite"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.552, 0.485, 0.423], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2600.0, unit = "kg/m3", source = "wikipedia-density" }
+tensile_strength = { value = 20.0, unit = "MPa", source = "psu-geol615", range = [10.0, 30.0] }
+compressive_strength = { value = 225.0, unit = "MPa", source = "psu-geol615", range = [150.0, 300.0] }
+
+[[material]]
+id = "chalk"
+name_fr = "Craie"
+name_en = "Chalk"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.855, 0.839, 0.761], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2100.0, unit = "kg/m3", source = "psu-geol615" }
+poisson_ratio = { value = 0.35, unit = "1", source = "psu-geol615" }
+
+[[material]]
+id = "pumice"
+name_fr = "Pierre ponce"
+name_en = "Pumice"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.474, 0.445, 0.392], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 400.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.12, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "artificial_stone"
+name_fr = "Pierre reconstituée"
+name_en = "Artificial stone"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.462, 0.413, 0.328], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1750.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 1.3, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "quartz"
+name_fr = "Quartz"
+name_en = "Quartz"
+tags = ["stone", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "quartz"
+density = { value = 2648.0, unit = "kg/m3", source = "pnnl-15870", range = [2648.0, 2650.0], check = { value = 2650.0, source = "xraydb" } }
+hardness_mohs = { value = 7.0, unit = "Mohs", source = "wikipedia-mohs" }
+ior = { value = 1.544, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "halite"
+name_fr = "Sel gemme"
+name_en = "Rock salt"
+aliases = ["sel", "salt"]
+tags = ["stone", "mineral"]
+finish = "raw"
+shading = "glass"
+spectrum = "halite"
+density = { value = 2170.0, unit = "kg/m3", source = "pnnl-15870", range = [2165.0, 2170.0], check = { value = 2165.0, source = "xraydb" } }
+ior = { value = 1.544, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "fluorite"
+name_fr = "Fluorine"
+name_en = "Fluorite"
+tags = ["stone", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "fluorite"
+density = { value = 3180.0, unit = "kg/m3", source = "pnnl-15870", check = { value = 3180.0, source = "xraydb" } }
+hardness_mohs = { value = 4.0, unit = "Mohs", source = "wikipedia-mohs" }
+ior = { value = 1.434, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "calcite"
+name_fr = "Calcite"
+name_en = "Calcite"
+tags = ["stone", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "calcite"
+density = { value = 2765.0, unit = "kg/m3", source = "biological-materials", range = [2720.0, 2810.0] }
+young_modulus = { value = 76.25, unit = "GPa", source = "biological-materials", range = [73.5, 79.0] }
+tensile_strength = { value = 150.0, unit = "MPa", source = "biological-materials", range = [100.0, 200.0] }
+fracture_toughness = { value = 0.36, unit = "MPa.m^0.5", source = "biological-materials", range = [0.34, 0.38] }
+hardness_mohs = { value = 3.0, unit = "Mohs", source = "wikipedia-mohs" }
+ior = { value = 1.658, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "aragonite"
+name_fr = "Aragonite"
+name_en = "Aragonite"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.791, 0.723, 0.624], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2830.0, unit = "kg/m3", source = "biological-materials" }
+young_modulus = { value = 96.0, unit = "GPa", source = "biological-materials", range = [92.0, 100.0] }
+tensile_strength = { value = 150.0, unit = "MPa", source = "biological-materials", range = [100.0, 200.0] }
+fracture_toughness = { value = 0.35, unit = "MPa.m^0.5", source = "biological-materials", range = [0.3, 0.4] }
+
+[[material]]
+id = "mica"
+name_fr = "Mica (muscovite)"
+name_en = "Mica"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.485, 0.423, 0.309], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2830.0, unit = "kg/m3", source = "xraydb" }
+
+[[material]]
+id = "forsterite"
+name_fr = "Olivine (forstérite)"
+name_en = "Forsterite"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.254, 0.323, 0.0723], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 3270.0, unit = "kg/m3", source = "xraydb" }
+
+[[material]]
+id = "galena"
+name_fr = "Galène"
+name_en = "Galena"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.184, 0.188, 0.202], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 7600.0, unit = "kg/m3", source = "xraydb" }
+
+[[material]]
+id = "rutile"
+name_fr = "Rutile"
+name_en = "Rutile"
+tags = ["stone", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "rutile"
+density = { value = 4260.0, unit = "kg/m3", source = "pnnl-15870", range = [4230.0, 4260.0], check = { value = 4230.0, source = "xraydb" } }
+ior = { value = 2.612, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "gypsum"
+name_fr = "Gypse"
+name_en = "Gypsum"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.815, 0.791, 0.723], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2320.0, unit = "kg/m3", source = "pnnl-15870" }
+hardness_mohs = { value = 2.0, unit = "Mohs", source = "wikipedia-mohs" }
+specific_heat = { value = 1090.0, unit = "J/(kg.K)", source = "wikipedia-heat" }
+
+[[material]]
+id = "talc"
+name_fr = "Talc"
+name_en = "Talc"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.738, 0.768, 0.701], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+hardness_mohs = { value = 1.0, unit = "Mohs", source = "wikipedia-mohs" }
+
+[[material]]
+id = "topaz"
+name_fr = "Topaze"
+name_en = "Topaz"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.745, 0.474, 0.144], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+hardness_mohs = { value = 8.0, unit = "Mohs", source = "wikipedia-mohs" }
+
+[[material]]
+id = "apatite"
+name_fr = "Apatite"
+name_en = "Apatite"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.156, 0.376, 0.323], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+hardness_mohs = { value = 5.0, unit = "Mohs", source = "wikipedia-mohs" }
+
+[[material]]
+id = "orthoclase"
+name_fr = "Orthose"
+name_en = "Orthoclase"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.694, 0.479, 0.371], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "wikipedia-mohs" }
+
+[[material]]
+id = "hydroxyapatite"
+name_fr = "Hydroxyapatite"
+name_en = "Hydroxyapatite"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.807, 0.776, 0.701], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 3100.0, unit = "kg/m3", source = "biological-materials", range = [3050.0, 3150.0] }
+young_modulus = { value = 81.8, unit = "GPa", source = "biological-materials", range = [33.6, 130.0] }
+tensile_strength = { value = 169.0, unit = "MPa", source = "biological-materials", range = [38.0, 300.0] }
+compressive_strength = { value = 400.0, unit = "MPa", source = "biological-materials", range = [350.0, 450.0] }
+fracture_toughness = { value = 0.95, unit = "MPa.m^0.5", source = "biological-materials", range = [0.7, 1.2] }
+
+[[material]]
+id = "hematite"
+name_fr = "Hématite (oxyde de fer)"
+name_en = "Hematite"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.147, 0.0284, 0.0212], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 5200.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "borax"
+name_fr = "Borax"
+name_en = "Borax"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.791, 0.807, 0.823], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1730.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "asbestos"
+name_fr = "Amiante (chrysotile)"
+name_en = "Asbestos (chrysotile)"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.578, 0.604, 0.546], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2530.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "coal_anthracite"
+name_fr = "Anthracite en vrac"
+name_en = "Anthracite coal"
+aliases = ["charbon", "coal"]
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.0137, 0.0137, 0.0152], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 840.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "coal_bituminous"
+name_fr = "Houille en vrac"
+name_en = "Bituminous coal"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.0194, 0.0185, 0.0176], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 750.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "coal_lignite"
+name_fr = "Lignite en vrac"
+name_en = "Lignite"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.0423, 0.0284, 0.0203], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 750.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "diatomite"
+name_fr = "Diatomite"
+name_en = "Diatomaceous earth"
+tags = ["stone", "mineral"]
+finish = "raw"
+color = { value = [0.745, 0.694, 0.578], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 256.3, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "boron"
+name_fr = "Bore"
+name_en = "Boron"
+element = 5
+tags = ["mineral"]
+temperature = 298.15
+finish = "polished"
+spectrum = "boron"
+density = { value = 2340.0, unit = "kg/m3", source = "mendeleev", range = [2340.0, 2460.0], check = { value = 2460.0, source = "pymatgen" } }
+hardness_mohs = { value = 9.3, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 49000.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 1026.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 27.4, unit = "W/(m.K)", source = "mendeleev", range = [27.0, 27.4], check = { value = 27.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2350.15, unit = "K", source = "mendeleev", range = [2349.0, 2350.15], check = { value = 2349.0, source = "pymatgen" } }
+boiling_point = { value = 4273.15, unit = "K", source = "mendeleev", range = [4200.0, 4273.15], check = { value = 4200.0, source = "pymatgen" } }
+electrical_resistivity = { value = 15000.0, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "silicon"
+name_fr = "Silicium"
+name_en = "Silicon"
+element = 14
+tags = ["mineral"]
+temperature = 298.15
+finish = "polished"
+spectrum = "silicon"
+density = { value = 2329.6, unit = "kg/m3", source = "mendeleev", range = [2329.6, 2330.0], check = { value = 2330.0, source = "pymatgen" } }
+young_modulus = { value = 47.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 6.5, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 712.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 149.0, unit = "W/(m.K)", source = "mendeleev", range = [149.0, 150.0], check = { value = 150.0, source = "pymatgen" } }
+thermal_expansion = { value = 2.6, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1687.15, unit = "K", source = "mendeleev", range = [1687.0, 1687.15], check = { value = 1687.0, source = "pymatgen" } }
+boiling_point = { value = 3538.15, unit = "K", source = "mendeleev", range = [3173.0, 3538.15], note = "sources en désaccord, marge élargie (pymatgen)" }
+electrical_resistivity = { value = 0.001, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "phosphorus"
+name_fr = "Phosphore"
+name_en = "Phosphorus"
+element = 15
+tags = ["mineral"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.807, 0.761, 0.552], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1823.0, unit = "kg/m3", source = "mendeleev", check = { value = 1823.0, source = "pymatgen" } }
+specific_heat = { value = 769.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.236, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 317.3, unit = "K", source = "mendeleev", range = [317.3, 317.3], check = { value = 317.3, source = "pymatgen" } }
+boiling_point = { value = 553.65, unit = "K", source = "mendeleev", range = [550.0, 553.65], check = { value = 550.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.0e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "sulfur"
+name_fr = "Soufre"
+name_en = "Sulfur"
+element = 16
+tags = ["mineral"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.761, 0.624, 0.0497], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2070.0, unit = "kg/m3", source = "mendeleev", range = [1960.0, 2070.0], check = { value = 1960.0, source = "pymatgen" } }
+hardness_mohs = { value = 2.0, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 708.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.27, unit = "W/(m.K)", source = "mendeleev", range = [0.205, 0.27], check = { value = 0.205, source = "pymatgen" } }
+melting_point = { value = 388.36, unit = "K", source = "pymatgen", range = [368.35, 388.36], note = "sources en désaccord, marge élargie (mendeleev)" }
+boiling_point = { value = 717.76, unit = "K", source = "mendeleev", range = [717.76, 717.87], check = { value = 717.87, source = "pymatgen" } }
+electrical_resistivity = { value = 2.0e15, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "germanium"
+name_fr = "Germanium"
+name_en = "Germanium"
+element = 32
+tags = ["mineral"]
+temperature = 298.15
+finish = "polished"
+spectrum = "germanium"
+density = { value = 5323.4, unit = "kg/m3", source = "mendeleev", range = [5323.0, 5323.4], check = { value = 5323.0, source = "pymatgen" } }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 320.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 60.2, unit = "W/(m.K)", source = "mendeleev", range = [60.0, 60.2], check = { value = 60.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1211.4, unit = "K", source = "mendeleev", check = { value = 1211.4, source = "pymatgen" } }
+boiling_point = { value = 3106.15, unit = "K", source = "mendeleev", range = [3093.0, 3106.15], check = { value = 3093.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.0e-4, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "arsenic"
+name_fr = "Arsenic"
+name_en = "Arsenic"
+element = 33
+tags = ["mineral"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.109, 0.112, 0.122], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 5750.0, unit = "kg/m3", source = "mendeleev", range = [5727.0, 5750.0], check = { value = 5727.0, source = "pymatgen" } }
+young_modulus = { value = 8.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 3.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 1440.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 329.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 50.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 1090.15, unit = "K", source = "mendeleev", range = [1090.0, 1090.15], check = { value = 1090.0, source = "pymatgen" } }
+boiling_point = { value = 889.15, unit = "K", source = "mendeleev", note = "point de sublimation à pression normale" }
+electrical_resistivity = { value = 3.33e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "selenium"
+name_fr = "Sélénium"
+name_en = "Selenium"
+element = 34
+tags = ["mineral"]
+temperature = 298.15
+finish = "polished"
+spectrum = "selenium"
+density = { value = 4809.0, unit = "kg/m3", source = "mendeleev", range = [4809.0, 4819.0], check = { value = 4819.0, source = "pymatgen" } }
+young_modulus = { value = 10.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.33, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.0, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 736.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 321.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.52, unit = "W/(m.K)", source = "mendeleev", check = { value = 0.52, source = "pymatgen" } }
+melting_point = { value = 493.95, unit = "K", source = "mendeleev", range = [493.95, 494.0], check = { value = 494.0, source = "pymatgen" } }
+boiling_point = { value = 958.15, unit = "K", source = "mendeleev", range = [958.0, 958.15], check = { value = 958.0, source = "pymatgen" } }
+
+[[material]]
+id = "tellurium"
+name_fr = "Tellure"
+name_en = "Tellurium"
+element = 52
+tags = ["mineral"]
+temperature = 298.15
+finish = "polished"
+spectrum = "tellurium"
+density = { value = 6232.0, unit = "kg/m3", source = "mendeleev", range = [6232.0, 6240.0], check = { value = 6240.0, source = "pymatgen" } }
+young_modulus = { value = 43.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 2.25, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 180.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 202.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 3.0, unit = "W/(m.K)", source = "pymatgen", range = [3.0, 14.3], note = "sources en désaccord, marge élargie (mendeleev)" }
+melting_point = { value = 722.66, unit = "K", source = "mendeleev", check = { value = 722.66, source = "pymatgen" } }
+boiling_point = { value = 1261.15, unit = "K", source = "mendeleev", range = [1261.0, 1261.15], check = { value = 1261.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.0e-4, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "iodine"
+name_fr = "Iode"
+name_en = "Iodine"
+element = 53
+tags = ["mineral"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.0423, 0.0331, 0.0578], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 4933.0, unit = "kg/m3", source = "mendeleev", range = [4933.0, 4940.0], check = { value = 4940.0, source = "pymatgen" } }
+specific_heat = { value = 214.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.449, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 386.85, unit = "K", source = "mendeleev", range = [386.85, 386.85], check = { value = 386.85, source = "pymatgen" } }
+boiling_point = { value = 457.55, unit = "K", source = "mendeleev", range = [457.4, 457.55], check = { value = 457.4, source = "pymatgen" } }
+electrical_resistivity = { value = 1.3e7, unit = "ohm.m", source = "pymatgen" }

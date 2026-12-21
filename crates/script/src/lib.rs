@@ -35,6 +35,7 @@ mod flow;
 mod game;
 mod host;
 mod log;
+mod matter;
 mod testing;
 mod watch;
 
@@ -65,6 +66,7 @@ pub use host::{
     ScriptHost, memory_limit_from_env, run_scripts,
 };
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
+pub use matter::install_matter;
 pub use testing::{
     SyntaxError, TEST_SUFFIX, TestCase, TestReport, check_source, list_test_files, run_tests,
 };

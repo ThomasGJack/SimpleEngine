@@ -1541,6 +1541,7 @@ dependencies = [
  "se_deploy",
  "se_ecs",
  "se_gameplay",
+ "se_matter",
  "se_mcp",
  "se_physics",
  "se_pixel",
@@ -5204,6 +5205,7 @@ dependencies = [
  "bevy_ecs",
  "se_core",
  "se_ecs",
+ "se_matter",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5384,6 +5386,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_matter"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_mcp"
 version = "0.1.0"
 dependencies = [
@@ -5414,6 +5426,7 @@ dependencies = [
  "se_gen",
  "se_i18n",
  "se_input",
+ "se_matter",
  "se_mods",
  "se_nav",
  "se_pixel",
@@ -5680,6 +5693,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "se_matter",
  "serde",
  "serde_json",
  "sha2 0.10.9",

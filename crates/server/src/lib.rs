@@ -179,6 +179,10 @@ impl GameServer {
         )? {
             println!("données de gameplay : {e}");
         }
+        // Matériaux réels (phase 152) : `material.*` et les `.semat` du projet.
+        if let Err(e) = se_script::install_matter(&mut engine.world, &asset_root_of(config)) {
+            println!("matériaux du projet : {e}");
+        }
         // Phase 69 : mini IA (cerveaux sur le navmesh, mini vies, dialogues, apprentissage
         // borné), avant les ressources pour que leurs scripts aient `living.*` et `talk.*`.
         install_mini_ia(&mut engine, &data_root, &asset_root_of(config), config)?;

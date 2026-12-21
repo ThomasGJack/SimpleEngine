@@ -20,6 +20,7 @@ mod cine;
 mod code;
 mod collab;
 mod deploy;
+mod matter;
 mod particles;
 mod pixel;
 mod profiler;
@@ -244,6 +245,8 @@ pub struct EditorUi {
     /// Fenêtre Paramètres ouverte.
     pub show_settings: bool,
     hierarchy_filter: String,
+    /// Recherche de la section « Matière réelle » de l'inspecteur.
+    matter: matter::MatterPicker,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -327,6 +330,7 @@ impl Default for EditorUi {
             dock: default_layout(),
             show_settings: false,
             hierarchy_filter: String::new(),
+            matter: matter::MatterPicker::default(),
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -1705,6 +1709,9 @@ impl Viewer<'_> {
                 *buffer = name.clone();
             }
         }
+
+        ui.add_space(6.0);
+        self.matter_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in &components {
