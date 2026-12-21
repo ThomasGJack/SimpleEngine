@@ -584,7 +584,7 @@ Principes communs au bloc :
 - **Livrables :** tutoriel interactif dans l'éditeur (premier objet, premier script, premier build) ; tutoriels du wiki réécrits sans terminal, un par modèle de jeu ; page « Créer son jeu de zéro » ; page « Ça ne marche pas » (carte graphique non prise en charge, pilote, antivirus, SmartScreen) ; nouveaux exemples commentés (3D, multijoueur, véhicules ou survie).
 - **Validé si :** une personne qui n'a jamais codé termine le tutoriel et obtient un petit jeu compilé, sans aide extérieure.
 
-## Roadmap par système — phases 110 à 170
+## Roadmap par système — phases 110 à 171
 
 *(Ajoutée et validée par le mainteneur le 21 décembre 2026 : améliorer chaque système de base pour qu'il soit plus stable, plus optimisé, plus fonctionnel et plus réaliste. Constats et détails : <https://claude.ai/artifact/UWX6uC6XfQbPXEHrRycMi5>.)*
 
@@ -597,12 +597,14 @@ Principes communs au bloc :
 3. **Optimisation à fond, résultat identique.** Une fois le rendu juste, on l'accélère par l'algorithmique (réemploi d'échantillons, caches, calcul réservé à ce qui se voit). Une optimisation qui sort du seuil d'écart est refusée, même si elle est plus rapide.
 4. **Petites machines.** Les préréglages bas peuvent simplifier le calcul ; l'écart avec la référence est alors mesuré et affiché dans la documentation.
 
+**Règle : tout se crée par le MCP.** Exigence du mainteneur : chaque nouveauté des phases 110 et suivantes se crée, se règle, se teste et s'annule par le MCP de SE dès sa sortie, avec des réglages par défaut qui marchent sans rien connaître au sujet. Une phase n'est cochée que si l'IA a refait son critère par MCP, à partir d'une phrase simple, et l'a vérifié par capture ou par mesure.
+
 **Ordre :** par vagues, pas par numéro. La vague 1 est la base des suivantes.
 
 | Vague | Phases |
 |---|---|
 | 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150, 152 |
-| 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157 |
+| 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157, 171 |
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
 
@@ -944,6 +946,11 @@ Principes communs au bloc :
 ## Bloc AM — Véhicules
 
 *(Demande du mainteneur : créer n'importe quel véhicule et le simuler à fond. La phase 30 a cinq modèles simples (voiture, moto, bateau, avion, cheval). La phase 118 fait les voitures ; ce bloc ajoute l'atelier et les autres familles. Chaque véhicule se règle d'« arcade » à « simulation », et la règle « juste d'abord, rapide ensuite » s'applique.)*
+
+### [ ] Phase 171 — Un jeu de voiture en quelques phrases
+- **Vague :** 2 (après les phases 108 et 114 ; commence avec les véhicules « arcade » actuels, profite ensuite des phases 118 et 166)
+- **Livrables :** un débutant décrit son jeu à l'IA, qui le construit par MCP : outils de haut niveau pour le circuit ou la route (tracé, largeur, relief, virages relevés, décor, barrières), les voitures (« une petite sportive rouge, facile à conduire »), les règles (course, contre-la-montre, dérapage, poursuite, monde ouvert), les adversaires et le trafic, la caméra, le compteur et le classement, les sons, le multijoueur ; modèle de projet « Jeu de voiture » ; l'IA conduit elle-même le circuit pour vérifier qu'il se termine et règle la difficulté ; tout reste modifiable à la main dans l'éditeur ; les mêmes outils servent aux jeux de moto, de bateau et d'avion quand leurs phases sont faites.
+- **Validé si :** avec la demande « fais-moi un jeu de course avec 8 voitures sur une île » et cinq retouches en langage courant, l'IA livre par MCP un jeu complet (menu, course de 3 tours, adversaires, classement, sons) en moins de 30 minutes, sans code écrit par le débutant ; le jeu se compile, se joue à 4 en réseau, et l'IA termine la course.
 
 ### [ ] Phase 166 — Atelier de véhicules
 - **Vague :** 3 (après les phases 110, 116 et 118)

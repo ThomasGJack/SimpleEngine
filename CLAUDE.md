@@ -127,6 +127,7 @@ Le handshake réseau porte une **version de protocole** : un client trop ancien 
 
 - Écoute sur `127.0.0.1` uniquement, jamais `0.0.0.0`. Token obligatoire.
 - Un outil = une action simple, un résultat structuré et une erreur explicite.
+- Toute nouveauté (phases 110 et suivantes) se crée, se règle et se teste par MCP dès sa sortie, avec des réglages par défaut qui marchent pour un débutant.
 - Chaque appel est enregistré dans le journal IA et passe par `Command` (annulable).
 - Permissions par client : `read`, `scenes`, `scripts`, `run`. Confirmation avant suppression ou écrasement.
 - `screenshot` et `sprite_preview` renvoient une image PNG pour que l'IA vérifie son travail.
