@@ -4,7 +4,8 @@
 # filme cette fenêtre seule par Windows Graphics Capture (filtre ffmpeg gfxcapture, même si
 # elle est recouverte par d'autres fenêtres) pendant -Seconds secondes après -Warmup secondes
 # de chauffe, puis arrête la démo. Encodage matériel (NVENC, AMF) si disponible, sinon
-# libx264. Débit choisi pour rester sous -MaxMegabytes (25 Mo : limite Discord).
+# libx264. Débit choisi pour rester sous -MaxMegabytes (défaut 18 Mo : sous la limite de
+# 25 Mo de Discord et de 20 Mo du dossier de projet).
 #
 # Exemple :
 #   ./scripts/enregistrer_bench.ps1 -Title "Lueur — éclairage global dynamique" `
@@ -19,8 +20,10 @@ param(
     [int] $Seconds = 25,
     [int] $Warmup = 4,
     [int] $Fps = 60,
-    [int] $MaxMegabytes = 24,
-    [int] $WindowTimeout = 120
+    [int] $MaxMegabytes = 18,
+    [int] $WindowTimeout = 120,
+    # Taille de la zone de rendu imposée à la fenêtre (vide : taille choisie par la démo).
+    [string] $Size = '1920x1080'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -28,6 +31,9 @@ Add-Type -Namespace SeBench -Name Win -MemberDefinition @'
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct RECT { public int Left, Top, Right, Bottom; }
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool GetClientRect(System.IntPtr h, out RECT r);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, out RECT r);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int cmd);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr h, System.IntPtr after, int x, int y, int cx, int cy, uint flags);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 '@
 [void][SeBench.Win]::SetProcessDPIAware()
@@ -59,6 +65,20 @@ try {
     } while ($proc.MainWindowHandle -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline)
     $h = $proc.MainWindowHandle
     if ($h -eq [IntPtr]::Zero) { throw "aucune fenêtre après $WindowTimeout s" }
+    if ($Size) {
+        # Fenêtre restaurée (pas maximisée) puis redimensionnée pour que sa zone de rendu
+        # fasse exactement $Size, sans la mettre au premier plan.
+        $want = $Size -split 'x' | ForEach-Object { [int]$_ }
+        [void][SeBench.Win]::ShowWindow($h, 4)
+        Start-Sleep -Milliseconds 300
+        $outer = New-Object SeBench.Win+RECT
+        $inner = New-Object SeBench.Win+RECT
+        [void][SeBench.Win]::GetWindowRect($h, [ref]$outer)
+        [void][SeBench.Win]::GetClientRect($h, [ref]$inner)
+        $dw = ($outer.Right - $outer.Left) - ($inner.Right - $inner.Left)
+        $dh = ($outer.Bottom - $outer.Top) - ($inner.Bottom - $inner.Top)
+        [void][SeBench.Win]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, $want[0] + $dw, $want[1] + $dh, 0x0004 -bor 0x0010)
+    }
     Start-Sleep -Seconds $Warmup
     $rect = New-Object SeBench.Win+RECT
     [void][SeBench.Win]::GetClientRect($h, [ref]$rect)
@@ -67,7 +87,7 @@ try {
     Write-Host "fenêtre filmée : ${w}x${hgt}, $Seconds s, $bitrateK kb/s"
     if ($w -lt 64 -or $hgt -lt 64) { throw "fenêtre trop petite ou cachée (${w}x${hgt})" }
     $grab = "gfxcapture=hwnd=$($h.ToInt64()):capture_cursor=0:max_framerate=${Fps}"
-    $vf = "hwdownload,format=bgra,fps=${Fps},crop=${w}:${hgt}:0:0,format=yuv420p"
+    $vf = "hwdownload,format=bgra,fps=${Fps},crop=${w}:${hgt}:(in_w-${w})/2:in_h-${hgt},format=yuv420p"
     if ($hgt -gt 1080) { $vf += ',scale=-2:1080' }
     & $ffmpeg -hide_banner -loglevel error -y -f lavfi -i $grab -t $Seconds -vf $vf @codec -movflags +faststart -an $Out
     if ($LASTEXITCODE -ne 0) { throw "ffmpeg a échoué (code $LASTEXITCODE)" }
