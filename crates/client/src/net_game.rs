@@ -22,6 +22,8 @@
 //!   --view-height M       hauteur visible de la caméra (défaut 14 m)
 //!   --mods-url URL        mods du serveur à télécharger par hash avant de rejoindre (phase 88)
 //!   --quality Q           rendu 3D de la ville : auto, low, medium, high, ultra
+//!   --size LxH            taille de la fenêtre et des captures (défaut 960x540)
+//!   --fullscreen          plein écran sans bordure
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
 //!                         (défaut : .simpleengine/resource_cache/<nom>)
@@ -73,7 +75,8 @@ const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss,
                            --bot, --protocol-version, --token, --connect-token, --seconds, \
                            --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
-                           --view-height, --admin-token, --mods-url, --quality";
+                           --view-height, --admin-token, --mods-url, --quality, --size, \
+                           --fullscreen";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -140,6 +143,10 @@ pub struct NetOptions {
     pub view_height: f32,
     /// Préréglage de rendu d'une ville vivante (`None` : celui du moteur).
     pub quality: Option<se_ecs::RenderQuality>,
+    /// Taille de la fenêtre et des captures (pixels).
+    pub size: (u32, u32),
+    /// Plein écran sans bordure.
+    pub fullscreen: bool,
     /// Jeton d'administrateur (panneau d'admin en jeu, F10) ; défaut : `SE_ADMIN_TOKEN`.
     pub admin_token: Option<String>,
     /// Phase 88 : URL des mods du serveur (`mods_url` du navigateur de serveurs) ; les mods
@@ -147,6 +154,75 @@ pub struct NetOptions {
     pub mods_url: Option<String>,
     /// Mods téléchargés, annoncés dans `hello`.
     pub mods: Vec<se_net::HelloMod>,
+}
+
+/// Fichier posé à côté de l'exécutable d'un jeu en ligne distribué : lancé sans option, le
+/// client rejoint directement ce serveur (phase 65).
+pub const LAUNCH_FILE: &str = "multijoueur.toml";
+
+/// Contenu de [`LAUNCH_FILE`].
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LaunchFile {
+    /// Version du format (1).
+    version: u32,
+    /// Serveur (`nom.de.domaine:port`).
+    connect: String,
+    /// Nom du joueur (défaut : « Visiteur » et un numéro).
+    #[serde(default)]
+    name: Option<String>,
+    /// Préréglage de rendu.
+    #[serde(default)]
+    quality: Option<String>,
+    /// Taille de la fenêtre (`1280x720`).
+    #[serde(default)]
+    size: Option<String>,
+    /// Plein écran sans bordure.
+    #[serde(default)]
+    fullscreen: bool,
+}
+
+/// Options lues dans `dir/multijoueur.toml`, `None` si le fichier n'existe pas.
+///
+/// # Errors
+/// Fichier illisible ou d'une autre version.
+pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
+    let path = dir.join(LAUNCH_FILE);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("lecture de « {} » impossible", path.display()))?;
+    let file: LaunchFile =
+        toml::from_str(&text).with_context(|| format!("« {} » invalide", path.display()))?;
+    if file.version != 1 {
+        bail!(
+            "« {} » : version {} inconnue (attendu : 1)",
+            path.display(),
+            file.version
+        );
+    }
+    let name = file.name.unwrap_or_else(|| {
+        let number = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_micros() % 9000 + 1000);
+        format!("Visiteur {number}")
+    });
+    let mut args = vec![
+        "--connect".to_owned(),
+        file.connect,
+        "--name".to_owned(),
+        name,
+    ];
+    for (flag, value) in [("--quality", file.quality), ("--size", file.size)] {
+        if let Some(value) = value {
+            args.extend([flag.to_owned(), value]);
+        }
+    }
+    if file.fullscreen {
+        args.push("--fullscreen".to_owned());
+    }
+    Ok(Some(args))
 }
 
 /// Dossier d'assets par défaut : `assets/` à côté de l'exécutable (jeu distribué), sinon celui
@@ -194,6 +270,8 @@ impl NetOptions {
             resource_cache: None,
             view_height: VIEW_HEIGHT,
             quality: None,
+            size: (960, 540),
+            fullscreen: false,
             admin_token: std::env::var("SE_ADMIN_TOKEN").ok(),
             mods_url: None,
             mods: Vec::new(),
@@ -263,6 +341,15 @@ impl NetOptions {
                     options.resource_cache = Some(value("--resource-cache", args.next())?.into());
                 }
                 "--view-height" => options.view_height = number("--view-height", args.next())?,
+                "--size" => {
+                    let text = value("--size", args.next())?;
+                    options.size = text
+                        .split_once('x')
+                        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                        .filter(|(w, h)| (64..=16_384).contains(w) && (64..=16_384).contains(h))
+                        .with_context(|| format!("--size : « {text} » invalide (ex. 1920x1080)"))?;
+                }
+                "--fullscreen" => options.fullscreen = true,
                 "--quality" => {
                     let text = value("--quality", args.next())?;
                     options.quality =
@@ -659,8 +746,8 @@ impl NetSession {
     pub fn screenshot(&mut self, path: &Path) -> Result<()> {
         let mut capturer = Capturer::new(self.options.assets.clone(), self.options.filter);
         let request = ScreenshotRequest {
-            width: 960,
-            height: 540,
+            width: self.options.size.0,
+            height: self.options.size.1,
             center: self.player_position().map(|p| p.to_array()),
             view_height: Some(self.options.view_height),
             eye: None,
@@ -745,7 +832,27 @@ struct NetApp {
     last_title: Instant,
     /// Rythme des images (phase 97).
     pacing: crate::pacing::Pacing,
+    /// Durées des images (s) quand la partie est bornée par `--seconds` : bilan en sortie.
+    frame_times: Vec<f32>,
     error: Option<anyhow::Error>,
+}
+
+/// Bilan de fluidité d'une partie `--seconds N` : moyenne et 1 % d'images les plus lentes,
+/// sans la première moitié (chargement de la ville et des shaders).
+fn frame_report(times: &[f32]) -> Option<String> {
+    let mut times = times[times.len() / 2..].to_vec();
+    if times.is_empty() {
+        return None;
+    }
+    let mean = times.iter().sum::<f32>() / times.len() as f32;
+    times.sort_by(f32::total_cmp);
+    let slow = times[(times.len() * 99 / 100).min(times.len() - 1)];
+    Some(format!(
+        "images : {} mesurées, {:.1} FPS en moyenne, 1 % les plus lentes à {:.1} ms",
+        times.len(),
+        1.0 / mean.max(1e-6),
+        slow * 1000.0
+    ))
 }
 
 impl NetApp {
@@ -782,7 +889,16 @@ impl NetApp {
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let attributes = Window::default_attributes()
             .with_title(format!("{ENGINE_NAME} — {}", self.session.status()))
-            .with_inner_size(PhysicalSize::new(960, 540));
+            .with_inner_size(PhysicalSize::new(
+                self.session.options.size.0,
+                self.session.options.size.1,
+            ))
+            .with_fullscreen(
+                self.session
+                    .options
+                    .fullscreen
+                    .then_some(winit::window::Fullscreen::Borderless(None)),
+            );
         let window = Arc::new(
             event_loop
                 .create_window(attributes)
@@ -808,6 +924,9 @@ impl NetApp {
         let now = Instant::now();
         let dt = (now - self.last_frame).min(Duration::from_millis(250));
         self.last_frame = now;
+        if self.session.options.seconds.is_some() {
+            self.frame_times.push(dt.as_secs_f32());
+        }
         let keys = if self.session.chat.typing() {
             MoveInput::default()
         } else {
@@ -830,12 +949,20 @@ impl NetApp {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
+        let mut labels = self.session.city.labels(self.session.player_position_3d());
+        if self.session.net.state() != &ClientState::Connected {
+            // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
+            labels.push(se_ecs::UiLabel {
+                position: [40.0, 320.0],
+                role: "connexion".to_owned(),
+                ..se_ecs::UiLabel::new(self.session.status())
+            });
+        }
         if view3d::has_3d(&mut self.session.engine.world) {
             // Interface par-dessus la 3D : aide et commerces, chat, admin, mise à jour.
             let camera = Camera2d::new(Vec2::ZERO, VIEW_HEIGHT);
             let size = renderer.size();
             let session = &mut self.session;
-            let labels = session.city.labels(session.player_position_3d());
             let mut sprites = self.hud.sprites(&labels, renderer, &camera, size)?;
             sprites.extend(session.chat.sprites(renderer, &camera, size, &|_| None)?);
             sprites.extend(
@@ -873,6 +1000,7 @@ impl NetApp {
             &mut load,
         )?;
         let size = renderer.size();
+        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
         sprites.extend(self.admin_panel.sprites(
             &self.session.net,
             renderer,
@@ -1040,11 +1168,17 @@ fn run_window(options: NetOptions) -> Result<()> {
         last_frame: now,
         last_title: now,
         pacing: crate::pacing::Pacing::new(crate::pacing::PacingOptions::default()),
+        frame_times: Vec::new(),
         error: None,
     };
     event_loop.run_app(&mut app)?;
     if let Some(err) = app.error.take() {
         return Err(err);
+    }
+    if app.session.options.seconds.is_some()
+        && let Some(report) = frame_report(&app.frame_times)
+    {
+        println!("{report}");
     }
     if let Some(path) = &screenshot {
         app.session.screenshot(path)?;
@@ -1066,6 +1200,34 @@ pub fn public_mods_url(url: &str, server: SocketAddr) -> String {
         }
     }
     url.to_owned()
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::{LAUNCH_FILE, NetOptions, launch_args};
+
+    #[test]
+    fn a_distributed_game_joins_its_server() {
+        let dir = std::env::temp_dir().join(format!("se_launch_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(launch_args(&dir).unwrap().is_none());
+        let write = |text: &str| std::fs::write(dir.join(LAUNCH_FILE), text).unwrap();
+        write(
+            "version = 1\nconnect = \"127.0.0.1:5000\"\nsize = \"1280x720\"\nquality = \"auto\"\n",
+        );
+        let options = NetOptions::parse(launch_args(&dir).unwrap().unwrap()).unwrap();
+        assert_eq!(options.server, "127.0.0.1:5000".parse().unwrap());
+        assert_eq!(options.size, (1280, 720));
+        assert!(options.name.starts_with("Visiteur "), "{}", options.name);
+        write("version = 2\nconnect = \"x\"\n");
+        assert!(
+            launch_args(&dir)
+                .unwrap_err()
+                .to_string()
+                .contains("version 2")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[cfg(test)]

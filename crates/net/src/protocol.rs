@@ -9,7 +9,7 @@
 //!
 //! La couche `netcode` utilise un identifiant fixe ([`NETCODE_PROTOCOL_ID`]) pour que tout
 //! client, même ancien, atteigne le handshake : c'est le message `hello` qui porte
-//! [`PROTOCOL_VERSION`] et permet de répondre un refus clair (« Mets à jour via Steam »).
+//! [`PROTOCOL_VERSION`] et permet de répondre un refus clair (« Installe la dernière version »).
 
 use std::time::Duration;
 
@@ -286,7 +286,7 @@ impl RejectReason {
     pub fn message(&self) -> String {
         match self {
             Self::ProtocolTooOld { client, server } => format!(
-                "Ton jeu n'est plus à jour (protocole {client}, serveur {server}). Mets à jour via Steam."
+                "Ton jeu n'est plus à jour (protocole {client}, serveur {server}). Installe la dernière version."
             ),
             Self::ProtocolTooNew { client, server } => format!(
                 "Le serveur n'est pas encore à jour (protocole {server}, ton jeu {client}). Réessaie dans quelques minutes."
@@ -890,7 +890,7 @@ mod tests {
             client: 0,
             server: PROTOCOL_VERSION,
         };
-        assert!(reason.message().contains("Mets à jour via Steam"));
+        assert!(reason.message().contains("Installe la dernière version"));
     }
 
     #[test]
