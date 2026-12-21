@@ -42,6 +42,7 @@ mod journal;
 mod lights;
 mod locale;
 mod materials;
+mod mirror;
 mod model_info;
 mod mods;
 mod nav;

@@ -44,6 +44,25 @@ pub fn sound_info(path: impl AsRef<Path>) -> Result<SoundInfo, AudioError> {
     })
 }
 
+/// Échantillons mono (moyenne gauche/droite) d'un son et sa fréquence d'échantillonnage :
+/// sert à la capture faciale par la voix (phase 78, analyse locale).
+///
+/// # Errors
+/// [`AudioError::Load`] si le fichier est absent ou illisible.
+pub fn sound_samples(path: impl AsRef<Path>) -> Result<(Vec<f32>, u32), AudioError> {
+    let path = path.as_ref();
+    let data = StaticSoundData::from_file(path).map_err(|e| AudioError::Load {
+        path: path.to_path_buf(),
+        reason: e.to_string(),
+    })?;
+    let samples = data
+        .frames
+        .iter()
+        .map(|f| 0.5 * (f.left + f.right))
+        .collect();
+    Ok((samples, data.sample_rate))
+}
+
 /// Enveloppe d'amplitude (RMS par fenêtre) d'un son, à `rate` valeurs par seconde : sert au
 /// lip sync par amplitude (phase 32).
 ///
