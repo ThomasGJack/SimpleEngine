@@ -25,6 +25,7 @@ mod cine;
 mod code;
 mod config;
 mod crowd;
+mod debug;
 mod debugger;
 mod deploy;
 mod dispatch;

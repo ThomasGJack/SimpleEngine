@@ -181,6 +181,22 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("catalogue", &["find_tools", "tool_coverage"]),
     (
+        "debug et performance",
+        &[
+            "profile_start",
+            "profile_stop",
+            "get_profile",
+            "export_profile",
+            "gpu_timings",
+            "list_crashes",
+            "read_crash",
+            "golden_capture",
+            "golden_check",
+            "perf_baseline",
+            "perf_check",
+        ],
+    ),
+    (
         "langues et accessibilité",
         &[
             "translation_coverage",
