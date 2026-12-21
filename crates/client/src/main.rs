@@ -86,7 +86,7 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
-                            --project, --achievement, --ui, --mods, --no-mods, --profile, --depot, --modpack, --mods-update, --portal, --install";
+                            --project, --achievement, --ui, --mods, --no-mods, --profile, --depot, --modpack, --mods-update, --portal, --install, --workshop-publish";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -140,6 +140,8 @@ struct Options {
     /// Phase 90 : portail de mods et mod à installer depuis lui.
     portal: Option<String>,
     install: Option<String>,
+    /// Greffe : archive `.semod` à publier sur le Steam Workshop (puis quitter).
+    workshop_publish: Option<PathBuf>,
     achievement: Option<String>,
     /// Écran d'UI en jeu ouvert au démarrage (`assets/ui/<nom>.seui`).
     ui: Option<String>,
@@ -192,6 +194,7 @@ impl Options {
             mods_update: false,
             portal: None,
             install: None,
+            workshop_publish: None,
             achievement: None,
             ui: None,
             game: None,
@@ -296,6 +299,13 @@ impl Options {
                 }
                 "--install" => {
                     options.install = Some(args.next().context("--install attend un id de mod")?);
+                }
+                "--workshop-publish" => {
+                    options.workshop_publish = Some(
+                        args.next()
+                            .context("--workshop-publish attend une archive .semod")?
+                            .into(),
+                    );
                 }
                 "--project" => {
                     options.project =
@@ -412,6 +422,17 @@ fn start_platform(options: &mut Options) -> Result<Option<Platform>, ()> {
         Ok(None) => {}
         Err(e) => say!("réglages illisibles : {e}"),
     }
+    // Greffe : objets du Steam Workshop (ou du Workshop local) installés dans le profil actif.
+    if game.project.mods.enabled {
+        sync_workshop(&platform, &game.project.executable_name());
+    }
+    if let Some(archive) = &options.workshop_publish {
+        match publish_workshop(&platform, archive) {
+            Ok(line) => say!("{line}"),
+            Err(e) => say!("Workshop : {e:#}"),
+        }
+        return Err(());
+    }
     if let Some(id) = &options.achievement {
         match platform.unlock_achievement(id) {
             Ok(true) => say!("succès « {id} » débloqué"),
@@ -420,6 +441,70 @@ fn start_platform(options: &mut Options) -> Result<Option<Platform>, ()> {
         }
     }
     Ok(Some(platform))
+}
+
+/// Greffe : installe dans le profil actif les mods signés du Steam Workshop (Workshop local
+/// sans Steam). Les mods se chargent au démarrage : un nouveau mod compte au lancement suivant.
+fn sync_workshop(platform: &Platform, exe: &str) {
+    let items: Vec<(u64, PathBuf)> = platform
+        .workshop_items()
+        .into_iter()
+        .map(|i| (i.id, i.folder))
+        .collect();
+    if items.is_empty() {
+        return;
+    }
+    let profiles = se_mods::Profiles::new(&se_platform::paths::user_data_dir(exe));
+    match profiles.active() {
+        Ok(profile) => {
+            let journal = profile.sync_workshop(&items);
+            for line in &journal {
+                say!("{line}");
+            }
+            if journal.iter().any(|l| l.ends_with("installé")) {
+                say!("Workshop : nouveaux mods pris en compte au prochain lancement");
+            }
+        }
+        Err(e) => say!("Workshop : profil de mods illisible : {e}"),
+    }
+}
+
+/// Greffe : publie une archive `.semod` signée sur le Workshop (titre, description et tags
+/// lus dans son manifeste).
+fn publish_workshop(platform: &Platform, archive: &Path) -> Result<String> {
+    let staging = std::env::temp_dir().join(format!("se_workshop_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&staging);
+    let pkg = se_mods::ModPackage::open(archive, &staging.join("cache"))?;
+    if !matches!(pkg.signature, se_mods::SignatureState::Signed(_)) {
+        anyhow::bail!(
+            "{} n'est pas signé : signer le mod (mod_publish ou sign_mod) avant de le publier",
+            archive.display()
+        );
+    }
+    let content = staging.join("contenu");
+    std::fs::create_dir_all(&content)?;
+    let name = archive.file_name().context("archive sans nom de fichier")?;
+    std::fs::copy(archive, content.join(name))?;
+    let m = &pkg.manifest;
+    let meta = se_platform::WorkshopMeta {
+        title: m.name.clone(),
+        description: m.description.clone(),
+        tags: m.tags.clone(),
+        change_note: format!("{} {}", m.id, m.mod_version),
+        ..se_platform::WorkshopMeta::default()
+    };
+    let id = platform.workshop_publish(&content, &meta, None)?;
+    let _ = std::fs::remove_dir_all(&staging);
+    Ok(format!(
+        "Workshop{} : {} {} publié (objet {id})",
+        if platform.workshop_is_steam() {
+            ""
+        } else {
+            " local"
+        },
+        m.id,
+        m.mod_version
+    ))
 }
 
 /// Sauvegarde les réglages du joueur (Steam Cloud si actif).
@@ -836,6 +921,8 @@ struct App {
     game_io: client::game_io::GameIo,
     /// UI en jeu (écrans `.seui`, phase 56).
     game_ui: Option<client::game_ui::GameUi>,
+    /// Greffe : navigateur de mods en jeu (ouvert par l'action « mods »).
+    mod_browser: Option<client::mod_browser::ModBrowser>,
     cursor: Option<Vec2>,
     cursor_moved: bool,
     click: bool,
@@ -927,6 +1014,7 @@ impl App {
             modifiers: ModifiersState::default(),
             platform,
             error: None,
+            mod_browser: None,
         }
     }
 
@@ -1193,6 +1281,53 @@ impl App {
         {
             event_loop.exit();
         }
+        for e in &events {
+            if let se_ui::FlowEvent::Action { action, .. } = e
+                && let Err(err) = self.mod_browser_action(action)
+            {
+                say!("navigateur de mods : {err:#}");
+            }
+        }
+    }
+
+    /// Greffe : l'action « mods » ouvre le navigateur, les actions « mods.* » le pilotent.
+    fn mod_browser_action(&mut self, action: &str) -> Result<()> {
+        use client::mod_browser::{BrowserSource, ModBrowser, OPEN_ACTION};
+        if action == OPEN_ACTION {
+            let game = self
+                .options
+                .game
+                .as_ref()
+                .context("pas de jeu chargé (--project ou --pak)")?;
+            if !game.project.mods.enabled {
+                anyhow::bail!("ce jeu n'accepte pas de mods ([mods] enabled = false)");
+            }
+            let source = match (&self.options.portal, &self.options.depot) {
+                (Some(url), _) => BrowserSource::Portal(url.clone()),
+                (None, Some(dir)) => BrowserSource::Depot(dir.clone()),
+                (None, None) => {
+                    anyhow::bail!(
+                        "aucune source de mods : lancer avec --portal URL ou --depot DOSSIER"
+                    )
+                }
+            };
+            let profiles = se_mods::Profiles::new(&se_platform::paths::user_data_dir(
+                &game.project.executable_name(),
+            ));
+            let game_id = game.project.mods.game_id.clone().unwrap_or_default();
+            let browser = ModBrowser::new(source, profiles.active()?, &game_id)?;
+            if let Some(mut flow) = self.engine.world.get_non_send_mut::<se_ui::UiFlow>() {
+                browser.open(&mut flow)?;
+            }
+            self.mod_browser = Some(browser);
+        } else if let Some(browser) = &mut self.mod_browser
+            && let Some(mut flow) = self.engine.world.get_non_send_mut::<se_ui::UiFlow>()
+            && browser.apply(&mut flow, action)?
+            && !browser.status.is_empty()
+        {
+            say!("mods : {}", browser.status);
+        }
+        Ok(())
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {

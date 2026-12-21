@@ -692,6 +692,122 @@ impl Profile {
             })
             .collect()
     }
+    /// Désinstalle un mod du profil (effet au prochain lancement : les mods se chargent au
+    /// démarrage). Renvoie le chemin retiré.
+    ///
+    /// # Errors
+    /// Mod absent du profil (la liste des mods installés est donnée), suppression impossible.
+    pub fn uninstall(&self, id: &str) -> Result<PathBuf, ModError> {
+        let installed = self.installed();
+        let Some((_, _, path)) = installed.iter().find(|(i, _, _)| i == id) else {
+            return Err(ModError::Refused {
+                id: id.to_owned(),
+                reason: format!(
+                    "pas installé dans le profil « {} » ; mods installés : {}",
+                    self.name,
+                    if installed.is_empty() {
+                        "aucun".to_owned()
+                    } else {
+                        installed
+                            .iter()
+                            .map(|(i, _, _)| i.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                ),
+            });
+        };
+        let res = if path.is_dir() {
+            std::fs::remove_dir_all(path)
+        } else {
+            std::fs::remove_file(path)
+        };
+        res.map_err(|e| ModError::io(path, &e))?;
+        Ok(path.clone())
+    }
+
+    /// Installe une archive `.semod` venue d'une source de confiance (Steam Workshop) : le
+    /// mod doit être **signé** et sans code natif ; l'ancienne version est remplacée.
+    /// Renvoie (id, version, chemin installé, `true` si le profil a changé).
+    ///
+    /// # Errors
+    /// Archive illisible, non signée ou altérée, mod natif, écriture impossible.
+    pub fn install_verified(
+        &self,
+        archive: &Path,
+    ) -> Result<(String, String, PathBuf, bool), ModError> {
+        let pkg = ModPackage::open(archive, &self.dir.join("cache"))?;
+        let id = pkg.id().to_owned();
+        if !matches!(pkg.signature, SignatureState::Signed(_)) {
+            return Err(ModError::Signature {
+                id,
+                reason: format!(
+                    "{} n'est pas signé : seuls les mods signés s'installent depuis le Workshop",
+                    archive.display()
+                ),
+            });
+        }
+        if pkg.manifest.is_native() {
+            return Err(ModError::Refused {
+                id,
+                reason: "mod natif (DLL) : il s'installe à la main seulement, après avoir lu l'avertissement".to_owned(),
+            });
+        }
+        let version = pkg.manifest.mod_version.clone();
+        let dir = self.mods_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| ModError::io(&dir, &e))?;
+        let out = dir.join(format!("{id}-{version}.semod"));
+        let bytes = std::fs::read(archive).map_err(|e| ModError::io(archive, &e))?;
+        if std::fs::read(&out).is_ok_and(|b| b == bytes) {
+            return Ok((id, version, out, false));
+        }
+        for (old, _, path) in self.installed() {
+            if old == id && path != out {
+                let _ = if path.is_dir() {
+                    std::fs::remove_dir_all(&path)
+                } else {
+                    std::fs::remove_file(&path)
+                };
+            }
+        }
+        std::fs::write(&out, &bytes).map_err(|e| ModError::io(&out, &e))?;
+        Ok((id, version, out, true))
+    }
+
+    /// Synchronise les objets du Steam Workshop (dossiers posés par Steam, voir
+    /// `se_platform::Platform::workshop_items`) dans le profil : chaque archive `.semod`
+    /// signée est installée. Un objet refusé n'arrête pas les autres. Renvoie le journal
+    /// (les mods déjà à jour n'y figurent pas).
+    #[must_use]
+    pub fn sync_workshop(&self, folders: &[(u64, PathBuf)]) -> Vec<String> {
+        let mut journal = Vec::new();
+        for (item, folder) in folders {
+            let archives: Vec<PathBuf> = std::fs::read_dir(folder)
+                .map(|rd| {
+                    rd.flatten()
+                        .map(|e| e.path())
+                        .filter(|p| p.extension().is_some_and(|x| x == crate::MOD_EXTENSION))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if archives.is_empty() {
+                journal.push(format!(
+                    "Workshop {item} : aucune archive .semod dans {}",
+                    folder.display()
+                ));
+            }
+            for a in archives {
+                match self.install_verified(&a) {
+                    Ok((id, version, _, true)) => {
+                        journal.push(format!("Workshop {item} : {id} {version} installé"));
+                    }
+                    Ok((_, _, _, false)) => {}
+                    Err(e) => journal.push(format!("Workshop {item} refusé : {e}")),
+                }
+            }
+        }
+        journal
+    }
 }
 
 fn read_archive_manifest(path: &Path) -> Option<ModManifest> {

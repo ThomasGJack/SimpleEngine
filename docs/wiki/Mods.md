@@ -65,3 +65,7 @@ Le portail publie les mods après une analyse automatique et une **revue humaine
 ## Mods natifs (DLL)
 
 Un mod peut contenir une bibliothèque native (section `[native]` de `mod.toml`). Ce code n'est **pas dans la sandbox** : il s'installe à la main uniquement, le jeu demande la confirmation du joueur avant de le charger (et redemande si le mod change), et les serveurs avec anti-triche le refusent.
+
+## Le navigateur en jeu et le Steam Workshop
+
+Le menu principal a un bouton **Mods** : on y parcourt le dépôt (`--depot`) ou le portail (`--portal`), on filtre par tag, on trie et on installe ou désinstalle en un clic (effet au prochain lancement). Les mods auxquels on s'abonne sur le **Steam Workshop** sont installés au démarrage dans le profil actif, s'ils sont signés. Pour publier : `client --project jeu.seproj --workshop-publish mon_mod.semod`.

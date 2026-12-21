@@ -65,3 +65,7 @@ The portal publishes mods after an automatic analysis and a **human review**. It
 ## Native mods (DLL)
 
 A mod may ship a native library (`[native]` section of `mod.toml`). This code is **outside the sandbox**: it is installed by hand only, the game asks the player before loading it (and asks again if the mod changes), and servers with anti-cheat refuse it.
+
+## In-game browser and Steam Workshop
+
+The main menu has a **Mods** button: browse the depot (`--depot`) or the portal (`--portal`), filter by tag, sort, and install or uninstall in one click (applies on next launch). Mods you subscribe to on the **Steam Workshop** are installed at startup into the active profile if they are signed. To publish: `client --project game.seproj --workshop-publish my_mod.semod`.

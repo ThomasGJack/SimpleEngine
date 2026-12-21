@@ -4,12 +4,16 @@
 //! - succès ([`Platform::unlock_achievement`]) ;
 //! - fichiers de réglages sauvegardés dans Steam Cloud ([`Platform::write_settings`]),
 //!   toujours doublés d'une copie locale ;
-//! - état de l'overlay Steam ([`Platform::overlay_enabled`]).
+//! - état de l'overlay Steam ([`Platform::overlay_enabled`]),
+//! - Steam Workshop : publier un mod, lister les abonnements ([`workshop`]).
 //!
 //! Sans la feature `steam`, ou si Steam n'est pas lancé, tout fonctionne en **mode local**
 //! (dossier utilisateur) : le jeu ne plante jamais parce que Steam manque.
 
 pub mod paths;
+pub mod workshop;
+
+pub use workshop::{LOCAL_WORKSHOP_DIR, WorkshopItem, WorkshopMeta, WorkshopVisibility};
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
