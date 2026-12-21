@@ -119,26 +119,24 @@ pub fn hlod_cell(p: Vec3) -> (i32, i32) {
 /// d'un carré change dès qu'un de ses objets change.
 #[must_use]
 pub(crate) fn instance_hash(i: &ModelInstance) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut eat = |x: u32| {
-        h ^= u64::from(x);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    };
-    eat(i.model.0);
-    for v in i.transform.to_cols_array() {
-        eat(v.to_bits());
-    }
-    for v in i.tint {
-        eat(v.to_bits());
-    }
-    if let Some(m) = &i.material {
-        for v in m.base_color {
-            eat(v.to_bits());
-        }
+    // Chaque mot est mélangé indépendamment (avec sa position) puis additionné : pas de
+    // chaîne de dépendances, le processeur traite les mots en parallèle.
+    let t = &i.transform;
+    let color = i.material.as_ref().map_or([0.0; 4], |m| m.base_color);
+    let words: [f32; 20] = [
+        t.x_axis.x, t.x_axis.y, t.x_axis.z, t.y_axis.x, t.y_axis.y, t.y_axis.z, t.z_axis.x,
+        t.z_axis.y, t.z_axis.z, t.w_axis.x, t.w_axis.y, t.w_axis.z, i.tint[0], i.tint[1],
+        i.tint[2], i.tint[3], color[0], color[1], color[2], color[3],
+    ];
+    let mut h = u64::from(i.model.0).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    for (k, w) in words.iter().enumerate() {
+        let x =
+            (u64::from(w.to_bits()) | ((k as u64 + 1) << 32)).wrapping_mul(0xff51_afd7_ed55_8ccd);
+        h = h.wrapping_add(x ^ (x >> 29));
     }
     // Mélange final : une somme d'empreintes proches resterait corrélée.
     h ^= h >> 33;
-    h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    h = h.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     h ^ (h >> 33)
 }
 

@@ -619,6 +619,30 @@ fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
     out
 }
 
+/// Phase 92 : `f(bloc, début du bloc)` sur des blocs de `items` répartis entre les fils
+/// (comme [`par_map`]) ; résultats dans l'ordre des blocs.
+fn par_chunks<T: Sync, R: Send, F: Fn(&[T], usize) -> R + Sync>(items: &[T], f: F) -> Vec<R> {
+    const MIN_PER_THREAD: usize = 8192;
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8)
+        .min(items.len() / MIN_PER_THREAD)
+        .max(1);
+    if threads == 1 {
+        return vec![f(items, 0)];
+    }
+    let chunk = items.len().div_ceil(threads);
+    let f = &f;
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = items
+            .chunks(chunk)
+            .enumerate()
+            .map(|(k, part)| scope.spawn(move || f(part, k * chunk)))
+            .collect();
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    })
+}
+
 /// Phase 91 : dans chaque groupe de dessin de `list`, opaques de l'avant vers l'arrière
 /// (le test de profondeur rejette les pixels cachés avant l'éclairage), transparents de
 /// l'arrière vers l'avant.
@@ -3554,16 +3578,57 @@ impl Renderer3d {
                 model.radius * scale,
             ))
         });
-        let mut seen: HashMap<(i32, i32), (u64, Vec3, Vec3, u32)> = HashMap::new();
-        for (cell, hash, center, radius) in info.iter().flatten() {
-            let e =
-                seen.entry(*cell)
-                    .or_insert((0, Vec3::splat(f32::MAX), Vec3::splat(f32::MIN), 0));
-            e.0 = e.0.wrapping_add(*hash);
-            e.1 = e.1.min(*center - Vec3::splat(*radius));
-            e.2 = e.2.max(*center + Vec3::splat(*radius));
-            e.3 += 1;
+        // Cumul par carré dans une grille dense (bien plus rapide qu'une table de hachage
+        // sur des centaines de milliers d'objets) ; au-delà de 4 M de carrés, pas de HLOD.
+        let (mut min, mut max) = ((i32::MAX, i32::MAX), (i32::MIN, i32::MIN));
+        for (lo, hi) in par_chunks(&info, |part, _| {
+            let (mut lo, mut hi) = ((i32::MAX, i32::MAX), (i32::MIN, i32::MIN));
+            for (cell, ..) in part.iter().flatten() {
+                lo = (lo.0.min(cell.0), lo.1.min(cell.1));
+                hi = (hi.0.max(cell.0), hi.1.max(cell.1));
+            }
+            (lo, hi)
+        }) {
+            min = (min.0.min(lo.0), min.1.min(lo.1));
+            max = (max.0.max(hi.0), max.1.max(hi.1));
         }
+        let width = i64::from(max.0) - i64::from(min.0) + 1;
+        let depth = i64::from(max.1) - i64::from(min.1) + 1;
+        if min.0 > max.0 || width * depth > 1 << 22 {
+            return Ok((None, Vec::new()));
+        }
+        let width = width as usize;
+        let slot = |cell: (i32, i32)| (cell.0 - min.0) as usize + (cell.1 - min.1) as usize * width;
+        let empty = (0_u64, Vec3::splat(f32::MAX), Vec3::splat(f32::MIN), 0_u32);
+        let cells_count = width * depth as usize;
+        let mut grid: Vec<(u64, Vec3, Vec3, u32)> = vec![empty; cells_count];
+        for part in par_chunks(&info, |part, _| {
+            let mut local = vec![empty; cells_count];
+            for (cell, hash, center, radius) in part.iter().flatten() {
+                let e = &mut local[slot(*cell)];
+                e.0 = e.0.wrapping_add(*hash);
+                e.1 = e.1.min(*center - Vec3::splat(*radius));
+                e.2 = e.2.max(*center + Vec3::splat(*radius));
+                e.3 += 1;
+            }
+            local
+        }) {
+            for (e, l) in grid.iter_mut().zip(part) {
+                e.0 = e.0.wrapping_add(l.0);
+                e.1 = e.1.min(l.1);
+                e.2 = e.2.max(l.2);
+                e.3 += l.3;
+            }
+        }
+        let seen: HashMap<(i32, i32), (u64, Vec3, Vec3, u32)> = grid
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.3 > 0)
+            .map(|(k, e)| {
+                let cell = (min.0 + (k % width) as i32, min.1 + (k / width) as i32);
+                (cell, *e)
+            })
+            .collect();
         // Carrés disparus : leurs modèles fusionnés sont libérés.
         let HlodCache { cells, free } = &mut self.hlod;
         cells.retain(|key, c| {
@@ -3678,13 +3743,18 @@ impl Renderer3d {
         if active.is_empty() {
             return Ok((None, Vec::new()));
         }
-        let active_set: std::collections::HashSet<(i32, i32)> = active.iter().copied().collect();
-        let kept: Vec<u32> = info
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| i.as_ref().is_none_or(|i| !active_set.contains(&i.0)))
-            .map(|(k, _)| k as u32)
-            .collect();
+        let mut active_grid = vec![false; grid.len()];
+        for key in &active {
+            active_grid[slot(*key)] = true;
+        }
+        let kept: Vec<u32> = par_chunks(&info, |part, start| {
+            part.iter()
+                .enumerate()
+                .filter(|(_, i)| i.as_ref().is_none_or(|i| !active_grid[slot(i.0)]))
+                .map(|(k, _)| (start + k) as u32)
+                .collect::<Vec<u32>>()
+        })
+        .concat();
         let merged_count = frame.instances.len() - kept.len();
         let instances: Vec<ModelInstance> = active
             .iter()
