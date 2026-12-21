@@ -27,7 +27,7 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 
 | Vague | Phases |
 |---|---|
-| En cours — finir l'existant | 65, 74, 75, 76, 84, 105, 107, 108, 109 (106 seulement sur demande du mainteneur) |
+| En cours — finir l'existant | 65, 74, 75, 76, 105, 107, 108, 109 (106 seulement sur demande du mainteneur) |
 | 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150, 152 |
 | 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157, 171 |
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
@@ -57,10 +57,10 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 ## Bloc U — Technologies maison : plateformes et outils
 
-### [ ] Phase 84 — Immersion (VR / XR)
+### [x] Phase 84 — Immersion (VR / XR)
 - **Livrables :** OpenXR (Steam Frame et autres casques), rendu stéréo, suivi tête et mains, manettes branchées sur les actions `se_input`, saisie à la main, options de confort (téléportation, vignette).
 - **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
-- **État :** parties 1 et 2 faites. `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau. `se_openxr` : runtime OpenXR et images dans le casque, testé avec Monado (runtime libre, casque simulé) ; client `--vr`, `--vr-simulated`, projet `vr = true`. Critère validé avec un casque simulé. **Reste à valider sur un vrai casque :** affichage et confort, cadence (72 à 120 images par seconde), touches et vibrations des manettes, runtimes SteamVR et Meta sous Windows, échange d'objet entre un joueur en casque et un joueur PC. Suites possibles : interface du jeu dans le casque, rendu des deux yeux en une passe, suivi des doigts.
+- **État :** parties 1 et 2 faites. `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau. `se_openxr` : runtime OpenXR et images dans le casque, testé avec Monado (runtime libre, casque simulé) ; client `--vr`, `--vr-simulated`, projet `vr = true`. Critère validé **avec un casque simulé** ; phase cochée à la demande du mainteneur le 21 décembre 2026. **Pas encore essayé sur un vrai casque.** Essai prévu plus tard sur Meta Quest 3 (marche à suivre : [`docs/wiki/Realite-virtuelle.md`](docs/wiki/Realite-virtuelle.md)) : affichage et confort, cadence (72 à 120 images par seconde), touches et vibrations des manettes, runtimes SteamVR et Meta sous Windows, échange d'objet entre un joueur en casque et un joueur PC. Suites possibles : interface du jeu dans le casque, rendu des deux yeux en une passe, suivi des doigts.
 
 ## Bloc Y — Suites : fiabilité et finitions
 
