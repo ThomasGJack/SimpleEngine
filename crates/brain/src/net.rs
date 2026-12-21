@@ -136,6 +136,81 @@ impl Matrix {
     }
 }
 
+impl Matrix {
+    /// Phase 102 : `n` produits d'un coup (`xs` = `n` lignes de `cols` valeurs, `out` =
+    /// `n` lignes de `rows` valeurs). Chaque ligne de poids est lue une seule fois pour
+    /// tout le lot (meilleur usage du cache) ; chaque résultat est calculé exactement comme
+    /// par `matvec` : bit pour bit identique.
+    fn matmat(
+        &self,
+        xs: &[f32],
+        n: usize,
+        b: &[f32],
+        qx: &mut Vec<i16>,
+        sx: &mut Vec<f32>,
+        out: &mut Vec<f32>,
+    ) {
+        let (rows, cols) = (self.rows(), self.cols());
+        out.clear();
+        out.resize(n * rows, 0.0);
+        match self {
+            Self::F32 { data, .. } => {
+                for r in 0..rows {
+                    let w = &data[r * cols..(r + 1) * cols];
+                    for s in 0..n {
+                        out[s * rows + r] = dot_f32(w, &xs[s * cols..(s + 1) * cols]) + b[r];
+                    }
+                }
+            }
+            Self::I8 { scales, wide, .. } => {
+                let stride = cols.next_multiple_of(16).max(16);
+                qx.clear();
+                qx.resize(n * stride, 0);
+                sx.clear();
+                for s in 0..n {
+                    let x = &xs[s * cols..(s + 1) * cols];
+                    let max = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+                    if max == 0.0 {
+                        sx.push(0.0);
+                        continue;
+                    }
+                    sx.push(max / 127.0);
+                    let inv = 127.0 / max;
+                    for (q, v) in qx[s * stride..s * stride + cols].iter_mut().zip(x) {
+                        *q = quantize_127(v * inv);
+                    }
+                }
+                for (r, ((row, scale), bias)) in wide
+                    .chunks_exact(stride)
+                    .zip(scales)
+                    .zip(b)
+                    .take(rows)
+                    .enumerate()
+                {
+                    for s in 0..n {
+                        out[s * rows + r] = if sx[s] == 0.0 {
+                            *bias
+                        } else {
+                            dot_i16(row, &qx[s * stride..(s + 1) * stride]) as f32 * (scale * sx[s])
+                                + bias
+                        };
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Tampons de l'inférence groupée ([`Network::forward_batch`]).
+#[derive(Debug, Default, Clone)]
+pub struct BatchScratch {
+    a: Vec<f32>,
+    b: Vec<f32>,
+    c: Vec<f32>,
+    q: Vec<i16>,
+    sx: Vec<f32>,
+}
+
 /// Couche dense.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dense {
@@ -441,6 +516,74 @@ impl Network {
         out.extend_from_slice(a);
     }
 
+    /// Phase 102 : inférence groupée de `inputs.len()` PNJ qui partagent ce réseau.
+    /// `memories[i]` est la mémoire récurrente du PNJ `i` (mise à jour) ; `out` reçoit les
+    /// sorties ligne par ligne (`outputs` valeurs par PNJ). Résultat bit pour bit identique
+    /// à [`Self::forward`] appelé pour chaque PNJ.
+    ///
+    /// # Panics
+    /// Si `memories` n'a pas autant d'éléments que `inputs`.
+    pub fn forward_batch(
+        &self,
+        inputs: &[&[f32]],
+        memories: &mut [Vec<f32>],
+        scratch: &mut BatchScratch,
+        out: &mut Vec<f32>,
+    ) {
+        let n = inputs.len();
+        assert_eq!(memories.len(), n, "une mémoire par entrée");
+        let BatchScratch { a, b, c, q, sx } = scratch;
+        let mut width = self.inputs;
+        a.clear();
+        if let Some(g) = &self.gru {
+            let h = self.memory_size();
+            width = self.inputs + h;
+            a.resize(n * width, 0.0);
+            for (s, (x, m)) in inputs.iter().zip(memories.iter_mut()).enumerate() {
+                m.resize(h, 0.0);
+                let row = &mut a[s * width..(s + 1) * width];
+                let k = x.len().min(self.inputs);
+                row[..k].copy_from_slice(&x[..k]);
+                row[self.inputs..].copy_from_slice(m);
+            }
+            g.z.w.matmat(a, n, &g.z.b, q, sx, b); // b = z
+            g.r.w.matmat(a, n, &g.r.b, q, sx, c); // c = r
+            for (s, m) in memories.iter().enumerate() {
+                for i in 0..h {
+                    a[s * width + self.inputs + i] = sigmoid(c[s * h + i]) * m[i];
+                }
+            }
+            g.n.w.matmat(a, n, &g.n.b, q, sx, c); // c = n
+            a.clear();
+            for (s, m) in memories.iter_mut().enumerate() {
+                for i in 0..h {
+                    let z = sigmoid(b[s * h + i]);
+                    m[i] = (1.0 - z) * tanh(c[s * h + i]) + z * m[i];
+                }
+                a.extend_from_slice(m);
+            }
+        } else {
+            a.resize(n * width, 0.0);
+            for (s, x) in inputs.iter().enumerate() {
+                let k = x.len().min(width);
+                a[s * width..s * width + k].copy_from_slice(&x[..k]);
+            }
+        }
+        let last = self.layers.len().saturating_sub(1);
+        for (i, layer) in self.layers.iter().enumerate() {
+            layer.w.matmat(a, n, &layer.b, q, sx, b);
+            if i < last {
+                match self.activation {
+                    Activation::Tanh => tanh_in_place(b),
+                    Activation::Relu => b.iter_mut().for_each(|v| *v = v.max(0.0)),
+                }
+            }
+            std::mem::swap(a, b);
+        }
+        out.clear();
+        out.extend_from_slice(a);
+    }
+
     /// Fichier de poids : `SEBRAINW`, version (u32), nombre de tenseurs (u32), puis pour
     /// chaque tenseur : type (u8 : 0 = f32, 1 = i8), lignes (u32), colonnes (u32), données
     /// (petit-boutiste ; pour `i8`, les échelles f32 par ligne puis les entiers).
@@ -703,6 +846,45 @@ mod tests {
             }
             // Le fichier i8 est bien plus petit.
             assert!(q.to_bytes().len() < net.to_bytes().len());
+        }
+    }
+
+    #[test]
+    fn batch_inference_is_bit_identical_to_one_by_one() {
+        for kind in [NetKind::Mlp, NetKind::Gru] {
+            let s = spec(kind, Precision::F32);
+            let f32_net = Network::random(&s, 11);
+            for net in [f32_net.clone(), f32_net.quantize()] {
+                // 37 PNJ (pas un multiple de rien), dont un aux entrées nulles.
+                let inputs: Vec<Vec<f32>> = (0..37)
+                    .map(|i| {
+                        if i == 5 {
+                            vec![0.0; 6]
+                        } else {
+                            (0..6)
+                                .map(|j| ((i * 7 + j * 3) as f32 * 0.37).sin())
+                                .collect()
+                        }
+                    })
+                    .collect();
+                let mut memories: Vec<Vec<f32>> = vec![Vec::new(); inputs.len()];
+                let mut singles = memories.clone();
+                let mut batch = BatchScratch::default();
+                let mut sc = Scratch::default();
+                for _ in 0..4 {
+                    let refs: Vec<&[f32]> = inputs.iter().map(Vec::as_slice).collect();
+                    let mut out = Vec::new();
+                    net.forward_batch(&refs, &mut memories, &mut batch, &mut out);
+                    for (i, x) in inputs.iter().enumerate() {
+                        let mut o = Vec::new();
+                        net.forward(x, &mut singles[i], &mut sc, &mut o);
+                        let got = &out[i * net.outputs..(i + 1) * net.outputs];
+                        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                        assert_eq!(bits(got), bits(&o), "{kind:?} PNJ {i}");
+                        assert_eq!(bits(&memories[i]), bits(&singles[i]));
+                    }
+                }
+            }
         }
     }
 

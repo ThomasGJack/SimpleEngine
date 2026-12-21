@@ -128,9 +128,18 @@ fn bots_load_measured_by_server_metrics() {
     // 200 bots : stables à 20 Hz (aucun retard de tick).
     assert_eq!(m200["bots"], 200);
     assert!(f(m200, "tick_rate_measured") > 19.0, "200 bots : {m200}");
+    // Pic de tick : < 50 ms sur une machine au calme. Sur un runner de CI partagé (variable
+    // `CI`, posée par GitHub Actions), d'autres jobs tournent sur la même machine et un pic
+    // isolé de 50 à 65 ms a été vu sans que le serveur soit en retard (20 Hz tenus, vérifiés
+    // juste au-dessus) : on y tolère 100 ms (phase 103).
+    let max_tick_ms = if std::env::var_os("CI").is_some() {
+        100.0
+    } else {
+        50.0
+    };
     assert!(
-        f(m200, "tick_ms_max") < 50.0,
-        "200 bots : tick trop long {m200}"
+        f(m200, "tick_ms_max") < max_tick_ms,
+        "200 bots : tick trop long (limite {max_tick_ms} ms) {m200}"
     );
     // 1000 bots : < 20 Ko/s par client (même le plus servi) ; tick moyen < 25 ms en release.
     assert_eq!(m1000["bots"], 1000);

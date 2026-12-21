@@ -156,6 +156,10 @@ impl GameServer {
         engine
             .registry
             .register::<se_net::NetImportance>("NetImportance")?;
+        // Phase 100 : portée sonore d'une entité (couche d'intérêt « audible »).
+        engine
+            .registry
+            .register::<se_net::NetAudible>("NetAudible")?;
         // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
         se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.

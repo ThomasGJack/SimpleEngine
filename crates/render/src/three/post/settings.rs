@@ -533,6 +533,15 @@ pub struct Culling {
     pub min_screen_px: f32,
     /// Diamètre minimal dans une carte d'ombre, en texels, pour projeter une ombre.
     pub shadow_min_texels: f32,
+    /// Phase 92 : écart toléré à l'écran, en pixels, avant de passer à un niveau de détail
+    /// plus simple (0 = toujours le modèle complet).
+    pub lod_error_px: f32,
+    /// Phase 92 : tolérance des ombres et des sondes, multipliée par `lod_error_px` (leurs
+    /// niveaux sont plus grossiers que ceux de la caméra).
+    pub shadow_lod_scale: f32,
+    /// Phase 92 : au-delà de cette distance (mètres), les objets immobiles d'un carré de
+    /// 64 m sont fusionnés en un seul maillage (HLOD ; 0 = jamais).
+    pub hlod_distance: f32,
 }
 
 impl Default for Culling {
@@ -541,6 +550,9 @@ impl Default for Culling {
             enabled: true,
             min_screen_px: 1.5,
             shadow_min_texels: 1.5,
+            lod_error_px: 1.0,
+            shadow_lod_scale: 2.0,
+            hlod_distance: 250.0,
         }
     }
 }
@@ -591,6 +603,88 @@ impl Default for Reflections {
     }
 }
 
+/// Phase 104 — Rayons : ray tracing matériel complet (requêtes de rayons wgpu, tous fabricants).
+///
+/// Sur un GPU sans ray tracing matériel, ces réglages sont ignorés et le rendu garde ses
+/// replis : carte d'ombre, SSAO, SSR et sonde de réflexion (voir `get_ray_tracing`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RayTracingSettings {
+    /// Interrupteur général (préréglages haut et ultra).
+    pub enabled: bool,
+    /// Ombres du soleil ray tracées (remplacent la carte d'ombre).
+    pub shadows: bool,
+    /// Taille apparente du soleil en degrés : 0 = ombres nettes, 0,5 = soleil réel, 3 = très
+    /// douces.
+    pub shadow_softness: f32,
+    /// Rayons d'ombre par pixel (1 à 8 ; le TAA et le temps lissent le reste).
+    pub shadow_samples: u32,
+    /// Reflets ray tracés (remplacent le SSR ; les objets hors écran se reflètent aussi).
+    pub reflections: bool,
+    /// Rugosité au-delà de laquelle on ne lance plus de rayon de reflet (0 à 1).
+    pub reflection_roughness: f32,
+    /// Occlusion ambiante ray tracée (remplace le SSAO).
+    pub ao: bool,
+    /// Portée de l'occlusion, en mètres.
+    pub ao_radius: f32,
+    /// Rayons d'occlusion par pixel (1 à 8).
+    pub ao_samples: u32,
+    /// Reflets et occlusion tracés à mi-résolution (4 fois moins de rayons).
+    pub half_resolution: bool,
+    /// Débruitage : accumulation temporelle + filtre spatial à trous guidé par la
+    /// profondeur et les normales.
+    pub denoise: bool,
+    /// Mode « référence » : l'image entière est path tracée et s'affine tant que la caméra
+    /// ne bouge pas (GPU avec lecture des sommets touchés). Très lourd : à garder pour les
+    /// vérifications de lumière et les captures.
+    pub path_tracing: bool,
+    /// Rebonds de lumière du path tracing (0 à 8).
+    pub path_bounces: u32,
+    /// Échantillons par pixel au-delà desquels l'image path tracée est figée (16 à 16384).
+    pub path_max_samples: u32,
+}
+
+impl Default for RayTracingSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            shadows: true,
+            shadow_softness: 0.5,
+            shadow_samples: 1,
+            reflections: true,
+            reflection_roughness: 0.6,
+            ao: true,
+            ao_radius: 1.0,
+            ao_samples: 2,
+            half_resolution: true,
+            denoise: true,
+            path_tracing: false,
+            path_bounces: 3,
+            path_max_samples: 1024,
+        }
+    }
+}
+
+impl RayTracingSettings {
+    /// Ombres RT demandées.
+    #[must_use]
+    pub fn wants_shadows(&self) -> bool {
+        self.enabled && self.shadows
+    }
+
+    /// Reflets ou occlusion RT demandés (passe hybride en espace écran).
+    #[must_use]
+    pub fn wants_hybrid(&self) -> bool {
+        self.enabled && !self.path_tracing && (self.reflections || self.ao)
+    }
+
+    /// Path tracing temps réel demandé.
+    #[must_use]
+    pub fn wants_path_tracing(&self) -> bool {
+        self.enabled && self.path_tracing
+    }
+}
+
 /// Tous les réglages effectifs du pipeline HDR.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -637,6 +731,8 @@ pub struct PostSettings {
     pub reflections: Reflections,
     /// Éclairage global dynamique Lueur (phase 70).
     pub lueur: Lueur,
+    /// Ray tracing matériel complet (phase 104).
+    pub ray_tracing: RayTracingSettings,
     /// Objets écartés avant le dessin (phase 91).
     pub culling: Culling,
     /// Travail du GPU réparti dans le temps (phase 97).
@@ -652,7 +748,7 @@ impl Default for PostSettings {
 }
 
 /// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
-pub const EFFECT_NAMES: [&str; 17] = [
+pub const EFFECT_NAMES: [&str; 18] = [
     "exposure",
     "bloom",
     "color_grading",
@@ -669,6 +765,7 @@ pub const EFFECT_NAMES: [&str; 17] = [
     "gi",
     "reflections",
     "lueur",
+    "ray_tracing",
     "myriade",
 ];
 
@@ -701,6 +798,7 @@ impl PostSettings {
             gi: Gi::default(),
             reflections: Reflections::default(),
             lueur: Lueur::default(),
+            ray_tracing: RayTracingSettings::default(),
             culling: Culling::default(),
             cadence: Cadence::default(),
             myriade: Myriade::default(),
@@ -710,6 +808,9 @@ impl PostSettings {
                 culling: Culling {
                     min_screen_px: 3.0,
                     shadow_min_texels: 2.0,
+                    lod_error_px: 2.0,
+                    shadow_lod_scale: 3.0,
+                    hlod_distance: 150.0,
                     ..base.culling
                 },
                 bloom: Bloom {
@@ -760,6 +861,10 @@ impl PostSettings {
                 ..base
             },
             Quality::High => Self {
+                ray_tracing: RayTracingSettings {
+                    enabled: true,
+                    ..base.ray_tracing
+                },
                 myriade: Myriade {
                     shadow_rays: 2,
                     ray_steps: 24,
@@ -818,9 +923,20 @@ impl PostSettings {
                 ..base
             },
             Quality::Ultra => Self {
+                ray_tracing: RayTracingSettings {
+                    enabled: true,
+                    shadow_samples: 2,
+                    reflection_roughness: 0.8,
+                    ao_samples: 4,
+                    half_resolution: false,
+                    ..base.ray_tracing
+                },
                 culling: Culling {
                     min_screen_px: 0.75,
                     shadow_min_texels: 1.0,
+                    lod_error_px: 0.5,
+                    shadow_lod_scale: 1.5,
+                    hlod_distance: 400.0,
                     ..base.culling
                 },
                 myriade: Myriade {
@@ -940,6 +1056,9 @@ impl PostSettings {
         s.ssr.max_distance = finite_or(s.ssr.max_distance, 20.0).clamp(1.0, 500.0);
         s.culling.min_screen_px = finite_or(s.culling.min_screen_px, 1.5).clamp(0.0, 64.0);
         s.culling.shadow_min_texels = finite_or(s.culling.shadow_min_texels, 1.5).clamp(0.0, 64.0);
+        s.culling.lod_error_px = finite_or(s.culling.lod_error_px, 1.0).clamp(0.0, 64.0);
+        s.culling.shadow_lod_scale = finite_or(s.culling.shadow_lod_scale, 2.0).clamp(1.0, 16.0);
+        s.culling.hlod_distance = finite_or(s.culling.hlod_distance, 250.0).clamp(0.0, 100_000.0);
         s.shadows.cascades = s.shadows.cascades.clamp(1, 4);
         s.shadows.resolution = s.shadows.resolution.clamp(512, 4096).next_power_of_two();
         s.shadows.distance = finite_or(s.shadows.distance, 60.0).clamp(5.0, 2000.0);
@@ -964,6 +1083,14 @@ impl PostSettings {
         s.lueur.voxel_size = finite_or(s.lueur.voxel_size, 0.25).clamp(0.05, 2.0);
         s.lueur.rays_per_probe = s.lueur.rays_per_probe.clamp(16, 64);
         s.lueur.response = finite_or(s.lueur.response, 0.15).clamp(0.02, 5.0);
+        let rt = &mut s.ray_tracing;
+        rt.shadow_softness = finite_or(rt.shadow_softness, 0.5).clamp(0.0, 10.0);
+        rt.shadow_samples = rt.shadow_samples.clamp(1, 8);
+        rt.reflection_roughness = finite_or(rt.reflection_roughness, 0.6).clamp(0.0, 1.0);
+        rt.ao_radius = finite_or(rt.ao_radius, 1.0).clamp(0.05, 20.0);
+        rt.ao_samples = rt.ao_samples.clamp(1, 8);
+        rt.path_bounces = rt.path_bounces.min(8);
+        rt.path_max_samples = rt.path_max_samples.clamp(16, 16384);
         s.myriade.shadow_rays = s.myriade.shadow_rays.min(4);
         s.myriade.ray_steps = s.myriade.ray_steps.clamp(8, 64);
         s.myriade.shadow_maps = s.myriade.shadow_maps.min(16);
@@ -1041,6 +1168,26 @@ mod tests {
         assert_eq!((s.lueur.cascades, s.lueur.rays_per_probe), (3, 64));
         let json: Lueur = serde_json::from_str(r#"{"mode": "software"}"#).unwrap();
         assert_eq!(json.mode, LueurMode::Software);
+    }
+
+    #[test]
+    fn ray_tracing_is_on_from_high_and_clamped() {
+        assert!(!PostSettings::preset(Quality::Low).ray_tracing.enabled);
+        assert!(!PostSettings::preset(Quality::Medium).ray_tracing.enabled);
+        let high = PostSettings::preset(Quality::High).ray_tracing;
+        assert!(high.wants_shadows() && high.wants_hybrid() && high.half_resolution);
+        let ultra = PostSettings::preset(Quality::Ultra).ray_tracing;
+        assert!(!ultra.half_resolution && !ultra.path_tracing);
+        let mut s = PostSettings::preset(Quality::Ultra);
+        s.ray_tracing.shadow_samples = 99;
+        s.ray_tracing.ao_radius = f32::NAN;
+        s.ray_tracing.path_tracing = true;
+        let s = s.sanitized();
+        assert_eq!(s.ray_tracing.shadow_samples, 8);
+        assert_eq!(s.ray_tracing.ao_radius, 1.0);
+        assert!(s.ray_tracing.wants_path_tracing() && !s.ray_tracing.wants_hybrid());
+        let json: RayTracingSettings = serde_json::from_str(r#"{"enabled": true}"#).unwrap();
+        assert!(json.reflections && json.ao);
     }
 
     #[test]

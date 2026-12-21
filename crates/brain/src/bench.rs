@@ -33,6 +33,8 @@ pub struct BenchOptions {
     pub ticks: u64,
     /// Fils de calcul des cerveaux.
     pub threads: usize,
+    /// PNJ calculés ensemble par l'inférence groupée (phase 102 ; 1 = un par un).
+    pub batch: usize,
     /// Racine du projet (pour `brain` et les modèles de dialogue).
     pub root: std::path::PathBuf,
     /// Cerveau à mesurer (relatif à `root`) ; vide : cerveau de mini vie intégré.
@@ -49,6 +51,7 @@ impl Default for BenchOptions {
             npcs: 200,
             ticks: 200,
             threads: 1,
+            batch: BrainSettings::default().batch,
             root: std::path::PathBuf::from("."),
             brain: String::new(),
             petit_model: String::new(),
@@ -158,6 +161,7 @@ pub fn bench_world(
     engine.world.insert_resource(BrainSettings {
         threads: threads.max(1),
         parallel_min: 64,
+        ..BrainSettings::default()
     });
     if let Some(b) = brain
         && let Some(mut lib) = engine.world.get_resource_mut::<BrainLibrary>()
@@ -258,6 +262,9 @@ pub fn run_bench(options: &BenchOptions) -> Result<BenchReport, String> {
         options.npcs,
         options.threads,
     )?;
+    if let Some(mut s) = engine.world.get_resource_mut::<BrainSettings>() {
+        s.batch = options.batch.max(1);
+    }
     // Échauffement (flow fields, caches), puis mesure.
     for _ in 0..20 {
         engine.tick();

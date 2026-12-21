@@ -93,6 +93,7 @@ fn world_with_npcs(root: &Path, count: usize, threads: usize, nav: bool) -> Engi
     engine.world.insert_resource(BrainSettings {
         threads,
         parallel_min: 64,
+        ..BrainSettings::default()
     });
     for (name, x) in [("Puits", -40.0), ("Village", 40.0)] {
         engine.world.spawn((
@@ -343,4 +344,45 @@ fn thousand_npcs_under_two_ms() {
     let avg = total / f64::from(ticks);
     println!("1000 PNJ : {avg:.3} ms en moyenne par tick (pire {worst:.3} ms)");
     assert!(avg < 2.0, "moyenne {avg:.3} ms ≥ 2 ms");
+}
+
+/// Phase 102 : l'inférence groupée et le niveau de détail par défaut.
+#[test]
+fn batched_inference_same_bits_and_default_far_lod_slows_distant_brains() {
+    let root = temp_root("batch");
+    let mut spec = porteur(NetKind::Gru, Precision::I8, None);
+    let net = Network::random(&spec, 7);
+    save_brain(&root, "brains/porteur.sebrain", &mut spec, &net).unwrap();
+    let mut runs = Vec::new();
+    for batch in [1, 32] {
+        let mut e = world_with_npcs(&root, 150, 1, true);
+        e.world.resource_mut::<BrainSettings>().batch = batch;
+        for _ in 0..30 {
+            e.tick();
+        }
+        runs.push(snapshot(&mut e));
+    }
+    assert_eq!(
+        runs[0], runs[1],
+        "un par un ou par lots : même résultat au bit près"
+    );
+
+    // Un joueur dans un coin : les PNJ loin de lui décident moins souvent.
+    let mut e = world_with_npcs(&root, 150, 1, false);
+    {
+        let mut s = e.world.resource_mut::<BrainSettings>();
+        s.far_distance = 20.0;
+        s.far_rate_hz = 2.0;
+    }
+    e.world.spawn((
+        BrainFocus,
+        Transform3d {
+            translation: Vec3::new(-30.0, 0.0, -30.0),
+            ..Default::default()
+        },
+    ));
+    e.tick();
+    let stats = e.world.resource::<BrainStats>().clone();
+    assert!(stats.lod_slowed > 100, "{stats:?}");
+    assert!(stats.decided < 60, "{stats:?}");
 }
