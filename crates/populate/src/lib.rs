@@ -8,6 +8,8 @@
 //! - Villes procédurales : [`City::generate`] (routes, îlots, parcelles, bâtiments du kit,
 //!   parcs, places), converties en entités par [`City::entities`] (obstacles de navigation
 //!   compris).
+//! - Circulation (phase 65) : [`TrafficSim`] (voitures, feux, avions en circuit) et le
+//!   système [`traffic_step`] ([`install_traffic`]).
 //!
 //! Tout se pose dans l'ECS via `Command` (voir les outils MCP `city_generate`,
 //! `vegetation_scatter`, `vegetation_brush`).
@@ -16,6 +18,7 @@ mod city;
 mod error;
 mod glb;
 mod kit;
+mod traffic;
 mod vegetation;
 
 use se_ecs::{ComponentRegistry, EcsError};
@@ -29,6 +32,10 @@ pub use glb::{GlbBuilder, MeshPart};
 pub use kit::{
     BuildingPlan, DEFAULT_KIT_DIR, KIT_EXTENSION, KIT_VERSION, Kit, KitPiece, PieceKind, Placement,
     Side, Style, assemble_building, default_kit, default_kit_models,
+};
+pub use traffic::{
+    Aircraft, Axis, CAR_LENGTH, Car, Flight, LIGHT_CYCLE, Light, Pose, Street, TrafficCar,
+    TrafficNetwork, TrafficParams, TrafficSim, TrafficStats, install_traffic, traffic_step,
 };
 pub use vegetation::{
     Brush, Exclusions, INSTANCES_EXTENSION, INSTANCES_VERSION, Instance, InstanceGroup,

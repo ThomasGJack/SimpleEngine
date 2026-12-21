@@ -17,6 +17,7 @@ Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML 
 | `.sebrain` | Mini IA : sens, actions, architecture (+ poids `.sebrain.bin`) | TOML |
 | `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin`) | TOML |
 | `.seflow` | Réflexion IA : déroulé expliqué d'un script | JSON |
+| `.serelief` | Relief : terrain volumique en maillage (sol de base, arches, surplombs, tunnels) | JSON |
 | `.seproc` | Semis : graphe de génération procédurale (terrain, forêt, labyrinthe, donjon…) | JSON |
 | `.luau` | Script | Luau |
 

@@ -85,6 +85,18 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("ressources", &["list_resources", "push_assets"]),
     ("build", &["build_game", "build_status"]),
     (
+        "plateformes et Steam",
+        &[
+            "platform_info",
+            "deck_check",
+            "steam_set_presence",
+            "steam_set_stat",
+            "steam_submit_score",
+            "steam_leaderboard",
+            "steam_friends",
+        ],
+    ),
+    (
         "assets",
         &[
             "find_unused_assets",
@@ -261,6 +273,7 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("personnages réalistes", crate::figure::TOOLS),
+    ("capture faciale", crate::mirror::TOOLS),
     ("environnement", crate::environment::TOOLS),
     ("génération procédurale", crate::proc::TOOLS),
     ("matériaux et effets", crate::materials::TOOLS),
