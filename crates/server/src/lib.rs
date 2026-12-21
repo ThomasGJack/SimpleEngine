@@ -14,6 +14,7 @@ pub mod metrics;
 pub mod persistence;
 pub mod resources;
 pub mod shard_tools;
+pub mod shutdown;
 pub mod social;
 
 use std::path::{Path, PathBuf};
