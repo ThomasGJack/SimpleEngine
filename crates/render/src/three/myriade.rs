@@ -132,6 +132,78 @@ fn light_box(
     Some([x0, x1, y0, y1, z0, z1])
 }
 
+/// Boîtes des grappes en espace vue (x à droite, y en haut, z vers l'arrière), séparables :
+/// x dépend de la tuile et de la tranche, y aussi, la profondeur de la tranche seule.
+struct ClusterBounds {
+    /// `[min, max]` en x par (tranche, tuile x).
+    x: Vec<[f32; 2]>,
+    /// `[min, max]` en y par (tranche, tuile y).
+    y: Vec<[f32; 2]>,
+    /// `[proche, lointain]` (profondeurs positives) par tranche.
+    z: Vec<[f32; 2]>,
+}
+
+impl ClusterBounds {
+    fn new(proj: Mat4, near: f32, far: f32) -> Self {
+        let ratio = far / near;
+        let z: Vec<[f32; 2]> = (0..CLUSTER_Z)
+            .map(|k| {
+                [
+                    near * ratio.powf(k as f32 / CLUSTER_Z as f32),
+                    near * ratio.powf((k + 1) as f32 / CLUSTER_Z as f32),
+                ]
+            })
+            .collect();
+        // Vue → NDC : ndc = (P00 · x − P20 · d) / d, d = −z ; donc x = d · (ndc + P20) / P00.
+        let axis = |ndc: [f32; 2], scale: f32, shift: f32, [d0, d1]: [f32; 2]| {
+            let v = [
+                d0 * (ndc[0] + shift) / scale,
+                d1 * (ndc[0] + shift) / scale,
+                d0 * (ndc[1] + shift) / scale,
+                d1 * (ndc[1] + shift) / scale,
+            ];
+            [
+                v.iter().copied().fold(f32::INFINITY, f32::min),
+                v.iter().copied().fold(f32::NEG_INFINITY, f32::max),
+            ]
+        };
+        let (px, sx) = (proj.x_axis.x, proj.z_axis.x);
+        let (py, sy) = (proj.y_axis.y, proj.z_axis.y);
+        let mut x = Vec::with_capacity((CLUSTER_Z * CLUSTER_X) as usize);
+        let mut y = Vec::with_capacity((CLUSTER_Z * CLUSTER_Y) as usize);
+        for d in &z {
+            for t in 0..CLUSTER_X {
+                let ndc = [
+                    -1.0 + 2.0 * t as f32 / CLUSTER_X as f32,
+                    -1.0 + 2.0 * (t + 1) as f32 / CLUSTER_X as f32,
+                ];
+                x.push(axis(ndc, px, sx, *d));
+            }
+            for t in 0..CLUSTER_Y {
+                // Tuiles comptées vers le bas de l'écran, NDC vers le haut.
+                let ndc = [
+                    1.0 - 2.0 * (t + 1) as f32 / CLUSTER_Y as f32,
+                    1.0 - 2.0 * t as f32 / CLUSTER_Y as f32,
+                ];
+                y.push(axis(ndc, py, sy, *d));
+            }
+        }
+        Self { x, y, z }
+    }
+
+    /// La sphère (centre `c` en vue, rayon `r`) touche la grappe `(x, y, z)`.
+    fn touches(&self, x: u32, y: u32, z: u32, c: Vec3, r: f32) -> bool {
+        let bx = self.x[(z * CLUSTER_X + x) as usize];
+        let by = self.y[(z * CLUSTER_Y + y) as usize];
+        let bz = self.z[z as usize];
+        let gap = |v: f32, [lo, hi]: [f32; 2]| (lo - v).max(v - hi).max(0.0);
+        let d = Vec3::new(gap(c.x, bx), gap(c.y, by), gap(-c.z, bz));
+        // Marge relative : les arrondis ne retirent jamais une lumière d'une grappe qu'elle
+        // touche tout juste.
+        d.length_squared() <= r * r * 1.0001 + 1e-6
+    }
+}
+
 /// Range les lumières dans les grappes de la caméra (`view`, `proj` sans gigue TAA).
 /// L'ordre de `lights` est la priorité : quand une grappe est pleine, les premières restent.
 #[must_use]
@@ -150,17 +222,30 @@ pub fn build_clusters(
     let mut counts = vec![0u32; CLUSTER_COUNT];
     let mut dropped = 0u32;
     let mut wanted = vec![0u32; CLUSTER_COUNT];
-    let for_each = |b: &[u32; 6], f: &mut dyn FnMut(usize)| {
+    let bounds = ClusterBounds::new(proj, near, far);
+    // Sphère de chaque lumière en vue : seules les grappes que la sphère touche vraiment
+    // (et pas toute la boîte écran × profondeur qui l'entoure) la reçoivent.
+    let spheres: Vec<(Vec3, f32)> = lights
+        .iter()
+        .take(MAX_MYRIADE_LIGHTS)
+        .map(|l| (view.transform_point3(l.position), l.range))
+        .collect();
+    let for_each = |light: usize, b: &[u32; 6], f: &mut dyn FnMut(usize)| {
+        let (c, r) = spheres[light];
         for z in b[4]..=b[5] {
             for y in b[2]..=b[3] {
                 for x in b[0]..=b[1] {
-                    f(cluster_index(x, y, z));
+                    if bounds.touches(x, y, z, c, r) {
+                        f(cluster_index(x, y, z));
+                    }
                 }
             }
         }
     };
-    for b in boxes.iter().flatten() {
-        for_each(b, &mut |i| wanted[i] += 1);
+    for (light, b) in boxes.iter().enumerate() {
+        if let Some(b) = b {
+            for_each(light, b, &mut |i| wanted[i] += 1);
+        }
     }
     // Place de chaque grappe : plafonnée, puis réduite d'autant partout si la liste totale
     // déborde (chaque grappe garde sa part, les lointaines aussi).
@@ -191,7 +276,7 @@ pub fn build_clusters(
     for (light, b) in boxes.iter().enumerate() {
         let Some(b) = b else { continue };
         let mut placed = false;
-        for_each(b, &mut |i| {
+        for_each(light, b, &mut |i| {
             let [start, room] = headers[i];
             if counts[i] < room {
                 indices[(start + counts[i]) as usize] = light as u32;
@@ -514,6 +599,52 @@ mod tests {
                 assert!((c.indices[(h[0] + k) as usize] as usize) < lights.len());
             }
         }
+    }
+
+    #[test]
+    fn sphere_test_keeps_every_cluster_a_light_reaches() {
+        // Sur l'écran, chaque point dans la portée d'une lumière doit trouver cette lumière
+        // dans sa grappe (comme le fait le shader), et les grappes sont moins chargées que
+        // la boîte écran × profondeur de la sphère.
+        let (view, proj) = camera();
+        let lights: Vec<ClusterLight> = (0..200)
+            .map(|i| {
+                let x = (i % 20) as f32 * 3.0 - 30.0;
+                let z = -((i / 20) as f32 * 6.0) - 4.0;
+                light(x, (i % 3) as f32 - 1.0, z, 4.0)
+            })
+            .collect();
+        let near = 0.1;
+        let far = 200.0;
+        let c = build_clusters(view, proj, near, far, &lights);
+        let inv = proj.inverse();
+        let mut checked = 0;
+        for sx in 0..64 {
+            for sy in 0..36 {
+                for sd in 0..40 {
+                    let ndc_x = -1.0 + (sx as f32 + 0.5) / 32.0;
+                    let ndc_y = 1.0 - (sy as f32 + 0.5) / 18.0;
+                    let d = 1.0 + sd as f32 * 1.5;
+                    // Point vu au pixel (ndc_x, ndc_y) à la profondeur d.
+                    let far_pt = inv.project_point3(Vec3::new(ndc_x, ndc_y, 0.5));
+                    let p = far_pt * (d / -far_pt.z);
+                    let tile_x =
+                        (((ndc_x * 0.5 + 0.5) * CLUSTER_X as f32) as u32).min(CLUSTER_X - 1);
+                    let tile_y =
+                        (((0.5 - ndc_y * 0.5) * CLUSTER_Y as f32) as u32).min(CLUSTER_Y - 1);
+                    let slice = depth_slice(d, near, far).unwrap();
+                    let h = c.headers[cluster_index(tile_x, tile_y, slice)];
+                    let list = &c.indices[h[0] as usize..(h[0] + h[1]) as usize];
+                    for (i, l) in lights.iter().enumerate() {
+                        if p.distance(l.position) < l.range * 0.999 {
+                            checked += 1;
+                            assert!(list.contains(&(i as u32)), "lumière {i} absente en {p}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 1000, "{checked}");
     }
 
     #[test]
