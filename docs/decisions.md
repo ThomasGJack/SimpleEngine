@@ -700,7 +700,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
-## Roadmap par système (phases 110 à 157) — 2026-12-21
+## Roadmap par système (phases 110 à 159) — 2026-12-21
 
 | Sujet | Décision | Raison |
 |---|---|---|
