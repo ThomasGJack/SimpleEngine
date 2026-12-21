@@ -1,0 +1,128 @@
+// Maille : dessin des clusters matériels (dessin indirect, 128 triangles par instance, les
+// triangles en trop sont dégénérés) et résolution du tampon de visibilité logiciel (passe plein
+// écran qui écrit couleur + profondeur dans la passe HDR, avec test de profondeur).
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read> visible: array<vec2<u32>>;
+@group(0) @binding(2) var<storage, read> clusters: array<Cluster>;
+@group(0) @binding(3) var<storage, read> instances: array<Instance>;
+@group(0) @binding(4) var<storage, read> vertices: array<u32>;
+@group(0) @binding(5) var<storage, read> indices: array<u32>;
+@group(0) @binding(6) var<storage, read> vis: array<u32>;
+
+struct HwOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) color: vec4<f32>,
+    @location(2) world: vec3<f32>,
+};
+
+// Deux faces : la normale est tournée vers la caméra. On regarde la normale interpolée et non
+// l'ordre des sommets : la simplification crée de minuscules triangles retournés. Une face
+// seulement : la normale des sommets est gardée telle quelle (au bord de la silhouette elle
+// s'écarte un peu de la caméra, la retourner ferait des points sombres).
+fn facing(n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    if params.flags.x != 0u && dot(n, params.camera.xyz - world) < 0.0 {
+        return -n;
+    }
+    return n;
+}
+
+@vertex
+fn vs_hw(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> HwOut {
+    var out: HwOut;
+    let e = visible[ii];
+    let c = clusters[e.y];
+    if vi / 3u >= c.triangles {
+        // Triangle dégénéré, hors de l'écran.
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        return out;
+    }
+    let m = instances[e.x].m;
+    let v = indices[c.first_index + vi];
+    let world = world_position(params, m, vertex_position(v));
+    out.clip = params.view_proj * vec4<f32>(world, 1.0);
+    out.world = world;
+    out.normal = (m * vec4<f32>(vertex_normal(v), 0.0)).xyz;
+    out.color = vertex_color(v);
+    return out;
+}
+
+@fragment
+fn fs_hw(in: HwOut) -> @location(0) vec4<f32> {
+    let n = facing(normalize(in.normal), in.world);
+    return vec4<f32>(shade(params, in.color.rgb, n), 1.0);
+}
+
+struct ResolveOut {
+    @builtin(position) clip: vec4<f32>,
+};
+
+@vertex
+fn vs_resolve(@builtin(vertex_index) vi: u32) -> ResolveOut {
+    let uv = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    var out: ResolveOut;
+    out.clip = vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+    return out;
+}
+
+struct FragOut {
+    @location(0) color: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+};
+
+fn edge2(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> f32 {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+@fragment
+fn fs_resolve(in: ResolveOut) -> FragOut {
+    let px = vec2<u32>(in.clip.xy);
+    let pix = px.y * params.info2.z + px.x;
+    let bits = vis[pix];
+    if bits == 0u {
+        discard;
+    }
+    let raw_id = vis[params.info2.y + pix];
+    if raw_id == 0u {
+        discard;
+    }
+    let id = raw_id - 1u;
+    let wid = id >> 7u;
+    let base = params.info2.w;
+    if wid < base || wid >= base + params.info2.x {
+        // Pixel d'un autre modèle Maille.
+        discard;
+    }
+    let e = visible[params.info2.x + wid - base];
+    let c = clusters[e.y];
+    let t = id & 127u;
+    let m = instances[e.x].m;
+    var s: array<vec2<f32>, 3>;
+    var w: array<vec3<f32>, 3>;
+    var nrm: array<vec3<f32>, 3>;
+    var col: array<vec3<f32>, 3>;
+    for (var k = 0u; k < 3u; k++) {
+        let v = indices[c.first_index + t * 3u + k];
+        w[k] = world_position(params, m, vertex_position(v));
+        let clip = params.view_proj * vec4<f32>(w[k], 1.0);
+        let ndc = clip.xy / clip.w;
+        s[k] = vec2<f32>((ndc.x * 0.5 + 0.5) * params.screen.x, (0.5 - ndc.y * 0.5) * params.screen.y);
+        nrm[k] = (m * vec4<f32>(vertex_normal(v), 0.0)).xyz;
+        col[k] = vertex_color(v).rgb;
+    }
+    let p = in.clip.xy;
+    let area = edge2(s[0], s[1], s[2]);
+    var b = vec3<f32>(1.0 / 3.0);
+    if abs(area) > 1e-10 {
+        b = clamp(vec3<f32>(edge2(s[1], s[2], p), edge2(s[2], s[0], p), edge2(s[0], s[1], p)) / area, vec3<f32>(0.0), vec3<f32>(1.0));
+        b = b / max(b.x + b.y + b.z, 1e-6);
+    }
+    let pos = w[0] * b.x + w[1] * b.y + w[2] * b.z;
+    let n = facing(normalize(nrm[0] * b.x + nrm[1] * b.y + nrm[2] * b.z), pos);
+    let albedo = col[0] * b.x + col[1] * b.y + col[2] * b.z;
+    var out: FragOut;
+    out.color = vec4<f32>(shade(params, albedo, n), 1.0);
+    out.depth = 1.0 - bitcast<f32>(bits);
+    return out;
+}
