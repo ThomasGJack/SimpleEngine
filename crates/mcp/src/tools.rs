@@ -332,5 +332,6 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::platform::defs());
     // Phase 86 : Greffe, les mods.
     defs.extend(crate::mods::defs());
+    defs.extend(crate::mod_tools::defs());
     defs
 }

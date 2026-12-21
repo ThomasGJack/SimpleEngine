@@ -465,15 +465,15 @@ Principes communs au bloc :
 - **Livrables :** mods en Luau dans la sandbox des ressources ; hooks déclarés par le créateur, permissions par API demandées dans le manifeste ; composants et systèmes préfixés par l'id du mod ; écriture uniquement par `Command` ; exports façon FiveM et bus d'événements à espaces de noms ; API versionnée en semver avec avertissements de dépréciation ; kill switch, désactivation automatique après plantages, mode sans échec, bissection automatique du mod fautif ; erreurs qui nomment le mod, le fichier et la ligne ; conversions totales seulement si le créateur les autorise.
 - **Validé si :** 3 mods qui s'appellent entre eux tournent ; une permission refusée bloque le mod ; la bissection retrouve un mod qui plante.
 
-### [ ] Phase 88 — Greffe 3 : mods en multijoueur
+### [x] Phase 88 — Greffe 3 : mods en multijoueur
 - **Livrables :** le serveur impose ses mods ; liste des mods, taille à télécharger et étiquette moddé / vanilla avant de rejoindre ; téléchargement par hash via le streaming d'assets (niveau 2), CDN et miroirs ; vérification de hash et de signature, contrôle au handshake ; ordre de chargement par les dépendances seulement ; mise à jour d'un mod par le niveau 3 ; données des mods dans l'ECS et PostgreSQL sous leur espace de noms, migrations, nettoyage au retrait ; mods client optionnels sur liste blanche, hash vérifié par le serveur, mods désactivés en classé ; en multijoueur, seuls les mods vérifiés (portail, Workshop, serveur) sont acceptés par défaut.
 - **Validé si :** 200 bots rejoignent un serveur à 10 mods qu'ils n'ont pas, les téléchargent et jouent ; un client avec un mod modifié est refusé avec un message qui le nomme.
 
-### [ ] Phase 89 — Greffe 4 : navigateur, profils et outils IA
+### [x] Phase 89 — Greffe 4 : navigateur, profils et outils IA
 - **Livrables :** navigateur de mods en jeu (recherche, tags, notes, captures, collections, tendances, mis en avant par le créateur, installation en un clic, mises à jour automatiques avec journal) ; Steam Workshop ; profils par joueur installés à part ; modpacks `.semodpack` partageables par fichier ou code court, modpack officiel d'un serveur ; graphe des dépendances ; outils MCP `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` ; test en un clic et serveur local multi-clients ; rapport de perf du mod ; mods sans code, tutoriels et exemples officiels ; doc API et doc des hooks de chaque jeu, en français et en anglais.
 - **Validé si :** l'IA crée, teste et publie un mod en une conversation ; un joueur installe un modpack depuis un code court.
 
-### [ ] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
+### [x] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
 - **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
 - **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
 

@@ -40,6 +40,11 @@ pub fn server_info(game: &GameServer) -> ServerInfo {
         password: config.lobby.password.is_some(),
         region: config.lobby.region.clone(),
         whitelist: game.net.whitelist().enabled,
+        mods: game.mods.as_ref().map_or(0, |m| {
+            u32::try_from(m.mods.list.mods.len()).unwrap_or(u32::MAX)
+        }),
+        mods_bytes: game.mods.as_ref().map_or(0, |m| m.mods.list.total_bytes),
+        mods_url: game.mods.as_ref().map(|m| m.url.clone()),
     }
 }
 

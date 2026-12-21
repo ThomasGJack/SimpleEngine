@@ -108,6 +108,20 @@ pub struct ModSideSection {
     pub kind: ModSide,
 }
 
+/// Phase 90 : section `[native]` d'un mod natif.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ModNative {
+    /// Plateforme (`<os>-<arch>`, voir [`native_platform`]) → bibliothèque relative au mod.
+    #[serde(default)]
+    pub libraries: BTreeMap<String, String>,
+}
+
+/// Plateforme courante pour `[native] libraries` : `<os>-<arch>` (`linux-x86_64`…).
+#[must_use]
+pub fn native_platform() -> String {
+    format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
 /// Section `[signature]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -159,6 +173,10 @@ pub struct ModManifest {
     /// ne l'autorise pas.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub total_conversion: bool,
+    /// Phase 90 : bibliothèque native (DLL) du mod ; installée à la main seulement, jamais
+    /// téléchargée par un serveur, chargée après confirmation du joueur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native: Option<ModNative>,
     /// Signature de l'auteur (absente : mod non signé, accepté en solo seulement).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<ModSignature>,
@@ -203,6 +221,7 @@ impl ModManifest {
             permissions: ModPermissions::default(),
             side: ModSideSection::default(),
             total_conversion: false,
+            native: None,
             signature: None,
         }
     }
@@ -239,6 +258,23 @@ impl ModManifest {
     #[must_use]
     pub fn to_toml(&self) -> String {
         toml::to_string_pretty(self).unwrap_or_default()
+    }
+
+    /// Phase 90 : `true` si le mod contient du code natif.
+    #[must_use]
+    pub fn is_native(&self) -> bool {
+        self.native.is_some()
+    }
+
+    /// Phase 90 : bibliothèque native pour la plateforme courante (`linux-x86_64`,
+    /// `windows-x86_64`, `macos-aarch64`…), chemin relatif au mod.
+    #[must_use]
+    pub fn native_library(&self) -> Option<&str> {
+        self.native
+            .as_ref()?
+            .libraries
+            .get(&native_platform())
+            .map(String::as_str)
     }
 
     /// Version du mod.
