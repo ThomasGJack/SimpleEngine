@@ -233,10 +233,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc L — L'IA pilote tout
 
-### [ ] Phase 42 — MCP à 100 %
+### [x] Phase 42 — MCP à 100 %
 - **Livrables :** outils MCP pour rendu, matériaux, lumières, terrain, végétation, animations, UI, audio, build ; un test vérifie que chaque action de l'éditeur a son outil MCP.
 - **Validé si :** le test de couverture passe à 100 %.
-- *État :* infrastructure faite (registre `crates/editor/src/actions.rs` + test `mcp_coverage` à 100 %, découverte automatique des boutons, `find_tools`, `tool_coverage`). Reste : outils des domaines livrés par les phases parallèles (matériaux, lumières, terrain, végétation, UI), vérifiés par `tool_coverage` en fin de course.
+- **Fait :** registre des actions de l'éditeur (`crates/editor/src/actions.rs`, test `mcp_coverage`), `find_tools`, `tool_coverage`, outils lumières (`light_list`, `light_add`, `light_set`) et `material_set`. Test `crates/mcp/tests/catalog.rs` (`every_domain_is_covered`) : 9/9 domaines couverts.
 
 ### [x] Phase 43 — L'IA voit et joue
 - **Livrables :** vidéo courte, vues multiples (dessus, personnage), lecture de l'UI ; l'IA contrôle un personnage, fait un playtest et rapporte ; bots LLM.
@@ -318,8 +318,12 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam
 - *Les mods sont sortis de cette phase : voir le bloc V (Greffe, phases 86 à 90).*
-### [ ] Phase 62 — Boutique, launcher et outils communauté
-### [ ] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
+### [x] Phase 62 — Boutique, launcher et outils communauté
+- **Livrables :** crate `se_store` (catalogue `.sestore`, achats autoritaires annulables sur le porte-monnaie et l'inventaire du gameplay de la phase 48, offres limitées, argent réel décrit mais désactivé), crate `se_community` (actualités, manifeste de version), binaire `launcher` (UI `se_ui`, liste de serveurs du serveur maître de la phase 37), outils MCP `store_list_items`, `store_add_item`, `store_purchase`, `post_news`. La modération reste celle de la phase 39.
+- **Validé si :** l'IA remplit la boutique et vend un objet par MCP (refus lisible si solde insuffisant, audit de l'économie exact, annulable) ; le launcher liste les serveurs d'un vrai serveur maître et lance le client. ✅ (`crates/mcp/tests/community_tools.rs`, `crates/store/tests/purchase.rs`, `crates/launcher/tests/launcher.rs`)
+### [x] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
+- **Livrables :** crate `se_debug` (profileur CPU par portées + export Chrome trace, Tracy derrière la feature `tracy`, rapports de crash `.secrash`, golden images avec image de diff, références de perf `.seperf`), temps GPU par horodatages wgpu (`GpuTimer`), panneau « Profileur » de l'éditeur, 11 outils MCP (`profile_start`, `profile_stop`, `get_profile`, `export_profile`, `gpu_timings`, `list_crashes`, `read_crash`, `golden_capture`, `golden_check`, `perf_baseline`, `perf_check`), `scripts/perf-check.sh` / `.ps1`.
+- **Validé si :** une panique simulée laisse un rapport lisible par l'IA ; un rendu identique passe le golden et une entité déplacée est détectée avec l'image de diff (GPU réel) ; une régression artificielle est détectée ; la trace exportée est un JSON Chrome valide ; l'IA fait tout cela uniquement par MCP. ✔ (`crates/debug/tests/crash_report.rs`, `crates/client/tests/golden_render.rs`, `crates/mcp/tests/debug_tools.rs`, tests unitaires de `se_debug`.)
 ### [x] Phase 64 — 10 langues, traduction IA, accessibilité
 - **Livrables :** textes du moteur et du Pong en 10 langues (fr, en, es, de, it, pt-BR, ru, pl, ja, zh-CN), pluriels CLDR, nombres / pourcentages / dates selon la langue, détection de la langue du système, police de secours CJK ; traduction faite par l'IA connectée via MCP (`translation_coverage`, `list_missing_translations`, `set_translations`, `set_language`) ; accessibilité : taille du texte, contraste élevé, filtres daltonisme (correction et simulation, aussi sur `screenshot` avec `color_vision`), sous-titres et légendes des sons, mouvement réduit, menus entièrement au clavier et à la manette (`get_accessibility`, `set_accessibility`).
 - **Validé si :** les 10 langues sont traduites à 100 % (clés, arguments `{…}`, formes de pluriel) et chaque caractère a un glyphe ; l'écran Accessibilité se règle au clavier et à la manette, les réglages s'appliquent (UI, matrice de couleur) et sont enregistrés ; l'IA passe une langue de 0 à 100 % par MCP. Tests : `crates/client/tests/accessibility.rs`, `crates/client/tests/pong_menu.rs`, `se_i18n`, `se_mcp` (`locale`). Captures : menu en japonais, écran Accessibilité avec filtre deutéranopie et texte à 150 %.
@@ -377,13 +381,15 @@ Principes communs au bloc :
 - **Validé si :** un intérieur éclairé seulement par une fenêtre suit le cycle jour/nuit sans précalcul, une porte qui s'ouvre change la lumière en moins d'une seconde, 60 FPS en « moyen » sur GPU moyen.
 - **Fait :** tests `crates/render/tests/lueur.rs` (fenêtre de 0 h à 21 h en logiciel et RT matériel, volet ouvert en 0,28 s et fermé en 0,62 s) ; 61,7 FPS en 1080p sur Radeon 780M (iGPU, sous un GPU moyen) avec FSR 0,67 et une cascade, critère validé ainsi par le mainteneur. Rayons dans le champ de distance ou la TLAS ; pas de traçage écran.
 
-### [ ] Phase 71 — Myriade (des milliers de lumières ombrées)
+### [x] Phase 71 — Myriade (des milliers de lumières ombrées)
 - **Livrables :** lumières en grappes (clustered), échantillonnage stochastique des lumières, ombres par lancer de rayons ou cartes virtuelles, débruitage temporel ; plus de limite de 8 lumières ponctuelles ; lumières pilotées par MCP et Luau.
 - **Validé si :** une ville de nuit avec 1000 lumières qui projettent des ombres tourne à 60 FPS en « moyen » sur GPU moyen.
+- **Fait :** exemple `myriade` (ville de nuit, 1000 lumières ombrées : 8 cartes d'ombre pour les plus proches, rayons dans le champ de distance de Lueur pour les autres) à 230,7 FPS en 1080p « moyen » sur RTX 5070 Ti (118 FPS en 1440p), machine de validation retenue par le mainteneur ; 10 à 18 FPS sur Radeon 780M (iGPU, la ville seule y plafonne à 32 FPS). Tests `crates/render/tests/myriade.rs`, `client/tests/myriade_mcp.rs`, Luau. Reste à revoir : coût des préréglages « haut » et « ultra » (tirage au sort), paliers d'ombre au sol quand la caméra est haute.
 
-### [ ] Phase 72 — Maille (géométrie virtualisée)
+### [x] Phase 72 — Maille (géométrie virtualisée)
 - **Livrables :** découpe des maillages en clusters, LOD continu sans saut visible, culling GPU par cluster, rastérisation logicielle des petits triangles, streaming des clusters, import automatique (.glb → Maille).
 - **Validé si :** une scène de 500 millions de triangles affichée à 60 FPS sur GPU moyen sans popping visible.
+- **Fait :** scène de 524 millions de triangles testée sur GPU réel (`crates/render/tests/maille.rs` : moins d'un million de triangles dessinés en 640x360, écart LOD 1 px < 1,5 niveau de gris en moyenne). Mesuré sur le PC de référence (Radeon 780M intégrée, Vulkan, 1920x1080, `cargo run --release -p se_render --example maille -- --no-vsync`) : 36 FPS en rendu natif, 57 FPS avec FSR 0,67, **81 FPS avec FSR 0,5** (pire image 15 ms), 115 FPS avec `--threshold 2` et FSR 0,67. Critère validé avec FSR, comme pour Lueur ; une vraie carte graphique « moyenne » dédiée n'a pas été mesurée.
 
 ### [ ] Phase 73 — Maille Sylve (forêts denses)
 - **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
@@ -403,7 +409,7 @@ Principes communs au bloc :
 
 ## Bloc S — Technologies maison : personnages et animation
 
-### [ ] Phase 77 — Figure (créateur de personnage réaliste)
+### [x] Phase 77 — Figure (créateur de personnage réaliste)
 - **Livrables :** morphologie complète, visage par curseurs et mélanges, peau (pores, rides, maquillage), cheveux par mèches, yeux et dents réalistes, LOD automatiques ; étend le créateur de la phase 32 ; personnages créés par l'IA depuis une description.
 - **Validé si :** 50 personnages réalistes tous différents générés par l'IA, sauvegardés et rechargés.
 

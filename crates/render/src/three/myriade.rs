@@ -1,0 +1,543 @@
+//! Phase 71 — Myriade : des milliers de lumières ponctuelles ombrées.
+//!
+//! - **Grappes (clustered)** : le champ de vision de la caméra est découpé en
+//!   [`CLUSTER_X`] × [`CLUSTER_Y`] tuiles d'écran × [`CLUSTER_Z`] tranches de profondeur
+//!   (exponentielles). Chaque lumière est rangée dans les grappes que sa sphère d'influence
+//!   touche ; un pixel ne parcourt que la liste de sa grappe. Construit sur le CPU à chaque
+//!   image ([`build_clusters`], testable sans GPU).
+//! - **Ombres par lancer de rayons** : les lumières marquées `shadows` qui n'ont pas de
+//!   cubemap d'ombre (les 4 premières en gardent une) reçoivent des rayons d'ombre dans le
+//!   champ de distance de la scène (Lueur, phase 70).
+//! - **Échantillonnage stochastique** : peu de rayons par pixel pour beaucoup de lumières.
+//!   Les lumières visées sont tirées au sort proportionnellement à leur contribution, puis la
+//!   visibilité moyenne s'applique à leur somme (estimateur par ratio) ; le TAA fait le
+//!   débruitage temporel. Sans TAA, les lumières visées sont les plus fortes du pixel
+//!   (déterministe, sans bruit).
+//!
+//! Les lumières ne sont plus limitées à 8 : jusqu'à [`MAX_MYRIADE_LIGHTS`] par image.
+
+use glam::{Mat4, Vec3, Vec4};
+
+/// Tuiles d'écran en largeur.
+pub const CLUSTER_X: u32 = 16;
+/// Tuiles d'écran en hauteur.
+pub const CLUSTER_Y: u32 = 9;
+/// Tranches de profondeur (exponentielles entre le plan proche et le plan lointain).
+pub const CLUSTER_Z: u32 = 24;
+/// Nombre total de grappes.
+pub const CLUSTER_COUNT: usize = (CLUSTER_X * CLUSTER_Y * CLUSTER_Z) as usize;
+/// Lumières au plus par image (les plus importantes d'abord).
+pub const MAX_MYRIADE_LIGHTS: usize = 4096;
+/// Lumières au plus dans une grappe (les plus importantes gardées).
+pub const MAX_LIGHTS_PER_CLUSTER: u32 = 128;
+/// Place totale de la liste d'indices (toutes grappes confondues).
+pub const CLUSTER_INDEX_CAPACITY: usize = CLUSTER_COUNT * 64;
+/// Rayons d'ombre par pixel au plus.
+pub const MAX_SHADOW_RAYS: u32 = 4;
+
+/// Une lumière telle que Myriade la range.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClusterLight {
+    /// Position, en mètres.
+    pub position: Vec3,
+    /// Portée, en mètres.
+    pub range: f32,
+    /// Couleur × intensité.
+    pub color: Vec3,
+    /// Ombre par lancer de rayons.
+    pub ray_shadows: bool,
+}
+
+/// Résultat de [`build_clusters`] : une entrée `[début, nombre]` par grappe dans
+/// `indices`, qui contient des indices dans la liste des lumières donnée.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Clusters {
+    /// `[début, nombre]` par grappe (ordre x, puis y, puis z).
+    pub headers: Vec<[u32; 2]>,
+    /// Indices des lumières, grappe par grappe.
+    pub indices: Vec<u32>,
+    /// Grappes qui contiennent au moins une lumière.
+    pub used: u32,
+    /// Plus grand nombre de lumières dans une grappe.
+    pub max_per_cluster: u32,
+    /// Lumières rangées dans au moins une grappe (visibles).
+    pub visible: u32,
+    /// Entrées perdues faute de place (grappe ou liste pleine).
+    pub dropped: u32,
+}
+
+/// Découpage en profondeur : tranche de la profondeur `depth` (distance le long de l'axe de
+/// visée), ou `None` hors du champ.
+#[must_use]
+pub fn depth_slice(depth: f32, near: f32, far: f32) -> Option<u32> {
+    if !(depth >= near && depth <= far) || near <= 0.0 || far <= near {
+        return None;
+    }
+    let k = (depth / near).ln() / (far / near).ln() * CLUSTER_Z as f32;
+    Some((k as u32).min(CLUSTER_Z - 1))
+}
+
+/// Indice de grappe d'une tuile `(x, y)` (y vers le bas de l'écran) et d'une tranche `z`.
+#[must_use]
+pub fn cluster_index(x: u32, y: u32, z: u32) -> usize {
+    ((z * CLUSTER_Y + y) * CLUSTER_X + x) as usize
+}
+
+/// Boîte de grappes `[x0, x1] × [y0, y1] × [z0, z1]` touchée par une sphère.
+fn light_box(
+    view: Mat4,
+    proj: Mat4,
+    (near, far): (f32, f32),
+    center: Vec3,
+    radius: f32,
+) -> Option<[u32; 6]> {
+    let c = view.transform_point3(center);
+    let depth = -c.z;
+    if depth + radius < near || depth - radius > far {
+        return None;
+    }
+    let z0 = depth_slice((depth - radius).max(near), near, far)?;
+    let z1 = depth_slice((depth + radius).min(far), near, far)?;
+    let (mut x0, mut x1, mut y0, mut y1) = (0, CLUSTER_X - 1, 0, CLUSTER_Y - 1);
+    if depth - radius > near {
+        // Coins de la boîte de la sphère (en vue), tous devant le plan proche.
+        let mut lo = glam::Vec2::splat(f32::INFINITY);
+        let mut hi = glam::Vec2::splat(f32::NEG_INFINITY);
+        for corner in 0..8 {
+            let p = Vec3::new(
+                c.x + if corner & 1 == 0 { -radius } else { radius },
+                c.y + if corner & 2 == 0 { -radius } else { radius },
+                c.z + if corner & 4 == 0 { -radius } else { radius },
+            );
+            let clip = proj * Vec4::new(p.x, p.y, p.z, 1.0);
+            if clip.w <= 1e-6 {
+                return None;
+            }
+            let ndc = glam::Vec2::new(clip.x, clip.y) / clip.w;
+            lo = lo.min(ndc);
+            hi = hi.max(ndc);
+        }
+        if hi.x < -1.0 || lo.x > 1.0 || hi.y < -1.0 || lo.y > 1.0 {
+            return None;
+        }
+        let tile = |ndc: f32, count: u32| {
+            ((ndc.clamp(-1.0, 1.0) * 0.5 + 0.5) * count as f32).min(count as f32 - 1.0) as u32
+        };
+        x0 = tile(lo.x, CLUSTER_X);
+        x1 = tile(hi.x, CLUSTER_X);
+        // Écran : y vers le bas, NDC : y vers le haut.
+        y0 = tile(-hi.y, CLUSTER_Y);
+        y1 = tile(-lo.y, CLUSTER_Y);
+    }
+    Some([x0, x1, y0, y1, z0, z1])
+}
+
+/// Range les lumières dans les grappes de la caméra (`view`, `proj` sans gigue TAA).
+/// L'ordre de `lights` est la priorité : quand une grappe est pleine, les premières restent.
+#[must_use]
+pub fn build_clusters(
+    view: Mat4,
+    proj: Mat4,
+    near: f32,
+    far: f32,
+    lights: &[ClusterLight],
+) -> Clusters {
+    let boxes: Vec<Option<[u32; 6]>> = lights
+        .iter()
+        .take(MAX_MYRIADE_LIGHTS)
+        .map(|l| light_box(view, proj, (near, far), l.position, l.range))
+        .collect();
+    let mut counts = vec![0u32; CLUSTER_COUNT];
+    let mut dropped = 0u32;
+    let mut wanted = vec![0u32; CLUSTER_COUNT];
+    let for_each = |b: &[u32; 6], f: &mut dyn FnMut(usize)| {
+        for z in b[4]..=b[5] {
+            for y in b[2]..=b[3] {
+                for x in b[0]..=b[1] {
+                    f(cluster_index(x, y, z));
+                }
+            }
+        }
+    };
+    for b in boxes.iter().flatten() {
+        for_each(b, &mut |i| wanted[i] += 1);
+    }
+    // Place de chaque grappe : plafonnée, puis réduite d'autant partout si la liste totale
+    // déborde (chaque grappe garde sa part, les lointaines aussi).
+    let capped: Vec<u32> = wanted
+        .iter()
+        .map(|w| (*w).min(MAX_LIGHTS_PER_CLUSTER))
+        .collect();
+    let sum: usize = capped.iter().map(|c| *c as usize).sum();
+    let scale = if sum > CLUSTER_INDEX_CAPACITY {
+        CLUSTER_INDEX_CAPACITY as f64 / sum as f64
+    } else {
+        1.0
+    };
+    let mut total = 0usize;
+    let mut headers = vec![[0u32; 2]; CLUSTER_COUNT];
+    for (i, c) in capped.iter().enumerate() {
+        let room = if scale < 1.0 {
+            ((f64::from(*c) * scale) as u32).max(u32::from(*c > 0))
+        } else {
+            *c
+        }
+        .min((CLUSTER_INDEX_CAPACITY - total) as u32);
+        headers[i] = [total as u32, room];
+        total += room as usize;
+    }
+    let mut indices = vec![0u32; total];
+    let mut visible = 0u32;
+    for (light, b) in boxes.iter().enumerate() {
+        let Some(b) = b else { continue };
+        let mut placed = false;
+        for_each(b, &mut |i| {
+            let [start, room] = headers[i];
+            if counts[i] < room {
+                indices[(start + counts[i]) as usize] = light as u32;
+                counts[i] += 1;
+                placed = true;
+            } else {
+                dropped += 1;
+            }
+        });
+        visible += u32::from(placed);
+    }
+    for (h, c) in headers.iter_mut().zip(&counts) {
+        h[1] = *c;
+    }
+    Clusters {
+        used: counts.iter().filter(|c| **c > 0).count() as u32,
+        max_per_cluster: counts.iter().copied().max().unwrap_or(0),
+        headers,
+        indices,
+        visible,
+        dropped,
+    }
+}
+
+/// Priorité d'une lumière vue de `camera` : forte, grande et proche d'abord.
+#[must_use]
+pub fn priority(light: &ClusterLight, camera: Vec3) -> f32 {
+    let luma = light.color.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(0.0);
+    let d = (light.position.distance(camera) - light.range).max(0.0);
+    luma * light.range * light.range / (d * d + 1.0)
+}
+
+/// État de Myriade après la dernière image (outil MCP `get_myriade`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MyriadeStats {
+    /// Actif dans la dernière image.
+    pub active: bool,
+    /// Lumières ponctuelles reçues (valides).
+    pub lights: u32,
+    /// Lumières passées par les grappes (hors cubemaps d'ombre).
+    pub clustered: u32,
+    /// Lumières dans le champ de la caméra.
+    pub visible: u32,
+    /// Lumières ombrées par cubemap (phase 20).
+    pub shadow_mapped: u32,
+    /// Lumières ombrées par lancer de rayons.
+    pub ray_shadowed: u32,
+    /// Rayons d'ombre par pixel.
+    pub shadow_rays: u32,
+    /// Tirage au sort des lumières visées (sinon les plus fortes du pixel).
+    pub stochastic: bool,
+    /// Rayons en demi-résolution (un pixel sur deux).
+    pub half_res: bool,
+    /// Les rayons ont un champ de distance (Lueur active) ; sinon pas d'ombre par rayon.
+    pub ray_field: bool,
+    /// Grappes non vides.
+    pub clusters_used: u32,
+    /// Plus grand nombre de lumières dans une grappe.
+    pub max_per_cluster: u32,
+    /// Entrées perdues faute de place.
+    pub dropped: u32,
+}
+
+impl MyriadeStats {
+    /// Version JSON (outil MCP `get_myriade`).
+    #[must_use]
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "active": self.active,
+            "lights": self.lights,
+            "clustered": self.clustered,
+            "visible": self.visible,
+            "shadow_mapped": self.shadow_mapped,
+            "ray_shadowed": self.ray_shadowed,
+            "shadow_rays": self.shadow_rays,
+            "stochastic": self.stochastic,
+            "half_res": self.half_res,
+            "ray_field": self.ray_field,
+            "clusters": {
+                "grid": [CLUSTER_X, CLUSTER_Y, CLUSTER_Z],
+                "used": self.clusters_used,
+                "max_per_cluster": self.max_per_cluster,
+                "dropped": self.dropped,
+            },
+        })
+    }
+}
+
+// --- GPU ---------------------------------------------------------------------------------
+
+/// Liaison de l'uniforme de Myriade dans le groupe 0 du PBR.
+pub(crate) const PARAMS_BINDING: u32 = 20;
+/// Liaison du tampon unique de Myriade (un seul tampon de stockage : certains GPU n'en
+/// acceptent que 4 par étape de shader) : lumières (8 mots chacune), puis `[début, nombre]`
+/// par grappe, puis les indices.
+pub(crate) const DATA_BINDING: u32 = 21;
+/// Mots réservés aux lumières en tête du tampon.
+const LIGHT_WORDS: usize = MAX_MYRIADE_LIGHTS * 8;
+
+/// Uniforme de Myriade (voir `pbr.wgsl`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct MyriadeParams {
+    /// x, y, z : grille ; w : drapeaux (1 actif, 2 tirage au sort, 4 champ de rayons).
+    pub grid: [u32; 4],
+    /// x, y : taille de la cible ; z : plan proche ; w : tranches / ln(lointain / proche).
+    pub screen: [f32; 4],
+    /// x : rayons par pixel ; y : pas par rayon ; z : numéro d'image ; w : lumières.
+    pub shadow: [u32; 4],
+}
+
+/// Une lumière dans le tampon GPU.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+struct LightGpu {
+    /// xyz : position, w : portée.
+    pos_range: [f32; 4],
+    /// rgb : couleur × intensité, w : 1 si ombre par rayon.
+    color_shadow: [f32; 4],
+}
+
+/// Tampons GPU de Myriade (taille fixe : pas de reconstruction des groupes de liaison).
+pub(crate) struct MyriadeGpu {
+    params: wgpu::Buffer,
+    data: wgpu::Buffer,
+}
+
+fn storage(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+impl MyriadeGpu {
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
+        Self {
+            params: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("se_render.myriade_params"),
+                size: std::mem::size_of::<MyriadeParams>() as wgpu::BufferAddress,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            data: storage(
+                device,
+                "se_render.myriade_data",
+                (LIGHT_WORDS + CLUSTER_COUNT * 2 + CLUSTER_INDEX_CAPACITY) * 4,
+            ),
+        }
+    }
+
+    /// Envoie l'uniforme, les lumières et les grappes de l'image.
+    pub(crate) fn upload(
+        &self,
+        queue: &wgpu::Queue,
+        params: &MyriadeParams,
+        lights: &[ClusterLight],
+        clusters: &Clusters,
+    ) {
+        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(params));
+        if params.grid[3] & 1 == 0 {
+            return;
+        }
+        let raw: Vec<LightGpu> = lights
+            .iter()
+            .take(MAX_MYRIADE_LIGHTS)
+            .map(|l| LightGpu {
+                pos_range: l.position.extend(l.range).to_array(),
+                color_shadow: l
+                    .color
+                    .extend(f32::from(u8::from(l.ray_shadows)))
+                    .to_array(),
+            })
+            .collect();
+        if !raw.is_empty() {
+            queue.write_buffer(&self.data, 0, bytemuck::cast_slice(&raw));
+        }
+        let mut data: Vec<u32> = Vec::with_capacity(CLUSTER_COUNT * 2 + clusters.indices.len());
+        let base = (LIGHT_WORDS + CLUSTER_COUNT * 2) as u32;
+        for h in &clusters.headers {
+            data.push(base + h[0]);
+            data.push(h[1]);
+        }
+        data.resize(CLUSTER_COUNT * 2, 0);
+        data.extend_from_slice(&clusters.indices);
+        queue.write_buffer(
+            &self.data,
+            (LIGHT_WORDS * 4) as wgpu::BufferAddress,
+            bytemuck::cast_slice(&data),
+        );
+    }
+
+    /// Entrées du groupe 0 du PBR.
+    pub(crate) fn bind_entries(&self) -> [wgpu::BindGroupEntry<'_>; 2] {
+        [
+            wgpu::BindGroupEntry {
+                binding: PARAMS_BINDING,
+                resource: self.params.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: DATA_BINDING,
+                resource: self.data.as_entire_binding(),
+            },
+        ]
+    }
+}
+
+/// Entrées de disposition du PBR pour Myriade (liaisons 20 et 21).
+pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
+    let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    [
+        buffer(PARAMS_BINDING, wgpu::BufferBindingType::Uniform),
+        buffer(
+            DATA_BINDING,
+            wgpu::BufferBindingType::Storage { read_only: true },
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn camera() -> (Mat4, Mat4) {
+        let cam = crate::Camera3d {
+            position: Vec3::ZERO,
+            target: Vec3::NEG_Z,
+            fov_y: 60f32.to_radians(),
+            near: 0.1,
+            far: 200.0,
+            ..crate::Camera3d::default()
+        };
+        (cam.view(), cam.projection(16.0 / 9.0))
+    }
+
+    fn light(x: f32, y: f32, z: f32, range: f32) -> ClusterLight {
+        ClusterLight {
+            position: Vec3::new(x, y, z),
+            range,
+            color: Vec3::ONE,
+            ray_shadows: false,
+        }
+    }
+
+    #[test]
+    fn slices_cover_near_to_far_in_order() {
+        assert_eq!(depth_slice(0.1, 0.1, 200.0), Some(0));
+        assert_eq!(depth_slice(200.0, 0.1, 200.0), Some(CLUSTER_Z - 1));
+        assert_eq!(depth_slice(0.05, 0.1, 200.0), None);
+        assert_eq!(depth_slice(f32::NAN, 0.1, 200.0), None);
+        let a = depth_slice(5.0, 0.1, 200.0).unwrap();
+        let b = depth_slice(50.0, 0.1, 200.0).unwrap();
+        assert!(a < b);
+    }
+
+    #[test]
+    fn light_in_front_lands_in_its_cluster_only() {
+        let (view, proj) = camera();
+        let c = build_clusters(view, proj, 0.1, 200.0, &[light(0.0, 0.0, -20.0, 1.0)]);
+        assert_eq!(c.visible, 1);
+        let slice = depth_slice(20.0, 0.1, 200.0).unwrap();
+        // Centre de l'écran : tuiles 7-8 en x, 4 en y.
+        let center = c.headers[cluster_index(7, 4, slice)];
+        assert_eq!(center[1], 1);
+        assert_eq!(c.indices[center[0] as usize], 0);
+        // Coin de l'écran, même profondeur : rien.
+        assert_eq!(c.headers[cluster_index(0, 0, slice)][1], 0);
+        assert!(c.used < 20, "{} grappes", c.used);
+    }
+
+    #[test]
+    fn lights_behind_or_outside_are_skipped() {
+        let (view, proj) = camera();
+        let c = build_clusters(
+            view,
+            proj,
+            0.1,
+            200.0,
+            &[light(0.0, 0.0, 20.0, 2.0), light(500.0, 0.0, -20.0, 2.0)],
+        );
+        assert_eq!((c.visible, c.used), (0, 0));
+    }
+
+    #[test]
+    fn light_around_camera_fills_its_slices_on_whole_screen() {
+        let (view, proj) = camera();
+        let c = build_clusters(view, proj, 0.1, 200.0, &[light(0.0, 0.0, 0.0, 3.0)]);
+        assert_eq!(c.headers[cluster_index(0, 0, 0)][1], 1);
+        assert_eq!(c.headers[cluster_index(15, 8, 0)][1], 1);
+        assert_eq!(c.headers[cluster_index(0, 0, CLUSTER_Z - 1)][1], 0);
+    }
+
+    #[test]
+    fn thousand_lights_stay_bounded() {
+        let (view, proj) = camera();
+        let lights: Vec<ClusterLight> = (0..1000)
+            .map(|i| {
+                let x = (i % 40) as f32 * 4.0 - 80.0;
+                let z = -((i / 40) as f32 * 4.0) - 2.0;
+                light(x, 2.0, z, 6.0)
+            })
+            .collect();
+        let c = build_clusters(view, proj, 0.1, 200.0, &lights);
+        assert!(c.visible > 300, "{} visibles", c.visible);
+        assert!(c.max_per_cluster <= MAX_LIGHTS_PER_CLUSTER);
+        assert!(c.indices.len() <= CLUSTER_INDEX_CAPACITY);
+        for h in &c.headers {
+            for k in 0..h[1] {
+                assert!((c.indices[(h[0] + k) as usize] as usize) < lights.len());
+            }
+        }
+    }
+
+    #[test]
+    fn full_cluster_keeps_first_lights() {
+        let (view, proj) = camera();
+        let lights: Vec<ClusterLight> = (0..300).map(|_| light(0.0, 0.0, -20.0, 0.5)).collect();
+        let c = build_clusters(view, proj, 0.1, 200.0, &lights);
+        let slice = depth_slice(20.0, 0.1, 200.0).unwrap();
+        let h = c.headers[cluster_index(7, 4, slice)];
+        assert_eq!(h[1], MAX_LIGHTS_PER_CLUSTER);
+        assert_eq!(c.indices[h[0] as usize], 0);
+        assert!(c.dropped > 0);
+    }
+
+    #[test]
+    fn shader_uses_the_same_buffer_layout() {
+        let wgsl = include_str!("pbr.wgsl");
+        assert!(wgsl.contains(&format!("MYRIADE_LIGHT_WORDS: u32 = {LIGHT_WORDS}u")));
+    }
+
+    #[test]
+    fn priority_prefers_close_bright_lights() {
+        let near = light(0.0, 0.0, -5.0, 4.0);
+        let far = light(0.0, 0.0, -100.0, 4.0);
+        assert!(priority(&near, Vec3::ZERO) > priority(&far, Vec3::ZERO));
+    }
+}
