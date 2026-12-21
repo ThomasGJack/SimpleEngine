@@ -86,7 +86,7 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
-                            --project, --achievement, --ui, --mods, --no-mods";
+                            --project, --achievement, --ui, --mods, --no-mods, --profile, --depot, --modpack, --mods-update";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -132,6 +132,11 @@ struct Options {
     mods: Option<PathBuf>,
     /// Lance le jeu sans aucun mod.
     no_mods: bool,
+    /// Phase 89 : profil de mods, dépôt, modpack (code court) et mise à jour.
+    profile: Option<String>,
+    depot: Option<PathBuf>,
+    modpack: Option<String>,
+    mods_update: bool,
     achievement: Option<String>,
     /// Écran d'UI en jeu ouvert au démarrage (`assets/ui/<nom>.seui`).
     ui: Option<String>,
@@ -178,6 +183,10 @@ impl Options {
             project: None,
             mods: None,
             no_mods: false,
+            profile: None,
+            depot: None,
+            modpack: None,
+            mods_update: false,
             achievement: None,
             ui: None,
             game: None,
@@ -267,6 +276,16 @@ impl Options {
                     options.mods = Some(args.next().context("--mods attend un dossier")?.into());
                 }
                 "--no-mods" => options.no_mods = true,
+                "--profile" => {
+                    options.profile = Some(args.next().context("--profile attend un nom")?);
+                }
+                "--depot" => {
+                    options.depot = Some(args.next().context("--depot attend un dossier")?.into());
+                }
+                "--modpack" => {
+                    options.modpack = Some(args.next().context("--modpack attend un code court")?);
+                }
+                "--mods-update" => options.mods_update = true,
                 "--project" => {
                     options.project =
                         Some(args.next().context("--project attend un fichier")?.into());
@@ -307,6 +326,21 @@ impl Options {
         if let Some(mut game) = game {
             // Phase 86 : mods posés sur le jeu (le .sepak reste intact).
             if !self.no_mods {
+                // Phase 89 : un profil (ou un modpack, une mise à jour) choisit le dossier.
+                if self.mods.is_none()
+                    && (self.profile.is_some() || self.modpack.is_some() || self.mods_update)
+                {
+                    let (dir, lines) = game.prepare_profile(
+                        self.profile.as_deref(),
+                        self.depot.as_deref(),
+                        self.modpack.as_deref(),
+                        self.mods_update,
+                    )?;
+                    for line in lines {
+                        say!("{line}");
+                    }
+                    self.mods = Some(dir);
+                }
                 for line in game.apply_mods(self.mods.as_deref())? {
                     say!("{line}");
                 }

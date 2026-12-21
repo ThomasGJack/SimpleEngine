@@ -38,6 +38,7 @@ mod generation;
 mod journal;
 mod locale;
 mod materials;
+mod mod_tools;
 mod model_info;
 mod mods;
 mod nav;

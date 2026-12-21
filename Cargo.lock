@@ -4959,6 +4959,7 @@ dependencies = [
  "se_gen",
  "se_i18n",
  "se_input",
+ "se_mods",
  "se_nav",
  "se_pixel",
  "se_populate",

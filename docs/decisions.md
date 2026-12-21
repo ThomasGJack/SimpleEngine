@@ -637,3 +637,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Mise à jour d'un mod | Annonce de niveau 3 (`announce_update` : sauvegarde, écran, reconnexion par jeton) | Choix validé : un mod n'est pas rechargé à chaud, seules les ressources le sont |
 | Données | Composants des mods dans `Data` sous `<id>:Nom` (persistés avec le reste en PostgreSQL) ; `cleanup_mod_data` au retrait, `migrate_mod_data` pour renommer une clé | Espace de noms sans schéma de base à part |
 | Kill switch | `ServerModsHost::kill` : le mod est refusé aux nouveaux clients et ses scripts serveur s'arrêtent | Couper une faille sans redémarrer |
+
+## Greffe 4 : dépôt, profils, modpacks et outils IA (phase 89)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Dépôt | Dossier lisible : `depot.json` (fiches, versions, journal, notes, téléchargements, mis en avant, collections, modpacks) + `objets/<sha256>.semod` adressés par contenu | Même modèle que le streaming d'assets ; le portail de la phase 90 servira ce contenu en HTTP sans changer le client |
+| Publication | Mod signé obligatoire ; nouvelles versions signées par la même clé et de version semver plus grande | Personne ne peut publier une « mise à jour » du mod d'un autre |
+| Clé de l'auteur | Créée par `mod_publish` dans `<projet>/.simpleengine/cle_mods.txt`, jamais dans le mod ni le dépôt | La signature reste chez l'auteur |
+| Profils | `profils/<nom>/mods/` dans les données du joueur, profil actif dans `actif.txt` | Plusieurs jeux de mods sans mélanger les versions |
+| Modpacks | `.semodpack` TOML, mods épinglés par version **et** empreinte ; code court de 8 caractères Crockford tiré du SHA-256 du contenu (40 bits) ; saisie tolérante (tirets, minuscules, O/I/L) | Se dicte à l'oral ; un code ne peut pas désigner un autre contenu |
+| Outils IA | `mod_create`, `mod_check`, `mod_test` (scripts serveur sans fenêtre, ms par pas), `mod_translate` (deux temps, l'IA connectée traduit comme en phase 64), `mod_publish` | Une conversation suffit, sans service payant |
+| Écritures MCP | Les outils de mods écrivent les fichiers du mod directement, comme `mod_set_moddable` (phase 86) | Ce sont des fichiers hors scène ; l'historique Git du projet sert d'annulation |
+| Reste à faire | Écran de navigateur en jeu (le modèle de données est prêt : recherche, tags, tri, installation), Steam Workshop (`se_platform`, feature `steam`) | Demandent l'UI en jeu et un vrai App ID ; le critère de validation ne les exige pas |

@@ -17,6 +17,10 @@
 //! les télécharge par hash ([`download_mods`]) et le serveur vérifie leurs empreintes au
 //! handshake ([`ModPolicy`]).
 //!
+//! Phase 89 (Greffe 4) : dépôt de mods ([`ModRegistry`] : publication, recherche, notes,
+//! installation en un clic, mises à jour avec journal), profils ([`Profiles`]), modpacks
+//! `.semodpack` et codes courts ([`ModPack`]), graphe des dépendances.
+//!
 //! Ce qui est moddable est décidé par le créateur du jeu dans la section `[mods]` du
 //! `.seproj` ([`se_build::ModsSettings`]), désactivée par défaut.
 
@@ -24,8 +28,10 @@ mod error;
 pub mod manifest;
 pub mod net;
 pub mod order;
+pub mod pack;
 pub mod package;
 pub mod patch;
+pub mod registry;
 pub mod runtime;
 pub mod safety;
 pub mod vfs;
@@ -40,12 +46,19 @@ pub use net::{
     ServerModEntry, ServerModList, ServerMods, cached_archive, cleanup_mod_data, download_mods,
     fetch_mod_list, migrate_mod_data, publish_server_mods,
 };
-pub use order::{LoadOrder, load_order};
+pub use order::{LoadOrder, dependency_graph, load_order};
+pub use pack::{
+    MODPACK_EXTENSION, MODPACK_VERSION, ModPack, PackEntry, SHORT_CODE_LEN, normalize_code,
+};
 pub use package::{
     ModPackage, SignatureState, files_hash, generate_key, list_mod_files, sign_mod, verify,
     write_semod,
 };
 pub use patch::{diff_paths, json_patch, merge_patch};
+pub use registry::{
+    BrowseSort, DEFAULT_PROFILE, ModRegistry, PROFILES_DIR, Profile, Profiles, REGISTRY_FILE,
+    REGISTRY_VERSION, RegistryMod, RegistryVersion,
+};
 pub use runtime::{
     ALWAYS_ALLOWED, DEPRECATED, GATED, MAX_CRASHES, MOD_API_VERSION, ModRuntime, ModRuntimeConfig,
     ModStatus, denied_tables, run_mods,
