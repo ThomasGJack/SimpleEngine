@@ -204,20 +204,20 @@ fn build(engine: &mut Engine, o: &Options) -> Result<Counts> {
     let text = ai.call(engine, "nav_build", json!({}))?;
     println!("navmesh : {}", first_line(&text));
     if o.walkers > 0 {
-        // `crowd_spawn` crée au plus 5000 piétons par appel : lots successifs.
+        // `crowd_spawn` pose au plus 5000 PNJ par appel : plusieurs appels, graines différentes.
         let mut left = o.walkers;
-        let mut batch = 0u64;
+        let mut call = 0u64;
         while left > 0 {
             let count = left.min(5000);
             let text = ai.call(
                 engine,
                 "crowd_spawn",
-                json!({ "count": count, "seed": o.seed + batch, "model": WALKER_MODEL,
+                json!({ "count": count, "seed": o.seed + call, "model": WALKER_MODEL,
                         "mode": "path", "min": [-half, -half], "max": [half, half] }),
             )?;
             println!("{}", first_line(&text));
             left -= count;
-            batch += 1;
+            call += 1;
         }
         let mut q = engine
             .world

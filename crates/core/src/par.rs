@@ -3,16 +3,42 @@
 //! Les systèmes coûteux (navigation des foules, animation, physique…) découpent leur travail
 //! en morceaux traités sur plusieurs fils, puis appliquent les résultats **dans l'ordre**,
 //! sur le fil principal : le résultat est identique au calcul sur un seul fil, quel que soit
-//! le nombre de cœurs. Fils « scopés » (`std::thread::scope`) : aucun état global partagé,
-//! aucune dépendance en plus.
+//! le nombre de cœurs. Les fils sont **persistants** (réserve `bevy_tasks`, créée au premier
+//! usage) : lancer un fil système coûte trop cher pour le refaire à chaque tick (mesuré sur
+//! Windows : aucun gain à 16 fils avec des fils créés à chaque appel). Le fil appelant
+//! travaille aussi.
 //!
 //! Nombre de fils : tous les cœurs ([`std::thread::available_parallelism`]), réglable avec
 //! [`set_worker_threads`] (`1` = tout sur le fil appelant, utile pour comparer).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use bevy_tasks::{TaskPool, TaskPoolBuilder};
 
 /// 0 = automatique (tous les cœurs).
 static WORKERS: AtomicUsize = AtomicUsize::new(0);
+
+/// Réserve de fils, recréée si le nombre de fils voulu change.
+static POOL: Mutex<Option<(usize, Arc<TaskPool>)>> = Mutex::new(None);
+
+/// Réserve pour `workers` fils au total (le fil appelant compte pour un).
+fn pool(workers: usize) -> Arc<TaskPool> {
+    let mut slot = POOL.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((n, pool)) = slot.as_ref()
+        && *n == workers
+    {
+        return pool.clone();
+    }
+    let pool = Arc::new(
+        TaskPoolBuilder::new()
+            .num_threads(workers.saturating_sub(1).max(1))
+            .thread_name("se-par".to_owned())
+            .build(),
+    );
+    *slot = Some((workers, pool.clone()));
+    pool
+}
 
 /// Nombre de fils utilisés par [`par_map`] et [`par_for_each_mut`].
 #[must_use]
@@ -39,7 +65,7 @@ fn chunk_size(len: usize, min_chunk: usize) -> usize {
 pub fn par_map<T, R, F>(items: &[T], min_chunk: usize, f: F) -> Vec<R>
 where
     T: Sync,
-    R: Send,
+    R: Send + 'static,
     F: Fn(usize, &T) -> R + Sync,
 {
     let chunk = chunk_size(items.len(), min_chunk);
@@ -47,36 +73,23 @@ where
         return items.iter().enumerate().map(|(i, t)| f(i, t)).collect();
     }
     let f = &f;
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = items
-            .chunks(chunk)
-            .enumerate()
-            .skip(1)
-            .map(|(k, part)| {
-                scope.spawn(move || {
-                    let base = k * chunk;
-                    part.iter()
-                        .enumerate()
-                        .map(|(i, t)| f(base + i, t))
-                        .collect::<Vec<R>>()
-                })
-            })
-            .collect();
-        // Le premier morceau sur le fil appelant (un fil de moins à lancer).
-        let mut out: Vec<R> = items[..chunk]
-            .iter()
-            .enumerate()
-            .map(|(i, t)| f(i, t))
-            .collect();
-        out.reserve(items.len() - chunk);
-        for handle in handles {
-            match handle.join() {
-                Ok(part) => out.extend(part),
-                Err(panic) => std::panic::resume_unwind(panic),
-            }
+    let parts = pool(worker_threads()).scope(|scope| {
+        for (k, part) in items.chunks(chunk).enumerate() {
+            scope.spawn(async move {
+                let base = k * chunk;
+                part.iter()
+                    .enumerate()
+                    .map(|(i, t)| f(base + i, t))
+                    .collect::<Vec<R>>()
+            });
         }
-        out
-    })
+    });
+    // `scope` rend les résultats dans l'ordre des `spawn` : ordre de `items`.
+    let mut out = Vec::with_capacity(items.len());
+    for part in parts {
+        out.extend(part);
+    }
+    out
 }
 
 /// Applique `f(index, élément)` à chaque élément modifiable, en parallèle par morceaux d'au
@@ -95,27 +108,13 @@ where
         return;
     }
     let f = &f;
-    std::thread::scope(|scope| {
-        let mut parts = items.chunks_mut(chunk).enumerate();
-        let first = parts.next();
-        let handles: Vec<_> = parts
-            .map(|(k, part)| {
-                scope.spawn(move || {
-                    for (i, t) in part.iter_mut().enumerate() {
-                        f(k * chunk + i, t);
-                    }
-                })
-            })
-            .collect();
-        if let Some((_, part)) = first {
-            for (i, t) in part.iter_mut().enumerate() {
-                f(i, t);
-            }
-        }
-        for handle in handles {
-            if let Err(panic) = handle.join() {
-                std::panic::resume_unwind(panic);
-            }
+    pool(worker_threads()).scope(|scope| {
+        for (k, part) in items.chunks_mut(chunk).enumerate() {
+            scope.spawn(async move {
+                for (i, t) in part.iter_mut().enumerate() {
+                    f(k * chunk + i, t);
+                }
+            });
         }
     });
 }
