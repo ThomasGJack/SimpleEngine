@@ -61,6 +61,9 @@ pub struct MailleSettings {
     pub wind: f32,
     /// Phase 73 : hauteur de référence du balancement (mètres, repère du modèle).
     pub wind_height: f32,
+    /// Deux faces (feuilles, tissus) ; sinon les faces arrière sont éliminées (deux fois
+    /// moins de triangles pour un objet fermé).
+    pub double_sided: bool,
 }
 
 impl Default for MailleSettings {
@@ -72,6 +75,7 @@ impl Default for MailleSettings {
             visible_capacity: 1 << 18,
             wind: 0.0,
             wind_height: 1.0,
+            double_sided: false,
         }
     }
 }
@@ -119,6 +123,7 @@ struct Params {
     light_color: [f32; 4],
     ambient: [f32; 4],
     wind: [f32; 4],
+    flags: [u32; 4],
 }
 
 #[repr(C)]
@@ -197,8 +202,9 @@ pub struct MailleRenderer {
     pipelines: Option<Pipelines>,
     draw_shader: Option<wgpu::ShaderModule>,
     draw_layout: Option<wgpu::PipelineLayout>,
-    /// Pipelines (matériel, résolution) par nombre d'échantillons MSAA.
-    draw_pipelines: Vec<(u32, wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    /// Pipelines (matériel une face, matériel deux faces, résolution) par nombre
+    /// d'échantillons MSAA.
+    draw_pipelines: Vec<(u32, [wgpu::RenderPipeline; 3])>,
     cull_layout: Option<wgpu::BindGroupLayout>,
     args_layout: Option<wgpu::BindGroupLayout>,
     raster_layout: Option<wgpu::BindGroupLayout>,
@@ -492,7 +498,7 @@ impl MailleRenderer {
         let (Some(module), Some(layout)) = (&self.draw_shader, &self.draw_layout) else {
             return;
         };
-        if self.draw_pipelines.iter().any(|(n, _, _)| *n == samples) {
+        if self.draw_pipelines.iter().any(|(n, _)| *n == samples) {
             return;
         }
         let targets = [
@@ -514,7 +520,7 @@ impl MailleRenderer {
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         };
-        let make = |vs: &str, fs: &str| {
+        let make = |vs: &str, fs: &str, cull: Option<wgpu::Face>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("se_render.maille_draw"),
                 layout: Some(layout),
@@ -524,7 +530,10 @@ impl MailleRenderer {
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     buffers: &[],
                 },
-                primitive: wgpu::PrimitiveState::default(),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: cull,
+                    ..wgpu::PrimitiveState::default()
+                },
                 depth_stencil: Some(depth.clone()),
                 multisample: wgpu::MultisampleState {
                     count: samples,
@@ -540,9 +549,10 @@ impl MailleRenderer {
                 cache: None,
             })
         };
-        let hw = make("vs_hw", "fs_hw");
-        let resolve = make("vs_resolve", "fs_resolve");
-        self.draw_pipelines.push((samples, hw, resolve));
+        let one = make("vs_hw", "fs_hw", Some(wgpu::Face::Back));
+        let two = make("vs_hw", "fs_hw", None);
+        let resolve = make("vs_resolve", "fs_resolve", None);
+        self.draw_pipelines.push((samples, [one, two, resolve]));
     }
 
     /// Ajoute un modèle découpé et ses occurrences.
@@ -872,6 +882,7 @@ impl MailleRenderer {
                 light_color: (light.color * light.intensity).extend(1.0).to_array(),
                 ambient: light.ambient.extend(1.0).to_array(),
                 wind: [m.settings.wind, m.settings.wind_height, 0.0, 0.0],
+                flags: [u32::from(m.settings.double_sided), 0, 0, 0],
             };
             gpu.queue
                 .write_buffer(&m.params, 0, bytemuck::bytes_of(&params));
@@ -943,13 +954,14 @@ impl MailleRenderer {
         if !self.active {
             return;
         }
-        let Some((_, hw, resolve)) = self.draw_pipelines.iter().find(|(n, _, _)| *n == samples)
+        let Some((_, [one, two, resolve])) =
+            self.draw_pipelines.iter().find(|(n, _)| *n == samples)
         else {
             return;
         };
-        pass.set_pipeline(hw);
         for (_, m) in &self.models {
             if let Some(groups) = &m.groups {
+                pass.set_pipeline(if m.settings.double_sided { two } else { one });
                 pass.set_bind_group(0, &groups.draw, &[]);
                 pass.draw_indirect(&m.counters, 4 * 4);
             }
@@ -1144,7 +1156,7 @@ mod tests {
 
     #[test]
     fn struct_sizes_match_wgsl() {
-        assert_eq!(std::mem::size_of::<Params>(), 96 + 64 + 16 * 9);
+        assert_eq!(std::mem::size_of::<Params>(), 96 + 64 + 16 * 10);
         assert_eq!(std::mem::size_of::<GpuNode>(), 48);
         assert_eq!(std::mem::size_of::<GpuCluster>(), 32);
     }

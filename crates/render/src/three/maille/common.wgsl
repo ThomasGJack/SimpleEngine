@@ -21,6 +21,8 @@ struct Params {
     ambient: vec4<f32>,
     // x : force du vent sur ce modèle (0 = rigide), y : hauteur de référence (phase 73).
     wind: vec4<f32>,
+    // x : 1 = deux faces (feuillage), 0 = faces arrière éliminées.
+    flags: vec4<u32>,
 };
 
 struct Node {

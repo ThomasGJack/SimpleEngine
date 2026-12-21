@@ -8,6 +8,7 @@
 //!   par rocher ;
 //! - `--seconds S` (défaut 10) : FPS moyen et pire image affichés à la fin (les 2 premières
 //!   secondes ne comptent pas) ;
+//! - `--fsr ECHELLE` : rendu réduit puis agrandi par FSR 1 (ex. 0.67) ;
 //! - `--threshold PX` (défaut 1) : erreur tolérée ; `--no-software` : tout en matériel ;
 //! - `--no-vsync`, `--size LxH` (défaut 1920x1080) ;
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre).
@@ -19,8 +20,8 @@ use anyhow::{Context, Result, bail};
 use glam::Vec3;
 use se_render::{
     Camera3d, DirectionalLight, Frame3d, FrameStatus, GpuContext, MailleInstance, MailleMesh,
-    MailleSettings, OffscreenRenderer, PostSettings, Quality, Renderer3d, WindowRenderer,
-    rock_mesh,
+    MailleSettings, OffscreenRenderer, PostSettings, Quality, Renderer3d, Upscaling,
+    WindowRenderer, rock_mesh,
 };
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -36,6 +37,7 @@ struct Options {
     vsync: bool,
     size: (u32, u32),
     png: Option<String>,
+    fsr: Option<f32>,
 }
 
 fn options() -> Result<Options> {
@@ -48,6 +50,7 @@ fn options() -> Result<Options> {
         vsync: true,
         size: (1920, 1080),
         png: None,
+        fsr: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -58,6 +61,7 @@ fn options() -> Result<Options> {
             "--threshold" => o.threshold = args.next().context("--threshold PX")?.parse()?,
             "--no-software" => o.software = false,
             "--no-vsync" => o.vsync = false,
+            "--fsr" => o.fsr = Some(args.next().context("--fsr ECHELLE")?.parse()?),
             "--png" => o.png = Some(args.next().context("--png FICHIER")?),
             "--size" => {
                 let text = args.next().context("--size LxH")?;
@@ -66,7 +70,7 @@ fn options() -> Result<Options> {
             }
             other => bail!(
                 "option inconnue « {other} » ; options : --grid N, --detail D, --seconds S, \
-                 --threshold PX, --no-software, --no-vsync, --size LxH, --png F"
+                 --threshold PX, --no-software, --no-vsync, --size LxH, --png F, --fsr ECHELLE"
             ),
         }
     }
@@ -152,6 +156,9 @@ fn frame(o: &Options, t: f32) -> Frame3d<'static> {
         ..DirectionalLight::default()
     };
     f.post = PostSettings::preset(Quality::Low);
+    if let Some(scale) = o.fsr {
+        f.upscaling = Upscaling::fsr(scale);
+    }
     f.continuous = true;
     f
 }

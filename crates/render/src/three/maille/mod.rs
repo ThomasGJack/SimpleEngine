@@ -44,8 +44,11 @@ const LEAF_TRIANGLES: usize = 256;
 pub const MAX_LEVELS: usize = 16;
 /// Rapport entre le côté d'une cellule et le pas de la grille de simplification.
 const CELL_PER_STEP: f32 = 12.0;
+/// Erreur d'un niveau rapportée au pas de sa grille : un sommet rejoint le centre de sa case,
+/// à une demi-case en moyenne.
+const ERROR_PER_STEP: f32 = 0.5;
 /// Longueur des jupes (en erreurs du niveau) sous les bords des nœuds simplifiés.
-const SKIRT_PER_ERROR: f32 = 2.0;
+const SKIRT_PER_ERROR: f32 = 4.0;
 /// Distance minimale utilisée par l'erreur projetée (mètres).
 pub const NEAR_LIMIT: f32 = 0.05;
 
@@ -173,7 +176,7 @@ impl MailleMesh {
                 }
             }
             meshes.push(simplified);
-            errors.push(step);
+            errors.push(step * ERROR_PER_STEP);
         }
         let top = meshes.len() - 1;
 
@@ -392,7 +395,7 @@ impl MailleMesh {
         if level == 0 {
             0.0
         } else {
-            self.leaf_cell * (1u32 << level) as f32 / CELL_PER_STEP
+            self.leaf_cell * (1u32 << level) as f32 / CELL_PER_STEP * ERROR_PER_STEP
         }
     }
 

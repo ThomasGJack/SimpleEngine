@@ -60,6 +60,10 @@ fn raster(wid: u32, t: u32, write_id: bool) {
     if area == 0 {
         return;
     }
+    // Écran (y vers le bas) : une face avant a une aire négative.
+    if params.flags.x == 0u && area > 0 {
+        return;
+    }
     let sign = select(-1, 1, area > 0);
     area = area * sign;
     let size = vec2<i32>(i32(params.screen.x), i32(params.screen.y));
