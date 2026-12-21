@@ -1,6 +1,6 @@
 //! Identifiants d'entité stables, indépendants des index réutilisés par `bevy_ecs`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
@@ -106,16 +106,58 @@ fn format_ids(ids: &[EntityId]) -> String {
     out.join(", ")
 }
 
+/// Phase 102 : index `EntityId` → `Entity` (ressource ECS tenue par [`entity_by_id`]).
+///
+/// Chaque entrée est vérifiée avant usage (l'entité existe encore et porte bien cet ID) :
+/// une entité supprimée, recréée ou renumérotée ne peut jamais donner un faux résultat.
+/// Une entrée absente ou périmée reconstruit l'index en un seul parcours. Les scripts, le
+/// MCP et les commandes passent ainsi d'un parcours de toutes les entités par appel à une
+/// recherche directe.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct EntityIndex {
+    map: HashMap<EntityId, Entity>,
+    rebuilds: u64,
+}
+
+impl EntityIndex {
+    /// Reconstructions complètes depuis la création (mesure, tests).
+    #[must_use]
+    pub fn rebuilds(&self) -> u64 {
+        self.rebuilds
+    }
+
+    /// Entrées connues.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    /// `true` si l'index est vide.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+}
+
 /// Entité portant `id`.
 ///
 /// # Errors
 /// [`CommandError::EntityNotFound`] avec la liste des IDs existants.
 pub fn entity_by_id(world: &mut World, id: EntityId) -> Result<Entity, CommandError> {
-    let mut query = world.query::<(Entity, &EntityId)>();
-    if let Some((entity, _)) = query.iter(world).find(|(_, i)| **i == id) {
+    if let Some(index) = world.get_resource::<EntityIndex>()
+        && let Some(&entity) = index.map.get(&id)
+        && world.get::<EntityId>(entity) == Some(&id)
+    {
         return Ok(entity);
     }
-    Err(CommandError::EntityNotFound {
+    // Absente ou périmée : un parcours reconstruit tout l'index.
+    let mut query = world.query::<(Entity, &EntityId)>();
+    let map: HashMap<EntityId, Entity> = query.iter(world).map(|(e, i)| (*i, e)).collect();
+    let found = map.get(&id).copied();
+    let mut index = world.get_resource_or_insert_with(EntityIndex::default);
+    index.map = map;
+    index.rebuilds += 1;
+    found.ok_or_else(|| CommandError::EntityNotFound {
         id: id.0,
         existing: format_ids(&existing_ids(world)),
     })
@@ -158,5 +200,39 @@ pub(crate) fn present_components(
         "aucun".to_owned()
     } else {
         names.join(", ")
+    }
+}
+
+#[cfg(test)]
+mod index_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn index_is_fast_after_first_lookup_and_never_stale() {
+        let mut world = World::new();
+        let ids: Vec<Entity> = (1..=100).map(|i| world.spawn(EntityId(i)).id()).collect();
+        assert_eq!(entity_by_id(&mut world, EntityId(5)).unwrap(), ids[4]);
+        for i in 1..=100 {
+            assert_eq!(
+                entity_by_id(&mut world, EntityId(i)).unwrap(),
+                ids[i as usize - 1]
+            );
+        }
+        assert_eq!(world.resource::<EntityIndex>().rebuilds(), 1);
+        // Supprimée : erreur lisible, jamais l'ancienne entité.
+        world.despawn(ids[9]);
+        let err = entity_by_id(&mut world, EntityId(10))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("10"), "{err}");
+        // Nouvelle entité (index bevy réutilisé) : trouvée après une reconstruction.
+        let fresh = world.spawn(EntityId(101)).id();
+        assert_eq!(entity_by_id(&mut world, EntityId(101)).unwrap(), fresh);
+        // ID déplacé sur une autre entité : la vérification le voit.
+        world.entity_mut(ids[0]).insert(EntityId(500));
+        let other = world.spawn(EntityId(1)).id();
+        assert_eq!(entity_by_id(&mut world, EntityId(1)).unwrap(), other);
+        assert_eq!(entity_by_id(&mut world, EntityId(500)).unwrap(), ids[0]);
     }
 }

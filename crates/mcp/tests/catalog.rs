@@ -208,3 +208,118 @@ fn layers_and_frames() {
         .unwrap_err();
     assert!(!err.is_empty());
 }
+
+/// Phase 98 : profil CPU du tick lisible par l'IA.
+#[test]
+fn get_tick_profile_reports_stages() {
+    let mut rig = Rig::new("tick_profile");
+    let empty = rig.call("get_tick_profile", json!({})).unwrap();
+    assert!(empty.contains("aucun tick"), "{empty}");
+    rig.call("step", json!({ "n": 12 })).unwrap();
+    let text = rig.call("get_tick_profile", json!({})).unwrap();
+    assert!(text.starts_with("tick : moyenne"), "{text}");
+    assert!(text.contains("budget 50.0 ms"), "{text}");
+    assert!(text.contains("advance_animators"), "{text}");
+    let json_line = text.lines().last().unwrap();
+    let report: Value = serde_json::from_str(json_line).unwrap();
+    assert_eq!(report["ticks"], 12);
+    let top = rig.call("get_tick_profile", json!({ "top": 1 })).unwrap();
+    let report: Value = serde_json::from_str(top.lines().last().unwrap()).unwrap();
+    assert_eq!(report["stages"].as_array().unwrap().len(), 1);
+}
+
+/// Phase 101 : mémoire de l'ECS par composant, lisible par l'IA.
+#[test]
+fn get_memory_report_lists_components() {
+    let mut rig = Rig::new("memory_report");
+    let text = rig.call("get_memory_report", json!({})).unwrap();
+    assert!(text.starts_with("mémoire de l'ECS : "), "{text}");
+    let report: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert!(report["entities"].as_u64().is_some(), "{text}");
+    let top = rig.call("get_memory_report", json!({ "top": 1 })).unwrap();
+    let report: Value = serde_json::from_str(top.lines().last().unwrap()).unwrap();
+    assert!(report["components"].as_array().unwrap().len() <= 1);
+}
+
+#[test]
+fn every_domain_is_covered() {
+    let mut rig = Rig::new("domains");
+    let coverage = rig.call("tool_coverage", json!({})).unwrap();
+    let total = se_mcp::DOMAINS.len();
+    assert!(
+        coverage.starts_with(&format!("{total}/{total} domaines couverts")),
+        "{coverage}"
+    );
+    assert!(!coverage.contains("manquent"), "{coverage}");
+}
+
+#[test]
+fn light_and_material_tools() {
+    let mut rig = Rig::new("lights");
+    let sun = rig
+        .call("light_add", json!({ "kind": "sun", "intensity": 2 }))
+        .unwrap();
+    assert!(sun.contains("DirectionalLight"), "{sun}");
+    rig.call(
+        "light_add",
+        json!({ "kind": "point", "position": [1, 2, 3], "name": "torche", "range": 5 }),
+    )
+    .unwrap();
+    rig.call("light_add", json!({ "kind": "2d", "position": [4, 5] }))
+        .unwrap();
+    let err = rig
+        .call("light_add", json!({ "kind": "laser" }))
+        .unwrap_err();
+    assert!(err.contains("point, sun, 2d"), "{err}");
+    let err = rig
+        .call("light_add", json!({ "kind": "point", "position": [1, 2] }))
+        .unwrap_err();
+    assert!(err.contains("3 nombres"), "{err}");
+
+    let list = rig.call("light_list", json!({})).unwrap();
+    assert!(list.contains("torche"), "{list}");
+    assert!(list.contains("Light2d"), "{list}");
+    let lights: Value = serde_json::from_str(&list).unwrap();
+    assert_eq!(lights["lights"].as_array().unwrap().len(), 3, "{list}");
+
+    // Seuls les champs donnés changent.
+    let set = rig
+        .call(
+            "light_set",
+            json!({ "id": 2, "values": { "intensity": 20 } }),
+        )
+        .unwrap();
+    let set: Value = serde_json::from_str(&set).unwrap();
+    assert_eq!(set["values"]["intensity"], json!(20.0));
+    assert_eq!(set["values"]["range"], json!(5.0));
+    let err = rig
+        .call("light_set", json!({ "id": 2, "values": { "power": 1 } }))
+        .unwrap_err();
+    assert!(err.contains("champs valides"), "{err}");
+    rig.call("undo", json!({})).unwrap();
+    let back = rig
+        .call("get_component", json!({ "id": 2, "name": "PointLight" }))
+        .unwrap();
+    assert!(back.contains("\"intensity\": 8"), "{back}");
+
+    rig.call("create_entity", json!({ "components": { "Name": "cube" } }))
+        .unwrap();
+    // Trois lumières avant lui : le cube reçoit l'ID 4.
+    let id = 4;
+    let err = rig
+        .call(
+            "light_set",
+            json!({ "id": id, "values": { "intensity": 1 } }),
+        )
+        .unwrap_err();
+    assert!(err.contains("light_add"), "{err}");
+    let mat = rig
+        .call(
+            "material_set",
+            json!({ "id": id, "values": { "roughness": 0.2 } }),
+        )
+        .unwrap();
+    assert!(mat.contains("Material3d"), "{mat}");
+    let mat: Value = serde_json::from_str(&mat).unwrap();
+    assert!((mat["values"]["roughness"].as_f64().unwrap() - 0.2).abs() < 1e-6);
+}

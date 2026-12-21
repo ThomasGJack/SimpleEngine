@@ -374,6 +374,17 @@ impl Drop for McpServer {
     }
 }
 
+/// Ce qui remplace le jeton dans les messages écrits aux journaux ([`client_config_hint`]).
+pub const TOKEN_PLACEHOLDER: &str = "JETON";
+
+/// Comme [`client_config_snippet`], mais avec le jeton masqué ([`TOKEN_PLACEHOLDER`]) : à
+/// utiliser pour tout ce qui part dans la console ou les journaux (journalctl, fichiers de log),
+/// lisibles par d'autres que le propriétaire du jeton. Le vrai jeton reste dans `mcp.toml`.
+#[must_use]
+pub fn client_config_hint(kind: &str, url: &str) -> String {
+    client_config_snippet(kind, url, TOKEN_PLACEHOLDER)
+}
+
 /// Configuration à coller dans un client IA (`kind` : `claude-code`, `codex`, `lmstudio`).
 #[must_use]
 pub fn client_config_snippet(kind: &str, url: &str, token: &str) -> String {
@@ -387,5 +398,28 @@ pub fn client_config_snippet(kind: &str, url: &str, token: &str) -> String {
         _ => format!(
             "claude mcp add --transport http simpleengine {url} --header \"Authorization: Bearer {token}\"\n"
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hints_never_contain_the_token() {
+        let token = "secret-0123456789abcdef";
+        for kind in ["claude-code", "codex", "lmstudio"] {
+            let full = client_config_snippet(kind, "http://127.0.0.1:7879/mcp", token);
+            assert!(
+                full.contains(token),
+                "{kind} : la commande complète porte le jeton"
+            );
+            let hint = client_config_hint(kind, "http://127.0.0.1:7879/mcp");
+            assert!(
+                !hint.contains(token),
+                "{kind} : jeton visible dans « {hint} »"
+            );
+            assert!(hint.contains(TOKEN_PLACEHOLDER));
+        }
     }
 }

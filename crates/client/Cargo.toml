@@ -20,7 +20,9 @@ se_audio = { workspace = true, features = ["device"] }
 se_terrain.workspace = true
 se_ui = { workspace = true, features = ["render"] }
 se_i18n.workspace = true
-se_mcp.workspace = true
+se_mcp = { workspace = true, optional = true }
+se_nav.workspace = true
+se_populate.workspace = true
 se_build.workspace = true
 se_mods.workspace = true
 se_platform.workspace = true
@@ -49,9 +51,10 @@ anyhow.workspace = true
 
 [features]
 # Build de développement : le serveur MCP peut être démarré (`--mcp`). Le build de
-# distribution (sebuild) compile avec `--no-default-features` : `--mcp` y est refusé.
+# distribution (sebuild) compile avec `--no-default-features` : `--mcp` y est refusé, et
+# `se_mcp` (avec ses outils, axum, rmcp, la génération…) n'est pas compilé du tout (phase 103).
 default = ["mcp"]
-mcp = []
+mcp = ["dep:se_mcp"]
 # Steamworks (succès, Steam Cloud, overlay) ; nécessite steam_api64.dll à côté de l'exe.
 steam = ["se_platform/steam"]
 
@@ -77,6 +80,9 @@ required-features = ["mcp"]
 workspace = true
 
 [dev-dependencies]
+se_mcp.workspace = true
+se_populate.workspace = true
+se_nav.workspace = true
 se_shader.workspace = true
 se_cine.workspace = true
 base64.workspace = true

@@ -172,10 +172,16 @@ fn myriade_rand(seed: ptr<function, u32>) -> f32 {
     return f32(*seed >> 8u) / 16777216.0;
 }
 
-// Douceur des ombres par rayon : plus grand = bord plus net.
-// Rayon autour d'une lumière où les rayons ne cherchent plus d'obstacle (m).
-const MYRIADE_LIGHT_CLEARANCE: f32 = 1.0;
-const MYRIADE_SOFTNESS: f32 = 4.0;
+// Rayon de la source lumineuse (m) : fixe la largeur de la pénombre, qui grandit du point
+// éclairé vers la lumière (cône du point vers la sphère de la lumière).
+const MYRIADE_LIGHT_RADIUS: f32 = 0.15;
+// Flou ajouté à la pénombre, en voxels du champ : cache les marches des voxels.
+const MYRIADE_VOXEL_BLUR: f32 = 0.5;
+// Autour d'une lumière (abat-jour, bras, poteau), les obstacles comptent de moins en moins :
+// plus du tout à moins de la moitié de cette distance (au moins 1,5 voxel du champ),
+// pleinement au-delà (m). Progressif :
+// une coupure franche dessinait des disques à bord net autour des lampes.
+const MYRIADE_LIGHT_CLEARANCE: f32 = 0.9;
 
 // Visibilité de la lumière en `light_pos` : rayon dans le champ de distance de Lueur.
 // Ombre douce seulement (pas de seuil « touché » au voxel près, qui donnait des marches
@@ -195,15 +201,29 @@ fn myriade_visibility(p: vec3<f32>, n: vec3<f32>, light_pos: vec3<f32>) -> f32 {
     let to_light = light_pos - origin;
     let dist = length(to_light);
     let dir = to_light / max(dist, 1e-4);
-    // La lampe elle-même (abat-jour, mur où elle est fixée) ne doit pas cacher sa lumière :
-    // le rayon s'arrête avant, et l'ombre s'efface en douceur tout près de la lumière (sans
-    // disque à bord franc).
-    // Autour de la lumière (abat-jour, bras, poteau à moins d'un mètre), seule la carte
-    // d'ombre est assez fine : le champ grossier y dessinait des taches à bord franc.
-    let max_t = dist - max(voxel * 1.5, MYRIADE_LIGHT_CLEARANCE);
-    let fade = smoothstep(voxel * 1.5, voxel * 3.0, dist);
-    if max_t <= 0.0 || fade <= 0.0 {
+    // Plus d'obstacle cherché dans la moitié de la garde autour de la lumière.
+    let max_t = dist - MYRIADE_LIGHT_CLEARANCE * 0.5;
+    if max_t <= 0.0 {
         return 1.0;
+    }
+    // Surface où est fixée la lampe (mur, plafond) : plan tangent au champ près de la
+    // lumière. Comme pour la surface de départ, une distance qu'elle explique n'est pas un
+    // obstacle (dans un champ grossier, une enseigne à 60 cm d'un mur est « dans » le mur).
+    var mount_n = vec3<f32>(0.0);
+    var mount_d = 1e9;
+    let lc = lueur_distance(light_pos);
+    if lc.y > 0.0 {
+        let e = lc.y * 0.5;
+        let k0 = vec3<f32>(1.0, -1.0, -1.0);
+        let k1 = vec3<f32>(-1.0, -1.0, 1.0);
+        let k2 = vec3<f32>(-1.0, 1.0, -1.0);
+        let k3 = vec3<f32>(1.0, 1.0, 1.0);
+        let g = k0 * lueur_distance(light_pos + k0 * e).x + k1 * lueur_distance(light_pos + k1 * e).x
+            + k2 * lueur_distance(light_pos + k2 * e).x + k3 * lueur_distance(light_pos + k3 * e).x;
+        if dot(g, g) > 1e-8 {
+            mount_n = normalize(g);
+            mount_d = lc.x + 0.5 * lueur.misc.x * lc.y;
+        }
     }
     var t = 0.0;
     var vis = 1.0;
@@ -223,12 +243,21 @@ fn myriade_visibility(p: vec3<f32>, n: vec3<f32>, light_pos: vec3<f32>) -> f32 {
         // Ce test est progressif (sur un voxel) : un seuil franc dessinait des arcs.
         let h = dot(q - p, n);
         let limit = min(h - s.y, h * 0.5);
+        let hl = mount_d + dot(q - light_pos, mount_n);
+        let limit_l = min(hl - s.y, hl * 0.5);
         let gate = select(0.0, 1.0 - smoothstep(0.75, 1.0, s.x / limit), limit > 0.0)
-            * clamp(2.0 * (t / s.y - 1.0), 0.0, 1.0);
+            // Derrière la surface de la lampe (le rayon vient de l'autre côté) : obstacle.
+            * select(smoothstep(0.0, s.y, -hl), 1.0 - smoothstep(0.75, 1.0, s.x / limit_l), limit_l > 0.0)
+            * clamp(2.0 * (t / s.y - 1.0), 0.0, 1.0)
+            // Garde autour de la lumière, au moins 1,5 voxel : dans un champ grossier, une
+            // lampe fixée à moins d'un voxel d'un mur est « dans » le mur épaissi.
+            * smoothstep(0.5, 1.0, (dist - t) / max(MYRIADE_LIGHT_CLEARANCE, 1.5 * s.y));
         if gate > 0.0 {
-            // Pénombre élargie dans les volumes grossiers : elle cache les marches des voxels.
-            let k = MYRIADE_SOFTNESS * sqrt(lueur_voxel(0) / s.y);
-            vis = min(vis, mix(1.0, clamp(k * s.x / t, 0.0, 1.0), gate));
+            // Pénombre : largeur du cône vers la lumière à cette distance, plus un flou en
+            // voxels (champ grossier).
+            let width = MYRIADE_LIGHT_RADIUS * t / dist + MYRIADE_VOXEL_BLUR * s.y;
+            let nv = mix(1.0, clamp(s.x / width, 0.0, 1.0), gate);
+            vis = min(vis, nv);
             if vis < 0.02 {
                 vis = 0.0;
                 break;
@@ -241,7 +270,8 @@ fn myriade_visibility(p: vec3<f32>, n: vec3<f32>, light_pos: vec3<f32>) -> f32 {
         }
     }
     let v = vis * vis * (3.0 - 2.0 * vis);
-    return mix(1.0, v, fade);
+    // Tout près de la lumière : pas d'ombre (progressif).
+    return mix(1.0, v, smoothstep(MYRIADE_LIGHT_CLEARANCE * 0.5, MYRIADE_LIGHT_CLEARANCE, dist0));
 }
 
 @group(1) @binding(0) var<uniform> material: Material;
@@ -440,7 +470,7 @@ fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>
     if lights.sun_dir.w < 0.5 {
         return 1.0;
     }
-    let traced = rt_shadow(world_pos, n_dot_l);
+    let traced = rt_shadow(world_pos, n_dot_l, pixel);
     if traced >= 0.0 {
         return traced;
     }
@@ -958,6 +988,12 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     for (var i = 0; i < point_count; i++) {
         let light = lights.points[i];
         if myriade_on && light.color_shadow.w < 0.0 {
+            continue;
+        }
+        // Hors de portée ou derrière la surface : pas de contribution, donc pas de lecture
+        // de la cubemap d'ombre (16 lumières × 4 lectures par pixel sinon).
+        let to_point = light.pos_range.xyz - in.world_pos;
+        if dot(to_point, to_point) >= light.pos_range.w * light.pos_range.w || dot(n, to_point) <= 0.0 {
             continue;
         }
         var point_shadow_factor = 1.0;

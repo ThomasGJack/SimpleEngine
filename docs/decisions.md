@@ -583,6 +583,17 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Dépendance ajoutée hors liste | `sys-locale` 0.3 (langue de l'interface Windows / macOS, sans `unsafe` dans notre code) | Windows n'expose pas la langue par variables d'environnement ; le workspace interdit `unsafe` |
 | Limites | Filtre de couleur sur l'image 2D et l'UI (pas encore sur le rendu 3D) ; pas de lecteur d'écran ; pas d'écriture de droite à gauche (aucune langue livrée n'en a besoin) | Hors des 10 langues et du rendu 2D actuel |
 
+## Phase 85 — Sillage (enregistrements de trajets)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Crate | `se_trail` (dépend de `se_vehicle`) | Les trajets pilotent surtout des véhicules ; PNJ, hélicoptères et caméras n'ont besoin que de `Transform3d` |
+| Format | `.setrail` JSON, un échantillon par tick du pas fixe (`p`, `r`, `v`, `i`), une ligne par échantillon | Lisible et diffable ; relecture exacte sans rééchantillonnage |
+| Relecture | Au serveur seulement ; les clients reçoivent les positions par la réplication habituelle | Serveur autoritaire : tous les clients voient la même poursuite, sans nouveau message réseau |
+| Modes | `exact` (pose), `inputs` (état de départ + entrées dans la physique déterministe), `mixed` (suivi cinématique + écart latéral borné, côté opposé à l'obstacle, puis retour) | `inputs` garde les réactions physiques ; `mixed` sert aux poursuites qui doivent contourner ce que les joueurs mettent sur la route |
+| Véhicule piloté | Marqueur `se_vehicle::ScriptedMotion` : le pas des véhicules ignore l'entité | Évite que la physique et le trajet se disputent la position |
+| Ordre | Système Sillage avant `vehicle_step_system` | Les entrées rejouées servent au même tick : l'enregistrement et la relecture tombent juste au tick près |
+
 ## Greffe 1 : kit de mod et format .semod (phase 86)
 
 | Sujet | Décision | Pourquoi |
@@ -632,7 +643,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Distribution | Le serveur écrit `mods.json` (id, version, empreinte des fichiers, SHA-256 et taille de l'archive, côté, clé) et les archives `.semod` dans un dossier servi par le serveur d'assets de la phase 12, sur le port TCP de même numéro que le port UDP du jeu ; le client télécharge par hash (`/files/<sha256>`), miroirs et CDN d'abord | Réutilise le streaming d'assets (niveau 2) ; une adresse par contenu se met en cache partout |
 | Vérification | Côté client : SHA-256 de l'archive, empreinte des fichiers et clé de l'auteur comparées à la liste ; côté serveur : `hello.mods` (id, version, empreinte) comparé au handshake par `ModPolicy` ; refus `Mods { detail }` qui nomme le mod | Le serveur reste autoritaire ; le joueur sait quel mod supprimer |
 | Par défaut | `verified_only = true` : un serveur n'impose que des mods signés ; mods client optionnels refusés sauf liste blanche `auteur.mod@sha256:…` ; aucun en partie classée (`ranked`) | Choix validé : en multijoueur, seuls les mods vérifiés sont acceptés par défaut |
-| Protocole | `PROTOCOL_VERSION` 13 → 14 : `hello.mods` (omis s'il est vide), refus `mods` | Un ancien client reçoit « mets à jour » comme avant |
+| Protocole | `PROTOCOL_VERSION` 14 → 15 (la phase 100 a pris 14) : `hello.mods` (omis s'il est vide), refus `mods` | Un ancien client reçoit « mets à jour » comme avant |
 | Liste de serveurs | `ServerInfo` gagne `mods`, `mods_bytes`, `mods_url` ; étiquette « moddé » / « vanilla » | Le joueur voit la taille à télécharger avant de rejoindre |
 | Mise à jour d'un mod | Annonce de niveau 3 (`announce_update` : sauvegarde, écran, reconnexion par jeton) | Choix validé : un mod n'est pas rechargé à chaud, seules les ressources le sont |
 | Données | Composants des mods dans `Data` sous `<id>:Nom` (persistés avec le reste en PostgreSQL) ; `cleanup_mod_data` au retrait, `migrate_mod_data` pour renommer une clé | Espace de noms sans schéma de base à part |
@@ -664,6 +675,17 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Argent | `COMMISSION_PERCENT` = 0 ; prix accepté seulement si le jeu l'autorise (`GamePolicy::paid_mods`, `jeux.toml`) ; paiement non branché | Choix de Thomas : zéro commission, le créateur décide |
 | Licence | Choisie par le moddeur dans `mod.toml`, CC-BY-4.0 proposée par défaut (déjà en phase 86) | Questionnaire mods |
 | Code natif | Section `[native] libraries` (`<os>-<arch>` → fichier) ; jamais installé en un clic (dépôt, portail), jamais imposé ni téléchargé par un serveur ; chargé par `se_native_mods` après l'accord du joueur, gardé par empreinte des fichiers (un mod modifié redemande) ; ABI C versionnée | Recommandation validée par Thomas le 2026-12-21 |
-| Anti-triche | `HelloMod.native` (absent = faux, protocole 14 inchangé) ; un serveur dont `[anticheat] enabled` est vrai refuse tout mod natif annoncé, message qui le nomme | Un serveur compétitif ne laisse pas entrer de code hors sandbox ; un client menteur relève de l'anti-triche lui-même |
+| Anti-triche | `HelloMod.native` (absent = faux, protocole 15 inchangé) ; un serveur dont `[anticheat] enabled` est vrai refuse tout mod natif annoncé, message qui le nomme | Un serveur compétitif ne laisse pas entrer de code hors sandbox ; un client menteur relève de l'anti-triche lui-même |
 | Exception à `unsafe` | `#![allow(unsafe_code)]` dans `se_native_mods` seulement (charger une bibliothèque et lire ses symboles via `libloading`, chaque bloc commenté `SAFETY`) et dans la bibliothèque de test `se_native_fixture` (`#[unsafe(no_mangle)]`) ; le reste du workspace garde `unsafe_code = "deny"` | Exception demandée par le plan Greffe, isolée dans un crate que seul le chargement natif utilise |
 | Dépendance ajoutée | `libloading` 0.8 (déjà dans l'arbre via d'autres crates) | Chargement portable des DLL / .so / .dylib |
+
+## Élan 4 : mémoire et chargement (phase 101)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Fils de travail | `se_core::par_*` découpe toujours en un morceau par fil (`worker_threads`) mais exécute les morceaux sur la réserve persistante de `rayon` (`rayon::join`, tâches sur la pile) ; `par_fill` écrit dans un tampon gardé par l'appelant | Lancer des fils scopés à chaque tick allouait et coûtait ~50 µs par fil ; un pool persistant sans `unsafe` de notre côté n'existe pas en `std` |
+| Allocations mesurées | Pas d'allocateur maison dans le moteur (il faudrait `unsafe`) : un binaire, banc ou test branche une sonde (`set_alloc_probe`) sur un allocateur compteur (`stats_alloc`, dépendance de développement) ; `TickProfile` note alors les allocations de chaque étape | Mesure exacte quand on en a besoin, zéro coût sinon |
+| Tick chaud | Requêtes `QueryState` et tampons gardés dans des ressources internes (snapshot des transforms, navigation, obstacles, physique) ; restent hors de notre code : les points d'un chemin A* nouvellement calculé (événement) et quelques petits tableaux par pas dans rapier3d | « Zéro allocation » vérifié par `crates/server/tests/tick_sans_allocation.rs` pour tout le code du moteur |
+| Scènes | Lecture en une passe : entités gardées en texte brut (`RawValue`, feature `raw_value` de `serde_json`), composants décodés en parallèle par le registre (`decode`, sans le monde), puis posés dans l'ordre du fichier ; format `.sescene` inchangé | ×5 sur la ville de la démo ; même résultat, même tout-ou-rien, mêmes messages d'erreur |
+| Cache des assets préparés | Textures PNG décodées rangées en RGBA + zstd niveau 1 (`<empreinte>.seprep`, format interne binaire) dans `<cache du jeu>/prepared`, à côté des extractions `.sepak` (pas dedans : la purge des versions ne le vide pas) ; seulement au-delà de 16 Kio ; toute erreur du cache = décodage normal | Relire des pixels zstd est ~4× plus rapide que redécoder le PNG ; un asset modifié change d'empreinte |
+| Dépendances ajoutées hors liste | `rayon` 1 (réserve de fils) ; `stats_alloc` 0.1 (dev seulement) | Standard de fait en Rust ; aucun `unsafe` dans notre code |

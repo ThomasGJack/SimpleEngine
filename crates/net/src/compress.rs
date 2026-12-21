@@ -8,10 +8,13 @@
 //! - Instantanés : ils sont déjà compacts ([`crate::packed`]) ; ils ne sont compressés
 //!   (type [`KIND_COMPRESSED`]) que si zstd gagne au moins [`MIN_GAIN_PERCENT`] %.
 //!
-//! Le dictionnaire ([`DICTIONARY`]) contient des morceaux typiques des messages JSON
-//! (`{"spawn":{"net_id":…,"components":{"Name":…,"Sprite":{"image":…`) : même un petit
-//! message isolé se compresse bien. Serveur et client utilisent le même ; le changer
-//! impose d'incrémenter `PROTOCOL_VERSION`.
+//! Le dictionnaire ([`DICTIONARY`]) est **entraîné** (phase 100) par `zstd` sur le vrai
+//! trafic du serveur (apparitions et mises à jour 2D et 3D, correctifs, mobilier d'une ville,
+//! combat, chat…) : `cargo run --release -p server --example train_net_dictionary` le
+//! régénère dans `crates/net/data/reliable.zdict`. Même un petit message isolé se compresse
+//! bien. Serveur et client utilisent le même ; le changer impose d'incrémenter
+//! `PROTOCOL_VERSION`. L'ancien dictionnaire écrit à la main (phase 35) reste disponible
+//! ([`LEGACY_DICTIONARY`]) pour comparer.
 
 use zstd::bulk::{Compressor, Decompressor};
 use zstd::zstd_safe::CParameter;
@@ -31,8 +34,11 @@ pub const MAX_DECOMPRESSED: usize = 8 * 1024 * 1024;
 /// Niveau zstd (1 : le plus rapide ; le serveur compresse pour 1000 clients par tick).
 pub const LEVEL: i32 = 1;
 
-/// Dictionnaire brut partagé par le serveur et le client.
-pub const DICTIONARY: &[u8] = concat!(
+/// Dictionnaire entraîné partagé par le serveur et le client (phase 100).
+pub const DICTIONARY: &[u8] = include_bytes!("../data/reliable.zdict");
+
+/// Dictionnaire brut écrit à la main de la phase 35 (comparaison seulement).
+pub const LEGACY_DICTIONARY: &[u8] = concat!(
     r#"{"despawn":{"net_id":1}}"#,
     "\n",
     r#"{"update":{"net_id":12,"components":{"Sprite":{"image":"net/player_16.png","size":[1.0,1.0],"color":[1.0,1.0,1.0,1.0]}}}}"#,
@@ -81,7 +87,13 @@ impl PacketCodec {
     /// reste utilisable : il ne compresse plus rien et la décompression échoue proprement.
     #[must_use]
     pub fn new() -> Self {
-        let compressor = Compressor::with_dictionary(LEVEL, DICTIONARY)
+        Self::with_dictionary(DICTIONARY)
+    }
+
+    /// Codec avec un autre dictionnaire (comparaisons, entraînement).
+    #[must_use]
+    pub fn with_dictionary(dictionary: &'static [u8]) -> Self {
+        let compressor = Compressor::with_dictionary(LEVEL, dictionary)
             .and_then(|mut c| {
                 c.set_parameter(CParameter::DictIdFlag(false))?;
                 c.set_parameter(CParameter::ChecksumFlag(false))?;
@@ -89,7 +101,7 @@ impl PacketCodec {
                 Ok(c)
             })
             .ok();
-        let decompressor = Decompressor::with_dictionary(DICTIONARY).ok();
+        let decompressor = Decompressor::with_dictionary(dictionary).ok();
         Self {
             compressor,
             decompressor,
@@ -227,6 +239,35 @@ mod tests {
         let (p, _) = codec.pack_reliable(std::slice::from_ref(&small));
         assert_eq!(p, small);
         assert_eq!(codec.unpack_reliable(&p).unwrap(), vec![small]);
+    }
+
+    fn spawn_3d(i: u32) -> Vec<u8> {
+        format!(
+            r#"{{"spawn":{{"net_id":{},"components":{{"Animator":{{"clip":"repos","speed":1.0,"looping":true}},"Model3d":{{"model":"models/personnage.glb","tint":[0.8,0.75,0.7,1.0]}},"Name":"bot_{:04}","Transform3d":{{"translation":[{}.25,0.0,-{}.5],"rotation":[0.0,{}.0,0.0],"scale":[1.0,1.0,1.0]}}}}}}}}"#,
+            1000 + i,
+            i,
+            i % 90,
+            i % 70,
+            i * 7 % 360
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn trained_dictionary_beats_handwritten() {
+        // Phase 100 : sur des apparitions 3D (avatars animés), que le dictionnaire écrit à la
+        // main en phase 35 ne connaissait pas, le dictionnaire entraîné gagne nettement.
+        let mut trained = PacketCodec::new();
+        let mut legacy = PacketCodec::with_dictionary(LEGACY_DICTIONARY);
+        let one = vec![spawn_3d(11)];
+        let lot: Vec<Vec<u8>> = (40..50).map(spawn_3d).collect();
+        for messages in [&one, &lot] {
+            let (t, raw) = trained.pack_reliable(messages);
+            let (l, _) = legacy.pack_reliable(messages);
+            println!("{raw} o : entraîné {} o, phase 35 {} o", t.len(), l.len());
+            assert!(t.len() * 10 < l.len() * 9, "{} vs {}", t.len(), l.len());
+            assert_eq!(trained.unpack_reliable(&t).unwrap(), *messages);
+        }
     }
 
     #[test]

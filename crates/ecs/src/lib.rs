@@ -49,8 +49,8 @@ pub use components2d::{
 };
 pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
 pub use crowd::{
-    CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdOutfit, CrowdPriority, CrowdPriorityLevel,
-    CrowdSettings, CrowdStats,
+    CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
+    CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
 };
 pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
@@ -58,17 +58,17 @@ pub use lights::{PointLight, ReflectionProbe};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d,
-    MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, RayTracing,
-    RenderStyle, Shading, Style, Upscaler,
+    MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, PresentMode,
+    RayTracing, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
-pub use registry::{ComponentRegistry, SerializedComponents};
+pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
-    AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride,
-    DepthOfFieldOverride, ExposureOverride, GiOverride, LueurModeOption, LueurOverride,
-    MotionBlurOverride, MyriadeOverride, ReflectionsOverride, RenderInfo, RenderQuality,
-    RenderSettings, ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride,
-    SsrOverride, TonemapMode, VignetteOverride,
+    AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
+    CullingOverride, DepthOfFieldOverride, ExposureOverride, GiOverride, LueurModeOption,
+    LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride, ReflectionsOverride,
+    RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode, ShadowsOverride,
+    SimpleEffectOverride, SsaoOverride, SsrOverride, TonemapMode, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;

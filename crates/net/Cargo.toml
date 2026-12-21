@@ -19,7 +19,22 @@ toml.workspace = true
 renet2.workspace = true
 renet2_netcode.workspace = true
 zstd.workspace = true
-se_lobby.workspace = true
+se_lobby = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+
+[features]
+# Serveur, client natif (UDP), lobby, configuration `.seserver`. Sans elle (client
+# navigateur `se_web`, phase 38) : protocole, codecs, compression, interpolation seulement.
+default = ["native"]
+native = ["dep:se_lobby"]
+# Phase 38 (Toile) : le serveur accepte aussi les joueurs navigateur (WebSocket et
+# WebTransport, via renet2_netcode et un runtime tokio dédié).
+web = [
+    "native",
+    "dep:tokio",
+    "renet2_netcode/ws_server_transport",
+    "renet2_netcode/wt_server_transport",
+]
 
 [lints]
 workspace = true
