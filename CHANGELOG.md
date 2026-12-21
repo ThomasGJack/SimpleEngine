@@ -6,6 +6,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Corrigé
+- `se_ui` compile de nouveau sans sa feature `render` (cassé par la phase 64, ce qui empêchait `cargo test -p se_mcp`) : les filtres de couleur d'accessibilité passent dans le petit crate sans GPU `se_color`, réexporté par `se_render`.
+
 ### Ajouté
 - **Phase 64 — 10 langues, traduction par l'IA, accessibilité.** Textes du moteur en français, anglais, espagnol, allemand, italien, portugais (Brésil), russe, polonais, japonais et chinois simplifié ; pluriels, formats de nombres et de dates, langue du système détectée. L'IA traduit elle-même via MCP (`translation_coverage`, `list_missing_translations`, `set_translations`, `set_language`), sans API payante. Police de secours CJK (Noto Sans SC, OFL). Accessibilité : taille du texte, contraste élevé, filtres daltonisme (correction ou simulation, aussi sur `screenshot` avec `color_vision`), sous-titres et légendes des sons, mouvement réduit ; outils `get_accessibility` / `set_accessibility`. Nouvelle dépendance : `sys-locale`.
 - **Phase 70 — Lueur, éclairage global dynamique.** La lumière rebondit en temps réel sans rien précalculer : une pièce éclairée par une fenêtre suit le cycle jour/nuit, une porte ou un volet qui s'ouvre change la lumière en moins d'une seconde. Marche sans carte RT (champ de distance de la scène, ex. Radeon 780M) et utilise le RT matériel quand il existe ; cache monde, cache de radiance à rebonds multiples, reflets brillants (haut, ultra). Actif dès le préréglage moyen ; le préréglage bas garde les sondes de la phase 20. Réglages par `set_render_effect` (effet `lueur`), état par le nouvel outil MCP `get_lueur`. Exemple `cargo run --release -p se_render --example lueur`.

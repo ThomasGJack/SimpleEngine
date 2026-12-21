@@ -1,0 +1,15 @@
+[package]
+name = "se_color"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Filtres de couleur d'accessibilité, sans GPU : partagés par se_render (dessin) et se_ui
+# (réglages), même quand se_ui est compilé sans sa feature `render` (MCP).
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true
