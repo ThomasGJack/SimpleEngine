@@ -10,7 +10,7 @@ use se_net::{Bot, MoveInput, Player, Replicated};
 
 use crate::bots::ai_input;
 use crate::components::{
-    Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
+    ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
 };
 use crate::ground::GroundResource;
 use crate::physics::step;
@@ -93,7 +93,7 @@ pub fn vehicle_step_system(world: &mut World) {
         if seats != before || world.get::<Seats>(entity).is_none() {
             world.entity_mut(entity).insert(seats);
         }
-        if is_network_driver(world, driver) {
+        if is_network_driver(world, driver) || world.get::<ScriptedMotion>(entity).is_some() {
             continue;
         }
         let state = world
