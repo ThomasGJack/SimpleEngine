@@ -43,7 +43,7 @@ pub(crate) const EFFECTS: [&str; 21] = [
 
 macro_rules! effect_help {
     () => {
-        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, lut (PNG bande N tuiles N×N relative aux assets), lut_strength}, vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity, samples}, ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur), culling {enabled, min_screen_px (diamètre minimal à l'écran, 0-64), shadow_min_texels (diamètre minimal dans une carte d'ombre, 0-64)} (Tamis : objets hors champ ou trop petits non dessinés ; effet mesuré par get_render_profile)"
+        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, lut (PNG bande N tuiles N×N relative aux assets), lut_strength}, vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity, samples}, ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur), culling {enabled, min_screen_px (diamètre minimal à l'écran, 0-64), shadow_min_texels (diamètre minimal dans une carte d'ombre, 0-64), lod_error_px (écart toléré à l'écran avant un niveau de détail plus simple, 0 = modèle complet), shadow_lod_scale (tolérance des ombres, 1-16)} (Tamis : objets hors champ ou trop petits non dessinés, niveaux de détail automatiques ; effet mesuré par get_render_profile)"
     };
 }
 
@@ -68,7 +68,7 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_render_profile",
-            description: "Profil de la dernière image 3D (phase 91, Tamis) : temps CPU de préparation, temps GPU par passe (ombres, sondes, Lueur, scène, transparents, post-traitement ; si le GPU fournit des horodatages), objets reçus, dessinés par la caméra, écartés hors champ ou trop petits, dessinés et écartés dans les ombres et les sondes, appels de dessin et triangles. Faire une capture (screenshot) d'abord. Pour savoir ce qui coûte dans une scène lente ; régler le tri avec set_render_effect {\"effect\": \"culling\", ...}.",
+            description: "Profil de la dernière image 3D (phase 91, Tamis) : temps CPU de préparation, temps GPU par passe (ombres, sondes, Lueur, scène, transparents, post-traitement ; si le GPU fournit des horodatages), objets reçus, dessinés par la caméra, écartés hors champ ou trop petits, dessinés avec un niveau de détail simplifié, dessinés et écartés dans les ombres et les sondes, appels de dessin et triangles. Faire une capture (screenshot) d'abord. Pour savoir ce qui coûte dans une scène lente ; régler le tri avec set_render_effect {\"effect\": \"culling\", ...}.",
             schema: object(json!({}), &[]),
             permission: Read,
         },
@@ -209,11 +209,12 @@ impl ToolContext<'_> {
             })
             .unwrap_or_default();
         let summary = format!(
-            "{} objets, {} dessinés par la caméra ({} hors champ, {} trop petits), CPU {:.2} ms, GPU {}{slowest}",
+            "{} objets, {} dessinés par la caméra ({} hors champ, {} trop petits, {} simplifiés), CPU {:.2} ms, GPU {}{slowest}",
             num("instances"),
             num("main_drawn"),
             num("main_outside"),
             num("main_small"),
+            num("main_lod"),
             num("cpu_ms"),
             if p.get("gpu_timing").and_then(Value::as_bool) == Some(true) {
                 format!("{:.2} ms", num("gpu_ms"))

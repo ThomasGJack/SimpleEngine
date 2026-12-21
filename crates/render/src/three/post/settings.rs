@@ -488,6 +488,12 @@ pub struct Culling {
     pub min_screen_px: f32,
     /// Diamètre minimal dans une carte d'ombre, en texels, pour projeter une ombre.
     pub shadow_min_texels: f32,
+    /// Phase 92 : écart toléré à l'écran, en pixels, avant de passer à un niveau de détail
+    /// plus simple (0 = toujours le modèle complet).
+    pub lod_error_px: f32,
+    /// Phase 92 : tolérance des ombres et des sondes, multipliée par `lod_error_px` (leurs
+    /// niveaux sont plus grossiers que ceux de la caméra).
+    pub shadow_lod_scale: f32,
 }
 
 impl Default for Culling {
@@ -496,6 +502,8 @@ impl Default for Culling {
             enabled: true,
             min_screen_px: 1.5,
             shadow_min_texels: 1.5,
+            lod_error_px: 1.0,
+            shadow_lod_scale: 2.0,
         }
     }
 }
@@ -634,6 +642,8 @@ impl PostSettings {
                 culling: Culling {
                     min_screen_px: 3.0,
                     shadow_min_texels: 2.0,
+                    lod_error_px: 2.0,
+                    shadow_lod_scale: 3.0,
                     ..base.culling
                 },
                 bloom: Bloom {
@@ -732,6 +742,8 @@ impl PostSettings {
                 culling: Culling {
                     min_screen_px: 0.75,
                     shadow_min_texels: 1.0,
+                    lod_error_px: 0.5,
+                    shadow_lod_scale: 1.5,
                     ..base.culling
                 },
                 lueur: Lueur {
@@ -841,6 +853,8 @@ impl PostSettings {
         s.ssr.max_distance = finite_or(s.ssr.max_distance, 20.0).clamp(1.0, 500.0);
         s.culling.min_screen_px = finite_or(s.culling.min_screen_px, 1.5).clamp(0.0, 64.0);
         s.culling.shadow_min_texels = finite_or(s.culling.shadow_min_texels, 1.5).clamp(0.0, 64.0);
+        s.culling.lod_error_px = finite_or(s.culling.lod_error_px, 1.0).clamp(0.0, 64.0);
+        s.culling.shadow_lod_scale = finite_or(s.culling.shadow_lod_scale, 2.0).clamp(1.0, 16.0);
         s.shadows.cascades = s.shadows.cascades.clamp(1, 4);
         s.shadows.resolution = s.shadows.resolution.clamp(512, 4096).next_power_of_two();
         s.shadows.distance = finite_or(s.shadows.distance, 60.0).clamp(5.0, 2000.0);

@@ -13,6 +13,7 @@
 //! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
 //! Phase 70 : Lueur, éclairage global dynamique ([`LueurStats`], réglages [`Lueur`]).
 //! Phase 91 : Tamis, objets écartés avant le dessin ([`Culling`], [`RenderProfile`]).
+//! Phase 92 : niveaux de détail générés au chargement ([`build_lods`], [`simplify_mesh`]).
 
 mod animation;
 mod builtin;
@@ -33,6 +34,7 @@ mod post;
 mod profile;
 mod raytrace;
 mod renderer;
+mod simplify;
 mod upscale;
 
 pub use animation::{
@@ -81,4 +83,5 @@ pub use raytrace::PathTraceSettings;
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
 };
+pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};

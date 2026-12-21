@@ -75,6 +75,7 @@ pub use three::{
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, Lueur, LueurCascade, LueurLayout, LueurMode, LueurStats,
     MeshField,
 };
+pub use three::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use window::{FrameStatus, WindowRenderer};
 
 /// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,

@@ -20,6 +20,7 @@ use super::lights_gpu::{
 };
 use super::lueur::{self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats};
 use super::material::{MaterialOverride, OverrideGpu, ShaderId};
+use super::simplify::{LodBuild, build_lods};
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
@@ -236,13 +237,50 @@ struct GpuMesh {
     base_color: [f32; 4],
 }
 
+/// Phase 92 : niveau de détail simplifié d'un modèle (maillages statiques seulement).
+struct GpuLod {
+    meshes: Vec<GpuMesh>,
+    /// Écart avec le modèle complet, en mètres dans le repère du modèle.
+    error: f32,
+}
+
 struct GpuModel {
     meshes: Vec<GpuMesh>,
+    /// Niveaux de détail simplifiés, du plus fin au plus grossier (phase 92).
+    lods: Vec<GpuLod>,
+    /// Demi-diagonale de la boîte du modèle (passage du rayon d'une instance à son échelle).
+    radius: f32,
     morph_names: Vec<String>,
     materials: Vec<wgpu::BindGroup>,
     bounds: (Vec3, Vec3),
     skeleton: Option<Skeleton>,
     _textures: Vec<wgpu::Texture>,
+}
+
+impl GpuModel {
+    /// Maillages du niveau `lod` (0 = modèle complet).
+    fn level(&self, lod: u8) -> &[GpuMesh] {
+        match lod.checked_sub(1) {
+            Some(i) => self
+                .lods
+                .get(usize::from(i))
+                .map_or(&self.meshes[..], |l| &l.meshes[..]),
+            None => &self.meshes,
+        }
+    }
+
+    /// Niveau le plus simple dont l'écart reste sous `tolerance` (même unité que
+    /// `error_scale` × l'écart en mètres du modèle).
+    fn pick_lod(&self, error_scale: f32, tolerance: f32) -> u8 {
+        let mut lod = 0;
+        for (i, level) in self.lods.iter().enumerate() {
+            if level.error * error_scale > tolerance {
+                break;
+            }
+            lod = i as u8 + 1;
+        }
+        lod
+    }
 }
 
 /// Pipelines PBR d'un shader (celui du moteur ou un shader de matériau personnalisé).
@@ -293,6 +331,8 @@ struct DrawGroup {
     shader: Option<ShaderId>,
     transparent: bool,
     outline: bool,
+    /// Niveau de détail (0 = modèle complet, phase 92).
+    lod: u8,
     range: std::ops::Range<u32>,
 }
 
@@ -422,6 +462,44 @@ struct CullView {
     slot: u32,
     frustum: Frustum,
     size: SizeTest,
+    /// Choix du niveau de détail dans cette vue (phase 92).
+    lod: LodMetric,
+}
+
+/// Phase 92 : comment l'écart d'un niveau de détail se mesure dans une vue.
+#[derive(Clone, Copy)]
+enum LodMetric {
+    /// Toujours le modèle complet.
+    Full,
+    /// Perspective : pixels = écart × focale / distance ; seuil en pixels.
+    Perspective {
+        eye: Vec3,
+        focal: f32,
+        tolerance: f32,
+    },
+    /// Orthographique (cascades) : texels = écart / taille d'un texel ; seuil en texels.
+    Ortho { texel: f32, tolerance: f32 },
+}
+
+impl LodMetric {
+    fn pick(&self, model: &GpuModel, sphere: &Sphere) -> u8 {
+        if model.lods.is_empty() || sphere.radius < 0.0 {
+            return 0;
+        }
+        let scale = sphere.radius / model.radius.max(1e-4);
+        match *self {
+            Self::Full => 0,
+            Self::Perspective {
+                eye,
+                focal,
+                tolerance,
+            } => {
+                let distance = (sphere.center.distance(eye) - sphere.radius).max(0.05);
+                model.pick_lod(scale * focal / distance, tolerance)
+            }
+            Self::Ortho { texel, tolerance } => model.pick_lod(scale / texel.max(1e-6), tolerance),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -539,14 +617,20 @@ fn sort_by_depth(keys: &[u128], spheres: &[Sphere], eye: Vec3, list: &mut [u32])
 
 /// Groupes consécutifs de `list` (indices triés dans `order`), placés à partir de `start`
 /// dans le tampon d'instances.
-fn groups_of(order: &[&ModelInstance], keys: &[u128], list: &[u32], start: u32) -> Vec<DrawGroup> {
+fn groups_of(
+    order: &[&ModelInstance],
+    keys: &[u128],
+    (list, lods): (&[u32], &[u8]),
+    start: u32,
+) -> Vec<DrawGroup> {
     let mut groups: Vec<DrawGroup> = Vec::new();
     let mut last_key = None;
     for (k, &i) in list.iter().enumerate() {
         let index = start + k as u32;
         let key = keys[i as usize];
+        let lod = lods.get(k).copied().unwrap_or(0);
         match groups.last_mut() {
-            Some(g) if last_key == Some(key) && g.range.end == index => {
+            Some(g) if last_key == Some(key) && g.lod == lod && g.range.end == index => {
                 g.range.end = index + 1;
             }
             _ => {
@@ -556,6 +640,7 @@ fn groups_of(order: &[&ModelInstance], keys: &[u128], list: &[u32], start: u32) 
                     shader,
                     transparent,
                     outline,
+                    lod,
                     range: index..index + 1,
                 });
                 last_key = Some(key);
@@ -1975,11 +2060,45 @@ impl Renderer3d {
         }
         // Phase 70 : champ de distance du modèle (scène simplifiée de Lueur).
         self.lueur.add_model(id.0, model);
+        // Phase 92 : niveaux de détail simplifiés (maillages statiques seulement).
+        let lods = build_lods(model, LodBuild::default())
+            .into_iter()
+            .map(|level| GpuLod {
+                meshes: level
+                    .meshes
+                    .iter()
+                    .map(|mesh| GpuMesh {
+                        vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("se_render.lod_vertices"),
+                            contents: bytemuck::cast_slice(&mesh.vertices),
+                            usage: wgpu::BufferUsages::VERTEX,
+                        }),
+                        indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("se_render.lod_indices"),
+                            contents: bytemuck::cast_slice(&mesh.indices),
+                            usage: wgpu::BufferUsages::INDEX,
+                        }),
+                        index_count: mesh.indices.len() as u32,
+                        material: mesh.material,
+                        skin: None,
+                        morph: None,
+                        base_color: model
+                            .materials
+                            .get(mesh.material)
+                            .map_or([0.8; 4], |m| m.base_color),
+                    })
+                    .collect(),
+                error: level.error,
+            })
+            .collect();
+        let bounds = model.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO));
         self.models.push(GpuModel {
             meshes,
+            lods,
+            radius: (bounds.1 - bounds.0).length() * 0.5,
             morph_names,
             materials,
-            bounds: model.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO)),
+            bounds,
             skeleton: model.is_skinned().then(|| model.skeleton.clone()),
             _textures: textures,
         });
@@ -2875,6 +2994,8 @@ impl Renderer3d {
         (main_vp, focal): (Mat4, f32),
     ) -> Vec<CullView> {
         let c = &settings.culling;
+        let lod_on = c.enabled && c.lod_error_px > 0.0;
+        let coarse = c.lod_error_px * c.shadow_lod_scale;
         let mut out = vec![CullView {
             kind: ViewKind::Main,
             slot: MAIN_VIEW,
@@ -2888,6 +3009,15 @@ impl Renderer3d {
             } else {
                 SizeTest::None
             },
+            lod: if lod_on {
+                LodMetric::Perspective {
+                    eye: frame.camera.position,
+                    focal,
+                    tolerance: c.lod_error_px,
+                }
+            } else {
+                LodMetric::Full
+            },
         }];
         for (i, (slot, cols)) in plan.shadow_views.iter().enumerate() {
             let size = if (i as u32) < plan.cascade_count && c.shadow_min_texels > 0.0 {
@@ -2897,11 +3027,21 @@ impl Renderer3d {
             } else {
                 SizeTest::None
             };
+            // Cascades : texels de la carte ; faces des lumières ponctuelles : modèle complet.
+            let lod = if lod_on && (i as u32) < plan.cascade_count {
+                LodMetric::Ortho {
+                    texel: plan.uniform.cascade_texel[i.min(3)],
+                    tolerance: coarse,
+                }
+            } else {
+                LodMetric::Full
+            };
             out.push(CullView {
                 kind: ViewKind::Shadow,
                 slot: *slot,
                 frustum: Frustum::from_view_proj(Mat4::from_cols_array_2d(cols)),
                 size,
+                lod,
             });
         }
         let env_size = self.env.as_ref().map_or(64, |e| e.size);
@@ -2921,6 +3061,15 @@ impl Renderer3d {
                     eye: Vec3::new(x, y, z),
                     focal: res as f32 * 0.5,
                     min_pixels: 1.0,
+                },
+                lod: if lod_on {
+                    LodMetric::Perspective {
+                        eye: Vec3::new(x, y, z),
+                        focal: res as f32 * 0.5,
+                        tolerance: coarse,
+                    }
+                } else {
+                    LodMetric::Full
                 },
             });
         }
@@ -3013,6 +3162,7 @@ impl Renderer3d {
             / std::mem::size_of::<InstanceRaw>() as u64) as usize;
         // Segments déjà écrits (vues secondaires de même contenu : un seul segment).
         let mut written: Vec<(usize, u32)> = Vec::new();
+        let mut lods_of: Vec<Vec<u8>> = vec![Vec::new(); views.len()];
         for (index, v) in views.iter().enumerate() {
             let (before, rest) = lists.split_at_mut(index);
             let Some((list, counts)) = rest.first_mut() else {
@@ -3022,11 +3172,19 @@ impl Renderer3d {
             if v.kind == ViewKind::Main {
                 sort_by_depth(keys, spheres, frame.camera.position, list);
             }
+            // Phase 92 : niveau de détail de chaque instance dans cette vue ; dans chaque
+            // suite de même clé, les instances sont regroupées par niveau (tri stable : la
+            // vue principale garde son ordre de profondeur à l'intérieur d'un niveau).
+            let lods = self.view_lods(order, keys, spheres, v.lod, list);
             let same = (v.kind != ViewKind::Main)
                 .then(|| {
                     written
                         .iter()
-                        .find(|(w, _)| views[*w].kind != ViewKind::Main && before[*w].0 == *list)
+                        .find(|(w, _)| {
+                            views[*w].kind != ViewKind::Main
+                                && before[*w].0 == *list
+                                && lods_of[*w] == lods
+                        })
                         .map(|&(_, start)| start)
                 })
                 .flatten();
@@ -3049,7 +3207,11 @@ impl Renderer3d {
                     start
                 }
             };
-            let groups = groups_of(order, keys, list, start);
+            let groups = groups_of(order, keys, (list, &lods), start);
+            if v.kind == ViewKind::Main {
+                profile.main_lod = lods.iter().filter(|&&l| l > 0).count() as u32;
+            }
+            lods_of[index] = lods;
             match v.kind {
                 ViewKind::Main => {
                     profile.main_drawn = counts.kept;
@@ -3059,9 +3221,9 @@ impl Renderer3d {
                         if let Some(model) = self.models.get(g.model.0 as usize) {
                             let n = g.range.len() as u64;
                             let calls = if g.outline && !g.transparent { 2 } else { 1 };
-                            profile.draw_calls += model.meshes.len() as u32 * calls;
-                            profile.triangles += model
-                                .meshes
+                            let meshes = model.level(g.lod);
+                            profile.draw_calls += meshes.len() as u32 * calls;
+                            profile.triangles += meshes
                                 .iter()
                                 .map(|m| u64::from(m.index_count / 3) * n)
                                 .sum::<u64>();
@@ -3092,6 +3254,55 @@ impl Renderer3d {
         }
         self.profile = profile;
         culled
+    }
+
+    /// Phase 92 : niveau de détail de chaque instance de `list` dans une vue ; réordonne
+    /// `list` pour que, dans chaque suite de même clé, les niveaux se suivent.
+    fn view_lods(
+        &self,
+        order: &[&ModelInstance],
+        keys: &[u128],
+        spheres: &[Sphere],
+        metric: LodMetric,
+        list: &mut [u32],
+    ) -> Vec<u8> {
+        if matches!(metric, LodMetric::Full) {
+            return vec![0; list.len()];
+        }
+        let pick = |i: u32| {
+            self.models
+                .get(order[i as usize].model.0 as usize)
+                .map_or(0, |m| metric.pick(m, &spheres[i as usize]))
+        };
+        let mut lods: Vec<u8> = list.iter().map(|&i| pick(i)).collect();
+        if lods.iter().all(|&l| l == 0) {
+            return lods;
+        }
+        let mut start = 0;
+        let mut pairs: Vec<(u8, u32)> = Vec::new();
+        while start < list.len() {
+            let key = keys[list[start] as usize];
+            let mut end = start + 1;
+            while end < list.len() && keys[list[end] as usize] == key {
+                end += 1;
+            }
+            if lods[start..end].iter().any(|&l| l != lods[start]) {
+                pairs.clear();
+                pairs.extend(
+                    lods[start..end]
+                        .iter()
+                        .copied()
+                        .zip(list[start..end].iter().copied()),
+                );
+                pairs.sort_by_key(|&(l, _)| l);
+                for (k, (l, i)) in pairs.iter().enumerate() {
+                    lods[start + k] = *l;
+                    list[start + k] = *i;
+                }
+            }
+            start = end;
+        }
+        lods
     }
 
     /// Complète les données GPU d'une instance : os (ajoutés à `pose`), matériau (ajouté à
@@ -3169,7 +3380,7 @@ impl Renderer3d {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
             };
-            for mesh in &model.meshes {
+            for mesh in model.level(g.lod) {
                 match &mesh.skin {
                     Some(skin) => {
                         pass.set_pipeline(skinned);
@@ -3757,7 +3968,7 @@ impl Renderer3d {
                     .and_then(|c| for_samples(&c.pipelines, msaa))
                     .unwrap_or(base),
             };
-            for mesh in &model.meshes {
+            for mesh in model.level(g.lod) {
                 let skinned = mesh.skin.is_some();
                 if let Some(skin) = &mesh.skin {
                     pass.set_vertex_buffer(2, skin.slice(..));
