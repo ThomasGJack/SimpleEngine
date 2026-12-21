@@ -67,7 +67,10 @@ pub use three::{
     impostor_fade, joint_names, quantize_time, select_level,
 };
 pub use three::{
-    CullGrid, Culling, Frustum, PassTime, RenderProfile, Side, SizeTest, Sphere, ViewCounts,
+    CLUSTER_TRIANGLES, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster, MailleInstance,
+    MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer, MailleSettings,
+    MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere, ViewCounts,
+    projected_error, rock_mesh,
 };
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use three::{

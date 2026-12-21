@@ -1,0 +1,155 @@
+// Maille : parcours hiérarchique sur le GPU.
+//
+// `init_main` évalue chaque (occurrence, racine) ; `traverse_main` évalue les nœuds de la file
+// d'entrée, niveau par niveau (dispatch indirect préparé par `args_main`). Un nœud hors du cône
+// de vue est abandonné avec tout son sous-arbre ; un nœud assez précis (erreur projetée ≤ seuil)
+// ou au niveau résident le plus fin est dessiné ; sinon ses enfants partent dans la file de
+// sortie. Chaque cluster dessiné va dans la liste matérielle (gros clusters, dessin indirect) ou
+// logicielle (petits triangles, rastérisation en compute). `finalize_main` borne les listes.
+
+struct Dir {
+    in_slot: u32,
+    out_slot: u32,
+    pad0: u32,
+    pad1: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read> nodes: array<Node>;
+@group(0) @binding(2) var<storage, read> clusters: array<Cluster>;
+@group(0) @binding(3) var<storage, read> instances: array<Instance>;
+@group(0) @binding(4) var<storage, read> queue_in: array<vec2<u32>>;
+@group(0) @binding(5) var<storage, read_write> queue_out: array<vec2<u32>>;
+@group(0) @binding(6) var<storage, read_write> counters: array<atomic<u32>, 20>;
+@group(0) @binding(7) var<storage, read_write> visible: array<vec2<u32>>;
+@group(0) @binding(8) var<uniform> dir: Dir;
+// Arguments de dispatch indirect (0..3 : parcours, 4..7 : rastérisation logicielle), dans un
+// tampon à part : wgpu interdit qu'un tampon soit à la fois lu en indirect et écrit en stockage.
+@group(0) @binding(9) var<storage, read_write> indirect: array<u32, 8>;
+
+fn outside(center: vec3<f32>, radius: f32) -> bool {
+    for (var i = 0; i < 6; i++) {
+        let pl = params.planes[i];
+        if dot(pl.xyz, center) + pl.w < -radius {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn emit_clusters(inst: u32, node: Node, m: mat4x4<f32>, scale: f32) {
+    let cap = params.info2.x;
+    let near = params.lod.z;
+    // Marge du vent : un arbre qui se penche ne doit pas sortir de sa sphère.
+    let sway = 1.0 + params.wind.x * 4.0;
+    for (var k = 0u; k < node.cluster_count; k++) {
+        let ci = node.first_cluster + k;
+        let c = clusters[ci];
+        let center = (m * vec4<f32>(c.sphere.xyz, 1.0)).xyz;
+        let radius = c.sphere.w * scale * sway;
+        if outside(center, radius) {
+            continue;
+        }
+        let d = distance(center, params.camera.xyz);
+        let radius_px = radius * params.camera.w / max(d, near);
+        atomicAdd(&counters[C_TRIS], c.triangles);
+        if radius_px < params.lod.y && d - radius > near * 4.0 {
+            let slot = atomicAdd(&counters[C_SW], 1u);
+            if slot < cap {
+                visible[cap + slot] = vec2<u32>(inst, ci);
+                atomicAdd(&counters[C_SW_TRIS], c.triangles);
+            } else {
+                atomicOr(&counters[C_OVERFLOW], 2u);
+            }
+        } else {
+            let slot = atomicAdd(&counters[C_HW], 1u);
+            if slot < cap {
+                visible[slot] = vec2<u32>(inst, ci);
+            } else {
+                atomicOr(&counters[C_OVERFLOW], 4u);
+            }
+        }
+    }
+}
+
+fn evaluate(inst: u32, node_id: u32) {
+    let node = nodes[node_id];
+    let m = instances[inst].m;
+    let scale = inst_scale(m);
+    let center = (m * vec4<f32>(node.sphere.xyz, 1.0)).xyz;
+    let radius = node.sphere.w * scale * (1.0 + params.wind.x * 4.0);
+    if outside(center, radius) {
+        return;
+    }
+    let d = max(distance(center, params.camera.xyz) - radius, params.lod.z);
+    let err = node.error * scale * params.camera.w / d;
+    if node.level <= params.info.z || err <= params.lod.x || node.child_count == 0u {
+        atomicAdd(&counters[C_NODES], 1u);
+        emit_clusters(inst, node, m, scale);
+        return;
+    }
+    let slot = atomicAdd(&counters[dir.out_slot], node.child_count);
+    if slot + node.child_count > params.info.w {
+        // File pleine : on dessine ce nœud, un peu moins précis, plutôt qu'un trou.
+        atomicOr(&counters[C_OVERFLOW], 1u);
+        atomicAdd(&counters[C_NODES], 1u);
+        emit_clusters(inst, node, m, scale);
+        return;
+    }
+    for (var k = 0u; k < node.child_count; k++) {
+        queue_out[slot + k] = vec2<u32>(inst, node.first_child + k);
+    }
+}
+
+fn thread_index(gid: vec3<u32>, groups: vec3<u32>) -> u32 {
+    return gid.x + gid.y * groups.x * 64u;
+}
+
+@compute @workgroup_size(64)
+fn init_main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = thread_index(gid, groups);
+    let roots = params.info.x;
+    if i >= roots * params.info.y {
+        return;
+    }
+    evaluate(i / roots, i % roots);
+}
+
+@compute @workgroup_size(64)
+fn traverse_main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = thread_index(gid, groups);
+    let count = min(atomicLoad(&counters[dir.in_slot]), params.info.w);
+    if i >= count {
+        return;
+    }
+    let e = queue_in[i];
+    evaluate(e.x, e.y);
+}
+
+fn write_groups(base: u32, items: u32, per_group: u32) {
+    let groups = (items + per_group - 1u) / per_group;
+    let x = min(groups, 65535u);
+    var y = 0u;
+    if x > 0u {
+        y = (groups + x - 1u) / x;
+    }
+    indirect[base] = x;
+    indirect[base + 1u] = y;
+    indirect[base + 2u] = 1u;
+}
+
+@compute @workgroup_size(1)
+fn args_main() {
+    let count = min(atomicLoad(&counters[dir.in_slot]), params.info.w);
+    write_groups(0u, count, 64u);
+    atomicStore(&counters[dir.out_slot], 0u);
+}
+
+@compute @workgroup_size(1)
+fn finalize_main() {
+    let cap = params.info2.x;
+    let sw = min(atomicLoad(&counters[C_SW]), cap);
+    atomicStore(&counters[C_SW], sw);
+    atomicStore(&counters[C_HW], min(atomicLoad(&counters[C_HW]), cap));
+    write_groups(4u, sw, 1u);
+}
