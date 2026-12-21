@@ -295,6 +295,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::talk::defs());
     defs.extend(crate::materials::defs());
     defs.extend(crate::quality::defs());
+    // Phase 63 : debug et performance.
+    defs.extend(crate::debug::defs());
     // Phase 64 : traduction par l'IA, accessibilité.
     defs.extend(crate::locale::defs());
     // Phase 86 : Greffe, les mods.
