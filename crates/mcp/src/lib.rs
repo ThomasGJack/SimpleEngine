@@ -74,6 +74,6 @@ pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handl
 pub use journal::{McpLog, McpLogEntry};
 pub use play::{MAX_PLAY_TICKS, MAX_VIDEO_FRAMES};
 pub use populate::{DEFAULT_KIT_PATH, install_populate};
-pub use server::{McpServer, client_config_snippet};
+pub use server::{McpServer, TOKEN_PLACEHOLDER, client_config_hint, client_config_snippet};
 pub use terrain::TerrainCache;
 pub use tools::{ToolDef, tool_defs};
