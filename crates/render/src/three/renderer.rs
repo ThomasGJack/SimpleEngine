@@ -112,6 +112,17 @@ pub struct AnimationPose {
     pub looping: bool,
 }
 
+/// Phase 84 : image d'un œil d'un rendu stéréo (casque VR). Les deux yeux sont dessinés
+/// l'un après l'autre par le même [`Renderer3d`], chacun dans son propre lot de commandes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StereoEye {
+    /// Caméra commune aux deux yeux (milieu des yeux, champ englobant) : les ombres et
+    /// Lueur la suivent, donc elles sont identiques dans les deux yeux.
+    pub center: Camera3d,
+    /// Second œil : garde l'éclairage global calculé pour le premier.
+    pub second: bool,
+}
+
 /// Tout ce qu'il faut pour dessiner une image 3D.
 #[derive(Debug, Clone)]
 pub struct Frame3d<'a> {
@@ -161,9 +172,17 @@ pub struct Frame3d<'a> {
     pub point_lights: &'a [PointLight],
     /// Position de la sonde de réflexion (phase 20) ; `None` : au centre de la scène.
     pub reflection_probe: Option<ReflectionProbe>,
+    /// Phase 84 : œil d'un rendu stéréo (`None` : image ordinaire).
+    pub stereo: Option<StereoEye>,
 }
 
 impl<'a> Frame3d<'a> {
+    /// Caméra que suivent les effets communs à toute l'image (ombres du soleil, Lueur) :
+    /// celle du milieu des yeux en stéréo, sinon la caméra.
+    fn shared_camera(&self) -> &Camera3d {
+        self.stereo.as_ref().map_or(&self.camera, |s| &s.center)
+    }
+
     /// Image avec la lumière et le fond par défaut.
     #[must_use]
     pub fn new(camera: Camera3d, instances: &'a [ModelInstance]) -> Self {
@@ -189,6 +208,7 @@ impl<'a> Frame3d<'a> {
             ray_traced_shadows: false,
             point_lights: &[],
             reflection_probe: None,
+            stereo: None,
         }
     }
 }
@@ -3383,7 +3403,7 @@ impl Renderer3d {
         // volumes (les ombres RT, les reflets, l'AO et le path tracing gardent toute la scène).
         let reach = (lueur_hw && !rt_shadows && !rt_hybrid && !rt_path).then(|| {
             LueurLayout::around(
-                frame.camera.position,
+                frame.shared_camera().position,
                 settings.lueur.voxel_size,
                 settings.lueur.cascades,
             )
@@ -3437,7 +3457,10 @@ impl Renderer3d {
             );
         }
         // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
-        if lueur_on {
+        // Phase 84 : le second œil garde le résultat du premier.
+        if lueur_on && frame.stereo.is_some_and(|s| s.second) {
+            // Rien à recalculer.
+        } else if lueur_on {
             let lueur_light = LueurLight {
                 sun_dir: light.direction,
                 sun_color: light.color * light.intensity.max(0.0),
@@ -3464,7 +3487,7 @@ impl Renderer3d {
                 gpu,
                 early.as_mut().unwrap_or(&mut *encoder),
                 &settings.lueur,
-                frame.camera.position,
+                frame.shared_camera().position,
                 &lueur_light,
                 (&order, &spheres),
                 self.maille.near(),
@@ -3693,7 +3716,11 @@ impl Renderer3d {
             self.timer
                 .mark(encoder, "passe tardive (verre, décals, particules)");
         }
-        if let Some(targets) = self.post.targets.as_ref() {
+        if frame.stereo.is_some() {
+            // L'image suivante est celle de l'autre œil : une pyramide faite ici y cacherait
+            // des objets visibles de lui seul.
+            self.maille.invalidate_hzb();
+        } else if let Some(targets) = self.post.targets.as_ref() {
             self.maille.build_hzb(
                 &gpu.device,
                 encoder,
@@ -3949,7 +3976,7 @@ impl Renderer3d {
         }
         let cascades = if sun_on {
             lighting::cascades_anchored(
-                &frame.camera,
+                frame.shared_camera(),
                 aspect,
                 sun_dir,
                 (sh.distance, sh.cascades as usize, sh.resolution),
@@ -4131,7 +4158,9 @@ impl Renderer3d {
             self.groups_dirty = true;
         }
 
-        let forward = (frame.camera.target - frame.camera.position).normalize_or(Vec3::NEG_Z);
+        // Repère du choix des cascades : la caméra qui les a placées.
+        let shared = frame.shared_camera();
+        let forward = (shared.target - shared.position).normalize_or(Vec3::NEG_Z);
         let mut cascade_vp = [[[0.0; 4]; 4]; MAX_CASCADES];
         let mut cascade_far = [0.0; 4];
         let mut cascade_texel = [0.0; 4];
@@ -4169,11 +4198,7 @@ impl Renderer3d {
                     0.0
                 },
             ],
-            main_cam_pos: frame
-                .camera
-                .position
-                .extend(cascades.len() as f32)
-                .to_array(),
+            main_cam_pos: shared.position.extend(cascades.len() as f32).to_array(),
             main_cam_fwd: forward
                 .extend(if sh.filter == ShadowFilter::Pcss {
                     1.0

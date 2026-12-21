@@ -1171,6 +1171,30 @@ impl PostSettings {
         s
     }
 
+    /// Phase 84 : ces réglages adaptés à un casque VR. Les deux yeux partagent le même
+    /// moteur de rendu : tout ce qui s'appuie sur l'image précédente (TAA, flou de
+    /// mouvement, occlusion, ray tracing hybride) est coupé, comme les effets d'objectif
+    /// (grain, aberration, profondeur de champ, vignettage) et les reflets en espace écran,
+    /// qui diffèrent d'un œil à l'autre et fatiguent la vue. L'anticrénelage passe par le
+    /// MSAA, plus net de près.
+    #[must_use]
+    pub fn for_vr(&self) -> Self {
+        let mut s = self.clone();
+        s.anti_aliasing = AntiAliasing::None;
+        s.msaa = if s.quality == Quality::Low { 2 } else { 4 };
+        s.motion_blur.enabled = false;
+        s.depth_of_field.enabled = false;
+        s.grain.enabled = false;
+        s.chromatic_aberration.enabled = false;
+        s.vignette.enabled = false;
+        s.ssr.enabled = false;
+        s.culling.occlusion = false;
+        s.ray_tracing.enabled = false;
+        s.myriade.stochastic = false;
+        s.budget.enabled = false;
+        s
+    }
+
     /// Réglages bornés à des valeurs sûres (l'IA peut envoyer n'importe quoi).
     #[must_use]
     pub fn sanitized(&self) -> Self {
