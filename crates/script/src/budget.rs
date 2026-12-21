@@ -16,6 +16,10 @@ use serde::Serialize;
 pub const DEFAULT_SCRIPT_BUDGET: Duration = Duration::from_millis(2);
 /// Budget par défaut de tous les scripts pendant un tick (10 % d'un tick à 20 Hz).
 pub const DEFAULT_SCRIPTS_TICK_BUDGET: Duration = Duration::from_millis(5);
+/// Facteur appliqué aux budgets par défaut dans une compilation de debug, 50 fois plus
+/// lente : les avertissements « script lent » n'y auraient aucun sens (et rempliraient la
+/// console de l'éditeur et les journaux des tests).
+const DEBUG_SLOWDOWN: u32 = if cfg!(debug_assertions) { 50 } else { 1 };
 /// Poids du dernier tick dans la moyenne glissante.
 const EMA: f64 = 0.1;
 
@@ -28,11 +32,12 @@ pub struct ScriptBudget {
     pub per_tick: Duration,
 }
 
+/// Budgets par défaut (multipliés par 50 dans une compilation de debug).
 impl Default for ScriptBudget {
     fn default() -> Self {
         Self {
-            per_script: DEFAULT_SCRIPT_BUDGET,
-            per_tick: DEFAULT_SCRIPTS_TICK_BUDGET,
+            per_script: DEFAULT_SCRIPT_BUDGET * DEBUG_SLOWDOWN,
+            per_tick: DEFAULT_SCRIPTS_TICK_BUDGET * DEBUG_SLOWDOWN,
         }
     }
 }
