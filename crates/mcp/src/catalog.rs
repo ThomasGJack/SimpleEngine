@@ -221,6 +221,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "ragdoll_state",
         ],
     ),
+    ("animation (Pantin)", crate::pantin::TOOLS),
     (
         "personnages",
         &[

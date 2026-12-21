@@ -10,6 +10,8 @@
 //! - [`ragdoll`] : physique verlet des os ([`Ragdoll`]).
 //! - [`active_ragdoll`] : ragdoll actif (phase 33 bis) : se rattrape, protège avec les bras,
 //!   tombe puis se relève ([`ActiveRagdoll`]).
+//! - [`pantin`] : clips créés dans l'éditeur (`.seclip`, phase 80) : clés, courbes, couches,
+//!   IK/FK, miroir, poses, retarget en un clic, export `.glb`, création depuis un texte.
 //! - [`retarget`] : correspondance des noms d'os (Mixamo) et correction des proportions.
 //! - [`emote`] : clips ponctuels par-dessus ([`Emote`]).
 //! - [`interaction`] : interactions à deux, ex. poignée de main ([`Interaction`]).
@@ -29,6 +31,7 @@ pub mod foot_ik;
 pub mod graph;
 pub mod ik;
 pub mod interaction;
+pub mod pantin;
 pub mod pose;
 pub mod ragdoll;
 pub mod retarget;
@@ -42,6 +45,7 @@ pub use emote::Emote;
 pub use error::AnimError;
 pub use eval::{
     PoseResult, entity_joint_positions, entity_palette, evaluate_entity, has_advanced_anim,
+    is_authored_clip,
 };
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
 pub use graph::{
@@ -51,6 +55,7 @@ pub use graph::{
 pub use ik::two_bone_ik;
 pub use interaction::{HANDSHAKE, Interaction};
 pub use interaction::{step_interactions, sync_interaction_clock};
+pub use pantin::{AuthoredClip, CLIP_EXTENSION, CLIP_VERSION, Curve, LayerMode};
 pub use pose::{BoneMask, LocalPose, Trs, palette};
 pub use ragdoll::Ragdoll;
 pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip};

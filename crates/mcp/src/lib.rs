@@ -40,6 +40,7 @@ mod locale;
 mod materials;
 mod model_info;
 mod nav;
+mod pantin;
 mod pixel;
 mod play;
 mod populate;

@@ -58,6 +58,18 @@ pub fn has_advanced_anim(entity: &EntityRef<'_>) -> bool {
         || entity.contains::<Ragdoll>()
         || entity.contains::<Interaction>()
         || entity.contains::<ActiveRagdoll>()
+        || entity
+            .get::<Animator>()
+            .is_some_and(|a| is_authored_clip(&a.clip))
+}
+
+/// `true` si `clip` désigne un clip créé dans l'éditeur (`.seclip`, phase 80) : il est
+/// évalué sur le CPU, le GPU ne connaît que les clips du `.glb`.
+#[must_use]
+pub fn is_authored_clip(clip: &str) -> bool {
+    std::path::Path::new(clip)
+        .extension()
+        .is_some_and(|e| e == crate::pantin::CLIP_EXTENSION)
 }
 
 /// Animation de base + émote, sans IK. `extra` : secondes d'avance (interpolation).
