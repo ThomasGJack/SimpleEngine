@@ -391,6 +391,8 @@ pub struct Renderer3d {
     profile: RenderProfile,
     /// Phase 91 : grille de tri des instances (réutilisée d'une image à l'autre).
     cull_grid: CullGrid,
+    /// Phase 91 : avertissement « tampon d'instances plein » déjà affiché.
+    warned_instances: bool,
 }
 
 /// Phase 91 — Tamis : groupes de dessin de chaque vue, après le tri.
@@ -1636,6 +1638,7 @@ impl Renderer3d {
             timer: GpuTimer::new(&gpu.device, &gpu.queue),
             profile: RenderProfile::default(),
             cull_grid: CullGrid::default(),
+            warned_instances: false,
         })
     }
 
@@ -2937,14 +2940,9 @@ impl Renderer3d {
     ) -> CulledViews {
         let cull = settings.culling.enabled;
         self.cull_grid.build(spheres);
-        let mut lists: Vec<(Vec<u32>, ViewCounts)> = Vec::with_capacity(views.len());
-        for v in views {
-            let mut list = Vec::new();
-            let counts = self
-                .cull_grid
-                .query(spheres, &v.frustum, v.size, cull, &mut list);
-            lists.push((list, counts));
-        }
+        let queries: Vec<(Frustum, SizeTest)> = views.iter().map(|v| (v.frustum, v.size)).collect();
+        let mut lists: Vec<(Vec<u32>, ViewCounts)> =
+            self.cull_grid.query_many(spheres, &queries, cull);
         // Données d'instance des seules instances vues au moins une fois.
         let mut slot_of = vec![u32::MAX; order.len()];
         for (list, _) in &lists {
@@ -3009,12 +3007,48 @@ impl Renderer3d {
             instances: order.len() as u32,
             ..RenderProfile::default()
         };
-        for (v, (list, counts)) in views.iter().zip(lists.iter_mut()) {
+        // Taille maximale du tampon d'instances : au-delà, les vues secondaires (ombres,
+        // sondes) qui ne tiennent plus sont sautées plutôt que de planter.
+        let max_raw = (gpu.device.limits().max_buffer_size
+            / std::mem::size_of::<InstanceRaw>() as u64) as usize;
+        // Segments déjà écrits (vues secondaires de même contenu : un seul segment).
+        let mut written: Vec<(usize, u32)> = Vec::new();
+        for (index, v) in views.iter().enumerate() {
+            let (before, rest) = lists.split_at_mut(index);
+            let Some((list, counts)) = rest.first_mut() else {
+                break;
+            };
+            let counts = *counts;
             if v.kind == ViewKind::Main {
                 sort_by_depth(keys, spheres, frame.camera.position, list);
             }
-            let start = raw.len() as u32;
-            raw.extend(list.iter().map(|&i| base[slot_of[i as usize] as usize]));
+            let same = (v.kind != ViewKind::Main)
+                .then(|| {
+                    written
+                        .iter()
+                        .find(|(w, _)| views[*w].kind != ViewKind::Main && before[*w].0 == *list)
+                        .map(|&(_, start)| start)
+                })
+                .flatten();
+            let start = match same {
+                Some(start) => start,
+                None if raw.len() + list.len() > max_raw && v.kind != ViewKind::Main => {
+                    if !self.warned_instances {
+                        eprintln!(
+                            "[rendu] tampon d'instances plein ({} instances au plus) : des vues d'ombre ou de sonde sont sautées",
+                            max_raw
+                        );
+                        self.warned_instances = true;
+                    }
+                    continue;
+                }
+                None => {
+                    let start = raw.len() as u32;
+                    raw.extend(list.iter().map(|&i| base[slot_of[i as usize] as usize]));
+                    written.push((index, start));
+                    start
+                }
+            };
             let groups = groups_of(order, keys, list, start);
             match v.kind {
                 ViewKind::Main => {

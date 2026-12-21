@@ -201,8 +201,10 @@ pub struct CullGrid {
 
 /// Côté maximal de la grille, en cases.
 const MAX_DIM: usize = 64;
-/// Instances au-delà desquelles un tri se répartit sur plusieurs fils (par tranche).
+/// Travail (instances × vues) au-delà duquel les vues se répartissent sur plusieurs fils.
 const PARALLEL_MIN: usize = 16_384;
+/// Résultat d'une vue avec son indice.
+type Indexed = (usize, (Vec<u32>, ViewCounts));
 /// Côté minimal d'une case, en mètres.
 const MIN_CELL: f32 = 8.0;
 
@@ -294,44 +296,63 @@ impl CullGrid {
                 ..ViewCounts::default()
             };
         }
-        // Grosses scènes : les cases sont réparties entre plusieurs fils.
-        let cells = self.boxes.len();
-        let threads = std::thread::available_parallelism()
-            .map_or(1, std::num::NonZeroUsize::get)
-            .min(8)
-            .min(self.total / PARALLEL_MIN)
-            .clamp(1, cells.max(1));
-        let mut counts = ViewCounts::default();
-        if threads == 1 {
-            counts = self.query_cells(spheres, frustum, size, 0..cells, true, out);
-        } else {
-            let chunk = cells.div_ceil(threads);
-            let parts: Vec<(Vec<u32>, ViewCounts)> = std::thread::scope(|scope| {
-                let handles: Vec<_> = (0..threads)
-                    .map(|t| {
-                        let range = (t * chunk).min(cells)..((t + 1) * chunk).min(cells);
-                        scope.spawn(move || {
-                            let mut part = Vec::new();
-                            let c =
-                                self.query_cells(spheres, frustum, size, range, t == 0, &mut part);
-                            (part, c)
-                        })
-                    })
-                    .collect();
-                handles
-                    .into_iter()
-                    .map(|h| h.join().unwrap_or_default())
-                    .collect()
-            });
-            for (part, c) in parts {
-                out.extend_from_slice(&part);
-                counts.outside += c.outside;
-                counts.small += c.small;
-            }
-        }
+        let mut counts = self.query_cells(spheres, frustum, size, 0..self.boxes.len(), true, out);
         out.sort_unstable();
         counts.kept = out.len() as u32;
         counts
+    }
+
+    /// Plusieurs vues d'un coup : réparties entre les fils du système (une vue entière par
+    /// fil, prise à tour de rôle) quand la scène est grosse. Même résultat qu'en séquentiel.
+    pub fn query_many(
+        &self,
+        spheres: &[Sphere],
+        views: &[(Frustum, SizeTest)],
+        cull: bool,
+    ) -> Vec<(Vec<u32>, ViewCounts)> {
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .min(8)
+            .min(views.len());
+        let one = |&(frustum, size): &(Frustum, SizeTest)| {
+            let mut list = Vec::new();
+            let counts = self.query(spheres, &frustum, size, cull, &mut list);
+            (list, counts)
+        };
+        if threads <= 1 || self.total * views.len() < PARALLEL_MIN {
+            return views.iter().map(one).collect();
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let mut results: Vec<Option<(Vec<u32>, ViewCounts)>> = vec![None; views.len()];
+        let parts: Vec<Vec<Indexed>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..threads)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut done = Vec::new();
+                        loop {
+                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some(view) = views.get(i) else {
+                                break;
+                            };
+                            done.push((i, one(view)));
+                        }
+                        done
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_default())
+                .collect()
+        });
+        for (i, r) in parts.into_iter().flatten() {
+            results[i] = Some(r);
+        }
+        results
+            .into_iter()
+            .zip(views)
+            .map(|(r, v)| r.unwrap_or_else(|| one(v)))
+            .collect()
     }
 
     /// Cases `cells` (et objets libres si `loose`) contre la pyramide, ajoutés à `out`.
@@ -489,16 +510,19 @@ mod tests {
         let mut grid = CullGrid::default();
         grid.build(&spheres);
         let f = Frustum::from_view_proj(camera());
-        let mut out = Vec::new();
-        let counts = grid.query(&spheres, &f, SizeTest::None, true, &mut out);
+        let views = vec![(f, SizeTest::None); 5];
+        let many = grid.query_many(&spheres, &views, true);
         let brute: Vec<u32> = spheres
             .iter()
             .enumerate()
             .filter(|(_, s)| f.sphere(s.center, s.radius) != Side::Outside)
             .map(|(i, _)| i as u32)
             .collect();
-        assert_eq!(out, brute);
-        assert_eq!(counts.kept + counts.outside, spheres.len() as u32);
+        assert_eq!(many.len(), 5);
+        for (out, counts) in &many {
+            assert_eq!(out, &brute);
+            assert_eq!(counts.kept + counts.outside, spheres.len() as u32);
+        }
     }
 
     #[test]
