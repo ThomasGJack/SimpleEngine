@@ -11,7 +11,7 @@ SimpleEngine est un projet communautaire : les issues, idées, corrections et pu
 
 1. Fais un **fork** du dépôt.
 2. Crée une branche depuis `main` : `feat/<sujet>`, `fix/<sujet>` ou `docs/<sujet>`.
-3. Lis [`CLAUDE.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/CLAUDE.md) (règles d'architecture), [`INDEX.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/INDEX.md) (où est quoi) et [`ROADMAP.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md).
+3. Lis [`CLAUDE.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/CLAUDE.md) (règles d'architecture), [`INDEX.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/INDEX.md) (où est quoi) et [`ROADMAP.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md) (règles, vagues et phases à venir ; les phases terminées sont dans [`docs/roadmap-archive.md`](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/roadmap-archive.md)).
 4. Vérifie avant d'envoyer :
    ```bash
    cargo fmt
