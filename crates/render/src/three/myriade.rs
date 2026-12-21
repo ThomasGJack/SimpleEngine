@@ -281,10 +281,12 @@ impl MyriadeStats {
 
 /// Liaison de l'uniforme de Myriade dans le groupe 0 du PBR.
 pub(crate) const PARAMS_BINDING: u32 = 20;
-/// Liaison de la liste des lumières.
-pub(crate) const LIGHTS_BINDING: u32 = 21;
-/// Liaison des grappes (`[début, nombre]` par grappe, puis indices).
-pub(crate) const DATA_BINDING: u32 = 22;
+/// Liaison du tampon unique de Myriade (un seul tampon de stockage : certains GPU n'en
+/// acceptent que 4 par étape de shader) : lumières (8 mots chacune), puis `[début, nombre]`
+/// par grappe, puis les indices.
+pub(crate) const DATA_BINDING: u32 = 21;
+/// Mots réservés aux lumières en tête du tampon.
+const LIGHT_WORDS: usize = MAX_MYRIADE_LIGHTS * 8;
 
 /// Uniforme de Myriade (voir `pbr.wgsl`).
 #[repr(C)]
@@ -311,7 +313,6 @@ struct LightGpu {
 /// Tampons GPU de Myriade (taille fixe : pas de reconstruction des groupes de liaison).
 pub(crate) struct MyriadeGpu {
     params: wgpu::Buffer,
-    lights: wgpu::Buffer,
     data: wgpu::Buffer,
 }
 
@@ -333,15 +334,10 @@ impl MyriadeGpu {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
-            lights: storage(
-                device,
-                "se_render.myriade_lights",
-                MAX_MYRIADE_LIGHTS * std::mem::size_of::<LightGpu>(),
-            ),
             data: storage(
                 device,
-                "se_render.myriade_clusters",
-                (CLUSTER_COUNT * 2 + CLUSTER_INDEX_CAPACITY) * 4,
+                "se_render.myriade_data",
+                (LIGHT_WORDS + CLUSTER_COUNT * 2 + CLUSTER_INDEX_CAPACITY) * 4,
             ),
         }
     }
@@ -370,29 +366,29 @@ impl MyriadeGpu {
             })
             .collect();
         if !raw.is_empty() {
-            queue.write_buffer(&self.lights, 0, bytemuck::cast_slice(&raw));
+            queue.write_buffer(&self.data, 0, bytemuck::cast_slice(&raw));
         }
         let mut data: Vec<u32> = Vec::with_capacity(CLUSTER_COUNT * 2 + clusters.indices.len());
-        let base = (CLUSTER_COUNT * 2) as u32;
+        let base = (LIGHT_WORDS + CLUSTER_COUNT * 2) as u32;
         for h in &clusters.headers {
             data.push(base + h[0]);
             data.push(h[1]);
         }
         data.resize(CLUSTER_COUNT * 2, 0);
         data.extend_from_slice(&clusters.indices);
-        queue.write_buffer(&self.data, 0, bytemuck::cast_slice(&data));
+        queue.write_buffer(
+            &self.data,
+            (LIGHT_WORDS * 4) as wgpu::BufferAddress,
+            bytemuck::cast_slice(&data),
+        );
     }
 
     /// Entrées du groupe 0 du PBR.
-    pub(crate) fn bind_entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {
+    pub(crate) fn bind_entries(&self) -> [wgpu::BindGroupEntry<'_>; 2] {
         [
             wgpu::BindGroupEntry {
                 binding: PARAMS_BINDING,
                 resource: self.params.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: LIGHTS_BINDING,
-                resource: self.lights.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: DATA_BINDING,
@@ -402,8 +398,8 @@ impl MyriadeGpu {
     }
 }
 
-/// Entrées de disposition du PBR pour Myriade (liaisons 20 à 22).
-pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+/// Entrées de disposition du PBR pour Myriade (liaisons 20 et 21).
+pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
     let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -416,10 +412,6 @@ pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     };
     [
         buffer(PARAMS_BINDING, wgpu::BufferBindingType::Uniform),
-        buffer(
-            LIGHTS_BINDING,
-            wgpu::BufferBindingType::Storage { read_only: true },
-        ),
         buffer(
             DATA_BINDING,
             wgpu::BufferBindingType::Storage { read_only: true },
@@ -531,6 +523,12 @@ mod tests {
         assert_eq!(h[1], MAX_LIGHTS_PER_CLUSTER);
         assert_eq!(c.indices[h[0] as usize], 0);
         assert!(c.dropped > 0);
+    }
+
+    #[test]
+    fn shader_uses_the_same_buffer_layout() {
+        let wgsl = include_str!("pbr.wgsl");
+        assert!(wgsl.contains(&format!("MYRIADE_LIGHT_WORDS: u32 = {LIGHT_WORDS}u")));
     }
 
     #[test]

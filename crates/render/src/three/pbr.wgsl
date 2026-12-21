@@ -109,7 +109,7 @@ struct MorphInfo {
 // Phase 70 : Lueur (cache de radiance, champ de la scène, cache monde), liaisons 13 à 19.
 //#lueur
 
-// Phase 71 : Myriade (grappes de lumières, ombres par lancer de rayons), liaisons 20 à 22.
+// Phase 71 : Myriade (grappes de lumières, ombres par lancer de rayons), liaisons 20 et 21.
 struct MyriadeParams {
     // x, y, z : grille ; w : drapeaux (1 actif, 2 tirage au sort, 4 champ de rayons).
     grid: vec4<u32>,
@@ -127,8 +127,18 @@ struct MyriadeLight {
 };
 
 @group(0) @binding(20) var<uniform> myriade: MyriadeParams;
-@group(0) @binding(21) var<storage, read> myriade_lights: array<MyriadeLight>;
-@group(0) @binding(22) var<storage, read> myriade_data: array<u32>;
+// Un seul tampon (limite de 4 tampons de stockage par étape sur certains GPU) : lumières
+// (8 mots chacune), puis [début, nombre] par grappe, puis indices.
+@group(0) @binding(21) var<storage, read> myriade_data: array<u32>;
+const MYRIADE_LIGHT_WORDS: u32 = 32768u;
+
+fn myriade_light(i: u32) -> MyriadeLight {
+    let b = i * 8u;
+    var l: MyriadeLight;
+    l.pos_range = bitcast<vec4<f32>>(vec4<u32>(myriade_data[b], myriade_data[b + 1u], myriade_data[b + 2u], myriade_data[b + 3u]));
+    l.color_shadow = bitcast<vec4<f32>>(vec4<u32>(myriade_data[b + 4u], myriade_data[b + 5u], myriade_data[b + 6u], myriade_data[b + 7u]));
+    return l;
+}
 
 const MYRIADE_MAX_RAYS: u32 = 4u;
 const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
@@ -536,8 +546,9 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, bas
     if cl < 0 {
         return vec3<f32>(0.0);
     }
-    let start = myriade_data[u32(cl) * 2u];
-    let count = myriade_data[u32(cl) * 2u + 1u];
+    let head = MYRIADE_LIGHT_WORDS + u32(cl) * 2u;
+    let start = myriade_data[head];
+    let count = myriade_data[head + 1u];
     let rays = select(0u, min(myriade.shadow.x, MYRIADE_MAX_RAYS), (myriade.grid.w & 4u) != 0u);
     let stochastic = (myriade.grid.w & 2u) != 0u;
     var seed = myriade_hash(u32(frag.x) + u32(frag.y) * 8192u + myriade_hash(myriade.shadow.z));
@@ -548,7 +559,7 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, bas
     var pick_u: array<vec3<f32>, 4>;
     var pick_w: array<f32, 4>;
     for (var k = 0u; k < count; k++) {
-        let light = myriade_lights[myriade_data[start + k]];
+        let light = myriade_light(myriade_data[start + k]);
         let u = point_contrib(light.pos_range, light.color_shadow.rgb, p, n, v, base, metallic, roughness, f0);
         let w = dot(u, LUMA);
         if w <= 0.0 {
