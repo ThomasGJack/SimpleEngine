@@ -169,9 +169,54 @@ impl Ground for se_terrain::Terrain {
     }
 }
 
+/// Le relief volumique de la phase 83 : le véhicule met `reference_y` à son altitude et
+/// roule sur le sol du passage sous les arches, surplombs et dans les tunnels.
+impl Ground for se_terrain::ReliefView {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        se_terrain::ReliefView::height(self, x, z)
+    }
+
+    fn normal(&self, x: f32, z: f32) -> Vec3 {
+        se_terrain::ReliefView::normal(self, x, z)
+    }
+
+    fn water_level(&self, _x: f32, _z: f32) -> Option<f32> {
+        self.relief.water_level
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relief_view_drives_under_an_arch() {
+        let mut r = se_terrain::Relief::flat(
+            "r",
+            Vec3::new(-32.0, -8.0, -32.0),
+            Vec3::new(32.0, 24.0, 32.0),
+            1.0,
+            16,
+            0.0,
+        )
+        .expect("relief");
+        r.sculpt(se_terrain::SculptOp {
+            mode: se_terrain::SculptMode::Add,
+            shape: se_terrain::Shape::Arch {
+                center: [0.0, 0.0, 0.0],
+                span: 8.0,
+                height: 5.0,
+                thickness: 2.0,
+                width: 4.0,
+                yaw_degrees: 0.0,
+            },
+            smooth: 0.0,
+        })
+        .expect("arche");
+        let ground = GroundResource::new(se_terrain::ReliefView::new(std::sync::Arc::new(r), 0.0));
+        assert!(ground.0.height(0.0, 0.0).abs() < 0.1, "route sous l'arche");
+        assert_eq!(water_depth(ground.0.as_ref(), 0.0, 0.0), 0.0);
+    }
 
     #[test]
     fn lake_and_hills() {
