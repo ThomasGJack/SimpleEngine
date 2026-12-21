@@ -35,7 +35,7 @@ fn mod_adds_a_car_and_replaces_a_texture_without_touching_the_pak() {
              start_scene = \"scenes/sprites_1000.sescene\"\n\n[mods]\nenabled = true\n\
              components = [\"Name\", \"Sprite\", \"Transform\"]\n\
              data = [\"scenes/sprites_1000.sescene\"]\nreplaceable = [\"test/smiley_16.png\"]\n\
-             hooks = [\"on_vehicle_spawn\"]\n",
+             hooks = [\"on_vehicle_spawn\"]\npermissions = [\"entities\"]\n",
             assets.display().to_string()
         ),
     );
@@ -75,7 +75,8 @@ fn mod_adds_a_car_and_replaces_a_texture_without_touching_the_pak() {
     write(
         &car.join("mod.toml"),
         "version = 1\nid = \"thomas.voitures\"\nname = \"Voitures\"\nauthors = [\"Thomas\"]\n\
-         mod_version = \"1.0.0\"\n[compat]\ngame = \"demo-mods\"\ngame_version = \">=0.1\"\n",
+         mod_version = \"1.0.0\"\n[compat]\ngame = \"demo-mods\"\ngame_version = \">=0.1\"\n\
+         [permissions]\nrequests = [\"entities\"]\n",
     );
     copy(
         &assets.join("2d/caisse.png"),
@@ -91,6 +92,11 @@ fn mod_adds_a_car_and_replaces_a_texture_without_touching_the_pak() {
             "Name": "voiture",
             "Sprite": {"image": "voitures/voiture.png", "size": [1.5, 0.8], "color": [1, 1, 1, 1]},
             "Transform": {"translation": [0.0, -7.0], "rotation": 0.0, "scale": [1.0, 1.0]}}}}]"#,
+    );
+    // Phase 87 : un script Luau du mod klaxonne au démarrage.
+    write(
+        &car.join("server/main.luau"),
+        "function on_start()\n    entity.create({ Name = \"klaxon\" })\nend\n",
     );
     let (secret, _public) = se_mods::generate_key().unwrap();
     se_mods::sign_mod(&car, &secret).unwrap();

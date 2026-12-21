@@ -28,8 +28,8 @@ pub mod systems;
 
 pub use bots::{ai_input, bot_start};
 pub use components::{
-    InputEdge, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
-    seat_offset,
+    InputEdge, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
+    register_vehicle_components, seat_offset,
 };
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};

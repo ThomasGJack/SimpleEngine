@@ -22,6 +22,18 @@ pub struct GameSource {
     pub assets: PathBuf,
     /// Message pour la console (origine, cache…).
     pub origin: String,
+    /// Phase 87 : mods actifs (scripts Luau) et leur ordre de chargement.
+    pub mods: Option<(Vec<se_mods::ModPackage>, se_mods::LoadOrder)>,
+}
+
+/// Phase 87 : témoin du lancement avec des mods (effacé à la sortie normale).
+static MODS_GUARD: std::sync::OnceLock<se_mods::CrashGuard> = std::sync::OnceLock::new();
+
+/// Sortie normale du jeu : le prochain lancement ne passera pas en mode sans échec.
+pub fn finish_mods() {
+    if let Some(guard) = MODS_GUARD.get() {
+        guard.end();
+    }
 }
 
 impl GameSource {
@@ -55,6 +67,7 @@ impl GameSource {
                 }
             ),
             project: mounted.project,
+            mods: None,
         })
     }
 
@@ -71,6 +84,7 @@ impl GameSource {
             assets,
             origin: format!("projet « {} »", path.display()),
             project,
+            mods: None,
         })
     }
 
@@ -111,6 +125,18 @@ impl GameSource {
             return Ok(Vec::new());
         }
         let cache = paths::cache_dir(&self.project.executable_name()).join("mods");
+        // Phase 87 : mode sans échec si le dernier lancement avec des mods a planté.
+        let guard = se_mods::CrashGuard::new(&cache);
+        if let Some(previous) = guard.previous_crash() {
+            return Ok(vec![format!(
+                "mode sans échec : le dernier lancement avec des mods ({}) s'est arrêté brutalement ;                  aucun mod cette fois, relancer pour réessayer",
+                if previous.is_empty() {
+                    "aucun".to_owned()
+                } else {
+                    previous.join(", ")
+                }
+            )]);
+        }
         let game = se_mods::GameInfo::from_project(&self.project);
         let activation = se_mods::activate(
             &self.assets,
@@ -126,6 +152,15 @@ impl GameSource {
             .map(|r| format!("mod « {} » refusé : {}", r.id, r.reason))
             .collect();
         lines.push(activation.summary());
+        guard.begin(
+            &activation
+                .active
+                .iter()
+                .map(|m| m.id.clone())
+                .collect::<Vec<_>>(),
+        );
+        let _ = MODS_GUARD.set(guard);
+        self.mods = Some((activation.packages.clone(), activation.order.clone()));
         if !activation.active.is_empty() {
             let start = self
                 .scene
@@ -136,6 +171,39 @@ impl GameSource {
             self.scene = self.assets.join(start);
             self.origin
                 .push_str(&format!(", mods posés dans « {} »", self.assets.display()));
+        }
+        Ok(lines)
+    }
+
+    /// Phase 87 : charge les scripts Luau des mods actifs dans leur propre hôte (permissions
+    /// et hooks accordés par `[mods]`) et l'ajoute aux systèmes à pas fixe.
+    ///
+    /// # Errors
+    /// Hôte Luau impossible à créer.
+    pub fn start_mod_scripts(&self, engine: &mut se_core::Engine) -> Result<Vec<String>> {
+        let Some((packages, order)) = &self.mods else {
+            return Ok(Vec::new());
+        };
+        let staging = paths::cache_dir(&self.project.executable_name()).join("mods/scripts");
+        let config = se_mods::ModRuntimeConfig {
+            side: se_mods::ModSide::Server,
+            granted: self.project.mods.permissions.clone(),
+            hooks: self.project.mods.hooks.clone(),
+        };
+        let mut runtime = se_mods::ModRuntime::new(&staging, engine.registry.clone(), config)?;
+        let mut lines: Vec<String> = runtime
+            .load(packages, order)
+            .into_iter()
+            .map(|r| format!("mod « {} » refusé : {}", r.id, r.reason))
+            .collect();
+        if runtime.has_scripts() {
+            lines.push(format!(
+                "scripts des mods : {} (API {})",
+                runtime.active().join(", "),
+                se_mods::MOD_API_VERSION
+            ));
+            engine.world.insert_non_send(runtime);
+            engine.add_fixed_systems(se_mods::run_mods);
         }
         Ok(lines)
     }

@@ -7,7 +7,7 @@ use mlua::{Lua, Table, Value as LuaValue};
 use serde_json::{Map, Number, Value};
 
 /// JSON → Luau. Les tableaux deviennent des séquences (indice 1), les objets des tables.
-pub(crate) fn json_to_lua(lua: &Lua, value: &Value) -> mlua::Result<LuaValue> {
+pub fn json_to_lua(lua: &Lua, value: &Value) -> mlua::Result<LuaValue> {
     Ok(match value {
         Value::Null => LuaValue::Nil,
         Value::Bool(b) => LuaValue::Boolean(*b),
@@ -42,7 +42,7 @@ fn number(n: f64) -> mlua::Result<Value> {
 
 /// Luau → JSON. Une table dont les clés sont 1..n devient un tableau, sinon un objet
 /// (clés texte uniquement). Une table vide devient un tableau vide.
-pub(crate) fn lua_to_json(value: &LuaValue, depth: usize) -> mlua::Result<Value> {
+pub fn lua_to_json(value: &LuaValue, depth: usize) -> mlua::Result<Value> {
     if depth > 32 {
         return Err(mlua::Error::runtime(
             "table trop profonde (plus de 32 niveaux) ou cyclique",
