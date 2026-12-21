@@ -24,7 +24,7 @@ mod field;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use glam::{IVec3, Mat4, Vec3};
+use glam::{IVec2, IVec3, Mat4, Vec3};
 
 pub use field::{FIELD_MAX_RES, MeshField};
 
@@ -123,6 +123,15 @@ impl LueurLayout {
     /// la grille des sondes : ils ne bougent que d'une sonde entière à la fois.
     #[must_use]
     pub fn around(eye: Vec3, voxel_size: f32, count: u32) -> Self {
+        Self::around_ground(eye, voxel_size, count, None)
+    }
+
+    /// Comme [`LueurLayout::around`], mais quand le sol sous la caméra (`ground`, hauteur du
+    /// bas de ce qui est sous l'œil) sort d'un volume par le bas, ce volume descend pour le
+    /// garder, l'œil restant dedans. Caméra haute (6 m) : le sol reste dans le volume fin
+    /// (voxels de 25 cm) au lieu du suivant (1 m), qui dessinait des ombres en escalier.
+    #[must_use]
+    pub fn around_ground(eye: Vec3, voxel_size: f32, count: u32, ground: Option<f32>) -> Self {
         let count = count.clamp(1, LUEUR_MAX_CASCADES);
         let mut cascades = Vec::with_capacity(count as usize);
         let mut voxel = voxel_size.max(0.01);
@@ -133,7 +142,12 @@ impl LueurLayout {
                 LUEUR_FIELD_DIMS[1] as f32,
                 LUEUR_FIELD_DIMS[2] as f32,
             ) * voxel;
-            let wanted = eye - extent * Vec3::new(0.5, 0.4, 0.5);
+            let mut wanted = eye - extent * Vec3::new(0.5, 0.4, 0.5);
+            if let Some(g) = ground.filter(|g| g.is_finite()) {
+                // Au plus 80 % du volume sous l'œil (le calage sur les sondes descend encore
+                // d'au plus 1/8 : l'œil reste dedans).
+                wanted.y = wanted.y.min((g - spacing).max(eye.y - extent.y * 0.8));
+            }
             let base = (wanted / spacing).floor();
             let base = if base.is_finite() { base } else { Vec3::ZERO };
             cascades.push(LueurCascade {
@@ -320,6 +334,8 @@ pub(crate) struct LueurRenderer {
     hardware: Option<Variant>,
     layout: Option<LueurLayout>,
     scene_hash: u64,
+    /// Sol sous la caméra : (empreinte de la scène, case de 4 m de l'œil, hauteur).
+    ground: Option<(u64, IVec2, Option<f32>)>,
     frame: u32,
     stats: LueurStats,
     /// Vue de diagnostic : `SE_LUEUR_DEBUG=1` irradiance indirecte seule, `2` cache monde.
@@ -853,6 +869,7 @@ impl LueurRenderer {
             hardware,
             layout: None,
             scene_hash: 0,
+            ground: None,
             frame: 0,
             fast_time: 0.0,
             debug_view: match std::env::var("SE_LUEUR_DEBUG").as_deref() {
@@ -967,7 +984,6 @@ impl LueurRenderer {
             self.res = Some(Resources::new(device));
         }
         self.upload_fields(gpu);
-        let layout = LueurLayout::around(eye, settings.voxel_size, settings.cascades);
 
         // Instances assemblées : opaques, non animées, avec un champ.
         let mut hasher = DefaultHasher::new();
@@ -1005,6 +1021,9 @@ impl LueurRenderer {
         }
         let scene_hash = hasher.finish();
         let scene_changed = scene_hash != self.scene_hash || created;
+        let ground = Self::ground_under(&mut self.ground, eye, scene_hash, &included);
+        let layout =
+            LueurLayout::around_ground(eye, settings.voxel_size, settings.cascades, ground);
         let mut dirty = 0u32;
         for (c, cascade) in layout.cascades.iter().enumerate() {
             let moved = self
@@ -1487,6 +1506,34 @@ impl LueurRenderer {
     }
 
     /// Envoie les champs des modèles au GPU (après un chargement).
+    /// Bas de ce qui est sous l'œil (boîtes des instances qui couvrent sa position en x, z),
+    /// recalculé quand la scène change ou que l'œil change de case de 4 m.
+    fn ground_under(
+        cache: &mut Option<(u64, IVec2, Option<f32>)>,
+        eye: Vec3,
+        scene_hash: u64,
+        included: &[(&ModelInstance, &FieldSlot)],
+    ) -> Option<f32> {
+        let cell = IVec2::new((eye.x / 4.0).floor() as i32, (eye.z / 4.0).floor() as i32);
+        if let Some((hash, c, ground)) = *cache
+            && hash == scene_hash
+            && c == cell
+        {
+            return ground;
+        }
+        let mut ground: Option<f32> = None;
+        for (instance, slot) in included {
+            let f = &slot.field;
+            let size = Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel;
+            let (lo, hi) = world_box(&instance.transform, f.origin, f.origin + size);
+            if lo.y < eye.y && lo.x <= eye.x && eye.x <= hi.x && lo.z <= eye.z && eye.z <= hi.z {
+                ground = Some(ground.map_or(lo.y, |g: f32| g.min(lo.y)));
+            }
+        }
+        *cache = Some((scene_hash, cell, ground));
+        ground
+    }
+
     fn upload_fields(&mut self, gpu: &GpuContext) {
         if !self.fields_dirty {
             return;
@@ -1578,6 +1625,35 @@ mod tests {
         // Bornes : 1 à 3 volumes.
         assert_eq!(LueurLayout::around(eye, 0.25, 9).cascades.len(), 3);
         assert_eq!(LueurLayout::around(eye, 0.25, 0).cascades.len(), 1);
+    }
+
+    #[test]
+    fn high_camera_keeps_the_ground_in_the_fine_volume() {
+        let eye = Vec3::new(2.2, 6.0, -60.0);
+        // Sans sol : le volume fin (8 m de haut) s'arrête 3,2 m sous l'œil.
+        let plain = LueurLayout::around(eye, 0.25, 2);
+        assert!(!plain.cascades[0].contains(Vec3::new(2.2, 0.0, -60.0)));
+        let layout = LueurLayout::around_ground(eye, 0.25, 2, Some(-0.2));
+        for (i, c) in layout.cascades.iter().enumerate() {
+            assert!(c.contains(eye), "cascade {i} ne contient pas l'œil");
+            assert!(
+                c.contains(Vec3::new(2.2, 0.0, -60.0)),
+                "cascade {i} sans le sol"
+            );
+            let snapped = c.origin / c.spacing();
+            assert!((snapped - snapped.round()).abs().max_element() < 1e-4);
+        }
+        // Caméra au sol : rien ne change.
+        let walker = Vec3::new(2.2, 1.7, -60.0);
+        assert_eq!(
+            LueurLayout::around_ground(walker, 0.25, 3, Some(-0.2)),
+            LueurLayout::around(walker, 0.25, 3)
+        );
+        // Sol très bas (vue aérienne) : le volume descend au plus, l'œil reste dedans.
+        let high = Vec3::new(0.0, 40.0, 0.0);
+        for c in LueurLayout::around_ground(high, 0.25, 3, Some(0.0)).cascades {
+            assert!(c.contains(high));
+        }
     }
 
     #[test]

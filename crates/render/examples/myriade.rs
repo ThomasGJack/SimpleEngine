@@ -252,9 +252,12 @@ fn settings(o: &Options) -> Result<PostSettings> {
                 .as_object()
                 .map(|m| m.keys().cloned().collect())
                 .unwrap_or_default();
-            node = node
-                .get_mut(key)
-                .with_context(|| format!("--set {path} : « {key} » inconnu, champs : {}", keys.join(", ")))?;
+            node = node.get_mut(key).with_context(|| {
+                format!(
+                    "--set {path} : « {key} » inconnu, champs : {}",
+                    keys.join(", ")
+                )
+            })?;
         }
         *node = value.clone();
     }
