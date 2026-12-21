@@ -6,6 +6,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Corrigé
+- `se_ui` compile de nouveau sans sa feature `render` (cassé par la phase 64, ce qui empêchait `cargo test -p se_mcp`) : les filtres de couleur d'accessibilité passent dans le petit crate sans GPU `se_color`, réexporté par `se_render`.
+
 ### Ajouté
 - **Phase 85 — Sillage, enregistrements de trajets.** Enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour les missions et les poursuites : véhicules, PNJ, hélicoptères (inclinés dans les virages), caméras de cinématique. Nouveau format `.setrail` (JSON lisible, un échantillon par tick). Trois façons de rejouer au serveur, de façon déterministe : `exact` (à l'identique), `inputs` (état de départ puis entrées dans la physique du véhicule), `mixed` (suit le trajet, contourne un obstacle puis rejoint le trajet). L'IA génère un trajet par points de passage ou en enregistre un via MCP : `trail_create`, `trail_record_start`, `trail_record_stop`, `trail_play`, `trail_stop`, `trail_info` (annulables). Validé : une poursuite rejouée à l'identique sur deux clients, obstacle évité puis trajet rejoint.
 - **Phase 80 — Pantin, animer dans l'éditeur.** Clips `.seclip` (texte) : clés sur les os (rotation, translation), courbes par clé (linéaire, palier, douce, entrée/sortie, Bézier), couches override ou additives avec poids et masque d'os, IK/FK animable sur les chaînes à deux os, miroir gauche/droite, poses enregistrées, retarget en un clic (aussi vers un squelette Mixamo), import d'un clip glTF pour le corriger, création depuis un texte (« salue de la main, fait une révérence puis applaudit »). Un `Animator` dont le clip est un `.seclip` le joue en jeu (relu à chaud) ; export dans un `.glb` (jeu, Blender). Timeline unifiée : le clip se place dans une cinématique `.secine`. Panneau « Pantin » dans l'éditeur et 14 outils MCP `pantin_*`.

@@ -4775,6 +4775,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_color"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "se_combat"
 version = "0.1.0"
 dependencies = [
@@ -5129,6 +5136,7 @@ dependencies = [
  "naga",
  "pollster",
  "se_anim",
+ "se_color",
  "se_shader",
  "serde",
  "serde_json",
@@ -5254,6 +5262,7 @@ dependencies = [
  "anyhow",
  "bevy_ecs",
  "glam 0.34.3",
+ "se_color",
  "se_render",
  "serde",
  "serde_json",
