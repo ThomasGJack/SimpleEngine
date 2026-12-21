@@ -139,7 +139,16 @@ const GROUPS: &[(&str, &[&str])] = &[
             "ui_import_template",
         ],
     ),
-    ("éditeur", &["select_entity", "focus_view", "clear_console"]),
+    (
+        "éditeur",
+        &[
+            "select_entity",
+            "focus_view",
+            "clear_console",
+            "restore_autosave",
+            "discard_autosave",
+        ],
+    ),
     (
         "collaboration",
         &[

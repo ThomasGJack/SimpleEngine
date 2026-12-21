@@ -49,6 +49,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Fichier",
         mcp: tools(&["save_scene"]),
     },
+    // Fenêtres « Modifications non enregistrées » et « Sauvegarde automatique trouvée »
+    EditorAction {
+        label: "Ne pas enregistrer",
+        place: "Fenêtre Modifications non enregistrées",
+        mcp: tools(&["new_scene", "load_scene", "discard_autosave"]),
+    },
+    EditorAction {
+        label: "Restaurer",
+        place: "Fenêtre Sauvegarde automatique trouvée",
+        mcp: tools(&["restore_autosave"]),
+    },
+    EditorAction {
+        label: "Ignorer et supprimer",
+        place: "Fenêtre Sauvegarde automatique trouvée",
+        mcp: tools(&["discard_autosave"]),
+    },
     // Menu Édition + barre d'outils
     EditorAction {
         label: "Annuler",
