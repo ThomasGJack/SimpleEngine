@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Corrigé
+- **Myriade (phase 71) en haut et ultra.** Plus de disques à bord net sur les murs (ellipse sur la face rose de la démo) ni de taches noires crénelées au sol des ruelles : la pénombre des ombres par rayon suit maintenant la taille réelle de la lampe (elle supposait une lampe de plus d'un mètre), la garde autour des lampes est progressive et le mur où est fixée une lampe n'est plus un obstacle. Caméra haute : le volume fin de Lueur descend pour garder le sol, fini les ombres en escalier (voxels de 1 m). Chaque lumière ne va plus que dans les grappes que sa sphère touche (jusqu'à 15 lumières par grappe au lieu de 81 dans la démo) et les cubemaps d'ombre ne sont plus lues hors de portée. Exemple `myriade` : `--set chemin=valeur` pour isoler le coût d'un réglage, `--eye-height`, temps GPU moyen.
 - `se_ui` compile de nouveau sans sa feature `render` (cassé par la phase 64, ce qui empêchait `cargo test -p se_mcp`) : les filtres de couleur d'accessibilité passent dans le petit crate sans GPU `se_color`, réexporté par `se_render`.
 
 ### Ajouté
