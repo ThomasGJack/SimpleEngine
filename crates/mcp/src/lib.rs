@@ -41,6 +41,7 @@ mod materials;
 mod model_info;
 mod nav;
 mod pixel;
+mod platform;
 mod play;
 mod populate;
 mod proc;

@@ -4870,6 +4870,7 @@ dependencies = [
  "se_input",
  "se_nav",
  "se_pixel",
+ "se_platform",
  "se_populate",
  "se_proc",
  "se_render",
@@ -4973,6 +4974,8 @@ dependencies = [
 name = "se_platform"
 version = "0.1.0"
 dependencies = [
+ "bevy_ecs",
+ "serde",
  "steamworks",
  "thiserror 2.0.21",
 ]
