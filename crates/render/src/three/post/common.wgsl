@@ -100,6 +100,15 @@ fn view_pos(uv: vec2<f32>, depth: f32) -> vec3<f32> {
     return v.xyz / v.w;
 }
 
+// Phase 96 : Z caméra d'une profondeur NDC, sans multiplication de matrice (perspective :
+// z = -P32 / (ndc + P22) ; projection orthographique : repli sur `view_pos`).
+fn view_z(uv: vec2<f32>, depth: f32) -> f32 {
+    if abs(post.proj[2][3]) > 0.5 {
+        return -post.proj[3][2] / (depth + post.proj[2][2]);
+    }
+    return view_pos(uv, depth).z;
+}
+
 fn world_pos(uv: vec2<f32>, depth: f32) -> vec3<f32> {
     let w = post.inv_view_proj * ndc_of(uv, depth);
     return w.xyz / w.w;

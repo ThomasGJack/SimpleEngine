@@ -29,7 +29,7 @@ fn ssr(uv: vec2<f32>, depth: f32, n_world: vec3<f32>, roughness: f32) -> vec4<f3
             prev_t = t;
             continue;
         }
-        let scene_z = view_pos(proj.xy, scene_depth).z;
+        let scene_z = view_z(proj.xy, scene_depth);
         let thickness = max(step_len * 1.5, 0.2);
         if scene_z > q.z && scene_z - q.z < thickness {
             // Affinage binaire entre le pas précédent et celui-ci.
@@ -39,7 +39,7 @@ fn ssr(uv: vec2<f32>, depth: f32, n_world: vec3<f32>, roughness: f32) -> vec4<f3
                 let mid = (lo + hi) * 0.5;
                 let m = p + r * mid;
                 let mp = project_view(m);
-                let mz = view_pos(mp.xy, depth_at(mp.xy)).z;
+                let mz = view_z(mp.xy, depth_at(mp.xy));
                 if mz > m.z {
                     hi = mid;
                 } else {
@@ -83,7 +83,7 @@ fn contact_shadow(uv: vec2<f32>, depth: f32) -> f32 {
         if scene_depth >= 1.0 {
             continue;
         }
-        let scene_z = view_pos(proj.xy, scene_depth).z;
+        let scene_z = view_z(proj.xy, scene_depth);
         // Occulté si la surface est devant le rayon, sur une épaisseur limitée.
         let delta = scene_z - q.z;
         if delta > 0.02 && delta < 0.4 {
@@ -101,14 +101,14 @@ fn ao_upsample(uv: vec2<f32>, depth: f32) -> f32 {
     let p = uv * dims - 0.5;
     let base = floor(p);
     let f = p - base;
-    let z = view_pos(uv, depth).z;
+    let z = view_z(uv, depth);
     var sum = 0.0;
     var weight = 0.0;
     for (var i = 0; i < 4; i++) {
         let o = vec2<f32>(f32(i & 1), f32(i >> 1u));
         let texel = clamp(base + o, vec2<f32>(0.0), dims - 1.0);
         let tuv = (texel + 0.5) / dims;
-        let tz = view_pos(tuv, depth_at(tuv)).z;
+        let tz = view_z(tuv, depth_at(tuv));
         let bw = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y);
         let w = (bw + 1e-3) / (1.0 + abs(tz - z) * 16.0 / max(abs(z), 1.0));
         sum += textureLoad(aux1_tex, vec2<i32>(texel), 0).r * w;
