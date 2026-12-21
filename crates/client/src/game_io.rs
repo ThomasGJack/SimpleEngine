@@ -36,6 +36,9 @@ pub struct GameIo {
     last_check: Instant,
     /// Messages pour la console (chargement, sons illisibles…).
     pub messages: Vec<String>,
+    /// Réglages d'accessibilité du projet (`assets/accessibility.toml`, relu à chaud) :
+    /// filtre daltonisme appliqué par la fenêtre, échelle des textes de l'UI…
+    pub accessibility: se_ui::AccessibilitySettings,
 }
 
 impl GameIo {
@@ -52,6 +55,7 @@ impl GameIo {
             stamp: None,
             last_check: Instant::now(),
             messages: Vec::new(),
+            accessibility: se_ui::AccessibilitySettings::default(),
         };
         io.stamp = io.files_stamp();
         io.reload(world);
@@ -96,6 +100,20 @@ impl GameIo {
                 Err(err) => self.messages.push(err.to_string()),
             }
         }
+        let a11y_path = self.assets.join(se_ui::ACCESSIBILITY_FILE);
+        if a11y_path.exists() {
+            match se_ui::AccessibilitySettings::load_or_default(&a11y_path) {
+                Ok(settings) => {
+                    self.messages.push(format!(
+                        "accessibilité : texte ×{}, filtre {}",
+                        settings.text_scale,
+                        settings.color_filter.name()
+                    ));
+                    self.accessibility = settings;
+                }
+                Err(err) => self.messages.push(err.to_string()),
+            }
+        }
         if !world.contains_resource::<ScriptAudio>() {
             world.insert_resource(ScriptAudio::default());
         }
@@ -114,11 +132,12 @@ impl GameIo {
         }
     }
 
-    /// Date de modification la plus récente d'`input.toml` et des traductions.
+    /// Date de modification la plus récente d'`input.toml`, des traductions et de l'accessibilité.
     fn files_stamp(&self) -> Option<SystemTime> {
         let mut files = vec![
             self.assets.join(INPUT_FILE),
             self.assets.join(MUSIC_CONFIG_FILE),
+            self.assets.join(se_ui::ACCESSIBILITY_FILE),
         ];
         if let Ok(entries) = std::fs::read_dir(self.assets.join(I18N_DIR)) {
             files.extend(entries.filter_map(Result::ok).map(|e| e.path()));

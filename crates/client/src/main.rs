@@ -1091,6 +1091,8 @@ impl App {
             }
             self.camera_fitted = true;
         }
+        // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
+        renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
         let labels = client::hud::visible_labels(&mut self.engine);
         let size = renderer.size();
         sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);

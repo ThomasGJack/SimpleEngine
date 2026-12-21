@@ -6,7 +6,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use se_i18n::{LOCALE_VERSION, LocaleFile, Translator};
+use se_i18n::{LocaleFile, Translator};
 use se_input::{Binding, InputMap, key_names, pad_axis_names, pad_button_names};
 use serde_json::{Map, Value, json};
 
@@ -284,12 +284,7 @@ fn set_translation(assets: &Path, args: &Map<String, Value>) -> Out {
                 "la langue « {language} » n'existe pas encore : donner `name` (nom affiché, ex. « Español ») pour créer {rel}/{language}.json"
             )
         })?;
-        LocaleFile {
-            version: LOCALE_VERSION,
-            language: language.to_owned(),
-            name: name.to_owned(),
-            strings: std::collections::BTreeMap::new(),
-        }
+        LocaleFile::new(language, name)
     };
     if let Some(old) = file.strings.get(key)
         && old != text

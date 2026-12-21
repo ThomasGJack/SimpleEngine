@@ -130,6 +130,8 @@ asefile = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 tracing-tracy = "0.12"
+# Phase 64 : langue de l'interface du système (Windows, macOS ; Linux par variables d'environnement)
+sys-locale = "0.3"
 # Phase 35 (paquets réseau) et 60 (pipeline d'assets : KTX2, archives, PSD) : zstd
 zstd = { version = "0.14", default-features = false }
 psd = "0.3"

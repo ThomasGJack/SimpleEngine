@@ -74,6 +74,14 @@ struct SpriteInstance {
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct CameraUniform {
     view_proj: [[f32; 4]; 4],
+    /// Matrice de couleur (accessibilité), colonnes complétées à 4 (alignement WGSL `mat3x3`).
+    color_matrix: [[f32; 4]; 3],
+}
+
+/// Matrice 3×3 (lignes) → colonnes WGSL alignées sur 16 octets.
+fn matrix_columns(m: &[[f32; 3]; 3]) -> [[f32; 4]; 3] {
+    let col = |c: usize| [m[0][c], m[1][c], m[2][c], 0.0];
+    [col(0), col(1), col(2)]
 }
 
 /// Suite de sprites consécutifs partageant texture et filtrage : un seul appel de dessin.
@@ -105,6 +113,15 @@ fn build_batches(sprites: &[Sprite], default_filter: TextureFilter) -> Vec<Batch
     batches
 }
 
+const IDENTITY_MATRIX: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+fn apply_matrix_f64(m: &[[f32; 3]; 3], c: [f64; 3]) -> [f64; 3] {
+    let row = |r: &[f32; 3]| {
+        (f64::from(r[0]) * c[0] + f64::from(r[1]) * c[1] + f64::from(r[2]) * c[2]).clamp(0.0, 1.0)
+    };
+    [row(&m[0]), row(&m[1]), row(&m[2])]
+}
+
 const QUAD_CORNERS: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
@@ -126,6 +143,9 @@ pub struct SpriteRenderer {
     default_filter: TextureFilter,
     /// Couleur de fond (RGBA linéaire).
     pub clear_color: [f64; 4],
+    /// Matrice de couleur appliquée à toute l'image (lignes, RGB linéaire) : filtres
+    /// daltonisme, niveaux de gris… Identité par défaut. Voir [`crate::ColorFilter`].
+    pub color_matrix: [[f32; 3]; 3],
 }
 
 impl SpriteRenderer {
@@ -142,7 +162,7 @@ impl SpriteRenderer {
             label: Some("se_render.camera_layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -244,6 +264,7 @@ impl SpriteRenderer {
             label: Some("se_render.camera_buffer"),
             contents: bytemuck::bytes_of(&CameraUniform {
                 view_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
+                color_matrix: matrix_columns(&IDENTITY_MATRIX),
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
@@ -281,6 +302,7 @@ impl SpriteRenderer {
             textures: Vec::new(),
             default_filter: TextureFilter::default(),
             clear_color: [0.05, 0.05, 0.08, 1.0],
+            color_matrix: IDENTITY_MATRIX,
         }
     }
 
@@ -409,6 +431,7 @@ impl SpriteRenderer {
         let aspect = target_size.0.max(1) as f32 / target_size.1.max(1) as f32;
         let uniform = CameraUniform {
             view_proj: camera.view_projection(aspect).to_cols_array_2d(),
+            color_matrix: matrix_columns(&self.color_matrix),
         };
         gpu.queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -432,7 +455,10 @@ impl SpriteRenderer {
                 .write_buffer(&self.instances, 0, bytemuck::cast_slice(&instances));
         }
 
+        // Le fond passe par la même matrice que les sprites (mélange alpha linéaire :
+        // filtrer chaque sprite revient à filtrer l'image finale).
         let [r, g, b, a] = self.clear_color;
+        let [r, g, b] = apply_matrix_f64(&self.color_matrix, [r, g, b]);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.sprite_pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -514,6 +540,7 @@ mod tests {
     fn instance_layout_matches_shader() {
         // 2 + 2 + 4 + 2 flottants, sans rembourrage.
         assert_eq!(std::mem::size_of::<SpriteInstance>(), 56);
-        assert_eq!(std::mem::size_of::<CameraUniform>(), 64);
+        // mat4x4 (64) + mat3x3 WGSL (3 colonnes de 16 octets).
+        assert_eq!(std::mem::size_of::<CameraUniform>(), 112);
     }
 }
