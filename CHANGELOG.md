@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Corrigé
+- Le jeton MCP n'apparaît plus en clair dans la console du serveur, du client et de l'éditeur (et donc plus dans `journalctl`) : la commande « claude mcp add » affichée porte `JETON` et indique le fichier `mcp.toml` où lire le vrai jeton (`se_mcp::client_config_hint`).
 - `se_ui` compile de nouveau sans sa feature `render` (cassé par la phase 64, ce qui empêchait `cargo test -p se_mcp`) : les filtres de couleur d'accessibilité passent dans le petit crate sans GPU `se_color`, réexporté par `se_render`.
 
 ### Ajouté

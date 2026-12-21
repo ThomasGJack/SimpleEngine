@@ -196,7 +196,7 @@ Test de validation : `crates/script/tests/hot_reload.rs`. Phase 58 : `crates/scr
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `server` | `crates/mcp/src/server.rs` | `McpServer` (`start_http`, `start_stdio`, `start_http_with_tools`, `start_stdio_with_tools` (outils propres à une application, ex. le serveur de jeu), `addr`, `url`, `stop`, champ `requests`), `client_config_snippet` | `rmcp` + `axum` dans un fil `tokio` ; jeton vérifié avant le protocole ; permissions par outil |
+| `server` | `crates/mcp/src/server.rs` | `McpServer` (`start_http`, `start_stdio`, `start_http_with_tools`, `start_stdio_with_tools` (outils propres à une application, ex. le serveur de jeu), `addr`, `url`, `stop`, champ `requests`), `client_config_snippet`, `client_config_hint` + `TOKEN_PLACEHOLDER` (même commande, jeton masqué, pour la console et les journaux) | `rmcp` + `axum` dans un fil `tokio` ; jeton vérifié avant le protocole ; permissions par outil |
 | `dispatch` | `crates/mcp/src/dispatch.rs` | `handle_request`, `ToolContext`, `RunState`, `ScreenshotRequest`, `ScreenshotFn` | Exécution des outils sur le fil du moteur ; modifications via `CommandHistory` (source `Mcp`) |
 | `tools` | `crates/mcp/src/tools.rs` | `tool_defs`, `ToolDef` | Nom, description, schéma JSON, permission de chaque outil |
 | `bridge` | `crates/mcp/src/bridge.rs` | `McpRequest`, `ToolContent` (`Text`, `Json`, `Png`), `ToolReply` | Messages fil MCP ↔ fil moteur |
