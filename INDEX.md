@@ -43,7 +43,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `admin` (paquet `se_admin`) | Administration : rôles, sanctions, historique (rollback), alertes Discord, métriques Prometheus, console web | 39 | Phase 39 faite |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
 | `debug` (paquet `se_debug`) | Profileur CPU/GPU, Tracy (feature `tracy`), rapports de crash `.secrash`, golden images, régressions de perf `.seperf` | 63 | Phase 63 faite |
-| `character` (paquet `se_character`) | Personnages modulaires (sans GPU) : catalogue, `Character` / `.secharacter`, lip sync, réglage `Cloth` ; `Figure` / `.sefigure` (personnage réaliste) | 32, 77 | Phases 32 et 77 faites |
+| `character` (paquet `se_character`) | Personnages modulaires (sans GPU) : catalogue, `Character` / `.secharacter`, lip sync, réglage `Cloth` ; `Figure` / `.sefigure` (personnage réaliste) ; capture faciale Miroir (`FaceClip` / `.seface`) | 32, 77, 78 | Phases 32, 77 et 78 faites |
 | `cloth` (paquet `se_cloth`) | Tissu simulé : énergie + NeDO (poids réels) ou repli classique, CPU (référence) et WGSL | 32 | Phase 32 faite |
 | `shard` (paquet `se_shard`) | Sharding : zones sur plusieurs serveurs, transferts invisibles, fantômes, instances | 34 | Phase 34 faite (`.secluster`, hystérésis, fantômes, instances à la demande, 6 outils MCP) |
 | `gameplay` (paquet `se_gameplay`) | Gameplay prêt à l'emploi des ressources officielles : transactions atomiques, actions = fonctions Luau = outils MCP | 48–54 | Phases 48-49 faites (inventaire, fabrication, boutiques, échanges, grand livre + audit ; quêtes, dialogues, compétences, métiers) |
@@ -56,7 +56,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `agents` (paquet `se_agents`) | Agents IA spécialisés, branches de scène, sessions rejouables, coût en tokens, mode nuit, passerelle MCP de flotte (OAuth) | 45 | Phase 45 faite |
 | `gen` (paquet `se_gen`) | Génération de contenu : texte / image → 3D (retopologie, UV, LOD, squelette), textures, sons, musique, voix, guide de style | 46 | Phase 46 faite |
 | `gamegen` (paquet `se_gamegen`) | Un jeu en une conversation : modèles de projets (MMO, survie, RP, life, ferme), niveau, PNJ, quêtes, économie équilibrée, script serveur Luau généré | 47 | Phase 47 faite |
-| `terrain` (paquet `se_terrain`) | Terrain : heightmap sculptable, couches peintes, bruit + érosion, recette ou texte → terrain, routes/rivières par splines, grottes, cuisson `.glb` | 26 | Phase 26 faite (`.seterrain`, région 2 km × 2 km créée par l'IA via MCP) |
+| `terrain` (paquet `se_terrain`) | Terrain : heightmap sculptable, couches peintes, bruit + érosion, recette ou texte → terrain, routes/rivières par splines, grottes, cuisson `.glb` ; **Relief** (terrain volumique : arches, surplombs, tunnels) | 26, 83 | Phases 26 et 83 faites (`.seterrain`, `.serelief`, région 2 km × 2 km avec arches et tunnel traversée à pied et en véhicule) |
 | `vehicle` (paquet `se_vehicle`) | Véhicules et montures : voiture, moto, bateau, avion, cheval ; physique serveur déterministe + prédiction du conducteur | 30 | Phase 30 faite (`.sevehicle`, 100 véhicules en réseau fluides à 150 ms) |
 | `xr` (paquet `se_xr`) | Immersion : réalité virtuelle (poses, rendu stéréo, casque simulé, manettes sur `se_input`, confort, saisie à la main) et joueurs VR en réseau | 84 | Phase 84, partie 1 faite (joueur VR et joueur PC se voient et échangent un objet) ; reste le runtime OpenXR et l'affichage dans un vrai casque |
 | `world` (paquet `se_world`) | Streaming de monde (World Partition) : tuiles, chargement asynchrone, intérieurs, instances, plusieurs cartes | 27 | Phase 27 faite (`.seworld`, `WorldStreamer`, traversée de 16 km² validée) |
@@ -288,6 +288,11 @@ Pur CPU. Repère : x = est, z = sud (nord = −z), y = haut, 1 u = 1 m.
 | `component` | `crates/terrain/src/component.rs` | `TerrainComponent`, `TERRAIN_COMPONENT`, `register_terrain_components` | Composant « Terrain » (enregistré dans l'éditeur et le client) |
 | `stream` | `crates/terrain/src/stream.rs` | `TerrainTileLoader` (`new`, `chunks_in`) | Branche les chunks cuits dans le streaming `se_world` (`WorldStreamer::add_loader`) : entités régénérables `Name` + `Transform3d` + `Model3d` par tuile |
 | `error` | `crates/terrain/src/error.rs` | `TerrainError` | Erreurs lisibles |
+| `relief` | `crates/terrain/src/relief/mod.rs` | `Relief` (`flat`, `from_terrain`, `sculpt`, `density`, `is_solid`, `ground_below`, `top_height`, `normal_at`, `chunk_grid`, `chunk_bounds`, `chunks_touching`, `load`, `save`), `ReliefBase`, `ChunkKey`, `ReliefView` (sol 2D à une altitude de référence), `RELIEF_VERSION`, `RELIEF_EXTENSION` | Phase 83 **Relief** : terrain volumique (densité 3D = sol de base + sculptures), surplombs, arches, falaises, tunnels ; conversion depuis la heightmap |
+| `relief::shape` | `crates/terrain/src/relief/shape.rs` | `Shape` (`Sphere`, `Capsule`, `Box`, `Arch`), `SculptMode`, `SculptOp`, `smooth_min` | Formes de sculpture (distance signée), ajout ou creusement avec fondu |
+| `relief::mesher`, `relief::bake` | `crates/terrain/src/relief/mesher.rs`, `bake.rs` | `relief_chunk_mesh`, `relief_column_mesh`, `bake_relief`, `bake_relief_columns`, `RELIEF_MATERIAL_COLOR` | Surface Nets par morceau (coutures étanches), cuisson `.glb` par colonne au format `BakedChunk` (streaming `TerrainTileLoader`) |
+
+Validation phase 83 : `crates/terrain/tests/relief_region.rs` (région 2 km × 2 km avec arches, surplomb, tunnel et falaise, traversée à pied et en véhicule sans trou ni saccade, maillage étanche, streaming).
 
 Validation : `crates/mcp/tests/terrain_tools.rs` (l'IA crée par MCP une région 2 km × 2 km depuis un texte, cuit, capture aérienne, vérifie reliefs, lac, route plate, grotte).
 ### xr (`se_xr`) — Immersion, phase 84
@@ -310,7 +315,7 @@ Validation : `crates/xr/tests/vr_and_pc_exchange.rs` (vrai serveur 3D, 2 clients
 | `state` | `crates/vehicle/src/state.rs` | `VehicleState`, `STATE_BYTES`, `FLAG_GROUNDED`, `FLAG_IN_WATER`, `FLAG_CRASHED`, `FLAG_EXHAUSTED` | État compact répliqué |
 | `components` | `crates/vehicle/src/components.rs` | `Vehicle`, `VehicleControls`, `VehicleAi`, `Seats`, `Seated`, `InputEdge`, `register_vehicle_components`, `seat_offset` | Composants ECS |
 | `seats` | `crates/vehicle/src/seats.rs` | `enter_vehicle`, `exit_vehicle`, `plan_enter`, `plan_exit`, `nearest_free_vehicle`, `seat_transform`, `vehicle_of`, `ENTER_REACH`, `MAX_EXIT_SPEED` | Monter / descendre (conducteur + passagers) |
-| `ground` | `crates/vehicle/src/ground.rs` | trait `Ground`, `GroundResource`, `SimpleGround`, `Lake`, `water_depth` | Sol et eau ; `se_terrain::Terrain` l'implémente (hauteur, normale, eau) |
+| `ground` | `crates/vehicle/src/ground.rs` | trait `Ground`, `GroundResource`, `SimpleGround`, `Lake`, `water_depth` | Sol et eau ; `se_terrain::Terrain` et `se_terrain::ReliefView` (phase 83) l'implémentent (hauteur, normale, eau) |
 | `file` | `crates/vehicle/src/file.rs` | `VehicleType`, `VEHICLE_TYPE_VERSION`, `VEHICLE_TYPE_EXTENSION`, `default_model_path` | Fichier `.sevehicle` (JSON versionné) |
 | `systems` | `crates/vehicle/src/systems.rs` | `install`, `install_server`, `add_replication`, `vehicle_step_system`, `apply_step`, `place_passengers`, `replicate_vehicles`, `REPLICATED_COMPONENTS` | Pas fixe serveur, réplication |
 | `net` | `crates/vehicle/src/net.rs` | `VehicleClient` (prédiction + réconciliation lissée, interpolation des autres), `VehicleControlHook`, `install_net_server`, `set_local_controls`, `world_ground`, `VehiclePredictionStats` | Réseau : le joueur conduit son véhicule, crochet `se_net::ControlHook` |
@@ -781,6 +786,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `get_myriade`, `lights_add` (lumières ponctuelles en lot, une commande annulable) ; effet `myriade` de `set_render_effect` | `crates/mcp/src/render.rs` | 71 |
 | `crowd_settings_get`, `crowd_settings_set`, `crowd_stats`, `crowd_spawn_test`, `crowd_set_friends` | `crates/mcp/src/crowd.rs` | 33 |
 | `character_list_parts`, `character_create`, `character_set`, `character_randomize`, `character_save` (`Command::WriteFile`), `character_preview` (PNG), `cloth_attach`, `cloth_set_params`, `lipsync_say` | `crates/mcp/src/character.rs` | 32 |
+| `mirror_from_video` (images PNG + son optionnel → `.seface`), `mirror_from_voice` (voix seule), `mirror_apply` (composant `FaceCapture`, annulable) | `crates/mcp/src/mirror.rs` | 78 |
 | `figure_create` (description en français), `figure_set` (Figure + Character en un undo), `figure_save` (`Command::WriteFile`), `figure_lods` (+ carte de peau PNG) | `crates/mcp/src/figure.rs` | 77 |
 | `list_shards`, `shard_metrics`, `create_instance`, `close_instance`, `transfer_player`, `set_layer` | `crates/server/src/shard_tools.rs` | 34 |
 | `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` | `crates/mcp/src/audio.rs` | 55 |
@@ -831,6 +837,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | réglages audio `.toml` | `se_audio::AudioSettings::load` | `AudioSettings::save` | `crates/audio/src/settings.rs` |
 | `audio/music.toml` (musique dynamique) | `se_audio::MusicConfig::load` | `MusicConfig::save` | `crates/audio/src/music.rs` |
 | `.seterrain` (+ PNG hauteurs / poids) | `se_terrain::TerrainFile` | `TerrainFile` | `crates/terrain/src/file.rs` |
+| `.serelief` (Relief, JSON, `version`, base = sol plat ou `.seterrain` relatif) | `se_terrain::Relief::load` / `from_json` | `Relief::save` / `to_json` | `crates/terrain/src/relief/mod.rs` |
 | `.sevehicle` | `se_vehicle::VehicleType` | `VehicleType` (outil `vehicle_create_type`) | `crates/vehicle/src/file.rs` |
 | `.seworld` (+ tuiles `.sescene`) | `se_world::WorldFile::load` | `WorldFile::to_json`, `Partition::write`, `WorldStreamer::write_back` | `crates/world/src/format.rs` |
 | `.seserver` | `se_net::ServerConfig::load` | (à la main) | `crates/net/src/config.rs` |
@@ -848,6 +855,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.seperf` (JSON, référence de perf) | `se_debug::PerfBaseline::load` | `PerfBaseline::save` | `crates/debug/src/perf.rs` |
 | `golden/<nom>.png` + `.json` | `se_debug::golden::check_file` | outil `golden_capture` | `crates/debug/src/golden.rs`, `crates/mcp/src/debug.rs` |
 | `.secharacter` (JSON, `version` 1) | `se_character::Character::from_file` | `Character::to_pretty_json` (outil `character_save`) | `crates/character/src/character.rs` |
+| `.seface` (JSON, `version` 1) | `se_character::FaceClip::from_file` | `FaceClip::to_pretty_json` (outils `mirror_from_video`, `mirror_from_voice`) | `crates/character/src/mirror.rs` |
 | `.sefigure` (JSON, `version` 1) | `se_character::Figure::from_file` | `Figure::to_pretty_json` (outil `figure_save`) | `crates/character/src/figure.rs` |
 | `characters/catalog.json` (`version` 1) | `se_character::Catalog::load` | `tools/blender/personnage_pieces.py` | `crates/character/src/catalog.rs` |
 | `.senedo` (poids NeDO : en-tête JSON versionné + f32) | `se_cloth::NedoWeights::from_file` | `tools/nedo/convert.py` | `crates/cloth/src/nedo.rs` |
@@ -982,18 +990,19 @@ Test de validation : `crates/collab/tests/two_editors.rs`.
 | `perf` | `crates/debug/src/perf.rs` | `PerfBaseline` (`from_samples`, `load`, `save`), `PerfMetric`, `PerfReport` (`compare`, `summary`), `PerfComparison`, `PERF_VERSION`, `PERF_EXTENSION`, `MIN_ABSOLUTE_MS`, `DEFAULT_THRESHOLD_PCT` (15) | Références `.seperf` ; régression = moyenne + seuil % et ≥ 0,05 ms |
 
 Tests : `crates/debug/tests/crash_report.rs` (panique simulée → rapport lisible), tests unitaires (golden, perf, trace Chrome valide), `crates/render/tests/offscreen.rs` (`gpu_frame_time_is_measured_when_supported`), `crates/mcp/tests/debug_tools.rs`, `crates/client/tests/golden_render.rs`.
-### character (`se_character`) — phases 32 et 77
+### character (`se_character`) — phases 32, 77 et 78
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| racine | `crates/character/src/lib.rs` | `register_character_components` (« Character », « LipSync », « Cloth », « Figure »), `install_character` (+ système `advance_lipsync`), `CharacterPreviewer`, `PreviewFn` (aperçu GPU fourni par le client, ressource non-`Send`) | Point d'entrée |
+| racine | `crates/character/src/lib.rs` | `register_character_components` (« Character », « LipSync », « Cloth », « Figure », « FaceCapture »), `install_character` (+ systèmes `advance_lipsync`, `advance_face_capture`), `CharacterPreviewer`, `PreviewFn` (aperçu GPU fourni par le client, ressource non-`Send`) | Point d'entrée |
 | `catalog` | `crates/character/src/catalog.rs` | `Catalog` (`load`, `from_json`, `part`, `parts_in`, `ids_in`), `PartInfo` (`model_path`, champ `fit` : morphs ajoutés aux vêtements selon le corps), `SLOTS`, `REQUIRED_SLOTS`, `CATALOG_DIR`, `CATALOG_VERSION` | Pièces `.glb` sur l'armature commune de `personnage.glb` |
 | `character` | `crates/character/src/character.rs` | `Character` (composant + `.secharacter` : `random`, `validate`, `patched`, `available_morphs`, `draw_parts`, `from_file`, `to_pretty_json`), `Proportions`, `PartDraw`, `Rng`, `parse_hex`, `color_key`, `COLOR_KEYS`, `MOUTH_MORPHS`, `PROPORTION_RANGE`, `CHARACTER_VERSION`, `CHARACTER_EXTENSION` | Description modulaire, tirage déterministe, fusion partielle validée (erreurs avec les choix possibles) |
 | `lipsync` | `crates/character/src/lipsync.rs` | `LipSync` (`from_text`, `from_amplitude`, `weights_at`, `current_weights`, `duration`, `finished`), `Viseme`, `VisemeKey`, `phonemes_fr`, `advance_lipsync` | Visèmes depuis un texte français (règles) ou l'enveloppe d'un son |
 | `cloth` | `crates/character/src/cloth.rs` | `Cloth` (`new`, `validate`), `CLOTH_SOLVERS` | Réglage d'un vêtement simulé (données ECS, simulation côté client) |
 | `figure` | `crates/character/src/figure.rs` | `Figure` (composant + `.sefigure` : `random`, `from_description`, `validate`, `patched`, `face_values`, `to_character`, `lods`, `base_strands`, `hair_strands`, `skin_map`, `fingerprint`, `from_file`, `to_pretty_json`), `Face`, `Skin`, `Makeup`, `Hair`, `Eyes`, `Teeth`, `FigureLod`, `HairStrand`, `DescriptionReport`, `BODY_SLIDERS`, `FACE_SLIDERS`, `FACE_PRESETS`, `HAIR_STYLES`, `BEARD_STYLES`, `OUTFIT_SLOTS`, `FIGURE_VERSION`, `FIGURE_EXTENSION` | Phase 77 : personnage réaliste (morphologie, visage par curseurs et mélanges, peau, cheveux par mèches, yeux, dents, LOD automatiques), créé depuis une description en français ; rendu par le `Character` déduit |
+| `mirror` | `crates/character/src/mirror.rs` | `FaceTracker` (`new`, `push`, `latest`, `finish`), `VideoFrame`, `analyze_voice`, `combine`, `FaceClip` (`.seface` : `from_file`, `to_pretty_json`, `validate`, `duration`, `sample`, `mouth_at`, `apply_to`, `apply_to_figure`), `FaceCapture` (composant : clip joué ou poids `live`, `current`), `advance_face_capture`, `FACE_CHANNELS`, `CHANNELS`, `VOICE_FPS`, `FACE_CLIP_VERSION`, `FACE_CLIP_EXTENSION` | Phase 78 Miroir : capture faciale locale (peau en YCbCr, bouche, dents, paupières ; voix par formants Goertzel), clip d'animation, lecture en jeu sur n'importe quelle Figure |
 
-Tests : `crates/character/tests/catalog.rs`, `crates/character/tests/figure.rs` (**validation phase 77** : 50 Figures différentes depuis des descriptions, sauvegardées et relues).
+Tests : `crates/character/tests/catalog.rs`, `crates/character/tests/mirror.rs` (**validation phase 78** : vidéo + son d'un visage qui parle → Figure, corrélation de la bouche, voix seule), `crates/character/tests/figure.rs` (**validation phase 77** : 50 Figures différentes depuis des descriptions, sauvegardées et relues).
 
 ### cloth (`se_cloth`) — phase 32
 
@@ -1013,7 +1022,7 @@ Tests : `crates/cloth/tests/solver.rs` (CPU = PyTorch < 1e-4 sur `tests/data/ned
 | Crate | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `se_render` | `three/model.rs`, `three/renderer.rs`, `pbr.wgsl`, `offscreen.rs`, `window.rs` | `MorphTarget`, `MeshData::morph_targets`, `ModelData::morph_names`, `ModelInstance::morph_weights`, `Frame3d::morph_weights`, `MAX_MORPH_TARGETS`, `Renderer3d::morph_names` / `mesh_vertex_buffer` / `update_mesh_vertices` / `set_model_bounds`, `OffscreenRenderer::gpu_and_3d`, `WindowRenderer::gpu_and_3d` | Blend shapes glTF sur GPU (poids par instance), maillages écrits par un calcul GPU |
-| `se_audio` | `crates/audio/src/info.rs` | `sound_envelope` | Enveloppe d'amplitude (lip sync) |
+| `se_audio` | `crates/audio/src/info.rs` | `sound_envelope`, `sound_samples` | Enveloppe d'amplitude (lip sync), échantillons mono (Miroir) |
 | `client` | `crates/client/src/character_view.rs` | `push_character`, `resolve_characters`, `CharacterSlot`, `CharacterRenderer` (`render`), `portrait_camera`, `install_preview` | Personnages dans `collect_3d` : une palette d'os partagée par toutes les pièces, poids de blend shapes (morphs + bouche) |
 | `client` | `crates/client/src/cloth_view.rs` | `ClothSystem` (`new`, `simulate`, `tick`, `inspect`, `uses_nedo`), `NEDO_WEIGHTS` | Composant `Cloth` → `GpuCloth` (épingles skinnées, capsules sur les os) ; ressource non-`Send`, utilisée par `Scene3d::simulate_cloth` |
 | `client` | `crates/client/src/creator.rs` | `CharacterCreator` (`new`, `apply`, `frame_input`, `update`, `render`, `sprites`, `render_preview`, `character`, `focus`, `focused_label`, `status`, `wants_quit`), `CreatorAction`, `CreatorTextures` | Créateur en jeu (`se_ui`), chaque choix est une `Command` |
@@ -1158,7 +1167,7 @@ Tests : `crates/gen/tests/village.rs` (validation : 20 objets importés par le l
 Outils MCP (`crates/mcp/src/gamegen.rs`, groupe « jeu complet ») : `list_game_templates`, `create_game`, `list_games`, `get_game`, `generate_level`, `create_npc`, `create_quest`, `balance_game` (jeux dans `<racine>/games/<nom>/`, `confirm` pour remplacer).
 Tests : `crates/gamegen/tests/rp_multijoueur.rs` (validation : une phrase → vrai serveur + 2 vrais clients UDP ; embauche, quête, paie décidées par le serveur), `crates/mcp/tests/game_tools.rs`. Démo : `cargo run -p se_gamegen --example rp -- <dossier>`.
 ### nav (`se_nav`) — phase 28
-| `ground` | `crates/nav/src/ground.rs` | trait `Ground` (hauteur, pente, zones interdites), `FlatGround`, `HeightGrid` (`from_fn`) | Le sol vu par la navigation ; `se_terrain::Terrain` l'implémente (eau et trous bloqués ; ressource `NavGroundSource`) |
+| `ground` | `crates/nav/src/ground.rs` | trait `Ground` (hauteur, pente, zones interdites), `FlatGround`, `HeightGrid` (`from_fn`) | Le sol vu par la navigation ; `se_terrain::Terrain` et `se_terrain::ReliefView` (phase 83, sol à l'altitude de l'agent) l'implémentent (eau et trous bloqués ; ressource `NavGroundSource`) |
 | `shape` | `crates/nav/src/shape.rs` | `ObstacleShape` (`box` / `circle`), `Footprint` (`rect`, `contains`, `aabb`) | Empreintes au sol |
 | `mesh` | `crates/nav/src/mesh.rs` | `NavMesh` (`build`, `find_path`, `snap`, `nearest_walkable`, `random_point`, `update_obstacles`, `refresh_ground`, `is_walkable`, `height`, `stats`), `NavConfig`, `NavRoute`, `NavStats`, `PolyId`, `CellRect` | Grille marchable → régions convexes par tuile → portails ; A* + entonnoir ; reconstruction locale par tuile |
 | `flow` | `crates/nav/src/flow.rs` | `FlowField` (`build`, `direction`, `distance`, `goal`), `FlowCache` | Champs de directions (Dijkstra) en cache par destination, budget par tick |
@@ -1249,7 +1258,7 @@ Tests : unitaires (labyrinthes connexes et solubles, donjons solubles avec porte
 | `request` | `crates/building/src/request.rs` | `BuildRequest` (JSON `{"action": …}` : place, remove, place_furniture, move_furniture, pick_up_furniture, dig, plant, harvest, spawn_tree, chop, toggle_door, lock_door, create_property, set_owner, add_roommate, remove_roommate, give_key, revoke_key), `Actor`, `plan` (validation → `Command`), `apply`, `after_command`, `Planned`, `Outcome`, `furniture_footprint` | Serveur autoritaire : soutien, collisions, permissions, coûts ; refus lisibles (ce qui manque + ce qui existe) |
 | `index` | `crates/building/src/index.rs` | `WorldObjects` (ressource : `entity`, `kind`, `uids`, `count`, `at`, `piece`, `parcel_at`, `keys_of`, `next_uid`…), `ObjectKind`, `PieceInfo`, `FurnitureInfo`, `slot_of`, `sync` | Index reconstruit depuis l'ECS (changements détectés, undo compris) |
 | `objects` | `crates/building/src/objects.rs` | `ObjectData`, `snapshot`, `take_changes`, `mark_clean`, `load_objects`, `LoadReport`, `META_UID`, `META_KIND` | Objets ↔ données persistées (+ objet « meta » : horloge, prochain uid) |
-| `ground` | `crates/building/src/ground.rs` | trait `GroundEditor`, `HeightGrid`, `dig_falloff`, `ground_edits`, `replay_ground_edits` | Creuser : modifications rejouables ; `se_terrain::Terrain` l'implémente (creuser = `apply_dig`, remblayer = pinceau relever) |
+| `ground` | `crates/building/src/ground.rs` | trait `GroundEditor`, `HeightGrid`, `dig_falloff`, `ground_edits`, `replay_ground_edits` | Creuser : modifications rejouables ; `se_terrain::Terrain` l'implémente (creuser = `apply_dig`, remblayer = pinceau relever), `se_terrain::Relief` aussi (phase 83 : boule creusée ou ajoutée) |
 | `growth` | `crates/building/src/growth.rs` | `advance_growth`, `stage_at` | Croissance des plantes, repousse des souches (déterministe, `BuildClock`) |
 | `visual` | `crates/building/src/visual.rs` | `visual_of`, `piece_visual`, `refresh_visual`, `blocks_ground`, `cube_glb`, `CUBE_MODEL` | `Transform3d` + `Model3d` (cube `assets/models/building/cube.glb` teinté) dérivés, non persistés ; `NavObstacle` ajouté aux murs, fenêtres, portes fermées du rez-de-chaussée, meubles au sol et arbres debout (les PNJ les contournent) |
 | `catalog` | `crates/building/src/catalog.rs` | `piece_cost`, `furniture`, `FURNITURE`, `plant`, `PLANTS`, `tree`, `TREES`, `WOOD`, `STONE` | Coûts, meubles (bed, table, chair, chest, lamp, shelf, sofa), plantes (radis, carotte, ble), arbres (chene, pin, bouleau) |
