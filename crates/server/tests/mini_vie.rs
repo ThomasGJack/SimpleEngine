@@ -164,6 +164,7 @@ fn built_mini_vie_runs_200_npcs_and_swaps_brain_live() {
     game.engine.world.insert_resource(BrainSettings {
         threads: 2,
         parallel_min: 64,
+        ..BrainSettings::default()
     });
     let mut clients: Vec<NetClient> = (0..CLIENTS)
         .map(|i| NetClient::connect(ClientOptions::new(addr, format!("Joueur{i}"))).unwrap())

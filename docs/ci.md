@@ -22,6 +22,8 @@ son propre processus et remplit tous les cœurs, quels que soient les binaires.
 Profil `ci` (`.config/nextest.toml`) : pas d'arrêt au premier échec (tous les tests cassés sont
 listés d'un coup), un test bloqué plus de 10 minutes est tué. Les tests de documentation ne
 passent pas par nextest : `cargo test --doc` les lance à part.
+Les tests qui mesurent un temps (charge du serveur, gain FPS du FSR) tournent seuls, sans autre
+test en parallèle (`threads-required`), pour que la charge des voisins ne fausse pas la mesure.
 
 ### Dépendances optimisées en debug
 
@@ -42,11 +44,12 @@ Le job « Clippy et tests » peut tourner sur nos propres machines : plus de cœ
 et un dossier `target` qui reste d'un job à l'autre (pas de cache à télécharger, compilation
 incrémentale).
 
-- **Choix du runner** : variable de dépôt Actions `SE_RUNNER` (Settings → Secrets and variables
+- **Choix du runner** : variables de dépôt Actions `SE_RUNNER` (main) et `SE_RUNNER_PR` (PR) (Settings → Secrets and variables
   → Actions → Variables). Valeur `se-interne` = nos runners ; vide ou absente = machines GitHub.
-- **Sécurité (dépôt public)** : seuls `main` et les PR ouvertes depuis ce dépôt vont sur le
-  runner interne. Une PR venant d'un fork tourne toujours chez GitHub : jamais de code inconnu
-  sur nos machines.
+- **Qui y va** : `SE_RUNNER` pour les pushs sur `main`, `SE_RUNNER_PR` pour les PR ouvertes
+  depuis ce dépôt. Une PR venant d'un fork tourne toujours chez GitHub (dépôt public). Choix :
+  runners internes = 7 à 15 min par job mais deux à la fois ; GitHub = environ 25 min par job
+  mais toutes les PR en parallèle.
 - **Essai sans changer la variable** : Actions → CI → Run workflow, champ « runner » =
   `se-interne` (ou `gh workflow run CI --ref <branche> -f runner=se-interne`).
 - **PC éteint** : les jobs attendent qu'un runner revienne. Vider `SE_RUNNER` renvoie tout chez

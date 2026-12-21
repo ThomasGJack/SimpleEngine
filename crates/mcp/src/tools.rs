@@ -156,6 +156,24 @@ pub fn tool_defs() -> Vec<ToolDef> {
             permission: Read,
         },
         ToolDef {
+            name: "get_tick_profile",
+            description: "Profil CPU du tick logique (phase 98) : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick. `top` : ne garder que les N étapes les plus chères. Lecture seule ; pour trouver ce qui ralentit la logique avant d'optimiser.",
+            schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "get_memory_report",
+            description: "Mémoire de l'ECS (phase 101) : octets occupés par chaque type de composant (entités × taille), du plus gros au plus petit, nombre d'entités, d'archétypes et de ressources ; plus les allocations du dernier tick quand un allocateur compteur est branché. `top` : ne garder que les N composants les plus gourmands. Lecture seule ; pour voir ce qui remplit la mémoire avant d'optimiser.",
+            schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "script_budget",
+            description: "Phase 102 : temps des scripts Luau — par fichier : appels au dernier tick, µs du dernier tick, moyenne, pire appel, ticks au-dessus du budget (2 ms par fichier, 5 ms pour tous par défaut) ; compilation native active ou non ; compteurs du cache de bytecode.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
             name: "write_script",
             description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` ; API : entity.get/set/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action) (actions d'input.toml, clavier + manette) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
             schema: object(

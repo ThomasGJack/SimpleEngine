@@ -212,3 +212,25 @@ fn obstacle_added_by_command_cuts_street_and_paths_go_around() {
     assert!(nav.mesh.stats().tiles_rebuilt > tiles_before);
     assert!(nav.mesh.is_walkable(Vec2::new(50.0, 30.0)));
 }
+
+/// Phase 98 : A* et déplacements calculés sur plusieurs fils, appliqués dans l'ordre :
+/// mêmes positions au bit près avec 1 fil ou 8.
+#[test]
+fn parallel_crowd_step_matches_single_thread() {
+    let run = |threads: usize| {
+        se_core::set_worker_threads(threads);
+        let (mut engine, mut history) = world();
+        spawn_crowd(&mut engine, &mut history, 700);
+        engine.run_ticks(300);
+        let stats = engine.world.resource::<NavWorld>().stats;
+        (positions(&mut engine), stats.paths_computed, stats.arrivals)
+    };
+    let single = run(1);
+    let parallel = run(8);
+    se_core::set_worker_threads(0);
+    assert!(single.1 > 100, "chemins calculés : {}", single.1);
+    assert_eq!(
+        single, parallel,
+        "1 fil et 8 fils doivent donner le même monde"
+    );
+}
