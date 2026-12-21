@@ -102,19 +102,14 @@ fn ao_upsample(uv: vec2<f32>, depth: f32) -> f32 {
     let base = floor(p);
     let f = p - base;
     let z = view_z(uv, depth);
-    var sum = 0.0;
-    var weight = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let o = vec2<f32>(f32(i & 1), f32(i >> 1u));
-        let texel = clamp(base + o, vec2<f32>(0.0), dims - 1.0);
-        let tuv = (texel + 0.5) / dims;
-        let tz = view_z(tuv, depth_at(tuv));
-        let bw = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y);
-        let w = (bw + 1e-3) / (1.0 + abs(tz - z) * 16.0 / max(abs(z), 1.0));
-        sum += textureLoad(aux1_tex, vec2<i32>(texel), 0).r * w;
-        weight += w;
-    }
-    return sum / max(weight, 1e-4);
+    // AO (r) et Z caméra (g) des 4 texels voisins en deux lectures groupées ; ordre de
+    // textureGather : (0,1), (1,1), (1,0), (0,0).
+    let guv = (base + 1.0) / dims;
+    let ao = textureGather(0, aux1_tex, lin_sampler, guv);
+    let tz = textureGather(1, aux1_tex, lin_sampler, guv);
+    let bw = vec4<f32>((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+    let w = (bw + 1e-3) / (1.0 + abs(tz - z) * 16.0 / max(abs(z), 1.0));
+    return dot(ao, w) / max(dot(w, vec4<f32>(1.0)), 1e-4);
 }
 
 // Phase 96 : SSR seul, en demi-résolution (couleur réfléchie + force), relu par fs_lighting.

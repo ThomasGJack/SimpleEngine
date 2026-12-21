@@ -27,6 +27,8 @@ pub(crate) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Fl
 pub(crate) const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const LDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+/// Phase 96 : AO flouté + Z caméra du texel.
+const AO_BLUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 const DEPTH_COPY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const COMMON: &str = include_str!("common.wgsl");
@@ -251,9 +253,10 @@ impl Targets {
             ]
         });
         let effect = layout.effect_size();
+        // AO flouté : r = occlusion, g = Z caméra (retour guidé par la profondeur).
         let ao = [
             make("se_render.ao_raw", effect, AO_FORMAT, 1, 1),
-            make("se_render.ao", effect, AO_FORMAT, 1, 1),
+            make("se_render.ao", effect, AO_BLUR_FORMAT, 1, 1),
         ];
         let ssr = layout
             .half_res
@@ -466,7 +469,7 @@ impl PostProcessor {
         };
         let pipelines = Pipelines {
             ssao: pipe(&ssao, "fs_ssao", AO_FORMAT, None),
-            ssao_blur: pipe(&ssao, "fs_ssao_blur", AO_FORMAT, None),
+            ssao_blur: pipe(&ssao, "fs_ssao_blur", AO_BLUR_FORMAT, None),
             lighting: pipe(&lighting, "fs_lighting", HDR_FORMAT, None),
             taa: pipe(&taa, "fs_taa", HDR_FORMAT, None),
             dof: pipe(&dof, "fs_dof", HDR_FORMAT, None),

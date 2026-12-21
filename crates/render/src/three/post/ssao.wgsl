@@ -62,5 +62,7 @@ fn fs_ssao_blur(in: FsIn) -> @location(0) vec4<f32> {
             weight += w;
         }
     }
-    return vec4<f32>(sum / max(weight, 1e-4));
+    // Phase 96 : g = Z caméra du texel, relu par le retour à pleine résolution (une seule
+    // lecture groupée au lieu de quatre lectures de profondeur).
+    return vec4<f32>(sum / max(weight, 1e-4), center_z, 0.0, 1.0);
 }
