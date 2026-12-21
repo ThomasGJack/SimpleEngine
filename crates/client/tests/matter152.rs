@@ -80,6 +80,24 @@ impl Session {
             .unwrap()
     }
 
+    fn shot(&mut self, name: &str, eye: Value, [width, height]: [u32; 2]) -> ImageData {
+        let args = json!({ "width": width, "height": height, "eye": eye, "look_at": [0, 0.6, 0] });
+        let png = self
+            .call("screenshot", args)
+            .unwrap()
+            .into_iter()
+            .find_map(|c| match c {
+                ToolContent::Png(bytes) => Some(bytes),
+                _ => None,
+            })
+            .unwrap();
+        if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(PathBuf::from(dir).join(format!("{name}.png")), &png).unwrap();
+        }
+        ImageData::from_png_bytes(&png, name).unwrap()
+    }
+
     fn create(&mut self, components: Value) -> u64 {
         self.json("create_entity", json!({ "components": components }))["id"]
             .as_u64()
@@ -102,7 +120,7 @@ impl Session {
 
 fn crate_at(x: f32) -> Value {
     json!({
-        "Transform3d": { "position": [x, 1.0, 0.0] },
+        "Transform3d": { "translation": [x, 1.0, 0.0] },
         "Model3d": { "model": "@cube" },
         "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } } },
         "RigidBody3d": {},
@@ -135,9 +153,9 @@ fn one_call_sets_weight_friction_rebound_sound_and_look() {
         );
         assert_ne!(before["Material3d"], after["Material3d"], "{name} : aspect");
         assert_eq!(after["RealMaterial"]["material"], reply["material"]);
-        assert!(reply["physics"]["density"]["source"].is_string(), "{reply}");
+        assert!(reply["physics"]["density"]["detail"].is_string(), "{reply}");
         // Une seule étape d'annulation, qui remet tout comme avant.
-        s.json_or_text("undo");
+        s.call("undo", json!({})).unwrap();
         assert_eq!(s.components(*id), before, "{name} : annulation");
         s.json("matter_apply", json!({ "id": id, "material": name }));
         seen.push(after);
@@ -147,23 +165,15 @@ fn one_call_sets_weight_friction_rebound_sound_and_look() {
 
     // Le moteur physique prend bien ce poids et ce rebond : les caisses tombent.
     s.create(json!({
-        "Transform3d": { "position": [2.0, -0.5, 0.0] },
+        "Transform3d": { "translation": [2.0, -0.5, 0.0] },
         "Collider3d": { "shape": { "box": { "half_extents": [20.0, 0.5, 20.0] } } }
     }));
-    for _ in 0..60 {
-        s.engine.step();
-    }
+    s.engine.run_ticks(60);
     for id in &ids {
-        let y = s.components(*id)["Transform3d"]["position"][1]
+        let y = s.components(*id)["Transform3d"]["translation"][1]
             .as_f64()
             .unwrap();
         assert!((0.3..0.7).contains(&y), "caisse {id} à {y} m");
-    }
-}
-
-impl Session {
-    fn json_or_text(&mut self, tool: &str) {
-        self.call(tool, json!({})).unwrap();
     }
 }
 
@@ -254,35 +264,93 @@ fn metals_show_their_true_colour_on_a_capture() {
         return;
     }
     s.create(json!({ "DirectionalLight": { "direction": [-0.4, -1.0, -0.6], "intensity": 3.0 } }));
-    let names = ["or", "cuivre", "aluminium", "acier", "chêne", "verre"];
-    for (i, name) in names.iter().enumerate() {
-        let id = s.create(json!({
-            "Transform3d": { "position": [(i as f32 - 2.5) * 1.5, 0.6, 0.0], "rotation": [0.0, 30.0, 0.0] },
-            "Model3d": { "model": "@cube" }
-        }));
-        let finish = if i < 3 { "brossé" } else { "raw" };
+    // Même cube, même place, même lumière : le rapport entre deux métaux ne dépend que de
+    // leur couleur de réflexion, calculée depuis l'indice optique.
+    let id = s.create(json!({
+        "Transform3d": { "translation": [0.0, 0.6, 0.0], "scale": [2.0, 2.0, 2.0] },
+        "Model3d": { "model": "@cube" }
+    }));
+    // Image sans exposition automatique ni courbe de tons : un pixel vaut une lumière.
+    for (effect, settings) in [
+        ("exposure", json!({ "auto": false, "compensation": -1.0 })),
+        ("bloom", json!({ "enabled": false })),
+        ("color_grading", json!({ "enabled": false })),
+        ("vignette", json!({ "enabled": false })),
+        ("tonemap", json!("none")),
+    ] {
         s.json(
-            "matter_apply",
-            json!({ "id": id, "material": name, "finish": finish }),
+            "set_render_effect",
+            json!({ "effect": effect, "settings": settings }),
         );
     }
-    let reply = s
-        .call(
-            "screenshot",
-            json!({ "width": 960, "height": 320, "eye": [0, 2.0, 8.5], "look_at": [0, 0.6, 0] }),
-        )
-        .unwrap();
-    let png = reply
-        .into_iter()
-        .find_map(|c| match c {
-            ToolContent::Png(bytes) => Some(bytes),
-            _ => None,
-        })
-        .unwrap();
-    if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(PathBuf::from(dir).join("matieres.png"), &png).unwrap();
+    let mut seen = Vec::new();
+    for name in ["aluminium", "or", "cuivre"] {
+        let args = json!({ "id": id, "material": name, "finish": "brossé" });
+        let reply = s.json("matter_apply", args);
+        assert_eq!(reply["appearance"]["color_origin"], "computed", "{name}");
+        let color: [f32; 3] =
+            serde_json::from_value(reply["appearance"]["base_color"].clone()).unwrap();
+        let image = s.shot(name, json!([0, 0.6, 5]), [160, 160]);
+        seen.push((name, color, center(&image)));
     }
-    let image = ImageData::from_png_bytes(&png, "matieres").unwrap();
-    println!("{} octets", image.rgba().len());
+    let (_, reference, reference_light) = seen[0];
+    for (name, color, light) in &seen[1..] {
+        for k in 0..3 {
+            let expected = color[k] / reference[k];
+            let measured = light[k] / reference_light[k];
+            println!("{name} canal {k} : attendu {expected:.3}, mesuré {measured:.3}");
+            assert!((measured - expected).abs() < 0.02, "{name} canal {k}");
+        }
+    }
+    s.call("delete_entity", json!({ "id": id, "confirm": true }))
+        .unwrap();
+
+    let settings = json!({ "auto": true, "compensation": 0.0 });
+    s.json(
+        "set_render_effect",
+        json!({ "effect": "exposure", "settings": settings }),
+    );
+    s.json(
+        "set_render_effect",
+        json!({ "effect": "tonemap", "settings": "aces" }),
+    );
+
+    // Vue d'ensemble, à relire à l'œil.
+    for (i, name) in ["or", "cuivre", "aluminium", "acier", "chêne", "verre"]
+        .iter()
+        .enumerate()
+    {
+        let id = s.create(json!({
+            "Transform3d": { "translation": [(i as f32 - 2.5) * 1.6, 0.5, 0.0], "rotation": [0.0, 25.0, 0.0] },
+            "Model3d": { "model": "@cube" }
+        }));
+        s.json("matter_apply", json!({ "id": id, "material": name }));
+    }
+    let ground = s.create(json!({
+        "Transform3d": { "translation": [0.0, -0.05, 0.0], "scale": [14.0, 0.1, 6.0] },
+        "Model3d": { "model": "@cube" }
+    }));
+    s.json("matter_apply", json!({ "id": ground, "material": "béton" }));
+    let image = s.shot("matieres", json!([0, 2.2, 6.5]), [1200, 400]);
+    assert_eq!(image.rgba().len(), 1200 * 400 * 4);
+}
+
+/// Couleur linéaire moyenne d'un petit carré au centre de l'image.
+fn center(image: &ImageData) -> [f32; 3] {
+    let (w, h) = (image.width(), image.height());
+    let mut sum = [0.0; 3];
+    for y in h / 2 - 5..h / 2 + 5 {
+        for x in w / 2 - 5..w / 2 + 5 {
+            let at = ((y * w + x) * 4) as usize;
+            for (k, total) in sum.iter_mut().enumerate() {
+                let v = f32::from(image.rgba()[at + k]) / 255.0;
+                *total += if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                };
+            }
+        }
+    }
+    sum.map(|v| v / 100.0)
 }
