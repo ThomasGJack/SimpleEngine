@@ -53,6 +53,9 @@ fn launcher_reads_directory_and_plays() {
                 password: false,
                 region: String::new(),
                 whitelist: false,
+                mods: 0,
+                mods_bytes: 0,
+                mods_url: None,
             })
             .unwrap();
     }

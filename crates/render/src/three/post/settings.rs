@@ -542,6 +542,9 @@ pub struct Culling {
     /// Phase 92 : au-delà de cette distance (mètres), les objets immobiles d'un carré de
     /// 64 m sont fusionnés en un seul maillage (HLOD ; 0 = jamais).
     pub hlod_distance: f32,
+    /// Phase 93 : occlusion Hi-Z sur le GPU (objets cachés derrière les gros objets non
+    /// dessinés par la caméra), si le GPU sait faire le calcul et le dessin indirect.
+    pub occlusion: bool,
 }
 
 impl Default for Culling {
@@ -553,6 +556,7 @@ impl Default for Culling {
             lod_error_px: 1.0,
             shadow_lod_scale: 2.0,
             hlod_distance: 250.0,
+            occlusion: true,
         }
     }
 }

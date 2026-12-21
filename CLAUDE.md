@@ -94,6 +94,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.seface` | Clip de capture faciale Miroir (canaux du visage par image) | JSON |
 | `.sefigure` | Personnage réaliste Figure (corps, visage, peau, cheveux, yeux, dents, tenue) | JSON |
 | `.seclip` | Clip d'animation créé dans l'éditeur Pantin (clés sur les os, courbes, couches, IK, poses) | JSON |
+| `.semodpack` | Modpack : liste de mods épinglés par version et empreinte, partageable par fichier ou code court | TOML |
 | `.semod` | Mod d'un jeu : dossier ou archive avec manifeste `mod.toml` (id, semver, compatibilité, dépendances, permissions, signature), `assets/`, `patches/` | Zip + TOML |
 | `.serelief` | Terrain volumique Relief (région, sol de base, sculptures) | JSON |
 

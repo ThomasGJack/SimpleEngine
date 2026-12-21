@@ -5428,6 +5428,7 @@ dependencies = [
  "se_gen",
  "se_i18n",
  "se_input",
+ "se_mods",
  "se_nav",
  "se_pixel",
  "se_platform",
@@ -5462,6 +5463,7 @@ dependencies = [
  "ed25519-dalek",
  "getrandom 0.2.17",
  "mlua",
+ "se_assets",
  "se_build",
  "se_core",
  "se_ecs",
@@ -5472,7 +5474,21 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "toml",
+ "ureq",
  "zip",
+]
+
+[[package]]
+name = "se_native_fixture"
+version = "0.1.0"
+
+[[package]]
+name = "se_native_mods"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "se_mods",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5579,6 +5595,23 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_portal"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "getrandom 0.2.17",
+ "se_build",
+ "se_mods",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "ureq",
 ]
 
 [[package]]
@@ -6011,6 +6044,7 @@ dependencies = [
  "se_gameplay",
  "se_lobby",
  "se_mcp",
+ "se_mods",
  "se_nav",
  "se_net",
  "se_persist",

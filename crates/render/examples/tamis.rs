@@ -6,7 +6,7 @@
 //! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]
 //! [--ultra] [--taau 0.67] [--aa none|fxaa|smaa|taa] [--full-res-effects] [--unfused]
 //! [--detail] [--no-lod] [--no-hlod] [--no-early] [--no-spread] [--latency N]
-//! [--no-shadow-cache] [--walk] [--movers N]`
+//! [--no-shadow-cache] [--walk] [--movers N] [--no-occlusion]`
 //!
 //! Phase 96 : `--taau` rend la scène plus petite et l'agrandit par la TAA (upscaling
 //! temporel) ; `--full-res-effects` remet SSAO et SSR en pleine résolution et `--unfused`
@@ -22,6 +22,7 @@
 //!   et bornes lisses de 2 000 à 4 600 triangles) au lieu de cubes.
 //! - `--no-lod` : toujours le modèle complet (référence « avant » de la phase 92).
 //! - `--no-hlod` : pas de fusion des carrés lointains (HLOD).
+//! - `--no-occlusion` : pas d'occlusion Hi-Z sur le GPU (référence « avant » de la phase 93).
 //! - Phase 97 : `--no-early` coupe la soumission anticipée de Lueur, `--no-spread` met à
 //!   jour toutes les cascades de Lueur à chaque image ; `--latency N` garde N images en
 //!   vol comme un jeu (sans : attente du GPU après chaque image, temps de bout en bout).
@@ -268,6 +269,9 @@ fn main() -> Result<()> {
     }
     if has("--no-lod") {
         post.culling.lod_error_px = 0.0;
+    }
+    if has("--no-occlusion") {
+        post.culling.occlusion = false;
     }
     if has("--no-hlod") {
         post.culling.hlod_distance = 0.0;

@@ -401,6 +401,8 @@ overrides!(
         /// Phase 92 : distance (m) au-delà de laquelle les objets immobiles d'un carré de
         /// 64 m sont fusionnés (HLOD ; 0 = jamais).
         hlod_distance: f32,
+        /// Occlusion Hi-Z sur le GPU (phase 93) : objets cachés non dessinés.
+        occlusion: bool,
     }
 );
 

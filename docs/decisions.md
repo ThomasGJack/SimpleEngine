@@ -636,6 +636,49 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Saisie | Sur le front montant de la poignée, objet le plus proche à portée ; « use » PC = prendre, ou donner à une main VR serrée à moins d'1 m | Échange naturel entre joueurs VR et PC, décidé au serveur |
 | OpenXR | Pas encore branché (partie 2) | Demande l'interop Vulkan avec wgpu (`unsafe` local, autorisé pour le FFI par la règle des lints) et un vrai casque pour valider |
 
+## Greffe 3 : mods en multijoueur (phase 88)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Distribution | Le serveur écrit `mods.json` (id, version, empreinte des fichiers, SHA-256 et taille de l'archive, côté, clé) et les archives `.semod` dans un dossier servi par le serveur d'assets de la phase 12, sur le port TCP de même numéro que le port UDP du jeu ; le client télécharge par hash (`/files/<sha256>`), miroirs et CDN d'abord | Réutilise le streaming d'assets (niveau 2) ; une adresse par contenu se met en cache partout |
+| Vérification | Côté client : SHA-256 de l'archive, empreinte des fichiers et clé de l'auteur comparées à la liste ; côté serveur : `hello.mods` (id, version, empreinte) comparé au handshake par `ModPolicy` ; refus `Mods { detail }` qui nomme le mod | Le serveur reste autoritaire ; le joueur sait quel mod supprimer |
+| Par défaut | `verified_only = true` : un serveur n'impose que des mods signés ; mods client optionnels refusés sauf liste blanche `auteur.mod@sha256:…` ; aucun en partie classée (`ranked`) | Choix validé : en multijoueur, seuls les mods vérifiés sont acceptés par défaut |
+| Protocole | `PROTOCOL_VERSION` 14 → 15 (la phase 100 a pris 14) : `hello.mods` (omis s'il est vide), refus `mods` | Un ancien client reçoit « mets à jour » comme avant |
+| Liste de serveurs | `ServerInfo` gagne `mods`, `mods_bytes`, `mods_url` ; étiquette « moddé » / « vanilla » | Le joueur voit la taille à télécharger avant de rejoindre |
+| Mise à jour d'un mod | Annonce de niveau 3 (`announce_update` : sauvegarde, écran, reconnexion par jeton) | Choix validé : un mod n'est pas rechargé à chaud, seules les ressources le sont |
+| Données | Composants des mods dans `Data` sous `<id>:Nom` (persistés avec le reste en PostgreSQL) ; `cleanup_mod_data` au retrait, `migrate_mod_data` pour renommer une clé | Espace de noms sans schéma de base à part |
+| Kill switch | `ServerModsHost::kill` : le mod est refusé aux nouveaux clients et ses scripts serveur s'arrêtent | Couper une faille sans redémarrer |
+
+## Greffe 4 : dépôt, profils, modpacks et outils IA (phase 89)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Dépôt | Dossier lisible : `depot.json` (fiches, versions, journal, notes, téléchargements, mis en avant, collections, modpacks) + `objets/<sha256>.semod` adressés par contenu | Même modèle que le streaming d'assets ; le portail de la phase 90 servira ce contenu en HTTP sans changer le client |
+| Publication | Mod signé obligatoire ; nouvelles versions signées par la même clé et de version semver plus grande | Personne ne peut publier une « mise à jour » du mod d'un autre |
+| Clé de l'auteur | Créée par `mod_publish` dans `<projet>/.simpleengine/cle_mods.txt`, jamais dans le mod ni le dépôt | La signature reste chez l'auteur |
+| Profils | `profils/<nom>/mods/` dans les données du joueur, profil actif dans `actif.txt` | Plusieurs jeux de mods sans mélanger les versions |
+| Modpacks | `.semodpack` TOML, mods épinglés par version **et** empreinte ; code court de 8 caractères Crockford tiré du SHA-256 du contenu (40 bits) ; saisie tolérante (tirets, minuscules, O/I/L) | Se dicte à l'oral ; un code ne peut pas désigner un autre contenu |
+| Outils IA | `mod_create`, `mod_check`, `mod_test` (scripts serveur sans fenêtre, ms par pas), `mod_translate` (deux temps, l'IA connectée traduit comme en phase 64), `mod_publish` | Une conversation suffit, sans service payant |
+| Écritures MCP | Les outils de mods écrivent les fichiers du mod directement, comme `mod_set_moddable` (phase 86) | Ce sont des fichiers hors scène ; l'historique Git du projet sert d'annulation |
+| Navigateur en jeu (ajouté après la phase 90) | Écran `mods.browser` généré en Rust à chaque changement (pas de fichier `.seui` : la liste dépend des données), actions de boutons `mods.*` ; source = `--depot` ou `--portal` ; installer ou désinstaller prend effet au lancement suivant | Les mods se chargent au démarrage (décision Greffe 1) ; même UI maison que le reste du jeu, pilotable par l'IA |
+| Steam Workshop (ajouté après la phase 90) | `se_platform::workshop` : publication (`create_item` + `submit`) et abonnements (`subscribed_items` + `item_install_info`) ; seuls les mods **signés** et non natifs s'installent ; un Workshop local (dossier) remplace Steam quand il est absent, ce qui teste tout sans client Steam ; App 480 pour les essais | Le Workshop ne fait que transporter les fichiers, la confiance vient de la signature ; un objet téléchargé pendant le jeu compte au lancement suivant |
+
+## Greffe 5 : portail et code natif (phase 90)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Portail | Crate `se_portal` (axum, comme le serveur maître) posé sur un dépôt `ModRegistry` + `portail.json` lisible ; binaire `se_portal` derrière un proxy HTTPS (dédié OVH de Thomas, à voir avec la piste du site) | Même format que les dépôts locaux : le client installe pareil depuis un dossier ou depuis le portail |
+| Publication | Moddeur inscrit (jeton, seul son SHA-256 est gardé) ; archive signée ; un id appartient à son premier auteur ; analyse automatique puis **revue humaine** avant toute mise en ligne, y compris pour chaque nouvelle version | Rien n'apparaît sans qu'un humain l'ait vu |
+| Analyse « IA » | Règles déterministes et expliquées : exécutable hors `[native]` = refus ; code natif, `getfenv`/`setfenv`/`loadstring`/`debug.`/`os.`/`io.`, lignes obscurcies = avertissements pour la revue | Explicable au moddeur, sans service payant ; un modèle pourra s'y ajouter plus tard |
+| Modération | Signalements distincts : au 3e (`report_threshold`), le mod repart en revue (retrait sur plainte) ; actions approve, remove, ban_author (tous ses mods retirés, publication refusée), feature | Réaction rapide sans attendre un modérateur |
+| Âge et adulte | Âge 3, 7, 12, 16 ou 18 ; contenu adulte = 18 et caché tant que `adult=1` n'est pas demandé ; filtre `max_age` | Classement simple, filtre par défaut prudent |
+| Argent | `COMMISSION_PERCENT` = 0 ; prix accepté seulement si le jeu l'autorise (`GamePolicy::paid_mods`, `jeux.toml`) ; paiement non branché | Choix de Thomas : zéro commission, le créateur décide |
+| Licence | Choisie par le moddeur dans `mod.toml`, CC-BY-4.0 proposée par défaut (déjà en phase 86) | Questionnaire mods |
+| Code natif | Section `[native] libraries` (`<os>-<arch>` → fichier) ; jamais installé en un clic (dépôt, portail), jamais imposé ni téléchargé par un serveur ; chargé par `se_native_mods` après l'accord du joueur, gardé par empreinte des fichiers (un mod modifié redemande) ; ABI C versionnée | Recommandation validée par Thomas le 2026-12-21 |
+| Anti-triche | `HelloMod.native` (absent = faux, protocole 15 inchangé) ; un serveur dont `[anticheat] enabled` est vrai refuse tout mod natif annoncé, message qui le nomme | Un serveur compétitif ne laisse pas entrer de code hors sandbox ; un client menteur relève de l'anti-triche lui-même |
+| Exception à `unsafe` | `#![allow(unsafe_code)]` dans `se_native_mods` seulement (charger une bibliothèque et lire ses symboles via `libloading`, chaque bloc commenté `SAFETY`) et dans la bibliothèque de test `se_native_fixture` (`#[unsafe(no_mangle)]`) ; le reste du workspace garde `unsafe_code = "deny"` | Exception demandée par le plan Greffe, isolée dans un crate que seul le chargement natif utilise |
+| Dépendance ajoutée | `libloading` 0.8 (déjà dans l'arbre via d'autres crates) | Chargement portable des DLL / .so / .dylib |
+
 ## Élan 4 : mémoire et chargement (phase 101)
 
 | Sujet | Décision | Pourquoi |

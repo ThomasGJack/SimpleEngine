@@ -135,6 +135,9 @@ pub type SessionToken = String;
 /// refus (joueur banni) ou `None` pour laisser entrer.
 pub type JoinFilter = Box<dyn FnMut(&str, Option<&str>) -> Option<String>>;
 
+/// Phase 88 : vérification des mods annoncés par le client ; `Some(détail)` le refuse.
+pub type ModCheck = Box<dyn FnMut(&[crate::protocol::HelloMod]) -> Option<String>>;
+
 /// Ce que l'administration sait d'un joueur ou d'un bot en jeu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewerInfo {
@@ -581,6 +584,7 @@ pub struct NetServer {
     /// Phase 37 : file d'attente, liste blanche, comptes.
     lobby: lobby::LobbyState,
     join_filter: Option<JoinFilter>,
+    mod_check: Option<ModCheck>,
     /// Paquets d'entrées reçus par joueur (anti-triche, phase 41).
     input_counts: HashMap<u32, u32>,
     /// Clé du mode sécurisé (phase 41).
@@ -872,6 +876,7 @@ impl NetServer {
             capture: None,
             lobby,
             join_filter: None,
+            mod_check: None,
             input_counts: HashMap::new(),
             secure_key: key,
             public_addresses: token_addresses,
@@ -1432,6 +1437,7 @@ impl NetServer {
             session_token,
             account,
             password,
+            mods,
         } = hello
         else {
             self.reject(
@@ -1450,6 +1456,12 @@ impl NetServer {
             && let Some(message) = filter(name.trim(), session_token.as_deref())
         {
             self.reject(client_id, RejectReason::Banned { message });
+            return;
+        }
+        if let Some(check) = self.mod_check.as_mut()
+            && let Some(detail) = check(&mods)
+        {
+            self.reject(client_id, RejectReason::Mods { detail });
             return;
         }
         self.on_hello(client_id, name, session_token, account, password, world);
@@ -1724,6 +1736,12 @@ impl NetServer {
     /// Branche le filtre d'entrée (bans, phase 39), appelé à chaque `hello` valide.
     pub fn set_join_filter(&mut self, filter: JoinFilter) {
         self.join_filter = Some(filter);
+    }
+
+    /// Phase 88 : vérifie les mods annoncés dans `hello` (mods imposés, liste blanche des
+    /// mods client, partie classée) ; un refus envoie `Mods` avec le détail.
+    pub fn set_mod_check(&mut self, check: ModCheck) {
+        self.mod_check = Some(check);
     }
 
     /// Joueurs et bots en jeu (administration).

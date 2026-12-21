@@ -39,7 +39,7 @@ pub struct RenderProfile {
     pub cpu_stages: Vec<PassTime>,
     /// Instances reçues.
     pub instances: u32,
-    /// Instances dessinées par la caméra.
+    /// Instances gardées par le tri CPU de la caméra (avant l'occlusion de la phase 93).
     pub main_drawn: u32,
     /// Écartées par la caméra : hors champ.
     pub main_outside: u32,
@@ -51,6 +51,20 @@ pub struct RenderProfile {
     pub hlod_cells: u32,
     /// Objets remplacés par ces carrés fusionnés (non comptés dans `instances`).
     pub hlod_merged: u32,
+    /// Phase 93 : occlusion Hi-Z active sur la dernière image.
+    pub occlusion: bool,
+    /// Phase 93 : occulteurs dessinés dans la pré-passe de profondeur.
+    pub occluders: u32,
+    /// Phase 93 : instances opaques testées sur le GPU (deux images de retard).
+    pub main_tested: u32,
+    /// Phase 93 : parmi elles, cachées par la pré-passe et non dessinées (deux images de
+    /// retard). Instances réellement dessinées : `main_drawn - main_occluded`.
+    pub main_occluded: u32,
+    /// Phase 93 : triangles non dessinés grâce à l'occlusion (deux images de retard).
+    pub triangles_occluded: u64,
+    /// Phase 93 : occlusion en pause (elle cachait moins d'un objet testé sur dix) ;
+    /// elle réessaie après quelques secondes.
+    pub occlusion_paused: bool,
     /// Instances dessinées dans toutes les cartes d'ombre.
     pub shadow_drawn: u32,
     /// Instances écartées des cartes d'ombre.
@@ -70,7 +84,8 @@ pub struct RenderProfile {
     pub shadow_maps_deferred: u32,
     /// Appels de dessin de la passe principale (objets classiques).
     pub draw_calls: u32,
-    /// Triangles de la passe principale (objets classiques).
+    /// Triangles de la passe principale (objets classiques), avant l'occlusion de la
+    /// phase 93 (triangles dessinés : `triangles - triangles_occluded`).
     pub triangles: u64,
     /// Phase 97 : Lueur (et la TLAS) sont partis au GPU dans un lot à part, avant le tri
     /// des vues (soumission anticipée).
@@ -90,7 +105,7 @@ impl RenderProfile {
     #[must_use]
     pub fn summary(&self) -> String {
         let mut s = format!(
-            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}), ombres {} (écartés {}), cartes d'ombre {} redessinées / {} en cache / {} différées, sondes {} (écartés {}), {} vues, {} appels, {} triangles, HLOD {} carrés pour {} objets",
+            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}, cachés {} sur {} testés, {} occulteurs), ombres {} (écartés {}), cartes d'ombre {} redessinées / {} en cache / {} différées, sondes {} (écartés {}), {} vues, {} appels, {} triangles ({} cachés), HLOD {} carrés pour {} objets{}",
             self.cpu_ms,
             if self.gpu_timing {
                 format!("{:.2} ms", self.gpu_ms)
@@ -102,6 +117,9 @@ impl RenderProfile {
             self.main_outside,
             self.main_small,
             self.main_lod,
+            self.main_occluded,
+            self.main_tested,
+            self.occluders,
             self.shadow_drawn,
             self.shadow_culled,
             self.shadow_maps_rendered,
@@ -112,8 +130,14 @@ impl RenderProfile {
             self.views,
             self.draw_calls,
             self.triangles,
+            self.triangles_occluded,
             self.hlod_cells,
             self.hlod_merged,
+            if self.occlusion_paused {
+                ", occlusion en pause"
+            } else {
+                ""
+            },
         );
         if !self.cpu_stages.is_empty() {
             s.push_str("\n CPU :");
