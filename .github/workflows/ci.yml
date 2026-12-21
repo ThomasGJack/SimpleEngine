@@ -99,7 +99,15 @@ jobs:
           tool: cargo-nextest
       - name: cargo-nextest présent (runner interne)
         if: runner.environment == 'self-hosted'
-        run: cargo nextest --version || cargo install cargo-nextest --locked
+        # nextest installé dans un dossier propre à chaque instance de runner, ajouté au PATH :
+        # deux runners qui l'installaient en même temps dans ~/.cargo/bin se gênaient
+        # (« no such command: nextest » vu une fois sur le PC fixe).
+        run: |
+          tools='${{ runner.workspace }}/se-tools'
+          echo "$tools/bin" >> "$GITHUB_PATH"
+          export PATH="$(cygpath -u "$tools" 2>/dev/null || echo "$tools")/bin:$PATH"
+          cargo nextest --version || cargo install cargo-nextest --locked --root "$tools"
+          cargo nextest --version
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo nextest run --workspace --locked --profile ci
       - name: Tests de documentation

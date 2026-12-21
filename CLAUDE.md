@@ -2,7 +2,7 @@
 
 Ce fichier s'adresse aux assistants IA (Claude Code, Codex, etc.) qui contribuent à **SimpleEngine**. Les contributeurs humains trouveront la même chose, en plus détaillé, dans [`CONTRIBUTING.md`](CONTRIBUTING.md) et le [wiki](https://github.com/ThomasGJack/SimpleEngine/wiki).
 
-SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust, piloté par l'IA via MCP, pensé pour des jeux **multijoueur massifs** à rythme lent (MMO, survie, RP, simulation de vie ; cible 1000 joueurs par serveur).
+SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust, piloté par l'IA via MCP. Son objectif premier est de **permettre à tout le monde de créer un jeu vidéo**. Il est optimisé pour les sujets techniques pointus (multijoueur massif avec 1000 joueurs par serveur, mobile, 2D et 3D, rendu) afin qu'un débutant puisse réaliser un jeu ambitieux.
 
 **Langue :** réponses, messages de commit, documentation et commentaires en **français**. Le code (identifiants, noms de fonctions, de types) reste en **anglais**.
 
