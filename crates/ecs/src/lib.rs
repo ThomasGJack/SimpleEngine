@@ -66,9 +66,9 @@ pub use registry::{ComponentRegistry, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride,
     DepthOfFieldOverride, ExposureOverride, GiOverride, LueurModeOption, LueurOverride,
-    MotionBlurOverride, ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings,
-    ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride,
-    TonemapMode, VignetteOverride,
+    MotionBlurOverride, MyriadeOverride, ReflectionsOverride, RenderInfo, RenderQuality,
+    RenderSettings, ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride,
+    SsrOverride, TonemapMode, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;

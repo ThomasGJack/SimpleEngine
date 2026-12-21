@@ -314,6 +314,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("light", "rendu"),
     ("render", "rendu"),
     ("lueur", "rendu"),
+    ("myriade", "rendu"),
     ("camera", "rendu"),
     ("terrain", "monde"),
     ("vegetation", "monde"),

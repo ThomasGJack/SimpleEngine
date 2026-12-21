@@ -380,9 +380,10 @@ Principes communs au bloc :
 - **Validé si :** un intérieur éclairé seulement par une fenêtre suit le cycle jour/nuit sans précalcul, une porte qui s'ouvre change la lumière en moins d'une seconde, 60 FPS en « moyen » sur GPU moyen.
 - **Fait :** tests `crates/render/tests/lueur.rs` (fenêtre de 0 h à 21 h en logiciel et RT matériel, volet ouvert en 0,28 s et fermé en 0,62 s) ; 61,7 FPS en 1080p sur Radeon 780M (iGPU, sous un GPU moyen) avec FSR 0,67 et une cascade, critère validé ainsi par le mainteneur. Rayons dans le champ de distance ou la TLAS ; pas de traçage écran.
 
-### [ ] Phase 71 — Myriade (des milliers de lumières ombrées)
+### [x] Phase 71 — Myriade (des milliers de lumières ombrées)
 - **Livrables :** lumières en grappes (clustered), échantillonnage stochastique des lumières, ombres par lancer de rayons ou cartes virtuelles, débruitage temporel ; plus de limite de 8 lumières ponctuelles ; lumières pilotées par MCP et Luau.
 - **Validé si :** une ville de nuit avec 1000 lumières qui projettent des ombres tourne à 60 FPS en « moyen » sur GPU moyen.
+- **Fait :** exemple `myriade` (ville de nuit, 1000 lumières ombrées : 8 cartes d'ombre pour les plus proches, rayons dans le champ de distance de Lueur pour les autres) à 230,7 FPS en 1080p « moyen » sur RTX 5070 Ti (118 FPS en 1440p), machine de validation retenue par le mainteneur ; 10 à 18 FPS sur Radeon 780M (iGPU, la ville seule y plafonne à 32 FPS). Tests `crates/render/tests/myriade.rs`, `client/tests/myriade_mcp.rs`, Luau. Reste à revoir : coût des préréglages « haut » et « ultra » (tirage au sort), paliers d'ombre au sol quand la caméra est haute.
 
 ### [x] Phase 72 — Maille (géométrie virtualisée)
 - **Livrables :** découpe des maillages en clusters, LOD continu sans saut visible, culling GPU par cluster, rastérisation logicielle des petits triangles, streaming des clusters, import automatique (.glb → Maille).

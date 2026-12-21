@@ -965,6 +965,7 @@ fn prepare_post(
         effective: serde_json::to_value(post.sanitized()).unwrap_or_default(),
         error,
         lueur: three.lueur_stats().to_json(),
+        myriade: three.myriade_stats().to_json(),
     };
     if world.get_resource::<RenderInfo>() != Some(&info) {
         world.insert_resource(info);
@@ -972,13 +973,16 @@ fn prepare_post(
     post
 }
 
-/// Met à jour l'état de Lueur dans [`RenderInfo`] après l'image (outil MCP `get_lueur`).
+/// Met à jour l'état de Lueur et de Myriade dans [`RenderInfo`] après l'image (outils MCP
+/// `get_lueur`, `get_myriade`).
 fn publish_lueur(world: &mut World, three: &Renderer3d) {
     let state = three.lueur_stats().to_json();
+    let lights = three.myriade_stats().to_json();
     if let Some(mut info) = world.get_resource_mut::<RenderInfo>()
-        && info.lueur != state
+        && (info.lueur != state || info.myriade != lights)
     {
         info.lueur = state;
+        info.myriade = lights;
     }
 }
 
