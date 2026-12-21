@@ -69,6 +69,9 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16, 60 | Phase 16 faite ; phase 60 : pipeline d'assets appliqué au build (section `[pipeline]`, archive zstd) |
 | `assetpipe` (paquet `se_assetpipe`) | Pipeline d'assets : inutilisés, atlas, KTX2/BC7, imports PSD/FBX/Aseprite | 60 | Phase 60 faite (jeu de démo −90 %) |
 | `vcs` (paquet `se_vcs`) | Git intégré (binaire `git` en ligne de commande) | 58 | Phase 58 : statut, diff, historique, commit, branche |
+| `store` (paquet `se_store`) | Boutique en jeu : catalogue `.sestore`, achats autoritaires annulables sur le porte-monnaie et l'inventaire du gameplay | 62 | Phase 62 faite (argent réel décrit mais désactivé) |
+| `community` (paquet `se_community`) | Actualités et manifeste du launcher, lecture fichier ou URL | 62 | Phase 62 faite |
+| `launcher` (binaire `launcher` + bibliothèque) | Launcher : actualités, navigateur de serveurs (serveur maître de la phase 37), version, Jouer (UI `se_ui`) | 62 | Phase 62 faite |
 
 ---
 
@@ -145,6 +148,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `environment` | `crates/ecs/src/environment.rs` | `Environment` (`time_of_day`, `day_length`, `weather`, `wind`, `season`, `snow`, `advance`, `sun_direction`, `sun_height`), `Weather` (`ALL`, `name`, `parse`, `cloud_cover`, `fog_density`, `precipitation`), `Season` (`ALL`, `name`, `parse`, `foliage_tint`, `sun_max_elevation`), `Water`, `WaterKind`, `GrassField` | Phase 22 : environnement d'une scène ou d'un serveur (une entité), surfaces d'eau (océan, lac, rivière), prairies d'herbe dense |
 | `material` | `crates/ecs/src/material.rs` | `Material3d` (`shading`, `pattern`, `style`, `outline`, `shader`, `validate`), `Shading`, `Pattern`, `MaterialStyle`, `Decal3d`, `DecalShape`, `ParticleEmitter` (`MAX_PARTICLES`, `validate`), `EmitterShape`, `ParticleBlend`, `RenderStyle`, `Style` (enums : `ALL`, `name`, `parse`) | Phase 23 : matériaux étendus (SSS, tissu, cheveux, verre, unlit, motifs procéduraux, toon, contour, shader WGSL), décalques, émetteurs de particules GPU, style de rendu global (réaliste, toon, PS1, peint) |
 | `material_text` | `crates/ecs/src/material_text.rs` | `material_from_text`, `effect_from_text`, `Parsed` (`value`, `recognized`, `ignored`) | Phase 23 : texte libre FR/EN (« métal rouillé », « feu magique bleu ») → `Material3d` / `ParticleEmitter` par mots-clés |
+| `store_list_items`, `store_add_item`, `store_purchase` (groupe « boutique »), `post_news` (groupe « communauté ») | `crates/mcp/src/community.rs` | 62 |
 | `material` (phase 24) | `crates/ecs/src/material.rs` | `AdvancedRendering` (`upscaler`, `render_scale`, `sharpness`, `target_fps`, `min_scale`, `raytracing`, `validate`), `Upscaler` (off, bilinear, fsr), `RayTracing` (off, shadows), ressources `GpuCapabilities` (`adapter`, `ray_query`, `path_tracing`, `reason`) et `PathTraceRequest` (`samples`, `bounces`) | Phase 24 : réglage de qualité du rendu (agrandissement FSR 1, résolution dynamique, ombres ray tracées) ; capacités GPU posées par la capture |
 | `components3d` | `crates/ecs/src/components3d.rs` | `Transform3d` (`translation`, `rotation` en degrés, `scale`, `IDENTITY`, `from_xyz`, `quat`, `matrix`, `forward`, `lerp`), `Model3d` (`model`, `tint`, `new`), `Camera3d` (`fov`, `near`, `far`, `target`), `DirectionalLight` (`direction`, `color`, `intensity`, `ambient`, `shadows`), `Animator` (`clip`, `time`, `speed`, `looping`, `new`) | Composants 3D (phases 17-18), enregistrés dans le registre de base |
 | `components2d` | `crates/ecs/src/components2d.rs` | `Lighting2d` (`ambient`, `enabled`, `shadows`), `Light2d` (`kind` point/spot, `color`, `intensity`, `radius`, `height`, `direction`/`angle` en degrés, `shadows`), `Light2dKind`, `Occluder2d` (`size`), `SpriteNormal` (`image`), `ParallaxLayer` (`factor`, `repeat_x`, `repeat_y`), `Weather2d` (`kind` clear/rain/snow/fog, `intensity`, `wind`, `seed`), `Weather2dKind`, `PixelStyle` (`rotsprite`, `palette_swap`, `outline`), `Tilemap` (`shape`, `width`, `height`, `cell_size`, `tileset`, `tile_px`, `columns`, `tiles` (0 = vide, n = tuile n−1, lignes de bas en haut, bits de retournement Tiled), `terrain`, `autotile`, `occludes_light`), `TileShape`, `AutoTileRule`, `TILE_FLIP_H/V/D`, `TILE_ID_MASK`, `Billboard` (`image`, `size`, `mode`, `color`), `BillboardMode` | Phase 25 : composants 2D avancés (tous les champs ont un défaut), enregistrés dans le registre de base |
@@ -803,6 +807,9 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.sepak` | `se_build::mount_pak` | `se_build::write_pak` | `crates/build/src/pak.rs` |
 | `input.toml` | `se_input::InputMap::load` | `InputMap::to_toml_string` | `crates/input/src/map.rs` |
 | `<langue>.json` | `se_i18n::Translator::load_dir` | `LocaleFile::to_json` | `crates/i18n/src/translator.rs` |
+| `.sestore` | `se_store::StoreCatalog::load` | `StoreCatalog::to_json` (outil `store_add_item`) | `crates/store/src/catalog.rs` |
+| `news.json` | `se_community::NewsFeed::load` | `NewsFeed::save` (outil `post_news`) | `crates/community/src/news.rs` |
+| `launcher.json` | `se_community::LauncherManifest::load` | (à la main) | `crates/community/src/manifest.rs` |
 | `chat.toml` (v1) | `se_chat::ChatConfig::from_toml` | — | `crates/chat/src/config.rs` |
 | `chat_filter.json` (v1) | `se_chat::ChatFilter::load` | `ChatFilter::to_json` (outil `set_chat_filter`) | `crates/chat/src/config.rs` |
 | `voice.toml` (v1) | `se_voice::VoiceConfig::load` | — | `crates/voice/src/config.rs` |
@@ -1245,6 +1252,36 @@ Doc : `docs/installeur.md`. Construit par `scripts/package-installer.ps1` / `.sh
 | `ui::demo` | `crates/installer/src/ui/demo.rs` | `model`, `SCREENS` | Modèles de démonstration (`--screenshot`, tests) |
 Tests : `crates/installer/tests/install.rs` (empaquetage → installation → vérification → réparation → côte à côte → désinstallation, archive corrompue refusée, annulation), `crates/installer/tests/screens.rs` (rendu des 6 écrans, clics → actions).
 
+### store (`se_store`) — phase 62
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `catalog` | `crates/store/src/catalog.rs` | `StoreCatalog` (`from_json`, `load`, `load_or_default`, `to_json`, `validate`, `item`, `ids`, `categories`, `upsert`), `StoreItem` (`new`, `closed_reason`), `Currency`, `LimitedOffer`, `RealMoneySku`, `STORE_VERSION`, `STORE_EXTENSION` | Catalogue `.sestore` (JSON versionné) : offres (l'`id` est celui de l'objet du gameplay reçu), catégories, prix en pièces, offres limitées (fenêtre de dates, maximum par joueur), produits en argent réel décrits |
+| `purchase` | `crates/store/src/purchase.rs` | `PurchaseOrder` (`new`), `Receipt`, `plan_purchase`, `purchase`, `unix_now` | Décision du serveur dans une transaction du gameplay (`se_gameplay::Tx`) : pièces débitées de `Wallet`, objet donné dans `Inventory`, grand livre tenu (audit exact), `Command::Batch` annulable et journalisée ; refus lisibles (« solde 30, prix 50 ») |
+| `real_money` | `crates/store/src/real_money.rs` | `RealMoneyGate` (`enabled` = `false`, `start_purchase` → `RealMoneyDisabled`) | Aucun paiement réel sans l'accord de Thomas |
+| `error` | `crates/store/src/error.rs` | `StoreError` | Erreurs lisibles |
+
+Test : `crates/store/tests/purchase.rs` (refus puis achat, audit de l'économie, undo, offre limitée, argent réel refusé). Catalogue de démo : `assets/store.sestore`. Créditer des pièces : service du gameplay `wallet.grant` (outil MCP `wallet_grant`).
+
+### community (`se_community`) — phase 62
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/community/src/lib.rs` | `fetch_text`, `unix_now` | Lecture d'un fichier ou d'une URL `http(s)://` (délai 5 s) |
+| `news` | `crates/community/src/news.rs` | `NewsFeed` (`load`, `from_json`, `save`, `post`), `NewsItem`, `NEWS_FILE`, `NEWS_VERSION` | Fil d'actualités |
+| `manifest` | `crates/community/src/manifest.rs` | `LauncherManifest` (`load`, `from_json`, `check`), `VersionStatus` (`label`), `compare_versions`, `LAUNCHER_MANIFEST_FILE` | Dernière version / version minimale (« Mets à jour via Steam ») |
+| `error` | `crates/community/src/error.rs` | `CommunityError` | Erreurs lisibles |
+
+Liste de serveurs : serveur maître de la phase 37 (`se_lobby::MasterClient`). Modération : administration de la phase 39 (`se_admin`, outils `admin_*`, `list_reports`). Données de démo : `assets/community/{news,launcher}.json`.
+
+### launcher (binaire `launcher`) — phase 62
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `lib` | `crates/launcher/src/lib.rs` | `LauncherState` (`new`, `refresh`, `selected_server`, `can_play`), `DataSource` (`news`, `manifest`, `master`, `servers`, `filter`), `LauncherView` (`new`, `build`, `handle`, `ui_size`, champs `ui`, `status`), `LauncherAction`, `play_command` | État sans fenêtre + UI `se_ui` (thème Forge) |
+| `main` | `crates/launcher/src/main.rs` | `main()` | `cargo run -p launcher -- [--master URL] [--game NOM] [--news F\|URL] [--manifest F\|URL] [--servers F\|URL] [--client EXE] [--name N] [--installed V] [--headless] [--screenshot F.png] [--size LxH]` ; Jouer lance `client --connect ip:port --name N` |
+
+Test : `crates/launcher/tests/launcher.rs` (vrai serveur maître, serveur plein refusé, choix à la souris, Jouer, version trop ancienne, serveur maître injoignable).
 ### mods (`se_mods`) — phases 86-90 (Greffe)
 
 | Module | Fichier | Éléments publics | Rôle |

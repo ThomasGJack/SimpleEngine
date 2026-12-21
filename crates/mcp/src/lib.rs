@@ -23,6 +23,7 @@ mod catalog;
 mod character;
 mod cine;
 mod code;
+mod community;
 mod config;
 mod crowd;
 mod debug;
