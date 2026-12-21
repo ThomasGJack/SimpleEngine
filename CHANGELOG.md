@@ -6,6 +6,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Modifié
+- **Phase 103 (partie 1) — CI rapide.** Les tests passent par `cargo-nextest` (tous les tests de tous les binaires en parallèle, au lieu d'un binaire après l'autre), les dépendances et les crates de calcul (`se_cloth`, `se_brain`) sont optimisés même en debug (test du tissu : plus de 6 min → 24 s), le cache Rust de la CI est géré par `Swatinem/rust-cache`. Le job « Clippy et tests » peut tourner sur nos propres runners (variable de dépôt `SE_RUNNER`, label `se-interne`) ; les PR venant de forks restent sur les machines GitHub. Guide : `docs/ci.md`. Nouveaux outils de CI (pas des dépendances du moteur) : `cargo-nextest`, actions `Swatinem/rust-cache` et `taiki-e/install-action`.
+
 ### Corrigé
 - `se_ui` compile de nouveau sans sa feature `render` (cassé par la phase 64, ce qui empêchait `cargo test -p se_mcp`) : les filtres de couleur d'accessibilité passent dans le petit crate sans GPU `se_color`, réexporté par `se_render`.
 

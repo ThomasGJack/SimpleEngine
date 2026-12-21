@@ -5,7 +5,7 @@
 
 Dernière mise à jour : phase 68 (dialogues IA maison), après la phase 67, puis les phases 25, 31, 32, 34, 59, 60 et 66
 
-Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTION-JEUX.md` (exception « Jeux libres » : jeux vendables sans redevance, attribution obligatoire), `TRADEMARK.md` (nom et logo réservés au projet officiel ; fichiers du logo dans `assets/branding/`), `CONTRIBUTING.md` (issues, PR, licence des contributions), `CHANGELOG.md` (journal des versions), `SECURITY.md` (signaler une faille), `CODE_OF_CONDUCT.md`. Dépôt : `.github/` (CODEOWNERS, modèles d'issues et de PR, workflows `ci.yml`, `release.yml`, `release-windows.yml`), guide `docs/depot.md`, wiki `docs/wiki/` (publié par `scripts/publish-wiki.ps1`).
+Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTION-JEUX.md` (exception « Jeux libres » : jeux vendables sans redevance, attribution obligatoire), `TRADEMARK.md` (nom et logo réservés au projet officiel ; fichiers du logo dans `assets/branding/`), `CONTRIBUTING.md` (issues, PR, licence des contributions), `CHANGELOG.md` (journal des versions), `SECURITY.md` (signaler une faille), `CODE_OF_CONDUCT.md`. Dépôt : `.github/` (CODEOWNERS, modèles d'issues et de PR, workflows `ci.yml`, `release.yml`, `release-windows.yml`), guide `docs/depot.md`, CI et runners `docs/ci.md` (config nextest `.config/nextest.toml`), wiki `docs/wiki/` (publié par `scripts/publish-wiki.ps1`).
 
 ---
 
@@ -118,6 +118,7 @@ Format : une section par crate, un tableau par module.
 | `docs/deploiement.md` | Guide du déploiement (cibles, mesures, S3, redémarrages planifiés) |
 | `docs/administration.md` | Guide de l'administration (admin.toml, rôles, sanctions, rollback, console web, panneau en jeu, Grafana, Discord) |
 | `deploy/prometheus.yml`, `deploy/grafana/simpleengine-dashboard.json` | Prometheus + tableau de bord Grafana des métriques du serveur |
+| `docs/ci.md` | CI (nextest, runner interne `se-interne`, variable `SE_RUNNER`), temps de build (phase 103) |
 | `docs/nedo.md` | Étude NVIDIA NeDO (tissus appris) et plan d'intégration en calcul wgpu |
 | `docs/ui-design.md` + `docs/ui/maquettes/` | Design complet de l'UI (thème Forge Doux) : jetons, composants, 14 écrans de jeu, 7 écrans d'éditeur, outils MCP `ui_*` (phases 56-57) ; `docs/ui/moteur/` : captures réelles du moteur |
 
