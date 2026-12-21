@@ -70,7 +70,7 @@ use glam::Vec2;
 use se_assets::{AssetEvent, AssetServer, AssetStreamer, StreamerConfig, SyncReport, ZoneSet};
 use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
-use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
+use se_mcp::{McpConfig, McpLog, McpServer, RunState, TOKEN_PLACEHOLDER, client_config_hint};
 use se_physics::{PhysicsConfig, add_physics_systems, register_physics_components};
 use se_pixel::{AnimLibrary, animate_sprites, register_pixel_components};
 use se_platform::{DeviceProfile, Platform, PlatformConfig, Startup};
@@ -536,6 +536,12 @@ fn build_engine(options: &Options) -> Result<Engine> {
             engine.add_fixed_systems(run_scripts);
         }
     }
+    // Phase 87 : scripts Luau des mods, après ceux du jeu.
+    if let Some(game) = &options.game {
+        for line in game.start_mod_scripts(&mut engine)? {
+            say!("{line}");
+        }
+    }
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
@@ -642,9 +648,12 @@ fn start_mcp(
             options.mcp_config.display()
         );
         if let Some(client) = config.clients.first() {
+            // Jamais le jeton en clair : la console peut finir dans des journaux.
             say!(
-                "MCP : pour Claude Code → {}",
-                client_config_snippet("claude-code", &url, &client.token).trim()
+                "MCP : pour Claude Code → {} ({TOKEN_PLACEHOLDER} : jeton du client « {} » dans « {} »)",
+                client_config_hint("claude-code", &url).trim(),
+                client.name,
+                options.mcp_config.display()
             );
         }
     } else {
@@ -1464,6 +1473,9 @@ fn main() -> Result<()> {
         return client::net_game::run(args);
     }
     let result = run_local();
+    if result.is_ok() {
+        client::game::finish_mods();
+    }
     if let Err(err) = &result {
         // Sans console (version distribuée), l'erreur reste lisible dans un fichier.
         let exe = std::env::current_exe()
