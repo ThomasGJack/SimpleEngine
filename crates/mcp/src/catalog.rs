@@ -224,6 +224,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "allure_database",
         ],
     ),
+    ("animation (Pantin)", crate::pantin::TOOLS),
     (
         "personnages",
         &[
