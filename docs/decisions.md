@@ -594,6 +594,23 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Véhicule piloté | Marqueur `se_vehicle::ScriptedMotion` : le pas des véhicules ignore l'entité | Évite que la physique et le trajet se disputent la position |
 | Ordre | Système Sillage avant `vehicle_step_system` | Les entrées rejouées servent au même tick : l'enregistrement et la relecture tombent juste au tick près |
 
+## Greffe 1 : kit de mod et format .semod (phase 86)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Ouverture | Section `[mods]` du `.seproj`, `enabled = false` par défaut ; listes `components`, `prefabs`, `data`, `replaceable` (motifs `*`, `**`, dossier), `hooks`, `total_conversion = false` | Le créateur du jeu garde la main et voit exactement ce qu'il ouvre (plan Greffe validé le 2026-12-21) |
+| Mod et ressource | Un mod est chargé au démarrage ; seule une ressource se recharge à chaud | Définition de Thomas (questionnaire mods, VIS-04) |
+| Format | `.semod` = dossier ou zip déterministe : `mod.toml` (TOML, `version = 1`), `assets/`, `patches/`, puis `server/`, `client/`, `shared/` (phase 87) ; id `auteur.nom` | Même forme qu'une ressource, lisible |
+| Signature | ed25519 sur `id`, `mod_version` et l'empreinte SHA-256 des fichiers ; clé `ed25519:<base64>` dans le manifeste ; non signé = accepté en solo (`LoadPolicy::allow_unsigned`) | Hash + signature d'auteur demandés ; le multijoueur exigera des mods vérifiés (phase 88) |
+| Assets | Couches : le `.sepak` extrait reste intact, chaque mod se pose dans l'ordre des dépendances ; la vue finale est écrite une fois dans le cache (liens physiques vers la base) et réutilisée | Aucun changement dans le chargement des assets du moteur ; rien n'est réécrit dans le jeu |
+| Remplacement | Un asset de base n'est remplacé que s'il est marqué remplaçable ; un fichier ajouté par un autre mod seulement si on en dépend ; sinon le mod est refusé (les autres continuent) | Règle du créateur, message clair |
+| Patchs | `patches/<fichier>.patch` = JSON Merge Patch (RFC 7386) avec une extension : tableaux d'objets tous munis d'un `id` fusionnés par `id` (`_remove: true` retire) ; `patches/<fichier>.jsonpatch` = JSON Patch (RFC 6902) ; TOML converti par le même arbre JSON | Un patch ressemble au fichier qu'il modifie (débutants) ; JSON Patch pour insérer dans une liste sans `id` (entités d'une scène) |
+| Composants | Dans une scène ou un prefab, les composants ajoutés ou modifiés doivent être dans `components` | La case « moddable » vaut aussi pour les composants |
+| Conflits | Deux mods sans lien de dépendance qui modifient la même clé (pointeurs JSON qui se recouvrent) = erreur nommée, lancement bloqué (`--no-mods` pour jouer sans) | Plan validé : bloqué sauf patch de compatibilité (un mod qui dépend des deux) |
+| Pipeline | Si des assets sont remplaçables, le build n'en fait ni atlas ni KTX2 et garde données et assets ouverts même inutilisés | Un mod remplace un fichier par son chemin d'origine |
+| Kit de mod | `game/modkit/` : `modkit.toml`, `assets/` (seulement ce qui est ouvert), `schemas/components.json` (champs observés), `hooks.md`, `README.md` ; `editor --modkit` l'ouvre comme un projet | Le jeu est livré compilé ; l'éditeur ne voit que ce que le créateur a ouvert |
+| Dépendances ajoutées hors liste | `ed25519-dalek` 2 (signature), `semver` 1 et `getrandom` 0.2 (déjà dans l'arbre) | Signature d'auteur sans `unsafe` dans notre code ; plages de versions standard |
+
 ## Phase 84 — Immersion (VR), partie 1
 
 | Sujet | Choix | Raison |

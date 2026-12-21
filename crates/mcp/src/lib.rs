@@ -39,6 +39,7 @@ mod journal;
 mod locale;
 mod materials;
 mod model_info;
+mod mods;
 mod nav;
 mod pixel;
 mod play;
