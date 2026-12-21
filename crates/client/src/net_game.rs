@@ -436,6 +436,20 @@ impl NetSession {
             dt.as_secs_f32(),
             self.net.display_tick(),
         );
+        // Phase 79 : Allure du joueur local prédit (même recherche que le serveur).
+        if let (Some(id), Some(now)) = (self.net.player(), self.net.predicted_tick())
+            && let (Some(entity), Some(pose)) =
+                (self.net.mirror_entity(id), self.net.display_pose(id))
+        {
+            let p = pose.transform.translation;
+            se_anim::predict_local(
+                &mut self.engine.world,
+                entity,
+                Vec3::new(p.x, pose.height, -p.y),
+                pose.transform.rotation.to_degrees(),
+                now,
+            );
+        }
         let world = &mut self.engine.world;
         let mut animators = world.query::<&mut Animator>();
         for mut animator in animators.iter_mut(world) {
