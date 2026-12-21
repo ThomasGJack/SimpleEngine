@@ -29,6 +29,7 @@ mod massive;
 mod material;
 mod model;
 mod nature;
+mod occlusion;
 mod post;
 mod profile;
 mod raytrace;

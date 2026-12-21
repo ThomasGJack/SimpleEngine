@@ -3,7 +3,7 @@
 //!
 //! `cargo run --release -p se_render --example tamis -- [--scene dense|ville]
 //! [--objects N] [--low|--high] [--size 1920x1080] [--fsr 0.67] [--no-cull]
-//! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]`
+//! [--no-occlusion] [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]`
 //!
 //! - `dense` : 1000 cubes opaques serrés devant la caméra (banc de la phase 75).
 //! - `ville` : `--objects` objets (50 000 par défaut) sur une ville de 1 km, caméra dans
@@ -11,6 +11,7 @@
 //! - `--capture` : images isolées (`continuous = false`), comme une capture d'écran :
 //!   toutes les sondes et Lueur repartent de zéro à chaque image (ancien banc Vitrail).
 //! - `--no-cull` : tout est dessiné dans chaque vue (référence « avant »).
+//! - `--no-occlusion` : tri par vue de la phase 91 sans l'occlusion Hi-Z de la phase 93.
 
 use std::time::Instant;
 
@@ -159,6 +160,9 @@ fn main() -> Result<()> {
     if has("--no-cull") {
         post.culling.enabled = false;
     }
+    if has("--no-occlusion") {
+        post.culling.occlusion = false;
+    }
     let scene = value("--scene").unwrap_or_else(|| "dense".to_owned());
     let objects: usize = value("--objects")
         .and_then(|s| s.parse().ok())
@@ -210,7 +214,7 @@ fn main() -> Result<()> {
     let (gpu, r3d) = renderer.gpu_and_renderer_3d()?;
     let profile = r3d.collect_profile(gpu).clone();
     println!(
-        "{summary} — scène {scene}, {} objets, {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, culling {} : {ms:.2} ms par image ({:.1} FPS)",
+        "{summary} — scène {scene}, {} objets, {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, culling {}, occlusion {} : {ms:.2} ms par image ({:.1} FPS)",
         instances.len(),
         if continuous {
             "images continues"
@@ -221,6 +225,11 @@ fn main() -> Result<()> {
             "actif"
         } else {
             "coupé"
+        },
+        if profile.occlusion {
+            "active"
+        } else {
+            "coupée"
         },
         1000.0 / ms
     );

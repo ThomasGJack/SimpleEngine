@@ -333,6 +333,8 @@ overrides!(
         min_screen_px: f32,
         /// Diamètre minimal dans une carte d'ombre, en texels.
         shadow_min_texels: f32,
+        /// Occlusion Hi-Z sur le GPU (phase 93) : objets cachés non dessinés.
+        occlusion: bool,
     }
 );
 

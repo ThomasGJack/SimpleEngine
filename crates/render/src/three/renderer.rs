@@ -15,7 +15,7 @@ use super::lighting::{
 };
 use super::lights_gpu::{
     DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture, LightsUniform,
-    MAIN_VIEW, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, VIEW_SLOTS,
+    MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, VIEW_SLOTS,
     fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer, write_slots,
 };
 use super::lueur::{self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats};
@@ -23,6 +23,7 @@ use super::material::{MaterialOverride, OverrideGpu, ShaderId};
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
+use super::occlusion::{self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionInput};
 use super::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
     ShadowFilter, taa_jitter,
@@ -393,6 +394,10 @@ pub struct Renderer3d {
     cull_grid: CullGrid,
     /// Phase 91 : avertissement « tampon d'instances plein » déjà affiché.
     warned_instances: bool,
+    /// Phase 93 : occlusion Hi-Z et dessin indirect (GPU avec calcul et dessin indirect).
+    occlusion: Option<Occlusion>,
+    /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais).
+    occluder_pipeline: wgpu::RenderPipeline,
 }
 
 /// Phase 91 — Tamis : groupes de dessin de chaque vue, après le tri.
@@ -404,7 +409,28 @@ struct CulledViews {
     shadows: HashMap<u32, Vec<DrawGroup>>,
     /// Faces des sondes (GI et reflets), par emplacement de vue.
     captures: HashMap<u32, Vec<DrawGroup>>,
+    /// Phase 93 : occlusion de la caméra (vide sans occlusion).
+    occlusion: Option<MainOcclusion>,
 }
+
+/// Phase 93 : travail d'occlusion de la caméra pour une image.
+struct MainOcclusion {
+    /// Par groupe de `CulledViews::main` : première entrée de dessin indirect (groupes
+    /// opaques testés sur le GPU), `None` pour les autres (verre).
+    first_entry: Vec<Option<u32>>,
+    candidates: Vec<Candidate>,
+    group_starts: Vec<u32>,
+    entries: Vec<ArgEntry>,
+    /// Occulteurs de la pré-passe (segment à part du tampon d'instances).
+    occluders: Vec<DrawGroup>,
+    /// Instances du segment de la caméra (au début du tampon d'instances).
+    main_len: u32,
+}
+
+/// Phase 93 : occulteurs au plus par image (les plus gros à l'écran).
+const MAX_OCCLUDERS: usize = 1024;
+/// Phase 93 : diamètre minimal à l'écran d'un occulteur, en pixels de l'image de sortie.
+const OCCLUDER_MIN_PX: f32 = 48.0;
 
 impl CulledViews {
     fn shadow(&self, slot: u32) -> &[DrawGroup] {
@@ -1413,6 +1439,16 @@ impl Renderer3d {
             None,
             (shadow_bias, true, None),
         );
+        // Phase 93 : même shader que les ombres, vu de la caméra, sans biais.
+        let occluder_pipeline = make_pipeline(
+            device,
+            "se_render.occluder_pipeline",
+            &shadow_pipeline_layout,
+            (&shadow_shader, "vs_shadow"),
+            (false, 1),
+            None,
+            (wgpu::DepthBiasState::default(), true, None),
+        );
 
         // Hystérésis : nouvelle valeur × (1 − h) + ancienne × h, h = constante de mélange.
         let hysteresis = wgpu::BlendComponent {
@@ -1446,7 +1482,8 @@ impl Renderer3d {
             },
         );
         let view_buffer = slot_buffer(device, "se_render.views3d", VIEW_SLOTS);
-        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", SHADOW_SLOTS);
+        // Phase 93 : un emplacement de plus pour la pré-passe des occulteurs.
+        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", SHADOW_SLOTS + 1);
         let gi_params = slot_buffer(device, "se_render.gi_params", MAX_GI_PROBES / GI_CHUNK);
         let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.lights3d"),
@@ -1639,6 +1676,8 @@ impl Renderer3d {
             profile: RenderProfile::default(),
             cull_grid: CullGrid::default(),
             warned_instances: false,
+            occlusion: occlusion::supported(&gpu.adapter).then(|| Occlusion::new(device)),
+            occluder_pipeline,
         })
     }
 
@@ -1762,7 +1801,10 @@ impl Renderer3d {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.instances3d"),
             size: (capacity * std::mem::size_of::<InstanceRaw>()) as wgpu::BufferAddress,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            // Phase 93 : lu par le tri sur le GPU (occlusion Hi-Z).
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         })
     }
@@ -2202,6 +2244,9 @@ impl Renderer3d {
         let cpu_start = std::time::Instant::now();
         let mut cpu = CpuTimer::start();
         self.timer.begin_frame(&gpu.device);
+        if let Some(occlusion) = self.occlusion.as_mut() {
+            occlusion.poll(&gpu.device);
+        }
         self.timer.mark(encoder, "début");
         let mut settings = frame.post.sanitized();
         settings.msaa = self.post.msaa_for(settings.msaa);
@@ -2281,6 +2326,31 @@ impl Renderer3d {
             .iter()
             .map(|&(_, index)| prepared[index as usize].1)
             .collect();
+        // Phase 93 : boîte du test d'occlusion (boîte exacte, ou celle de la sphère pour les
+        // modèles déformables ; lo > hi : bornes inconnues, toujours dessiné).
+        let occlusion_on =
+            settings.culling.enabled && settings.culling.occlusion && self.occlusion.is_some();
+        let boxes: Vec<(Vec3, Vec3)> = if occlusion_on {
+            keyed
+                .iter()
+                .map(|&(_, index)| {
+                    let (_, sphere, aabb) = prepared[index as usize];
+                    let deformable = models
+                        .get(frame.instances[index as usize].model.0 as usize)
+                        .is_some_and(|m| m.skeleton.is_some() || !m.morph_names.is_empty());
+                    match aabb {
+                        Some(b) if !deformable => b,
+                        _ if sphere.radius >= 0.0 => (
+                            sphere.center - Vec3::splat(sphere.radius),
+                            sphere.center + Vec3::splat(sphere.radius),
+                        ),
+                        _ => (Vec3::ONE, Vec3::ZERO),
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut bounds: Option<(Vec3, Vec3)> = None;
         for (_, _, aabb) in &prepared {
             if let Some((a, b)) = *aabb {
@@ -2337,8 +2407,9 @@ impl Renderer3d {
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
+        let main_view_proj = jitter_ndc * proj * view;
         let main_view = SceneUniform {
-            view_proj: (jitter_ndc * proj * view).to_cols_array_2d(),
+            view_proj: main_view_proj.to_cols_array_2d(),
             light_view_proj: plan.last_cascade.to_cols_array_2d(),
             // w : 0 pour la caméra principale, 1 pendant la capture d'une sonde.
             camera_pos: frame.camera.position.extend(0.0).to_array(),
@@ -2395,10 +2466,11 @@ impl Renderer3d {
         let culled = self.upload_instances(
             gpu,
             frame,
-            (&order, &keys, &spheres),
+            (&order, &keys, &spheres, &boxes),
             &settings,
-            &cull_views,
+            (&cull_views, occlusion_on.then_some(focal)),
         );
+        self.fill_occlusion_profile();
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
@@ -2510,12 +2582,17 @@ impl Renderer3d {
         self.timer
             .mark(encoder, "préparation (massif, nature, effets)");
         cpu.mark("massif, nature, effets");
+        // Phase 93 : pré-passe des occulteurs, pyramide Hi-Z, tri sur le GPU.
+        if culled.occlusion.is_some() {
+            self.record_occlusion(gpu, encoder, &culled, main_view_proj, size);
+            self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
+        }
         let has_glass = culled.main.iter().any(|g| g.transparent);
         let late = self.effects.has_late_work() || has_glass;
         self.draw_scene(
             encoder,
             frame,
-            &culled.main,
+            (&culled.main, culled.occlusion.as_ref()),
             empty,
             (msaa, late),
             rt_group.as_ref(),
@@ -2934,9 +3011,9 @@ impl Renderer3d {
         &mut self,
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
-        (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
+        (order, keys, spheres, boxes): (&[&ModelInstance], &[u128], &[Sphere], &[(Vec3, Vec3)]),
         settings: &PostSettings,
-        views: &[CullView],
+        (views, occlusion_focal): (&[CullView], Option<f32>),
     ) -> CulledViews {
         let cull = settings.culling.enabled;
         self.cull_grid.build(spheres);
@@ -3067,6 +3144,22 @@ impl Renderer3d {
                                 .sum::<u64>();
                         }
                     }
+                    // Phase 93 : candidats du tri GPU et occulteurs de la pré-passe.
+                    let fits = list.len() as u64 * INSTANCE_BYTES
+                        <= u64::from(gpu.device.limits().max_storage_buffer_binding_size);
+                    if let Some(focal) = occlusion_focal.filter(|_| fits && start == 0) {
+                        let work = self.main_occlusion(
+                            (order, keys, spheres, boxes),
+                            (list, &groups),
+                            (frame.camera.position, focal),
+                            (&mut raw, &base, &slot_of),
+                            max_raw,
+                        );
+                        profile.occlusion = true;
+                        profile.occluders =
+                            work.occluders.iter().map(|g| g.range.len() as u32).sum();
+                        culled.occlusion = Some(work);
+                    }
                     culled.main = groups;
                 }
                 ViewKind::Shadow => {
@@ -3092,6 +3185,160 @@ impl Renderer3d {
         }
         self.profile = profile;
         culled
+    }
+
+    /// Phase 93 : candidats du tri GPU (instances opaques de la caméra, segment au début du
+    /// tampon), appels indirects par maillage, et occulteurs (les plus gros objets opaques
+    /// et rigides à l'écran) ajoutés en segment à part.
+    fn main_occlusion(
+        &self,
+        (order, keys, spheres, boxes): (&[&ModelInstance], &[u128], &[Sphere], &[(Vec3, Vec3)]),
+        (list, groups): (&[u32], &[DrawGroup]),
+        (eye, focal): (Vec3, f32),
+        (raw, base, slot_of): (&mut Vec<InstanceRaw>, &[InstanceRaw], &[u32]),
+        max_raw: usize,
+    ) -> MainOcclusion {
+        let mut first_entry = Vec::with_capacity(groups.len());
+        let mut candidates = Vec::with_capacity(list.len());
+        let mut group_starts = Vec::new();
+        let mut entries = Vec::new();
+        let mut occluders: Vec<(f32, u32)> = Vec::new();
+        for g in groups {
+            let Some(model) = self
+                .models
+                .get(g.model.0 as usize)
+                .filter(|_| !g.transparent)
+            else {
+                first_entry.push(None);
+                continue;
+            };
+            let gpu_group = group_starts.len() as u32;
+            group_starts.push(g.range.start);
+            first_entry.push(Some(entries.len() as u32));
+            entries.extend(model.meshes.iter().map(|m| ArgEntry {
+                group: gpu_group,
+                index_count: m.index_count,
+            }));
+            // Un occulteur doit cacher exactement sa forme : ni os, ni blend shapes, ni
+            // shader de matériau (qui pourrait jeter des pixels).
+            let rigid =
+                g.shader.is_none() && model.skeleton.is_none() && model.morph_names.is_empty();
+            for slot in g.range.clone() {
+                let Some(&i) = list.get(slot as usize) else {
+                    continue;
+                };
+                let (lo, hi) = boxes
+                    .get(i as usize)
+                    .copied()
+                    .unwrap_or((Vec3::ONE, Vec3::ZERO));
+                candidates.push(Candidate {
+                    lo: lo.to_array(),
+                    group: gpu_group,
+                    hi: hi.to_array(),
+                    src: slot,
+                });
+                let sphere = spheres[i as usize];
+                if rigid && sphere.radius > 0.0 {
+                    let distance = sphere.center.distance(eye).max(sphere.radius);
+                    let pixels = 2.0 * sphere.radius * focal / distance;
+                    if pixels >= OCCLUDER_MIN_PX {
+                        occluders.push((pixels, i));
+                    }
+                }
+            }
+        }
+        if occluders.len() > MAX_OCCLUDERS {
+            occluders.select_nth_unstable_by(MAX_OCCLUDERS - 1, |a, b| b.0.total_cmp(&a.0));
+            occluders.truncate(MAX_OCCLUDERS);
+        }
+        let mut occluder_list: Vec<u32> = occluders.iter().map(|o| o.1).collect();
+        if raw.len() + occluder_list.len() > max_raw {
+            occluder_list.clear();
+        }
+        occluder_list.sort_unstable_by_key(|&i| (keys[i as usize], i));
+        let start = raw.len() as u32;
+        raw.extend(
+            occluder_list
+                .iter()
+                .map(|&i| base[slot_of[i as usize] as usize]),
+        );
+        MainOcclusion {
+            first_entry,
+            candidates,
+            group_starts,
+            entries,
+            occluders: groups_of(order, keys, &occluder_list, start),
+            main_len: list.len() as u32,
+        }
+    }
+
+    /// Phase 93 : pré-passe des occulteurs puis pyramide, tri GPU et arguments indirects.
+    fn record_occlusion(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        culled: &CulledViews,
+        view_proj: Mat4,
+        size: (u32, u32),
+    ) {
+        let (Some(mut occlusion), Some(work)) = (self.occlusion.take(), culled.occlusion.as_ref())
+        else {
+            return;
+        };
+        occlusion.ensure_targets(&gpu.device, size);
+        gpu.queue.write_buffer(
+            &self.shadow_buffer,
+            u64::from(OCCLUDER_SLOT) * SLOT_STRIDE,
+            bytemuck::bytes_of(&view_proj.to_cols_array_2d()),
+        );
+        occlusion.prepare(
+            gpu,
+            &OcclusionInput {
+                candidates: &work.candidates,
+                group_starts: &work.group_starts,
+                entries: &work.entries,
+                view_proj,
+                test: true,
+            },
+            work.main_len,
+        );
+        if let Some(depth) = occlusion.depth_view() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.occluder_prepass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(OCCLUDER_SLOT)]);
+            self.draw_models(
+                &mut pass,
+                &work.occluders,
+                [&self.occluder_pipeline, &self.occluder_pipeline],
+                false,
+            );
+        }
+        occlusion.record(&gpu.device, encoder, &self.instances, work.main_len);
+        self.occlusion = Some(occlusion);
+    }
+
+    /// Phase 93 : compteurs d'occlusion lus sur le GPU (deux images de retard) dans le profil.
+    fn fill_occlusion_profile(&mut self) {
+        if !self.profile.occlusion {
+            return;
+        }
+        if let Some((tested, visible)) = self.occlusion.as_ref().and_then(Occlusion::last_counts) {
+            self.profile.main_tested = tested;
+            self.profile.main_occluded = tested.saturating_sub(visible);
+        }
     }
 
     /// Complète les données GPU d'une instance : os (ajoutés à `pose`), matériau (ajouté à
@@ -3150,6 +3397,10 @@ impl Renderer3d {
     /// dans [`Self::profile`].
     pub fn collect_profile(&mut self, gpu: &GpuContext) -> &RenderProfile {
         self.timer.collect_blocking(&gpu.device);
+        if let Some(occlusion) = self.occlusion.as_mut() {
+            occlusion.wait(&gpu.device);
+        }
+        self.fill_occlusion_profile();
         self.profile.gpu_timing = self.timer.available();
         self.profile.passes.clone_from(&self.timer.last);
         self.profile.gpu_ms = self.timer.last_total;
@@ -3515,7 +3766,7 @@ impl Renderer3d {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
-        groups: &[DrawGroup],
+        (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         empty: bool,
         (msaa, keep): (u32, bool),
         rt_group: Option<&wgpu::BindGroup>,
@@ -3550,7 +3801,7 @@ impl Renderer3d {
             crowd.draw_main(&mut pass, &self.groups.scene, msaa);
         }
         if !empty {
-            self.draw_groups(&mut pass, groups, false, rt_group, msaa);
+            self.draw_groups(&mut pass, (groups, indirect), false, rt_group, msaa);
         }
         if frame.sky.is_some() {
             self.nature
@@ -3588,7 +3839,7 @@ impl Renderer3d {
         self.effects
             .draw_decals(gpu, &mut pass, targets.post_depth(), msaa);
         if has_glass {
-            self.draw_groups(&mut pass, groups, true, rt_group, msaa);
+            self.draw_groups(&mut pass, (groups, None), true, rt_group, msaa);
         }
         self.effects.draw_particles(&mut pass, msaa);
     }
@@ -3721,7 +3972,7 @@ impl Renderer3d {
     fn draw_groups(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        groups: &[DrawGroup],
+        (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         transparent: bool,
         rt_group: Option<&wgpu::BindGroup>,
         msaa: u32,
@@ -3733,9 +3984,43 @@ impl Renderer3d {
             return;
         };
         pass.set_vertex_buffer(1, self.instances.slice(..));
-        for g in groups.iter().filter(|g| g.transparent == transparent) {
+        let mut compacted = false;
+        for (index, g) in groups
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.transparent == transparent)
+        {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
+            };
+            // Phase 93 : groupe trié sur le GPU → instances compactées, dessin indirect.
+            let gpu_drawn = indirect
+                .and_then(|w| w.first_entry.get(index).copied().flatten())
+                .zip(self.occlusion.as_ref());
+            match gpu_drawn {
+                Some((_, occlusion)) => {
+                    pass.set_vertex_buffer(
+                        1,
+                        occlusion
+                            .instances()
+                            .slice(u64::from(g.range.start) * INSTANCE_BYTES..),
+                    );
+                    compacted = true;
+                }
+                None if compacted => {
+                    pass.set_vertex_buffer(1, self.instances.slice(..));
+                    compacted = false;
+                }
+                None => {}
+            }
+            let draw = |pass: &mut wgpu::RenderPass<'_>, mesh_index: usize, index_count: u32| {
+                match gpu_drawn {
+                    Some((first, occlusion)) => pass.draw_indexed_indirect(
+                        occlusion.args(),
+                        u64::from(first + mesh_index as u32) * 20,
+                    ),
+                    None => pass.draw_indexed(0..index_count, 0, g.range.clone()),
+                }
             };
             let rt = match (rt_group, &self.rt, g.shader) {
                 (Some(group), Some(rt), None) => {
@@ -3757,7 +4042,7 @@ impl Renderer3d {
                     .and_then(|c| for_samples(&c.pipelines, msaa))
                     .unwrap_or(base),
             };
-            for mesh in &model.meshes {
+            for (mesh_index, mesh) in model.meshes.iter().enumerate() {
                 let skinned = mesh.skin.is_some();
                 if let Some(skin) = &mesh.skin {
                     pass.set_vertex_buffer(2, skin.slice(..));
@@ -3778,13 +4063,13 @@ impl Renderer3d {
                     (Some(_), true) => &set.morph_skinned,
                     (None, _) => set.get(transparent, skinned),
                 });
-                pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+                draw(pass, mesh_index, mesh.index_count);
                 if g.outline && !transparent {
                     if rt.is_some() {
                         pass.set_bind_group(0, &self.groups.scene, &offset);
                     }
                     pass.set_pipeline(if skinned { outline_skinned } else { outline });
-                    pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+                    draw(pass, mesh_index, mesh.index_count);
                     if let Some((group, _)) = rt {
                         pass.set_bind_group(0, group, &offset);
                     }

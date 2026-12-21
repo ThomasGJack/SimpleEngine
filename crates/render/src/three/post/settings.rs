@@ -488,6 +488,9 @@ pub struct Culling {
     pub min_screen_px: f32,
     /// Diamètre minimal dans une carte d'ombre, en texels, pour projeter une ombre.
     pub shadow_min_texels: f32,
+    /// Phase 93 : occlusion Hi-Z sur le GPU (objets cachés derrière les gros objets non
+    /// dessinés par la caméra), si le GPU sait faire le calcul et le dessin indirect.
+    pub occlusion: bool,
 }
 
 impl Default for Culling {
@@ -496,6 +499,7 @@ impl Default for Culling {
             enabled: true,
             min_screen_px: 1.5,
             shadow_min_texels: 1.5,
+            occlusion: true,
         }
     }
 }

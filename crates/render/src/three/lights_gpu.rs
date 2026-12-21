@@ -19,6 +19,9 @@ pub(crate) const ENV_VIEW_BASE: u32 = 1 + MAX_GI_PROBES * 6;
 pub(crate) const VIEW_SLOTS: u32 = ENV_VIEW_BASE + 6;
 /// Emplacements du tampon des passes d'ombre : cascades puis faces des lumières ponctuelles.
 pub(crate) const SHADOW_SLOTS: u32 = (MAX_CASCADES + MAX_SHADOWED_POINT_LIGHTS * 6) as u32;
+/// Phase 93 : emplacement de la vue de la pré-passe des occulteurs (caméra principale),
+/// après ceux des ombres.
+pub(crate) const OCCLUDER_SLOT: u32 = SHADOW_SLOTS;
 /// Format de la texture des harmoniques sphériques (mélangeable : hystérésis).
 pub(crate) const SH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 

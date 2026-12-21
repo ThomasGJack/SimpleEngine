@@ -39,12 +39,21 @@ pub struct RenderProfile {
     pub cpu_stages: Vec<PassTime>,
     /// Instances reçues.
     pub instances: u32,
-    /// Instances dessinées par la caméra.
+    /// Instances gardées par le tri CPU de la caméra (avant l'occlusion de la phase 93).
     pub main_drawn: u32,
     /// Écartées par la caméra : hors champ.
     pub main_outside: u32,
     /// Écartées par la caméra : trop petites (moins de `culling.min_screen_px`).
     pub main_small: u32,
+    /// Phase 93 : occlusion Hi-Z active sur la dernière image.
+    pub occlusion: bool,
+    /// Phase 93 : occulteurs dessinés dans la pré-passe de profondeur.
+    pub occluders: u32,
+    /// Phase 93 : instances opaques testées sur le GPU (deux images de retard).
+    pub main_tested: u32,
+    /// Phase 93 : parmi elles, cachées par la pré-passe et non dessinées (deux images de
+    /// retard). Instances réellement dessinées : `main_drawn - main_occluded`.
+    pub main_occluded: u32,
     /// Instances dessinées dans toutes les cartes d'ombre.
     pub shadow_drawn: u32,
     /// Instances écartées des cartes d'ombre.
@@ -72,7 +81,7 @@ impl RenderProfile {
     #[must_use]
     pub fn summary(&self) -> String {
         let mut s = format!(
-            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}), ombres {} (écartés {}), sondes {} (écartés {}), {} vues, {} appels, {} triangles",
+            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, cachés {} sur {} testés, {} occulteurs), ombres {} (écartés {}), sondes {} (écartés {}), {} vues, {} appels, {} triangles",
             self.cpu_ms,
             if self.gpu_timing {
                 format!("{:.2} ms", self.gpu_ms)
@@ -83,6 +92,9 @@ impl RenderProfile {
             self.main_drawn,
             self.main_outside,
             self.main_small,
+            self.main_occluded,
+            self.main_tested,
+            self.occluders,
             self.shadow_drawn,
             self.shadow_culled,
             self.capture_drawn,
