@@ -333,7 +333,8 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ## Bloc P — Premier jeu
 
 ### [ ] Phase 65 — Jeu de démo public
-- **Validé si :** le jeu est sur Steam (App ID réel) avec un serveur public ouvert.
+Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu des piétons, de la circulation et des avions. Serveur : `assets/ville_rp.seserver` ; crate `se_living_city`.
+- **Validé si :** le jeu se télécharge sur se.simplegames.fr et rejoint un serveur public ouvert. *(Critère modifié par le mainteneur le 21 décembre 2026 : publication sur le site, sans Steam.)*
 
 
 ## Bloc Q — Instinct : mini IA locales entraînables
