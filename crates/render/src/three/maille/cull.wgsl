@@ -37,6 +37,56 @@ fn outside(center: vec3<f32>, radius: f32) -> bool {
     return false;
 }
 
+// Phase 73 : pyramide de profondeur de l'image précédente (texel = profondeur la plus
+// lointaine de la zone couverte).
+@group(1) @binding(0) var hzb: texture_2d<f32>;
+
+// Vrai si la sphère était entièrement cachée à l'image précédente : sa boîte, projetée avec la
+// vue de cette image, est plus loin que tout ce qui avait été dessiné devant. Prudent : une
+// boîte qui touche le plan proche ou sort de l'ancien écran est gardée.
+fn occluded(center: vec3<f32>, radius: f32) -> bool {
+    let mips = u32(params.occlusion.x);
+    if mips == 0u {
+        return false;
+    }
+    var lo = vec3<f32>(1e9);
+    var hi = vec3<f32>(-1e9);
+    for (var i = 0u; i < 8u; i++) {
+        let corner = center + radius * vec3<f32>(
+            select(-1.0, 1.0, (i & 1u) != 0u),
+            select(-1.0, 1.0, (i & 2u) != 0u),
+            select(-1.0, 1.0, (i & 4u) != 0u),
+        );
+        let clip = params.prev_view_proj * vec4<f32>(corner, 1.0);
+        if clip.w <= 1e-4 {
+            return false;
+        }
+        let ndc = clip.xyz / clip.w;
+        lo = min(lo, ndc);
+        hi = max(hi, ndc);
+    }
+    if lo.z <= 0.0 || lo.x < -1.0 || lo.y < -1.0 || hi.x > 1.0 || hi.y > 1.0 {
+        return false;
+    }
+    let uv_lo = vec2<f32>(lo.x * 0.5 + 0.5, 0.5 - hi.y * 0.5);
+    let uv_hi = vec2<f32>(hi.x * 0.5 + 0.5, 0.5 - lo.y * 0.5);
+    let base = textureDimensions(hzb, 0);
+    let extent = (uv_hi - uv_lo) * vec2<f32>(base);
+    let mip = min(u32(ceil(log2(max(max(extent.x, extent.y), 1.0)))), mips - 1u);
+    // Taille du niveau (règle de wgpu : moitié arrondie vers le bas, au moins 1).
+    let size = max(base >> vec2<u32>(mip), vec2<u32>(1u));
+    let fsize = vec2<f32>(size);
+    let a = min(vec2<u32>(uv_lo * fsize), size - 1u);
+    let b = min(vec2<u32>(uv_hi * fsize), size - 1u);
+    var far = 0.0;
+    for (var y = a.y; y <= min(b.y, a.y + 3u); y++) {
+        for (var x = a.x; x <= min(b.x, a.x + 3u); x++) {
+            far = max(far, textureLoad(hzb, vec2<u32>(x, y), mip).x);
+        }
+    }
+    return lo.z > far;
+}
+
 fn emit_clusters(inst: u32, node: Node, m: mat4x4<f32>, scale: f32) {
     let cap = params.info2.x;
     let near = params.lod.z;
@@ -47,7 +97,7 @@ fn emit_clusters(inst: u32, node: Node, m: mat4x4<f32>, scale: f32) {
         let c = clusters[ci];
         let center = (m * vec4<f32>(c.sphere.xyz, 1.0)).xyz;
         let radius = c.sphere.w * scale * sway;
-        if outside(center, radius) {
+        if outside(center, radius) || occluded(center, radius) {
             continue;
         }
         let d = distance(center, params.camera.xyz);
@@ -78,7 +128,7 @@ fn evaluate(inst: u32, node_id: u32) {
     let scale = inst_scale(m);
     let center = (m * vec4<f32>(node.sphere.xyz, 1.0)).xyz;
     let radius = node.sphere.w * scale * (1.0 + params.wind.x * 4.0);
-    if outside(center, radius) {
+    if outside(center, radius) || occluded(center, radius) {
         return;
     }
     let d = max(distance(center, params.camera.xyz) - radius, params.lod.z);

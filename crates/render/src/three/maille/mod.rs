@@ -24,6 +24,7 @@
 //! des occurrences (voir [`MailleMesh::needed_level`]).
 
 mod gpu;
+mod hzb;
 mod sylve;
 
 use std::collections::HashMap;

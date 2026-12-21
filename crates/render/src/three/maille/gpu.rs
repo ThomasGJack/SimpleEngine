@@ -6,6 +6,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
+use super::hzb::Hzb;
 use super::{MailleMesh, NEAR_LIMIT};
 use crate::error::format_ids;
 use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
@@ -71,6 +72,9 @@ pub struct MailleSettings {
     /// son niveau le plus haut (volume des modèles faits par
     /// [`MailleMesh::from_lod_mesh_with_volume`]) ; 0 = jamais (erreur stricte).
     pub volume_radius: f32,
+    /// Phase 73 : nœuds et clusters cachés derrière la profondeur de l'image précédente
+    /// éliminés (pyramide de profondeur).
+    pub occlusion: bool,
 }
 
 impl Default for MailleSettings {
@@ -85,6 +89,7 @@ impl Default for MailleSettings {
             double_sided: false,
             shadows: true,
             volume_radius: 0.0,
+            occlusion: true,
         }
     }
 }
@@ -133,6 +138,8 @@ struct Params {
     ambient: [f32; 4],
     wind: [f32; 4],
     flags: [u32; 4],
+    prev_view_proj: [[f32; 4]; 4],
+    occlusion: [f32; 4],
 }
 
 #[repr(C)]
@@ -233,6 +240,10 @@ pub struct MailleRenderer {
     models: Vec<(MailleModelId, Model)>,
     next_id: u32,
     active: bool,
+    /// Phase 73 : pyramide de profondeur de l'image précédente.
+    hzb: Option<Hzb>,
+    /// Vue-projection de l'image en cours (pour la pyramide construite après elle).
+    frame_view_proj: Mat4,
 }
 
 fn storage(
@@ -413,6 +424,8 @@ impl MailleRenderer {
             models: Vec::new(),
             next_id: 0,
             active: false,
+            hzb: None,
+            frame_view_proj: Mat4::IDENTITY,
         };
         if supported {
             renderer.create_pipelines(device, scene_layout, shadow_layout);
@@ -483,7 +496,12 @@ impl MailleRenderer {
                 immediate_size: 0,
             })
         };
-        let cull_pl = layout(&cull_layout);
+        let hzb = Hzb::new(device);
+        let cull_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.maille_cull_pipeline_layout"),
+            bind_group_layouts: &[Some(&cull_layout), Some(&hzb.cull_layout)],
+            immediate_size: 0,
+        });
         let args_pl = layout(&args_layout);
         let raster_pl = layout(&raster_layout);
         let cull_shader = shader(device, "se_render.maille_cull", include_str!("cull.wgsl"));
@@ -550,6 +568,7 @@ impl MailleRenderer {
                 cache: None,
             },
         ));
+        self.hzb = Some(hzb);
         self.cull_layout = Some(cull_layout);
         self.args_layout = Some(args_layout);
         self.raster_layout = Some(raster_layout);
@@ -761,6 +780,7 @@ impl MailleRenderer {
         let id = MailleModelId(self.next_id);
         self.next_id += 1;
         self.models.push((id, model));
+        self.invalidate_hzb();
         Ok(id)
     }
 
@@ -781,6 +801,7 @@ impl MailleRenderer {
         model.instances = instances;
         model.groups = None;
         model.streamed_from = None;
+        self.invalidate_hzb();
         Ok(())
     }
 
@@ -788,6 +809,7 @@ impl MailleRenderer {
     pub fn remove_model(&mut self, id: MailleModelId) -> bool {
         let before = self.models.len();
         self.models.retain(|(m, _)| *m != id);
+        self.invalidate_hzb();
         self.models.len() != before
     }
 
@@ -936,6 +958,11 @@ impl MailleRenderer {
         ) else {
             return;
         };
+        self.frame_view_proj = view_proj;
+        let (hzb_mips, hzb_view_proj) = self
+            .hzb
+            .as_ref()
+            .map_or((0, Mat4::IDENTITY), |h| (h.cull_binding().1, h.view_proj));
         for (_, m) in &mut self.models {
             if m.groups.is_none() {
                 m.groups = Some(make_groups(
@@ -982,6 +1009,17 @@ impl MailleRenderer {
                     m.mesh.top_level() as f32,
                 ],
                 flags: [u32::from(m.settings.double_sided), 0, 0, 0],
+                prev_view_proj: hzb_view_proj.to_cols_array_2d(),
+                occlusion: [
+                    if m.settings.occlusion {
+                        hzb_mips as f32
+                    } else {
+                        0.0
+                    },
+                    0.0,
+                    0.0,
+                    0.0,
+                ],
             };
             gpu.queue
                 .write_buffer(&m.params, 0, bytemuck::bytes_of(&params));
@@ -994,9 +1032,10 @@ impl MailleRenderer {
             );
         }
         encoder.clear_buffer(&self.vis, 0, None);
-        let Some(p) = &self.pipelines else {
+        let (Some(p), Some(hzb)) = (&self.pipelines, &self.hzb) else {
             return;
         };
+        let hzb_group = hzb.cull_binding().0;
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("se_render.maille_cull_pass"),
             timestamp_writes: None,
@@ -1012,6 +1051,7 @@ impl MailleRenderer {
             // Racines → file A (groupe 0 : entrée B, sortie A).
             pass.set_pipeline(&p.init);
             pass.set_bind_group(0, &groups.cull[0], &[]);
+            pass.set_bind_group(1, hzb_group, &[]);
             let wg = threads.div_ceil(64);
             let x = wg.min(65_535);
             pass.dispatch_workgroups(x, wg.div_ceil(x), 1);
@@ -1024,6 +1064,7 @@ impl MailleRenderer {
                 pass.dispatch_workgroups(1, 1, 1);
                 pass.set_pipeline(&p.traverse);
                 pass.set_bind_group(0, &groups.cull[d], &[]);
+                pass.set_bind_group(1, hzb_group, &[]);
                 pass.dispatch_workgroups_indirect(&m.indirect, 0);
             }
             pass.set_pipeline(&p.finalize);
@@ -1045,6 +1086,29 @@ impl MailleRenderer {
         }
         drop(pass);
         self.active = true;
+    }
+
+    fn invalidate_hzb(&mut self) {
+        if let Some(hzb) = &mut self.hzb {
+            hzb.invalidate();
+        }
+    }
+
+    /// Phase 73 : construit la pyramide de profondeur à partir de la profondeur de la passe
+    /// principale qui vient d'être dessinée (`float` : copie R32Float, sinon texture de
+    /// profondeur ; `size` : sa taille). Elle sert au parcours de l'image suivante.
+    pub(crate) fn build_hzb(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        depth: (&wgpu::TextureView, bool, (u32, u32)),
+    ) {
+        if !self.active || !self.models.iter().any(|(_, m)| m.settings.occlusion) {
+            return;
+        }
+        if let Some(hzb) = &mut self.hzb {
+            hzb.build(device, encoder, depth, self.frame_view_proj);
+        }
     }
 
     /// Dessine les modèles dans la passe HDR (`samples` échantillons, préparés par
@@ -1299,7 +1363,7 @@ mod tests {
 
     #[test]
     fn struct_sizes_match_wgsl() {
-        assert_eq!(std::mem::size_of::<Params>(), 96 + 64 + 16 * 10);
+        assert_eq!(std::mem::size_of::<Params>(), 96 + 64 + 16 * 10 + 64 + 16);
         assert_eq!(std::mem::size_of::<GpuNode>(), 48);
         assert_eq!(std::mem::size_of::<GpuCluster>(), 32);
     }

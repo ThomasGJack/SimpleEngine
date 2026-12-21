@@ -2410,13 +2410,24 @@ impl Renderer3d {
             rt_group.as_ref(),
         );
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
-        if late {
+        // Maille relit aussi la profondeur (pyramide pour l'image suivante).
+        let depth_copied = late || (msaa > 1 && !self.maille.is_empty());
+        if depth_copied {
             self.post.copy_depth(&gpu.device, encoder);
+        }
+        if late {
             self.draw_late(gpu, encoder, &groups, has_glass, (msaa, rt_group.as_ref()));
+        }
+        if let Some(targets) = self.post.targets.as_ref() {
+            self.maille.build_hzb(
+                &gpu.device,
+                encoder,
+                (targets.post_depth(), targets.msaa > 1, targets.size),
+            );
         }
         // Brouillard et pluie relisent la profondeur de la scène (copiée en R32Float si MSAA).
         if frame.sky.is_some() {
-            if !late {
+            if !depth_copied {
                 self.post.copy_depth(&gpu.device, encoder);
             }
             if let Some((depth, hdr)) = self.post.scene_views() {

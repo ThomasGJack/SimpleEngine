@@ -24,6 +24,10 @@ struct Params {
     wind: vec4<f32>,
     // x : 1 = deux faces (feuillage), 0 = faces arrière éliminées.
     flags: vec4<u32>,
+    // Phase 73 : vue-projection de l'image qui a produit la pyramide de profondeur.
+    prev_view_proj: mat4x4<f32>,
+    // x : niveaux de la pyramide (0 = pas d'élimination des objets cachés).
+    occlusion: vec4<f32>,
 };
 
 struct Node {
