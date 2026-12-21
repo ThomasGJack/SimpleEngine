@@ -39,6 +39,9 @@ const GROUPS: &[(&str, &[&str])] = &[
         &[
             "create_entity",
             "delete_entity",
+            "attach_entity",
+            "detach_entity",
+            "get_hierarchy",
             "set_component",
             "get_component",
             "remove_component",
