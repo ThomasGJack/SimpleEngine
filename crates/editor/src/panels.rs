@@ -42,6 +42,8 @@ pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
 mod mods;
 pub use mods::ModsPanel;
+mod unsaved;
+pub use unsaved::DiscardAction;
 
 /// Panneaux ancrables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +87,33 @@ pub enum Tab {
 }
 
 impl Tab {
+    /// Tous les panneaux.
+    pub const ALL: [Self; 15] = [
+        Self::Viewport,
+        Self::Hierarchy,
+        Self::Inspector,
+        Self::Console,
+        Self::Journal,
+        Self::Assets,
+        Self::PixelArt,
+        Self::Cinematic,
+        Self::Reflection,
+        Self::Particles,
+        Self::Brains,
+        Self::Code,
+        Self::Git,
+        Self::UiEditor,
+        Self::Semis,
+    ];
+
+    /// Panneau d'après son titre (sans tenir compte de la casse).
+    #[must_use]
+    pub fn from_title(title: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|t| t.title().eq_ignore_ascii_case(title.trim()))
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Viewport => "Viewport",
@@ -192,8 +221,24 @@ struct ViewportDrag {
     grab_offset: glam::Vec2,
 }
 
+/// Demande faite à la boucle de fenêtres (`main.rs`) : l'interface ne voit pas winit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowRequest {
+    /// Envoyer une fenêtre sur l'écran suivant (`step` = 1) ou précédent (-1) ;
+    /// `tab` = `None` pour la fenêtre principale.
+    MoveToScreen { tab: Option<Tab>, step: i32 },
+    /// Mettre au premier plan la fenêtre du panneau détaché.
+    Focus(Tab),
+}
+
 /// État de l'interface (hors moteur).
 pub struct EditorUi {
+    /// Panneaux détachés, chacun dans sa propre fenêtre du système (phase 57).
+    pub os_windows: Vec<Tab>,
+    /// Demandes pour la boucle de fenêtres, vidées à chaque image.
+    pub window_requests: Vec<WindowRequest>,
+    /// Fenêtre en cours de dessin : `None` = principale, sinon le panneau détaché.
+    current_window: Option<Tab>,
     /// Disposition des panneaux.
     pub dock: DockState<Tab>,
     /// Fenêtre Paramètres ouverte.
@@ -257,6 +302,10 @@ pub struct EditorUi {
     gizmo_drag: Option<GizmoDrag>,
     /// Sprite à ouvrir dans le panneau Pixel art (palette).
     pending_sprite: Option<String>,
+    /// Action en attente de la fenêtre « modifications non enregistrées ».
+    pub confirm_discard: Option<DiscardAction>,
+    /// L'utilisateur a confirmé la fermeture : la boucle de fenêtres doit quitter.
+    pub exit_requested: bool,
 }
 
 /// Rotation ou mise à l'échelle à la souris en cours.
@@ -272,6 +321,9 @@ struct GizmoDrag {
 impl Default for EditorUi {
     fn default() -> Self {
         Self {
+            os_windows: Vec::new(),
+            window_requests: Vec::new(),
+            current_window: None,
             dock: default_layout(),
             show_settings: false,
             hierarchy_filter: String::new(),
@@ -310,6 +362,8 @@ impl Default for EditorUi {
             want_frame_selection: false,
             gizmo_drag: None,
             pending_sprite: None,
+            confirm_discard: None,
+            exit_requested: false,
         }
     }
 }
@@ -345,6 +399,7 @@ impl EditorUi {
         }
         self.fps = self.frame_times.len() as f32;
 
+        self.current_window = None;
         self.shortcuts(ui, state, viewport);
         egui::Panel::top("menubar")
             .frame(
@@ -399,12 +454,70 @@ impl EditorUi {
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
         }
+        self.unsaved_windows(ui.ctx(), state, viewport);
         if self.palette.open {
             let entries = self.palette_entries(state);
             if let Some(action) = self.palette.show(ui.ctx(), &entries) {
                 self.run(action, state);
             }
         }
+    }
+
+    /// Dessine un panneau détaché dans sa propre fenêtre (phase 57). Les raccourcis courants
+    /// marchent aussi depuis cette fenêtre ; Ctrl+Maj+D ramène le panneau.
+    pub fn show_window(
+        &mut self,
+        ui: &mut Ui,
+        state: &mut EditorState,
+        viewport: &mut Viewport,
+        tab: Tab,
+    ) {
+        self.current_window = Some(tab);
+        self.shortcuts(ui, state, viewport);
+        egui::Panel::bottom("window_status")
+            .frame(
+                egui::Frame::new()
+                    .fill(color::APP_BG)
+                    .inner_margin(Margin::symmetric(10, 3)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(
+                            "Ctrl+Maj+D : ramener · Ctrl+Maj+→ / ← : changer d'écran",
+                        )
+                        .color(color::MUTED)
+                        .small(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("Ramener dans l'éditeur").clicked() {
+                            self.attach(tab);
+                        }
+                    });
+                });
+            });
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(color::PANEL)
+                    .inner_margin(Margin::same(8)),
+            )
+            .show(ui, |ui| {
+                let mut viewer = Viewer {
+                    ui_state: self,
+                    state,
+                    viewport,
+                };
+                let mut tab = tab;
+                if viewer.scroll_bars(&tab)[1] {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| viewer.ui(ui, &mut tab));
+                } else {
+                    viewer.ui(ui, &mut tab);
+                }
+            });
+        self.current_window = None;
     }
 
     /// Entrées de la palette : commandes fixes, entités de la scène, fichiers ouvrables.
@@ -446,14 +559,7 @@ impl EditorUi {
     /// Exécute une action de la palette ou d'un raccourci.
     pub fn run(&mut self, action: PaletteAction, state: &mut EditorState) {
         match action {
-            PaletteAction::NewScene => {
-                state.stop();
-                let path = state.assets_root.join("scenes/empty.sescene");
-                if path.exists() {
-                    state.open_scene(&path);
-                }
-                state.scene_path = None;
-            }
+            PaletteAction::NewScene => self.request_discard(DiscardAction::NewScene, state),
             PaletteAction::Save => state.save_scene(),
             PaletteAction::Undo => state.undo(),
             PaletteAction::Redo => state.redo(),
@@ -465,14 +571,27 @@ impl EditorUi {
             }
             PaletteAction::Frame => self.want_frame_all = true,
             PaletteAction::FrameSelection => self.want_frame_selection = true,
-            PaletteAction::ResetLayout => self.dock = default_layout(),
+            PaletteAction::ResetLayout => {
+                self.os_windows.clear();
+                self.dock = default_layout();
+            }
             PaletteAction::Focus(tab) => self.focus_tab(tab),
-            PaletteAction::Detach(tab) => {
-                if let Some(path) = self.dock.find_tab(&tab)
-                    && let Some(t) = self.dock.remove_tab(path)
-                {
-                    self.dock.add_window(vec![t]);
+            PaletteAction::Detach(tab) => self.detach(tab),
+            PaletteAction::Attach(tab) => self.attach(tab),
+            PaletteAction::DetachActive => match self.current_window {
+                Some(tab) => self.attach(tab),
+                None => {
+                    if let Some((_, tab)) = self.dock.find_active_focused() {
+                        let tab = *tab;
+                        self.detach(tab);
+                    }
                 }
+            },
+            PaletteAction::MoveScreen(step) => {
+                self.window_requests.push(WindowRequest::MoveToScreen {
+                    tab: self.current_window,
+                    step,
+                });
             }
             PaletteAction::Play => state.play(),
             PaletteAction::Pause => state.pause(),
@@ -494,15 +613,40 @@ impl EditorUi {
                         .unwrap_or_default();
                     self.pending_sprite = Some(rel);
                 } else {
-                    state.open_scene(&path);
-                    self.want_frame_all = true;
+                    self.request_discard(DiscardAction::Open(path), state);
                 }
             }
         }
     }
 
     /// Affiche un panneau (le recrée à droite s'il a été fermé).
+    /// Met `tab` dans sa propre fenêtre du système (la boucle de fenêtres l'ouvre). Le
+    /// panneau quitte la disposition principale ; déjà détaché, sa fenêtre passe devant.
+    pub fn detach(&mut self, tab: Tab) {
+        if self.os_windows.contains(&tab) {
+            self.window_requests.push(WindowRequest::Focus(tab));
+            return;
+        }
+        if let Some(path) = self.dock.find_tab(&tab) {
+            let _ = self.dock.remove_tab(path);
+        }
+        self.os_windows.push(tab);
+    }
+
+    /// Ramène un panneau détaché dans la fenêtre principale (sa fenêtre se ferme).
+    pub fn attach(&mut self, tab: Tab) {
+        let before = self.os_windows.len();
+        self.os_windows.retain(|t| *t != tab);
+        if self.os_windows.len() != before && self.dock.find_tab(&tab).is_none() {
+            self.dock.push_to_first_leaf(tab);
+        }
+    }
+
     fn focus_tab(&mut self, tab: Tab) {
+        if self.os_windows.contains(&tab) {
+            self.window_requests.push(WindowRequest::Focus(tab));
+            return;
+        }
         match self.dock.find_tab(&tab) {
             Some(path) => {
                 let _ = self.dock.set_active_tab(path);
@@ -591,10 +735,15 @@ impl EditorUi {
             ]
             .iter()
             .position(|key| cmd && phys(*key));
-            let nudge = (
-                i32::from(k(egui::Key::ArrowRight)) - i32::from(k(egui::Key::ArrowLeft)),
-                i32::from(k(egui::Key::ArrowUp)) - i32::from(k(egui::Key::ArrowDown)),
-            );
+            // Ctrl+flèches : réservé aux fenêtres (Ctrl+Maj+→ / ← : écran suivant / précédent).
+            let nudge = if cmd {
+                (0, 0)
+            } else {
+                (
+                    i32::from(k(egui::Key::ArrowRight)) - i32::from(k(egui::Key::ArrowLeft)),
+                    i32::from(k(egui::Key::ArrowUp)) - i32::from(k(egui::Key::ArrowDown)),
+                )
+            };
             let mut actions = Vec::new();
             let mut push = |cond: bool, a: PaletteAction| {
                 if cond {
@@ -606,7 +755,10 @@ impl EditorUi {
             push(cmd && k(egui::Key::S), PaletteAction::Save);
             push(cmd && k(egui::Key::N), PaletteAction::NewScene);
             push(cmd && k(egui::Key::B), PaletteAction::Build);
-            push(cmd && k(egui::Key::D), PaletteAction::Duplicate);
+            push(cmd && !shift && k(egui::Key::D), PaletteAction::Duplicate);
+            push(cmd && shift && k(egui::Key::D), PaletteAction::DetachActive);
+            push(cmd && shift && k(egui::Key::ArrowRight), PaletteAction::MoveScreen(1));
+            push(cmd && shift && k(egui::Key::ArrowLeft), PaletteAction::MoveScreen(-1));
             push(cmd && k(egui::Key::Comma), PaletteAction::Settings);
             push(k(egui::Key::Delete), PaletteAction::Delete);
             push(k(egui::Key::Insert), PaletteAction::NewEntity);
@@ -709,12 +861,7 @@ impl EditorUi {
             ui.add_space(8.0);
             ui.menu_button("Fichier", |ui| {
                 if ui.button("Nouvelle scène").clicked() {
-                    state.stop();
-                    let path = state.assets_root.join("scenes/empty.sescene");
-                    if path.exists() {
-                        state.open_scene(&path);
-                    }
-                    state.scene_path = None;
+                    self.request_discard(DiscardAction::NewScene, state);
                     ui.close();
                 }
                 if ui.button("Enregistrer          Ctrl+S").clicked() {
@@ -902,6 +1049,17 @@ impl EditorUi {
                 .clicked()
             {
                 state.build();
+            }
+            if ui
+                .add_enabled(!building, egui::Button::new("Build web"))
+                .on_hover_text(
+                    "Version navigateur (WebGPU, WebGL2 en secours) dans dist/web : \
+                     index.html + client wasm, à servir en HTTP ; les joueurs navigateur \
+                     rejoignent un serveur dont la section [web] est ouverte",
+                )
+                .clicked()
+            {
+                state.build_web();
             }
             let deploying = state
                 .deploy_status()
@@ -1896,8 +2054,8 @@ impl Viewer<'_> {
                         self.ui_state.pixel.focus_tab = true;
                     }
                     if r.double_clicked() && rel.ends_with(".sescene") {
-                        self.state.open_scene(&path);
-                        self.ui_state.want_frame_all = true;
+                        self.ui_state
+                            .request_discard(DiscardAction::Open(path.clone()), self.state);
                     }
                     if r.clicked() {
                         ui.ctx().copy_text(rel.replace('\\', "/"));

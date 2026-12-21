@@ -29,9 +29,10 @@ use crate::movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, apply_input, apply_input_facing, from_plane, plane_of,
 };
 use crate::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR,
-    FLAG_MOVING, INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
-    SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, connection_config, decode_json, encode_json,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FIELDS_ALL,
+    FLAG_AVATAR, FLAG_MOVING, INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind,
+    PROTOCOL_VERSION, SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, SnapshotEntity,
+    connection_config, decode_json, encode_json,
 };
 use crate::replication::TRANSFORM;
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
@@ -90,6 +91,8 @@ pub struct ClientOptions {
     pub account: Option<se_lobby::AccountProof>,
     /// Phase 37 : mot de passe du serveur.
     pub password: Option<String>,
+    /// Phase 88 : mods chargés, annoncés au serveur dans `hello`.
+    pub mods: Vec<crate::protocol::HelloMod>,
 }
 
 impl ClientOptions {
@@ -107,6 +110,7 @@ impl ClientOptions {
             connect_token: None,
             account: None,
             password: None,
+            mods: Vec::new(),
         }
     }
 }
@@ -198,6 +202,9 @@ pub struct RemoteEntity {
     buffer: InterpolationBuffer,
     /// Drapeaux 3D du dernier instantané (avatar, en mouvement).
     pub flags: u8,
+    /// Phase 100 : dernier état reçu champ par champ (les instantanés n'envoient que les
+    /// champs qui changent).
+    last: Option<SnapshotEntity>,
 }
 
 #[derive(Debug, Clone)]
@@ -783,6 +790,7 @@ impl NetClient {
                 session_token: self.options.session_token.clone(),
                 account: self.options.account.clone(),
                 password: self.options.password.clone(),
+                mods: self.options.mods.clone(),
             };
             self.client
                 .send_message(CHANNEL_RELIABLE, encode_json(&hello));
@@ -995,12 +1003,25 @@ impl NetClient {
                         components,
                         buffer,
                         flags: 0,
+                        last: None,
                     },
                 );
             }
             ServerMessage::Update { net_id, components } => {
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     entity.components.extend(components);
+                }
+            }
+            ServerMessage::Patch { net_id, components } => {
+                // Phase 100 : delta par champ (JSON Merge Patch) sur le composant connu.
+                if let Some(entity) = self.entities.get_mut(&net_id) {
+                    for (name, patch) in components {
+                        let target = entity
+                            .components
+                            .entry(name)
+                            .or_insert(serde_json::Value::Null);
+                        crate::patch::apply_merge_patch(target, &patch);
+                    }
                 }
             }
             ServerMessage::Despawn { net_id } => {
@@ -1167,6 +1188,18 @@ impl NetClient {
                 continue; // apparition pas encore reçue (canal fiable)
             };
             let mut pose = pose_of(&entity.components).unwrap_or_default();
+            // Phase 100 : les champs absents gardent leur dernière valeur (ou celle de
+            // l'apparition).
+            let base = entity.last.unwrap_or(SnapshotEntity {
+                net_id: e.net_id,
+                position: pose.transform.translation,
+                rotation: pose.transform.rotation,
+                height: pose.height,
+                flags: entity.flags,
+                fields: FIELDS_ALL,
+            });
+            let e = &merge_fields(base, e);
+            entity.last = Some(*e);
             pose.transform.translation = e.position;
             pose.transform.rotation = e.rotation;
             pose.height = e.height;
@@ -1393,6 +1426,36 @@ fn transform3d_of(components: &SerializedComponents) -> Option<Transform3d> {
 }
 
 /// Pose réseau d'une entité d'après ses composants (3D projetée au sol, sinon 2D).
+/// Complète `update` avec les champs de `base` qu'il ne porte pas (phase 100).
+fn merge_fields(base: SnapshotEntity, update: &SnapshotEntity) -> SnapshotEntity {
+    use crate::protocol::{FIELD_FLAGS, FIELD_HEIGHT, FIELD_POSITION, FIELD_ROTATION};
+    let has = |f: u8| update.fields & f != 0;
+    SnapshotEntity {
+        net_id: update.net_id,
+        position: if has(FIELD_POSITION) {
+            update.position
+        } else {
+            base.position
+        },
+        rotation: if has(FIELD_ROTATION) {
+            update.rotation
+        } else {
+            base.rotation
+        },
+        height: if has(FIELD_HEIGHT) {
+            update.height
+        } else {
+            base.height
+        },
+        flags: if has(FIELD_FLAGS) {
+            update.flags
+        } else {
+            base.flags
+        },
+        fields: FIELDS_ALL,
+    }
+}
+
 fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
     if let Some(t3) = transform3d_of(components) {
         let (transform, height) = plane_of(&t3);

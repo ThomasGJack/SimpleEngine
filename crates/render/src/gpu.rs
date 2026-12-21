@@ -1,6 +1,7 @@
 //! Contexte GPU partagé : instance, adaptateur, périphérique et file de commandes wgpu.
 
 use crate::RenderError;
+use crate::gpu_health::GpuHealth;
 
 /// Regroupe les objets wgpu nécessaires à tout rendu (fenêtre ou hors écran).
 pub struct GpuContext {
@@ -12,6 +13,8 @@ pub struct GpuContext {
     pub device: wgpu::Device,
     /// File de soumission des commandes.
     pub queue: wgpu::Queue,
+    /// Erreurs wgpu et perte du périphérique, notées sans planter (voir [`GpuHealth`]).
+    pub health: GpuHealth,
 }
 
 impl GpuContext {
@@ -68,13 +71,22 @@ impl GpuContext {
         // Phase 24 : ray tracing matériel demandé seulement si l'adaptateur le gère ; si le
         // pilote refuse quand même, on recrée le périphérique sans (le RT se coupe proprement).
         let rt = ray_tracing_request(&adapter);
-        let base_features = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+        // Phase 91 : horodatages entre les passes (profil GPU) quand l'adaptateur les donne.
+        let timestamps =
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let timestamps = if adapter.features().contains(timestamps) {
+            timestamps
+        } else {
+            wgpu::Features::empty()
+        };
+        let base_features =
+            (adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC) | timestamps;
         let mut base_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
-        // Phase 72 : Maille lie jusqu'à 8 tampons de stockage par étape quand le GPU le permet.
+        // Phase 72 : Maille lie jusqu'à 9 tampons de stockage par étape quand le GPU le permet.
         base_limits.max_storage_buffers_per_shader_stage = adapter
             .limits()
             .max_storage_buffers_per_shader_stage
-            .clamp(base_limits.max_storage_buffers_per_shader_stage, 8);
+            .clamp(base_limits.max_storage_buffers_per_shader_stage, 10);
         let attempt = |rt: Option<&(wgpu::Features, wgpu::ExperimentalFeatures)>| {
             let mut desc = wgpu::DeviceDescriptor {
                 label: Some("se_render.device"),
@@ -111,11 +123,14 @@ impl GpuContext {
                 .map_err(|e| RenderError::RequestDevice(e.to_string()))?,
         };
 
+        // Erreurs et perte du GPU : notées et remontées au lieu de faire planter le moteur.
+        let health = GpuHealth::install(&device);
         Ok(Self {
             instance,
             adapter,
             device,
             queue,
+            health,
         })
     }
 

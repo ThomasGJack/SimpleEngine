@@ -6,6 +6,8 @@ services:
     build: .
     image: simpleengine-server
     restart: unless-stopped
+    # Laisse au serveur le temps d'enregistrer joueurs et monde sur `docker compose stop`.
+    stop_grace_period: 30s
     ports:
       - "5000:5000/udp"
     volumes:

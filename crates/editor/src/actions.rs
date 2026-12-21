@@ -49,6 +49,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Fichier",
         mcp: tools(&["save_scene"]),
     },
+    // Fenêtres « Modifications non enregistrées » et « Sauvegarde automatique trouvée »
+    EditorAction {
+        label: "Ne pas enregistrer",
+        place: "Fenêtre Modifications non enregistrées",
+        mcp: tools(&["new_scene", "load_scene", "discard_autosave"]),
+    },
+    EditorAction {
+        label: "Restaurer",
+        place: "Fenêtre Sauvegarde automatique trouvée",
+        mcp: tools(&["restore_autosave"]),
+    },
+    EditorAction {
+        label: "Ignorer et supprimer",
+        place: "Fenêtre Sauvegarde automatique trouvée",
+        mcp: tools(&["discard_autosave"]),
+    },
     // Menu Édition + barre d'outils
     EditorAction {
         label: "Annuler",
@@ -141,6 +157,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["build_game", "build_status"]),
     },
     EditorAction {
+        label: "Build web",
+        place: "Barre d'outils (phase 38, version navigateur)",
+        mcp: tools(&["build_game"]),
+    },
+    EditorAction {
         label: "(libellé calculé) Déployer / Déployer…",
         place: "barre d'outils",
         mcp: tools(&["deploy_server", "deploy_status"]),
@@ -218,6 +239,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(menu Fenêtre) afficher ou détacher un panneau",
         place: "Fenêtre (Ctrl+1 … Ctrl+7)",
         mcp: Mcp::UiOnly("disposition personnelle des panneaux"),
+    },
+    EditorAction {
+        label: "Ramener dans l'éditeur",
+        place: "Fenêtre d'un panneau détaché (Ctrl+Maj+D ; Ctrl+Maj+→ / ← : écran)",
+        mcp: Mcp::UiOnly("disposition personnelle des fenêtres sur les écrans"),
     },
     // Éditeur d'UI (phase 56)
     EditorAction {

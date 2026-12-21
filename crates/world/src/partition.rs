@@ -75,7 +75,7 @@ impl Partition {
                     source,
                 })?;
             }
-            std::fs::write(&path, text).map_err(|source| WorldError::Io {
+            se_core::write_atomic(&path, text).map_err(|source| WorldError::Io {
                 action: "d'écrire",
                 path: path.clone(),
                 source,

@@ -39,7 +39,39 @@ fn shadow_factor(world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
     return lit / 9.0;
 }
 
-// Soleil ombré + ambiante ; un peu de lumière traverse les feuilles éclairées par derrière.
+// Soleil ombré + lumière indirecte ; un peu de lumière traverse les feuilles éclairées par derrière.
+// Part de Lueur au point `p` : 1 dans ses volumes, fondu vers l'ambiante simple (celle des
+// imposteurs) sur les 8 derniers voxels du plus grand.
+fn lueur_share(p: vec3<f32>) -> f32 {
+    let c = lueur_cascade_count() - 1;
+    let v = (p - lueur.cascades[c].xyz) / lueur_voxel(c);
+    let e = min(v, vec3<f32>(f32(FIELD_X), f32(FIELD_Y), f32(FIELD_Z)) - v);
+    return clamp((min(e.x, min(e.y, e.z)) - PROBE_STEP) / 8.0, 0.0, 1.0);
+}
+
+// Lumière indirecte : Lueur (même lecture que le shader PBR), sinon ambiante simple.
+fn indirect(n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let flat_ambient = params.ambient.rgb * (0.75 + 0.25 * n.y);
+    if (lueur.frame.y & 1u) == 0u {
+        return flat_ambient;
+    }
+    let share = lueur_share(world);
+    if share <= 0.0 {
+        return flat_ambient;
+    }
+    var li = lueur_surface_irradiance(world, n);
+    if li.a < 0.25 {
+        let v = normalize(params.camera.xyz - world);
+        let probes = lueur_irradiance(world, n, normalize(n * 0.6 + v * 0.4), -1.0);
+        li = vec4<f32>(mix(probes.rgb, li.rgb, li.a * 4.0), probes.a);
+    }
+    if li.a <= 0.0 {
+        return flat_ambient;
+    }
+    let lit = li.rgb * lueur.settings.w / PI + params.ambient.rgb * 0.05;
+    return mix(flat_ambient, lit, share);
+}
+
 fn shade_lit(albedo: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let l = normalize(-params.light_dir.xyz);
     let n_dot_l = dot(n, l);
@@ -47,8 +79,7 @@ fn shade_lit(albedo: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let wrap = max(n_dot_l, 0.0) + foliage * max(-n_dot_l, 0.0);
     let sun = shadow_factor(world, max(n_dot_l, 0.0));
     let direct = albedo / PI * params.light_color.rgb * wrap * sun;
-    let ambient = params.ambient.rgb * (0.75 + 0.25 * n.y) * albedo;
-    return direct + ambient;
+    return direct + indirect(n, world) * albedo;
 }
 
 @group(1) @binding(0) var<uniform> params: Params;

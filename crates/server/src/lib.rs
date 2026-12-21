@@ -11,9 +11,11 @@ pub mod cluster;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
+pub mod mods;
 pub mod persistence;
 pub mod resources;
 pub mod shard_tools;
+pub mod shutdown;
 pub mod social;
 
 use std::path::{Path, PathBuf};
@@ -89,6 +91,8 @@ pub struct GameServer {
     pub admin: ServerAdmin,
     /// Monde modifiable par les joueurs (phase 29) : sauvegarde et bots bâtisseurs.
     pub building: BuildingState,
+    /// Phase 88 : mods imposés (publiés, vérifiés au handshake), s'il y en a.
+    pub mods: Option<mods::ServerModsHost>,
     /// Phase 84 : joueurs VR (poses validées, saisies, dons, téléportations).
     pub xr: se_xr::XrServer,
     next_tick: Instant,
@@ -156,6 +160,10 @@ impl GameServer {
         engine
             .registry
             .register::<se_net::NetImportance>("NetImportance")?;
+        // Phase 100 : portée sonore d'une entité (couche d'intérêt « audible »).
+        engine
+            .registry
+            .register::<se_net::NetAudible>("NetAudible")?;
         // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
         se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
@@ -251,6 +259,7 @@ impl GameServer {
             registrar: None,
             admin,
             building,
+            mods: None,
             xr: se_xr::XrServer::default(),
             next_tick: now,
             last_receive: now,

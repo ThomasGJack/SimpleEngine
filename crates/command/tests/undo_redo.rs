@@ -222,3 +222,41 @@ fn commands_are_json() {
         .to_string();
     assert!(err.contains("create_entity"), "{err}");
 }
+
+#[test]
+fn revision_counts_only_successful_changes() {
+    let (mut world, registry) = setup();
+    let mut history = CommandHistory::default();
+    assert_eq!(history.revision(), 0);
+    let create = Command::CreateEntity {
+        id: None,
+        components: [("Name".to_owned(), json!("nouvelle"))]
+            .into_iter()
+            .collect(),
+        scene_order: None,
+    };
+    history
+        .execute(&mut world, &registry, CommandSource::Editor, create)
+        .unwrap();
+    assert_eq!(history.revision(), 1);
+    // Une commande refusée ne modifie pas le monde : la révision ne bouge pas.
+    let bad = Command::DeleteEntity {
+        id: EntityId(9_999),
+    };
+    assert!(
+        history
+            .execute(&mut world, &registry, CommandSource::Editor, bad)
+            .is_err()
+    );
+    assert_eq!(history.revision(), 1);
+    history
+        .undo(&mut world, &registry, CommandSource::Editor)
+        .unwrap();
+    history
+        .redo(&mut world, &registry, CommandSource::Editor)
+        .unwrap();
+    assert_eq!(history.revision(), 3);
+    // `clear` (scène rouverte) garde le compteur : l'éditeur compare des valeurs.
+    history.clear();
+    assert_eq!(history.revision(), 3);
+}

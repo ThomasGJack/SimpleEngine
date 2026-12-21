@@ -18,7 +18,7 @@ use std::path::Path;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use se_ecs::{ComponentRegistry, Name, SerializedComponents};
+use se_ecs::{ComponentRegistry, DecodedComponent, Name, SerializedComponents};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -175,7 +175,8 @@ pub fn save_scene(
 ) -> Result<(), CoreError> {
     let path = path.as_ref();
     let text = scene_to_string(world, registry)?;
-    std::fs::write(path, text).map_err(|source| CoreError::Io {
+    // Écriture atomique : un plantage pendant l'enregistrement laisse l'ancienne scène intacte.
+    crate::fs::write_atomic(path, text).map_err(|source| CoreError::Io {
         action: "d'écrire",
         path: path.to_owned(),
         source,
@@ -206,6 +207,10 @@ pub fn load_scene(
 
 /// Comme [`load_scene`], depuis un texte JSON. `origin` sert dans les messages d'erreur.
 ///
+/// Phase 101 : le fichier est lu en une passe (les entités restent du texte brut), puis les
+/// composants sont décodés en parallèle par morceaux ([`crate::par_map`]) avant d'être posés
+/// dans le monde dans l'ordre du fichier. Le résultat est identique au chargement séquentiel.
+///
 /// # Errors
 /// Voir [`load_scene`].
 pub fn load_scene_str(
@@ -214,50 +219,14 @@ pub fn load_scene_str(
     text: &str,
     origin: &str,
 ) -> Result<usize, CoreError> {
-    let scene = parse_scene(text, origin)?;
-    let previous = scene_entities(world, registry);
-
-    let mut spawned: Vec<Entity> = Vec::with_capacity(scene.entities.len());
-    for (index, entry) in scene.entities.into_iter().enumerate() {
-        let name = entry
-            .components
-            .get("Name")
-            .and_then(|v| serde_json::from_value::<Name>(v.clone()).ok())
-            .map(|n| format!(" (« {n} »)"))
-            .unwrap_or_default();
-        let mut entity = world.spawn(SceneOrder(index as u64));
-        let id = entity.id();
-        spawned.push(id);
-        for (component, value) in entry.components {
-            if let Err(source) = registry.insert(&mut entity, &component, value) {
-                // Tout ou rien : on retire ce qui vient d'être créé.
-                for entity in spawned {
-                    world.despawn(entity);
-                }
-                return Err(CoreError::SceneEntity {
-                    origin: origin.to_owned(),
-                    index,
-                    name,
-                    source,
-                });
-            }
-        }
-    }
-    for entity in previous {
-        world.despawn(entity);
-    }
-    Ok(spawned.len())
-}
-
-fn parse_scene(text: &str, origin: &str) -> Result<SceneFile, CoreError> {
     let format_error = |message: String| CoreError::SceneFormat {
         origin: origin.to_owned(),
         message,
     };
+    let raw: RawScene<'_> = serde_json::from_str(text).map_err(|e| format_error(e.to_string()))?;
     // Version vérifiée avant le reste : un fichier plus récent donne un message clair.
-    let raw: Value = serde_json::from_str(text).map_err(|e| format_error(e.to_string()))?;
     let version = raw
-        .get("version")
+        .version
         .ok_or_else(|| format_error("champ « version » manquant".to_owned()))?
         .as_u64()
         .ok_or_else(|| format_error("« version » doit être un entier positif".to_owned()))?;
@@ -268,7 +237,121 @@ fn parse_scene(text: &str, origin: &str) -> Result<SceneFile, CoreError> {
             supported: SCENE_VERSION,
         });
     }
-    serde_json::from_value(raw).map_err(|e| format_error(e.to_string()))
+    if let Some(field) = raw.unknown {
+        return Err(format_error(format!(
+            "unknown field `{field}`, expected `version` or `entities`"
+        )));
+    }
+
+    // Décodage en parallèle : rien n'est encore posé dans le monde (tout ou rien gratuit).
+    let decoded = crate::par_map(&raw.entities, DECODE_CHUNK, |index, entity| {
+        decode_entity(registry, entity.get(), index, origin)
+    });
+    let mut entities = Vec::with_capacity(decoded.len());
+    for entity in decoded {
+        entities.push(entity?);
+    }
+
+    let previous = scene_entities(world, registry);
+    let mut spawned = 0;
+    for (index, components) in entities.into_iter().enumerate() {
+        let mut entity = world.spawn(SceneOrder(index as u64));
+        for component in components {
+            component.insert_into(&mut entity);
+        }
+        spawned += 1;
+    }
+    for entity in previous {
+        world.despawn(entity);
+    }
+    Ok(spawned)
+}
+
+/// Entités par morceau de décodage parallèle.
+const DECODE_CHUNK: usize = 512;
+
+/// Enveloppe du fichier lue en une passe : entités gardées en texte brut.
+struct RawScene<'a> {
+    version: Option<Value>,
+    entities: Vec<&'a serde_json::value::RawValue>,
+    unknown: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for RawScene<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = RawScene<'de>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("un objet de scène { \"version\", \"entities\" }")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut scene = RawScene {
+                    version: None,
+                    entities: Vec::new(),
+                    unknown: None,
+                };
+                while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match key.as_ref() {
+                        "version" => scene.version = Some(map.next_value()?),
+                        "entities" => scene.entities = map.next_value()?,
+                        other => {
+                            if scene.unknown.is_none() {
+                                scene.unknown = Some(other.to_owned());
+                            }
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(scene)
+            }
+        }
+        deserializer.deserialize_map(Visit)
+    }
+}
+
+/// Une entité du fichier : composants gardés en texte brut, décodés ensuite par le registre.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEntity<'a> {
+    #[serde(default, borrow)]
+    components: std::collections::BTreeMap<String, &'a serde_json::value::RawValue>,
+}
+
+fn decode_entity(
+    registry: &ComponentRegistry,
+    text: &str,
+    index: usize,
+    origin: &str,
+) -> Result<Vec<DecodedComponent>, CoreError> {
+    let entity: RawEntity<'_> = serde_json::from_str(text).map_err(|e| CoreError::SceneFormat {
+        origin: origin.to_owned(),
+        message: format!("entités[{index}] : {e}"),
+    })?;
+    let mut out = Vec::with_capacity(entity.components.len());
+    for (component, raw) in &entity.components {
+        match registry.decode(component, raw.get()) {
+            Ok(decoded) => out.push(decoded),
+            Err(source) => {
+                let name = entity
+                    .components
+                    .get("Name")
+                    .and_then(|v| serde_json::from_str::<Name>(v.get()).ok())
+                    .map(|n| format!(" (« {n} »)"))
+                    .unwrap_or_default();
+                return Err(CoreError::SceneEntity {
+                    origin: origin.to_owned(),
+                    index,
+                    name,
+                    source,
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

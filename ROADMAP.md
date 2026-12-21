@@ -209,9 +209,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** comptes Steam + Discord, liste de serveurs avec filtres, favoris, whitelist, file d'attente, Steam Datagram Relay.
 - **Validé si :** 1200 bots, 200 en file d'attente qui entrent dans l'ordre.
 
-### [ ] Phase 38 — Toile (client navigateur et builds WebGPU)
+### [x] Phase 38 — Toile (client navigateur et builds WebGPU)
 - **Livrables :** client WebGPU + WebTransport (et WebSocket de secours) ; export d'un jeu en build WebGPU en un clic depuis l'éditeur. *(Accord du mainteneur donné le 20 décembre 2026.)*
 - **Validé si :** un joueur navigateur et un joueur PC se voient sur le même serveur.
+- **Fait :** `[web]` du `.seserver` (WebTransport + WebSocket), client `se_web` qui dessine le jeu avec `se_render` (sprites 2D, modèles 3D animés, WebGPU ; WebGL2 de secours pour la 2D), `sebuild --web` / bouton « Build web » / `build_game` `platform: "web"`, mode sécurisé par jeton (`admin_connect_token`, rôle `login`). Validation `crates/web/tests/browser.mjs` (Chromium : joueur PC et joueurs navigateur se voient en 2D WebSocket + WebGL2 et WebTransport + WebGPU, village 3D animé en WebGPU, serveur sécurisé avec jetons et page sans jeton refusée), `crates/web/tests/session.rs`, `crates/net/tests/web_token.rs`.
 
 ## Bloc K — Exploitation et sécurité
 
@@ -232,10 +233,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc L — L'IA pilote tout
 
-### [ ] Phase 42 — MCP à 100 %
+### [x] Phase 42 — MCP à 100 %
 - **Livrables :** outils MCP pour rendu, matériaux, lumières, terrain, végétation, animations, UI, audio, build ; un test vérifie que chaque action de l'éditeur a son outil MCP.
 - **Validé si :** le test de couverture passe à 100 %.
-- *État :* infrastructure faite (registre `crates/editor/src/actions.rs` + test `mcp_coverage` à 100 %, découverte automatique des boutons, `find_tools`, `tool_coverage`). Reste : outils des domaines livrés par les phases parallèles (matériaux, lumières, terrain, végétation, UI), vérifiés par `tool_coverage` en fin de course.
+- **Fait :** registre des actions de l'éditeur (`crates/editor/src/actions.rs`, test `mcp_coverage`), `find_tools`, `tool_coverage`, outils lumières (`light_list`, `light_add`, `light_set`) et `material_set`. Test `crates/mcp/tests/catalog.rs` (`every_domain_is_covered`) : 9/9 domaines couverts.
 
 ### [x] Phase 43 — L'IA voit et joue
 - **Livrables :** vidéo courte, vues multiples (dessus, personnage), lecture de l'UI ; l'IA contrôle un personnage, fait un playtest et rapporte ; bots LLM.
@@ -297,10 +298,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc N — Éditeur pro
 
-### [ ] Phase 57 — Ergonomie de l'éditeur
+### [x] Phase 57 — Ergonomie de l'éditeur
 - **Validé si :** gizmos, navigateur d'assets, palette de commandes et multi-écrans utilisables sans souris pour les raccourcis courants.
 - **Fait :** palette de commandes (Ctrl+K), outils Q/W/E/R avec gizmos déplacer/tourner/échelle, flèches pour décaler la sélection (annulable), Ctrl+1…8 pour les panneaux, ouverture d'assets depuis la palette, F1 (liste des raccourcis).
-- **Reste :** vraies fenêtres sur plusieurs écrans (aujourd'hui, panneaux détachés flottants dans la fenêtre principale seulement).
+- **Multi-écrans :** chaque panneau détaché a sa vraie fenêtre (sur un autre écran s'il y en a un), Ctrl+Maj+D détache ou ramène le panneau actif, Ctrl+Maj+→ / ← change la fenêtre d'écran. Test `crates/editor/tests/multi_window.rs`.
 
 ### [x] Phase 58 — Code Luau et collaboration
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
@@ -315,8 +316,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc O — Plateformes et finition
 
-### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam
+### [x] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam
 - *Les mods sont sortis de cette phase : voir le bloc V (Greffe, phases 86 à 90).*
+- **Livrables :** `sebuild --platform windows|linux|macos|steamdeck` (paquet `.app` macOS avec `Info.plist` et icône, lanceur `.desktop` et droits d'exécution sous Linux, liste « Deck Verified » pour le Deck, un dépôt Steam par plateforme et `upload.sh`), runtime qui trouve son archive dans le `.app` ; détection du Steam Deck (`SteamDeck=1`, SteamOS, DMI Valve, Steam) et profil appliqué (1280×800 plein écran, texte ≥ 1,25×, manette d'abord, rendu « bas ») ; `client --deck` pour simuler ; fonctions Steam avec repli local : présence enrichie, statistiques, classements, amis (App 480) ; outils MCP `platform_info`, `deck_check`, `steam_set_presence`, `steam_set_stat`, `steam_submit_score`, `steam_leaderboard`, `steam_friends`, `build_game` + `platform` ; CI `release-unix.yml` (Linux, Deck, macOS compilés avec Steamworks puis lancés).
+- **Validé si :** les builds Linux, Steam Deck et macOS sont produits et se lancent (CI) ; le `.app` contient l'exécutable, l'archive montable et l'`Info.plist` ; un Deck est reconnu et reçoit le profil 1280×800 ; l'IA vérifie par MCP qu'un `input.toml` est jouable à la manette, pose la présence, fait monter une statistique et un classement, le tout sans Steam (même API qu'avec). Tests : `se_platform`, `crates/build/tests/platforms.rs`, `crates/mcp/tests/platform_tools.rs`. Capture : client `--deck` en 1280×800.
 ### [x] Phase 62 — Boutique, launcher et outils communauté
 - **Livrables :** crate `se_store` (catalogue `.sestore`, achats autoritaires annulables sur le porte-monnaie et l'inventaire du gameplay de la phase 48, offres limitées, argent réel décrit mais désactivé), crate `se_community` (actualités, manifeste de version), binaire `launcher` (UI `se_ui`, liste de serveurs du serveur maître de la phase 37), outils MCP `store_list_items`, `store_add_item`, `store_purchase`, `post_news`. La modération reste celle de la phase 39.
 - **Validé si :** l'IA remplit la boutique et vend un objet par MCP (refus lisible si solde insuffisant, audit de l'économie exact, annulable) ; le launcher liste les serveurs d'un vrai serveur maître et lance le client. ✅ (`crates/mcp/tests/community_tools.rs`, `crates/store/tests/purchase.rs`, `crates/launcher/tests/launcher.rs`)
@@ -380,9 +383,10 @@ Principes communs au bloc :
 - **Validé si :** un intérieur éclairé seulement par une fenêtre suit le cycle jour/nuit sans précalcul, une porte qui s'ouvre change la lumière en moins d'une seconde, 60 FPS en « moyen » sur GPU moyen.
 - **Fait :** tests `crates/render/tests/lueur.rs` (fenêtre de 0 h à 21 h en logiciel et RT matériel, volet ouvert en 0,28 s et fermé en 0,62 s) ; 61,7 FPS en 1080p sur Radeon 780M (iGPU, sous un GPU moyen) avec FSR 0,67 et une cascade, critère validé ainsi par le mainteneur. Rayons dans le champ de distance ou la TLAS ; pas de traçage écran.
 
-### [ ] Phase 71 — Myriade (des milliers de lumières ombrées)
+### [x] Phase 71 — Myriade (des milliers de lumières ombrées)
 - **Livrables :** lumières en grappes (clustered), échantillonnage stochastique des lumières, ombres par lancer de rayons ou cartes virtuelles, débruitage temporel ; plus de limite de 8 lumières ponctuelles ; lumières pilotées par MCP et Luau.
 - **Validé si :** une ville de nuit avec 1000 lumières qui projettent des ombres tourne à 60 FPS en « moyen » sur GPU moyen.
+- **Fait :** exemple `myriade` (ville de nuit, 1000 lumières ombrées : 8 cartes d'ombre pour les plus proches, rayons dans le champ de distance de Lueur pour les autres) à 230,7 FPS en 1080p « moyen » sur RTX 5070 Ti (118 FPS en 1440p), machine de validation retenue par le mainteneur ; 10 à 18 FPS sur Radeon 780M (iGPU, la ville seule y plafonne à 32 FPS). Tests `crates/render/tests/myriade.rs`, `client/tests/myriade_mcp.rs`, Luau. Reste à revoir : coût des préréglages « haut » et « ultra » (tirage au sort), paliers d'ombre au sol quand la caméra est haute.
 
 ### [x] Phase 72 — Maille (géométrie virtualisée)
 - **Livrables :** découpe des maillages en clusters, LOD continu sans saut visible, culling GPU par cluster, rastérisation logicielle des petits triangles, streaming des clusters, import automatique (.glb → Maille).
@@ -392,7 +396,7 @@ Principes communs au bloc :
 ### [x] Phase 73 — Maille Sylve (forêts denses)
 - **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
 - **Validé si :** une forêt dense de 1 million d'arbres en vraie géométrie, avec vent, à 60 FPS sur GPU moyen.
-- **Fait :** forêt hybride (vraie géométrie Maille de près avec vent, ombres, volume et élimination des arbres cachés ; imposteurs de la phase 21 au-delà de 60 m, `ScatterField.maille`). `cargo run --release -p se_render --example sylve` (999 963 arbres, 23 milliards de triangles, 1080p, ciel, vent et ombres) : **182 FPS sur RTX 5070 Ti**, et 157 FPS avec toute la forêt en vraie géométrie (`--maille-distance 0`). Sur la Radeon 780M intégrée : 27 FPS avec FSR 0,67 (la forêt seule tient 66 FPS ; le ciel coûte 12,5 ms et les ombres 9,3 ms). Pas encore fait : rebond de lumière Lueur sur la forêt Maille.
+- **Fait :** forêt hybride (vraie géométrie Maille de près avec vent, ombres, volume et élimination des arbres cachés ; imposteurs de la phase 21 au-delà de 60 m, `ScatterField.maille`). `cargo run --release -p se_render --example sylve` (999 963 arbres, 23 milliards de triangles, 1080p, ciel, vent et ombres) : **182 FPS sur RTX 5070 Ti**, et 157 FPS avec toute la forêt en vraie géométrie (`--maille-distance 0`). Sur la Radeon 780M intégrée : 27 FPS avec FSR 0,67 (la forêt seule tient 66 FPS ; le ciel coûte 12,5 ms et les ombres 9,3 ms). Lueur : les modèles Maille proches entrent dans la scène de Lueur (champ de distance ajouré pour le feuillage) et dans les structures de ray tracing jusqu'à 150 m ; la forêt reçoit, bloque et renvoie la lumière indirecte (`crates/render/tests/sylve_lueur.rs`, en logiciel et en RT matériel).
 
 ### [ ] Phase 74 — Alliage (matériaux en couches)
 - **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
@@ -408,11 +412,11 @@ Principes communs au bloc :
 
 ## Bloc S — Technologies maison : personnages et animation
 
-### [ ] Phase 77 — Figure (créateur de personnage réaliste)
+### [x] Phase 77 — Figure (créateur de personnage réaliste)
 - **Livrables :** morphologie complète, visage par curseurs et mélanges, peau (pores, rides, maquillage), cheveux par mèches, yeux et dents réalistes, LOD automatiques ; étend le créateur de la phase 32 ; personnages créés par l'IA depuis une description.
 - **Validé si :** 50 personnages réalistes tous différents générés par l'IA, sauvegardés et rechargés.
 
-### [ ] Phase 78 — Miroir (capture faciale)
+### [x] Phase 78 — Miroir (capture faciale)
 - **Livrables :** animation du visage depuis une webcam, une vidéo ou la voix seule, entièrement en local (pas de cloud) ; enregistrement en clip d'animation ; en direct en jeu (option) ; appliqué à n'importe quelle Figure.
 - **Validé si :** une vidéo d'un visage qui parle anime une Figure avec un lip sync juste, et la voix seule suffit en mode dégradé.
 
@@ -424,9 +428,10 @@ Principes communs au bloc :
 - **Livrables :** rig de contrôle, clés sur les os, courbes, couches d'animation, IK/FK, miroir, enregistrement de pose, retarget en un clic ; timeline unifiée avec les cinématiques `.secine` ; animations créées et corrigées par l'IA via MCP.
 - **Validé si :** une animation de 10 s créée entièrement dans l'éditeur, exportée et jouée en jeu, et l'IA en crée une depuis un texte.
 
-### [ ] Phase 81 — Cohue (foules de personnages uniques)
+### [x] Phase 81 — Cohue (foules de personnages uniques)
 - **Livrables :** foules de Figures toutes différentes (variations automatiques de corps, visage, habits), Allure simplifié pour les foules, LOD et imposteurs animés (phase 33).
 - **Validé si :** 1000 personnages réalistes tous différents animés à l'écran à 60 FPS sur GPU moyen.
+- **Mesuré (2026-12-21) :** 1000 personnages tous différents (`crowd --unique`) sur Radeon 780M intégrée (Vulkan) : 126 FPS en 1280x720, 116 FPS en 1920x1080, 16 appels de dessin. Variété du visage laissée à la phase 77 (Figure).
 
 ## Bloc T — Technologies maison : monde procédural
 
@@ -434,7 +439,7 @@ Principes communs au bloc :
 - **Livrables :** graphes de nœuds procéduraux (éditeur visuel), exécution déterministe au serveur, graphes écrits par l'IA ; outils MCP dédiés, un par contenu : `proc_terrain` (montagnes, îles, canyons, plaines), `proc_forest` (essences, densité, clairières, lisières), `proc_maze` (labyrinthe 2D ou 3D, taille, difficulté, sorties), `proc_dungeon` (salles, couloirs, étages, portes et clés), `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d` (tilemaps), et `proc_graph_run` pour enchaîner un graphe complet ; graine pour retrouver le même résultat, capture d'aperçu, tout passe par `Command` (annulable). S'appuie sur la phase 26 (terrain) et la phase 28 (végétation, villes).
 - **Validé si :** depuis un seul texte (« île avec forêt, un labyrinthe et un donjon sous la montagne »), l'IA génère la zone par MCP et la vérifie par capture ; la même graine redonne le même monde.
 
-### [ ] Phase 83 — Relief (terrain en maillage)
+### [x] Phase 83 — Relief (terrain en maillage)
 - **Livrables :** terrain en maillage avec surplombs, arches, falaises verticales et tunnels, sculpture volumique, streaming par tuiles (phase 27), conversion depuis une heightmap (phase 26), compatible navigation et construction.
 - **Validé si :** une région de 4 km² avec arches et surplombs sculptés, traversable à pied et en véhicule sans trou ni saccade.
 
@@ -445,7 +450,7 @@ Principes communs au bloc :
 - **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
 - **État :** partie 1 faite (crate `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau ; critère validé avec un casque simulé). Reste : runtime OpenXR et affichage dans un vrai casque, à tester sur matériel.
 
-### [ ] Phase 85 — Sillage (enregistrements de trajets)
+### [x] Phase 85 — Sillage (enregistrements de trajets)
 - **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
 - **Validé si :** une poursuite enregistrée rejouée à l'identique sur deux clients, avec un obstacle évité puis le trajet rejoint.
 
@@ -457,21 +462,95 @@ Principes communs au bloc :
 - **Livrables :** section `[mods]` du `.seproj` (`enabled = false` par défaut, liste de ce qui est ouvert) ; case « moddable » dans l'éditeur sur composants, prefabs, tables de données, assets et hooks (aussi par MCP) ; **kit de mod** exporté au build à côté du `.sepak` (schémas, hooks, assets remplaçables, doc générée) et ouverture du jeu dans l'éditeur à travers ce kit ; format `.semod` (manifeste TOML `mod.toml` : id, auteurs, version semver, licence, tags, compatibilité jeu et moteur, dépendances, permissions, côté client/serveur, signature) installé dans `mods/` ; système de fichiers virtuel en couches (le `.sepak` reste intact, remplacement par chemin seulement pour les assets marqués remplaçables) ; patchs de données JSON Merge Patch (RFC 7386, tableaux fusionnés par `id`), JSON Patch (RFC 6902) en option, conflits détectés et nommés.
 - **Validé si :** une voiture ajoutée et une texture remplacée par un mod tournent dans le jeu de démo compilé sans toucher au `.sepak`, et un asset non moddable est refusé avec un message clair.
 
-### [ ] Phase 87 — Greffe 2 : API Luau des mods et sécurité
+### [x] Phase 87 — Greffe 2 : API Luau des mods et sécurité
 - **Livrables :** mods en Luau dans la sandbox des ressources ; hooks déclarés par le créateur, permissions par API demandées dans le manifeste ; composants et systèmes préfixés par l'id du mod ; écriture uniquement par `Command` ; exports façon FiveM et bus d'événements à espaces de noms ; API versionnée en semver avec avertissements de dépréciation ; kill switch, désactivation automatique après plantages, mode sans échec, bissection automatique du mod fautif ; erreurs qui nomment le mod, le fichier et la ligne ; conversions totales seulement si le créateur les autorise.
 - **Validé si :** 3 mods qui s'appellent entre eux tournent ; une permission refusée bloque le mod ; la bissection retrouve un mod qui plante.
 
-### [ ] Phase 88 — Greffe 3 : mods en multijoueur
+### [x] Phase 88 — Greffe 3 : mods en multijoueur
 - **Livrables :** le serveur impose ses mods ; liste des mods, taille à télécharger et étiquette moddé / vanilla avant de rejoindre ; téléchargement par hash via le streaming d'assets (niveau 2), CDN et miroirs ; vérification de hash et de signature, contrôle au handshake ; ordre de chargement par les dépendances seulement ; mise à jour d'un mod par le niveau 3 ; données des mods dans l'ECS et PostgreSQL sous leur espace de noms, migrations, nettoyage au retrait ; mods client optionnels sur liste blanche, hash vérifié par le serveur, mods désactivés en classé ; en multijoueur, seuls les mods vérifiés (portail, Workshop, serveur) sont acceptés par défaut.
 - **Validé si :** 200 bots rejoignent un serveur à 10 mods qu'ils n'ont pas, les téléchargent et jouent ; un client avec un mod modifié est refusé avec un message qui le nomme.
 
-### [ ] Phase 89 — Greffe 4 : navigateur, profils et outils IA
+### [x] Phase 89 — Greffe 4 : navigateur, profils et outils IA
 - **Livrables :** navigateur de mods en jeu (recherche, tags, notes, captures, collections, tendances, mis en avant par le créateur, installation en un clic, mises à jour automatiques avec journal) ; Steam Workshop ; profils par joueur installés à part ; modpacks `.semodpack` partageables par fichier ou code court, modpack officiel d'un serveur ; graphe des dépendances ; outils MCP `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` ; test en un clic et serveur local multi-clients ; rapport de perf du mod ; mods sans code, tutoriels et exemples officiels ; doc API et doc des hooks de chaque jeu, en français et en anglais.
 - **Validé si :** l'IA crée, teste et publie un mod en une conversation ; un joueur installe un modpack depuis un code court.
 
-### [ ] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
+### [x] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
 - **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
 - **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
+
+## Bloc W — Tamis : performance des scènes chargées
+
+*(Ajouté le 21 décembre 2026 à la demande du mainteneur : le rendu de base s'effondrait dès qu'il y avait beaucoup d'objets. Chaque phase est mesurée sur deux machines : un portable Radeon 780M et un PC fixe RTX 5070 Ti.)*
+
+### [ ] Phase 91 — Tamis 1 : profil et tri des objets par vue
+- **Livrables :** profil de chaque image (`RenderProfile` : temps GPU par passe par horodatages, temps CPU par étape, objets dessinés et écartés par la caméra, les ombres et les sondes, appels, triangles), outil MCP `get_render_profile` ; tri des objets par vue (grille au sol, pyramide de la caméra, de chaque cascade d'ombre, de chaque face de lumière et de sonde), objets trop petits écartés (`culling` dans `RenderSettings`, effet MCP `culling`) ; opaques dessinés de l'avant vers l'arrière ; Lueur et sa TLAS limitées à la portée de ses volumes, TLAS gardée tant que la scène ne bouge pas ; banc `--example tamis` (scène dense, ville de 50 000 objets).
+- **Validé si :** la ville de 50 000 objets tourne au moins deux fois plus vite qu'avant sur les deux machines, le tri sans seuil de taille ne change aucun pixel, et le profil désigne la passe la plus lente.
+
+### [ ] Phase 92 — Tamis 2 : LOD automatiques et HLOD
+- **Livrables :** niveaux de détail générés à l'import (simplification par contraction d'arêtes), choix par taille à l'écran avec fondu, regroupement des objets lointains d'un quartier en un seul maillage (HLOD), ombres avec un LOD plus grossier.
+- **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe et 30 FPS sur le portable.
+
+### [x] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
+- **Livrables :** tri des instances sur le GPU (compute), dessin indirect, occlusion par pyramide de profondeur (Hi-Z, en reprenant celle de Maille), objets cachés derrière les immeubles non dessinés.
+- **Validé si :** dans une rue, les objets cachés par les bâtiments ne coûtent plus rien (mesuré par le profil).
+
+### [x] Phase 94 — Tamis 4 : déchargement hors caméra et budgets
+- **Livrables :** maillages et textures non vus depuis un moment déchargés de la mémoire vidéo puis rechargés en arrière-plan à l'approche (budget mémoire), mise à jour moins fréquente de ce qui est loin (animations, particules), budget de temps par image avec baisse automatique de la qualité.
+- **Validé si :** une scène qui dépasse la mémoire vidéo du portable tourne sans saccade et reste sous le budget fixé.
+
+### [x] Phase 95 — Tamis 5 : ombres en cache
+- **Livrables :** chaque carte d'ombre (cascade du soleil, face de lumière ponctuelle) garde la signature de son contenu (matrice, modèles et positions des objets) et n'est redessinée que si elle change ; cascades stabilisées sauf la plus proche (agrandies de 20 %, centre gardé tant que la vue y tient), les lointaines redessinées une image sur N quand elles changent (`far_cascade_interval`) ; lumières ombrées choisies par importance (les plus proches parmi celles qui touchent le champ), qui gardent leur emplacement, et faces redessinées par priorité dans un budget par image (`point_faces_per_frame`) ; réglages dans `shadows` (`cache`, effet MCP `shadows`), compteurs dans `get_render_profile` ; banc `--example tamis` avec `--walk`, `--movers`, `--no-shadow-cache`. (Le LOD des ombres reste dans la phase 92, l'atlas d'ombres de Myriade suivra la fusion de la phase 71.)
+- **Validé si :** dans la ville de 50 000 objets, caméra immobile, la passe d'ombres coûte au moins deux fois moins sur les deux machines ; caméra qui marche, seules les cascades proches sont redessinées ; une carte gardée donne exactement l'image d'une carte redessinée ; un objet qui bouge ne redessine que les cartes qui le voient.
+- **Mesuré (1080p, moyen, 4 lumières) :** caméra immobile, passe d'ombres de 2,8 à 0,006 ms sur la Radeon 780M et de 0,060 à 0,001 ms sur la RTX 5070 Ti ; caméra qui marche, 2 cartes sur 27 redessinées, de 1,64 à 1,3 ms sur la 780M (la cascade la plus proche reste le gros du coût, allégée par le LOD des ombres de la phase 92).
+
+### [x] Phase 96 — Tamis 6 : pixels moins chers
+- **Livrables :** upscaling temporel maison (TAAU : scène rendue plus petite, la TAA accumule les images décalées et sort à la taille de l'écran ; `upscaler = "temporal"`), TAA de meilleure qualité (reconstruction sans gigue, historique en Catmull-Rom, boîte de variance en YCoCg, mélange pondéré par la luminance), SSAO et SSR en demi-résolution avec retour à pleine résolution guidé par la profondeur (`half_res_effects`), dernière passe du post-traitement fusionnée avec la sortie, temps de chaque passe du post-traitement dans le profil, anticrénelage par défaut sur chaque préréglage (FXAA, SMAA, TAA). Le VRS attend que wgpu l'expose.
+- **Validé si :** la fusion ne change aucun pixel, les effets en demi-résolution restent à plus de 32 dB de la pleine résolution, l'upscaling temporel à 50 % est plus fidèle que FSR 1 au même rapport (référence suréchantillonnée), et le post-traitement de la ville en 1080p moyen coûte au moins 30 % de moins sur les deux machines (profil).
+- **Mesuré :** fusion ≤ 1/255 (arrondi) ; demi-résolution 42,5 dB ; TAAU 50 % 32,4 dB contre 27,2 dB pour FSR 1 (référence ×2). Post-traitement de la ville 1080p : RTX 5070 Ti moyen 0,36 → 0,25 ms (−29,5 %), haut 0,60 → 0,39 ms (−35 %) ; Radeon 780M haut 21,2 → 12,4 ms (−42 %), bas −36 % (portable chargé, mesures bruitées). En 4K haut, TAAU 50 % : GPU 4,4 → 2,1 ms sur la 5070 Ti.
+
+### [x] Phase 97 — Tamis 7 : calcul asynchrone, travail réparti et rythme des images
+- **Livrables :** soumission anticipée de Lueur et de la TLAS dans leur propre lot de commandes, avant le tri des vues (wgpu n'expose qu'une file : forme portable du calcul asynchrone ; réglage `cadence.early_submit`) ; Lueur réparti sur plusieurs images en régime calme (cascade 1 une image sur 2, cascade 2 une sur 4, jamais ensemble ; tout est recalculé après un changement ou un glissement des volumes ; `cadence.spread_lueur`) ; rythme des images : limiteur de FPS à échéances fixes, mode de présentation (`vsync`, `fast`, `immediate`, avec repli), latence de la surface (1 à 3 images), statistiques de cadence (médiane, 95ᵉ et 99ᵉ centiles, écart type, saccades) ; options client `--fps-limit`, `--present`, `--latency` ; outil MCP `set_frame_pacing`, effet `cadence`, cadence dans `get_render_profile` ; banc `--example tamis` (`--no-early`, `--no-spread`, `--latency N`). La qualité automatique (budget de temps par image) est faite en phase 94.
+- **Validé si :** l'image convergée ne change pas (tests), le coût GPU de Lueur baisse en régime calme et le 99ᵉ centile du temps d'image reste sous 1,5 fois la médiane sur les deux PC de référence ; le limiteur tient sa cadence à ±1 ms.
+- **Validé par :** `crates/render/tests/cadence.rs` (image convergée identique, profil) et `crates/client/tests/cadence_mcp.rs` ; banc `--example tamis --scene dense --latency 2` : Lueur 3,6 → 2,4 ms GPU sur Radeon 780M, 0,36 → 0,26 ms sur RTX 5070 Ti ; 99ᵉ centile / médiane ≤ 1,13 (780M) et ≤ 1,26 (5070 Ti, 3 × 4 séries de 1000 images) ; avec attente du GPU à chaque image, 27,95 → 26,07 ms (780M) et 1,98 → 1,63 ms (5070 Ti) ; client `--fps-limit 60` : 60,0 FPS (5070 Ti), `--fps-limit 30` : 30,0 FPS (780M).
+
+## Bloc X — Élan : optimiser tout le moteur hors rendu
+
+*(Ajouté le 21 décembre 2026 à la demande du mainteneur : « piocher toutes les technos d'optimisation qui existent ». Le rendu est couvert par le bloc W, Tamis. Méthode : mesurer d'abord avec le banc CPU (`banc_cpu`, ~1 M d'entités) et le profil du tick, puis corriger le plus cher, lot par lot. Mesures sur un portable (Ryzen 7 250, Radeon 780M) et un PC fixe (Ryzen 7 9800X3D). La logique reste déterministe : même résultat avec 1 ou N fils.)*
+
+### [x] Phase 98 — Élan 1 : profil CPU du tick, banc et parallélisme
+- **Livrables :** profil du tick par étape (`TickProfile` : dernier, moyenne, p95, max, part du tick ; outil MCP `get_tick_profile`) ; banc headless `banc_cpu` (ville de la démo RP, 5000 piétons, 2000 caisses physiques, 1 M d'objets, rapport JSON) ; parallélisme déterministe (`se_core::par_map`, fils scopés, résultats appliqués dans l'ordre) ; copie des transforms du tick précédent limitée aux objets qui ont bougé ; foule en 5 passes (A* et déplacements sur tous les cœurs) ; obstacles du navmesh relus seulement s'ils changent ; plus d'allocation par corps et par tick dans la physique.
+- **Validé si :** le banc tient le budget de 50 ms avec 1 M d'objets, les étapes les plus chères sont nommées par le profil, et la foule donne exactement le même monde avec 1 fil et 8 fils.
+
+### [x] Phase 99 — Élan 2 : LOD de simulation et physique
+- **Livrables :** fréquence de simulation par distance aux joueurs (PNJ, animation, véhicules, IA : 20 Hz près, 10 / 5 / 1 Hz loin, gel hors de toute zone d'intérêt) avec rattrapage du temps écoulé ; physique : synchronisation ECS → rapier limitée aux corps modifiés, corps endormis ignorés, îlots et sommeil réglables, requêtes spatiales groupées.
+- **Validé si :** 20 000 PNJ et 10 000 corps physiques tiennent le budget sur le portable, et un PNJ lointain arrive au même endroit qu'à pleine fréquence (à la tolérance près).
+
+### [x] Phase 100 — Élan 3 : réseau
+- **Livrables :** compression par dictionnaire entraîné (zstd) des instantanés, delta par champ, priorités et budget par client affinés, intérêt par couches (visible, audible, proche), regroupement des messages, mesures par client dans `bandwidth_report`.
+- **Validé si :** 1000 bots dans la ville de la démo restent sous 20 Ko/s par joueur avec un tick serveur sous le budget.
+
+### [x] Phase 101 — Élan 4 : mémoire et chargement
+- **Livrables :** pools et arènes pour les allocations par tick (zéro allocation par tick sur les chemins chauds, vérifiée par un compteur en test) ; chargement asynchrone des assets sur plusieurs fils (décodage, décompression) ; assets compressés dans les `.sepak` ; cache disque des assets préparés ; mesure de la mémoire par système.
+- **Validé si :** la ville de la démo se charge 2× plus vite qu'avant la phase et le tick n'alloue plus de mémoire une fois chaud.
+- **Fait :** banc `crates/client/examples/banc_chargement.rs` (conteneur 4 cœurs) : ville de la démo (254 319 entités, `.sescene` de 87 Mo) lue en 0,39 s au lieu de 1,94 s, chargement complet (scène + modèles + 16 textures 1024²) 2,05 s → 0,42 s (×4,9) ; sur le PC fixe (Ryzen 7 9800X3D, 16 fils) 2,03 s → 0,26 s (×7,9) et, avec 1 M d'objets (1 054 319 entités, 332 Mo), 9,19 s → 1,01 s (×9,1). Tick chaud : 0 allocation dans le code du moteur (`crates/server/tests/tick_sans_allocation.rs`, allocateur compteur) ; sur le banc CPU, 416 → 8 allocations par tick, les 8 restantes dans rapier3d (bibliothèque) et les nouveaux chemins A*.
+
+### [x] Phase 102 — Élan 5 : Luau, pathfinding et IA, audio
+- **Livrables :** Luau : bytecode précompilé et mis en cache, génération de code native de Luau quand elle est disponible, budget par script et par tick avec rapport ; pathfinding : chemins hiérarchiques (HPA*), cache de chemins partagés, flow fields partagés ; IA et mini IA : inférence groupée, décisions espacées à distance ; audio : voix virtuelles au-delà d'un plafond, décodage en flux.
+- **Validé si :** 1000 scripts actifs, 20 000 chemins par minute et 200 sons simultanés tiennent le budget sur le portable.
+
+### [x] Phase 103 — Élan 6 : taille et temps de build
+- **Livrables :** profils Cargo dédiés (dev rapide, release distribuée avec LTO fin et `codegen-units = 1`, symboles séparés), features pour ne compiler que le nécessaire, mesure de la taille des binaires et des `.sepak`, cache de compilation documenté.
+- **Validé si :** une compilation incrémentale de l'éditeur prend moins de 10 s sur le PC fixe et le binaire distribué d'un jeu maigrit d'au moins 25 %.
+- **Fait :** CI : `cargo-nextest` (tous les tests en parallèle), dépendances et crates de calcul optimisés en debug, runners internes sur le PC fixe (`docs/ci.md`) : CI de 30 min à 7 min. Profil `dist` (LTO fin, une unité de code, symboles retirés, `dist-symbols` à part) et runtime distribué sans `se_mcp` : binaire du jeu 76,3 → 33,1 Mo sous Linux (−57 %). Compilation incrémentale de l'éditeur sur le PC fixe (Ryzen 7 9800X3D, Windows) : 6,0 s après une modification de l'éditeur, 8,2 s depuis `se_gameplay` (5,3 s avec rust-lld).
+
+## Bloc RT — Rayons : ray tracing matériel complet
+
+*(Ajouté le 21 décembre 2026 à la demande du mainteneur, après l'arrivée d'une RTX 5070 Ti sur le PC fixe. Indépendant du fabricant : requêtes de rayons wgpu, NVIDIA, AMD et Intel.)*
+
+### [x] Phase 104 — Rayons (ray tracing matériel complet)
+- **Livrables :** ombres douces ray tracées (taille du soleil), reflets ray tracés (objets hors écran compris), occlusion ambiante ray tracée, débruitage (temporel + spatial), mode path tracing temps réel « référence » ; réglages dans les préréglages (haut, ultra), outils MCP (`get_ray_tracing`, `set_raytracing` étendu, effet `ray_tracing`) ; repli propre sans RT (carte d'ombre, SSAO, SSR) avec la raison affichée.
+- **Validé si :** sur un GPU RT, reflets, AO et ombres douces sont visibles et débruités, le path tracing converge quand la caméra est immobile ; le préréglage haut tient 60 FPS en 1080p sur GPU dédié récent (RTX 5070 Ti) ; sur un GPU sans RT, les mêmes réglages donnent le rendu classique sans erreur.
+- **Fait :** RTX 5070 Ti (pilote 621.40, Vulkan), banc `--example rayons`, 400 objets en 1080p : classique 1,71 ms, haut + RT (mi-résolution) 1,64 ms (le RT remplace SSAO et SSR, coût équivalent), ultra + RT 3,00 ms (333 FPS), path tracing temps réel 2,74 ms ; 2000 objets en 1440p : 2,73 / 2,77 / 4,69 / 4,07 ms. Tests `crates/render/tests/rayons.rs` et `crates/client/tests/rayons_mcp.rs` verts sur la 5070 Ti, sur lavapipe et avec `SE_RAYTRACING=off` (repli). Limites : le path tracing temps réel utilise la couleur de base des instances (pas de textures ni de lampes ponctuelles) ; DLSS et génération d'images restent hors de cette phase.
 
 ---
 
@@ -493,3 +572,4 @@ Principes communs au bloc :
 | Mini vies | 69 | Des PNJ qui apprennent, livrés dans le jeu, sur un vieux PC |
 | Technos maison | 85 | Nos équivalents libres des technologies AAA |
 | Jeux moddables | 90 | Les jeux SE accueillent des mods, en solo et en multijoueur |
+| Moteur affûté | 103 | Tout le moteur hors rendu mesuré et optimisé |

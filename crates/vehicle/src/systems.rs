@@ -4,18 +4,21 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
 use se_command::EntityId;
-use se_core::{Engine, FixedStep};
+use se_core::{Engine, FixedStep, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use se_net::{Bot, MoveInput, Player, Replicated};
 
 use crate::bots::ai_input;
 use crate::components::{
-    Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
+    ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
 };
 use crate::ground::GroundResource;
 use crate::physics::step;
 use crate::seats::{ensure_id, seat_transform};
 use crate::state::VehicleState;
+
+/// Sous-pas maximal (en ticks) d'un véhicule lointain qui rattrape son retard.
+const MAX_LOD_SUBSTEP_TICKS: u32 = 4;
 
 /// `true` si `driver` est un vrai joueur réseau : son véhicule avance par ses entrées
 /// (crochet réseau), jamais par le système.
@@ -93,7 +96,13 @@ pub fn vehicle_step_system(world: &mut World) {
         if seats != before || world.get::<Seats>(entity).is_none() {
             world.entity_mut(entity).insert(seats);
         }
-        if is_network_driver(world, driver) {
+        if is_network_driver(world, driver) || world.get::<ScriptedMotion>(entity).is_some() {
+            continue;
+        }
+        // LOD de simulation (phase 99) : un véhicule lointain avance moins souvent, du temps
+        // écoulé, en sous-pas d'au plus 4 ticks (stabilité de la physique simplifiée).
+        let ticks = se_core::sim_ticks(world.get::<SimLod>(entity));
+        if ticks == 0 {
             continue;
         }
         let state = world
@@ -109,7 +118,11 @@ pub fn vehicle_step_system(world: &mut World) {
                 .get::<VehicleControls>(entity)
                 .map_or_else(MoveInput::default, |c| c.input())
         };
-        apply_step(world, entity, input, dt);
+        let substeps = ticks.div_ceil(MAX_LOD_SUBSTEP_TICKS);
+        let sub_dt = dt * ticks as f32 / substeps as f32;
+        for _ in 0..substeps {
+            apply_step(world, entity, input, sub_dt);
+        }
     }
     place_passengers(world);
 }

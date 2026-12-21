@@ -13,7 +13,7 @@ se_core.workspace = true
 se_debug.workspace = true
 se_anim.workspace = true
 se_ecs.workspace = true
-se_net.workspace = true
+se_net = { workspace = true, features = ["web"] }
 se_combat.workspace = true
 se_lobby.workspace = true
 se_physics.workspace = true
@@ -37,11 +37,18 @@ anyhow.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
 glam.workspace = true
+se_mods.workspace = true
+se_assets.workspace = true
+# Arrêt propre sur Ctrl+C / SIGTERM (fil « signaux », voir src/shutdown.rs).
+tokio.workspace = true
 
 [dev-dependencies]
+# Phase 98 : banc CPU (ville procédurale de la démo RP, sans GPU).
+se_populate.workspace = true
+# Phase 101 : allocations par étape du tick (banc CPU, test « zéro allocation »).
+stats_alloc.workspace = true
 # Phase 69 : jeu de démo buildé (.sepak) et manifeste d'assets dans le test mini_vie.
 se_build.workspace = true
-se_assets.workspace = true
 image.workspace = true
 ab_glyph.workspace = true
 glam.workspace = true
@@ -49,6 +56,8 @@ se_admin.workspace = true
 # Phase 31 : capture GPU de la poignée de main vue par un client (test handshake).
 client = { path = "../client" }
 se_render.workspace = true
+# Phase 100 : entraînement du dictionnaire zstd (exemple train_net_dictionary).
+zstd = { workspace = true, features = ["zdict_builder"] }
 
 [lints]
 workspace = true

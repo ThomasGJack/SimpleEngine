@@ -116,6 +116,30 @@ impl Command {
             Self::Batch { label, commands } => batch(world, registry, label, commands),
         }
     }
+
+    /// Comme [`Self::apply`], sans préparer la commande inverse quand elle coûte cher
+    /// (phase 102). Pour les appelants qui jettent l'inverse, ex. les scripts à chaque tick :
+    /// `SetComponent` ne relit plus l'ancienne valeur. Mêmes effets, mêmes erreurs.
+    ///
+    /// # Errors
+    /// Voir [`Self::apply`].
+    pub fn apply_forward(
+        self,
+        world: &mut World,
+        registry: &ComponentRegistry,
+    ) -> Result<CommandOutput, CommandError> {
+        match self {
+            Self::SetComponent { id, name, value } => {
+                let entity = entity_by_id(world, id)?;
+                registry.insert(&mut world.entity_mut(entity), &name, value)?;
+                Ok(CommandOutput {
+                    entity: Some(id),
+                    summary: format!("composant « {name} » de l'entité {id} modifié"),
+                })
+            }
+            other => other.apply(world, registry).map(|(out, _)| out),
+        }
+    }
 }
 
 /// Donne un ID à chaque création qui n'en a pas (y compris dans un lot), pris dans
@@ -278,7 +302,7 @@ fn write_file(
                     CommandError::Io(format!("dossier « {} » : {e}", dir.display()))
                 })?;
             }
-            std::fs::write(file, bytes)
+            se_core::write_atomic(file, bytes)
                 .map_err(|e| CommandError::Io(format!("écriture de « {path} » : {e}")))?;
             format!("fichier « {path} » écrit ({} octets)", bytes.len())
         }

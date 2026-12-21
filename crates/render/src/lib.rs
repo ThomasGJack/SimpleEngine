@@ -20,26 +20,43 @@
 //! Phase 22 : ciel physique, nuages volumétriques, brouillard, pluie / neige, eau, herbe dense,
 //! vent, neige accumulée, saisons : [`Frame3d::sky`], [`Frame3d::water`], [`Frame3d::grass`].
 
+mod cadence;
 mod camera;
+mod clock;
 mod color_filter;
 mod error;
 mod filter;
 mod gpu;
+mod gpu_health;
 mod gpu_timer;
 pub mod ktx2;
 mod offscreen;
+mod perf_overlay;
+mod prepared;
+mod screenshot;
 mod sprite;
 mod texture;
 mod three;
 mod window;
 
+pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
 pub use error::RenderError;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
+pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
 pub use offscreen::OffscreenRenderer;
+pub use perf_overlay::{
+    ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
+    overlay_lines, preset_label, rasterize_lines,
+};
+pub use prepared::{
+    PREPARED_MIN_BYTES, PreparedCacheStats, content_key, decode_png_prepared, prepared_cache_dir,
+    prepared_cache_stats, set_prepared_cache_dir,
+};
+pub use screenshot::ScreenshotRequest;
 pub use se_color::{
     ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
     apply_color_matrix,
@@ -54,22 +71,33 @@ pub use three::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
     MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData, ModelData, ModelId,
     ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, ParticleParams,
-    ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality, ReflectionProbe, Reflections,
-    Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId, ShadingModel,
-    ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode,
-    StyleSettings, SurfacePattern, Tonemap, Vertex3d, Vignette, WaterSurface, sky_radiance_cpu,
-    sun_transmittance,
+    ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality, RayTracingSettings,
+    RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance,
+    ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton,
+    SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode, StyleSettings, SurfacePattern, Tonemap,
+    Vertex3d, Vignette, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
     CrowdModelId, CrowdPlanner, CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
-    impostor_fade, joint_names, quantize_time, select_level,
+    impostor_fade, joint_names, look_slot_of, pack_look_color, quantize_time, select_level,
 };
 pub use three::{
-    CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
-    MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
-    TreeSettings, projected_error, rock_mesh, tree_mesh,
+    BudgetController, BudgetStats, FrameBudget, MAX_BUDGET_LEVEL, MIN_STREAMED_SIDE, ModelNeed,
+    ResidencyAction, ResidencyLimits, ResidencyPlanner, Streaming, StreamingStats, apply_level,
+    far_update_period, half_image, image_pyramid,
+};
+pub use three::{
+    CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
+    MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, Myriade, MyriadeStats,
+    build_clusters, cluster_index, depth_slice,
+};
+pub use three::{
+    CLUSTER_TRIANGLES, Cadence, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster,
+    MailleInstance, MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer,
+    MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere,
+    TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
 };
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use three::{
@@ -77,6 +105,7 @@ pub use three::{
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, Lueur, LueurCascade, LueurLayout, LueurMode, LueurStats,
     MeshField,
 };
+pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
 pub use window::{FrameStatus, WindowRenderer};
 
 /// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,

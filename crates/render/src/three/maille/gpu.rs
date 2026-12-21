@@ -7,6 +7,7 @@ use glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use super::hzb::Hzb;
+use super::proxy::{NearCache, NearGrid, NearInstance};
 use super::{MailleMesh, NEAR_LIMIT};
 use crate::error::format_ids;
 use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
@@ -19,7 +20,7 @@ const COUNTER_TEMPLATE: [u32; COUNTERS] = [
     0, 0, 0, 0, 384, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 384, 0, 0, 0,
 ];
 /// Stockages par étape exigés par Maille (au-delà des 4 garantis partout).
-pub const REQUIRED_STORAGE_BUFFERS: u32 = 8;
+pub const REQUIRED_STORAGE_BUFFERS: u32 = 9;
 
 /// Identifiant d'un modèle Maille.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -203,6 +204,8 @@ struct Model {
     bounds: Option<(Vec3, Vec3)>,
     /// Caméra et échelle du dernier calcul de streaming (refait seulement si la caméra bouge).
     streamed_from: Option<(Vec3, f32)>,
+    /// Grille des occurrences (recherche de celles proches de la caméra).
+    grid: NearGrid,
 }
 
 struct ModelGroups {
@@ -245,6 +248,9 @@ pub struct MailleRenderer {
     models: Vec<(MailleModelId, Model)>,
     next_id: u32,
     active: bool,
+    /// Change quand un modèle ou ses occurrences changent (Lueur, ray tracing).
+    version: u64,
+    near: NearCache,
     /// Phase 73 : pyramide de profondeur de l'image précédente.
     hzb: Option<Hzb>,
     /// Vue-projection de l'image en cours (pour la pyramide construite après elle).
@@ -429,6 +435,8 @@ impl MailleRenderer {
             models: Vec::new(),
             next_id: 0,
             active: false,
+            version: 0,
+            near: NearCache::default(),
             hzb: None,
             frame_view_proj: Mat4::IDENTITY,
         };
@@ -526,7 +534,12 @@ impl MailleRenderer {
         self.draw_shader = Some(shader(
             device,
             "se_render.maille_draw",
-            concat!(include_str!("draw.wgsl"), include_str!("vertex.wgsl")),
+            &format!(
+                "{}\n{}\n{}",
+                super::super::lueur::pbr_block(),
+                include_str!("draw.wgsl"),
+                include_str!("vertex.wgsl")
+            ),
         ));
         self.draw_layout = Some(
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -774,6 +787,7 @@ impl MailleRenderer {
             sw_base,
             groups: None,
             streamed_from: None,
+            grid: NearGrid::default(),
             bounds: instance_bounds(&mesh, &instances),
             mesh,
             settings: MailleSettings {
@@ -785,6 +799,7 @@ impl MailleRenderer {
         let id = MailleModelId(self.next_id);
         self.next_id += 1;
         self.models.push((id, model));
+        self.version += 1;
         self.invalidate_hzb();
         Ok(id)
     }
@@ -806,6 +821,8 @@ impl MailleRenderer {
         model.instances = instances;
         model.groups = None;
         model.streamed_from = None;
+        model.grid = NearGrid::default();
+        self.version += 1;
         self.invalidate_hzb();
         Ok(())
     }
@@ -814,6 +831,7 @@ impl MailleRenderer {
     pub fn remove_model(&mut self, id: MailleModelId) -> bool {
         let before = self.models.len();
         self.models.retain(|(m, _)| *m != id);
+        self.version += 1;
         self.invalidate_hzb();
         self.models.len() != before
     }
@@ -837,6 +855,36 @@ impl MailleRenderer {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.models.is_empty()
+    }
+
+    /// Au moins un modèle projette son ombre : les cascades du soleil sont alors redessinées à
+    /// chaque image (les clusters suivent la caméra et le vent, phase 95).
+    #[must_use]
+    pub fn casts_shadows(&self) -> bool {
+        self.supported && self.models.iter().any(|(_, m)| m.settings.shadows)
+    }
+
+    /// Découpage et réglage « deux faces » d'un modèle.
+    pub(crate) fn source(&self, id: MailleModelId) -> Option<(&Arc<MailleMesh>, bool)> {
+        let (_, m) = self.models.iter().find(|(m, _)| *m == id)?;
+        Some((&m.mesh, m.settings.double_sided))
+    }
+
+    /// Cherche les occurrences à moins de `radius` m de l'œil (lues par [`Self::near`]).
+    pub(crate) fn update_near(&mut self, eye: Vec3, radius: f32) {
+        self.near.update(
+            eye,
+            radius,
+            self.version,
+            self.models
+                .iter_mut()
+                .map(|(id, m)| (id.0, m.mesh.bounds, &m.instances[..], &mut m.grid)),
+        );
+    }
+
+    /// Occurrences proches et version de l'ensemble des modèles.
+    pub(crate) fn near(&self) -> (&[NearInstance], u64) {
+        (self.near.list(), self.version)
     }
 
     fn model_mut(&mut self, id: MailleModelId) -> Option<&mut Model> {

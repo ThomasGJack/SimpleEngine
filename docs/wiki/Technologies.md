@@ -63,6 +63,26 @@ SimpleEngine assemble des bibliothèques libres reconnues, chacune choisie pour 
 | [`tiny-skia`](https://github.com/RazrFalcon/tiny-skia) + [`softbuffer`](https://github.com/rust-windowing/softbuffer) | Dessin logiciel de l'installeur | L'installeur fonctionne même sans pilote graphique |
 | Docker | Déploiement des serveurs | Un serveur en ligne en 13 secondes depuis l'éditeur |
 
+## Technologies maison
+
+Les systèmes qui n'existaient pas sous une forme adaptée ont été développés pour SimpleEngine. Leur avancement à jour est sur [se.simplegames.fr](https://se.simplegames.fr/#technologies).
+
+| Nom | Ce qu'il fait | État |
+|---|---|---|
+| **Lueur** | Éclairage global dynamique, sans précalcul | Disponible |
+| **Myriade** | Jusqu'à 4096 lumières par image, ombrées par cartes d'ombre ou lancer de rayons | Disponible |
+| **Maille** | Géométrie virtualisée : clusters de 128 triangles, niveaux de détail continus, choix fait par le GPU | Disponible |
+| **Rayons** | Ray tracing matériel : ombres douces, reflets, occlusion ambiante, path tracing temps réel | Disponible |
+| **Tamis** | Optimisation des scènes chargées : tri par vue, LOD automatiques et HLOD, calcul asynchrone | En cours |
+| **Élan** | Optimisation CPU : profil du tick, parallélisme, réseau, chargement, Luau natif, build | En grande partie disponible |
+| **Figure** et **Miroir** | Créateur de personnage réaliste et capture faciale locale (vidéo, webcam ou voix) | Disponible |
+| **Cohue** | Foules de personnages tous différents, en quelques appels de dessin | Disponible |
+| **Relief** | Terrain volumique : falaises, arches, surplombs et tunnels | Disponible |
+| **Sillage** | Enregistrement et rejeu déterministe de trajets (véhicules, PNJ, caméras) | Disponible |
+| **Instinct** | Mini réseaux de neurones pour les PNJ, sur le CPU du serveur | Disponible |
+| **Toile** | Jouer dans le navigateur avec les joueurs PC (WebAssembly, WebGPU) | En cours |
+| **Greffe** | Mods : kit, format `.semod`, API Luau isolée avec permissions | En cours |
+
 ## Licences
 
 Toutes ces bibliothèques sont libres (MIT, Apache 2.0, zlib, OFL pour les polices…) et compatibles avec la licence de SimpleEngine. Elles gardent chacune leur licence.

@@ -25,6 +25,7 @@
 
 mod gpu;
 mod hzb;
+mod proxy;
 mod sylve;
 
 use std::collections::HashMap;
@@ -34,6 +35,7 @@ use glam::{IVec3, Vec3};
 pub use gpu::{
     MailleInstance, MailleModelId, MailleRenderer, MailleSettings, MailleStats, MailleView,
 };
+pub(crate) use proxy::NearInstance;
 pub use sylve::{TreeSettings, tree_mesh};
 
 use super::massive::{LodMesh, LodVertex};

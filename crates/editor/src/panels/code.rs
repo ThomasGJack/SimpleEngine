@@ -185,6 +185,14 @@ fn line_col(text: &str, char_index: usize) -> (u32, u32) {
     (line, col)
 }
 
+impl CodePanel {
+    /// Le script ouvert a des modifications non enregistrées.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.open.is_some() && self.buffer != self.saved
+    }
+}
+
 impl Viewer<'_> {
     fn code_files(&mut self) -> Vec<String> {
         let p = &mut self.ui_state.code;
@@ -218,7 +226,7 @@ impl Viewer<'_> {
         }
     }
 
-    fn code_save(&mut self) {
+    pub(super) fn code_save(&mut self) {
         let Some(rel) = self.ui_state.code.open.clone() else {
             return;
         };

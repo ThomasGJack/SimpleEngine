@@ -9,8 +9,10 @@ use std::time::Duration;
 
 use kira::effect::filter::{FilterBuilder, FilterHandle, FilterMode};
 use kira::effect::reverb::{ReverbBuilder, ReverbHandle};
+use kira::sound::FromFileError;
 use kira::sound::PlaybackState;
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
+use kira::sound::streaming::{StreamingSoundData, StreamingSoundHandle};
 use kira::track::{SendTrackBuilder, SendTrackHandle, TrackBuilder, TrackHandle};
 use kira::{AudioManager, AudioManagerSettings, Decibels, Mix, Panning, Tween};
 
@@ -114,12 +116,67 @@ impl Manager {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct VoiceId(pub u64);
 
-/// Une voix spatiale : son propre sous-bus (filtre passe-bas + envoi vers la réverbération).
-struct Voice {
+/// Phase 102 : voix réellement jouées au plus (les autres sont virtuelles).
+pub const DEFAULT_MAX_REAL_VOICES: usize = 48;
+/// En dessous de ce volume, une voix n'est jamais jouée réellement (inaudible).
+const AUDIBLE_GAIN: f32 = 0.001;
+/// Avantage d'une voix déjà jouée sur une voix virtuelle (évite les bascules incessantes).
+const KEEP_BONUS: f32 = 1.25;
+
+/// Partie kira d'une voix réellement jouée : son propre sous-bus (filtre passe-bas + envoi
+/// vers la réverbération).
+struct RealVoice {
     track: TrackHandle,
     filter: FilterHandle,
     sound: StaticSoundHandle,
+}
+
+/// Une voix spatiale. Phase 102 : au-delà de [`AudioEngine::max_real_voices`], les voix les
+/// moins audibles deviennent virtuelles : plus de sous-bus ni de mixage, seule leur
+/// position de lecture avance ; elles reprennent au bon endroit quand elles redeviennent
+/// parmi les plus audibles.
+struct Voice {
+    bus: Bus,
+    data: StaticSoundData,
+    looping: bool,
     hearing: Hearing,
+    real: Option<RealVoice>,
+    /// Position de lecture (s) tant que la voix est virtuelle.
+    position: f64,
+    /// Son non bouclé terminé pendant qu'il était virtuel.
+    finished: bool,
+}
+
+/// Musique en cours : décodée en flux (phase 102) ou en mémoire.
+enum MusicHandle {
+    Streaming(StreamingSoundHandle<FromFileError>),
+    Static(StaticSoundHandle),
+}
+
+impl MusicHandle {
+    fn stop(&mut self, tween: Tween) {
+        match self {
+            Self::Streaming(h) => h.stop(tween),
+            Self::Static(h) => h.stop(tween),
+        }
+    }
+}
+
+/// Compteurs des voix (MCP, éditeur, bancs).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct VoiceStats {
+    /// Voix spatiales (réelles + virtuelles).
+    pub voices: usize,
+    /// Voix réellement mixées.
+    pub real: usize,
+    /// Voix virtuelles (trop nombreuses ou inaudibles).
+    pub virtual_voices: usize,
+    /// Plafond de voix réelles.
+    pub max_real: usize,
+    /// Passages réel → virtuel depuis le démarrage.
+    pub virtualized: u64,
+    /// Passages virtuel → réel depuis le démarrage.
+    pub revived: u64,
 }
 
 /// Tween court pour les changements continus (déplacements, portes) : évite les clics.
@@ -155,7 +212,7 @@ pub struct AudioEngine {
     volumes: [f32; 3],
     master: f32,
     cache: HashMap<PathBuf, StaticSoundData>,
-    music: Option<(PathBuf, StaticSoundHandle)>,
+    music: Option<(PathBuf, MusicHandle)>,
     played: [u64; 3],
     output: AudioOutput,
     reverb_send: SendTrackHandle,
@@ -163,6 +220,9 @@ pub struct AudioEngine {
     ambience: ReverbParams,
     voices: HashMap<VoiceId, Voice>,
     next_voice: u64,
+    max_real: usize,
+    virtualized: u64,
+    revived: u64,
 }
 
 impl AudioEngine {
@@ -239,6 +299,9 @@ impl AudioEngine {
             ambience,
             voices: HashMap::new(),
             next_voice: 1,
+            max_real: DEFAULT_MAX_REAL_VOICES,
+            virtualized: 0,
+            revived: 0,
         };
         engine.set_master_volume(1.0);
         Ok(engine)
@@ -359,6 +422,36 @@ impl AudioEngine {
         Ok(handle)
     }
 
+    /// Phase 102 : musique décodée en flux (pas tout le fichier en mémoire), en boucle,
+    /// avec un fondu d'entrée facultatif.
+    fn start_music(
+        &mut self,
+        path: &Path,
+        fade_in: Option<Tween>,
+    ) -> Result<MusicHandle, AudioError> {
+        let load_error = |e: FromFileError| AudioError::Load {
+            path: path.to_path_buf(),
+            reason: e.to_string(),
+        };
+        let mut data = StreamingSoundData::from_file(path)
+            .map_err(load_error)?
+            .loop_region(..);
+        if let Some(t) = fade_in {
+            data = data.fade_in_tween(t);
+        }
+        let track =
+            self.tracks
+                .get_mut(Bus::Music.index())
+                .ok_or_else(|| AudioError::UnknownBus {
+                    name: Bus::Music.name().to_owned(),
+                })?;
+        let handle = track
+            .play(data)
+            .map_err(|e| AudioError::Limit(e.to_string()))?;
+        self.played[Bus::Music.index()] += 1;
+        Ok(MusicHandle::Streaming(handle))
+    }
+
     /// Lance une musique en boucle sur le bus musique (remplace la précédente, sauf si c'est la même).
     ///
     /// # Errors
@@ -368,10 +461,22 @@ impl AudioEngine {
         if self.music.as_ref().is_some_and(|(p, _)| p == path) {
             return Ok(());
         }
-        let data = self.sound(path)?.loop_region(..);
+        let handle = self.start_music(path, None)?;
         self.stop_music();
-        let handle = self.play_data(Bus::Music, data)?;
         self.music = Some((path.to_path_buf(), handle));
+        Ok(())
+    }
+
+    /// Joue une musique déjà décodée en mémoire (sons courts, tests) au lieu du flux.
+    ///
+    /// # Errors
+    /// Voir [`AudioEngine::play`].
+    pub fn play_music_static(&mut self, path: impl AsRef<Path>) -> Result<(), AudioError> {
+        let path = path.as_ref();
+        let data = self.sound(path)?.loop_region(..);
+        let handle = self.play_data(Bus::Music, data)?;
+        self.stop_music();
+        self.music = Some((path.to_path_buf(), MusicHandle::Static(handle)));
         Ok(())
     }
 
@@ -402,21 +507,13 @@ impl AudioEngine {
             return Ok(());
         }
         let next = match path {
-            Some(p) => Some((
-                p.to_path_buf(),
-                self.sound(p)?
-                    .loop_region(..)
-                    .fade_in_tween(fade(fade_secs)),
-            )),
+            Some(p) => Some((p.to_path_buf(), self.start_music(p, Some(fade(fade_secs)))?)),
             None => None,
         };
         if let Some((_, mut old)) = self.music.take() {
             old.stop(fade(fade_secs));
         }
-        if let Some((p, data)) = next {
-            let handle = self.play_data(Bus::Music, data)?;
-            self.music = Some((p, handle));
-        }
+        self.music = next;
         Ok(())
     }
 
@@ -439,10 +536,11 @@ impl AudioEngine {
         self.ambience
     }
 
-    /// Lance un son placé dans le monde avec ce que l'auditeur en entend.
+    /// Lance un son placé dans le monde avec ce que l'auditeur en entend. Au-delà du
+    /// plafond de voix réelles, la voix la moins audible devient virtuelle (phase 102).
     ///
     /// # Errors
-    /// [`AudioError::Load`] si le son est illisible, [`AudioError::Limit`] si trop de voix.
+    /// [`AudioError::Load`] si le son est illisible, [`AudioError::UnknownBus`].
     pub fn play_spatial(
         &mut self,
         bus: Bus,
@@ -454,16 +552,49 @@ impl AudioEngine {
         if looping {
             data = data.loop_region(..);
         }
-        let data = data
+        if self.tracks.get(bus.index()).is_none() {
+            return Err(AudioError::UnknownBus {
+                name: bus.name().to_owned(),
+            });
+        }
+        self.played[bus.index()] += 1;
+        let id = VoiceId(self.next_voice);
+        self.next_voice += 1;
+        self.voices.insert(
+            id,
+            Voice {
+                bus,
+                data,
+                looping,
+                hearing: hearing.clone(),
+                real: None,
+                position: 0.0,
+                finished: false,
+            },
+        );
+        self.rebalance(0.0);
+        Ok(id)
+    }
+
+    /// Crée la partie kira d'une voix, à la position `position` (s).
+    fn start_real(&mut self, id: VoiceId) -> Result<(), AudioError> {
+        let send_id = self.reverb_send.id();
+        let Some(voice) = self.voices.get(&id) else {
+            return Ok(());
+        };
+        let hearing = voice.hearing.clone();
+        let data = voice
+            .data
+            .clone()
+            .start_position(voice.position)
             .volume(volume_to_decibels(hearing.gain))
             .panning(Panning(hearing.pan));
-        let send_id = self.reverb_send.id();
-        let parent = self
-            .tracks
-            .get_mut(bus.index())
-            .ok_or_else(|| AudioError::UnknownBus {
-                name: bus.name().to_owned(),
-            })?;
+        let parent =
+            self.tracks
+                .get_mut(voice.bus.index())
+                .ok_or_else(|| AudioError::UnknownBus {
+                    name: voice.bus.name().to_owned(),
+                })?;
         let mut builder = TrackBuilder::new()
             .sound_capacity(4)
             .with_send(send_id, volume_to_decibels(hearing.reverb_send));
@@ -478,19 +609,132 @@ impl AudioEngine {
         let sound = track
             .play(data)
             .map_err(|e| AudioError::Limit(e.to_string()))?;
-        self.played[bus.index()] += 1;
-        let id = VoiceId(self.next_voice);
-        self.next_voice += 1;
-        self.voices.insert(
-            id,
-            Voice {
+        if let Some(v) = self.voices.get_mut(&id) {
+            v.real = Some(RealVoice {
                 track,
                 filter,
                 sound,
-                hearing: hearing.clone(),
-            },
-        );
-        Ok(id)
+            });
+        }
+        Ok(())
+    }
+
+    /// Phase 102 : avance les voix virtuelles de `dt` secondes et choisit les voix réelles :
+    /// les [`Self::max_real_voices`] plus audibles (une voix déjà jouée garde un avantage de
+    /// 25 % pour éviter les bascules). Appelé par l'audio spatial à chaque mise à jour.
+    pub fn rebalance(&mut self, dt: f32) {
+        let dt = f64::from(dt.max(0.0));
+        for v in self.voices.values_mut() {
+            if v.real.is_some() || v.finished {
+                continue;
+            }
+            v.position += dt;
+            let duration = v.data.duration().as_secs_f64();
+            if v.looping {
+                if duration > 0.0 {
+                    v.position %= duration;
+                }
+            } else if v.position >= duration {
+                v.finished = true;
+            }
+        }
+        let mut ranked: Vec<(f32, VoiceId)> = self
+            .voices
+            .iter()
+            .filter(|(_, v)| !v.finished && v.hearing.gain > AUDIBLE_GAIN)
+            .map(|(id, v)| {
+                let bonus = if v.real.is_some() { KEEP_BONUS } else { 1.0 };
+                (v.hearing.gain * bonus, *id)
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let keep: std::collections::HashSet<VoiceId> = ranked
+            .iter()
+            .take(self.max_real)
+            .map(|(_, id)| *id)
+            .collect();
+        // Rétrogradées : la position est notée, le sous-bus libéré.
+        let mut demote: Vec<VoiceId> = self
+            .voices
+            .iter()
+            .filter(|(id, v)| v.real.is_some() && !keep.contains(id))
+            .map(|(id, _)| *id)
+            .collect();
+        demote.sort_unstable();
+        for id in demote {
+            if let Some(v) = self.voices.get_mut(&id)
+                && let Some(mut real) = v.real.take()
+            {
+                if real.sound.state() == PlaybackState::Stopped {
+                    v.finished = !v.looping;
+                }
+                v.position = real.sound.position();
+                real.sound.stop(smooth());
+                self.virtualized += 1;
+            }
+        }
+        // Promues : reprises à leur position.
+        let mut promote: Vec<VoiceId> = keep
+            .into_iter()
+            .filter(|id| self.voices.get(id).is_some_and(|v| v.real.is_none()))
+            .collect();
+        promote.sort_unstable();
+        for id in promote {
+            let fresh = self.voices.get(&id).is_some_and(|v| v.position == 0.0);
+            if self.start_real(id).is_ok() && !fresh {
+                self.revived += 1;
+            }
+        }
+    }
+
+    /// Moteur muet seulement : fait calculer `blocks` blocs de 128 images de mixage, comme
+    /// le ferait une carte son (bancs : coût réel du mixage ; tests : avance des sons).
+    /// Renvoie `false` avec une vraie carte son (elle mixe toute seule).
+    pub fn render_silent(&mut self, blocks: usize) -> bool {
+        match &mut self.manager {
+            Manager::Silent(m) => {
+                let backend = m.backend_mut();
+                for _ in 0..blocks {
+                    backend.on_start_processing();
+                    backend.process();
+                }
+                true
+            }
+            #[cfg(feature = "device")]
+            Manager::Device(_) => false,
+        }
+    }
+
+    /// Plafond de voix réellement mixées.
+    #[must_use]
+    pub fn max_real_voices(&self) -> usize {
+        self.max_real
+    }
+
+    /// Change le plafond de voix réellement mixées (appliqué tout de suite).
+    pub fn set_max_real_voices(&mut self, max: usize) {
+        self.max_real = max;
+        self.rebalance(0.0);
+    }
+
+    /// `true` si la voix est réellement mixée (pas virtuelle).
+    #[must_use]
+    pub fn voice_is_real(&self, id: VoiceId) -> bool {
+        self.voices.get(&id).is_some_and(|v| v.real.is_some())
+    }
+
+    /// Compteurs des voix.
+    #[must_use]
+    pub fn voice_stats(&self) -> VoiceStats {
+        let real = self.voices.values().filter(|v| v.real.is_some()).count();
+        VoiceStats {
+            voices: self.voices.len(),
+            real,
+            virtual_voices: self.voices.len() - real,
+            max_real: self.max_real,
+            virtualized: self.virtualized,
+            revived: self.revived,
+        }
     }
 
     /// Met à jour une voix (l'auditeur ou la source a bougé, une porte s'est fermée…).
@@ -501,13 +745,15 @@ impl AudioEngine {
             return false;
         };
         if voice.hearing != *hearing {
-            let t = smooth();
-            voice.sound.set_volume(volume_to_decibels(hearing.gain), t);
-            voice.sound.set_panning(Panning(hearing.pan), t);
-            voice.filter.set_cutoff(f64::from(hearing.cutoff_hz), t);
-            let _ = voice
-                .track
-                .set_send(send_id, volume_to_decibels(hearing.reverb_send), t);
+            if let Some(real) = &mut voice.real {
+                let t = smooth();
+                real.sound.set_volume(volume_to_decibels(hearing.gain), t);
+                real.sound.set_panning(Panning(hearing.pan), t);
+                real.filter.set_cutoff(f64::from(hearing.cutoff_hz), t);
+                let _ = real
+                    .track
+                    .set_send(send_id, volume_to_decibels(hearing.reverb_send), t);
+            }
             voice.hearing = hearing.clone();
         }
         true
@@ -515,17 +761,20 @@ impl AudioEngine {
 
     /// Arrête une voix (fondu court) et libère son sous-bus.
     pub fn stop_voice(&mut self, id: VoiceId) {
-        if let Some(mut voice) = self.voices.remove(&id) {
-            voice.sound.stop(smooth());
+        if let Some(voice) = self.voices.remove(&id)
+            && let Some(mut real) = voice.real
+        {
+            real.sound.stop(smooth());
         }
     }
 
     /// `true` si la voix a fini de jouer (son non bouclé terminé) ou n'existe pas.
     #[must_use]
     pub fn voice_finished(&self, id: VoiceId) -> bool {
-        self.voices
-            .get(&id)
-            .is_none_or(|v| v.sound.state() == PlaybackState::Stopped)
+        self.voices.get(&id).is_none_or(|v| match &v.real {
+            Some(real) => real.sound.state() == PlaybackState::Stopped,
+            None => v.finished,
+        })
     }
 
     /// Dernier réglage appliqué à une voix.
@@ -534,7 +783,7 @@ impl AudioEngine {
         self.voices.get(&id).map(|v| &v.hearing)
     }
 
-    /// Nombre de voix spatiales en cours.
+    /// Nombre de voix spatiales en cours (réelles et virtuelles).
     #[must_use]
     pub fn voice_count(&self) -> usize {
         self.voices.len()

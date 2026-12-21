@@ -22,7 +22,7 @@ struct Post {
     jitter: vec4<f32>,
     // x : auto (0/1), y : compensation EV, z : EV min, w : EV max.
     exposure: vec4<f32>,
-    // x : vitesse d'adaptation.
+    // x : vitesse d'adaptation ; phase 96 — y : SSR à part (aux2), z : AO en demi-résolution.
     exposure2: vec4<f32>,
     // x : intensité, y : seuil, z : rayon, w : actif.
     bloom: vec4<f32>,
@@ -46,6 +46,8 @@ struct Post {
     light: vec4<f32>,
     // Phase 20 — x : longueur des ombres de contact (m), y : force GI, z, w : libres.
     extra: vec4<f32>,
+    // Phase 96 — taille de sortie du post-traitement : l, h, 1/l, 1/h (sortie de la TAAU).
+    post_size: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post: Post;
@@ -98,6 +100,15 @@ fn view_pos(uv: vec2<f32>, depth: f32) -> vec3<f32> {
     return v.xyz / v.w;
 }
 
+// Phase 96 : Z caméra d'une profondeur NDC, sans multiplication de matrice (perspective :
+// z = -P32 / (ndc + P22) ; projection orthographique : repli sur `view_pos`).
+fn view_z(uv: vec2<f32>, depth: f32) -> f32 {
+    if abs(post.proj[2][3]) > 0.5 {
+        return -post.proj[3][2] / (depth + post.proj[2][2]);
+    }
+    return view_pos(uv, depth).z;
+}
+
 fn world_pos(uv: vec2<f32>, depth: f32) -> vec3<f32> {
     let w = post.inv_view_proj * ndc_of(uv, depth);
     return w.xyz / w.w;
@@ -139,6 +150,16 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     let lo = c / 12.92;
     let hi = pow((max(c, vec3<f32>(0.0)) + 0.055) / 1.055, vec3<f32>(2.4));
     return select(hi, lo, c <= vec3<f32>(0.04045));
+}
+
+// Phase 96 : conversion vers le format de la cible, pour les passes fusionnées avec la
+// passe finale (décodage gamma si la cible est sRGB : le matériel réencode).
+fn encode_out(c: vec4<f32>) -> vec4<f32> {
+    var rgb = c.rgb;
+    if post.misc.y > 0.5 {
+        rgb = srgb_to_linear(rgb);
+    }
+    return vec4<f32>(rgb, select(1.0, c.a, post.misc.z > 0.5));
 }
 
 const PI: f32 = 3.14159265;

@@ -90,6 +90,9 @@ EnvironmentFile=-$PREFIX/server.env
 ExecStart=$PREFIX/bin/server --headless --config $PREFIX/game/server.seserver --port $PORT --save-dir $PREFIX/data/save --restore --update-exit --health-file $PREFIX/data/health.json $EXTRA
 Restart=always
 RestartSec=2
+# SIGTERM : le serveur enregistre joueurs et monde avant de s'arrêter (60 s au plus).
+KillSignal=SIGTERM
+TimeoutStopSec=60
 # Code 75 = fin normale après une mise à jour : relance immédiate.
 SuccessExitStatus=75
 NoNewPrivileges=true

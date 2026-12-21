@@ -52,7 +52,17 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "exécution",
-        &["run", "pause", "step", "stop", "screenshot", "get_logs"],
+        &[
+            "run",
+            "pause",
+            "step",
+            "stop",
+            "screenshot",
+            "get_logs",
+            "get_tick_profile",
+            "sim_lod_config",
+            "get_memory_report",
+        ],
     ),
     (
         "scripts",
@@ -64,6 +74,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "get_script_flow",
             "complete_script",
             "run_script_tests",
+            "script_budget",
         ],
     ),
     (
@@ -84,6 +95,18 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("ressources", &["list_resources", "push_assets"]),
     ("build", &["build_game", "build_status"]),
+    (
+        "plateformes et Steam",
+        &[
+            "platform_info",
+            "deck_check",
+            "steam_set_presence",
+            "steam_set_stat",
+            "steam_submit_score",
+            "steam_leaderboard",
+            "steam_friends",
+        ],
+    ),
     (
         "assets",
         &[
@@ -127,7 +150,16 @@ const GROUPS: &[(&str, &[&str])] = &[
             "ui_import_template",
         ],
     ),
-    ("éditeur", &["select_entity", "focus_view", "clear_console"]),
+    (
+        "éditeur",
+        &[
+            "select_entity",
+            "focus_view",
+            "clear_console",
+            "restore_autosave",
+            "discard_autosave",
+        ],
+    ),
     (
         "collaboration",
         &[
@@ -260,11 +292,15 @@ const GROUPS: &[(&str, &[&str])] = &[
             "lipsync_say",
         ],
     ),
+    ("personnages réalistes", crate::figure::TOOLS),
+    ("capture faciale", crate::mirror::TOOLS),
     ("environnement", crate::environment::TOOLS),
     ("génération procédurale", crate::proc::TOOLS),
     ("matériaux et effets", crate::materials::TOOLS),
+    ("lumières", crate::lights::TOOLS),
     ("qualité du rendu", crate::quality::TOOLS),
     ("Greffe (mods)", crate::mods::TOOLS),
+    ("Greffe : création de mods", crate::mod_tools::TOOLS),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.
@@ -304,6 +340,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("replay_", "cinématique"),
     ("sprite_", "pixel art"),
     ("vehicle_", "véhicules"),
+    ("trail_", "véhicules"),
     ("anim_", "pixel art"),
     ("_resource", "ressources"),
     ("script", "scripts"),
@@ -312,6 +349,8 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("light", "rendu"),
     ("render", "rendu"),
     ("lueur", "rendu"),
+    ("myriade", "rendu"),
+    ("ray_tracing", "rendu"),
     ("camera", "rendu"),
     ("terrain", "monde"),
     ("vegetation", "monde"),

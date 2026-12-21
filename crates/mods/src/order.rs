@@ -105,6 +105,35 @@ pub fn load_order(mods: &[&ModManifest]) -> Result<LoadOrder, ModError> {
     Ok(LoadOrder { ids, ancestors })
 }
 
+/// Phase 89 : graphe des dépendances au format DOT (Graphviz), lisible tel quel : une
+/// ligne `"a" -> "b" [label="^1.0"]` par dépendance, absente marquée en rouge.
+#[must_use]
+pub fn dependency_graph(mods: &[&ModManifest]) -> String {
+    let known: BTreeSet<&str> = mods.iter().map(|m| m.id.as_str()).collect();
+    let mut out = String::from("digraph mods {\n");
+    for m in mods {
+        out.push_str(&format!(
+            "  \"{}\" [label=\"{} {}\"];\n",
+            m.id, m.id, m.mod_version
+        ));
+    }
+    for m in mods {
+        for (dep, req) in &m.dependencies {
+            let missing = if known.contains(dep.as_str()) {
+                ""
+            } else {
+                ", color=red, fontcolor=red"
+            };
+            out.push_str(&format!(
+                "  \"{}\" -> \"{dep}\" [label=\"{req}\"{missing}];\n",
+                m.id
+            ));
+        }
+    }
+    out.push_str("}\n");
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

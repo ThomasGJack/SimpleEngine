@@ -176,7 +176,7 @@ fn ai_sets_fsr_and_ray_tracing_through_mcp() {
     assert!(caps["gpu"].is_string(), "{caps}");
     assert_eq!(
         caps["upscalers"],
-        json!(["off", "bilinear", "fsr"]),
+        json!(["off", "bilinear", "fsr", "temporal"]),
         "{caps}"
     );
     let ray_query = caps["ray_traced_shadows"].as_bool().unwrap();
@@ -255,7 +255,7 @@ fn ai_sets_fsr_and_ray_tracing_through_mcp() {
     // Annulation : retour au réglage précédent (pas d'ombres RT).
     s.call("undo", json!({})).unwrap();
     let caps = json_of(&s.call("get_render_capabilities", json!({})).unwrap());
-    assert_eq!(caps["render_quality"]["raytracing"], "off", "{caps}");
+    assert_eq!(caps["render_quality"]["raytracing"], "auto", "{caps}");
     eprintln!(
         "{} : ombres RT {ray_query}, path tracing {path_tracing}",
         caps["gpu"]

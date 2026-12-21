@@ -81,6 +81,9 @@ pub struct ModCompat {
     /// Versions du moteur acceptées (défaut : toutes).
     #[serde(default = "any_version")]
     pub engine: String,
+    /// Phase 87 : versions de l'API Luau des mods acceptées (défaut : toutes).
+    #[serde(default = "any_version")]
+    pub api: String,
 }
 
 fn any_version() -> String {
@@ -103,6 +106,20 @@ pub struct ModSideSection {
     /// `client`, `server` ou `both`.
     #[serde(default)]
     pub kind: ModSide,
+}
+
+/// Phase 90 : section `[native]` d'un mod natif.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ModNative {
+    /// Plateforme (`<os>-<arch>`, voir [`native_platform`]) → bibliothèque relative au mod.
+    #[serde(default)]
+    pub libraries: BTreeMap<String, String>,
+}
+
+/// Plateforme courante pour `[native] libraries` : `<os>-<arch>` (`linux-x86_64`…).
+#[must_use]
+pub fn native_platform() -> String {
+    format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
 /// Section `[signature]`.
@@ -152,6 +169,14 @@ pub struct ModManifest {
     /// Côté client, serveur ou les deux.
     #[serde(default)]
     pub side: ModSideSection,
+    /// Phase 87 : conversion totale (remplace le jeu entier) ; refusée si le créateur du jeu
+    /// ne l'autorise pas.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub total_conversion: bool,
+    /// Phase 90 : bibliothèque native (DLL) du mod ; installée à la main seulement, jamais
+    /// téléchargée par un serveur, chargée après confirmation du joueur.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native: Option<ModNative>,
     /// Signature de l'auteur (absente : mod non signé, accepté en solo seulement).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<ModSignature>,
@@ -190,10 +215,13 @@ impl ModManifest {
                 game: game.to_owned(),
                 game_version: any_version(),
                 engine: any_version(),
+                api: any_version(),
             },
             dependencies: BTreeMap::new(),
             permissions: ModPermissions::default(),
             side: ModSideSection::default(),
+            total_conversion: false,
+            native: None,
             signature: None,
         }
     }
@@ -230,6 +258,23 @@ impl ModManifest {
     #[must_use]
     pub fn to_toml(&self) -> String {
         toml::to_string_pretty(self).unwrap_or_default()
+    }
+
+    /// Phase 90 : `true` si le mod contient du code natif.
+    #[must_use]
+    pub fn is_native(&self) -> bool {
+        self.native.is_some()
+    }
+
+    /// Phase 90 : bibliothèque native pour la plateforme courante (`linux-x86_64`,
+    /// `windows-x86_64`, `macos-aarch64`…), chemin relatif au mod.
+    #[must_use]
+    pub fn native_library(&self) -> Option<&str> {
+        self.native
+            .as_ref()?
+            .libraries
+            .get(&native_platform())
+            .map(String::as_str)
     }
 
     /// Version du mod.
@@ -287,6 +332,7 @@ impl ModManifest {
         for (field, req) in [
             ("compat.game_version", &self.compat.game_version),
             ("compat.engine", &self.compat.engine),
+            ("compat.api", &self.compat.api),
         ] {
             if let Err(e) = VersionReq::parse(req) {
                 return Err(self.err(
@@ -356,6 +402,11 @@ impl ModManifest {
         for (what, req, have) in [
             ("du jeu", &self.compat.game_version, game_version),
             ("du moteur", &self.compat.engine, engine),
+            (
+                "de l'API des mods",
+                &self.compat.api,
+                crate::runtime::MOD_API_VERSION,
+            ),
         ] {
             let Ok(req_parsed) = VersionReq::parse(req) else {
                 continue;

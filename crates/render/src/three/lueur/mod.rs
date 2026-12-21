@@ -21,13 +21,15 @@
 
 mod field;
 
+use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use glam::{IVec3, Mat4, Vec3};
+use glam::{IVec2, IVec3, Mat4, Vec3};
 
 pub use field::{FIELD_MAX_RES, MeshField};
 
+use super::maille::NearInstance;
 use super::post::{Lueur, LueurMode};
 use super::renderer::ModelInstance;
 use crate::GpuContext;
@@ -119,10 +121,37 @@ pub struct LueurLayout {
 }
 
 impl LueurLayout {
+    /// Phase 91 : boîte couverte par tous les volumes, marge des champs comprise. Un objet
+    /// hors de cette boîte n'est vu par aucun rayon de Lueur.
+    #[must_use]
+    pub fn reach(&self) -> (Vec3, Vec3) {
+        let mut reach = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        for cascade in &self.cascades {
+            let extent = Vec3::new(
+                LUEUR_FIELD_DIMS[0] as f32,
+                LUEUR_FIELD_DIMS[1] as f32,
+                LUEUR_FIELD_DIMS[2] as f32,
+            ) * cascade.voxel;
+            let margin = Vec3::splat(MARGIN * cascade.voxel);
+            reach.0 = reach.0.min(cascade.origin - margin);
+            reach.1 = reach.1.max(cascade.origin + extent + margin);
+        }
+        reach
+    }
+
     /// Volumes centrés sur `eye` (un peu plus de place au-dessus qu'en dessous), calés sur
     /// la grille des sondes : ils ne bougent que d'une sonde entière à la fois.
     #[must_use]
     pub fn around(eye: Vec3, voxel_size: f32, count: u32) -> Self {
+        Self::around_ground(eye, voxel_size, count, None)
+    }
+
+    /// Comme [`LueurLayout::around`], mais quand le sol sous la caméra (`ground`, hauteur du
+    /// bas de ce qui est sous l'œil) sort d'un volume par le bas, ce volume descend pour le
+    /// garder, l'œil restant dedans. Caméra haute (6 m) : le sol reste dans le volume fin
+    /// (voxels de 25 cm) au lieu du suivant (1 m), qui dessinait des ombres en escalier.
+    #[must_use]
+    pub fn around_ground(eye: Vec3, voxel_size: f32, count: u32, ground: Option<f32>) -> Self {
         let count = count.clamp(1, LUEUR_MAX_CASCADES);
         let mut cascades = Vec::with_capacity(count as usize);
         let mut voxel = voxel_size.max(0.01);
@@ -133,7 +162,12 @@ impl LueurLayout {
                 LUEUR_FIELD_DIMS[1] as f32,
                 LUEUR_FIELD_DIMS[2] as f32,
             ) * voxel;
-            let wanted = eye - extent * Vec3::new(0.5, 0.4, 0.5);
+            let mut wanted = eye - extent * Vec3::new(0.5, 0.4, 0.5);
+            if let Some(g) = ground.filter(|g| g.is_finite()) {
+                // Au plus 80 % du volume sous l'œil (le calage sur les sondes descend encore
+                // d'au plus 1/8 : l'œil reste dedans).
+                wanted.y = wanted.y.min((g - spacing).max(eye.y - extent.y * 0.8));
+            }
             let base = (wanted / spacing).floor();
             let base = if base.is_finite() { base } else { Vec3::ZERO };
             cascades.push(LueurCascade {
@@ -145,6 +179,38 @@ impl LueurLayout {
         }
         Self { cascades }
     }
+}
+
+/// Phase 97 : période de mise à jour de chaque cascade pour l'image `frame` (0 = sautée).
+///
+/// Sans répartition, toutes les cascades sont mises à jour (période 1). Avec, la cascade 0
+/// l'est à chaque image, la cascade 1 une image sur 2 (images impaires) et la cascade 2 une
+/// sur 4 (images ≡ 2 mod 4) : les deux ne tombent jamais sur la même image, le coût par
+/// image reste régulier. Une cascade qui a glissé (`moved`) est mise à jour tout de suite.
+#[must_use]
+pub fn spread_periods(
+    frame: u32,
+    spread: bool,
+    moved: &[bool],
+) -> [u32; LUEUR_MAX_CASCADES as usize] {
+    let mut periods = [1u32; LUEUR_MAX_CASCADES as usize];
+    if !spread {
+        return periods;
+    }
+    for (c, period) in periods.iter_mut().enumerate() {
+        let p = 1u32 << c.min(2);
+        let turn = match c {
+            0 => true,
+            1 => frame % 2 == 1,
+            _ => frame % 4 == 2,
+        };
+        *period = if turn || moved.get(c).copied().unwrap_or(true) {
+            p
+        } else {
+            0
+        };
+    }
+    periods
 }
 
 /// État de Lueur après la dernière image (outil MCP `get_lueur`, éditeur).
@@ -176,6 +242,9 @@ pub struct LueurStats {
     pub blend: f32,
     /// Itérations de la dernière image (1 en continu, plus pour une capture isolée).
     pub iterations: u32,
+    /// Phase 97 : cascades mises à jour par la dernière image (les autres attendent leur
+    /// tour quand le travail est réparti sur plusieurs images).
+    pub cascades_updated: u32,
 }
 
 impl LueurStats {
@@ -208,6 +277,7 @@ impl LueurStats {
             "rebuilt_last_frame": self.rebuilt_last_frame,
             "blend": self.blend,
             "iterations": self.iterations,
+            "cascades_updated": self.cascades_updated,
         })
     }
 }
@@ -237,6 +307,14 @@ struct SplatRaw {
     scale_tint: [f32; 4],
     box_min: [i32; 4],
     box_size: [i32; 4],
+}
+
+/// Occurrence assemblée dans la scène de Lueur.
+struct Included<'a> {
+    transform: &'a Mat4,
+    slot: &'a FieldSlot,
+    /// Teinte (multiplie la couleur du champ).
+    tint: [f32; 3],
 }
 
 /// Champ d'un modèle rangé dans le tampon GPU.
@@ -303,6 +381,8 @@ struct Dummies {
 /// Lueur côté GPU : champs des modèles, volumes, caches et passes de calcul.
 pub(crate) struct LueurRenderer {
     fields: Vec<Option<FieldSlot>>,
+    /// Phase 73 : champs des modèles Maille (par identifiant Maille).
+    maille_fields: BTreeMap<u32, FieldSlot>,
     fields_dirty: bool,
     mesh_fields: wgpu::Buffer,
     mesh_fields_len: u64,
@@ -320,6 +400,8 @@ pub(crate) struct LueurRenderer {
     hardware: Option<Variant>,
     layout: Option<LueurLayout>,
     scene_hash: u64,
+    /// Sol sous la caméra : (empreinte de la scène, case de 4 m de l'œil, hauteur).
+    ground: Option<(u64, IVec2, Option<f32>)>,
     frame: u32,
     stats: LueurStats,
     /// Vue de diagnostic : `SE_LUEUR_DEBUG=1` irradiance indirecte seule, `2` cache monde.
@@ -757,6 +839,14 @@ impl Resources {
 }
 
 /// Plus petite échelle d'une matrice (longueur minimale des axes) : distances sûres.
+fn max_scale(m: &Mat4) -> f32 {
+    m.x_axis
+        .truncate()
+        .length()
+        .max(m.y_axis.truncate().length())
+        .max(m.z_axis.truncate().length())
+}
+
 fn min_scale(m: &Mat4) -> f32 {
     m.x_axis
         .truncate()
@@ -836,6 +926,7 @@ impl LueurRenderer {
         };
         Self {
             fields: Vec::new(),
+            maille_fields: BTreeMap::new(),
             fields_dirty: false,
             mesh_fields: buffer(device, "se_render.lueur_mesh_fields", 16, storage),
             mesh_fields_len: 16,
@@ -853,6 +944,7 @@ impl LueurRenderer {
             hardware,
             layout: None,
             scene_hash: 0,
+            ground: None,
             frame: 0,
             fast_time: 0.0,
             debug_view: match std::env::var("SE_LUEUR_DEBUG").as_deref() {
@@ -876,6 +968,24 @@ impl LueurRenderer {
         self.fields[index] =
             MeshField::from_model(data).map(|field| FieldSlot { field, offset: 0 });
         self.fields_dirty = true;
+    }
+
+    /// Phase 73 : champ de distance d'un modèle Maille (`None` : retiré).
+    pub fn set_maille_field(&mut self, model: u32, field: Option<MeshField>) {
+        match field {
+            Some(field) => {
+                self.maille_fields
+                    .insert(model, FieldSlot { field, offset: 0 });
+            }
+            None => {
+                self.maille_fields.remove(&model);
+            }
+        }
+        self.fields_dirty = true;
+    }
+
+    fn field_count(&self) -> u32 {
+        (self.fields.iter().flatten().count() + self.maille_fields.len()) as u32
     }
 
     /// Champ de distance d'un modèle (diagnostic, tests).
@@ -939,7 +1049,7 @@ impl LueurRenderer {
         self.stats = LueurStats {
             tracing: "coupé",
             reason: reason.to_owned(),
-            fields: self.fields.iter().filter(|f| f.is_some()).count() as u32,
+            fields: self.field_count(),
             rebuilds: self.stats.rebuilds,
             ..LueurStats::default()
         };
@@ -956,23 +1066,52 @@ impl LueurRenderer {
         settings: &Lueur,
         eye: Vec3,
         light: &LueurLight,
-        instances: &[&ModelInstance],
-        timing: (f32, bool),
+        (instances, spheres): (&[&ModelInstance], &[crate::three::cull::Sphere]),
+        // Phase 73 : occurrences Maille proches et version de l'ensemble.
+        (maille, maille_version): (&[NearInstance], u64),
+        timing: (f32, bool, bool),
         tlas: Option<&wgpu::Tlas>,
     ) -> bool {
-        let (dt, continuous) = timing;
+        // Phase 97 : `spread` répartit les cascades lointaines sur plusieurs images.
+        let (dt, continuous, spread) = timing;
         let device = &gpu.device;
         let created = self.res.is_none();
         if created {
             self.res = Some(Resources::new(device));
         }
         self.upload_fields(gpu);
-        let layout = LueurLayout::around(eye, settings.voxel_size, settings.cascades);
+        // Volumes provisoires (sol de l'image précédente) pour écarter les objets lointains ;
+        // le sol est recalculé plus bas sur les objets gardés.
+        let previous_ground = self.ground.and_then(|(_, _, g)| g);
+        let layout = LueurLayout::around_ground(
+            eye,
+            settings.voxel_size,
+            settings.cascades,
+            previous_ground,
+        );
 
+        // Phase 91 : boîte couverte par les volumes (plus une marge) ; les instances hors
+        // de cette boîte n'entrent dans aucun volume et sont écartées avant le hachage.
+        let reach = layout.reach();
         // Instances assemblées : opaques, non animées, avec un champ.
         let mut hasher = DefaultHasher::new();
-        let mut included: Vec<(&ModelInstance, &FieldSlot)> = Vec::new();
-        for instance in instances {
+        let mut included: Vec<Included<'_>> = Vec::new();
+        let in_reach = |f: &MeshField, transform: &Mat4| {
+            let half =
+                Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel * 0.5;
+            let center = transform.transform_point3(f.origin + half);
+            let radius = half.length() * max_scale(transform);
+            let near = center.clamp(reach.0, reach.1);
+            near.distance_squared(center) <= radius * radius
+        };
+        for (k, instance) in instances.iter().enumerate() {
+            // Phase 91 : test rapide sur la sphère déjà calculée par le tri des vues.
+            if let Some(s) = spheres.get(k)
+                && s.radius >= 0.0
+                && s.center.clamp(reach.0, reach.1).distance_squared(s.center) > s.radius * s.radius
+            {
+                continue;
+            }
             if instance
                 .material
                 .as_ref()
@@ -990,6 +1129,9 @@ impl LueurRenderer {
             if !instance.transform.is_finite() {
                 continue;
             }
+            if !in_reach(&slot.field, &instance.transform) {
+                continue;
+            }
             instance.model.0.hash(&mut hasher);
             for v in instance.transform.to_cols_array() {
                 v.to_bits().hash(&mut hasher);
@@ -1001,10 +1143,32 @@ impl LueurRenderer {
             for v in instance.tint.iter().chain(tint.iter()) {
                 v.to_bits().hash(&mut hasher);
             }
-            included.push((instance, slot));
+            let t = instance.tint;
+            included.push(Included {
+                transform: &instance.transform,
+                slot,
+                tint: [t[0] * tint[0], t[1] * tint[1], t[2] * tint[2]],
+            });
+        }
+        // Phase 73 : modèles Maille. La version suffit à l'empreinte : la liste proche suit la
+        // caméra, mais ce que contient chaque volume ne dépend que de sa position.
+        maille_version.hash(&mut hasher);
+        for instance in maille {
+            if let Some(slot) = self.maille_fields.get(&instance.model)
+                && in_reach(&slot.field, &instance.transform)
+            {
+                included.push(Included {
+                    transform: &instance.transform,
+                    slot,
+                    tint: [1.0; 3],
+                });
+            }
         }
         let scene_hash = hasher.finish();
         let scene_changed = scene_hash != self.scene_hash || created;
+        let ground = Self::ground_under(&mut self.ground, eye, scene_hash, &included);
+        let layout =
+            LueurLayout::around_ground(eye, settings.voxel_size, settings.cascades, ground);
         let mut dirty = 0u32;
         for (c, cascade) in layout.cascades.iter().enumerate() {
             let moved = self
@@ -1023,23 +1187,23 @@ impl LueurRenderer {
         let mut total = 0u32;
         let mut splat_instances = 0u32;
         if dirty != 0 {
-            for (instance, slot) in &included {
+            for Included {
+                transform,
+                slot,
+                tint,
+            } in &included
+            {
                 let f = &slot.field;
                 let size =
                     Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel;
-                let (lo, hi) = world_box(&instance.transform, f.origin, f.origin + size);
+                let (lo, hi) = world_box(transform, f.origin, f.origin + size);
                 let extent = (hi - lo).max_element();
                 let to_field = Mat4::from_scale(Vec3::splat(1.0 / f.voxel))
                     * Mat4::from_translation(-f.origin)
-                    * instance.transform.inverse();
+                    * transform.inverse();
                 if !to_field.is_finite() {
                     continue;
                 }
-                let tint = instance
-                    .material
-                    .as_ref()
-                    .map_or([1.0; 4], |m| m.base_color);
-                let t = instance.tint;
                 let mut used = false;
                 for (c, cascade) in layout.cascades.iter().enumerate() {
                     if dirty & (1 << c) == 0 || (c > 0 && extent < cascade.voxel * 0.5) {
@@ -1071,12 +1235,7 @@ impl LueurRenderer {
                         inv: to_field.to_cols_array_2d(),
                         fwd: to_field.inverse().to_cols_array_2d(),
                         dims: [f.dims[0], f.dims[1], f.dims[2], slot.offset],
-                        scale_tint: [
-                            min_scale(&instance.transform) * f.voxel,
-                            t[0] * tint[0],
-                            t[1] * tint[1],
-                            t[2] * tint[2],
-                        ],
+                        scale_tint: [min_scale(transform) * f.voxel, tint[0], tint[1], tint[2]],
                         box_min: [a.x, a.y, a.z, c as i32],
                         box_size: [box_size.x, box_size.y, box_size.z, total as i32],
                     });
@@ -1145,12 +1304,31 @@ impl LueurRenderer {
             points[i * 2] = pos.extend(*range).to_array();
             points[i * 2 + 1] = color.extend(0.0).to_array();
         }
+        // Phase 97 : période de mise à jour de chaque cascade (0 = sautée cette image).
+        // Une cascade qui vient de glisser (nouvelles sondes) est toujours mise à jour.
+        let moved: Vec<bool> = layout
+            .cascades
+            .iter()
+            .enumerate()
+            .map(|(c, cascade)| {
+                self.layout
+                    .as_ref()
+                    .and_then(|l| l.cascades.get(c))
+                    .is_none_or(|old| old.base != cascade.base || old.voxel != cascade.voxel)
+            })
+            .collect();
+        let periods = spread_periods(self.frame, spread && partial, &moved);
         let mut cascades = [[0.0f32; 4]; 3];
         let mut bases = [[0i32; 4]; 3];
         for (c, cascade) in layout.cascades.iter().enumerate() {
             cascades[c] = cascade.origin.extend(cascade.voxel).to_array();
-            bases[c] = cascade.base.extend(1).to_array();
+            bases[c] = cascade.base.extend(periods[c] as i32).to_array();
         }
+        let updated = periods
+            .iter()
+            .take(layout.cascades.len())
+            .filter(|p| **p > 0)
+            .count() as u32;
         let mut flags = 1u32;
         if settings.reflections {
             flags |= 2;
@@ -1379,9 +1557,10 @@ impl LueurRenderer {
                 .iter()
                 .map(|c| (c.origin, c.voxel))
                 .collect(),
-            probes: probe_count,
-            rays_per_frame: probe_count * settings.rays_per_probe * iterations,
-            fields: self.fields.iter().filter(|f| f.is_some()).count() as u32,
+            probes: PROBES_PER_CASCADE * updated,
+            rays_per_frame: PROBES_PER_CASCADE * updated * settings.rays_per_probe * iterations,
+            cascades_updated: updated,
+            fields: self.field_count(),
             instances: if rebuilt {
                 splat_instances
             } else {
@@ -1487,13 +1666,45 @@ impl LueurRenderer {
     }
 
     /// Envoie les champs des modèles au GPU (après un chargement).
+    /// Bas de ce qui est sous l'œil (boîtes des instances qui couvrent sa position en x, z),
+    /// recalculé quand la scène change ou que l'œil change de case de 4 m.
+    fn ground_under(
+        cache: &mut Option<(u64, IVec2, Option<f32>)>,
+        eye: Vec3,
+        scene_hash: u64,
+        included: &[Included<'_>],
+    ) -> Option<f32> {
+        let cell = IVec2::new((eye.x / 4.0).floor() as i32, (eye.z / 4.0).floor() as i32);
+        if let Some((hash, c, ground)) = *cache
+            && hash == scene_hash
+            && c == cell
+        {
+            return ground;
+        }
+        let mut ground: Option<f32> = None;
+        for Included {
+            transform, slot, ..
+        } in included
+        {
+            let f = &slot.field;
+            let size = Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel;
+            let (lo, hi) = world_box(transform, f.origin, f.origin + size);
+            if lo.y < eye.y && lo.x <= eye.x && eye.x <= hi.x && lo.z <= eye.z && eye.z <= hi.z {
+                ground = Some(ground.map_or(lo.y, |g: f32| g.min(lo.y)));
+            }
+        }
+        *cache = Some((scene_hash, cell, ground));
+        ground
+    }
+
     fn upload_fields(&mut self, gpu: &GpuContext) {
         if !self.fields_dirty {
             return;
         }
         self.fields_dirty = false;
         let mut words: Vec<u32> = Vec::new();
-        for slot in self.fields.iter_mut().flatten() {
+        let slots = self.fields.iter_mut().flatten();
+        for slot in slots.chain(self.maille_fields.values_mut()) {
             slot.offset = words.len() as u32;
             words.extend_from_slice(&slot.field.data);
         }
@@ -1559,6 +1770,32 @@ mod tests {
     }
 
     #[test]
+    fn spread_staggers_far_cascades() {
+        let calm = [false; 3];
+        // Sans répartition : tout à chaque image.
+        assert_eq!(spread_periods(7, false, &calm), [1, 1, 1]);
+        // Avec : cascade 0 toujours, 1 aux images impaires, 2 aux images ≡ 2 mod 4.
+        let plan: Vec<_> = (0..8).map(|f| spread_periods(f, true, &calm)).collect();
+        assert_eq!(plan[0], [1, 0, 0]);
+        assert_eq!(plan[1], [1, 2, 0]);
+        assert_eq!(plan[2], [1, 0, 4]);
+        assert_eq!(plan[3], [1, 2, 0]);
+        // Jamais plus de deux cascades par image : le coût reste régulier.
+        for p in &plan {
+            assert!(p.iter().filter(|x| **x > 0).count() <= 2);
+        }
+        // Chaque cascade est mise à jour en moyenne une fois par période.
+        for c in 0..3 {
+            let updates = plan.iter().filter(|p| p[c] > 0).count();
+            assert_eq!(updates, 8 >> c);
+        }
+        // Une cascade qui glisse est mise à jour tout de suite (nouvelles sondes).
+        assert_eq!(spread_periods(0, true, &[false, true, true]), [1, 2, 4]);
+        // Cascade absente de la liste (première image) : mise à jour.
+        assert_eq!(spread_periods(0, true, &[]), [1, 2, 4]);
+    }
+
+    #[test]
     fn layout_is_nested_and_snapped_to_probes() {
         let eye = Vec3::new(3.3, 1.7, -12.9);
         let layout = LueurLayout::around(eye, 0.25, 3);
@@ -1578,6 +1815,35 @@ mod tests {
         // Bornes : 1 à 3 volumes.
         assert_eq!(LueurLayout::around(eye, 0.25, 9).cascades.len(), 3);
         assert_eq!(LueurLayout::around(eye, 0.25, 0).cascades.len(), 1);
+    }
+
+    #[test]
+    fn high_camera_keeps_the_ground_in_the_fine_volume() {
+        let eye = Vec3::new(2.2, 6.0, -60.0);
+        // Sans sol : le volume fin (8 m de haut) s'arrête 3,2 m sous l'œil.
+        let plain = LueurLayout::around(eye, 0.25, 2);
+        assert!(!plain.cascades[0].contains(Vec3::new(2.2, 0.0, -60.0)));
+        let layout = LueurLayout::around_ground(eye, 0.25, 2, Some(-0.2));
+        for (i, c) in layout.cascades.iter().enumerate() {
+            assert!(c.contains(eye), "cascade {i} ne contient pas l'œil");
+            assert!(
+                c.contains(Vec3::new(2.2, 0.0, -60.0)),
+                "cascade {i} sans le sol"
+            );
+            let snapped = c.origin / c.spacing();
+            assert!((snapped - snapped.round()).abs().max_element() < 1e-4);
+        }
+        // Caméra au sol : rien ne change.
+        let walker = Vec3::new(2.2, 1.7, -60.0);
+        assert_eq!(
+            LueurLayout::around_ground(walker, 0.25, 3, Some(-0.2)),
+            LueurLayout::around(walker, 0.25, 3)
+        );
+        // Sol très bas (vue aérienne) : le volume descend au plus, l'œil reste dedans.
+        let high = Vec3::new(0.0, 40.0, 0.0);
+        for c in LueurLayout::around_ground(high, 0.25, 3, Some(0.0)).cascades {
+            assert!(c.contains(high));
+        }
     }
 
     #[test]

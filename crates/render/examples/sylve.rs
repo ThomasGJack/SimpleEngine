@@ -15,6 +15,8 @@
 //! - `--threshold PX` (défaut 2) : erreur tolérée ; `--volume PX` (défaut 4) : rayon à l'écran
 //!   sous lequel un arbre devient un volume ; `--no-occlusion` : arbres cachés dessinés ;
 //! - `--no-sky`, `--no-shadows` : mesure du coût du ciel (et du vent) et des ombres ;
+//! - `--lueur` : éclairage global Lueur (la forêt bloque et renvoie la lumière) ;
+//!   `--quality bas|moyen|haut|ultra` (défaut bas) : préréglage complet, Lueur compris dès moyen ;
 //! - `--no-vsync`, `--size LxH` (défaut 1920x1080) ;
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre).
 
@@ -43,6 +45,8 @@ struct Options {
     occlusion: bool,
     sky: bool,
     shadows: bool,
+    lueur: bool,
+    quality: Quality,
     vsync: bool,
     size: (u32, u32),
     png: Option<String>,
@@ -60,6 +64,8 @@ fn options() -> Result<Options> {
         occlusion: true,
         sky: true,
         shadows: true,
+        lueur: false,
+        quality: Quality::Low,
         vsync: true,
         size: (1920, 1080),
         png: None,
@@ -79,6 +85,18 @@ fn options() -> Result<Options> {
             "--no-occlusion" => o.occlusion = false,
             "--no-sky" => o.sky = false,
             "--no-shadows" => o.shadows = false,
+            "--lueur" => o.lueur = true,
+            "--quality" => {
+                o.quality = match args.next().context("--quality NOM")?.as_str() {
+                    "bas" => Quality::Low,
+                    "moyen" => Quality::Medium,
+                    "haut" => Quality::High,
+                    "ultra" => Quality::Ultra,
+                    other => anyhow::bail!(
+                        "qualité inconnue « {other} » ; existantes : bas, moyen, haut, ultra"
+                    ),
+                };
+            }
             "--no-vsync" => o.vsync = false,
             "--fsr" => o.fsr = Some(args.next().context("--fsr ECHELLE")?.parse()?),
             "--png" => o.png = Some(args.next().context("--png FICHIER")?),
@@ -89,7 +107,7 @@ fn options() -> Result<Options> {
             }
             other => anyhow::bail!(
                 "option inconnue « {other} » ; options : --trees N, --fly, --maille-distance M, --seconds S, \
-                 --threshold PX, --volume PX, --no-occlusion, --no-sky, --no-shadows, --no-vsync, --size LxH, \
+                 --threshold PX, --volume PX, --no-occlusion, --no-sky, --no-shadows, --lueur, --quality NOM, --no-vsync, --size LxH, \
                  --png F, --fsr ECHELLE"
             ),
         }
@@ -176,8 +194,12 @@ fn setup(o: &Options, gpu: &GpuContext, r3: &mut Renderer3d) -> Result<Vec<Model
         "forêt : {count} arbres, {:.1} milliards de triangles",
         total as f64 / 1e9
     );
-    let ground = r3.load_model(gpu, &ModelData::plane(20_000.0, [0.3, 0.35, 0.2, 1.0]))?;
-    Ok(vec![ModelInstance::new(ground, Mat4::IDENTITY)])
+    // Dalle fine : le champ de distance de Lueur garde un sol mince (un plan de 20 km d'un
+    // seul tenant aurait des voxels de 600 m).
+    let ground = r3.load_model(gpu, &ModelData::cube(1.0, [0.3, 0.35, 0.2, 1.0]))?;
+    let slab = Mat4::from_translation(Vec3::new(0.0, -0.1, 0.0))
+        * Mat4::from_scale(Vec3::new(20_000.0, 0.2, 20_000.0));
+    Ok(vec![ModelInstance::new(ground, slab)])
 }
 
 fn frame<'a>(o: &Options, t: f32, ground: &'a [ModelInstance]) -> Frame3d<'a> {
@@ -210,7 +232,10 @@ fn frame<'a>(o: &Options, t: f32, ground: &'a [ModelInstance]) -> Frame3d<'a> {
     f.light.shadows = o.shadows;
     // Mesure : sans ciel, plus de vent non plus (il vient du ciel).
     f.sky = o.sky.then_some(sky);
-    f.post = PostSettings::preset(Quality::Low);
+    f.post = PostSettings::preset(o.quality);
+    if o.lueur {
+        f.post.lueur = PostSettings::preset(Quality::Medium).lueur;
+    }
     if let Some(scale) = o.fsr {
         f.upscaling = Upscaling::fsr(scale);
     }
@@ -305,6 +330,8 @@ impl ApplicationHandler for App {
                         self.worst.as_secs_f64() * 1000.0,
                     );
                     if let Ok((gpu, r3)) = r.gpu_and_renderer_3d() {
+                        println!("{}", r3.profile().summary());
+                        println!("{:?}", r3.lueur_stats());
                         match r3.maille().read_frame_stats(gpu) {
                             Ok(s) => println!("{s:?}"),
                             Err(e) => eprintln!("{e}"),
@@ -338,6 +365,7 @@ fn main() -> Result<()> {
         let image = r.render_3d(&f)?;
         std::fs::write(png, image.to_png()?)?;
         let (gpu, r3) = r.gpu_and_renderer_3d()?;
+        println!("{:?}", r3.lueur_stats());
         println!("{:?}", r3.maille().read_frame_stats(gpu)?);
         println!("image écrite : {png}");
         return Ok(());

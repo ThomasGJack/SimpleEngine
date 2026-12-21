@@ -13,6 +13,8 @@ use crate::DeployError;
 use crate::probe::{probe_server, resolve};
 use crate::target::{DeployTarget, TargetKind};
 
+/// Secondes laissées au serveur pour sa sauvegarde finale quand Docker l'arrête.
+const STOP_TIMEOUT_SECS: &str = "30";
 /// Lignes de journal gardées.
 const LOG_LINES: usize = 400;
 /// Délai maximal d'attente du serveur après démarrage.
@@ -172,9 +174,17 @@ fn docker_plan(
             Action::Run(with_host(build)),
         ));
     }
+    // `docker stop` envoie SIGTERM et laisse 30 s au serveur pour enregistrer joueurs et
+    // monde ; `rm -f` seul le tuerait net (SIGKILL) et perdrait la dernière sauvegarde.
+    let mut stop = with_host(CommandSpec::new(
+        "docker",
+        &["stop", "--time", STOP_TIMEOUT_SECS, &d.container],
+    ));
+    stop.allow_fail = true;
+    steps.push(step("Arrêt de l'ancien conteneur", Action::Run(stop)));
     let mut rm = with_host(CommandSpec::new("docker", &["rm", "-f", &d.container]));
     rm.allow_fail = true;
-    steps.push(step("Arrêt de l'ancien conteneur", Action::Run(rm)));
+    steps.push(step("Suppression de l'ancien conteneur", Action::Run(rm)));
     let mut run = CommandSpec::new(
         "docker",
         &[
@@ -184,6 +194,8 @@ fn docker_plan(
             &d.container,
             "--restart",
             "unless-stopped",
+            "--stop-timeout",
+            STOP_TIMEOUT_SECS,
             "-p",
             &format!("{port}:{port}/udp"),
             "-v",
@@ -673,6 +685,7 @@ mod tests {
                 "Docker joignable",
                 "Construction de l'image",
                 "Arrêt de l'ancien conteneur",
+                "Suppression de l'ancien conteneur",
                 "Démarrage du conteneur",
                 "Serveur en ligne"
             ]
@@ -685,18 +698,23 @@ mod tests {
             line.contains("--build-arg HTTPS_PROXY ") && line.ends_with("/ws"),
             "{line}"
         );
-        let Action::Run(run) = &steps[3].action else {
+        let Action::Run(stop) = &steps[2].action else {
+            panic!()
+        };
+        assert!(stop.display().contains("docker stop --time 30 "));
+        let Action::Run(run) = &steps[4].action else {
             panic!()
         };
         let line = run.display();
         assert!(line.contains("-p 5055:5055/udp"), "{line}");
+        assert!(line.contains("--stop-timeout 30"), "{line}");
         assert!(
             line.contains("-e SE_S3_BUCKET ") && !line.contains("SE_S3_SECRET"),
             "{line}"
         );
         assert!(line.ends_with("--port 5055 --backup-every 60"), "{line}");
         assert_eq!(
-            steps[4].action,
+            steps[5].action,
             Action::Probe {
                 host: "127.0.0.1".into(),
                 port: 5055
@@ -706,7 +724,7 @@ mod tests {
         t.docker.host = "ssh://deploy@vps.exemple.fr".into();
         t.docker.build = false;
         let steps = plan(&t, Path::new("/ws"), &no_env);
-        assert_eq!(steps.len(), 4);
+        assert_eq!(steps.len(), 5);
         let Action::Run(c) = &steps[0].action else {
             panic!()
         };
@@ -714,7 +732,7 @@ mod tests {
             c.display()
                 .starts_with("DOCKER_HOST=ssh://deploy@vps.exemple.fr docker")
         );
-        assert!(matches!(&steps[3].action, Action::Probe { host, .. } if host == "vps.exemple.fr"));
+        assert!(matches!(&steps[4].action, Action::Probe { host, .. } if host == "vps.exemple.fr"));
     }
 
     #[test]

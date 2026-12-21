@@ -348,6 +348,15 @@ pub struct Shadows {
     pub point_shadows: bool,
     /// Côté d'une face de carte d'ombre ponctuelle (128 à 1024).
     pub point_resolution: u32,
+    /// Phase 95 — ombres en cache : une carte dont la matrice et le contenu n'ont pas
+    /// changé n'est pas redessinée (faux = tout redessiner à chaque image, pour comparer).
+    pub cache: bool,
+    /// Les cascades lointaines qui changent ne sont redessinées qu'une image sur N
+    /// (1 à 8 ; 1 = à chaque image).
+    pub far_cascade_interval: u32,
+    /// Faces d'ombre de lumières ponctuelles redessinées au plus par image, les plus
+    /// proches d'abord (0 = sans limite, 24 au plus).
+    pub point_faces_per_frame: u32,
 }
 
 impl Default for Shadows {
@@ -361,6 +370,9 @@ impl Default for Shadows {
             softness: 0.3,
             point_shadows: true,
             point_resolution: 256,
+            cache: true,
+            far_cascade_interval: 2,
+            point_faces_per_frame: 12,
         }
     }
 }
@@ -478,6 +490,161 @@ impl Default for Lueur {
     }
 }
 
+/// Phase 71 — Myriade : des milliers de lumières ponctuelles (grappes), ombres par lancer de
+/// rayons dans le champ de Lueur pour celles qui n'ont pas de cubemap d'ombre.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Myriade {
+    /// Actif (sinon les 8 premières lumières seulement, comme la phase 20).
+    pub enabled: bool,
+    /// Rayons d'ombre par pixel (0 à 4 ; 0 = pas d'ombre par rayon).
+    pub shadow_rays: u32,
+    /// Pas de marche par rayon (8 à 64).
+    pub ray_steps: u32,
+    /// Lumières visées tirées au sort (débruitées par le TAA) ; sans TAA, les plus fortes.
+    pub stochastic: bool,
+    /// Lumières les plus importantes ombrées par cubemap (0 à 16) ; les autres par rayons.
+    pub shadow_maps: u32,
+    /// Rayons en demi-résolution horizontale (un pixel sur deux trace, son voisin reprend
+    /// sa visibilité ; les bords d'objets tracent toujours).
+    pub half_res: bool,
+}
+
+impl Default for Myriade {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            shadow_rays: 0,
+            ray_steps: 16,
+            stochastic: false,
+            shadow_maps: 4,
+            half_res: true,
+        }
+    }
+}
+
+/// Phase 91 — Tamis : objets écartés avant le dessin (hors champ, trop petits).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Culling {
+    /// Actif (sinon tout est dessiné dans chaque vue, pour comparer).
+    pub enabled: bool,
+    /// Diamètre minimal à l'écran, en pixels, pour dessiner un objet (0 = aucun seuil).
+    pub min_screen_px: f32,
+    /// Diamètre minimal dans une carte d'ombre, en texels, pour projeter une ombre.
+    pub shadow_min_texels: f32,
+    /// Phase 92 : écart toléré à l'écran, en pixels, avant de passer à un niveau de détail
+    /// plus simple (0 = toujours le modèle complet).
+    pub lod_error_px: f32,
+    /// Phase 92 : tolérance des ombres et des sondes, multipliée par `lod_error_px` (leurs
+    /// niveaux sont plus grossiers que ceux de la caméra).
+    pub shadow_lod_scale: f32,
+    /// Phase 92 : au-delà de cette distance (mètres), les objets immobiles d'un carré de
+    /// 64 m sont fusionnés en un seul maillage (HLOD ; 0 = jamais).
+    pub hlod_distance: f32,
+    /// Phase 93 : occlusion Hi-Z sur le GPU (objets cachés derrière les gros objets non
+    /// dessinés par la caméra), si le GPU sait faire le calcul et le dessin indirect.
+    pub occlusion: bool,
+}
+
+impl Default for Culling {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_screen_px: 1.5,
+            shadow_min_texels: 1.5,
+            lod_error_px: 1.0,
+            shadow_lod_scale: 2.0,
+            hlod_distance: 250.0,
+            occlusion: true,
+        }
+    }
+}
+
+/// Phase 94 — Tamis 4 : modèles en mémoire vidéo sous un budget. Ceux qui ne sont plus
+/// vus depuis un moment sont déchargés quand le budget serait dépassé, puis renvoyés en
+/// arrière-plan à l'approche, avec des textures plus ou moins fines selon leur taille à
+/// l'écran (niveaux de mip).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Streaming {
+    /// Actif (sinon tout reste en mémoire vidéo, comme avant la phase 94).
+    pub enabled: bool,
+    /// Budget de mémoire vidéo des modèles (maillages et textures), en Mo.
+    pub budget_mb: u32,
+    /// Données envoyées au GPU par image au plus, en Mo (un envoi plus gros passe seul).
+    pub upload_mb: f32,
+    /// Un modèle non vu depuis moins longtemps (s) n'est déchargé qu'en dernier recours.
+    pub keep_seconds: f32,
+    /// Distance (m) en deçà de laquelle un modèle hors champ est gardé ou préchargé.
+    pub prefetch_m: f32,
+}
+
+impl Default for Streaming {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            budget_mb: 1536,
+            upload_mb: 16.0,
+            keep_seconds: 5.0,
+            prefetch_m: 30.0,
+        }
+    }
+}
+
+/// Phase 94 — Tamis 4 : budget de temps par image. Quand l'image dépasse le temps visé,
+/// la qualité baisse d'un palier (reflets, échelle de rendu, ombres, SSAO…) ; elle remonte
+/// quand il reste de la marge. Les animations et particules lointaines sont aussi mises à
+/// jour moins souvent.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FrameBudget {
+    /// Baisse automatique de la qualité (désactivée par défaut).
+    pub enabled: bool,
+    /// Temps d'image visé, en millisecondes (16,7 = 60 FPS).
+    pub target_ms: f32,
+    /// Échelle de rendu minimale atteinte par les paliers.
+    pub min_render_scale: f32,
+    /// Distance (m) au-delà de laquelle animations et particules sont mises à jour moins
+    /// souvent (15 Hz, puis 7,5 Hz au double) ; 0 = toujours à chaque image.
+    pub far_update_m: f32,
+}
+
+impl Default for FrameBudget {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            target_ms: 16.7,
+            min_render_scale: 0.5,
+            far_update_m: 40.0,
+        }
+    }
+}
+
+/// Phase 97 — Tamis : travail du GPU réparti dans le temps.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Cadence {
+    /// Soumission anticipée : Lueur (et la TLAS) partent au GPU dans leur propre lot de
+    /// commandes avant le tri des vues et l'enregistrement de la scène. wgpu n'expose
+    /// qu'une file : c'est la forme portable du calcul asynchrone (le GPU calcule
+    /// l'éclairage global pendant que le CPU prépare la scène).
+    pub early_submit: bool,
+    /// Lueur réparti sur plusieurs images : en régime calme, la cascade 1 n'est mise à
+    /// jour qu'une image sur 2 et la cascade 2 une sur 4 (tout est recalculé après un
+    /// changement de la scène ou un déplacement des volumes).
+    pub spread_lueur: bool,
+}
+
+impl Default for Cadence {
+    fn default() -> Self {
+        Self {
+            early_submit: true,
+            spread_lueur: true,
+        }
+    }
+}
+
 /// Sonde de réflexion (cubemap de la scène, mise à jour en continu).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -497,6 +664,88 @@ impl Default for Reflections {
             intensity: 1.0,
             resolution: 64,
         }
+    }
+}
+
+/// Phase 104 — Rayons : ray tracing matériel complet (requêtes de rayons wgpu, tous fabricants).
+///
+/// Sur un GPU sans ray tracing matériel, ces réglages sont ignorés et le rendu garde ses
+/// replis : carte d'ombre, SSAO, SSR et sonde de réflexion (voir `get_ray_tracing`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RayTracingSettings {
+    /// Interrupteur général (préréglages haut et ultra).
+    pub enabled: bool,
+    /// Ombres du soleil ray tracées (remplacent la carte d'ombre).
+    pub shadows: bool,
+    /// Taille apparente du soleil en degrés : 0 = ombres nettes, 0,5 = soleil réel, 3 = très
+    /// douces.
+    pub shadow_softness: f32,
+    /// Rayons d'ombre par pixel (1 à 8 ; le TAA et le temps lissent le reste).
+    pub shadow_samples: u32,
+    /// Reflets ray tracés (remplacent le SSR ; les objets hors écran se reflètent aussi).
+    pub reflections: bool,
+    /// Rugosité au-delà de laquelle on ne lance plus de rayon de reflet (0 à 1).
+    pub reflection_roughness: f32,
+    /// Occlusion ambiante ray tracée (remplace le SSAO).
+    pub ao: bool,
+    /// Portée de l'occlusion, en mètres.
+    pub ao_radius: f32,
+    /// Rayons d'occlusion par pixel (1 à 8).
+    pub ao_samples: u32,
+    /// Reflets et occlusion tracés à mi-résolution (4 fois moins de rayons).
+    pub half_resolution: bool,
+    /// Débruitage : accumulation temporelle + filtre spatial à trous guidé par la
+    /// profondeur et les normales.
+    pub denoise: bool,
+    /// Mode « référence » : l'image entière est path tracée et s'affine tant que la caméra
+    /// ne bouge pas (GPU avec lecture des sommets touchés). Très lourd : à garder pour les
+    /// vérifications de lumière et les captures.
+    pub path_tracing: bool,
+    /// Rebonds de lumière du path tracing (0 à 8).
+    pub path_bounces: u32,
+    /// Échantillons par pixel au-delà desquels l'image path tracée est figée (16 à 16384).
+    pub path_max_samples: u32,
+}
+
+impl Default for RayTracingSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            shadows: true,
+            shadow_softness: 0.5,
+            shadow_samples: 1,
+            reflections: true,
+            reflection_roughness: 0.6,
+            ao: true,
+            ao_radius: 1.0,
+            ao_samples: 2,
+            half_resolution: true,
+            denoise: true,
+            path_tracing: false,
+            path_bounces: 3,
+            path_max_samples: 1024,
+        }
+    }
+}
+
+impl RayTracingSettings {
+    /// Ombres RT demandées.
+    #[must_use]
+    pub fn wants_shadows(&self) -> bool {
+        self.enabled && self.shadows
+    }
+
+    /// Reflets ou occlusion RT demandés (passe hybride en espace écran).
+    #[must_use]
+    pub fn wants_hybrid(&self) -> bool {
+        self.enabled && !self.path_tracing && (self.reflections || self.ao)
+    }
+
+    /// Path tracing temps réel demandé.
+    #[must_use]
+    pub fn wants_path_tracing(&self) -> bool {
+        self.enabled && self.path_tracing
     }
 }
 
@@ -546,6 +795,21 @@ pub struct PostSettings {
     pub reflections: Reflections,
     /// Éclairage global dynamique Lueur (phase 70).
     pub lueur: Lueur,
+    /// Ray tracing matériel complet (phase 104).
+    pub ray_tracing: RayTracingSettings,
+    /// Objets écartés avant le dessin (phase 91).
+    pub culling: Culling,
+    /// Modèles en mémoire vidéo sous un budget (phase 94).
+    pub streaming: Streaming,
+    /// Budget de temps par image et mises à jour lointaines espacées (phase 94).
+    pub budget: FrameBudget,
+    /// Travail du GPU réparti dans le temps (phase 97).
+    pub cadence: Cadence,
+    /// Milliers de lumières ombrées Myriade (phase 71).
+    pub myriade: Myriade,
+    /// Phase 96 : SSAO et reflets en espace écran calculés en demi-résolution (quatre fois
+    /// moins de pixels), puis ramenés à pleine résolution en suivant la profondeur.
+    pub half_res_effects: bool,
 }
 
 impl Default for PostSettings {
@@ -555,7 +819,7 @@ impl Default for PostSettings {
 }
 
 /// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
-pub const EFFECT_NAMES: [&str; 16] = [
+pub const EFFECT_NAMES: [&str; 18] = [
     "exposure",
     "bloom",
     "color_grading",
@@ -572,6 +836,8 @@ pub const EFFECT_NAMES: [&str; 16] = [
     "gi",
     "reflections",
     "lueur",
+    "ray_tracing",
+    "myriade",
 ];
 
 impl PostSettings {
@@ -603,9 +869,28 @@ impl PostSettings {
             gi: Gi::default(),
             reflections: Reflections::default(),
             lueur: Lueur::default(),
+            ray_tracing: RayTracingSettings::default(),
+            culling: Culling::default(),
+            streaming: Streaming::default(),
+            budget: FrameBudget::default(),
+            cadence: Cadence::default(),
+            myriade: Myriade::default(),
+            half_res_effects: true,
         };
         match quality {
             Quality::Low => Self {
+                streaming: Streaming {
+                    budget_mb: 768,
+                    ..base.streaming
+                },
+                culling: Culling {
+                    min_screen_px: 3.0,
+                    shadow_min_texels: 2.0,
+                    lod_error_px: 2.0,
+                    shadow_lod_scale: 3.0,
+                    hlod_distance: 150.0,
+                    ..base.culling
+                },
                 bloom: Bloom {
                     levels: 4,
                     ..base.bloom
@@ -620,6 +905,11 @@ impl PostSettings {
                 ..base
             },
             Quality::Medium => Self {
+                myriade: Myriade {
+                    shadow_rays: 2,
+                    shadow_maps: 8,
+                    ..base.myriade
+                },
                 lueur: Lueur {
                     enabled: true,
                     ..base.lueur
@@ -649,6 +939,21 @@ impl PostSettings {
                 ..base
             },
             Quality::High => Self {
+                streaming: Streaming {
+                    budget_mb: 3072,
+                    ..base.streaming
+                },
+                ray_tracing: RayTracingSettings {
+                    enabled: true,
+                    ..base.ray_tracing
+                },
+                myriade: Myriade {
+                    shadow_rays: 2,
+                    ray_steps: 24,
+                    stochastic: true,
+                    shadow_maps: 12,
+                    ..base.myriade
+                },
                 lueur: Lueur {
                     enabled: true,
                     cascades: 3,
@@ -661,6 +966,7 @@ impl PostSettings {
                     distance: 80.0,
                     filter: ShadowFilter::Pcss,
                     point_resolution: 512,
+                    point_faces_per_frame: 24,
                     ..base.shadows
                 },
                 contact_shadows: ContactShadows {
@@ -699,6 +1005,35 @@ impl PostSettings {
                 ..base
             },
             Quality::Ultra => Self {
+                half_res_effects: false,
+                streaming: Streaming {
+                    budget_mb: 6144,
+                    ..base.streaming
+                },
+                ray_tracing: RayTracingSettings {
+                    enabled: true,
+                    shadow_samples: 2,
+                    reflection_roughness: 0.8,
+                    ao_samples: 4,
+                    half_resolution: false,
+                    ..base.ray_tracing
+                },
+                culling: Culling {
+                    min_screen_px: 0.75,
+                    shadow_min_texels: 1.0,
+                    lod_error_px: 0.5,
+                    shadow_lod_scale: 1.5,
+                    hlod_distance: 400.0,
+                    ..base.culling
+                },
+                myriade: Myriade {
+                    shadow_rays: 4,
+                    ray_steps: 32,
+                    stochastic: true,
+                    shadow_maps: 16,
+                    half_res: false,
+                    ..base.myriade
+                },
                 lueur: Lueur {
                     enabled: true,
                     cascades: 3,
@@ -714,6 +1049,8 @@ impl PostSettings {
                     distance: 120.0,
                     filter: ShadowFilter::Pcss,
                     point_resolution: 1024,
+                    far_cascade_interval: 1,
+                    point_faces_per_frame: 0,
                     ..base.shadows
                 },
                 contact_shadows: ContactShadows {
@@ -804,6 +1141,18 @@ impl PostSettings {
         s.ssao.radius = finite_or(s.ssao.radius, 0.6).clamp(0.05, 5.0);
         s.ssr.steps = s.ssr.steps.clamp(8, 128);
         s.ssr.max_distance = finite_or(s.ssr.max_distance, 20.0).clamp(1.0, 500.0);
+        s.culling.min_screen_px = finite_or(s.culling.min_screen_px, 1.5).clamp(0.0, 64.0);
+        s.culling.shadow_min_texels = finite_or(s.culling.shadow_min_texels, 1.5).clamp(0.0, 64.0);
+        s.streaming.budget_mb = s.streaming.budget_mb.clamp(64, 1 << 20);
+        s.streaming.upload_mb = finite_or(s.streaming.upload_mb, 16.0).clamp(0.25, 1024.0);
+        s.streaming.keep_seconds = finite_or(s.streaming.keep_seconds, 5.0).clamp(0.0, 3600.0);
+        s.streaming.prefetch_m = finite_or(s.streaming.prefetch_m, 30.0).clamp(0.0, 10_000.0);
+        s.budget.target_ms = finite_or(s.budget.target_ms, 16.7).clamp(0.01, 1000.0);
+        s.budget.min_render_scale = finite_or(s.budget.min_render_scale, 0.5).clamp(0.25, 1.0);
+        s.budget.far_update_m = finite_or(s.budget.far_update_m, 40.0).clamp(0.0, 100_000.0);
+        s.culling.lod_error_px = finite_or(s.culling.lod_error_px, 1.0).clamp(0.0, 64.0);
+        s.culling.shadow_lod_scale = finite_or(s.culling.shadow_lod_scale, 2.0).clamp(1.0, 16.0);
+        s.culling.hlod_distance = finite_or(s.culling.hlod_distance, 250.0).clamp(0.0, 100_000.0);
         s.shadows.cascades = s.shadows.cascades.clamp(1, 4);
         s.shadows.resolution = s.shadows.resolution.clamp(512, 4096).next_power_of_two();
         s.shadows.distance = finite_or(s.shadows.distance, 60.0).clamp(5.0, 2000.0);
@@ -813,6 +1162,8 @@ impl PostSettings {
             .point_resolution
             .clamp(128, 1024)
             .next_power_of_two();
+        s.shadows.far_cascade_interval = s.shadows.far_cascade_interval.clamp(1, 8);
+        s.shadows.point_faces_per_frame = s.shadows.point_faces_per_frame.min(24);
         s.contact_shadows.length = finite_or(s.contact_shadows.length, 0.5).clamp(0.05, 5.0);
         s.contact_shadows.intensity = finite_or(s.contact_shadows.intensity, 0.6).clamp(0.0, 1.0);
         s.gi.intensity = finite_or(s.gi.intensity, 1.0).clamp(0.0, 8.0);
@@ -826,6 +1177,17 @@ impl PostSettings {
         s.lueur.voxel_size = finite_or(s.lueur.voxel_size, 0.25).clamp(0.05, 2.0);
         s.lueur.rays_per_probe = s.lueur.rays_per_probe.clamp(16, 64);
         s.lueur.response = finite_or(s.lueur.response, 0.15).clamp(0.02, 5.0);
+        let rt = &mut s.ray_tracing;
+        rt.shadow_softness = finite_or(rt.shadow_softness, 0.5).clamp(0.0, 10.0);
+        rt.shadow_samples = rt.shadow_samples.clamp(1, 8);
+        rt.reflection_roughness = finite_or(rt.reflection_roughness, 0.6).clamp(0.0, 1.0);
+        rt.ao_radius = finite_or(rt.ao_radius, 1.0).clamp(0.05, 20.0);
+        rt.ao_samples = rt.ao_samples.clamp(1, 8);
+        rt.path_bounces = rt.path_bounces.min(8);
+        rt.path_max_samples = rt.path_max_samples.clamp(16, 16384);
+        s.myriade.shadow_rays = s.myriade.shadow_rays.min(4);
+        s.myriade.ray_steps = s.myriade.ray_steps.clamp(8, 64);
+        s.myriade.shadow_maps = s.myriade.shadow_maps.min(16);
         s
     }
 }
@@ -874,6 +1236,21 @@ mod tests {
     }
 
     #[test]
+    fn myriade_rays_grow_with_quality_and_are_bounded() {
+        assert!(PostSettings::preset(Quality::Low).myriade.enabled);
+        assert_eq!(PostSettings::preset(Quality::Low).myriade.shadow_rays, 0);
+        assert_eq!(PostSettings::preset(Quality::Medium).myriade.shadow_rays, 2);
+        assert!(!PostSettings::preset(Quality::Medium).myriade.stochastic);
+        assert!(PostSettings::preset(Quality::High).myriade.stochastic);
+        let mut s = PostSettings::default();
+        s.myriade.shadow_rays = 99;
+        s.myriade.ray_steps = 1;
+        let s = s.sanitized();
+        assert_eq!((s.myriade.shadow_rays, s.myriade.ray_steps), (4, 8));
+        assert!(serde_json::from_str::<Myriade>(r#"{"rayons": 2}"#).is_err());
+    }
+
+    #[test]
     fn lueur_is_off_on_low_and_on_from_medium() {
         assert!(!PostSettings::preset(Quality::Low).lueur.enabled);
         assert!(PostSettings::preset(Quality::Medium).lueur.enabled);
@@ -885,6 +1262,26 @@ mod tests {
         assert_eq!((s.lueur.cascades, s.lueur.rays_per_probe), (3, 64));
         let json: Lueur = serde_json::from_str(r#"{"mode": "software"}"#).unwrap();
         assert_eq!(json.mode, LueurMode::Software);
+    }
+
+    #[test]
+    fn ray_tracing_is_on_from_high_and_clamped() {
+        assert!(!PostSettings::preset(Quality::Low).ray_tracing.enabled);
+        assert!(!PostSettings::preset(Quality::Medium).ray_tracing.enabled);
+        let high = PostSettings::preset(Quality::High).ray_tracing;
+        assert!(high.wants_shadows() && high.wants_hybrid() && high.half_resolution);
+        let ultra = PostSettings::preset(Quality::Ultra).ray_tracing;
+        assert!(!ultra.half_resolution && !ultra.path_tracing);
+        let mut s = PostSettings::preset(Quality::Ultra);
+        s.ray_tracing.shadow_samples = 99;
+        s.ray_tracing.ao_radius = f32::NAN;
+        s.ray_tracing.path_tracing = true;
+        let s = s.sanitized();
+        assert_eq!(s.ray_tracing.shadow_samples, 8);
+        assert_eq!(s.ray_tracing.ao_radius, 1.0);
+        assert!(s.ray_tracing.wants_path_tracing() && !s.ray_tracing.wants_hybrid());
+        let json: RayTracingSettings = serde_json::from_str(r#"{"enabled": true}"#).unwrap();
+        assert!(json.reflections && json.ao);
     }
 
     #[test]

@@ -22,6 +22,18 @@ pub struct GameSource {
     pub assets: PathBuf,
     /// Message pour la console (origine, cache…).
     pub origin: String,
+    /// Phase 87 : mods actifs (scripts Luau) et leur ordre de chargement.
+    pub mods: Option<(Vec<se_mods::ModPackage>, se_mods::LoadOrder)>,
+}
+
+/// Phase 87 : témoin du lancement avec des mods (effacé à la sortie normale).
+static MODS_GUARD: std::sync::OnceLock<se_mods::CrashGuard> = std::sync::OnceLock::new();
+
+/// Sortie normale du jeu : le prochain lancement ne passera pas en mode sans échec.
+pub fn finish_mods() {
+    if let Some(guard) = MODS_GUARD.get() {
+        guard.end();
+    }
 }
 
 impl GameSource {
@@ -41,6 +53,9 @@ impl GameSource {
             .unwrap_or_else(|| "game".to_owned());
         let cache = paths::cache_dir(&exe).join(stem);
         let mounted = mount_pak(pak, &cache)?;
+        // Phase 101 : textures déjà décodées gardées d'un lancement à l'autre (à côté des
+        // extractions, pas dedans : la purge des anciennes versions ne les touche pas).
+        se_render::set_prepared_cache_dir(Some(paths::cache_dir(&exe).join("prepared")));
         Ok(Self {
             scene: mounted.start_scene(),
             assets: mounted.assets_dir(),
@@ -55,6 +70,7 @@ impl GameSource {
                 }
             ),
             project: mounted.project,
+            mods: None,
         })
     }
 
@@ -71,15 +87,69 @@ impl GameSource {
             assets,
             origin: format!("projet « {} »", path.display()),
             project,
+            mods: None,
         })
     }
 
-    /// `data.sepak` à côté de l'exécutable, s'il existe (jeu distribué).
+    /// `data.sepak` à côté de l'exécutable, s'il existe (jeu distribué) ; sur macOS, dans
+    /// `../Resources` du paquet `.app` (phase 61).
     #[must_use]
     pub fn pak_next_to_exe() -> Option<PathBuf> {
         let exe = std::env::current_exe().ok()?;
-        let pak = exe.parent()?.join(DIST_PAK_NAME);
-        pak.is_file().then_some(pak)
+        let dir = exe.parent()?;
+        [
+            dir.join(DIST_PAK_NAME),
+            dir.join("../Resources").join(DIST_PAK_NAME),
+        ]
+        .into_iter()
+        .find(|pak| pak.is_file())
+    }
+
+    /// Phase 89 : profil de mods du joueur (`profils/<nom>/mods/` dans ses données), avec
+    /// installation d'un modpack par code court et mise à jour depuis un dépôt. Renvoie le
+    /// dossier des mods du profil et les lignes du journal.
+    ///
+    /// # Errors
+    /// Nom de profil invalide, dépôt illisible, code inconnu, archive altérée.
+    pub fn prepare_profile(
+        &self,
+        profile: Option<&str>,
+        depot: Option<&Path>,
+        pack: Option<&str>,
+        update: bool,
+        portal: Option<(&str, &str)>,
+    ) -> Result<(PathBuf, Vec<String>)> {
+        let profiles =
+            se_mods::Profiles::new(&paths::user_data_dir(&self.project.executable_name()));
+        let profile = match profile {
+            Some(name) => profiles.set_active(name)?,
+            None => profiles.active()?,
+        };
+        let mut lines = vec![format!(
+            "profil de mods « {} » ({} mod(s))",
+            profile.name,
+            profile.installed().len()
+        )];
+        if pack.is_some() || update {
+            let depot = depot.context("--modpack et --mods-update demandent --depot DOSSIER")?;
+            let mut registry = se_mods::ModRegistry::open(depot)?;
+            if let Some(code) = pack {
+                lines.extend(registry.install_pack(code, &profile)?);
+            }
+            if update {
+                let journal = registry.update_all(&profile)?;
+                if journal.is_empty() {
+                    lines.push("mods à jour".to_owned());
+                }
+                lines.extend(journal);
+            }
+        }
+        // Phase 90 : installation depuis le portail (mod approuvé, vérifié par hash et clé).
+        if let Some((url, id)) = portal {
+            let path = se_mods::portal_install(url, id, &profile)?;
+            lines.push(format!("installé depuis le portail : {}", path.display()));
+        }
+        Ok((profile.mods_dir(), lines))
     }
 
     /// Phase 86 : pose les mods de `mods_dir` (défaut : `mods/` à côté de l'exe) sur les
@@ -105,6 +175,18 @@ impl GameSource {
             return Ok(Vec::new());
         }
         let cache = paths::cache_dir(&self.project.executable_name()).join("mods");
+        // Phase 87 : mode sans échec si le dernier lancement avec des mods a planté.
+        let guard = se_mods::CrashGuard::new(&cache);
+        if let Some(previous) = guard.previous_crash() {
+            return Ok(vec![format!(
+                "mode sans échec : le dernier lancement avec des mods ({}) s'est arrêté brutalement ;                  aucun mod cette fois, relancer pour réessayer",
+                if previous.is_empty() {
+                    "aucun".to_owned()
+                } else {
+                    previous.join(", ")
+                }
+            )]);
+        }
         let game = se_mods::GameInfo::from_project(&self.project);
         let activation = se_mods::activate(
             &self.assets,
@@ -120,6 +202,15 @@ impl GameSource {
             .map(|r| format!("mod « {} » refusé : {}", r.id, r.reason))
             .collect();
         lines.push(activation.summary());
+        guard.begin(
+            &activation
+                .active
+                .iter()
+                .map(|m| m.id.clone())
+                .collect::<Vec<_>>(),
+        );
+        let _ = MODS_GUARD.set(guard);
+        self.mods = Some((activation.packages.clone(), activation.order.clone()));
         if !activation.active.is_empty() {
             let start = self
                 .scene
@@ -130,6 +221,39 @@ impl GameSource {
             self.scene = self.assets.join(start);
             self.origin
                 .push_str(&format!(", mods posés dans « {} »", self.assets.display()));
+        }
+        Ok(lines)
+    }
+
+    /// Phase 87 : charge les scripts Luau des mods actifs dans leur propre hôte (permissions
+    /// et hooks accordés par `[mods]`) et l'ajoute aux systèmes à pas fixe.
+    ///
+    /// # Errors
+    /// Hôte Luau impossible à créer.
+    pub fn start_mod_scripts(&self, engine: &mut se_core::Engine) -> Result<Vec<String>> {
+        let Some((packages, order)) = &self.mods else {
+            return Ok(Vec::new());
+        };
+        let staging = paths::cache_dir(&self.project.executable_name()).join("mods/scripts");
+        let config = se_mods::ModRuntimeConfig {
+            side: se_mods::ModSide::Server,
+            granted: self.project.mods.permissions.clone(),
+            hooks: self.project.mods.hooks.clone(),
+        };
+        let mut runtime = se_mods::ModRuntime::new(&staging, engine.registry.clone(), config)?;
+        let mut lines: Vec<String> = runtime
+            .load(packages, order)
+            .into_iter()
+            .map(|r| format!("mod « {} » refusé : {}", r.id, r.reason))
+            .collect();
+        if runtime.has_scripts() {
+            lines.push(format!(
+                "scripts des mods : {} (API {})",
+                runtime.active().join(", "),
+                se_mods::MOD_API_VERSION
+            ));
+            engine.world.insert_non_send(runtime);
+            engine.add_fixed_systems(se_mods::run_mods);
         }
         Ok(lines)
     }
