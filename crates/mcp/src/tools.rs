@@ -162,6 +162,26 @@ pub fn tool_defs() -> Vec<ToolDef> {
             permission: Read,
         },
         ToolDef {
+            name: "sim_lod_config",
+            description: "LOD de simulation (phase 99) : lit ou change les réglages (sans argument : lecture). Les entités qui portent le composant {\"SimLod\": {}} sont simulées selon leur distance au joueur le plus proche (composant SimViewer, ajouté aux joueurs réseau) : 20 Hz en deçà de `near` m, 10 Hz en deçà de `mid`, 5 Hz en deçà de `far`, 1 Hz en deçà de `freeze`, gelées au-delà ; elles rattrapent le temps écoulé à chaque passage (navigation, animation, véhicules, mini vies). `enabled: false` : tout à pleine fréquence. Renvoie les réglages et la répartition du dernier tick.",
+            schema: object(
+                json!({
+                    "enabled": { "type": "boolean" },
+                    "near": { "type": "number", "minimum": 0 },
+                    "mid": { "type": "number", "minimum": 0 },
+                    "far": { "type": "number", "minimum": 0 },
+                    "freeze": { "type": "number", "minimum": 0 },
+                    "slow_period": { "type": "integer", "minimum": 1 },
+                    "reassign_every": { "type": "integer", "minimum": 1 },
+                    "max_catch_up": { "type": "integer", "minimum": 1 },
+                    "freeze_without_viewers": { "type": "boolean" },
+                    "cell": { "type": "number", "minimum": 1 }
+                }),
+                &[],
+            ),
+            permission: Run,
+        },
+        ToolDef {
             name: "write_script",
             description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` ; API : entity.get/set/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action) (actions d'input.toml, clavier + manette) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
             schema: object(

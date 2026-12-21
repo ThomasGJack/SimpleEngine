@@ -215,10 +215,16 @@ pub fn living_step(world: &mut World) {
         &mut BrainVars,
         &Transform3d,
         Option<&mut Transform>,
+        Option<&se_core::SimLod>,
     )>();
-    for (mut living, mut vars, t3, t2) in q.iter_mut(world) {
+    for (mut living, mut vars, t3, t2, lod) in q.iter_mut(world) {
+        // LOD de simulation (phase 99) : besoins avancés du temps écoulé, moins souvent.
+        let ticks = se_core::sim_ticks(lod);
+        if ticks == 0 {
+            continue;
+        }
         let pos = Vec2::new(t3.translation.x, t3.translation.z);
-        living_tick(&mut living, &mut vars, pos, &places, dt);
+        living_tick(&mut living, &mut vars, pos, &places, dt * ticks as f32);
         if let Some(mut t2) = t2 {
             let flat = Vec2::new(t3.translation.x, -t3.translation.z);
             if t2.translation != flat {

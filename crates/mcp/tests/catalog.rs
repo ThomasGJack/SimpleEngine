@@ -227,3 +227,29 @@ fn get_tick_profile_reports_stages() {
     let report: Value = serde_json::from_str(top.lines().last().unwrap()).unwrap();
     assert_eq!(report["stages"].as_array().unwrap().len(), 1);
 }
+
+/// Phase 99 : LOD de simulation réglable par l'IA.
+#[test]
+fn sim_lod_config_reads_and_updates() {
+    let mut rig = Rig::new("sim_lod");
+    let text = rig.call("sim_lod_config", json!({})).unwrap();
+    assert!(text.contains("inactif"), "{text}");
+    let text = rig
+        .call(
+            "sim_lod_config",
+            json!({ "enabled": true, "freeze": 2000.0 }),
+        )
+        .unwrap();
+    assert!(
+        text.contains("actif") && text.contains("1 Hz < 2000 m"),
+        "{text}"
+    );
+    let err = rig
+        .call("sim_lod_config", json!({ "near": 500.0, "mid": 100.0 }))
+        .unwrap_err();
+    assert!(err.contains("non croissantes"), "{err}");
+    let err = rig
+        .call("sim_lod_config", json!({ "vitesse": 3 }))
+        .unwrap_err();
+    assert!(err.contains("champs"), "{err}");
+}

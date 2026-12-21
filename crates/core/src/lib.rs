@@ -12,6 +12,7 @@ mod par;
 mod prefab;
 mod profile;
 mod scene;
+mod sim_lod;
 mod time;
 
 pub use animation::advance_animators;
@@ -32,6 +33,7 @@ pub use scene::{
     SCENE_EXTENSION, SCENE_VERSION, SceneEntity, SceneFile, SceneOrder, load_scene, load_scene_str,
     save_scene, scene_entities, scene_to_string, world_to_scene,
 };
+pub use sim_lod::{SimLod, SimLodConfig, SimLodStats, SimViewer, sim_ticks, update_sim_lod};
 pub use time::FixedClock;
 
 /// Nom du moteur, utilisé dans les logs et les titres de fenêtre.

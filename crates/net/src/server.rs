@@ -1339,6 +1339,8 @@ impl NetServer {
             },
             Replicated,
             NetId(net_id),
+            // Les joueurs pilotent le LOD de simulation (phase 99).
+            se_core::SimViewer::default(),
         );
         let entity = match &self.config.player_model {
             // 3D : modèle posé au sol, teinté de la couleur du joueur. Son animation (marche /

@@ -21,8 +21,9 @@ pub use components::{BodyKind, Collider, ColliderShape, RigidBody};
 pub use error::PhysicsError;
 pub use ground3d::ground_height_3d;
 pub use physics3d::{
-    Collider3d, ColliderShape3d, DEFAULT_GRAVITY_3D, Physics3d, Physics3dConfig, RigidBody3d,
-    add_physics3d_systems, install_physics3d, physics3d_step, register_physics3d_components,
+    Collider3d, ColliderShape3d, DEFAULT_GRAVITY_3D, Physics3d, Physics3dConfig, Physics3dStats,
+    RayHit3d, RayQuery3d, RigidBody3d, add_physics3d_systems, install_physics3d, physics3d_step,
+    register_physics3d_components,
 };
 pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,

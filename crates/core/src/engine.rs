@@ -79,7 +79,7 @@ impl Stage {
 }
 
 /// Nombre d'étapes internes du tick avant les étapes des systèmes.
-const BUILTIN_STAGES: usize = 2;
+const BUILTIN_STAGES: usize = 3;
 
 /// Monde ECS et boucle logique à pas fixe.
 ///
@@ -120,6 +120,9 @@ impl Engine {
             stage_names: Vec::new(),
             stage_times: Vec::new(),
         };
+        // LOD de simulation (phase 99) : réglable depuis les scènes et le MCP.
+        let _ = engine.registry.register::<crate::SimLod>("SimLod");
+        let _ = engine.registry.register::<crate::SimViewer>("SimViewer");
         // Animations squelettiques : temps avancé à pas fixe (no-op sans `Animator`).
         engine.add_fixed_systems(crate::animation::advance_animators);
         Ok(engine)
@@ -165,8 +168,11 @@ impl Engine {
         let t1 = Instant::now();
         self.stage_times.push(t1 - started);
         advance_environment(&mut self.world, self.clock.step().as_secs_f32());
+        let t2 = Instant::now();
+        self.stage_times.push(t2 - t1);
+        crate::sim_lod::update_sim_lod(&mut self.world);
         let mut last = Instant::now();
-        self.stage_times.push(last - t1);
+        self.stage_times.push(last - t2);
         for stage in &mut self.stages {
             stage.schedule.run(&mut self.world);
             let now = Instant::now();
@@ -178,6 +184,7 @@ impl Engine {
             self.stage_names = vec![
                 "snapshot_previous_transforms".to_owned(),
                 "advance_environment".to_owned(),
+                "sim_lod".to_owned(),
             ];
             for (i, stage) in self.stages.iter_mut().enumerate() {
                 self.stage_names.push(stage.name(i).to_owned());
@@ -282,6 +289,7 @@ mod tests {
             [
                 "snapshot_previous_transforms",
                 "advance_environment",
+                "sim_lod",
                 "advance_animators",
                 "move_right"
             ]
@@ -292,7 +300,7 @@ mod tests {
         // Étape ajoutée après coup : nommée au tick suivant.
         engine.add_fixed_systems(move_right);
         engine.tick();
-        assert_eq!(engine.tick_profile().report().stages.len(), 5);
+        assert_eq!(engine.tick_profile().report().stages.len(), 6);
     }
 
     #[test]

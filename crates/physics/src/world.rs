@@ -8,12 +8,18 @@
 //! Déterminisme : les corps sont créés, modifiés et supprimés dans l'ordre des
 //! [`EntityId`] (puis de l'index ECS pour les entités sans ID), et `rapier2d` est compilé
 //! avec `enhanced-determinism`. Mêmes entrées ⇒ même état, bit pour bit.
+//!
+//! Phase 99 : seules les entités modifiées depuis le tick précédent sont relues (détection
+//! de changement de l'ECS, composants retirés) et seuls les corps éveillés sont réécrits ;
+//! résultat identique, au bit près, à la relecture complète (`incremental_sync = false`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With};
+use bevy_ecs::lifecycle::RemovedComponents;
+use bevy_ecs::query::{Changed, Or, With};
 use bevy_ecs::resource::Resource;
+use bevy_ecs::system::SystemState;
 use bevy_ecs::world::{Mut, World};
 use glam::Vec2;
 use rapier2d::prelude as rp;
@@ -31,14 +37,66 @@ pub const DEFAULT_GRAVITY: Vec2 = Vec2::new(0.0, -9.81);
 pub struct PhysicsConfig {
     /// Gravité en m/s². `Vec2::ZERO` pour une vue de dessus.
     pub gravity: Vec2,
+    /// Ne relire que les entités modifiées (phase 99). `false` : tout relire à chaque tick.
+    pub incremental_sync: bool,
 }
 
 impl Default for PhysicsConfig {
     fn default() -> Self {
         Self {
             gravity: DEFAULT_GRAVITY,
+            incremental_sync: true,
         }
     }
+}
+
+type SortKey = (u8, u64);
+type RemovedReaders = (
+    RemovedComponents<'static, 'static, Transform>,
+    RemovedComponents<'static, 'static, RigidBody>,
+    RemovedComponents<'static, 'static, Collider>,
+);
+type BodyQuery = (
+    Entity,
+    &'static Transform,
+    Option<&'static RigidBody>,
+    Option<&'static Collider>,
+    Option<&'static EntityId>,
+);
+type BodyFilter = Or<(With<RigidBody>, With<Collider>)>;
+type ChangedFilter = (
+    BodyFilter,
+    Or<(
+        Changed<Transform>,
+        Changed<RigidBody>,
+        Changed<Collider>,
+        Changed<EntityId>,
+    )>,
+);
+
+fn entry_of(
+    (entity, transform, body, collider, id): (
+        Entity,
+        &Transform,
+        Option<&RigidBody>,
+        Option<&Collider>,
+        Option<&EntityId>,
+    ),
+) -> (SortKey, Entry) {
+    let key = match id {
+        Some(id) => (0, id.0),
+        None => (1, entity.to_bits()),
+    };
+    (
+        key,
+        Entry {
+            entity,
+            id: id.map(|id| id.0),
+            transform: *transform,
+            body: body.copied(),
+            collider: collider.copied(),
+        },
+    )
 }
 
 /// Ce que la physique sait d'une entité depuis le dernier tick.
@@ -70,7 +128,18 @@ struct Entry {
 pub struct Physics {
     world: rp::PhysicsWorld,
     links: HashMap<Entity, Link>,
+    /// Entités vues (liées ou ignorées).
+    known: HashSet<Entity>,
+    /// Entités ignorées, avec la raison (gardées tant qu'elles ne changent pas).
+    skipped: HashMap<Entity, (SortKey, PhysicsError)>,
     warnings: Vec<PhysicsError>,
+    /// Tick ECS de la dernière synchronisation.
+    since: Option<bevy_ecs::change_detection::Tick>,
+    removed: Option<SystemState<RemovedReaders>>,
+    // Tampons réutilisés d'un tick à l'autre.
+    entries: Vec<(SortKey, Entry)>,
+    handles: Vec<rp::RigidBodyHandle>,
+    gone: Vec<Entity>,
 }
 
 impl Physics {
@@ -92,7 +161,7 @@ impl Physics {
         self.world.colliders.len()
     }
 
-    /// Entités ignorées au dernier tick, avec la raison (collider invalide, corps sans collider…).
+    /// Entités ignorées, avec la raison (collider invalide, corps sans collider…).
     #[must_use]
     pub fn warnings(&self) -> &[PhysicsError] {
         &self.warnings
@@ -123,51 +192,113 @@ impl Physics {
         found
     }
 
-    /// Calcule un tick : ECS → `rapier2d`, un pas de `dt` secondes, `rapier2d` → ECS.
+    /// Calcule un tick : ECS → `rapier2d` (entités modifiées), un pas de `dt` secondes,
+    /// `rapier2d` → ECS (corps éveillés).
     pub fn step(&mut self, world: &mut World, dt: f32, config: PhysicsConfig) {
-        self.warnings.clear();
-        let entries = collect_entries(world);
-
-        // 1. Entités disparues ou sans composant physique : suppression, dans un ordre stable.
-        let present: HashMap<Entity, ()> = entries.iter().map(|e| (e.entity, ())).collect();
-        let mut gone: Vec<Entity> = self
-            .links
-            .keys()
-            .filter(|e| !present.contains_key(e))
-            .copied()
-            .collect();
-        gone.sort();
-        for entity in gone {
-            self.unlink(entity);
+        let since = if config.incremental_sync {
+            self.since
+        } else {
+            None
+        };
+        // Entités modifiées (toutes en relecture complète), dans l'ordre des IDs.
+        let mut entries = std::mem::take(&mut self.entries);
+        entries.clear();
+        match since {
+            Some(tick) => world.last_change_tick_scope(tick, |world| {
+                let mut query = world.query_filtered::<BodyQuery, ChangedFilter>();
+                entries.extend(query.iter(world).map(entry_of));
+            }),
+            None => {
+                let mut query = world.query_filtered::<BodyQuery, BodyFilter>();
+                entries.extend(query.iter(world).map(entry_of));
+            }
         }
+        // 1. Composants retirés, entités détruites : relues si encore physiques, sinon
+        //    supprimées dans un ordre stable.
+        self.gone.clear();
+        let state = self.removed.get_or_insert_with(|| SystemState::new(world));
+        if let Ok((mut a, mut b, mut c)) = state.get_mut(world) {
+            let known = &self.known;
+            self.gone.extend(
+                a.read()
+                    .chain(b.read())
+                    .chain(c.read())
+                    .filter(|e| known.contains(e)),
+            );
+        }
+        if since.is_none() {
+            let present: HashSet<Entity> = entries.iter().map(|(_, e)| e.entity).collect();
+            self.gone.clear();
+            self.gone
+                .extend(self.known.iter().filter(|e| !present.contains(e)).copied());
+        }
+        self.gone.sort_unstable();
+        self.gone.dedup();
+        let mut gone = std::mem::take(&mut self.gone);
+        let mut query = world.query_filtered::<BodyQuery, BodyFilter>();
+        gone.retain(|&entity| {
+            let Ok(item) = query.get(world, entity) else {
+                return true;
+            };
+            if !entries.iter().any(|(_, e)| e.entity == entity) {
+                entries.push(entry_of(item));
+            }
+            false
+        });
+        entries.sort_unstable_by_key(|(key, _)| *key);
+        for &entity in &gone {
+            self.unlink(entity);
+            self.known.remove(&entity);
+            self.skipped.remove(&entity);
+        }
+        gone.clear();
+        self.gone = gone;
 
         // 2. Création, reconstruction ou mise à jour, dans l'ordre des IDs.
-        let mut simulated = Vec::with_capacity(entries.len());
-        for entry in &entries {
+        for (key, entry) in &entries {
+            self.known.insert(entry.entity);
             match self.sync_entry(entry) {
-                Ok(()) => simulated.push(entry.entity),
+                Ok(()) => {
+                    self.skipped.remove(&entry.entity);
+                }
                 Err(reason) => {
                     self.unlink(entry.entity);
-                    self.warnings.push(PhysicsError::EntitySkipped {
+                    let error = PhysicsError::EntitySkipped {
                         entity: match entry.id {
                             Some(id) => id.to_string(),
                             None => format!("{} (sans ID)", entry.entity),
                         },
                         reason,
-                    });
+                    };
+                    self.skipped.insert(entry.entity, (*key, error));
                 }
             }
         }
+        entries.clear();
+        self.entries = entries;
+        let mut list: Vec<&(SortKey, PhysicsError)> = self.skipped.values().collect();
+        list.sort_by_key(|(k, _)| *k);
+        self.warnings.clear();
+        self.warnings
+            .extend(list.into_iter().map(|(_, e)| e.clone()));
 
         // 3. Un pas de simulation.
+        self.handles.clear();
+        self.handles.extend(self.world.islands.active_bodies());
         self.world.gravity = rp::Vector::new(config.gravity.x, config.gravity.y);
         self.world.integration_parameters.dt = dt;
         self.world.step();
 
-        // 4. Réécriture des corps mobiles dans l'ECS.
-        for entity in simulated {
-            self.write_back(world, entity);
+        // 4. Réécriture des corps éveillés avant ou après le pas.
+        self.handles.extend(self.world.islands.active_bodies());
+        self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
+        self.handles.dedup();
+        let handles = std::mem::take(&mut self.handles);
+        for &h in &handles {
+            self.write_back(world, h);
         }
+        self.handles = handles;
+        self.since = Some(world.increment_change_tick());
     }
 
     fn unlink(&mut self, entity: Entity) {
@@ -278,7 +409,8 @@ impl Physics {
             .friction(collider.friction)
             .restitution(collider.restitution)
             .density(collider.density)
-            .sensor(collider.sensor);
+            .sensor(collider.sensor)
+            .user_data(u128::from(entry.entity.to_bits()));
 
         let (body_handle, collider_handle) = match entry.body {
             Some(body) => {
@@ -295,7 +427,8 @@ impl Physics {
                     .gravity_scale(body.gravity_scale)
                     .linear_damping(body.linear_damping)
                     .angular_damping(body.angular_damping)
-                    .ccd_enabled(body.ccd);
+                    .ccd_enabled(body.ccd)
+                    .user_data(u128::from(entry.entity.to_bits()));
                 if body.lock_rotation {
                     builder = builder.lock_rotations();
                 }
@@ -325,17 +458,18 @@ impl Physics {
         );
     }
 
-    fn write_back(&mut self, world: &mut World, entity: Entity) {
-        let Some(link) = self.links.get_mut(&entity) else {
-            return;
-        };
-        let Some(handle) = link.body else {
-            return;
-        };
+    fn write_back(&mut self, world: &mut World, handle: rp::RigidBodyHandle) {
         let Some(rb) = self.world.bodies.get(handle) else {
             return;
         };
         if rb.is_fixed() {
+            return;
+        }
+        let entity = Entity::from_bits(rb.user_data as u64);
+        let Some(link) = self.links.get_mut(&entity) else {
+            return;
+        };
+        if link.body != Some(handle) {
             return;
         }
         let pos = rb.position();
@@ -365,37 +499,6 @@ impl Physics {
         link.velocity = velocity;
         link.angular_velocity = angular_velocity;
     }
-}
-
-fn collect_entries(world: &mut World) -> Vec<Entry> {
-    let mut query = world.query_filtered::<(
-        Entity,
-        &Transform,
-        Option<&RigidBody>,
-        Option<&Collider>,
-        Option<&EntityId>,
-    ), Or<(With<RigidBody>, With<Collider>)>>();
-    let mut entries: Vec<((u8, u64), Entry)> = query
-        .iter(world)
-        .map(|(entity, transform, body, collider, id)| {
-            let key = match id {
-                Some(id) => (0, id.0),
-                None => (1, entity.to_bits()),
-            };
-            (
-                key,
-                Entry {
-                    entity,
-                    id: id.map(|id| id.0),
-                    transform: *transform,
-                    body: body.copied(),
-                    collider: collider.copied(),
-                },
-            )
-        })
-        .collect();
-    entries.sort_by_key(|(key, _)| *key);
-    entries.into_iter().map(|(_, e)| e).collect()
 }
 
 /// Système exclusif : un pas de physique par tick (durée = ressource [`FixedStep`]).
