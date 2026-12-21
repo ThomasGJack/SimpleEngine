@@ -53,4 +53,6 @@ webtransport_port = 5002   # plus rapide (UDP), certificat créé tout seul
 
 Au démarrage, le serveur affiche l'adresse à donner à la page (`index.html?wt=…&cert=…&ws=…`). La page elle-même se construit en un clic : bouton **Build web** de l'éditeur, `sebuild --web`, ou en demandant à l'IA (`build_game` avec `platform: "web"`). Le dossier `dist/web` se sert avec n'importe quel serveur HTTP.
 
-Le navigateur utilise WebGPU, et WebGL2 s'il ne l'a pas. Pour l'instant, les joueurs y sont dessinés en marqueurs de couleur vus de dessus, et le mode `secure = true` n'accepte pas encore les navigateurs.
+Le navigateur dessine le jeu avec le même moteur de rendu que le PC : sprites 2D, modèles 3D animés, soleil de la carte. Il télécharge les images et modèles depuis le dossier `assets/` placé à côté de la page (le build web le copie quand on lui donne le projet). La 3D demande WebGPU (Chrome, Edge, Firefox et Safari récents) ; avec WebGL2 seul, la 2D marche et la 3D est remplacée par des repères. Pour l'instant, le mode `secure = true` n'accepte pas encore les navigateurs.
+
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/toile_3d_webgpu.jpg" alt="Le village 3D dans Chromium (WebGPU)" width="640"></p>

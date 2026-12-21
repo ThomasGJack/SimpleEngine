@@ -212,7 +212,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [ ] Phase 38 — Toile (client navigateur et builds WebGPU)
 - **Livrables :** client WebGPU + WebTransport (et WebSocket de secours) ; export d'un jeu en build WebGPU en un clic depuis l'éditeur. *(Accord du mainteneur donné le 20 décembre 2026.)*
 - **Validé si :** un joueur navigateur et un joueur PC se voient sur le même serveur.
-- **Partie 1 faite :** `[web]` du `.seserver` (WebTransport + WebSocket), client `se_web` (WebGPU, WebGL2 de secours), `sebuild --web` / bouton « Build web » / `build_game` `platform: "web"`. Validation `crates/web/tests/browser.mjs` (Chromium : WebSocket + WebGL2 puis WebTransport + WebGPU, avec un joueur PC qui voit le joueur navigateur) et `crates/web/tests/session.rs`. Reste avant de cocher : vrai rendu des sprites et des modèles 3D de la scène dans le navigateur, puis mode `secure` côté web.
+- **Parties 1 et 2 faites :** `[web]` du `.seserver` (WebTransport + WebSocket), client `se_web` (WebGPU, WebGL2 de secours), `sebuild --web` / bouton « Build web » / `build_game` `platform: "web"`. Validation `crates/web/tests/browser.mjs` (Chromium : WebSocket + WebGL2 puis WebTransport + WebGPU, avec un joueur PC qui voit le joueur navigateur) et `crates/web/tests/session.rs`. Le navigateur dessine les sprites et les modèles 3D animés de la scène avec `se_render` (test Chromium : smileys 2D en WebGL2 et WebGPU, village 3D et personnages animés en WebGPU). Reste avant de cocher : mode `secure` côté web.
 
 ## Bloc K — Exploitation et sécurité
 

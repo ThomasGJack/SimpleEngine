@@ -53,6 +53,8 @@ pub struct WebBuildReport {
     pub files: Vec<PathBuf>,
     /// Taille du `.wasm` (octets).
     pub wasm_bytes: u64,
+    /// Images (PNG) et modèles (`.glb`) du projet copiés dans `assets/` (0 sans projet).
+    pub assets: usize,
 }
 
 impl WebBuildReport {
@@ -69,6 +71,13 @@ impl WebBuildReport {
         for f in &self.files {
             let _ = writeln!(s, "  - {}", f.display());
         }
+        if self.assets > 0 {
+            let _ = writeln!(
+                s,
+                "assets : {} image(s) et modèle(s) copiés dans assets/",
+                self.assets
+            );
+        }
         let _ = writeln!(
             s,
             "servir ce dossier en HTTP (ex. « python3 -m http.server » dedans), puis ouvrir \
@@ -84,10 +93,14 @@ impl WebBuildReport {
 /// Cible `wasm32-unknown-unknown` ou `wasm-bindgen` absents (avec la commande pour les
 /// installer), compilation échouée, écriture impossible.
 pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError> {
-    let title = match &options.project {
-        Some(p) => ProjectFile::load(p)?.name,
-        None => "SimpleEngine".to_owned(),
-    };
+    let project = options
+        .project
+        .as_ref()
+        .map(|p| ProjectFile::load(p).map(|file| (p, file)))
+        .transpose()?;
+    let title = project
+        .as_ref()
+        .map_or_else(|| "SimpleEngine".to_owned(), |(_, f)| f.name.clone());
     let wasm = match &options.wasm {
         Some(path) => path.clone(),
         None => compile_wasm(&options.workspace)?,
@@ -109,6 +122,13 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
         index_html(&title, options.default_server.as_deref()),
     )
     .map_err(|e| BuildError::io(&index, &e))?;
+    let assets = match &project {
+        Some((path, file)) => {
+            let dir = path.parent().unwrap_or_else(|| Path::new("."));
+            copy_web_assets(&file.assets_dir(dir), &options.out.join("assets"))?
+        }
+        None => 0,
+    };
     let wasm_out = options.out.join("se_web_bg.wasm");
     let wasm_bytes = std::fs::metadata(&wasm_out)
         .map_err(|e| BuildError::io(&wasm_out, &e))?
@@ -117,10 +137,54 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
         out: options.out.clone(),
         files: vec![index, options.out.join("se_web.js"), wasm_out],
         wasm_bytes,
+        assets,
     };
     let report_path = options.out.join("build_report.txt");
     std::fs::write(&report_path, report.summary()).map_err(|e| BuildError::io(&report_path, &e))?;
     Ok(report)
+}
+
+/// Extensions téléchargées par le navigateur (images des sprites, modèles 3D).
+pub const WEB_ASSET_EXTENSIONS: [&str; 2] = ["png", "glb"];
+
+/// Copie les images et modèles de `src` dans `dst` (mêmes chemins relatifs, que la page
+/// télécharge à la demande). Renvoie le nombre de fichiers copiés.
+///
+/// # Errors
+/// Lecture ou écriture impossible.
+pub fn copy_web_assets(src: &Path, dst: &Path) -> Result<usize, BuildError> {
+    if !src.is_dir() {
+        return Ok(0);
+    }
+    let mut count = 0;
+    let mut stack = vec![src.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = std::fs::read_dir(&dir).map_err(|e| BuildError::io(&dir, &e))?;
+        for entry in entries {
+            let path = entry.map_err(|e| BuildError::io(&dir, &e))?.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let wanted = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| WEB_ASSET_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+            let Ok(relative) = path.strip_prefix(src) else {
+                continue;
+            };
+            if !wanted {
+                continue;
+            }
+            let target = dst.join(relative);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| BuildError::io(parent, &e))?;
+            }
+            std::fs::copy(&path, &target).map_err(|e| BuildError::io(&target, &e))?;
+            count += 1;
+        }
+    }
+    Ok(count)
 }
 
 /// Page `index.html` : titre échappé, serveur par défaut facultatif.
@@ -240,5 +304,24 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(err.contains("cargo build --release -p se_web"), "{err}");
+    }
+
+    #[test]
+    fn only_images_and_models_are_copied() {
+        let root = std::env::temp_dir().join(format!("se_web_assets_{}", std::process::id()));
+        let src = root.join("src");
+        std::fs::create_dir_all(src.join("models")).unwrap();
+        std::fs::write(src.join("joueur.png"), b"png").unwrap();
+        std::fs::write(src.join("models/arbre.glb"), b"glb").unwrap();
+        std::fs::write(src.join("script.luau"), b"--").unwrap();
+        let copied = copy_web_assets(&src, &root.join("out")).unwrap();
+        assert_eq!(copied, 2);
+        assert!(root.join("out/models/arbre.glb").is_file());
+        assert!(!root.join("out/script.luau").exists());
+        assert_eq!(
+            copy_web_assets(&root.join("absent"), &root.join("x")).unwrap(),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
