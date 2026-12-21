@@ -1,7 +1,7 @@
 //! Moteur : monde ECS + systèmes logiques exécutés à pas fixe.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::{IntoScheduleConfigs, Schedule, SingleThreadedExecutor};
@@ -9,6 +9,7 @@ use bevy_ecs::system::ScheduleSystem;
 use bevy_ecs::world::World;
 use se_ecs::ComponentRegistry;
 
+use crate::profile::{TickProfile, short_system_name};
 use crate::{CoreError, FixedClock, scene, snapshot_previous_transforms};
 
 /// Fréquence logique par défaut : 20 ticks par seconde (voir `docs/decisions.md`).
@@ -39,17 +40,64 @@ pub fn advance_environment(world: &mut World, dt: f32) {
     }
 }
 
+/// Étape du tick : les systèmes d'un appel à [`Engine::add_fixed_systems`], chronométrés
+/// ensemble (phase 98).
+struct Stage {
+    schedule: Schedule,
+    /// Nom lisible, calculé après la première exécution (systèmes initialisés).
+    name: Option<String>,
+}
+
+impl Stage {
+    fn new() -> Self {
+        let mut schedule = Schedule::default();
+        schedule.set_executor(SingleThreadedExecutor::new());
+        Self {
+            schedule,
+            name: None,
+        }
+    }
+
+    fn name(&mut self, index: usize) -> &str {
+        let schedule = &self.schedule;
+        self.name.get_or_insert_with(|| {
+            let names: Vec<String> = schedule
+                .systems()
+                .map(|systems| {
+                    systems
+                        .map(|(_, system)| short_system_name(&system.name().to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if names.is_empty() {
+                format!("étape {index}")
+            } else {
+                names.join(" + ")
+            }
+        })
+    }
+}
+
+/// Nombre d'étapes internes du tick avant les étapes des systèmes.
+const BUILTIN_STAGES: usize = 2;
+
 /// Monde ECS et boucle logique à pas fixe.
 ///
 /// La logique est déterministe : les systèmes s'exécutent sur un seul fil, dans l'ordre
-/// où ils ont été ajoutés (sauf contrainte d'ordre explicite).
+/// où ils ont été ajoutés (sauf contrainte d'ordre explicite à l'intérieur d'un même appel
+/// à [`Engine::add_fixed_systems`]). Chaque appel forme une étape chronométrée : voir
+/// [`TickProfile`] (ressource) et [`Engine::tick_profile`].
 pub struct Engine {
     /// Monde `bevy_ecs` : toutes les données du jeu.
     pub world: World,
     /// Composants sérialisables (scènes, futurs outils MCP).
     pub registry: ComponentRegistry,
-    fixed: Schedule,
+    stages: Vec<Stage>,
     clock: FixedClock,
+    /// Noms des étapes (internes puis systèmes), tenus à jour avec `stages`.
+    stage_names: Vec<String>,
+    /// Durées du tick en cours (réutilisé : aucune allocation par tick).
+    stage_times: Vec<Duration>,
 }
 
 impl Engine {
@@ -63,16 +111,18 @@ impl Engine {
         world.insert_resource(Tick(0));
         world.insert_resource(PressedKeys::default());
         world.insert_resource(FixedStep(clock.step().as_secs_f32()));
-        let mut fixed = Schedule::default();
-        fixed.set_executor(SingleThreadedExecutor::new());
-        // Animations squelettiques : temps avancé à pas fixe (no-op sans `Animator`).
-        fixed.add_systems(crate::animation::advance_animators);
-        Ok(Self {
+        world.insert_resource(TickProfile::new(clock.step()));
+        let mut engine = Self {
             world,
             registry: ComponentRegistry::with_base_components(),
-            fixed,
+            stages: Vec::new(),
             clock,
-        })
+            stage_names: Vec::new(),
+            stage_times: Vec::new(),
+        };
+        // Animations squelettiques : temps avancé à pas fixe (no-op sans `Animator`).
+        engine.add_fixed_systems(crate::animation::advance_animators);
+        Ok(engine)
     }
 
     /// Ajoute des systèmes à la logique à pas fixe.
@@ -80,8 +130,19 @@ impl Engine {
         &mut self,
         systems: impl IntoScheduleConfigs<ScheduleSystem, M>,
     ) -> &mut Self {
-        self.fixed.add_systems(systems);
+        let mut stage = Stage::new();
+        stage.schedule.add_systems(systems);
+        self.stages.push(stage);
         self
+    }
+
+    /// Profil CPU du tick (étapes, moyennes, p95) : copie de la ressource [`TickProfile`].
+    #[must_use]
+    pub fn tick_profile(&self) -> TickProfile {
+        self.world
+            .get_resource::<TickProfile>()
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Durée d'un tick.
@@ -98,9 +159,34 @@ impl Engine {
 
     /// Exécute exactement un tick logique.
     pub fn tick(&mut self) {
+        let started = Instant::now();
+        self.stage_times.clear();
         snapshot_previous_transforms(&mut self.world);
+        let t1 = Instant::now();
+        self.stage_times.push(t1 - started);
         advance_environment(&mut self.world, self.clock.step().as_secs_f32());
-        self.fixed.run(&mut self.world);
+        let mut last = Instant::now();
+        self.stage_times.push(last - t1);
+        for stage in &mut self.stages {
+            stage.schedule.run(&mut self.world);
+            let now = Instant::now();
+            self.stage_times.push(now - last);
+            last = now;
+        }
+        let total = last - started;
+        if self.stage_names.len() != BUILTIN_STAGES + self.stages.len() {
+            self.stage_names = vec![
+                "snapshot_previous_transforms".to_owned(),
+                "advance_environment".to_owned(),
+            ];
+            for (i, stage) in self.stages.iter_mut().enumerate() {
+                self.stage_names.push(stage.name(i).to_owned());
+            }
+        }
+        let mut profile = self
+            .world
+            .get_resource_or_insert_with(|| TickProfile::new(self.clock.step()));
+        profile.record(&self.stage_names, &self.stage_times, total);
         let mut tick = self.world.get_resource_or_insert_with(Tick::default);
         tick.0 += 1;
     }
@@ -181,6 +267,32 @@ mod tests {
         assert_eq!(prev.translation.x, 0.0);
         let shown = interpolated_transform(&engine.world.entity(e), engine.alpha()).unwrap();
         assert!((shown.translation.x - 0.05).abs() < 1e-5, "{shown:?}");
+    }
+
+    #[test]
+    fn profile_names_each_stage_in_order() {
+        let mut engine = Engine::new(20.0).unwrap();
+        engine.add_fixed_systems(move_right);
+        engine.world.spawn(Transform::IDENTITY);
+        engine.run_ticks(5);
+        let report = engine.tick_profile().report();
+        let names: Vec<&str> = report.stages.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "snapshot_previous_transforms",
+                "advance_environment",
+                "advance_animators",
+                "move_right"
+            ]
+        );
+        assert_eq!(report.ticks, 5);
+        assert_eq!(report.window, 5);
+        assert!((report.budget_ms - 50.0).abs() < 1e-9);
+        // Étape ajoutée après coup : nommée au tick suivant.
+        engine.add_fixed_systems(move_right);
+        engine.tick();
+        assert_eq!(engine.tick_profile().report().stages.len(), 5);
     }
 
     #[test]

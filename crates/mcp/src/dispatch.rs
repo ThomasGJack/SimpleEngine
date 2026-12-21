@@ -449,6 +449,43 @@ impl ToolContext<'_> {
         ))
     }
 
+    fn get_tick_profile(&mut self, args: &Map<String, Value>) -> Out {
+        let profile = self.engine.tick_profile();
+        let mut report = profile.report();
+        if let Some(top) = args.get("top").and_then(Value::as_u64) {
+            report.stages = profile.hottest(usize::try_from(top).unwrap_or(usize::MAX));
+        }
+        if report.ticks == 0 {
+            let s = "aucun tick exécuté : lancer la simulation (run) ou step, puis rappeler \
+                     get_tick_profile"
+                .to_owned();
+            return Ok((vec![ToolContent::Text(s.clone())], s));
+        }
+        let mut lines = vec![format!(
+            "tick : moyenne {:.2} ms, p95 {:.2} ms, max {:.2} ms sur {} ticks (budget {:.1} ms)",
+            report.total.mean_ms,
+            report.total.p95_ms,
+            report.total.max_ms,
+            report.window,
+            report.budget_ms
+        )];
+        for stage in &report.stages {
+            lines.push(format!(
+                "{:>7.2} ms ({:>4.1} %)  {}",
+                stage.mean_ms,
+                stage.share * 100.0,
+                stage.name
+            ));
+        }
+        let text = format!(
+            "{}\n{}",
+            lines.join("\n"),
+            serde_json::to_string(&report).unwrap_or_default()
+        );
+        let summary = lines.first().cloned().unwrap_or_default();
+        Ok((vec![ToolContent::Text(text)], summary))
+    }
+
     fn get_logs(&mut self, args: &Map<String, Value>) -> Out {
         let since = args.get("since").and_then(Value::as_u64).unwrap_or(0);
         let limit = args
@@ -688,6 +725,7 @@ impl ToolContext<'_> {
             "step" => self.step(args),
             "screenshot" => self.screenshot(args),
             "get_logs" => self.get_logs(args),
+            "get_tick_profile" => self.get_tick_profile(args),
             "write_script" => self.write_script(args),
             "reload_script" => self.reload_script(args),
             "list_resources" => self.list_resources(),

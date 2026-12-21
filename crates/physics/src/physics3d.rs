@@ -207,7 +207,8 @@ struct Link {
 
 struct Entry {
     entity: Entity,
-    label: String,
+    /// `EntityId` s'il y en a un (le libellé d'erreur n'est construit qu'en cas d'erreur).
+    id: Option<u64>,
     transform: Transform3d,
     body: Option<RigidBody3d>,
     collider: Option<Collider3d>,
@@ -284,7 +285,10 @@ impl Physics3d {
                 Err(reason) => {
                     self.unlink(entry.entity);
                     self.warnings.push(PhysicsError::EntitySkipped {
-                        entity: entry.label.clone(),
+                        entity: match entry.id {
+                            Some(id) => id.to_string(),
+                            None => format!("{} (sans ID)", entry.entity),
+                        },
                         reason,
                     });
                 }
@@ -504,15 +508,15 @@ fn collect_entries(world: &mut World) -> Vec<Entry> {
     let mut entries: Vec<((u8, u64), Entry)> = query
         .iter(world)
         .map(|(entity, transform, body, collider, id)| {
-            let (key, label) = match id {
-                Some(id) => ((0, id.0), id.0.to_string()),
-                None => ((1, entity.to_bits()), format!("{entity} (sans ID)")),
+            let key = match id {
+                Some(id) => (0, id.0),
+                None => (1, entity.to_bits()),
             };
             (
                 key,
                 Entry {
                     entity,
-                    label,
+                    id: id.map(|id| id.0),
                     transform: *transform,
                     body: body.copied(),
                     collider: collider.copied(),

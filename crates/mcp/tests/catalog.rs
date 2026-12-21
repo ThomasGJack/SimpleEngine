@@ -208,3 +208,22 @@ fn layers_and_frames() {
         .unwrap_err();
     assert!(!err.is_empty());
 }
+
+/// Phase 98 : profil CPU du tick lisible par l'IA.
+#[test]
+fn get_tick_profile_reports_stages() {
+    let mut rig = Rig::new("tick_profile");
+    let empty = rig.call("get_tick_profile", json!({})).unwrap();
+    assert!(empty.contains("aucun tick"), "{empty}");
+    rig.call("step", json!({ "n": 12 })).unwrap();
+    let text = rig.call("get_tick_profile", json!({})).unwrap();
+    assert!(text.starts_with("tick : moyenne"), "{text}");
+    assert!(text.contains("budget 50.0 ms"), "{text}");
+    assert!(text.contains("advance_animators"), "{text}");
+    let json_line = text.lines().last().unwrap();
+    let report: Value = serde_json::from_str(json_line).unwrap();
+    assert_eq!(report["ticks"], 12);
+    let top = rig.call("get_tick_profile", json!({ "top": 1 })).unwrap();
+    let report: Value = serde_json::from_str(top.lines().last().unwrap()).unwrap();
+    assert_eq!(report["stages"].as_array().unwrap().len(), 1);
+}

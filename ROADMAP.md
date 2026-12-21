@@ -467,6 +467,34 @@ Principes communs au bloc :
 - **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
 - **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
 
+## Bloc X — Élan : optimiser tout le moteur hors rendu
+
+*(Ajouté le 21 décembre 2026 à la demande du mainteneur : « piocher toutes les technos d'optimisation qui existent ». Le rendu est couvert par le bloc W, Tamis. Méthode : mesurer d'abord avec le banc CPU (`banc_cpu`, ~1 M d'entités) et le profil du tick, puis corriger le plus cher, lot par lot. Mesures sur un portable (Ryzen 7 250, Radeon 780M) et un PC fixe (Ryzen 7 9800X3D). La logique reste déterministe : même résultat avec 1 ou N fils.)*
+
+### [x] Phase 98 — Élan 1 : profil CPU du tick, banc et parallélisme
+- **Livrables :** profil du tick par étape (`TickProfile` : dernier, moyenne, p95, max, part du tick ; outil MCP `get_tick_profile`) ; banc headless `banc_cpu` (ville de la démo RP, 5000 piétons, 2000 caisses physiques, 1 M d'objets, rapport JSON) ; parallélisme déterministe (`se_core::par_map`, fils scopés, résultats appliqués dans l'ordre) ; copie des transforms du tick précédent limitée aux objets qui ont bougé ; foule en 5 passes (A* et déplacements sur tous les cœurs) ; obstacles du navmesh relus seulement s'ils changent ; plus d'allocation par corps et par tick dans la physique.
+- **Validé si :** le banc tient le budget de 50 ms avec 1 M d'objets, les étapes les plus chères sont nommées par le profil, et la foule donne exactement le même monde avec 1 fil et 8 fils.
+
+### [ ] Phase 99 — Élan 2 : LOD de simulation et physique
+- **Livrables :** fréquence de simulation par distance aux joueurs (PNJ, animation, véhicules, IA : 20 Hz près, 10 / 5 / 1 Hz loin, gel hors de toute zone d'intérêt) avec rattrapage du temps écoulé ; physique : synchronisation ECS → rapier limitée aux corps modifiés, corps endormis ignorés, îlots et sommeil réglables, requêtes spatiales groupées.
+- **Validé si :** 20 000 PNJ et 10 000 corps physiques tiennent le budget sur le portable, et un PNJ lointain arrive au même endroit qu'à pleine fréquence (à la tolérance près).
+
+### [ ] Phase 100 — Élan 3 : réseau
+- **Livrables :** compression par dictionnaire entraîné (zstd) des instantanés, delta par champ, priorités et budget par client affinés, intérêt par couches (visible, audible, proche), regroupement des messages, mesures par client dans `bandwidth_report`.
+- **Validé si :** 1000 bots dans la ville de la démo restent sous 20 Ko/s par joueur avec un tick serveur sous le budget.
+
+### [ ] Phase 101 — Élan 4 : mémoire et chargement
+- **Livrables :** pools et arènes pour les allocations par tick (zéro allocation par tick sur les chemins chauds, vérifiée par un compteur en test) ; chargement asynchrone des assets sur plusieurs fils (décodage, décompression) ; assets compressés dans les `.sepak` ; cache disque des assets préparés ; mesure de la mémoire par système.
+- **Validé si :** la ville de la démo se charge 2× plus vite qu'avant la phase et le tick n'alloue plus de mémoire une fois chaud.
+
+### [ ] Phase 102 — Élan 5 : Luau, pathfinding et IA, audio
+- **Livrables :** Luau : bytecode précompilé et mis en cache, génération de code native de Luau quand elle est disponible, budget par script et par tick avec rapport ; pathfinding : chemins hiérarchiques (HPA*), cache de chemins partagés, flow fields partagés ; IA et mini IA : inférence groupée, décisions espacées à distance ; audio : voix virtuelles au-delà d'un plafond, décodage en flux.
+- **Validé si :** 1000 scripts actifs, 20 000 chemins par minute et 200 sons simultanés tiennent le budget sur le portable.
+
+### [ ] Phase 103 — Élan 6 : taille et temps de build
+- **Livrables :** profils Cargo dédiés (dev rapide, release distribuée avec LTO fin et `codegen-units = 1`, symboles séparés), features pour ne compiler que le nécessaire, mesure de la taille des binaires et des `.sepak`, cache de compilation documenté.
+- **Validé si :** une compilation incrémentale de l'éditeur prend moins de 10 s sur le PC fixe et le binaire distribué d'un jeu maigrit d'au moins 25 %.
+
 ---
 
 ## Jalons
@@ -487,3 +515,4 @@ Principes communs au bloc :
 | Mini vies | 69 | Des PNJ qui apprennent, livrés dans le jeu, sur un vieux PC |
 | Technos maison | 85 | Nos équivalents libres des technologies AAA |
 | Jeux moddables | 90 | Les jeux SE accueillent des mods, en solo et en multijoueur |
+| Moteur affûté | 103 | Tout le moteur hors rendu mesuré et optimisé |
