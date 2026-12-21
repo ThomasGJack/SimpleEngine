@@ -5209,10 +5209,13 @@ impl Renderer3d {
     ) {
         if let Some(material) = &instance.material {
             r.joints[2] = overrides.len() as u32;
-            let (lo, hi) = self
-                .model_bounds(instance.model)
-                .unwrap_or((Vec3::ZERO, Vec3::ONE));
-            overrides.push(OverrideGpu::from(material).with_extent(lo.y, hi.y));
+            let extent = || {
+                let (lo, hi) = self
+                    .model_bounds(instance.model)
+                    .unwrap_or((Vec3::ZERO, Vec3::ONE));
+                (lo.y, hi.y)
+            };
+            OverrideGpu::push(material, extent, overrides);
         }
         let model = self.models.get(instance.model.0 as usize);
         let morph_count = model.map_or(0, |m| m.morph_names.len());
