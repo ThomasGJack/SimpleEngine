@@ -22,7 +22,7 @@ L'installeur n'est pas encore signé. **Informations complémentaires → Exécu
 Tes projets sont où tu les as créés, jamais dans le dossier d'installation. La désinstallation ne les touche pas.
 
 **macOS ?**
-Prévu (phase 61 de la feuille de route). Aujourd'hui : Windows et Linux.
+Oui, depuis la phase 61 : Windows, Linux, macOS et Steam Deck, ainsi que le navigateur web. Le mobile est prévu (phase 147).
 
 **Mon jeu peut-il accueillir 1000 joueurs ?**
 C'est l'objectif du moteur, mesuré avec 1000 bots (tick moyen sous 4 ms). Le résultat réel dépend de ta logique de jeu ; `server_metrics` te le dit.
