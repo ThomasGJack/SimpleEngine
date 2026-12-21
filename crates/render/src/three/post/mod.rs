@@ -11,9 +11,9 @@
 mod settings;
 
 pub use settings::{
-    AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
-    Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality, Reflections, ShadowFilter,
-    Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    AntiAliasing, Bloom, ColorGrading, ContactShadows, Culling, DepthOfField, EFFECT_NAMES,
+    Exposure, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality, Reflections,
+    ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
 };
 
 use glam::{Mat4, Vec3, Vec4};
@@ -921,7 +921,13 @@ impl PostProcessor {
         );
         Self::pass(encoder, &p.composite, &targets.ldr[0], &g, false);
         let mut ldr = 0;
-        match settings.anti_aliasing {
+        // Phase 91 : une image isolée (capture, première image) n'a pas d'historique pour
+        // la TAA ; elle reçoit le SMAA à la place, sinon elle sortirait sans anticrénelage.
+        let aa = match settings.anti_aliasing {
+            AntiAliasing::Taa if reset => AntiAliasing::Smaa,
+            other => other,
+        };
+        match aa {
             AntiAliasing::Fxaa => {
                 let g = self.group(device, &targets, &targets.ldr[0], None, None, None);
                 Self::pass(encoder, &p.fxaa, &targets.ldr[1], &g, false);

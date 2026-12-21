@@ -68,7 +68,16 @@ impl GpuContext {
         // Phase 24 : ray tracing matériel demandé seulement si l'adaptateur le gère ; si le
         // pilote refuse quand même, on recrée le périphérique sans (le RT se coupe proprement).
         let rt = ray_tracing_request(&adapter);
-        let base_features = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+        // Phase 91 : horodatages entre les passes (profil GPU) quand l'adaptateur les donne.
+        let timestamps =
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let timestamps = if adapter.features().contains(timestamps) {
+            timestamps
+        } else {
+            wgpu::Features::empty()
+        };
+        let base_features =
+            (adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC) | timestamps;
         let mut base_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
         // Phase 72 : Maille lie jusqu'à 8 tampons de stockage par étape quand le GPU le permet.
         base_limits.max_storage_buffers_per_shader_stage = adapter
