@@ -74,6 +74,34 @@ pub fn is_authored_clip(clip: &str) -> bool {
         .is_some_and(|e| e == crate::pantin::CLIP_EXTENSION)
 }
 
+/// Entités qui ont une animation avancée (voir [`has_advanced_anim`]), en une requête :
+/// bien plus rapide que de tester chaque entité d'une grande scène.
+pub fn advanced_anim_entities(
+    world: &mut bevy_ecs::world::World,
+) -> std::collections::HashSet<bevy_ecs::entity::Entity> {
+    use bevy_ecs::query::{Or, With};
+    let mut set: std::collections::HashSet<_> = world
+        .query_filtered::<bevy_ecs::entity::Entity, Or<(
+            With<AnimGraph>,
+            With<Allure>,
+            With<Emote>,
+            With<FootIk>,
+            With<Ragdoll>,
+            With<Interaction>,
+            With<ActiveRagdoll>,
+        )>>()
+        .iter(world)
+        .collect();
+    let mut authored = world.query::<(bevy_ecs::entity::Entity, &Animator)>();
+    set.extend(
+        authored
+            .iter(world)
+            .filter(|(_, a)| is_authored_clip(&a.clip))
+            .map(|(e, _)| e),
+    );
+    set
+}
+
 /// Animation de base + émote, sans IK. `extra` : secondes d'avance (interpolation).
 pub(crate) fn base_pose(
     assets: &AnimAssets,

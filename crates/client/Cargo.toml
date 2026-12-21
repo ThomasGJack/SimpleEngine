@@ -36,6 +36,7 @@ se_render2d.workspace = true
 se_tilemap.workspace = true
 image.workspace = true
 se_resources.workspace = true
+se_debug.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
 se_vehicle.workspace = true
@@ -76,6 +77,8 @@ required-features = ["mcp"]
 workspace = true
 
 [dev-dependencies]
+se_populate.workspace = true
+se_nav.workspace = true
 se_shader.workspace = true
 se_cine.workspace = true
 base64.workspace = true

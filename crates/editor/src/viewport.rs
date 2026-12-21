@@ -15,6 +15,8 @@ pub struct Viewport {
     textures: SceneTextures,
     last_reload_check: Option<std::time::Instant>,
     target: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32))>,
+    /// Temps GPU du rendu de la scène (phase 63), si l'adaptateur sait horodater.
+    timer: Option<se_render::GpuTimer>,
     /// Texture enregistrée auprès d'egui (fenêtre principale).
     pub texture_id: Option<egui::TextureId>,
     /// Vue de la texture lue par egui, pour l'afficher aussi dans une fenêtre détachée.
@@ -38,6 +40,7 @@ impl Viewport {
             textures: SceneTextures::new(asset_root),
             last_reload_check: None,
             target: None,
+            timer: se_render::GpuTimer::new(gpu),
             texture_id: None,
             egui_view: None,
             generation: 0,
@@ -51,6 +54,12 @@ impl Viewport {
     #[must_use]
     pub fn egui_view(&self) -> Option<&wgpu::TextureView> {
         self.egui_view.as_ref()
+    }
+
+    /// Temps GPU (ms) du rendu de la scène, si l'adaptateur sait horodater.
+    #[must_use]
+    pub fn gpu_frame_ms(&self) -> Option<f64> {
+        self.timer.as_ref().and_then(se_render::GpuTimer::last_ms)
     }
 
     /// Rend la scène à `size` pixels et met à jour la texture egui.
@@ -149,10 +158,20 @@ impl Viewport {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("editor.viewport_encoder"),
             });
+        if let Some(timer) = self.timer.as_mut() {
+            timer.poll(gpu, false);
+            timer.begin(&mut encoder);
+        }
         self.sprites
             .draw(gpu, &mut encoder, view, *size, &self.camera, &sprites)
             .map_err(|e| e.to_string())?;
+        if let Some(timer) = self.timer.as_mut() {
+            timer.end(&mut encoder);
+        }
         gpu.queue.submit([encoder.finish()]);
+        if let Some(timer) = self.timer.as_mut() {
+            timer.after_submit();
+        }
         Ok(())
     }
 

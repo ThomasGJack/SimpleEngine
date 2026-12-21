@@ -300,26 +300,37 @@ impl App {
         let now = Instant::now();
         let elapsed = (now - self.last).min(Duration::from_millis(250));
         self.last = now;
+        let profiler = self.state.profiler.clone();
+        profiler.begin_frame();
         self.state.update(elapsed);
-        if let Err(e) = viewport.render(
-            &gfx.gpu,
-            &mut gfx.main.renderer,
-            &mut self.state.engine,
-            self.ui.viewport_pixels,
-        ) {
+        let rendered = {
+            let _s = profiler.scope("rendu");
+            viewport.render(
+                &gfx.gpu,
+                &mut gfx.main.renderer,
+                &mut self.state.engine,
+                self.ui.viewport_pixels,
+            )
+        };
+        if let Err(e) = rendered {
             self.state.say(editor::state::Severity::Error, e);
         }
-        let main = &mut gfx.main;
-        let input = main.egui_state.take_egui_input(&main.window);
-        let ui_state = &mut self.ui;
-        let state = &mut self.state;
-        let output = main
-            .egui
-            .run_ui(input, |ui| ui_state.show(ui, state, viewport));
-        main.paint(&gfx.gpu, output);
-        self.sync_windows(event_loop);
-        self.draw_detached();
-        self.handle_window_requests();
+        profiler.record_gpu(viewport.gpu_frame_ms());
+        {
+            let _s = profiler.scope("interface");
+            let main = &mut gfx.main;
+            let input = main.egui_state.take_egui_input(&main.window);
+            let ui_state = &mut self.ui;
+            let state = &mut self.state;
+            let output = main
+                .egui
+                .run_ui(input, |ui| ui_state.show(ui, state, viewport));
+            main.paint(&gfx.gpu, output);
+            self.sync_windows(event_loop);
+            self.draw_detached();
+            self.handle_window_requests();
+        }
+        profiler.end_frame();
         if self
             .options
             .seconds
@@ -455,6 +466,11 @@ impl ApplicationHandler for App {
 }
 
 fn main() -> Result<()> {
+    se_debug::crash::install(
+        "editor",
+        se_core::ENGINE_VERSION,
+        &se_debug::crash::default_dir("editor"),
+    );
     let options = Options::parse()?;
     let assets_root = options.assets_root();
     let config_path = options.project.join(".simpleengine/mcp.toml");

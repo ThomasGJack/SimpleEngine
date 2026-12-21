@@ -5,10 +5,12 @@ use glam::{Mat4, Vec3};
 
 use super::Camera3d;
 
-/// Nombre maximal de lumières ponctuelles par image.
-pub const MAX_POINT_LIGHTS: usize = 8;
-/// Nombre maximal de lumières ponctuelles avec ombre.
-pub const MAX_SHADOWED_POINT_LIGHTS: usize = 4;
+/// Nombre maximal de lumières ponctuelles du chemin de la phase 20 (sans Myriade, et
+/// captures des sondes). Avec Myriade (phase 71), toutes passent.
+pub const MAX_POINT_LIGHTS: usize = 16;
+/// Nombre maximal de lumières ponctuelles ombrées par cubemap (réglage
+/// `myriade.shadow_maps` ; 4 sans Myriade).
+pub const MAX_SHADOWED_POINT_LIGHTS: usize = 16;
 /// Nombre maximal de cascades du soleil.
 pub const MAX_CASCADES: usize = 4;
 /// Nombre maximal de sondes de GI.
