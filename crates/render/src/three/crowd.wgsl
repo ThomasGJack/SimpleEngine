@@ -24,6 +24,7 @@ struct MeshOut {
     @location(3) tint: vec4<f32>,
     @location(4) @interpolate(flat) material: u32,
     @location(5) @interpolate(flat) fade: f32,
+    @location(6) @interpolate(flat) colors: vec4<u32>,
 };
 
 @vertex
@@ -39,6 +40,7 @@ fn vs_crowd(v: CrowdVertexIn, inst: CrowdInstance) -> MeshOut {
     out.tint = inst.tint;
     out.material = v.material;
     out.fade = inst.anim.y;
+    out.colors = inst.colors;
     return out;
 }
 
@@ -98,7 +100,13 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> CrowdOut {
         discard;
     }
     let material = crowd_materials[in.material];
-    var base = material.base_color * in.tint;
+    var albedo = material.base_color;
+    // Phase 81 (Cohue) : couleur propre au personnage pour cet emplacement.
+    let look = look_color(in.colors, u32(material.params.z + 0.5));
+    if look.w > 0.0 {
+        albedo = vec4<f32>(look.rgb, albedo.a);
+    }
+    var base = albedo * in.tint;
     if in.tint.a > 1.5 {
         // Couleurs de débogage (alpha 2) : la couleur du niveau remplace celle du matériau.
         base = vec4<f32>(in.tint.rgb, 1.0);
@@ -147,6 +155,7 @@ struct ImpostorOut {
     @location(1) tint: vec4<f32>,
     @location(2) @interpolate(flat) fade: f32,
     @location(3) world_pos: vec3<f32>,
+    @location(4) @interpolate(flat) colors: vec4<u32>,
 };
 
 // Billboard cylindrique (tourne autour de Y) : 6 sommets générés, aucun tampon de sommets.
@@ -188,6 +197,7 @@ fn vs_impostor(@builtin(vertex_index) index: u32, inst: CrowdInstance) -> Impost
     out.tint = inst.tint;
     out.fade = inst.anim.y;
     out.world_pos = world;
+    out.colors = inst.colors;
     return out;
 }
 
@@ -206,6 +216,24 @@ fn fs_impostor(in: ImpostorOut) -> @location(0) vec4<f32> {
     let light = clamp(length(scene.light_color.rgb) / 5.196, 0.3, 1.5);
     let shadow = shadow_factor(in.world_pos, 1.0);
     var color = texel.rgb * in.tint.rgb;
+    // Phase 81 : le masque dit quel emplacement recolorer ; l'éclairage pré-calculé est gardé
+    // (luminance du pixel ramenée à celle de la couleur d'origine).
+    let mask = textureSampleLevel(impostor_mask, crowd_sampler, in.uv, 0.0).rgb;
+    var slot = 0u;
+    if mask.r > 0.5 && mask.g > 0.5 && mask.b > 0.5 {
+        slot = 4u;
+    } else if mask.r > 0.5 {
+        slot = 1u;
+    } else if mask.g > 0.5 {
+        slot = 2u;
+    } else if mask.b > 0.5 {
+        slot = 3u;
+    }
+    let look = look_color(in.colors, slot);
+    if look.w > 0.0 {
+        let luma = dot(texel.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        color = look.rgb * (luma / max(crowd_model.slot_luma[slot - 1u], 0.02)) * in.tint.rgb;
+    }
     if in.tint.a > 1.5 {
         color = in.tint.rgb * (0.35 + 0.8 * dot(texel.rgb, vec3<f32>(0.3, 0.5, 0.2)));
     }

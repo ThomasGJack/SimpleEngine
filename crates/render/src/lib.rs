@@ -25,9 +25,11 @@ mod color_filter;
 mod error;
 mod filter;
 mod gpu;
+mod gpu_timer;
 pub mod ktx2;
 mod offscreen;
 mod prepared;
+mod perf_overlay;
 mod sprite;
 mod texture;
 mod three;
@@ -38,10 +40,15 @@ pub use color_filter::filter_image;
 pub use error::RenderError;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
+pub use gpu_timer::GpuTimer;
 pub use offscreen::OffscreenRenderer;
 pub use prepared::{
     PREPARED_MIN_BYTES, PreparedCacheStats, content_key, decode_png_prepared, prepared_cache_dir,
     prepared_cache_stats, set_prepared_cache_dir,
+};
+pub use perf_overlay::{
+    ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
+    overlay_lines, preset_label, rasterize_lines,
 };
 pub use se_color::{
     ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
@@ -67,7 +74,17 @@ pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
     CrowdModelId, CrowdPlanner, CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
-    impostor_fade, joint_names, quantize_time, select_level,
+    impostor_fade, joint_names, look_slot_of, pack_look_color, quantize_time, select_level,
+};
+pub use three::{
+    CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
+    MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, Myriade, MyriadeStats,
+    build_clusters, cluster_index, depth_slice,
+};
+pub use three::{
+    CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
+    MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
+    projected_error, rock_mesh,
 };
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use three::{

@@ -208,6 +208,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "async-channel"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "924ed96dd52d1b75e9c1a3e6275715fd320f5f9439fb5a4a11fa51f4221158d2"
+dependencies = [
+ "concurrent-queue",
+ "event-listener-strategy",
+ "futures-core",
+ "pin-project-lite",
+]
+
+[[package]]
+name = "async-executor"
+version = "1.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f426a31126c735126297bc5ea7a521263c9faff4f63ca415267ee625651c4f37"
+dependencies = [
+ "async-task",
+ "concurrent-queue",
+ "fastrand",
+ "futures-lite",
+ "pin-project-lite",
+ "slab",
+]
+
+[[package]]
 name = "async-task"
 version = "4.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -422,6 +448,7 @@ dependencies = [
  "critical-section",
  "foldhash 0.2.0",
  "futures-channel",
+ "futures-lite",
  "hashbrown 0.16.1",
  "js-sys",
  "portable-atomic",
@@ -486,9 +513,12 @@ version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "84c634a7f09e9ccd26137a2f541ab670c84854a1af4107fecca1541cfcd1b466"
 dependencies = [
+ "async-channel",
+ "async-executor",
  "async-task",
  "atomic-waker",
  "bevy_platform",
+ "concurrent-queue",
  "crossbeam-queue",
  "derive_more",
  "futures-lite",
@@ -768,16 +798,19 @@ dependencies = [
  "se_cloth",
  "se_command",
  "se_core",
+ "se_debug",
  "se_ecs",
  "se_gameplay",
  "se_i18n",
  "se_input",
  "se_mcp",
  "se_mods",
+ "se_nav",
  "se_net",
  "se_physics",
  "se_pixel",
  "se_platform",
+ "se_populate",
  "se_render",
  "se_render2d",
  "se_resources",
@@ -1454,6 +1487,7 @@ dependencies = [
  "se_collab",
  "se_command",
  "se_core",
+ "se_debug",
  "se_deploy",
  "se_ecs",
  "se_gameplay",
@@ -1674,6 +1708,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "event-listener-strategy"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
+dependencies = [
+ "event-listener",
+ "pin-project-lite",
+]
+
+[[package]]
 name = "extended"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1874,7 +1918,10 @@ version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28aadd44bf60a243dd4f49b467a5ff30fee9e4dbaed326795d433ffa8a561730"
 dependencies = [
+ "fastrand",
  "futures-core",
+ "futures-io",
+ "parking",
  "pin-project-lite",
 ]
 
@@ -2790,6 +2837,22 @@ dependencies = [
  "euclid",
  "polycool",
  "smallvec",
+]
+
+[[package]]
+name = "launcher"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam 0.34.3",
+ "se_community",
+ "se_core",
+ "se_lobby",
+ "se_render",
+ "se_ui",
+ "serde",
+ "serde_json",
+ "winit",
 ]
 
 [[package]]
@@ -4849,16 +4912,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_community"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "se_core"
 version = "0.1.0"
 dependencies = [
  "bevy_ecs",
+ "bevy_tasks",
  "glam 0.34.3",
  "rayon",
  "se_ecs",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_debug"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "image 0.25.9",
+ "se_platform",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "tracing-tracy",
 ]
 
 [[package]]
@@ -4999,7 +5088,9 @@ dependencies = [
  "se_character",
  "se_cine",
  "se_command",
+ "se_community",
  "se_core",
+ "se_debug",
  "se_deploy",
  "se_ecs",
  "se_gamegen",
@@ -5009,12 +5100,14 @@ dependencies = [
  "se_input",
  "se_nav",
  "se_pixel",
+ "se_platform",
  "se_populate",
  "se_proc",
  "se_render",
  "se_resources",
  "se_script",
  "se_shader",
+ "se_store",
  "se_terrain",
  "se_tilemap",
  "se_ui",
@@ -5034,9 +5127,14 @@ name = "se_mods"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bevy_ecs",
  "ed25519-dalek",
  "getrandom 0.2.17",
+ "mlua",
  "se_build",
+ "se_core",
+ "se_ecs",
+ "se_script",
  "semver",
  "serde",
  "serde_json",
@@ -5129,6 +5227,8 @@ dependencies = [
 name = "se_platform"
 version = "0.1.0"
 dependencies = [
+ "bevy_ecs",
+ "serde",
  "steamworks",
  "thiserror 2.0.21",
 ]
@@ -5168,6 +5268,7 @@ dependencies = [
 name = "se_render"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "bytemuck",
  "glam 0.34.3",
@@ -5249,6 +5350,20 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+]
+
+[[package]]
+name = "se_store"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_gameplay",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5490,6 +5605,7 @@ dependencies = [
  "se_combat",
  "se_command",
  "se_core",
+ "se_debug",
  "se_deploy",
  "se_ecs",
  "se_gameplay",
@@ -5532,6 +5648,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.2",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "sharded-slab"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
+dependencies = [
+ "lazy_static",
 ]
 
 [[package]]
@@ -6438,6 +6563,48 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
+name = "tracing-subscriber"
+version = "0.3.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
+dependencies = [
+ "sharded-slab",
+ "thread_local",
+ "tracing-core",
+]
+
+[[package]]
+name = "tracing-tracy"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b326790213b869d948a5d1ea56472ed5b20c7cefde07684ee35d6b7a980fef1"
+dependencies = [
+ "tracing-core",
+ "tracing-subscriber",
+ "tracy-client",
+]
+
+[[package]]
+name = "tracy-client"
+version = "0.19.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35acccc9485dbf035f1c6d5b73125e5c31141e8e4a7b7af0cfa5004fcd186db2"
+dependencies = [
+ "once_cell",
+ "tracy-client-sys",
+]
+
+[[package]]
+name = "tracy-client-sys"
+version = "0.31.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "971f90be8b682a04fb4df866413f0d39bf9ea64876df726e076e8e1450821872"
+dependencies = [
+ "cc",
+ "windows-targets",
+]
 
 [[package]]
 name = "tree_magic_mini"
