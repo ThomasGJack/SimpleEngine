@@ -402,7 +402,7 @@ Principes communs au bloc :
 
 ## Bloc S — Technologies maison : personnages et animation
 
-### [ ] Phase 77 — Figure (créateur de personnage réaliste)
+### [x] Phase 77 — Figure (créateur de personnage réaliste)
 - **Livrables :** morphologie complète, visage par curseurs et mélanges, peau (pores, rides, maquillage), cheveux par mèches, yeux et dents réalistes, LOD automatiques ; étend le créateur de la phase 32 ; personnages créés par l'IA depuis une description.
 - **Validé si :** 50 personnages réalistes tous différents générés par l'IA, sauvegardés et rechargés.
 

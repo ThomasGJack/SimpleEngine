@@ -30,6 +30,7 @@ mod deploy;
 mod dispatch;
 mod editing;
 mod environment;
+mod figure;
 mod flow_tools;
 mod game_data;
 mod gamegen;

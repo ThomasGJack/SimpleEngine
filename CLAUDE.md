@@ -89,6 +89,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin` : tokeniseur et poids) | TOML |
 | `.seflow` | Déroulé expliqué d'un script, à côté du `.luau` | JSON |
 | `.seproc` | Graphe de génération procédurale Semis (nœuds, graine) | JSON |
+| `.sefigure` | Personnage réaliste Figure (corps, visage, peau, cheveux, yeux, dents, tenue) | JSON |
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 
