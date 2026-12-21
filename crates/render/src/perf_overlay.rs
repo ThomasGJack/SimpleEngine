@@ -418,6 +418,10 @@ pub struct PerfOverlay {
     font: Option<FontVec>,
     last_text: Option<Instant>,
     gpu: Option<OverlayGpu>,
+    /// Somme et nombre des temps GPU de la fenêtre de mesure en cours.
+    gpu_sum: (f64, u32),
+    /// Temps GPU moyen de la dernière fenêtre de mesure.
+    gpu_avg: Option<f64>,
 }
 
 impl Default for PerfOverlay {
@@ -438,6 +442,8 @@ impl PerfOverlay {
             font: None,
             last_text: None,
             gpu: None,
+            gpu_sum: (0.0, 0),
+            gpu_avg: None,
         }
     }
 
@@ -514,6 +520,15 @@ impl PerfOverlay {
     ) -> Result<(), RenderError> {
         let now = Instant::now();
         let fresh = self.clock.tick(now);
+        // Temps GPU moyenné sur la même fenêtre que les FPS (une seule image est trop bruitée).
+        if let Some(ms) = gpu_ms {
+            self.gpu_sum.0 += ms;
+            self.gpu_sum.1 += 1;
+        }
+        if fresh {
+            self.gpu_avg = (self.gpu_sum.1 > 0).then(|| self.gpu_sum.0 / f64::from(self.gpu_sum.1));
+            self.gpu_sum = (0.0, 0);
+        }
         if self.gpu.as_ref().is_none_or(|g| g.format != format) {
             self.gpu = Some(OverlayGpu::new(gpu, format));
             self.last_text = None;
@@ -534,7 +549,7 @@ impl PerfOverlay {
             let lines = overlay_lines(
                 self.title.as_deref(),
                 self.clock.sample(),
-                gpu_ms,
+                self.gpu_avg,
                 &gpu_name,
                 size,
                 &preset,
