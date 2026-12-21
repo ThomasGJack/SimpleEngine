@@ -388,6 +388,7 @@ Principes communs au bloc :
 ### [ ] Phase 73 — Maille Sylve (forêts denses)
 - **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
 - **Validé si :** une forêt dense de 1 million d'arbres en vraie géométrie, avec vent, à 60 FPS sur GPU moyen.
+- **En cours :** forêt hybride livrée (vraie géométrie Maille de près, avec vent, ombres, volume et élimination des arbres cachés ; imposteurs de la phase 21 au-delà de 60 m, `ScatterField.maille`). Mesuré sur le PC de référence (Radeon 780M intégrée, 1080p, FSR 0,67, `--example sylve -- --maille-distance 40`) : la forêt d'un million d'arbres seule tient 66 FPS au sol et 72 FPS en vol, mais avec le ciel (12,5 ms) et les ombres (9,3 ms) on tombe à 27 FPS, comme la forêt de la phase 21 dans les mêmes conditions. Reste pour cocher : ciel moins cher (idée « Voûte ») et ombres de Maille limitées aux cascades proches ; compatibilité Lueur non faite.
 
 ### [ ] Phase 74 — Alliage (matériaux en couches)
 - **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
