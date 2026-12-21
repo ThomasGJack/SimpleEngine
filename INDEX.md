@@ -43,7 +43,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `admin` (paquet `se_admin`) | Administration : rôles, sanctions, historique (rollback), alertes Discord, métriques Prometheus, console web | 39 | Phase 39 faite |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16 | Phase 16 faite |
 | `debug` (paquet `se_debug`) | Profileur CPU/GPU, Tracy (feature `tracy`), rapports de crash `.secrash`, golden images, régressions de perf `.seperf` | 63 | Phase 63 faite |
-| `character` (paquet `se_character`) | Personnages modulaires (sans GPU) : catalogue, `Character` / `.secharacter`, lip sync, réglage `Cloth` | 32 | Phase 32 faite |
+| `character` (paquet `se_character`) | Personnages modulaires (sans GPU) : catalogue, `Character` / `.secharacter`, lip sync, réglage `Cloth` ; `Figure` / `.sefigure` (personnage réaliste) | 32, 77 | Phases 32 et 77 faites |
 | `cloth` (paquet `se_cloth`) | Tissu simulé : énergie + NeDO (poids réels) ou repli classique, CPU (référence) et WGSL | 32 | Phase 32 faite |
 | `shard` (paquet `se_shard`) | Sharding : zones sur plusieurs serveurs, transferts invisibles, fantômes, instances | 34 | Phase 34 faite (`.secluster`, hystérésis, fantômes, instances à la demande, 6 outils MCP) |
 | `gameplay` (paquet `se_gameplay`) | Gameplay prêt à l'emploi des ressources officielles : transactions atomiques, actions = fonctions Luau = outils MCP | 48–54 | Phases 48-49 faites (inventaire, fabrication, boutiques, échanges, grand livre + audit ; quêtes, dialogues, compétences, métiers) |
@@ -775,6 +775,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `get_lueur` | `crates/mcp/src/render.rs` | 70 |
 | `crowd_settings_get`, `crowd_settings_set`, `crowd_stats`, `crowd_spawn_test`, `crowd_set_friends` | `crates/mcp/src/crowd.rs` | 33 |
 | `character_list_parts`, `character_create`, `character_set`, `character_randomize`, `character_save` (`Command::WriteFile`), `character_preview` (PNG), `cloth_attach`, `cloth_set_params`, `lipsync_say` | `crates/mcp/src/character.rs` | 32 |
+| `figure_create` (description en français), `figure_set` (Figure + Character en un undo), `figure_save` (`Command::WriteFile`), `figure_lods` (+ carte de peau PNG) | `crates/mcp/src/figure.rs` | 77 |
 | `list_shards`, `shard_metrics`, `create_instance`, `close_instance`, `transfer_player`, `set_layer` | `crates/server/src/shard_tools.rs` | 34 |
 | `audio_probe`, `audio_map`, `list_audio_options`, `set_music_state`, `request_music` | `crates/mcp/src/audio.rs` | 55 |
 | `world_partition`, `world_open_map`, `world_status` (aperçu PNG), `world_set_source`, `world_add_interior`, `world_create_instance`, `world_list_maps` | `crates/mcp/src/world.rs` | 27 |
@@ -840,6 +841,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.seperf` (JSON, référence de perf) | `se_debug::PerfBaseline::load` | `PerfBaseline::save` | `crates/debug/src/perf.rs` |
 | `golden/<nom>.png` + `.json` | `se_debug::golden::check_file` | outil `golden_capture` | `crates/debug/src/golden.rs`, `crates/mcp/src/debug.rs` |
 | `.secharacter` (JSON, `version` 1) | `se_character::Character::from_file` | `Character::to_pretty_json` (outil `character_save`) | `crates/character/src/character.rs` |
+| `.sefigure` (JSON, `version` 1) | `se_character::Figure::from_file` | `Figure::to_pretty_json` (outil `figure_save`) | `crates/character/src/figure.rs` |
 | `characters/catalog.json` (`version` 1) | `se_character::Catalog::load` | `tools/blender/personnage_pieces.py` | `crates/character/src/catalog.rs` |
 | `.senedo` (poids NeDO : en-tête JSON versionné + f32) | `se_cloth::NedoWeights::from_file` | `tools/nedo/convert.py` | `crates/cloth/src/nedo.rs` |
 | `.sekit` (kit modulaire, JSON, `version`) | `se_populate::Kit::from_json` | `Kit::to_json` (+ `default_kit_models` pour les `.glb`) | `crates/populate/src/kit.rs` |
@@ -970,17 +972,18 @@ Test de validation : `crates/collab/tests/two_editors.rs`.
 | `perf` | `crates/debug/src/perf.rs` | `PerfBaseline` (`from_samples`, `load`, `save`), `PerfMetric`, `PerfReport` (`compare`, `summary`), `PerfComparison`, `PERF_VERSION`, `PERF_EXTENSION`, `MIN_ABSOLUTE_MS`, `DEFAULT_THRESHOLD_PCT` (15) | Références `.seperf` ; régression = moyenne + seuil % et ≥ 0,05 ms |
 
 Tests : `crates/debug/tests/crash_report.rs` (panique simulée → rapport lisible), tests unitaires (golden, perf, trace Chrome valide), `crates/render/tests/offscreen.rs` (`gpu_frame_time_is_measured_when_supported`), `crates/mcp/tests/debug_tools.rs`, `crates/client/tests/golden_render.rs`.
-### character (`se_character`) — phase 32
+### character (`se_character`) — phases 32 et 77
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| racine | `crates/character/src/lib.rs` | `register_character_components` (« Character », « LipSync », « Cloth »), `install_character` (+ système `advance_lipsync`), `CharacterPreviewer`, `PreviewFn` (aperçu GPU fourni par le client, ressource non-`Send`) | Point d'entrée |
+| racine | `crates/character/src/lib.rs` | `register_character_components` (« Character », « LipSync », « Cloth », « Figure »), `install_character` (+ système `advance_lipsync`), `CharacterPreviewer`, `PreviewFn` (aperçu GPU fourni par le client, ressource non-`Send`) | Point d'entrée |
 | `catalog` | `crates/character/src/catalog.rs` | `Catalog` (`load`, `from_json`, `part`, `parts_in`, `ids_in`), `PartInfo` (`model_path`, champ `fit` : morphs ajoutés aux vêtements selon le corps), `SLOTS`, `REQUIRED_SLOTS`, `CATALOG_DIR`, `CATALOG_VERSION` | Pièces `.glb` sur l'armature commune de `personnage.glb` |
 | `character` | `crates/character/src/character.rs` | `Character` (composant + `.secharacter` : `random`, `validate`, `patched`, `available_morphs`, `draw_parts`, `from_file`, `to_pretty_json`), `Proportions`, `PartDraw`, `Rng`, `parse_hex`, `color_key`, `COLOR_KEYS`, `MOUTH_MORPHS`, `PROPORTION_RANGE`, `CHARACTER_VERSION`, `CHARACTER_EXTENSION` | Description modulaire, tirage déterministe, fusion partielle validée (erreurs avec les choix possibles) |
 | `lipsync` | `crates/character/src/lipsync.rs` | `LipSync` (`from_text`, `from_amplitude`, `weights_at`, `current_weights`, `duration`, `finished`), `Viseme`, `VisemeKey`, `phonemes_fr`, `advance_lipsync` | Visèmes depuis un texte français (règles) ou l'enveloppe d'un son |
 | `cloth` | `crates/character/src/cloth.rs` | `Cloth` (`new`, `validate`), `CLOTH_SOLVERS` | Réglage d'un vêtement simulé (données ECS, simulation côté client) |
+| `figure` | `crates/character/src/figure.rs` | `Figure` (composant + `.sefigure` : `random`, `from_description`, `validate`, `patched`, `face_values`, `to_character`, `lods`, `base_strands`, `hair_strands`, `skin_map`, `fingerprint`, `from_file`, `to_pretty_json`), `Face`, `Skin`, `Makeup`, `Hair`, `Eyes`, `Teeth`, `FigureLod`, `HairStrand`, `DescriptionReport`, `BODY_SLIDERS`, `FACE_SLIDERS`, `FACE_PRESETS`, `HAIR_STYLES`, `BEARD_STYLES`, `OUTFIT_SLOTS`, `FIGURE_VERSION`, `FIGURE_EXTENSION` | Phase 77 : personnage réaliste (morphologie, visage par curseurs et mélanges, peau, cheveux par mèches, yeux, dents, LOD automatiques), créé depuis une description en français ; rendu par le `Character` déduit |
 
-Tests : `crates/character/tests/catalog.rs`.
+Tests : `crates/character/tests/catalog.rs`, `crates/character/tests/figure.rs` (**validation phase 77** : 50 Figures différentes depuis des descriptions, sauvegardées et relues).
 
 ### cloth (`se_cloth`) — phase 32
 
