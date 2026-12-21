@@ -44,6 +44,7 @@ fn mod_adds_a_car_and_replaces_a_texture_without_touching_the_pak() {
         out: root.join("dist"),
         steam: false,
         target: None,
+        platform: None,
         runtime: Some(PathBuf::from(env!("CARGO_BIN_EXE_client"))),
         workspace,
         optimize: true,

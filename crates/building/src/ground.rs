@@ -174,9 +174,70 @@ impl GroundEditor for se_terrain::Terrain {
     }
 }
 
+/// Le relief volumique de la phase 83 : creuser retire une boule de roche sous le sol le
+/// plus haut (cuvette lisse de `depth` mètres au centre), remblayer en ajoute une.
+impl GroundEditor for se_terrain::Relief {
+    fn apply_ground_edit(&mut self, edit: &GroundEdit) {
+        if !(edit.depth.is_finite() && edit.radius.is_finite())
+            || edit.depth == 0.0
+            || edit.radius <= 0.0
+        {
+            return;
+        }
+        let top = self.ground_height(edit.x, edit.z);
+        let r = edit.radius;
+        let (mode, y) = if edit.depth > 0.0 {
+            (se_terrain::SculptMode::Subtract, top + r - edit.depth)
+        } else {
+            (se_terrain::SculptMode::Add, top - r - edit.depth)
+        };
+        let _ = self.sculpt(se_terrain::SculptOp {
+            mode,
+            shape: se_terrain::Shape::Sphere {
+                center: [edit.x, y, edit.z],
+                radius: r,
+            },
+            smooth: r * 0.25,
+        });
+    }
+
+    fn ground_height(&self, x: f32, z: f32) -> f32 {
+        self.top_height(x, z).unwrap_or(self.min[1])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relief_can_be_dug_and_filled() {
+        let mut r = se_terrain::Relief::flat(
+            "chantier",
+            glam::Vec3::new(-16.0, -16.0, -16.0),
+            glam::Vec3::new(16.0, 16.0, 16.0),
+            0.5,
+            16,
+            0.0,
+        )
+        .expect("relief");
+        r.apply_ground_edit(&GroundEdit {
+            x: 0.0,
+            z: 0.0,
+            radius: 3.0,
+            depth: 1.0,
+        });
+        let h = r.ground_height(0.0, 0.0);
+        assert!((h + 1.0).abs() < 0.2, "trou de 1 m : {h}");
+        assert!(r.ground_height(8.0, 0.0).abs() < 0.05);
+        r.apply_ground_edit(&GroundEdit {
+            x: 8.0,
+            z: 0.0,
+            radius: 3.0,
+            depth: -1.0,
+        });
+        assert!((r.ground_height(8.0, 0.0) - 1.0).abs() < 0.2);
+    }
 
     #[test]
     fn digging_lowers_the_center_smoothly() {
