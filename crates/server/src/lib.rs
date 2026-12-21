@@ -11,6 +11,7 @@ pub mod cluster;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
+pub mod mods;
 pub mod persistence;
 pub mod resources;
 pub mod shard_tools;
@@ -89,6 +90,8 @@ pub struct GameServer {
     pub admin: ServerAdmin,
     /// Monde modifiable par les joueurs (phase 29) : sauvegarde et bots bâtisseurs.
     pub building: BuildingState,
+    /// Phase 88 : mods imposés (publiés, vérifiés au handshake), s'il y en a.
+    pub mods: Option<mods::ServerModsHost>,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -243,6 +246,7 @@ impl GameServer {
             registrar: None,
             admin,
             building,
+            mods: None,
             next_tick: now,
             last_receive: now,
         })

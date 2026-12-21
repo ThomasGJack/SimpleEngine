@@ -13,11 +13,16 @@
 //! hooks du créateur, désactivation après plantages, kill switch, mode sans échec et
 //! bissection ([`bisect`]).
 //!
+//! Phase 88 (Greffe 3) : le serveur impose ses mods ([`publish_server_mods`]), le client
+//! les télécharge par hash ([`download_mods`]) et le serveur vérifie leurs empreintes au
+//! handshake ([`ModPolicy`]).
+//!
 //! Ce qui est moddable est décidé par le créateur du jeu dans la section `[mods]` du
 //! `.seproj` ([`se_build::ModsSettings`]), désactivée par défaut.
 
 mod error;
 pub mod manifest;
+pub mod net;
 pub mod order;
 pub mod package;
 pub mod patch;
@@ -29,6 +34,11 @@ pub use error::ModError;
 pub use manifest::{
     KNOWN_PERMISSIONS, MOD_EXTENSION, MOD_FORMAT_VERSION, MOD_MANIFEST, ModCompat, ModManifest,
     ModPermissions, ModSide, ModSideSection, ModSignature, is_valid_id, lenient_version,
+};
+pub use net::{
+    ClientMod, DownloadedMods, MOD_ARCHIVE_DIR, MOD_LIST_FILE, MOD_LIST_VERSION, ModPolicy,
+    ServerModEntry, ServerModList, ServerMods, cached_archive, cleanup_mod_data, download_mods,
+    fetch_mod_list, migrate_mod_data, publish_server_mods,
 };
 pub use order::{LoadOrder, load_order};
 pub use package::{

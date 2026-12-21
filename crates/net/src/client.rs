@@ -90,6 +90,8 @@ pub struct ClientOptions {
     pub account: Option<se_lobby::AccountProof>,
     /// Phase 37 : mot de passe du serveur.
     pub password: Option<String>,
+    /// Phase 88 : mods chargés, annoncés au serveur dans `hello`.
+    pub mods: Vec<crate::protocol::HelloMod>,
 }
 
 impl ClientOptions {
@@ -107,6 +109,7 @@ impl ClientOptions {
             connect_token: None,
             account: None,
             password: None,
+            mods: Vec::new(),
         }
     }
 }
@@ -783,6 +786,7 @@ impl NetClient {
                 session_token: self.options.session_token.clone(),
                 account: self.options.account.clone(),
                 password: self.options.password.clone(),
+                mods: self.options.mods.clone(),
             };
             self.client
                 .send_message(CHANNEL_RELIABLE, encode_json(&hello));

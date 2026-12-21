@@ -35,11 +35,12 @@ anyhow.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
 glam.workspace = true
+se_mods.workspace = true
+se_assets.workspace = true
 
 [dev-dependencies]
 # Phase 69 : jeu de démo buildé (.sepak) et manifeste d'assets dans le test mini_vie.
 se_build.workspace = true
-se_assets.workspace = true
 image.workspace = true
 ab_glyph.workspace = true
 glam.workspace = true

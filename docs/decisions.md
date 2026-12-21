@@ -612,3 +612,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Plantages | Toutes les erreurs d'exécution comptées (`take_tick_errors`, même répétées) ; 3 = désactivé ; témoin de lancement : un lancement interrompu donne un mode sans échec au suivant ; `bisect` coupe en deux en gardant les dépendances | Spécification de la phase ; la bissection retrouve un fautif en ⌈log₂ n⌉ + 1 lancements |
 | Versions | `MOD_API_VERSION` = 1.0.0, `[compat] api` (semver) ; table `DEPRECATED` (`events.send` → `events.emit`, retrait prévu en 2.0.0) avec un avertissement par mod | Avertir avant tout retrait |
 | Conversions totales | `total_conversion = true` dans `mod.toml` : passe outre les listes, refusé si `[mods] total_conversion = false` (défaut) | Choix validé : le créateur décide |
+
+## Greffe 3 : mods en multijoueur (phase 88)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Distribution | Le serveur écrit `mods.json` (id, version, empreinte des fichiers, SHA-256 et taille de l'archive, côté, clé) et les archives `.semod` dans un dossier servi par le serveur d'assets de la phase 12, sur le port TCP de même numéro que le port UDP du jeu ; le client télécharge par hash (`/files/<sha256>`), miroirs et CDN d'abord | Réutilise le streaming d'assets (niveau 2) ; une adresse par contenu se met en cache partout |
+| Vérification | Côté client : SHA-256 de l'archive, empreinte des fichiers et clé de l'auteur comparées à la liste ; côté serveur : `hello.mods` (id, version, empreinte) comparé au handshake par `ModPolicy` ; refus `Mods { detail }` qui nomme le mod | Le serveur reste autoritaire ; le joueur sait quel mod supprimer |
+| Par défaut | `verified_only = true` : un serveur n'impose que des mods signés ; mods client optionnels refusés sauf liste blanche `auteur.mod@sha256:…` ; aucun en partie classée (`ranked`) | Choix validé : en multijoueur, seuls les mods vérifiés sont acceptés par défaut |
+| Protocole | `PROTOCOL_VERSION` 12 → 13 : `hello.mods` (omis s'il est vide), refus `mods` | Un ancien client reçoit « mets à jour » comme avant |
+| Liste de serveurs | `ServerInfo` gagne `mods`, `mods_bytes`, `mods_url` ; étiquette « moddé » / « vanilla » | Le joueur voit la taille à télécharger avant de rejoindre |
+| Mise à jour d'un mod | Annonce de niveau 3 (`announce_update` : sauvegarde, écran, reconnexion par jeton) | Choix validé : un mod n'est pas rechargé à chaud, seules les ressources le sont |
+| Données | Composants des mods dans `Data` sous `<id>:Nom` (persistés avec le reste en PostgreSQL) ; `cleanup_mod_data` au retrait, `migrate_mod_data` pour renommer une clé | Espace de noms sans schéma de base à part |
+| Kill switch | `ServerModsHost::kill` : le mod est refusé aux nouveaux clients et ses scripts serveur s'arrêtent | Couper une faille sans redémarrer |

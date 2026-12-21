@@ -4990,6 +4990,7 @@ dependencies = [
  "ed25519-dalek",
  "getrandom 0.2.17",
  "mlua",
+ "se_assets",
  "se_build",
  "se_core",
  "se_ecs",
@@ -5000,6 +5001,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "toml",
+ "ureq",
  "zip",
 ]
 
@@ -5435,6 +5437,7 @@ dependencies = [
  "se_gameplay",
  "se_lobby",
  "se_mcp",
+ "se_mods",
  "se_nav",
  "se_net",
  "se_persist",

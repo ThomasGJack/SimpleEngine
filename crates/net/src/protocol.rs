@@ -31,8 +31,20 @@ use crate::movement::MoveInput;
 /// `fire` / `combat`) ; 9 = phase 30 (boutons dans les entrées, état de l'entité pilotée
 /// dans l'instantané) ; 10 = phase 34 (`transfer` : changement de shard invisible) ; 11 =
 /// phase 22 (`environment` : heure et météo du serveur) ; 12 = phase 36 (`chat_message` riche
-/// venu de `se_chat`, trames de voix binaires).
-pub const PROTOCOL_VERSION: u32 = 12;
+/// venu de `se_chat`, trames de voix binaires) ; 13 = phase 88 (`hello.mods` : mods du client,
+/// refus `mods`).
+pub const PROTOCOL_VERSION: u32 = 13;
+
+/// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelloMod {
+    /// Identifiant `auteur.nom`.
+    pub id: String,
+    /// Version (semver).
+    pub version: String,
+    /// Empreinte des fichiers (`sha256:<hex>`).
+    pub hash: String,
+}
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -94,6 +106,9 @@ pub enum ClientMessage {
         /// Phase 37 : mot de passe du serveur, s'il en demande un.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         password: Option<String>,
+        /// Phase 88 : mods chargés par le client (empreintes vérifiées par le serveur).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mods: Vec<HelloMod>,
     },
     /// Phase 35 : le joueur tire vers `aim` (point visé, en m) en voyant le monde au tick
     /// `render_tick` (tick fractionnaire affiché par l'interpolation). Le serveur rembobine
@@ -223,6 +238,11 @@ pub enum RejectReason {
     },
     /// Phase 37 : mot de passe absent ou faux.
     WrongPassword,
+    /// Phase 88 : mods du client différents de ceux du serveur (le détail nomme le mod).
+    Mods {
+        /// Détail.
+        detail: String,
+    },
 }
 
 impl RejectReason {
@@ -249,6 +269,7 @@ impl RejectReason {
             ),
             Self::AuthFailed { detail } => format!("Connexion à ton compte impossible : {detail}"),
             Self::WrongPassword => "Mot de passe du serveur absent ou incorrect.".to_owned(),
+            Self::Mods { detail } => format!("Mods refusés par le serveur : {detail}"),
         }
     }
 }
@@ -782,6 +803,7 @@ mod tests {
             session_token: None,
             account: None,
             password: None,
+            mods: Vec::new(),
         };
         let text = String::from_utf8(encode_json(&hello)).unwrap();
         assert_eq!(text, r#"{"hello":{"protocol_version":1,"name":"Alice"}}"#);
