@@ -582,3 +582,15 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Daltonisme | Matrice 3×3 dans le shader des sprites (fond inclus) : identique à un post-traitement car le mélange alpha est linéaire ; correction (daltonisation) pour les joueurs, simulation (Machado 2009) pour les créateurs et `screenshot` + `color_vision` | Aucun passage de rendu en plus ; l'IA vérifie la lisibilité d'un jeu sur une capture |
 | Dépendance ajoutée hors liste | `sys-locale` 0.3 (langue de l'interface Windows / macOS, sans `unsafe` dans notre code) | Windows n'expose pas la langue par variables d'environnement ; le workspace interdit `unsafe` |
 | Limites | Filtre de couleur sur l'image 2D et l'UI (pas encore sur le rendu 3D) ; pas de lecteur d'écran ; pas d'écriture de droite à gauche (aucune langue livrée n'en a besoin) | Hors des 10 langues et du rendu 2D actuel |
+
+## Phase 84 — Immersion (VR), partie 1
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Crate | `se_xr`, indépendant du rendu | Poses, stéréo, confort et réseau se testent sans casque ni GPU ; le runtime OpenXR viendra derrière l'interface `XrDevice` |
+| Casque simulé | `SimulatedHeadset` (poses et manettes réglées par le code) | Tests, IA et essais sans matériel ; même chemin de code qu'un vrai casque |
+| Manettes | Présentées à `se_input` comme une manette classique (sticks, A/B/X/Y, gâchettes, poignées) | Les actions d'`input.toml` marchent en VR sans nouveau type de liaison |
+| Réseau | Nouveau message générique `ClientMessage::Extension { kind, payload }` (protocole 13, 4 Ko au plus), lu par le module concerné | Les poses VR et le « use » passent sans que `se_net` connaisse la VR ; le serveur valide tout (autorité) |
+| Poses | Envoyées relatives à l'avatar, refusées au-delà de 2,5 m ou si non finies ; `XrRig` répliqué | Pas de téléportation par la tête ; les autres voient la tête et les mains |
+| Saisie | Sur le front montant de la poignée, objet le plus proche à portée ; « use » PC = prendre, ou donner à une main VR serrée à moins d'1 m | Échange naturel entre joueurs VR et PC, décidé au serveur |
+| OpenXR | Pas encore branché (partie 2) | Demande l'interop Vulkan avec wgpu (`unsafe` local, autorisé pour le FFI par la règle des lints) et un vrai casque pour valider |
