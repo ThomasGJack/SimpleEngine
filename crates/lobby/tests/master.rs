@@ -106,10 +106,22 @@ fn registry_expiry_and_filters() {
     assert!(err.contains("nom vide"), "{err}");
 }
 
+/// Réessaie `check` toutes les 50 ms jusqu'à ce qu'il renvoie une valeur, au plus `limit`.
+fn wait_for<T>(limit: Duration, mut check: impl FnMut() -> Option<T>) -> T {
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(value) = check() {
+            return value;
+        }
+        assert!(start.elapsed() < limit, "attente dépassée ({limit:?})");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn master_over_http_with_registrar_and_expiry() {
     let master =
-        MasterServer::start("127.0.0.1:0".parse().unwrap(), Duration::from_secs(1)).unwrap();
+        MasterServer::start("127.0.0.1:0".parse().unwrap(), Duration::from_secs(3)).unwrap();
     let http = Arc::new(UreqHttp::new(Duration::from_secs(5)));
     let client = MasterClient::new(master.url(), http.clone());
 
@@ -127,8 +139,12 @@ fn master_over_http_with_registrar_and_expiry() {
     )
     .unwrap();
 
-    std::thread::sleep(Duration::from_millis(300));
-    let all = client.list(&ServerFilter::default()).unwrap();
+    // Attente active plutôt qu'un délai fixe : sur un runner chargé, le premier battement du
+    // registrar a mis plus de 300 ms (vu sur le PC fixe pendant une CI complète).
+    let all = wait_for(Duration::from_secs(2), || {
+        let all = client.list(&ServerFilter::default()).unwrap();
+        (names(&all).len() == 3).then_some(all)
+    });
     assert_eq!(names(&all), ["Survie", "Ville RP", "Life"]);
     let rp = client
         .list(&ServerFilter {
@@ -147,9 +163,11 @@ fn master_over_http_with_registrar_and_expiry() {
     let body = http_get(&format!("{}/v1/servers?joueurs=1", master.url()));
     assert!(body.contains("paramètre « joueurs » inconnu"), "{body}");
 
-    // Les deux serveurs sans battement expirent après 1 s ; le registrar tient « Life ».
-    std::thread::sleep(Duration::from_millis(1400));
-    let alive = client.list(&ServerFilter::default()).unwrap();
+    // Les deux serveurs sans battement expirent après 3 s ; le registrar tient « Life ».
+    let alive = wait_for(Duration::from_secs(8), || {
+        let alive = client.list(&ServerFilter::default()).unwrap();
+        (names(&alive) == ["Life"] && alive.servers[0].info.players == 30).then_some(alive)
+    });
     assert_eq!(names(&alive), ["Life"]);
     assert_eq!(alive.servers[0].info.players, 30);
     assert!(registrar.status().heartbeats_ok >= 5);
