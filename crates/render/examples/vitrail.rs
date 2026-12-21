@@ -2,7 +2,9 @@
 //! croisent (verre, eau, fumée, feuillage), hors écran.
 //!
 //! `cargo run --release -p se_render --example vitrail -- [--weighted] [--low|--high]
-//! [--size 1920x1080] [--fsr 0.67] [--png image.png]`
+//! [--size 1920x1080] [--fsr 0.67] [--opaque] [--no-lueur] [--no-shadows] [--png image.png]`
+//!
+//! `--opaque` : mêmes objets opaques (comparaison du coût de la transparence).
 
 use std::time::Instant;
 
@@ -43,9 +45,16 @@ fn main() -> Result<()> {
         Quality::Medium
     };
     let mut post = PostSettings::preset(quality);
+    if has("--no-lueur") {
+        post.lueur.enabled = false;
+    }
+    if has("--no-shadows") {
+        post.shadows.enabled = false;
+    }
     if has("--weighted") {
         post.transparency.mode = TransparencyMode::Weighted;
     }
+    let opaque = has("--opaque");
     let mut renderer = OffscreenRenderer::new(w, h).context("GPU indisponible")?;
     let cube = renderer.load_model(&ModelData::cube(1.0, [1.0; 4]))?;
     let ground = renderer.load_model(&ModelData::plane(60.0, [0.35, 0.36, 0.38, 1.0]))?;
@@ -71,13 +80,19 @@ fn main() -> Result<()> {
         let color = [lcg(&mut seed), lcg(&mut seed), lcg(&mut seed)];
         let mut i =
             ModelInstance::new(cube, Mat4::from_scale_rotation_translation(scale, rot, pos));
+        let glass = lcg(&mut seed) > 0.5 && !opaque;
+        let alpha = if opaque {
+            1.0
+        } else {
+            0.15 + lcg(&mut seed) * 0.6
+        };
         i.material = Some(MaterialOverride {
-            shading: if lcg(&mut seed) > 0.5 {
+            shading: if glass {
                 ShadingModel::Glass
             } else {
                 ShadingModel::Standard
             },
-            base_color: [color[0], color[1], color[2], 0.15 + lcg(&mut seed) * 0.6],
+            base_color: [color[0], color[1], color[2], alpha],
             ..MaterialOverride::default()
         });
         instances.push(i);
@@ -103,11 +118,14 @@ fn main() -> Result<()> {
     }
     let ms = begin.elapsed().as_secs_f64() * 1000.0 / f64::from(n);
     println!(
-        "{} — {w}x{h}, préréglage {quality:?}, {upscaling:?}, 1000 transparents, {:?} : {ms:.2} ms par image ({:.0} FPS)",
+        "{} — {w}x{h}, préréglage {quality:?}, {upscaling:?}, 1000 {}, {:?} : {ms:.2} ms par image ({:.0} FPS)",
         renderer.gpu().adapter_summary(),
+        if opaque { "opaques" } else { "transparents" },
         frame.post.transparency.mode,
         1000.0 / ms
     );
+    let lueur = renderer.renderer_3d()?.lueur_stats().to_json();
+    println!("Lueur : {lueur}");
     if let Some(path) = value("--png") {
         std::fs::write(&path, renderer.render_3d(&frame)?.to_png()?)?;
         println!("image : {path}");
