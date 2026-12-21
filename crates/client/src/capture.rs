@@ -3,7 +3,7 @@
 use glam::{Vec2, Vec3};
 use se_assets::SyncReport;
 use se_core::Engine;
-use se_mcp::ScreenshotRequest;
+use se_render::ScreenshotRequest;
 use se_render::{Camera2d, OffscreenRenderer, TextureFilter};
 
 use crate::view::{SceneTextures, collect_sprites, load_image, sprite_bounds};
