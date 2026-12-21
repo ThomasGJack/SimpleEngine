@@ -127,6 +127,12 @@ impl VehicleControls {
     }
 }
 
+/// Mouvement imposé de l'extérieur (trajet `se_trail` rejoué, cinématique) : le pas fixe
+/// des véhicules laisse l'entité telle quelle (ni physique, ni bot) tant que ce marqueur
+/// est présent. Jamais sauvegardé : posé et retiré par le système qui pilote l'entité.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ScriptedMotion;
+
 /// Bot conducteur (côté serveur) : va de point en point au hasard dans sa zone, de façon
 /// déterministe (graine). Sert à la montée en charge et à peupler le monde.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
