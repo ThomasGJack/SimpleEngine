@@ -79,7 +79,9 @@ impl GpuContext {
             let mut desc = wgpu::DeviceDescriptor {
                 label: Some("se_render.device"),
                 // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.
-                required_features: base_features,
+                // Phase 63 : horodatages GPU (profileur) quand l'adaptateur les gère.
+                required_features: base_features
+                    | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
                 required_limits: base_limits.clone(),
                 ..Default::default()
             };
