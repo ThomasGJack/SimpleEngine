@@ -165,6 +165,38 @@ impl LueurLayout {
     }
 }
 
+/// Phase 97 : période de mise à jour de chaque cascade pour l'image `frame` (0 = sautée).
+///
+/// Sans répartition, toutes les cascades sont mises à jour (période 1). Avec, la cascade 0
+/// l'est à chaque image, la cascade 1 une image sur 2 (images impaires) et la cascade 2 une
+/// sur 4 (images ≡ 2 mod 4) : les deux ne tombent jamais sur la même image, le coût par
+/// image reste régulier. Une cascade qui a glissé (`moved`) est mise à jour tout de suite.
+#[must_use]
+pub fn spread_periods(
+    frame: u32,
+    spread: bool,
+    moved: &[bool],
+) -> [u32; LUEUR_MAX_CASCADES as usize] {
+    let mut periods = [1u32; LUEUR_MAX_CASCADES as usize];
+    if !spread {
+        return periods;
+    }
+    for (c, period) in periods.iter_mut().enumerate() {
+        let p = 1u32 << c.min(2);
+        let turn = match c {
+            0 => true,
+            1 => frame % 2 == 1,
+            _ => frame % 4 == 2,
+        };
+        *period = if turn || moved.get(c).copied().unwrap_or(true) {
+            p
+        } else {
+            0
+        };
+    }
+    periods
+}
+
 /// État de Lueur après la dernière image (outil MCP `get_lueur`, éditeur).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LueurStats {
@@ -194,6 +226,9 @@ pub struct LueurStats {
     pub blend: f32,
     /// Itérations de la dernière image (1 en continu, plus pour une capture isolée).
     pub iterations: u32,
+    /// Phase 97 : cascades mises à jour par la dernière image (les autres attendent leur
+    /// tour quand le travail est réparti sur plusieurs images).
+    pub cascades_updated: u32,
 }
 
 impl LueurStats {
@@ -226,6 +261,7 @@ impl LueurStats {
             "rebuilt_last_frame": self.rebuilt_last_frame,
             "blend": self.blend,
             "iterations": self.iterations,
+            "cascades_updated": self.cascades_updated,
         })
     }
 }
@@ -983,10 +1019,11 @@ impl LueurRenderer {
         eye: Vec3,
         light: &LueurLight,
         (instances, spheres): (&[&ModelInstance], &[crate::three::cull::Sphere]),
-        timing: (f32, bool),
+        timing: (f32, bool, bool),
         tlas: Option<&wgpu::Tlas>,
     ) -> bool {
-        let (dt, continuous) = timing;
+        // Phase 97 : `spread` répartit les cascades lointaines sur plusieurs images.
+        let (dt, continuous, spread) = timing;
         let device = &gpu.device;
         let created = self.res.is_none();
         if created {
@@ -1192,12 +1229,31 @@ impl LueurRenderer {
             points[i * 2] = pos.extend(*range).to_array();
             points[i * 2 + 1] = color.extend(0.0).to_array();
         }
+        // Phase 97 : période de mise à jour de chaque cascade (0 = sautée cette image).
+        // Une cascade qui vient de glisser (nouvelles sondes) est toujours mise à jour.
+        let moved: Vec<bool> = layout
+            .cascades
+            .iter()
+            .enumerate()
+            .map(|(c, cascade)| {
+                self.layout
+                    .as_ref()
+                    .and_then(|l| l.cascades.get(c))
+                    .is_none_or(|old| old.base != cascade.base || old.voxel != cascade.voxel)
+            })
+            .collect();
+        let periods = spread_periods(self.frame, spread && partial, &moved);
         let mut cascades = [[0.0f32; 4]; 3];
         let mut bases = [[0i32; 4]; 3];
         for (c, cascade) in layout.cascades.iter().enumerate() {
             cascades[c] = cascade.origin.extend(cascade.voxel).to_array();
-            bases[c] = cascade.base.extend(1).to_array();
+            bases[c] = cascade.base.extend(periods[c] as i32).to_array();
         }
+        let updated = periods
+            .iter()
+            .take(layout.cascades.len())
+            .filter(|p| **p > 0)
+            .count() as u32;
         let mut flags = 1u32;
         if settings.reflections {
             flags |= 2;
@@ -1426,8 +1482,9 @@ impl LueurRenderer {
                 .iter()
                 .map(|c| (c.origin, c.voxel))
                 .collect(),
-            probes: probe_count,
-            rays_per_frame: probe_count * settings.rays_per_probe * iterations,
+            probes: PROBES_PER_CASCADE * updated,
+            rays_per_frame: PROBES_PER_CASCADE * updated * settings.rays_per_probe * iterations,
+            cascades_updated: updated,
             fields: self.fields.iter().filter(|f| f.is_some()).count() as u32,
             instances: if rebuilt {
                 splat_instances
@@ -1603,6 +1660,32 @@ mod tests {
         assert!(std::mem::size_of::<LueurParams>() as u64 <= PARAM_STRIDE);
         assert_eq!(std::mem::size_of::<SplatRaw>(), 192);
         assert_eq!(ATLAS_SIZE, (1024, 384));
+    }
+
+    #[test]
+    fn spread_staggers_far_cascades() {
+        let calm = [false; 3];
+        // Sans répartition : tout à chaque image.
+        assert_eq!(spread_periods(7, false, &calm), [1, 1, 1]);
+        // Avec : cascade 0 toujours, 1 aux images impaires, 2 aux images ≡ 2 mod 4.
+        let plan: Vec<_> = (0..8).map(|f| spread_periods(f, true, &calm)).collect();
+        assert_eq!(plan[0], [1, 0, 0]);
+        assert_eq!(plan[1], [1, 2, 0]);
+        assert_eq!(plan[2], [1, 0, 4]);
+        assert_eq!(plan[3], [1, 2, 0]);
+        // Jamais plus de deux cascades par image : le coût reste régulier.
+        for p in &plan {
+            assert!(p.iter().filter(|x| **x > 0).count() <= 2);
+        }
+        // Chaque cascade est mise à jour en moyenne une fois par période.
+        for c in 0..3 {
+            let updates = plan.iter().filter(|p| p[c] > 0).count();
+            assert_eq!(updates, 8 >> c);
+        }
+        // Une cascade qui glisse est mise à jour tout de suite (nouvelles sondes).
+        assert_eq!(spread_periods(0, true, &[false, true, true]), [1, 2, 4]);
+        // Cascade absente de la liste (première image) : mise à jour.
+        assert_eq!(spread_periods(0, true, &[]), [1, 2, 4]);
     }
 
     #[test]

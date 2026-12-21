@@ -87,9 +87,9 @@ pub use nature::{
     sun_transmittance,
 };
 pub use post::{
-    AntiAliasing, Bloom, ColorGrading, ContactShadows, Culling, DepthOfField, EFFECT_NAMES,
-    Exposure, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality, Reflections,
-    ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
+    EFFECT_NAMES, Exposure, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality,
+    Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use raytrace::PathTraceSettings;
