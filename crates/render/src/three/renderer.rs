@@ -2545,7 +2545,8 @@ impl Renderer3d {
     }
 
     /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
-    /// détail, ni structure de rayons, ni champ de Lueur, et peut réutiliser un emplacement ;
+    /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
+    /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
     /// il reste toujours en mémoire vidéo (phase 94).
     fn upload_model(
         &mut self,
@@ -2577,14 +2578,21 @@ impl Renderer3d {
         } else {
             let images: Vec<&ImageData> = model.images.iter().collect();
             let (textures, materials) = self.upload_materials(gpu, model, &images)?;
-            let meshes = self.upload_meshes(gpu, model, &morph_names, materials.len())?;
+            let mut meshes = self.upload_meshes(gpu, model, &morph_names, materials.len())?;
+            if !normal {
+                // Les rayons ne lisent pas la palette : couleur moyenne du carré.
+                let color = hlod::mean_color(model);
+                for mesh in &mut meshes {
+                    mesh.base_color = color;
+                }
+            }
             (textures, materials, meshes)
         };
         let id = match kind {
             UploadKind::Hlod(Some(slot)) if (slot.0 as usize) < self.models.len() => slot,
             _ => ModelId(self.models.len() as u32),
         };
-        if let Some(rt) = self.rt.as_mut().filter(|_| normal) {
+        if let Some(rt) = self.rt.as_mut() {
             // Maillages statiques seulement : squelette et blend shapes gardent la carte d'ombre.
             for (index, mesh) in model.meshes.iter().enumerate() {
                 if mesh.skin.is_empty() && mesh.morph_targets.is_empty() && !mesh.indices.is_empty()
@@ -3065,6 +3073,12 @@ impl Renderer3d {
         } else {
             dt * 1000.0
         };
+        // Image isolée (capture MCP, rendu hors écran) : même numéro d'image à chaque fois,
+        // sinon le bruit qui en dépend (ombres douces, Myriade, gigue) change d'une capture à
+        // l'autre selon le nombre d'images rendues avant (~520 px d'écart en 480×270 sur RTX).
+        if !frame.continuous {
+            self.post.reset_frame_index();
+        }
         let budget_level = if frame.continuous {
             self.budget.update(&settings.budget, measured, dt)
         } else {
@@ -5818,6 +5832,16 @@ impl Renderer3d {
         };
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut compacted = false;
+        // Groupe 0 relié seulement quand il change : à chaque liaison de la TLAS, wgpu
+        // revérifie toutes ses instances à l'envoi (105 ms par image à 200 000 objets).
+        let offset = [slot_offset(MAIN_VIEW)];
+        let mut scene_bound: Option<bool> = None;
+        let mut bind_scene = |pass: &mut wgpu::RenderPass<'_>, rt: Option<&wgpu::BindGroup>| {
+            if scene_bound != Some(rt.is_some()) {
+                pass.set_bind_group(0, rt.unwrap_or(&self.groups.scene), &offset);
+                scene_bound = Some(rt.is_some());
+            }
+        };
         for (index, g) in groups
             .iter()
             .enumerate()
@@ -5873,12 +5897,6 @@ impl Renderer3d {
                 }
                 _ => None,
             };
-            let offset = [slot_offset(MAIN_VIEW)];
-            pass.set_bind_group(
-                0,
-                rt.map_or(&self.groups.scene, |(group, _)| group),
-                &offset,
-            );
             let set = match rt {
                 Some((_, set)) => set,
                 None => g
@@ -5900,6 +5918,7 @@ impl Renderer3d {
                 let Some(material) = model.materials.get(mesh.material) else {
                     continue;
                 };
+                bind_scene(pass, rt.map(|(group, _)| group));
                 pass.set_bind_group(1, material, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -5910,14 +5929,9 @@ impl Renderer3d {
                 });
                 draw(pass, mesh_index, mesh.index_count);
                 if g.outline && !transparent {
-                    if rt.is_some() {
-                        pass.set_bind_group(0, &self.groups.scene, &offset);
-                    }
+                    bind_scene(pass, None);
                     pass.set_pipeline(if skinned { outline_skinned } else { outline });
                     draw(pass, mesh_index, mesh.index_count);
-                    if let Some((group, _)) = rt {
-                        pass.set_bind_group(0, group, &offset);
-                    }
                 }
             }
         }

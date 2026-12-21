@@ -41,7 +41,7 @@ Une IA intégrée, pilotée via le protocole **MCP**, prend en charge la techniq
 | **2D et 3D de qualité** | Pixel art, 2.5D ou 3D réaliste : rendu HDR sur `wgpu`, PBR, éclairage global dynamique, géométrie virtualisée, ciel, météo, eau et styles stylisés. |
 | **Mises à jour à chaud** | Scripts Luau rechargés sans déconnexion, ressources diffusées en arrière-plan, moteur mis à jour avec reconnexion automatique des joueurs. |
 | **IA embarquée pour les PNJ** | Des réseaux de quelques milliers de paramètres (`.sebrain`), entraînables et déterministes, exécutés sur le CPU du serveur sans service externe. |
-| **Plateformes** | Windows, Linux, macOS et Steam Deck, fonctions Steam intégrées. Jeu dans le navigateur en cours de finalisation, mobile en préparation. |
+| **Plateformes** | Windows, Linux, macOS, Steam Deck et navigateur web, fonctions Steam intégrées. Mobile en préparation. |
 
 ## Galerie
 
@@ -131,7 +131,7 @@ Captures réalisées directement dans SimpleEngine, sans retouche.
 - Personnages : animation avancée, créateur, tissu, foules, ragdoll actif.
 - Monde ouvert : terrain, streaming par tuiles, navigation, construction par les joueurs, véhicules.
 - Physique 2D et 3D déterministe (`rapier`), audio spatial et musique dynamique (`kira`).
-- Mods : kit de création, format `.semod` et API Luau isolée avec permissions.
+- Mods : kit de création, format `.semod`, API Luau isolée avec permissions, compatibles multijoueur ([guide](https://github.com/ThomasGJack/SimpleEngine/wiki/Mods)).
 </details>
 
 ## Performances

@@ -705,3 +705,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Scènes | Lecture en une passe : entités gardées en texte brut (`RawValue`, feature `raw_value` de `serde_json`), composants décodés en parallèle par le registre (`decode`, sans le monde), puis posés dans l'ordre du fichier ; format `.sescene` inchangé | ×5 sur la ville de la démo ; même résultat, même tout-ou-rien, mêmes messages d'erreur |
 | Cache des assets préparés | Textures PNG décodées rangées en RGBA + zstd niveau 1 (`<empreinte>.seprep`, format interne binaire) dans `<cache du jeu>/prepared`, à côté des extractions `.sepak` (pas dedans : la purge des versions ne le vide pas) ; seulement au-delà de 16 Kio ; toute erreur du cache = décodage normal | Relire des pixels zstd est ~4× plus rapide que redécoder le PNG ; un asset modifié change d'empreinte |
 | Dépendances ajoutées hors liste | `rayon` 1 (réserve de fils) ; `stats_alloc` 0.1 (dev seulement) | Standard de fait en Rust ; aucun `unsafe` dans notre code |
+
+## Roadmap par système (phases 110 à 148) — 2026-12-21
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Langage des briques | Tout en Rust ; une brique existante n'est reprise que si elle est en Rust, très bonne et modifiable pour SE | Choix du mainteneur |
+| Exceptions non Rust | Luau (C++) pour les scripts ; DLL Steam et Tracy en option ; pilotes et bibliothèques du système | Pas d'équivalent Rust éprouvé pour Luau ; Valve ne fournit que sa DLL |
+| Briques C à remplacer | `zstd`, `ring` / `aws-lc` : phase 148, seulement si l'équivalent Rust est aussi rapide et aussi sûr | La règle ne doit pas coûter en débit ni en sécurité |
+| Moteur physique | `rapier` gardé, modifié si besoin : réglages et points d'extension d'abord, copie modifiée ensuite, chaque changement noté ici | Rust, déterministe, multicœur depuis 0.35 ; une copie oblige à reporter les mises à jour |
+| Logique multicœur | Autorisée par les phases 112 et 117 si le résultat reste identique au bit près avec 1 ou N fils ; d'ici là, un seul fil | Garde la règle du déterminisme |
+| Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
+| Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
+| Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |

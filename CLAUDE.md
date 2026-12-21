@@ -63,6 +63,8 @@ Conventions : Y vers le haut, 1 unité = 1 mètre. Assets : PNG, OGG, .glb.
 
 Ajouter une dépendance hors de cette liste : le signaler et le justifier dans la PR.
 
+**Tout en Rust :** une brique existante n'est reprise que si elle est en Rust, très bonne et modifiable pour SE. Exceptions dans `docs/decisions.md` (Luau, Steam, Tracy).
+
 ## 5. Organisation
 
 - Bibliothèques : `crates/<nom>`, paquet `se_<nom>` (ex. `se_core`, `se_render`). Binaires courts : `editor`, `client`, `server`, `simpleengine-setup` (installeur).

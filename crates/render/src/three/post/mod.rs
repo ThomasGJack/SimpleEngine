@@ -615,6 +615,12 @@ impl PostProcessor {
         self.frame_index
     }
 
+    /// Remet le numéro d'image à 0 : une image isolée (capture) ne dépend ainsi pas du
+    /// nombre d'images rendues avant elle (gigue, bruit des ombres et de Myriade).
+    pub(crate) fn reset_frame_index(&mut self) {
+        self.frame_index = 0;
+    }
+
     /// Clé de la LUT chargée (chemin), `None` sans LUT.
     pub fn lut_key(&self) -> Option<&str> {
         self.lut_key.as_deref()
