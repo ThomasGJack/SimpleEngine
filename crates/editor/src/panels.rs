@@ -39,6 +39,8 @@ mod pantin;
 mod semis;
 pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
+mod mods;
+pub use mods::ModsPanel;
 
 /// Panneaux ancrables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +77,8 @@ pub enum Tab {
     Semis,
     /// Phase 80 : animer un personnage (clips `.seclip`, Pantin).
     Pantin,
+    /// Phase 86 : ce qui est moddable (Greffe).
+    Mods,
 }
 
 impl Tab {
@@ -96,6 +100,7 @@ impl Tab {
             Self::UiEditor => "Éditeur d'UI",
             Self::Semis => "Semis",
             Self::Pantin => "Pantin",
+            Self::Mods => "Mods",
         }
     }
 }
@@ -115,6 +120,7 @@ pub fn default_layout() -> DockState<Tab> {
         Tab::UiEditor,
         Tab::Semis,
         Tab::Pantin,
+        Tab::Mods,
     ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
@@ -229,6 +235,8 @@ pub struct EditorUi {
     pub semis: SemisPanel,
     /// Panneau « Pantin » (phase 80).
     pub pantin: PantinPanel,
+    /// Panneau « Mods » (phase 86).
+    pub mods: ModsPanel,
     /// Palette de commandes (Ctrl+K).
     pub palette: CommandPalette,
     /// Outil de transformation du viewport (Q / W / E / R).
@@ -285,6 +293,7 @@ impl Default for EditorUi {
             ui_editor: UiEditorPanel::default(),
             semis: SemisPanel::default(),
             pantin: PantinPanel::default(),
+            mods: ModsPanel::default(),
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
@@ -1128,6 +1137,7 @@ impl TabViewer for Viewer<'_> {
             Tab::UiEditor => self.ui_editor_ui(ui),
             Tab::Semis => self.semis_ui(ui),
             Tab::Pantin => self.pantin_ui(ui),
+            Tab::Mods => self.mods_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
                     if ui

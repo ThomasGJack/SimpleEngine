@@ -82,6 +82,58 @@ impl GameSource {
         pak.is_file().then_some(pak)
     }
 
+    /// Phase 86 : pose les mods de `mods_dir` (défaut : `mods/` à côté de l'exe) sur les
+    /// assets du jeu, si le jeu les accepte. Un mod invalide est refusé avec sa raison ; un
+    /// conflit entre deux mods bloque le lancement.
+    ///
+    /// Renvoie les lignes à afficher dans la console.
+    ///
+    /// # Errors
+    /// Conflit de patchs, dépendances en boucle, cache impossible à écrire.
+    pub fn apply_mods(&mut self, mods_dir: Option<&Path>) -> Result<Vec<String>> {
+        let dir = match mods_dir {
+            Some(d) => d.to_path_buf(),
+            None => match std::env::current_exe()
+                .ok()
+                .and_then(|e| e.parent().map(|p| p.join("mods")))
+            {
+                Some(d) => d,
+                None => return Ok(Vec::new()),
+            },
+        };
+        if se_mods::find_mods(&dir).is_empty() {
+            return Ok(Vec::new());
+        }
+        let cache = paths::cache_dir(&self.project.executable_name()).join("mods");
+        let game = se_mods::GameInfo::from_project(&self.project);
+        let activation = se_mods::activate(
+            &self.assets,
+            &game,
+            &dir,
+            &cache,
+            se_mods::LoadPolicy::default(),
+        )
+        .map_err(|e| anyhow::anyhow!("mods : {e} (lancer avec --no-mods pour jouer sans mods)"))?;
+        let mut lines: Vec<String> = activation
+            .refused
+            .iter()
+            .map(|r| format!("mod « {} » refusé : {}", r.id, r.reason))
+            .collect();
+        lines.push(activation.summary());
+        if !activation.active.is_empty() {
+            let start = self
+                .scene
+                .strip_prefix(&self.assets)
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|_| PathBuf::from(&self.project.start_scene));
+            self.assets = activation.assets.clone();
+            self.scene = self.assets.join(start);
+            self.origin
+                .push_str(&format!(", mods posés dans « {} »", self.assets.display()));
+        }
+        Ok(lines)
+    }
+
     /// Configuration de la plateforme pour ce jeu.
     #[must_use]
     pub fn platform_config(&self) -> PlatformConfig {
