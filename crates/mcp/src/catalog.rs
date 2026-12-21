@@ -181,6 +181,11 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("catalogue", &["find_tools", "tool_coverage"]),
     (
+        "boutique",
+        &["store_list_items", "store_add_item", "store_purchase"],
+    ),
+    ("communauté", &["post_news"]),
+    (
         "debug et performance",
         &[
             "profile_start",
