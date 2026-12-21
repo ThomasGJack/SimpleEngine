@@ -437,7 +437,7 @@ Principes communs au bloc :
 - **Livrables :** graphes de nœuds procéduraux (éditeur visuel), exécution déterministe au serveur, graphes écrits par l'IA ; outils MCP dédiés, un par contenu : `proc_terrain` (montagnes, îles, canyons, plaines), `proc_forest` (essences, densité, clairières, lisières), `proc_maze` (labyrinthe 2D ou 3D, taille, difficulté, sorties), `proc_dungeon` (salles, couloirs, étages, portes et clés), `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d` (tilemaps), et `proc_graph_run` pour enchaîner un graphe complet ; graine pour retrouver le même résultat, capture d'aperçu, tout passe par `Command` (annulable). S'appuie sur la phase 26 (terrain) et la phase 28 (végétation, villes).
 - **Validé si :** depuis un seul texte (« île avec forêt, un labyrinthe et un donjon sous la montagne »), l'IA génère la zone par MCP et la vérifie par capture ; la même graine redonne le même monde.
 
-### [ ] Phase 83 — Relief (terrain en maillage)
+### [x] Phase 83 — Relief (terrain en maillage)
 - **Livrables :** terrain en maillage avec surplombs, arches, falaises verticales et tunnels, sculpture volumique, streaming par tuiles (phase 27), conversion depuis une heightmap (phase 26), compatible navigation et construction.
 - **Validé si :** une région de 4 km² avec arches et surplombs sculptés, traversable à pied et en véhicule sans trou ni saccade.
 
