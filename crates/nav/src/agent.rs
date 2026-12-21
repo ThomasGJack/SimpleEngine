@@ -14,7 +14,7 @@ use bevy_ecs::query::{Changed, Or, QueryState, With, Without};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
-use se_core::{Engine, FixedStep};
+use se_core::{Engine, FixedStep, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use serde::{Deserialize, Serialize};
 
@@ -410,6 +410,8 @@ struct Snap {
     entity: Entity,
     id: u64,
     pos: Vec2,
+    /// Ticks à simuler ce tick (LOD de simulation, phase 99) : 0 = attendre.
+    ticks: u32,
 }
 
 /// Grille de hachage spatial triée (déterministe) pour la séparation.
@@ -492,6 +494,56 @@ fn pick_destination(mesh: &NavMesh, wander: &mut NavWander, pos: Vec2) -> Option
     Some(Vec3::new(p.x, mesh.height(p), p.y))
 }
 
+/// Déplacement prévu d'un agent (passe 4).
+struct Step {
+    index: usize,
+    dir: Vec2,
+    speed: f32,
+    separation: f32,
+    /// Pas de temps de l'agent (`dt × ticks` avec le LOD de simulation).
+    dt: f32,
+    /// Position déjà calculée (rattrapage d'un agent lointain).
+    caught_up: Option<Vec2>,
+}
+
+/// Rattrapage d'un agent lointain (LOD de simulation) : avance de `distance` m le long de
+/// son chemin, point par point (les segments du chemin sont marchables), et s'arrête à
+/// l'entrée du rayon d'arrivée comme le ferait l'agent à pleine fréquence.
+fn follow_path(path: &mut NavPath, from: Vec2, distance: f32, arrive_radius: f32) -> Vec2 {
+    let Some(&goal) = path.points.last() else {
+        return from;
+    };
+    let stop = (arrive_radius * 0.95).max(0.0);
+    let mut p = from;
+    let mut left = distance;
+    while left > 0.0 && path.next < path.points.len() {
+        let target = path.points[path.next];
+        let last = path.next + 1 == path.points.len();
+        // Sur le dernier segment, on s'arrête dans le rayon d'arrivée.
+        let reach = if last {
+            (p.distance(goal) - stop).max(0.0)
+        } else {
+            p.distance(target)
+        };
+        if reach <= left {
+            p = if last {
+                p + (target - p).normalize_or_zero() * reach
+            } else {
+                target
+            };
+            left -= reach;
+            if last {
+                break;
+            }
+            path.next += 1;
+        } else {
+            p += (target - p).normalize_or_zero() * left;
+            left = 0.0;
+        }
+    }
+    p
+}
+
 /// Ce que le tick prévoit pour un agent après la phase de décision.
 enum Plan {
     /// Rien à faire ce tick (pas de destination, en attente, injoignable).
@@ -570,7 +622,15 @@ fn step_agent(
 }
 
 type MissingPathQuery = QueryState<Entity, (With<NavAgent>, Without<NavPath>)>;
-type SnapQuery = QueryState<(Entity, &'static EntityId, &'static Transform3d), With<NavAgent>>;
+type SnapQuery = QueryState<
+    (
+        Entity,
+        &'static EntityId,
+        &'static Transform3d,
+        Option<&'static SimLod>,
+    ),
+    With<NavAgent>,
+>;
 type AgentQuery = QueryState<(
     &'static mut NavAgent,
     &'static mut Transform3d,
@@ -591,7 +651,7 @@ struct NavScratch {
     dests: Vec<Option<Vec2>>,
     requests: Vec<(usize, Vec2, Vec2)>,
     plans: Vec<Plan>,
-    moves: Vec<(usize, Vec2, f32, f32)>,
+    moves: Vec<Step>,
     results: Vec<Moved>,
 }
 
@@ -655,10 +715,11 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
         world.entity_mut(e).insert(NavPath::default());
     }
     snaps.clear();
-    snaps.extend(snap_query.iter(world).map(|(entity, id, t)| Snap {
+    snaps.extend(snap_query.iter(world).map(|(entity, id, t, lod)| Snap {
         entity,
         id: id.0,
         pos: Vec2::new(t.translation.x, t.translation.z),
+        ticks: se_core::sim_ticks(lod),
     }));
     // Tri sans tampon ; l'entité départage deux `EntityId` en double.
     snaps.sort_unstable_by_key(|s| (s.id, s.entity.to_bits()));
@@ -687,6 +748,10 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
         dests.resize(snaps.len(), None);
         requests.clear();
         for (i, snap) in snaps.iter().enumerate() {
+            if snap.ticks == 0 {
+                // LOD : pas son tour ce tick (il rattrapera le temps à son prochain passage).
+                continue;
+            }
             let Ok((mut agent, _, mut path, mut wander)) = query.get_mut(world, snap.entity) else {
                 continue;
             };
@@ -765,7 +830,10 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 continue;
             };
             let pos = snap.pos;
+            let agent_dt = dt * snap.ticks as f32;
             let mut dir = None;
+            // Rattrapage (LOD) : position calculée d'un bloc, sans séparation.
+            let mut caught_up = None;
             // But recalé sur le navmesh (une place dont le centre est une fontaine).
             let mut goal = dest;
             match agent.mode {
@@ -785,6 +853,14 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                         if let Some(target) = path.points.get(path.next) {
                             dir = Some((*target - pos).normalize_or_zero());
                             agent.state = NavState::Moving;
+                            if snap.ticks > 1 {
+                                caught_up = Some(follow_path(
+                                    &mut path,
+                                    pos,
+                                    agent.speed.max(0.0) * agent_dt,
+                                    agent.arrive_radius,
+                                ));
+                            }
                         }
                     }
                 }
@@ -794,6 +870,21 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                             goal = field.goal();
                             dir = Some(d);
                             agent.state = NavState::Moving;
+                            if snap.ticks > 1 {
+                                let step = agent.speed.max(0.0) * dt;
+                                let mut p = pos;
+                                for _ in 0..snap.ticks {
+                                    let Some(d) = field.direction(p) else { break };
+                                    let next = p + d * step;
+                                    if p.distance(goal) <= agent.arrive_radius
+                                        || !nav.mesh.is_walkable(next)
+                                    {
+                                        break;
+                                    }
+                                    p = next;
+                                }
+                                caught_up = Some(p);
+                            }
                         }
                         None => agent.state = NavState::Unreachable,
                     },
@@ -827,7 +918,14 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 };
                 dir = (dir + dir.perp() * side).normalize_or_zero();
             }
-            moves.push((i, dir, agent.speed, agent.separation));
+            moves.push(Step {
+                index: i,
+                dir,
+                speed: agent.speed,
+                separation: agent.separation,
+                dt: agent_dt,
+                caught_up,
+            });
             plans.push(Plan::Move { goal });
         }
 
@@ -835,8 +933,22 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
         let mesh = &nav.mesh;
         results.clear();
         results.resize(moves.len(), Moved::default());
-        se_core::par_fill(moves, results, 256, |_, &(i, dir, speed, sep)| {
-            step_agent(mesh, grid, snaps, i, dir, speed, sep, contact, dt)
+        se_core::par_fill(moves, results, 256, |_, m| match m.caught_up {
+            Some(new) => Moved {
+                new,
+                moved: new.distance(snaps[m.index].pos),
+            },
+            None => step_agent(
+                mesh,
+                grid,
+                snaps,
+                m.index,
+                m.dir,
+                m.speed,
+                m.separation,
+                contact,
+                m.dt,
+            ),
         });
 
         // Passe 5 (séquentielle) : application, blocages, arrivées (tirages dans l'ordre).
@@ -855,7 +967,7 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
             };
             let pos = snap.pos;
             let speed = agent.speed.max(0.0);
-            if moved < speed * dt * 0.25 {
+            if moved < speed * dt * snap.ticks as f32 * 0.25 {
                 agent.stuck_ticks += 1;
             } else {
                 agent.stuck_ticks = 0;

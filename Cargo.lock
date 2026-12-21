@@ -5839,7 +5839,6 @@ name = "se_web"
 version = "0.1.0"
 dependencies = [
  "bevy_ecs",
- "bytemuck",
  "getrandom 0.2.17",
  "glam 0.34.3",
  "js-sys",
@@ -5847,6 +5846,7 @@ dependencies = [
  "renet2_netcode",
  "se_ecs",
  "se_net",
+ "se_render",
  "serde",
  "serde_json",
  "url",

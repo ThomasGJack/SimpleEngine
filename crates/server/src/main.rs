@@ -629,6 +629,12 @@ fn main() -> Result<()> {
             "navigateur : ouvrir index.html?{} (build : sebuild --web)",
             web.join_query()
         );
+        if web.secure {
+            println!(
+                "navigateur : mode sécurisé, chaque joueur ajoute son jeton « &token=… » \
+                 (outil d'admin admin_connect_token, rôle « login »)"
+            );
+        }
     }
     let mut update: Option<RunningUpdate> = None;
     let mut restarts = ops::restart_tracker(config)?;

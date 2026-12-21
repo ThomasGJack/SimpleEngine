@@ -32,4 +32,4 @@ pub use project::{
 };
 pub use resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
 pub use se_assetpipe::{PipelineReport, TextureMode};
-pub use web::{WebBuildOptions, WebBuildReport, build_web};
+pub use web::{WebBuildOptions, WebBuildReport, build_web, copy_web_assets};

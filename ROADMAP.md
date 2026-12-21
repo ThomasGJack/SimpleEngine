@@ -209,10 +209,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** comptes Steam + Discord, liste de serveurs avec filtres, favoris, whitelist, file d'attente, Steam Datagram Relay.
 - **Validé si :** 1200 bots, 200 en file d'attente qui entrent dans l'ordre.
 
-### [ ] Phase 38 — Toile (client navigateur et builds WebGPU)
+### [x] Phase 38 — Toile (client navigateur et builds WebGPU)
 - **Livrables :** client WebGPU + WebTransport (et WebSocket de secours) ; export d'un jeu en build WebGPU en un clic depuis l'éditeur. *(Accord du mainteneur donné le 20 décembre 2026.)*
 - **Validé si :** un joueur navigateur et un joueur PC se voient sur le même serveur.
-- **Partie 1 faite :** `[web]` du `.seserver` (WebTransport + WebSocket), client `se_web` (WebGPU, WebGL2 de secours), `sebuild --web` / bouton « Build web » / `build_game` `platform: "web"`. Validation `crates/web/tests/browser.mjs` (Chromium : WebSocket + WebGL2 puis WebTransport + WebGPU, avec un joueur PC qui voit le joueur navigateur) et `crates/web/tests/session.rs`. Reste avant de cocher : vrai rendu des sprites et des modèles 3D de la scène dans le navigateur, puis mode `secure` côté web.
+- **Fait :** `[web]` du `.seserver` (WebTransport + WebSocket), client `se_web` qui dessine le jeu avec `se_render` (sprites 2D, modèles 3D animés, WebGPU ; WebGL2 de secours pour la 2D), `sebuild --web` / bouton « Build web » / `build_game` `platform: "web"`, mode sécurisé par jeton (`admin_connect_token`, rôle `login`). Validation `crates/web/tests/browser.mjs` (Chromium : joueur PC et joueurs navigateur se voient en 2D WebSocket + WebGL2 et WebTransport + WebGPU, village 3D animé en WebGPU, serveur sécurisé avec jetons et page sans jeton refusée), `crates/web/tests/session.rs`, `crates/net/tests/web_token.rs`.
 
 ## Bloc K — Exploitation et sécurité
 
@@ -520,7 +520,7 @@ Principes communs au bloc :
 - **Livrables :** profil du tick par étape (`TickProfile` : dernier, moyenne, p95, max, part du tick ; outil MCP `get_tick_profile`) ; banc headless `banc_cpu` (ville de la démo RP, 5000 piétons, 2000 caisses physiques, 1 M d'objets, rapport JSON) ; parallélisme déterministe (`se_core::par_map`, fils scopés, résultats appliqués dans l'ordre) ; copie des transforms du tick précédent limitée aux objets qui ont bougé ; foule en 5 passes (A* et déplacements sur tous les cœurs) ; obstacles du navmesh relus seulement s'ils changent ; plus d'allocation par corps et par tick dans la physique.
 - **Validé si :** le banc tient le budget de 50 ms avec 1 M d'objets, les étapes les plus chères sont nommées par le profil, et la foule donne exactement le même monde avec 1 fil et 8 fils.
 
-### [ ] Phase 99 — Élan 2 : LOD de simulation et physique
+### [x] Phase 99 — Élan 2 : LOD de simulation et physique
 - **Livrables :** fréquence de simulation par distance aux joueurs (PNJ, animation, véhicules, IA : 20 Hz près, 10 / 5 / 1 Hz loin, gel hors de toute zone d'intérêt) avec rattrapage du temps écoulé ; physique : synchronisation ECS → rapier limitée aux corps modifiés, corps endormis ignorés, îlots et sommeil réglables, requêtes spatiales groupées.
 - **Validé si :** 20 000 PNJ et 10 000 corps physiques tiennent le budget sur le portable, et un PNJ lointain arrive au même endroit qu'à pleine fréquence (à la tolérance près).
 

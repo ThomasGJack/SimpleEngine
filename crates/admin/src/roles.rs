@@ -25,11 +25,14 @@ pub enum AdminPermission {
     ManageRoles,
     /// Exporter / supprimer les données d'un joueur (RGPD, phase 41).
     Privacy,
+    /// Émettre des jetons de connexion du mode sécurisé (service de connexion du jeu,
+    /// joueurs navigateur, phase 38).
+    Connect,
 }
 
 impl AdminPermission {
     /// Toutes les permissions.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::View,
         Self::Kick,
         Self::Ban,
@@ -38,6 +41,7 @@ impl AdminPermission {
         Self::Announce,
         Self::ManageRoles,
         Self::Privacy,
+        Self::Connect,
     ];
 
     /// Nom dans les fichiers (`kick`, `ban`…).
@@ -52,6 +56,7 @@ impl AdminPermission {
             Self::Announce => "announce",
             Self::ManageRoles => "manage_roles",
             Self::Privacy => "privacy",
+            Self::Connect => "connect",
         }
     }
 }
@@ -82,6 +87,8 @@ impl Role {
             ),
             role("moderator", &[P::View, P::Kick, P::Mute, P::Announce]),
             role("support", &[P::View]),
+            // Service de connexion du jeu : ne fait qu'émettre des jetons.
+            role("login", &[P::Connect]),
         ]
     }
 

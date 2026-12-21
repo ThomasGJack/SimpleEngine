@@ -5,6 +5,7 @@
 mod common;
 
 use glam::Vec2;
+use se_command::EntityId;
 use se_core::{Engine, scene_to_string};
 use se_ecs::Transform;
 use se_physics::{Collider, Physics, PhysicsConfig, RigidBody, install_physics};
@@ -60,6 +61,7 @@ fn ecs_changes_drive_the_simulation() {
         &mut engine,
         PhysicsConfig {
             gravity: Vec2::ZERO,
+            ..PhysicsConfig::default()
         },
     )
     .unwrap();
@@ -88,6 +90,7 @@ fn kinematic_follows_transform_and_pushes() {
         &mut engine,
         PhysicsConfig {
             gravity: Vec2::ZERO,
+            ..PhysicsConfig::default()
         },
     )
     .unwrap();
@@ -235,4 +238,75 @@ fn entities_at_point_finds_colliders() {
     let physics = engine.world.resource::<Physics>();
     assert_eq!(physics.entities_at_point(Vec2::new(2.5, 1.5)), vec![e]);
     assert!(physics.entities_at_point(Vec2::new(5.0, 5.0)).is_empty());
+}
+
+/// Phase 99 : la synchronisation incrémentale donne exactement la relecture complète.
+#[test]
+fn incremental_sync_matches_full_sync_bit_for_bit() {
+    let run = |incremental_sync: bool| {
+        let mut engine = Engine::new(20.0).unwrap();
+        install_physics(
+            &mut engine,
+            PhysicsConfig {
+                incremental_sync,
+                ..PhysicsConfig::default()
+            },
+        )
+        .unwrap();
+        engine.world.spawn((
+            EntityId(1),
+            Transform::from_xy(0.0, -0.5),
+            Collider::cuboid(30.0, 0.5),
+        ));
+        let boxes: Vec<_> = (0..40u64)
+            .map(|i| {
+                engine
+                    .world
+                    .spawn((
+                        EntityId(10 + i),
+                        Transform::from_xy((i % 8) as f32 * 1.05 - 4.0, 1.0 + (i / 8) as f32 * 1.1),
+                        RigidBody::dynamic(),
+                        Collider::cuboid(0.5, 0.5),
+                    ))
+                    .id()
+            })
+            .collect();
+        for tick in 0..200 {
+            match tick {
+                50 => {
+                    engine
+                        .world
+                        .get_mut::<RigidBody>(boxes[2])
+                        .unwrap()
+                        .velocity = Vec2::new(3.0, 4.0)
+                }
+                70 => {
+                    engine.world.despawn(boxes[5]);
+                    engine.world.entity_mut(boxes[6]).remove::<Collider>();
+                }
+                90 => {
+                    engine.world.get_mut::<Collider>(boxes[7]).unwrap().shape =
+                        se_physics::ColliderShape::Circle { radius: 0.4 };
+                }
+                _ => {}
+            }
+            engine.tick();
+        }
+        let mut q = engine.world.query::<(&EntityId, &Transform)>();
+        let mut out: Vec<(u64, [u32; 3])> = q
+            .iter(&engine.world)
+            .map(|(id, t)| {
+                (
+                    id.0,
+                    [t.translation.x, t.translation.y, t.rotation].map(f32::to_bits),
+                )
+            })
+            .collect();
+        out.sort_unstable();
+        let warnings = engine.world.resource::<Physics>().warnings().len();
+        (out, warnings)
+    };
+    let full = run(false);
+    assert_eq!(full.1, 1, "corps sans collider signalé");
+    assert_eq!(full, run(true));
 }

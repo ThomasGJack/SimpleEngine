@@ -13,7 +13,12 @@
 //! Options : `--city M` (défaut 1000), `--walkers N` (5000), `--boxes N` (2000), `--props N`
 //! (1 000 000), `--ticks N` (ticks mesurés après la chauffe, défaut 200), `--warmup N` (100),
 //! `--seed S` (7), `--out f.json` (défaut `banc_cpu.json`), `--threads N` (fils de travail des
-//! systèmes parallèles, défaut : tous les cœurs).
+//! systèmes parallèles, défaut : tous les cœurs), `--lod` (phase 99 : LOD de simulation sur
+//! les piétons, `--viewers N` joueurs placés dans la ville, défaut 8), `--full-sync` (physique
+//! relue en entier à chaque tick, comme avant la phase 99, pour comparer).
+//!
+//! Critère de la phase 99 :
+//! `cargo run --release -p server --example banc_cpu -- --walkers 20000 --boxes 10000 --lod`
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -60,6 +65,9 @@ struct Options {
     seed: u64,
     out: PathBuf,
     threads: Option<usize>,
+    lod: bool,
+    viewers: u32,
+    full_sync: bool,
 }
 
 fn parse() -> Result<Options> {
@@ -73,6 +81,9 @@ fn parse() -> Result<Options> {
         seed: 7,
         out: "banc_cpu.json".into(),
         threads: None,
+        lod: false,
+        viewers: 8,
+        full_sync: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -89,12 +100,16 @@ fn parse() -> Result<Options> {
             "--warmup" => o.warmup = value()?.parse().context("--warmup : entier attendu")?,
             "--seed" => o.seed = value()?.parse().context("--seed : entier attendu")?,
             "--out" => o.out = value()?.into(),
+            "--lod" => o.lod = true,
+            "--full-sync" => o.full_sync = true,
+            "--viewers" => o.viewers = value()?.parse().context("--viewers : entier attendu")?,
             "--threads" => {
                 o.threads = Some(value()?.parse().context("--threads : entier attendu")?);
             }
             other => bail!(
                 "option « {other} » inconnue ; options : --city M, --walkers N, --boxes N, \
-                 --props N, --ticks N, --warmup N, --seed S, --out f.json, --threads N"
+                 --props N, --ticks N, --warmup N, --seed S, --out f.json, --threads N, \
+                 --lod, --viewers N, --full-sync"
             ),
         }
     }
@@ -174,6 +189,7 @@ struct Counts {
     walkers: usize,
     boxes: u32,
     props: u32,
+    viewers: u32,
 }
 
 fn build(engine: &mut Engine, o: &Options) -> Result<Counts> {
@@ -231,7 +247,13 @@ fn build(engine: &mut Engine, o: &Options) -> Result<Counts> {
         }
     }
     if o.boxes > 0 {
-        install_physics3d(engine, Physics3dConfig::default())?;
+        install_physics3d(
+            engine,
+            Physics3dConfig {
+                incremental_sync: !o.full_sync,
+                ..Physics3dConfig::default()
+            },
+        )?;
         engine.world.spawn((
             Name("Sol du banc".to_owned()),
             Transform3d::from_xyz(0.0, -0.5, half + 200.0),
@@ -257,6 +279,32 @@ fn build(engine: &mut Engine, o: &Options) -> Result<Counts> {
         counts.boxes = o.boxes;
     }
     let mut rng = Rng(o.seed | 1);
+    if o.lod {
+        // Phase 99 : piétons simulés selon leur distance aux joueurs.
+        engine
+            .world
+            .insert_resource(se_core::SimLodConfig::default());
+        let mut q = engine
+            .world
+            .query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<NavAgent>>();
+        let walkers: Vec<bevy_ecs::entity::Entity> = q.iter(&engine.world).collect();
+        for (k, entity) in walkers.into_iter().enumerate() {
+            engine
+                .world
+                .entity_mut(entity)
+                .insert(se_core::SimLod::with_phase(k as u64 + 1));
+        }
+        for _ in 0..o.viewers {
+            let x = (rng.unit() - 0.5) * o.city;
+            let z = (rng.unit() - 0.5) * o.city;
+            engine.world.spawn((
+                Name("Joueur du banc".to_owned()),
+                se_core::SimViewer::default(),
+                Transform3d::from_xyz(x, 0.0, z),
+            ));
+        }
+        counts.viewers = o.viewers;
+    }
     let props: Vec<(Transform3d, Model3d)> = (0..o.props)
         .map(|_| {
             let x = (rng.unit() - 0.5) * (o.city + 1800.0);
@@ -329,6 +377,25 @@ fn main() -> Result<()> {
     for (name, mean, allocs) in stages.iter().take(12) {
         println!("  {mean:8.2} ms  {allocs:8.1} alloc.  {name}");
     }
+    if let Some(lod) = engine.world.get_resource::<se_core::SimLodStats>() {
+        println!(
+            "LOD : {} entités, {} simulées au dernier tick, {} gelées, 20/10/5/1 Hz : {:?}",
+            lod.entities, lod.simulated, lod.frozen, lod.by_period
+        );
+    }
+    if let Some(p) = engine.world.get_resource::<se_physics::Physics3d>() {
+        let s = p.stats();
+        println!(
+            "physique : {} corps, {} éveillés, {} relus, {} réécrits (synchro {:.2} ms, pas {:.2} ms, réécriture {:.2} ms)",
+            s.bodies,
+            s.active_bodies,
+            s.synced,
+            s.written_back,
+            s.sync_ms,
+            s.step_ms,
+            s.write_back_ms
+        );
+    }
     let report = json!({
         "version": 1,
         "bench": "banc_cpu",
@@ -344,6 +411,8 @@ fn main() -> Result<()> {
             .collect::<Vec<_>>(),
         "memory": se_core::memory_report(&engine.world),
         "profile": engine.tick_profile().report(),
+        "sim_lod": engine.world.get_resource::<se_core::SimLodStats>().copied(),
+        "physics3d": engine.world.get_resource::<se_physics::Physics3d>().map(se_physics::Physics3d::stats),
     });
     std::fs::write(&o.out, serde_json::to_string_pretty(&report)?)
         .with_context(|| format!("écriture de {} impossible", o.out.display()))?;

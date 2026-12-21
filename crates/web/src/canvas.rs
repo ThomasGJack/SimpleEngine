@@ -1,0 +1,781 @@
+//! Rendu du navigateur (wasm32) : les composants répliqués dessinés par `se_render`.
+//!
+//! - 2D : `Sprite` + `Transform` par le `SpriteRenderer` du moteur (mêmes règles que le
+//!   client PC : taille × échelle, teinte, région de spritesheet, filtrage) ;
+//! - 3D : `Model3d` + `Transform3d` (+ `Animator`, ou marche / repos des avatars) et le
+//!   soleil `DirectionalLight` par le `Renderer3d` du moteur, caméra qui suit le joueur ;
+//! - les images (PNG) et modèles (`.glb`) sont téléchargés par HTTP depuis le dossier
+//!   d'assets de la page (`assets/` par défaut, `?assets=URL` pour un autre) ; en attendant,
+//!   ou si un fichier manque, l'entité est dessinée en repère de couleur.
+//!
+//! WebGPU dessine tout ; WebGL2 (secours) dessine la 2D et les repères, la 3D du moteur
+//! demandant des fonctions que WebGL2 n'a pas (l'erreur est publiée dans `__toile`).
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use glam::{Vec2, Vec3};
+use se_ecs::SpriteFilter;
+use se_render::{
+    AnimationPose, Camera2d, Camera3d, DirectionalLight, Frame3d, GpuContext, ImageData, ModelData,
+    ModelId, ModelInstance, PostSettings, Quality, Renderer3d, Sprite, SpriteRenderer,
+    TextureFilter, TextureId,
+};
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::JsFuture;
+
+use crate::session::{DrawEntity, WebScene};
+
+/// Hauteur visible en 2D (m), comme le client PC.
+const VIEW_HEIGHT: f32 = 14.0;
+/// Côté d'un repère (m).
+const MARKER_SIZE: f32 = 0.9;
+/// Caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus, comme le client PC.
+const FOLLOW_OFFSET: Vec3 = Vec3::new(0.0, 7.0, 11.0);
+/// Couleur du joueur local quand il est dessiné en repère.
+const OWN_COLOR: [f32; 4] = [0.94, 0.54, 0.17, 1.0];
+/// Erreurs gardées pour `__toile.errors`.
+const MAX_ERRORS: usize = 16;
+
+/// Erreurs signalées par le GPU (rappel sans accès au rendu), relevées à chaque image.
+static GPU_ERRORS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Fichier en cours de téléchargement, prêt ou en échec.
+enum Slot<T> {
+    Loading,
+    Ready(T),
+    Failed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Image,
+    Model,
+}
+
+/// Texture chargée et sa taille en pixels.
+type Loaded = (TextureId, (u32, u32));
+
+/// Fichiers reçus, à envoyer au GPU à la prochaine image.
+type Inbox = Rc<RefCell<Vec<(Kind, String, Result<Vec<u8>, String>)>>>;
+
+/// Images et modèles du jeu, téléchargés à la demande.
+struct Assets {
+    base: String,
+    images: HashMap<String, Slot<Loaded>>,
+    models: HashMap<String, Slot<ModelId>>,
+    inbox: Inbox,
+}
+
+impl Assets {
+    fn new(base: String) -> Self {
+        let base = if base.ends_with('/') {
+            base
+        } else {
+            format!("{base}/")
+        };
+        Self {
+            base,
+            images: HashMap::new(),
+            models: HashMap::new(),
+            inbox: Rc::new(RefCell::new(Vec::new())),
+        }
+    }
+
+    fn request(&self, kind: Kind, path: &str) {
+        let url = format!("{}{}", self.base, path.trim_start_matches('/'));
+        let inbox = self.inbox.clone();
+        let path = path.to_owned();
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = fetch_bytes(&url).await;
+            inbox.borrow_mut().push((kind, path, result));
+        });
+    }
+
+    fn image(&mut self, path: &str) -> Option<Loaded> {
+        match self.images.get(path) {
+            Some(Slot::Ready(t)) => Some(*t),
+            Some(_) => None,
+            None => {
+                self.images.insert(path.to_owned(), Slot::Loading);
+                self.request(Kind::Image, path);
+                None
+            }
+        }
+    }
+
+    /// `three` : présent si le rendu 3D est disponible (les modèles intégrés `@cube`…
+    /// sont chargés tout de suite).
+    fn model(&mut self, path: &str, gpu: &GpuContext, three: &mut Renderer3d) -> Option<ModelId> {
+        match self.models.get(path) {
+            Some(Slot::Ready(id)) => Some(*id),
+            Some(_) => None,
+            None => {
+                if let Some(data) = ModelData::builtin(path) {
+                    let slot = three
+                        .load_model(gpu, &data)
+                        .map_or(Slot::Failed, Slot::Ready);
+                    let id = if let Slot::Ready(id) = slot {
+                        Some(id)
+                    } else {
+                        None
+                    };
+                    self.models.insert(path.to_owned(), slot);
+                    return id;
+                }
+                self.models.insert(path.to_owned(), Slot::Loading);
+                self.request(Kind::Model, path);
+                None
+            }
+        }
+    }
+}
+
+fn js_error(e: &wasm_bindgen::JsValue) -> String {
+    e.as_string().unwrap_or_else(|| format!("{e:?}"))
+}
+
+/// Télécharge `url` (même origine que la page, ou CORS autorisé).
+async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+    let window = web_sys::window().ok_or("pas de fenêtre")?;
+    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(url))
+        .await
+        .map_err(|e| format!("{url} : {}", js_error(&e)))?
+        .dyn_into()
+        .map_err(|e| js_error(&e))?;
+    if !response.ok() {
+        return Err(format!("{url} : HTTP {}", response.status()));
+    }
+    let buffer = JsFuture::from(response.array_buffer().map_err(|e| js_error(&e))?)
+        .await
+        .map_err(|e| js_error(&e))?;
+    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+}
+
+/// Disque blanc lissé (repères, grille), teinté par sprite.
+fn disc_image() -> Option<ImageData> {
+    const SIZE: u32 = 64;
+    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    let half = SIZE as f32 / 2.0;
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let d = Vec2::new(x as f32 + 0.5 - half, y as f32 + 0.5 - half).length();
+            let alpha = (half - d).clamp(0.0, 1.0);
+            rgba.extend_from_slice(&[255, 255, 255, (alpha * 255.0) as u8]);
+        }
+    }
+    ImageData::from_rgba(SIZE, SIZE, rgba).ok()
+}
+
+fn to_filter(filter: SpriteFilter) -> TextureFilter {
+    match filter {
+        SpriteFilter::Nearest => TextureFilter::Nearest,
+        SpriteFilter::Linear => TextureFilter::Linear,
+    }
+}
+
+fn marker_color(e: &DrawEntity) -> [f32; 4] {
+    if e.own {
+        OWN_COLOR
+    } else {
+        se_net::player_color(u64::from(e.net_id))
+    }
+}
+
+/// Ce qui a été dessiné à la dernière image (publié dans `__toile.render`).
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct RenderReport {
+    /// `"2d"` ou `"3d"`.
+    pub mode: &'static str,
+    /// Sprites du jeu dessinés avec leur image.
+    pub sprites: usize,
+    /// Modèles 3D dessinés.
+    pub models: usize,
+    /// Modèles animés (clip trouvé).
+    pub animated: usize,
+    /// Entités dessinées en repère (fichier pas encore reçu, manquant, ou rien à dessiner).
+    pub markers: usize,
+    /// Dernières erreurs (fichier manquant, modèle invalide, 3D indisponible…).
+    pub errors: Vec<String>,
+}
+
+/// Rendu de la page.
+pub struct Renderer {
+    gpu: GpuContext,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    canvas: web_sys::HtmlCanvasElement,
+    /// `"WebGPU"` ou `"WebGL2"`.
+    pub backend: String,
+    sprites: SpriteRenderer,
+    /// Créé au premier monde 3D ; `Err` si le GPU ne le permet pas (WebGL2).
+    three: Option<Result<Renderer3d, String>>,
+    assets: Assets,
+    disc: Option<TextureId>,
+    view_center: Option<Vec2>,
+    focus3d: Option<Vec3>,
+    time: f32,
+    /// Bilan de la dernière image.
+    pub report: RenderReport,
+    /// Capture demandée par la page (`window.__toile_want_capture = true`) : PNG publié
+    /// dans `window.__toile_capture` (octets) une fois lu sur le GPU.
+    capture: Option<Rc<RefCell<Option<CaptureReadback>>>>,
+    /// Format de dessin (sRGB), vue de la surface.
+    render_format: wgpu::TextureFormat,
+}
+
+/// Image copiée du GPU, en attente de lecture.
+struct CaptureReadback {
+    buffer: wgpu::Buffer,
+    size: (u32, u32),
+    padded_row: u32,
+    bgra: bool,
+}
+
+/// Lit une capture terminée et publie son PNG.
+fn finish_capture(readback: &CaptureReadback) {
+    let (w, h) = readback.size;
+    let Ok(view) = readback.buffer.slice(..).get_mapped_range() else {
+        return;
+    };
+    let data = view.to_vec();
+    drop(view);
+    readback.buffer.unmap();
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for row in 0..h {
+        let start = (row * readback.padded_row) as usize;
+        let Some(line) = data.get(start..start + (w * 4) as usize) else {
+            return;
+        };
+        for &[r, g, b, _] in line.as_chunks::<4>().0 {
+            if readback.bgra {
+                rgba.extend_from_slice(&[b, g, r, 255]);
+            } else {
+                rgba.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+    }
+    let png = ImageData::from_rgba(w, h, rgba).and_then(|img| img.to_png());
+    if let (Some(window), Ok(png)) = (web_sys::window(), png) {
+        let bytes = js_sys::Uint8Array::from(png.as_slice());
+        let _ = js_sys::Reflect::set(&window, &"__toile_capture".into(), &bytes);
+    }
+}
+
+fn capture_wanted() -> bool {
+    web_sys::window().is_some_and(|w| {
+        let wanted =
+            js_sys::Reflect::get(&w, &"__toile_want_capture".into()).is_ok_and(|v| v.is_truthy());
+        if wanted {
+            let _ = js_sys::Reflect::set(&w, &"__toile_want_capture".into(), &false.into());
+        }
+        wanted
+    })
+}
+
+impl Renderer {
+    /// `webgl` : WebGL2 seulement (`?backend=webgl`), sinon WebGPU d'abord. `assets` :
+    /// URL du dossier d'assets du jeu.
+    ///
+    /// # Errors
+    /// Aucun GPU utilisable (ni WebGPU ni WebGL2).
+    pub async fn new(
+        canvas: web_sys::HtmlCanvasElement,
+        webgl: bool,
+        assets: String,
+    ) -> Result<Self, String> {
+        // Un seul backend par instance : un canvas n'a qu'un contexte, et une instance
+        // WebGPU + WebGL2 en ouvre parfois un de chaque (le périphérique WebGPU est alors
+        // détruit). WebGPU d'abord (adaptateur demandé avant de toucher au canvas), sinon
+        // WebGL2.
+        let mut found = None;
+        if !webgl {
+            let instance = Self::instance(wgpu::Backends::BROWSER_WEBGPU);
+            if let Ok(adapter) = instance.request_adapter(&Self::adapter_options(None)).await {
+                found = Some((instance, adapter));
+            }
+        }
+        let (instance, surface, adapter) = match found {
+            Some((instance, adapter)) => {
+                let surface = instance
+                    .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
+                    .map_err(|e| format!("surface WebGPU : {e}"))?;
+                (instance, surface, adapter)
+            }
+            None => {
+                let instance = Self::instance(wgpu::Backends::GL);
+                let surface = instance
+                    .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
+                    .map_err(|e| format!("surface WebGL2 : {e}"))?;
+                let adapter = instance
+                    .request_adapter(&Self::adapter_options(Some(&surface)))
+                    .await
+                    .map_err(|e| format!("aucun GPU (WebGPU ni WebGL2) : {e}"))?;
+                (instance, surface, adapter)
+            }
+        };
+        let info = adapter.get_info();
+        let gl = info.backend == wgpu::Backend::Gl;
+        let backend = match info.backend {
+            wgpu::Backend::BrowserWebGpu => "WebGPU".to_owned(),
+            wgpu::Backend::Gl => "WebGL2".to_owned(),
+            other => format!("{other:?}"),
+        };
+        // WebGPU : toutes les limites de l'adaptateur (la 3D du moteur en a besoin) ;
+        // WebGL2 : celles de WebGL2.
+        let required_limits = if gl {
+            wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())
+        } else {
+            wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits())
+        };
+        let required_features = adapter.features() & wgpu::Features::FLOAT32_FILTERABLE;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("toile.device"),
+                required_limits,
+                required_features,
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| format!("périphérique GPU : {e}"))?;
+        // Erreurs GPU et perte du périphérique : dans la console (et dans `__toile` par les
+        // journaux), sinon WebGPU les tait.
+        device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| {
+            crate::browser::log(&format!("Toile : erreur GPU : {e}"));
+            let first = e.to_string().lines().next().unwrap_or_default().to_owned();
+            if let Ok(mut errors) = GPU_ERRORS.lock()
+                && errors.len() < MAX_ERRORS
+            {
+                errors.push(format!("erreur GPU : {first}"));
+            }
+        }));
+        device.set_device_lost_callback(|reason, message| {
+            crate::browser::log(&format!("Toile : GPU perdu ({reason:?}) : {message}"));
+        });
+        let (width, height) = (canvas.width().max(1), canvas.height().max(1));
+        let mut config = surface
+            .get_default_config(&adapter, width, height)
+            .ok_or("surface non prise en charge")?;
+        // Capture de l'image (tests, `window.__toile_capture`) : copie depuis la surface.
+        // WebGPU l'autorise sur un canvas (wgpu n'y annonce que RENDER_ATTACHMENT).
+        if !gl
+            || surface
+                .get_capabilities(&adapter)
+                .usages
+                .contains(wgpu::TextureUsages::COPY_SRC)
+        {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
+        // Rendu en sRGB comme le client PC : WebGPU donne un canvas `rgba8unorm` /
+        // `bgra8unorm`, dessiné à travers une vue sRGB.
+        let render_format = config.format.add_srgb_suffix();
+        if render_format != config.format {
+            config.view_formats.push(render_format);
+        }
+        surface.configure(&device, &config);
+        let gpu = GpuContext {
+            instance,
+            adapter,
+            device,
+            queue,
+        };
+        let mut sprites = SpriteRenderer::new(&gpu, render_format);
+        sprites.clear_color = [0.094, 0.098, 0.11, 1.0];
+        let disc = disc_image().and_then(|img| sprites.load_texture(&gpu, &img).ok());
+
+        Ok(Self {
+            gpu,
+            surface,
+            config,
+            canvas,
+            backend,
+            sprites,
+            three: None,
+            assets: Assets::new(assets),
+            disc,
+            view_center: None,
+            focus3d: None,
+            time: 0.0,
+            report: RenderReport::default(),
+            capture: None,
+            render_format,
+        })
+    }
+
+    fn instance(backends: wgpu::Backends) -> wgpu::Instance {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = backends;
+        wgpu::Instance::new(desc)
+    }
+
+    fn adapter_options<'a>(
+        surface: Option<&'a wgpu::Surface<'a>>,
+    ) -> wgpu::RequestAdapterOptions<'a, 'a> {
+        wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: surface,
+            apply_limit_buckets: false,
+        }
+    }
+
+    fn error(&mut self, text: String) {
+        crate::browser::log(&format!("Toile : {text}"));
+        if self.report.errors.len() >= MAX_ERRORS {
+            self.report.errors.remove(0);
+        }
+        self.report.errors.push(text);
+    }
+
+    /// Envoie au GPU les fichiers reçus depuis l'image précédente.
+    fn receive_assets(&mut self) {
+        let gpu_errors: Vec<String> = GPU_ERRORS
+            .lock()
+            .map(|mut e| e.drain(..).collect())
+            .unwrap_or_default();
+        for e in gpu_errors {
+            self.error(e);
+        }
+        let received: Vec<_> = self.assets.inbox.borrow_mut().drain(..).collect();
+        for (kind, path, bytes) in received {
+            let bytes = match bytes {
+                Ok(b) => b,
+                Err(e) => {
+                    self.failed(kind, &path);
+                    self.error(format!("fichier introuvable : {e}"));
+                    continue;
+                }
+            };
+            match kind {
+                Kind::Image => {
+                    let loaded = ImageData::from_png_bytes(&bytes, &path).and_then(|img| {
+                        let size = (img.width(), img.height());
+                        self.sprites
+                            .load_texture(&self.gpu, &img)
+                            .map(|id| (id, size))
+                    });
+                    match loaded {
+                        Ok(t) => {
+                            self.assets.images.insert(path, Slot::Ready(t));
+                        }
+                        Err(e) => {
+                            self.failed(kind, &path);
+                            self.error(format!("image « {path} » : {e}"));
+                        }
+                    }
+                }
+                Kind::Model => {
+                    let Some(Ok(three)) = self.three.as_mut() else {
+                        continue;
+                    };
+                    match ModelData::from_glb_bytes(&bytes, &path)
+                        .and_then(|data| three.load_model(&self.gpu, &data))
+                    {
+                        Ok(id) => {
+                            self.assets.models.insert(path, Slot::Ready(id));
+                        }
+                        Err(e) => {
+                            self.failed(kind, &path);
+                            self.error(format!("modèle « {path} » : {e}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn failed(&mut self, kind: Kind, path: &str) {
+        match kind {
+            Kind::Image => {
+                self.assets.images.insert(path.to_owned(), Slot::Failed);
+            }
+            Kind::Model => {
+                self.assets.models.insert(path.to_owned(), Slot::Failed);
+            }
+        }
+    }
+
+    /// Taille du canvas = taille affichée × densité de pixels.
+    fn fit_canvas(&mut self) {
+        let ratio = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
+        let w = (f64::from(self.canvas.client_width()) * ratio)
+            .round()
+            .max(1.0) as u32;
+        let h = (f64::from(self.canvas.client_height()) * ratio)
+            .round()
+            .max(1.0) as u32;
+        if (w, h) != (self.config.width, self.config.height) {
+            self.canvas.set_width(w);
+            self.canvas.set_height(h);
+            self.config.width = w;
+            self.config.height = h;
+            self.surface.configure(&self.gpu.device, &self.config);
+        }
+    }
+
+    /// Dessine une image. `dt` : secondes depuis la précédente.
+    pub fn draw(&mut self, scene: &WebScene, dt: f32) {
+        self.time += dt;
+        self.fit_canvas();
+        self.receive_assets();
+        if scene.is_3d && self.three.is_none() {
+            let three = Renderer3d::new(&self.gpu, self.render_format).map_err(|e| e.to_string());
+            if let Err(e) = &three {
+                self.error(format!(
+                    "rendu 3D indisponible avec {} ({e}) : repères à la place",
+                    self.backend
+                ));
+            }
+            self.three = Some(three);
+        }
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            _ => {
+                self.surface.configure(&self.gpu.device, &self.config);
+                return;
+            }
+        };
+        let target = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.render_format),
+            ..Default::default()
+        });
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("toile.frame"),
+            });
+        let size = (self.config.width, self.config.height);
+        let result = if scene.is_3d && matches!(self.three, Some(Ok(_))) {
+            self.draw_3d(scene, dt, &mut encoder, &target, size)
+        } else {
+            self.draw_2d(scene, &mut encoder, &target, size)
+        };
+        if let Err(e) = result {
+            self.error(e);
+        }
+        let readback = (self.config.usage.contains(wgpu::TextureUsages::COPY_SRC)
+            && self.capture.is_none()
+            && capture_wanted())
+        .then(|| self.copy_frame(&mut encoder, &frame.texture));
+        self.gpu.queue.submit([encoder.finish()]);
+        self.gpu.queue.present(frame);
+        if let Some(readback) = readback {
+            let slot = Rc::new(RefCell::new(Some(readback)));
+            let done = slot.clone();
+            if let Some(r) = slot.borrow().as_ref() {
+                r.buffer
+                    .slice(..)
+                    .map_async(wgpu::MapMode::Read, move |result| {
+                        if result.is_ok()
+                            && let Some(r) = done.borrow_mut().take()
+                        {
+                            finish_capture(&r);
+                        }
+                    });
+            }
+            self.capture = Some(slot);
+        }
+        // WebGL2 : les lectures GPU ne se terminent qu'à l'interrogation du périphérique.
+        if self.capture.is_some() {
+            let _ = self.gpu.device.poll(wgpu::PollType::Poll);
+        }
+        // Capture lue : une autre peut être demandée.
+        if self.capture.as_ref().is_some_and(|c| c.borrow().is_none()) {
+            self.capture = None;
+        }
+    }
+
+    /// Copie l'image `texture` dans un tampon lisible.
+    fn copy_frame(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        texture: &wgpu::Texture,
+    ) -> CaptureReadback {
+        let (w, h) = (self.config.width, self.config.height);
+        let padded_row = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("toile.capture"),
+            size: u64::from(padded_row) * u64::from(h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        CaptureReadback {
+            buffer,
+            size: (w, h),
+            padded_row,
+            bgra: matches!(
+                self.config.format,
+                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+            ),
+        }
+    }
+
+    fn marker(&self, position: Vec2, size: f32, color: [f32; 4]) -> Option<Sprite> {
+        self.disc.map(|texture| Sprite {
+            color,
+            ..Sprite::new(texture, position, Vec2::splat(size))
+        })
+    }
+
+    fn draw_2d(
+        &mut self,
+        scene: &WebScene,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+    ) -> Result<(), String> {
+        let mut report = RenderReport {
+            mode: "2d",
+            errors: std::mem::take(&mut self.report.errors),
+            ..RenderReport::default()
+        };
+        if let Some(own) = scene.own() {
+            let p = own.transform.translation;
+            let center = self.view_center.get_or_insert(p);
+            *center += (p - *center) * 0.15;
+        }
+        let center = self.view_center.unwrap_or(Vec2::ZERO);
+        let camera = Camera2d::new(center, VIEW_HEIGHT);
+        let mut sprites = Vec::with_capacity(scene.entities.len() + 400);
+        // Repères au sol (un point tous les 2 m) sous les entités.
+        let (gx, gy) = (
+            (center.x / 2.0).round() as i32,
+            (center.y / 2.0).round() as i32,
+        );
+        for i in -12..=12 {
+            for j in -6..=6 {
+                let p = Vec2::new((gx + i) as f32 * 2.0, (gy + j) as f32 * 2.0);
+                sprites.extend(self.marker(p, 0.1, [0.25, 0.26, 0.3, 1.0]));
+            }
+        }
+        for e in &scene.entities {
+            let t = &e.transform;
+            let drawn = e.sprite.as_ref().and_then(|s| {
+                let (texture, texture_size) = self.assets.image(&s.image)?;
+                Some(Sprite {
+                    texture,
+                    position: t.translation,
+                    size: s.size * t.scale,
+                    rotation: t.rotation,
+                    color: s.color,
+                    filter: s.filter.map(to_filter),
+                    uv: s.region.map_or(Sprite::FULL_UV, |rect| {
+                        Sprite::uv_from_pixels(rect, texture_size)
+                    }),
+                })
+            });
+            match drawn {
+                Some(sprite) => {
+                    report.sprites += 1;
+                    sprites.push(sprite);
+                }
+                None => {
+                    report.markers += 1;
+                    sprites.extend(self.marker(t.translation, MARKER_SIZE, marker_color(e)));
+                }
+            }
+        }
+        self.report = report;
+        self.sprites
+            .draw(&self.gpu, encoder, target, size, &camera, &sprites)
+            .map_err(|e| e.to_string())
+    }
+
+    fn draw_3d(
+        &mut self,
+        scene: &WebScene,
+        dt: f32,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+    ) -> Result<(), String> {
+        let mut report = RenderReport {
+            mode: "3d",
+            errors: std::mem::take(&mut self.report.errors),
+            ..RenderReport::default()
+        };
+        let Some(Ok(three)) = self.three.as_mut() else {
+            return Ok(());
+        };
+        let mut instances = Vec::with_capacity(scene.entities.len());
+        for e in &scene.entities {
+            let (Some(model), Some(t)) = (&e.model, &e.transform3d) else {
+                continue;
+            };
+            let Some(id) = self.assets.model(&model.model, &self.gpu, three) else {
+                report.markers += 1;
+                continue;
+            };
+            let mut instance = ModelInstance::new(id, t.matrix());
+            instance.tint = model.tint;
+            if let Some(anim) = &e.animation
+                && let Ok(clip) = three.clip_index(id, &anim.clip)
+            {
+                instance.pose = Some(AnimationPose {
+                    clip: Some(clip),
+                    time: anim.time,
+                    looping: anim.looping,
+                });
+                report.animated += 1;
+            }
+            instances.push(instance);
+        }
+        report.models = instances.len();
+        let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
+        let camera = match scene.own_position_3d() {
+            Some(p) => {
+                let focus = self.focus3d.get_or_insert(p);
+                *focus += (p - *focus) * 0.15;
+                let target_point = *focus + Vec3::Y;
+                Camera3d::look_at(*focus + FOLLOW_OFFSET, target_point)
+            }
+            None => match three.scene_bounds(&instances) {
+                Some((min, max)) => Camera3d::framing(min, max, Vec3::new(0.0, 0.6, 1.0), aspect),
+                None => Camera3d::look_at(FOLLOW_OFFSET, Vec3::Y),
+            },
+        };
+        let light = scene
+            .sun
+            .as_ref()
+            .map_or_else(DirectionalLight::default, |s| DirectionalLight {
+                direction: s.direction.normalize_or(Vec3::NEG_Y),
+                color: Vec3::from(s.color),
+                intensity: s.intensity,
+                ambient: Vec3::from(s.ambient),
+                shadows: s.shadows,
+            });
+        let frame = Frame3d {
+            light,
+            post: PostSettings::preset(Quality::Low),
+            dt,
+            time: self.time,
+            continuous: true,
+            ..Frame3d::new(camera, &instances)
+        };
+        let result = three
+            .draw(&self.gpu, encoder, target, size, &frame)
+            .map_err(|e| e.to_string());
+        self.report = report;
+        result
+    }
+}
