@@ -47,12 +47,22 @@ fn pad(p: &mut Pong, button: Button) {
 #[test]
 fn translations_are_complete() {
     let tr = Translator::load_dir(assets().join("pong/i18n"), "en").unwrap();
-    assert_eq!(tr.languages(), ["en", "fr"]);
-    assert!(
-        tr.missing_keys("fr").is_empty(),
-        "{:?}",
-        tr.missing_keys("fr")
-    );
+    // Phase 64 : 10 langues, 100 % traduites, arguments {…} et pluriels complets.
+    assert_eq!(tr.languages().len(), 10);
+    for lang in se_i18n::SUPPORTED_LANGUAGES {
+        assert!(
+            tr.languages().contains(&lang.code.to_owned()),
+            "{}",
+            lang.code
+        );
+    }
+    for cov in tr.coverage() {
+        assert!(
+            cov.is_complete() && cov.extra.is_empty(),
+            "{} : {cov:?}",
+            cov.language
+        );
+    }
 }
 
 #[test]
@@ -143,7 +153,10 @@ fn music_and_effects_are_set_separately() {
         p.audio.played_count(Bus::Ui) > ui_before,
         "sons d'interface"
     );
-    assert_eq!(p.focused_label().as_deref(), Some("Musique : < 70 % >"));
+    assert_eq!(
+        p.focused_label().as_deref(),
+        Some("Musique : < 70\u{a0}% >")
+    );
 
     let effects = p.audio.volume(Bus::Effects);
     for _ in 0..3 {
@@ -151,7 +164,10 @@ fn music_and_effects_are_set_separately() {
     }
     assert!((p.audio.volume(Bus::Music) - 0.4).abs() < 1e-4);
     assert_eq!(p.audio.volume(Bus::Effects), effects, "effets inchangés");
-    assert_eq!(p.focused_label().as_deref(), Some("Musique : < 40 % >"));
+    assert_eq!(
+        p.focused_label().as_deref(),
+        Some("Musique : < 40\u{a0}% >")
+    );
 
     // Effets au clavier, musique inchangée.
     key(&mut p, "ArrowDown");

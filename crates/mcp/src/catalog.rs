@@ -186,6 +186,17 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("communauté", &["post_news"]),
     (
+        "langues et accessibilité",
+        &[
+            "translation_coverage",
+            "list_missing_translations",
+            "set_translations",
+            "set_language",
+            "get_accessibility",
+            "set_accessibility",
+        ],
+    ),
+    (
         "jouer",
         &[
             "view_from",

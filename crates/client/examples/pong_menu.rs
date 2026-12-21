@@ -3,8 +3,12 @@
 //! ```text
 //! cargo run -p client --example pong_menu
 //! cargo run -p client --example pong_menu -- --lang en
-//! cargo run -p client --example pong_menu -- --screenshot menu.png [--lang en] [--screen main|options|game|pause]
+//! cargo run -p client --example pong_menu -- --screenshot menu.png [--lang en] [--screen main|options|accessibility|game|pause]
+//! cargo run -p client --example pong_menu -- --lang ja --text-scale 1.5 --color-filter deuteranopia --high-contrast
 //! ```
+//!
+//! Accessibilité (phase 64) : `--text-scale F`, `--high-contrast`, `--color-filter none|protanopia|deuteranopia|tritanopia|grayscale`,
+//! `--filter-mode correction|simulation`, `--captions` (légendes des sons).
 //!
 //! Menus : flèches / ZQSD / croix / stick gauche, Entrée / Espace / A pour valider, Échap / B pour revenir,
 //! souris aussi. Partie : Z/S (ou stick gauche) à gauche, ↑/↓ (ou stick droit) à droite, Échap / Start = pause.
@@ -34,6 +38,7 @@ struct Options {
     screen: String,
     size: (u32, u32),
     seconds: Option<f64>,
+    a11y: Vec<(String, String)>,
 }
 
 impl Options {
@@ -45,6 +50,7 @@ impl Options {
             screen: "main".to_owned(),
             size: (1280, 720),
             seconds: None,
+            a11y: Vec::new(),
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -58,6 +64,13 @@ impl Options {
                 "--screenshot" => o.screenshot = Some(PathBuf::from(value("--screenshot")?)),
                 "--screen" => o.screen = value("--screen")?,
                 "--seconds" => o.seconds = Some(value("--seconds")?.parse()?),
+                "--text-scale" => o.a11y.push(("text_scale".into(), value("--text-scale")?)),
+                "--color-filter" => o
+                    .a11y
+                    .push(("color_filter".into(), value("--color-filter")?)),
+                "--filter-mode" => o.a11y.push(("filter_mode".into(), value("--filter-mode")?)),
+                "--high-contrast" => o.a11y.push(("high_contrast".into(), "true".into())),
+                "--captions" => o.a11y.push(("sound_captions".into(), "true".into())),
                 "--size" => {
                     let v = value("--size")?;
                     let (w, h) = v
@@ -66,7 +79,7 @@ impl Options {
                     o.size = (w.parse()?, h.parse()?);
                 }
                 other => bail!(
-                    "option « {other} » inconnue ; options : --assets, --lang, --screenshot, --screen, --size, --seconds"
+                    "option « {other} » inconnue ; options : --assets, --lang, --screenshot, --screen, --size, --seconds, --text-scale, --high-contrast, --color-filter, --filter-mode, --captions"
                 ),
             }
         }
@@ -79,6 +92,28 @@ fn make_pong(options: &Options, audio: AudioEngine, persist: bool) -> Result<Pon
     let mut pong = Pong::new(&options.assets, audio, settings)?;
     if let Some(lang) = &options.lang {
         pong.set_language(lang)?;
+    }
+    if !options.a11y.is_empty() {
+        let mut a = pong.settings.accessibility.clone();
+        for (name, value) in &options.a11y {
+            match name.as_str() {
+                "text_scale" => a.text_scale = value.parse()?,
+                "color_filter" => {
+                    a.color_filter =
+                        se_render::ColorFilter::from_name(value).map_err(anyhow::Error::msg)?;
+                }
+                "filter_mode" => {
+                    a.color_filter_mode = match value.as_str() {
+                        "correction" => se_render::ColorFilterMode::Correction,
+                        "simulation" => se_render::ColorFilterMode::Simulation,
+                        other => bail!("--filter-mode « {other} » : correction ou simulation"),
+                    };
+                }
+                "high_contrast" => a.high_contrast = true,
+                _ => a.sound_captions = true,
+            }
+        }
+        pong.set_accessibility(a)?;
     }
     Ok(pong)
 }
@@ -122,10 +157,18 @@ fn screenshot(options: &Options, path: &PathBuf) -> Result<()> {
                 press(&mut pong, "Escape");
             }
         }
-        other => bail!("écran « {other} » inconnu ; écrans : main, options, game, pause"),
+        "accessibility" => {
+            pong.show(Screen::Accessibility { from_pause: false });
+            press(&mut pong, "ArrowDown");
+            press(&mut pong, "ArrowDown");
+        }
+        other => {
+            bail!("écran « {other} » inconnu ; écrans : main, options, accessibility, game, pause")
+        }
     }
     let mut renderer = OffscreenRenderer::new(options.size.0, options.size.1)?;
     renderer.sprites_mut().clear_color = client::pong::CLEAR_COLOR;
+    renderer.sprites_mut().color_matrix = pong.color_matrix();
     let mut ui_renderer = UiRenderer::new(&options.assets);
     let sprites = pong.sprites(&mut renderer, &mut ui_renderer, options.size)?;
     let image = renderer.render(&Pong::camera(), &sprites)?;
@@ -204,6 +247,7 @@ impl App {
             event_loop.exit();
             return Ok(());
         }
+        renderer.sprites_mut().color_matrix = pong.color_matrix();
         let sprites = pong.sprites(renderer, &mut self.ui_renderer, size)?;
         if let FrameStatus::Skipped = renderer.render(&Pong::camera(), &sprites)? {
             std::thread::sleep(std::time::Duration::from_millis(5));

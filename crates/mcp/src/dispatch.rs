@@ -418,13 +418,30 @@ impl ToolContext<'_> {
                 "capture indisponible : ce moteur tourne sans rendu (pas de GPU)".to_owned(),
             );
         };
-        let png = capture(self.engine, &request)?;
+        let mut png = capture(self.engine, &request)?;
+        // Phase 64 : simulation d'une vision daltonienne sur l'image capturée.
+        let vision = match args.get("color_vision").and_then(Value::as_str) {
+            None | Some("none") => None,
+            Some(name) => Some(se_render::ColorFilter::from_name(name)?),
+        };
+        if let Some(filter) = vision {
+            let image =
+                se_render::ImageData::from_png_bytes(&png, "capture").map_err(|e| e.to_string())?;
+            let matrix = filter.matrix(se_render::ColorFilterMode::Simulation, 1.0);
+            png = se_render::filter_image(&image, &matrix)
+                .to_png()
+                .map_err(|e| e.to_string())?;
+        }
         let summary = format!(
-            "capture {}×{} ({} octets), tick {}",
+            "capture {}×{} ({} octets), tick {}{}",
             request.width,
             request.height,
             png.len(),
-            self.engine.tick_count()
+            self.engine.tick_count(),
+            vision.map_or(String::new(), |f| format!(
+                ", vision simulée : {}",
+                f.name()
+            ))
         );
         Ok((
             vec![ToolContent::Png(png), ToolContent::Text(summary.clone())],
@@ -726,6 +743,12 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_materials(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
             other if let Some(out) = self.call_community(client, other, args) => out,
+            other
+                if let Some(out) =
+                    crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>
+            {
+                out
+            }
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
                 Err(format!(
                     "outil « {other} » inconnu ; outils : {}",

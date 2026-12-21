@@ -463,8 +463,30 @@ pub struct Ui {
     font: Font,
     size: Vec2,
     dirty: bool,
+    text_scale: f32,
+    high_contrast: bool,
     keys: HashMap<String, WidgetId>,
     theme: Theme,
+}
+
+/// Bornes de l'échelle du texte (accessibilité).
+pub const TEXT_SCALE_RANGE: (f32, f32) = (0.75, 2.0);
+
+/// Thème contraste élevé : fond noir opaque, texte blanc, focus jaune.
+mod contrast {
+    use crate::draw::{Color, hex};
+    pub fn panel() -> Color {
+        hex(0x000000, 1.0)
+    }
+    pub fn text() -> Color {
+        hex(0xffffff, 1.0)
+    }
+    pub fn focus() -> Color {
+        hex(0xffd400, 1.0)
+    }
+    pub fn focus_text() -> Color {
+        hex(0x000000, 1.0)
+    }
 }
 
 impl Ui {
@@ -478,6 +500,8 @@ impl Ui {
             font,
             size: Vec2::new(DEFAULT_VIRTUAL_HEIGHT * 16.0 / 9.0, DEFAULT_VIRTUAL_HEIGHT),
             dirty: true,
+            text_scale: 1.0,
+            high_contrast: false,
             keys: HashMap::new(),
             theme: Theme::forge_doux(),
         };
@@ -534,6 +558,43 @@ impl Ui {
     /// Change le thème.
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
+    }
+
+    /// Échelle appliquée à tous les textes (accessibilité), bornée à [`TEXT_SCALE_RANGE`].
+    pub fn set_text_scale(&mut self, scale: f32) {
+        let scale = if scale.is_finite() {
+            scale.clamp(TEXT_SCALE_RANGE.0, TEXT_SCALE_RANGE.1)
+        } else {
+            1.0
+        };
+        if (scale - self.text_scale).abs() > f32::EPSILON {
+            self.text_scale = scale;
+            self.mark_all_dirty();
+        }
+    }
+
+    /// Échelle actuelle des textes.
+    #[must_use]
+    pub fn text_scale(&self) -> f32 {
+        self.text_scale
+    }
+
+    /// Active le thème contraste élevé (fonds noirs opaques, textes blancs, focus jaune épais).
+    pub fn set_high_contrast(&mut self, on: bool) {
+        self.high_contrast = on;
+    }
+
+    /// Thème contraste élevé actif.
+    #[must_use]
+    pub fn high_contrast(&self) -> bool {
+        self.high_contrast
+    }
+
+    fn mark_all_dirty(&mut self) {
+        for w in &self.widgets {
+            let _ = self.taffy.mark_dirty(w.node);
+        }
+        self.dirty = true;
     }
 
     /// Taille virtuelle utilisée par la dernière mise en page.
@@ -1123,8 +1184,10 @@ impl Ui {
             taffy,
             widgets,
             font,
+            text_scale,
             ..
         } = self;
+        let scale = *text_scale;
         taffy
             .compute_layout_with_measure(
                 root,
@@ -1146,22 +1209,26 @@ impl Ui {
                             let content = widget
                                 .map(|w| match &w.kind {
                                     Kind::Text { text, style } if style.wrap => {
-                                        let lines = wrap_lines(font, text, style.size, avail);
+                                        let lines =
+                                            wrap_lines(font, text, style.size * scale, avail);
                                         let width = lines
                                             .iter()
-                                            .map(|l| font.measure(l, style.size).0)
+                                            .map(|l| font.measure(l, style.size * scale).0)
                                             .fold(0.0, f32::max);
-                                        let height =
-                                            font.line_height(style.size) * 1.3 * lines.len() as f32;
+                                        let height = font.line_height(style.size * scale)
+                                            * 1.3
+                                            * lines.len() as f32;
                                         (width, height)
                                     }
-                                    Kind::Text { text, style } => font.measure(text, style.size),
+                                    Kind::Text { text, style } => {
+                                        font.measure(text, style.size * scale)
+                                    }
                                     Kind::Button {
                                         label, style, hint, ..
                                     } => {
-                                        let (w, h) = font.measure(label, style.text_size);
+                                        let (w, h) = font.measure(label, style.text_size * scale);
                                         let extra = hint.as_ref().map_or(0.0, |t| {
-                                            font.measure(t, style.text_size * 0.8).0 + 24.0
+                                            font.measure(t, style.text_size * scale * 0.8).0 + 24.0
                                         });
                                         (w + extra, h)
                                     }
@@ -1418,6 +1485,8 @@ impl Ui {
             return;
         };
         let rect = widget.rect;
+        let hc = self.high_contrast;
+        let scale = self.text_scale;
         let focused = self.focus == Some(id);
         let t = &self.theme;
         match &widget.kind {
@@ -1459,6 +1528,7 @@ impl Ui {
                         }
                     }
                 } else if let Some(color) = look.background {
+                    let color = if hc { contrast::panel() } else { color };
                     round(out, rect, color, look.radius);
                 }
                 if let Some(target) = look.highlight_for
@@ -1477,13 +1547,21 @@ impl Ui {
                 }
             }
             Kind::Text { text, style } => {
+                let size = style.size * scale;
+                let color = if hc {
+                    let mut c = contrast::text();
+                    c[3] = style.color[3].max(0.9);
+                    c
+                } else {
+                    style.color
+                };
                 if style.wrap {
-                    let line_h = self.font.line_height(style.size) * 1.3;
-                    for (i, line) in wrap_lines(&self.font, text, style.size, Some(rect.w + 0.5))
+                    let line_h = self.font.line_height(size) * 1.3;
+                    for (i, line) in wrap_lines(&self.font, text, size, Some(rect.w + 0.5))
                         .into_iter()
                         .enumerate()
                     {
-                        let (w, h) = self.font.measure(&line, style.size);
+                        let (w, h) = self.font.measure(&line, size);
                         out.push(DrawCmd::Text {
                             rect: Rect {
                                 x: rect.x,
@@ -1492,13 +1570,13 @@ impl Ui {
                                 h,
                             },
                             text: line,
-                            size: style.size,
-                            color: style.color,
+                            size,
+                            color,
                         });
                     }
                 } else {
                     // Aligné à gauche et centré verticalement dans sa zone (comme en CSS).
-                    let (w, h) = self.font.measure(text, style.size);
+                    let (w, h) = self.font.measure(text, size);
                     out.push(DrawCmd::Text {
                         rect: Rect {
                             x: rect.x,
@@ -1507,8 +1585,8 @@ impl Ui {
                             h,
                         },
                         text: text.clone(),
-                        size: style.size,
-                        color: style.color,
+                        size,
+                        color,
                     });
                 }
             }
@@ -1520,30 +1598,38 @@ impl Ui {
             Kind::Button {
                 label, style, hint, ..
             } => {
-                let (bg, fg, border) = if focused {
-                    (
+                let (bg, fg, border) = match (hc, focused) {
+                    (true, true) => (contrast::focus(), contrast::focus_text(), contrast::text()),
+                    (true, false) => (contrast::panel(), contrast::text(), contrast::text()),
+                    (false, true) => (
                         style.focus_background,
                         style.focus_text_color,
                         style.focus_border_color,
-                    )
-                } else {
-                    (style.background, style.text_color, style.border_color)
+                    ),
+                    (false, false) => (style.background, style.text_color, style.border_color),
                 };
-                if focused && style.radius > 0.0 {
+                // Contraste élevé : bordure toujours visible, plus épaisse avec le focus.
+                let thickness = match (hc, focused) {
+                    (true, true) => style.border.max(2.0) * 2.0,
+                    (true, false) => style.border.max(2.0),
+                    (false, _) => style.border,
+                };
+                if focused && style.radius > 0.0 && !hc {
                     // Anneau de focus décalé (thème Forge).
                     round(out, expand(rect, 5.0), t.accent, style.radius + 5.0);
                     round(out, expand(rect, 3.0), t.bg, style.radius + 3.0);
                 }
-                if style.border > 0.0 {
+                if thickness > 0.0 {
                     round(out, rect, border, style.radius);
                 }
                 round(
                     out,
-                    rect.inset(style.border),
+                    rect.inset(thickness),
                     bg,
-                    (style.radius - style.border).max(0.0),
+                    (style.radius - thickness).max(0.0),
                 );
-                let (tw, th) = self.font.measure(label, style.text_size);
+                let text_size = style.text_size * scale;
+                let (tw, th) = self.font.measure(label, text_size);
                 let x = if style.align_left {
                     rect.x + style.padding.0
                 } else {
@@ -1557,11 +1643,11 @@ impl Ui {
                         h: th,
                     },
                     text: label.clone(),
-                    size: style.text_size,
+                    size: text_size,
                     color: fg,
                 });
                 if let Some(hint) = hint {
-                    let size = style.text_size * 0.8;
+                    let size = style.text_size * 0.8 * scale;
                     let (hw, hh) = self.font.measure(hint, size);
                     let mut c = fg;
                     c[3] *= 0.75;
