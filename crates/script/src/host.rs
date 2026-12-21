@@ -44,6 +44,12 @@ struct Loaded {
 /// Filtre de chargement : `Err(raison)` refuse le script (voir [`ScriptHost::set_load_filter`]).
 pub type LoadFilter = Box<dyn Fn(&str) -> Result<(), String> + Send>;
 
+/// Phase 87 : couche d'environnement propre à un script (voir
+/// [`ScriptHost::set_env_overlay`]) : reçoit la machine Luau, le nom du script et la table
+/// de l'API ; `Some(table)` remplace l'API vue par ce script (la table doit elle-même
+/// renvoyer vers l'API pour ce qu'elle ne redéfinit pas).
+pub type EnvOverlay = Box<dyn Fn(&Lua, &str, &Table) -> mlua::Result<Option<Table>> + Send>;
+
 /// Appel à faire pendant un tick.
 #[derive(Clone, Copy)]
 enum CallKind {
@@ -84,6 +90,9 @@ pub struct ScriptHost {
     /// Scripts globaux dont `on_start()` doit être appelé au prochain tick.
     pending_start: BTreeSet<String>,
     filter: Option<LoadFilter>,
+    overlay: Option<EnvOverlay>,
+    /// Erreurs d'exécution du dernier tick, répétées comprises (voir [`Self::take_tick_errors`]).
+    tick_errors: Vec<(String, String)>,
     watcher: Option<ScriptWatcher>,
     epoch: Instant,
     deadline: Arc<AtomicU64>,
@@ -183,6 +192,8 @@ impl ScriptHost {
             globals: BTreeSet::new(),
             pending_start: BTreeSet::new(),
             filter: None,
+            overlay: None,
+            tick_errors: Vec::new(),
             watcher: None,
             epoch,
             deadline,
@@ -297,6 +308,18 @@ impl ScriptHost {
         self.filter = Some(filter);
     }
 
+    /// Phase 87 : erreurs d'exécution (script, message avec ligne) depuis le dernier appel,
+    /// y compris celles qui se répètent à chaque tick (le journal ne les note qu'une fois).
+    pub fn take_tick_errors(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.tick_errors)
+    }
+
+    /// Phase 87 : donne à certains scripts une API à eux (mods : permissions, exports, bus
+    /// d'événements). Appliqué aux prochains chargements.
+    pub fn set_env_overlay(&mut self, overlay: EnvOverlay) {
+        self.overlay = Some(overlay);
+    }
+
     /// Charge `name` comme script global : `on_start()` est appelé au prochain tick (et après
     /// chaque rechargement), puis `on_tick(dt)` à chaque tick, avant les scripts d'entité.
     ///
@@ -384,7 +407,13 @@ impl ScriptHost {
     fn compile(&mut self, name: &str, source: String) -> Result<(), ScriptError> {
         let env = self.lua.create_table()?;
         let meta = self.lua.create_table()?;
-        meta.set("__index", self.api.clone())?;
+        let view = match &self.overlay {
+            Some(overlay) => {
+                overlay(&self.lua, name, &self.api)?.unwrap_or_else(|| self.api.clone())
+            }
+            None => self.api.clone(),
+        };
+        meta.set("__index", view)?;
         env.set_metatable(Some(meta))?;
         let instrumented = self.debug_files.contains(name);
         let code = if instrumented {
@@ -677,6 +706,7 @@ impl ScriptHost {
         }
         for (path, message) in errors {
             let message = readonly_hint(message);
+            self.tick_errors.push((path.clone(), message.clone()));
             let entry = self.scripts.get_mut(&path);
             let repeated = entry
                 .as_ref()
