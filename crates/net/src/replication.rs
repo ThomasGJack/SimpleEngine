@@ -30,6 +30,12 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("Interaction", "time"),
     ("Ragdoll", "points"),
     ("Ragdoll", "previous"),
+    // Phase 79 : Allure (voir `se_anim::ALLURE_LOCAL_FIELDS`).
+    ("Allure", "display_tick"),
+    ("Allure", "cost"),
+    ("Allure", "predicted"),
+    ("Allure", "predicted_tick"),
+    ("Allure", "predicted_from"),
 ];
 
 /// `true` si `name` voyage dans les instantanés binaires plutôt qu'en JSON.
