@@ -23,7 +23,9 @@ use super::material::{MaterialOverride, OverrideGpu, ShaderId};
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
-use super::occlusion::{self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionInput};
+use super::occlusion::{
+    self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
+};
 use super::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
     ShadowFilter, taa_jitter,
@@ -398,6 +400,8 @@ pub struct Renderer3d {
     occlusion: Option<Occlusion>,
     /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais).
     occluder_pipeline: wgpu::RenderPipeline,
+    /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
+    occlusion_pause: u32,
 }
 
 /// Phase 91 — Tamis : groupes de dessin de chaque vue, après le tri.
@@ -420,12 +424,20 @@ struct MainOcclusion {
     first_entry: Vec<Option<u32>>,
     candidates: Vec<Candidate>,
     group_starts: Vec<u32>,
+    /// Par groupe testé : (instances, triangles par instance).
+    group_sizes: Vec<(u32, u64)>,
     entries: Vec<ArgEntry>,
     /// Occulteurs de la pré-passe (segment à part du tampon d'instances).
     occluders: Vec<DrawGroup>,
     /// Instances du segment de la caméra (au début du tampon d'instances).
     main_len: u32,
 }
+
+/// Phase 93 : l'occlusion se met en pause quand elle cache moins d'une instance testée
+/// sur `OCCLUSION_MIN_SHARE` (scène dense sans grand mur : la pré-passe coûte plus qu'elle
+/// ne rapporte), pendant `OCCLUSION_PAUSE_FRAMES` images continues, puis réessaie.
+const OCCLUSION_MIN_SHARE: u32 = 10;
+const OCCLUSION_PAUSE_FRAMES: u32 = 120;
 
 /// Phase 93 : occulteurs au plus par image (les plus gros à l'écran).
 const MAX_OCCLUDERS: usize = 1024;
@@ -496,16 +508,21 @@ fn instance_bounds(i: &ModelInstance, model: &GpuModel) -> (Sphere, Option<(Vec3
     // Os et blend shapes peuvent sortir de la boîte de repos.
     let deformable = model.skeleton.is_some() || !model.morph_names.is_empty();
     let sphere = Sphere::of_box(&i.transform, (lo, hi), if deformable { 1.5 } else { 1.0 });
-    // Boîte monde exacte : centre transformé, demi-taille par la matrice absolue.
-    let m = Mat3::from_mat4(i.transform);
-    let center = i.transform.transform_point3((lo + hi) * 0.5);
+    (sphere, Some(world_box(&i.transform, (lo, hi))))
+}
+
+/// Boîte monde exacte d'une boîte locale : centre transformé, demi-taille par la matrice
+/// absolue.
+fn world_box(transform: &Mat4, (lo, hi): (Vec3, Vec3)) -> (Vec3, Vec3) {
+    let m = Mat3::from_mat4(*transform);
+    let center = transform.transform_point3((lo + hi) * 0.5);
     let half = (hi - lo) * 0.5;
     let half = Vec3::new(
         m.row(0).abs().dot(half),
         m.row(1).abs().dot(half),
         m.row(2).abs().dot(half),
     );
-    (sphere, Some((center - half, center + half)))
+    (center - half, center + half)
 }
 
 /// Phase 91 : `f(0..n)` en parallèle par blocs (fils du système) au-delà de quelques
@@ -1678,6 +1695,7 @@ impl Renderer3d {
             warned_instances: false,
             occlusion: occlusion::supported(&gpu.adapter).then(|| Occlusion::new(device)),
             occluder_pipeline,
+            occlusion_pause: 0,
         })
     }
 
@@ -2326,31 +2344,14 @@ impl Renderer3d {
             .iter()
             .map(|&(_, index)| prepared[index as usize].1)
             .collect();
-        // Phase 93 : boîte du test d'occlusion (boîte exacte, ou celle de la sphère pour les
-        // modèles déformables ; lo > hi : bornes inconnues, toujours dessiné).
-        let occlusion_on =
-            settings.culling.enabled && settings.culling.occlusion && self.occlusion.is_some();
-        let boxes: Vec<(Vec3, Vec3)> = if occlusion_on {
-            keyed
-                .iter()
-                .map(|&(_, index)| {
-                    let (_, sphere, aabb) = prepared[index as usize];
-                    let deformable = models
-                        .get(frame.instances[index as usize].model.0 as usize)
-                        .is_some_and(|m| m.skeleton.is_some() || !m.morph_names.is_empty());
-                    match aabb {
-                        Some(b) if !deformable => b,
-                        _ if sphere.radius >= 0.0 => (
-                            sphere.center - Vec3::splat(sphere.radius),
-                            sphere.center + Vec3::splat(sphere.radius),
-                        ),
-                        _ => (Vec3::ONE, Vec3::ZERO),
-                    }
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        // Phase 93 : en pause, l'occlusion reste active pour les captures isolées.
+        if frame.continuous {
+            self.occlusion_pause = self.occlusion_pause.saturating_sub(1);
+        }
+        let occlusion_on = settings.culling.enabled
+            && settings.culling.occlusion
+            && self.occlusion.is_some()
+            && (self.occlusion_pause == 0 || !frame.continuous);
         let mut bounds: Option<(Vec3, Vec3)> = None;
         for (_, _, aabb) in &prepared {
             if let Some((a, b)) = *aabb {
@@ -2466,7 +2467,7 @@ impl Renderer3d {
         let culled = self.upload_instances(
             gpu,
             frame,
-            (&order, &keys, &spheres, &boxes),
+            (&order, &keys, &spheres),
             &settings,
             (&cull_views, occlusion_on.then_some(focal)),
         );
@@ -3011,7 +3012,7 @@ impl Renderer3d {
         &mut self,
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
-        (order, keys, spheres, boxes): (&[&ModelInstance], &[u128], &[Sphere], &[(Vec3, Vec3)]),
+        (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
         settings: &PostSettings,
         (views, occlusion_focal): (&[CullView], Option<f32>),
     ) -> CulledViews {
@@ -3146,10 +3147,10 @@ impl Renderer3d {
                     }
                     // Phase 93 : candidats du tri GPU et occulteurs de la pré-passe.
                     let fits = list.len() as u64 * INSTANCE_BYTES
-                        <= u64::from(gpu.device.limits().max_storage_buffer_binding_size);
+                        <= gpu.device.limits().max_storage_buffer_binding_size;
                     if let Some(focal) = occlusion_focal.filter(|_| fits && start == 0) {
                         let work = self.main_occlusion(
-                            (order, keys, spheres, boxes),
+                            (order, keys, spheres),
                             (list, &groups),
                             (frame.camera.position, focal),
                             (&mut raw, &base, &slot_of),
@@ -3192,7 +3193,7 @@ impl Renderer3d {
     /// et rigides à l'écran) ajoutés en segment à part.
     fn main_occlusion(
         &self,
-        (order, keys, spheres, boxes): (&[&ModelInstance], &[u128], &[Sphere], &[(Vec3, Vec3)]),
+        (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
         (list, groups): (&[u32], &[DrawGroup]),
         (eye, focal): (Vec3, f32),
         (raw, base, slot_of): (&mut Vec<InstanceRaw>, &[InstanceRaw], &[u32]),
@@ -3201,6 +3202,7 @@ impl Renderer3d {
         let mut first_entry = Vec::with_capacity(groups.len());
         let mut candidates = Vec::with_capacity(list.len());
         let mut group_starts = Vec::new();
+        let mut group_sizes = Vec::new();
         let mut entries = Vec::new();
         let mut occluders: Vec<(f32, u32)> = Vec::new();
         for g in groups {
@@ -3214,30 +3216,48 @@ impl Renderer3d {
             };
             let gpu_group = group_starts.len() as u32;
             group_starts.push(g.range.start);
+            group_sizes.push((
+                g.range.len() as u32,
+                model
+                    .meshes
+                    .iter()
+                    .map(|m| u64::from(m.index_count / 3))
+                    .sum::<u64>(),
+            ));
             first_entry.push(Some(entries.len() as u32));
             entries.extend(model.meshes.iter().map(|m| ArgEntry {
                 group: gpu_group,
                 index_count: m.index_count,
             }));
+            // Boîte de test : exacte pour un modèle rigide, celle de la sphère (agrandie
+            // pour les os et blend shapes) sinon ; lo > hi : bornes inconnues, gardé.
+            let deformable = model.skeleton.is_some() || !model.morph_names.is_empty();
+            let (lo, hi) = model.bounds;
+            let exact = !deformable && lo.cmple(hi).all() && lo.is_finite() && hi.is_finite();
             // Un occulteur doit cacher exactement sa forme : ni os, ni blend shapes, ni
             // shader de matériau (qui pourrait jeter des pixels).
-            let rigid =
-                g.shader.is_none() && model.skeleton.is_none() && model.morph_names.is_empty();
+            let rigid = g.shader.is_none() && !deformable;
             for slot in g.range.clone() {
                 let Some(&i) = list.get(slot as usize) else {
                     continue;
                 };
-                let (lo, hi) = boxes
-                    .get(i as usize)
-                    .copied()
-                    .unwrap_or((Vec3::ONE, Vec3::ZERO));
+                let sphere = spheres[i as usize];
+                let (lo, hi) = if exact {
+                    world_box(&order[i as usize].transform, model.bounds)
+                } else if sphere.radius >= 0.0 {
+                    (
+                        sphere.center - Vec3::splat(sphere.radius),
+                        sphere.center + Vec3::splat(sphere.radius),
+                    )
+                } else {
+                    (Vec3::ONE, Vec3::ZERO)
+                };
                 candidates.push(Candidate {
                     lo: lo.to_array(),
                     group: gpu_group,
                     hi: hi.to_array(),
                     src: slot,
                 });
-                let sphere = spheres[i as usize];
                 if rigid && sphere.radius > 0.0 {
                     let distance = sphere.center.distance(eye).max(sphere.radius);
                     let pixels = 2.0 * sphere.radius * focal / distance;
@@ -3266,6 +3286,7 @@ impl Renderer3d {
             first_entry,
             candidates,
             group_starts,
+            group_sizes,
             entries,
             occluders: groups_of(order, keys, &occluder_list, start),
             main_len: list.len() as u32,
@@ -3296,6 +3317,7 @@ impl Renderer3d {
             &OcclusionInput {
                 candidates: &work.candidates,
                 group_starts: &work.group_starts,
+                group_sizes: &work.group_sizes,
                 entries: &work.entries,
                 view_proj,
                 test: true,
@@ -3330,14 +3352,31 @@ impl Renderer3d {
         self.occlusion = Some(occlusion);
     }
 
-    /// Phase 93 : compteurs d'occlusion lus sur le GPU (deux images de retard) dans le profil.
+    /// Phase 93 : compteurs d'occlusion lus sur le GPU (deux images de retard) dans le
+    /// profil ; met l'occlusion en pause quand elle ne cache presque rien.
     fn fill_occlusion_profile(&mut self) {
+        let Some(occlusion) = self.occlusion.as_mut() else {
+            return;
+        };
+        if let Some(c) = occlusion.take_fresh()
+            && c.tested > 0
+            && (c.tested - c.visible.min(c.tested)) * OCCLUSION_MIN_SHARE < c.tested
+        {
+            self.occlusion_pause = OCCLUSION_PAUSE_FRAMES;
+        }
+        self.profile.occlusion_paused = self.occlusion_pause > 0;
         if !self.profile.occlusion {
             return;
         }
-        if let Some((tested, visible)) = self.occlusion.as_ref().and_then(Occlusion::last_counts) {
+        if let Some(OcclusionCounts {
+            tested,
+            visible,
+            triangles_hidden,
+        }) = occlusion.last_counts()
+        {
             self.profile.main_tested = tested;
             self.profile.main_occluded = tested.saturating_sub(visible);
+            self.profile.triangles_occluded = triangles_hidden;
         }
     }
 

@@ -12,6 +12,8 @@
 //!   toutes les sondes et Lueur repartent de zéro à chaque image (ancien banc Vitrail).
 //! - `--no-cull` : tout est dessiné dans chaque vue (référence « avant »).
 //! - `--no-occlusion` : tri par vue de la phase 91 sans l'occlusion Hi-Z de la phase 93.
+//! - `--detail N` : objets de la ville en sphères de N × 2N facettes (décor détaillé,
+//!   4N² triangles) au lieu de cubes de 12 triangles.
 
 use std::time::Instant;
 
@@ -27,6 +29,42 @@ fn lcg(state: &mut u64) -> f32 {
         .wrapping_mul(6_364_136_223_846_793_005)
         .wrapping_add(1_442_695_040_888_963_407);
     ((*state >> 33) as f32) / (1u64 << 31) as f32
+}
+
+/// Sphère UV de `n` anneaux et `2n` méridiens, de diamètre 1 (décor détaillé).
+fn sphere(n: u32) -> ModelData {
+    let mut model = ModelData::cube(1.0, [1.0; 4]);
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let (rings, segments) = (n.max(2), n.max(2) * 2);
+    for r in 0..=rings {
+        let theta = std::f32::consts::PI * r as f32 / rings as f32;
+        for k in 0..=segments {
+            let phi = std::f32::consts::TAU * k as f32 / segments as f32;
+            let normal = Vec3::new(
+                theta.sin() * phi.cos(),
+                theta.cos(),
+                theta.sin() * phi.sin(),
+            );
+            vertices.push(se_render::Vertex3d {
+                position: (normal * 0.5).to_array(),
+                normal: normal.to_array(),
+                uv: [k as f32 / segments as f32, r as f32 / rings as f32],
+            });
+        }
+    }
+    let row = segments + 1;
+    for r in 0..rings {
+        for k in 0..segments {
+            let a = r * row + k;
+            let b = a + row;
+            indices.extend([a, a + 1, b, a + 1, b + 1, b]);
+        }
+    }
+    model.origin = "sphère".to_owned();
+    model.meshes[0].vertices = vertices;
+    model.meshes[0].indices = indices;
+    model
 }
 
 fn tinted(model: se_render::ModelId, transform: Mat4, color: [f32; 3]) -> ModelInstance {
@@ -72,7 +110,7 @@ fn dense(cube: se_render::ModelId, ground: se_render::ModelId) -> (Vec<ModelInst
 
 /// Ville de 1 km : immeubles en îlots, mobilier urbain, petits objets.
 fn city(
-    cube: se_render::ModelId,
+    (cube, prop): (se_render::ModelId, se_render::ModelId),
     ground: se_render::ModelId,
     objects: usize,
 ) -> (Vec<ModelInstance>, Camera3d) {
@@ -112,7 +150,7 @@ fn city(
         let s = 0.1 + lcg(&mut seed) * lcg(&mut seed) * 1.5;
         let color = [lcg(&mut seed), lcg(&mut seed), lcg(&mut seed)];
         instances.push(tinted(
-            cube,
+            prop,
             Mat4::from_scale_rotation_translation(
                 Vec3::splat(s),
                 Quat::from_rotation_y(lcg(&mut seed) * 6.3),
@@ -172,8 +210,13 @@ fn main() -> Result<()> {
     let mut renderer = OffscreenRenderer::new(w, h).context("GPU indisponible")?;
     let cube = renderer.load_model(&ModelData::cube(1.0, [1.0; 4]))?;
     let ground = renderer.load_model(&ModelData::plane(60.0, [0.35, 0.36, 0.38, 1.0]))?;
+    let detail: Option<u32> = value("--detail").and_then(|s| s.parse().ok());
+    let prop = match detail {
+        Some(n) => renderer.load_model(&sphere(n))?,
+        None => cube,
+    };
     let (instances, camera) = match scene.as_str() {
-        "ville" => city(cube, ground, objects),
+        "ville" => city((cube, prop), ground, objects),
         "dense" => dense(cube, ground),
         other => anyhow::bail!("scène « {other} » inconnue, scènes existantes : dense, ville"),
     };

@@ -68,16 +68,24 @@ fn visible(c: Candidate) -> bool {
     let extent = max(hi_px.x - lo_px.x, hi_px.y - lo_px.y);
     let mips = u32(params.size.z);
     let level = min(u32(ceil(log2(max(extent, 1.0)))), mips - 1u);
-    let dims = textureDimensions(hiz, level);
     let max_px = vec2<u32>(size) - vec2<u32>(1u, 1u);
-    let a = hiz_texel(min(vec2<u32>(floor(lo_px)), max_px), level, dims);
-    var b = hiz_texel(min(vec2<u32>(floor(hi_px)), max_px), level, dims);
-    // L'étendue tient dans deux texels du niveau choisi ; trois par prudence au plus.
-    b = min(b, a + vec2<u32>(2u, 2u));
+    let lo_texel = min(vec2<u32>(floor(lo_px)), max_px);
+    let hi_texel = min(vec2<u32>(floor(hi_px)), max_px);
     var zmax = 0.0;
-    for (var y = a.y; y <= b.y; y = y + 1u) {
-        for (var x = a.x; x <= b.x; x = x + 1u) {
-            zmax = max(zmax, textureLoad(hiz, vec2<i32>(i32(x), i32(y)), i32(level)).r);
+    // Le niveau lu est le compteur de la boucle (uniforme entre les fils) : certains
+    // pilotes (lavapipe) lisent mal un niveau de mip qui diffère d'un fil à l'autre.
+    for (var l = 0u; l < mips; l = l + 1u) {
+        if (l != level) {
+            continue;
+        }
+        let dims = textureDimensions(hiz, l);
+        let a = hiz_texel(lo_texel, l, dims);
+        // L'étendue tient dans deux texels du niveau choisi ; trois par prudence au plus.
+        let b = min(hiz_texel(hi_texel, l, dims), a + vec2<u32>(2u, 2u));
+        for (var y = a.y; y <= b.y; y = y + 1u) {
+            for (var x = a.x; x <= b.x; x = x + 1u) {
+                zmax = max(zmax, textureLoad(hiz, vec2<i32>(i32(x), i32(y)), i32(l)).r);
+            }
         }
     }
     return zmin <= zmax;

@@ -53,6 +53,8 @@ struct CullParams {
 pub(crate) struct OcclusionInput<'a> {
     pub candidates: &'a [Candidate],
     pub group_starts: &'a [u32],
+    /// Par groupe : (instances, triangles par instance), pour le profil.
+    pub group_sizes: &'a [(u32, u64)],
     pub entries: &'a [ArgEntry],
     pub view_proj: Mat4,
     /// Test Hi-Z actif (sinon le GPU garde tout : dessin indirect seul, pour comparer).
@@ -73,29 +75,50 @@ const COPIED: u8 = 1;
 const MAPPING: u8 = 2;
 const MAPPED: u8 = 3;
 
-/// Relecture sans attente du nombre d'instances visibles (deux images de retard).
+/// Résultat du tri GPU d'une image (lu avec deux images de retard).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct OcclusionCounts {
+    /// Instances testées.
+    pub tested: u32,
+    /// Instances visibles (dessinées).
+    pub visible: u32,
+    /// Triangles non dessinés grâce à l'occlusion.
+    pub triangles_hidden: u64,
+}
+
+/// Relecture sans attente des instances visibles par groupe (deux images de retard).
 struct Readback {
     buffer: wgpu::Buffer,
+    capacity: u64,
     state: Arc<AtomicU8>,
-    /// Candidats de l'image copiée.
+    /// Candidats et groupes (instances, triangles par instance) de l'image copiée.
     copied_candidates: u32,
-    /// Dernier résultat : (candidats, visibles).
-    last: Option<(u32, u32)>,
+    copied_groups: Vec<(u32, u64)>,
+    /// Dernier résultat, et s'il n'a pas encore été consulté par `take_fresh`.
+    last: Option<OcclusionCounts>,
+    fresh: bool,
 }
 
 impl Readback {
     fn new(device: &wgpu::Device) -> Self {
         Self {
-            buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("se_render.occlusion_readback"),
-                size: 4,
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            buffer: Self::create(device, 256),
+            capacity: 256,
             state: Arc::new(AtomicU8::new(FREE)),
             copied_candidates: 0,
+            copied_groups: Vec::new(),
             last: None,
+            fresh: false,
         }
+    }
+
+    fn create(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.occlusion_readback"),
+            size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
     }
 
     fn start_map(&self) {
@@ -114,8 +137,20 @@ impl Readback {
         }
         if let Ok(data) = self.buffer.slice(..).get_mapped_range() {
             let words: &[u32] = bytemuck::cast_slice(&data);
-            if let Some(&visible) = words.first() {
-                self.last = Some((self.copied_candidates, visible));
+            let groups = self.copied_groups.len();
+            if let Some(&visible) = words.get(groups) {
+                let triangles_hidden = self
+                    .copied_groups
+                    .iter()
+                    .zip(words)
+                    .map(|(&(n, tris), &v)| u64::from(n.saturating_sub(v)) * tris)
+                    .sum();
+                self.last = Some(OcclusionCounts {
+                    tested: self.copied_candidates,
+                    visible,
+                    triangles_hidden,
+                });
+                self.fresh = true;
             }
         }
         self.buffer.unmap();
@@ -199,6 +234,8 @@ pub(crate) struct Occlusion {
     readback: Readback,
     /// Travail enregistré pour l'image en cours : (candidats, groupes, entrées).
     pending: (u32, u32, u32),
+    /// Groupes de l'image en cours : (instances, triangles par instance).
+    pending_groups: Vec<(u32, u64)>,
 }
 
 /// Le GPU sait-il faire le tri et le dessin indirect (compute + indirect) ?
@@ -363,6 +400,7 @@ impl Occlusion {
             ),
             readback: Readback::new(device),
             pending: (0, 0, 0),
+            pending_groups: Vec::new(),
         }
     }
 
@@ -476,9 +514,16 @@ impl Occlusion {
         self.readback.wait(device);
     }
 
-    /// Dernier résultat lu : (candidats testés, instances visibles).
-    pub fn last_counts(&self) -> Option<(u32, u32)> {
+    /// Dernier résultat lu.
+    pub fn last_counts(&self) -> Option<OcclusionCounts> {
         self.readback.last
+    }
+
+    /// Dernier résultat, s'il est arrivé depuis l'appel précédent.
+    pub fn take_fresh(&mut self) -> Option<OcclusionCounts> {
+        std::mem::take(&mut self.readback.fresh)
+            .then_some(self.readback.last)
+            .flatten()
     }
 
     /// Envoie le travail de l'image : candidats, compteurs, entrées, paramètres.
@@ -538,6 +583,8 @@ impl Occlusion {
             groups as u32,
             input.entries.len() as u32,
         );
+        self.pending_groups.clear();
+        self.pending_groups.extend_from_slice(input.group_sizes);
     }
 
     /// Enregistre la pyramide, le tri et l'écriture des arguments (après la pré-passe).
@@ -643,14 +690,20 @@ impl Occlusion {
             }
         }
         if self.readback.state.load(Ordering::Acquire) == FREE {
+            let bytes = (u64::from(groups) + 1) * 4;
+            if bytes > self.readback.capacity {
+                self.readback.capacity = bytes.next_power_of_two();
+                self.readback.buffer = Readback::create(device, self.readback.capacity);
+            }
             encoder.copy_buffer_to_buffer(
                 &self.counters.buffer,
-                u64::from(groups) * 4,
+                0,
                 &self.readback.buffer,
                 0,
-                4,
+                bytes,
             );
             self.readback.copied_candidates = candidates;
+            self.readback.copied_groups.clone_from(&self.pending_groups);
             self.readback.state.store(COPIED, Ordering::Release);
         }
     }

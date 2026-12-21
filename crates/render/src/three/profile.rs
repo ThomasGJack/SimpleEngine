@@ -54,6 +54,11 @@ pub struct RenderProfile {
     /// Phase 93 : parmi elles, cachées par la pré-passe et non dessinées (deux images de
     /// retard). Instances réellement dessinées : `main_drawn - main_occluded`.
     pub main_occluded: u32,
+    /// Phase 93 : triangles non dessinés grâce à l'occlusion (deux images de retard).
+    pub triangles_occluded: u64,
+    /// Phase 93 : occlusion en pause (elle cachait moins d'un objet testé sur dix) ;
+    /// elle réessaie après quelques secondes.
+    pub occlusion_paused: bool,
     /// Instances dessinées dans toutes les cartes d'ombre.
     pub shadow_drawn: u32,
     /// Instances écartées des cartes d'ombre.
@@ -66,7 +71,8 @@ pub struct RenderProfile {
     pub views: u32,
     /// Appels de dessin de la passe principale (objets classiques).
     pub draw_calls: u32,
-    /// Triangles de la passe principale (objets classiques).
+    /// Triangles de la passe principale (objets classiques), avant l'occlusion de la
+    /// phase 93 (triangles dessinés : `triangles - triangles_occluded`).
     pub triangles: u64,
 }
 
@@ -81,7 +87,7 @@ impl RenderProfile {
     #[must_use]
     pub fn summary(&self) -> String {
         let mut s = format!(
-            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, cachés {} sur {} testés, {} occulteurs), ombres {} (écartés {}), sondes {} (écartés {}), {} vues, {} appels, {} triangles",
+            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, cachés {} sur {} testés, {} occulteurs), ombres {} (écartés {}), sondes {} (écartés {}), {} vues, {} appels, {} triangles ({} cachés){}",
             self.cpu_ms,
             if self.gpu_timing {
                 format!("{:.2} ms", self.gpu_ms)
@@ -102,6 +108,12 @@ impl RenderProfile {
             self.views,
             self.draw_calls,
             self.triangles,
+            self.triangles_occluded,
+            if self.occlusion_paused {
+                ", occlusion en pause"
+            } else {
+                ""
+            },
         );
         if !self.cpu_stages.is_empty() {
             s.push_str("\n CPU :");

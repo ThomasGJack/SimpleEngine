@@ -205,3 +205,51 @@ fn street_view_hides_blocks_without_changing_the_image() {
     let changed = different_pixels(&with, &without);
     assert!(changed <= 4, "l'occlusion change {changed} pixels");
 }
+
+#[test]
+fn occlusion_pauses_itself_when_it_hides_nothing() {
+    let Some(mut r) = renderer() else {
+        return;
+    };
+    let cube = r.load_model(&ModelData::cube(1.0, [1.0; 4])).unwrap();
+    let mut seed = 7u64;
+    // Cubes épars devant la caméra : rien ne cache rien.
+    let instances: Vec<ModelInstance> = (0..200)
+        .map(|k| {
+            let p = Vec3::new((k % 20) as f32 - 10.0, (k / 20) as f32 * 0.8, -4.0);
+            tinted(
+                cube,
+                Mat4::from_scale_rotation_translation(Vec3::splat(0.3), Quat::IDENTITY, p),
+                &mut seed,
+            )
+        })
+        .collect();
+    let camera = Camera3d::look_at(Vec3::new(0.0, 4.0, 12.0), Vec3::new(0.0, 3.0, 0.0));
+    let mut post = PostSettings::preset(Quality::Low);
+    post.lueur.enabled = false;
+    let frame = Frame3d {
+        post,
+        continuous: true,
+        ..Frame3d::new(camera, &instances)
+    };
+    let mut paused = false;
+    for _ in 0..8 {
+        r.draw_3d(&frame).unwrap();
+        r.gpu().wait_idle().unwrap();
+        let p = r.renderer_3d().unwrap().profile().clone();
+        if p.occlusion_paused {
+            // Image suivante : plus de pré-passe ni de tri GPU.
+            r.draw_3d(&frame).unwrap();
+            let next = r.renderer_3d().unwrap().profile().clone();
+            assert!(!next.occlusion && next.occluders == 0, "{}", next.summary());
+            paused = true;
+            break;
+        }
+    }
+    let p = r.renderer_3d().unwrap().profile().clone();
+    if !paused && p.main_tested == 0 && !p.occlusion {
+        eprintln!("GPU sans calcul ni dessin indirect : pause non testée");
+        return;
+    }
+    assert!(paused, "{}", p.summary());
+}
