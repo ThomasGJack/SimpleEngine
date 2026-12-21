@@ -243,6 +243,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("matériaux et effets", crate::materials::TOOLS),
     ("lumières", crate::lights::TOOLS),
     ("qualité du rendu", crate::quality::TOOLS),
+    ("Greffe (mods)", crate::mods::TOOLS),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.
