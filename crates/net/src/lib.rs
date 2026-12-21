@@ -20,12 +20,16 @@ pub mod client;
 pub mod codec;
 pub mod compress;
 pub mod config;
+pub mod delta;
 pub mod error;
+pub mod idhash;
+pub mod interest;
 pub mod interpolation;
 pub mod lag;
 pub mod layer;
 pub mod movement;
 pub mod packed;
+pub mod patch;
 pub mod priority;
 pub mod protocol;
 pub mod replication;
@@ -33,7 +37,10 @@ pub mod server;
 pub mod snapshot;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
-pub use bandwidth::{BandwidthBudget, BandwidthStats, BandwidthSummary, DEFAULT_CLIENT_BUDGET};
+pub use bandwidth::{
+    BandwidthBudget, BandwidthStats, BandwidthSummary, CongestionControl, DEFAULT_CLIENT_BUDGET,
+    DetailSummary, TickDetail,
+};
 pub use bots::BotBrain;
 pub use client::{
     ClientOptions, ClientState, ControlUpdate, NetClient, QueueStatus, RemoteEntity, UpdateNotice,
@@ -43,6 +50,7 @@ pub use config::{
     BrainLearningConfig, RespawnMode, SERVER_CONFIG_EXTENSION, SERVER_CONFIG_VERSION, ServerConfig,
 };
 pub use error::NetError;
+pub use interest::{InterestLayer, NetAudible, ViewPoint};
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
 pub use lag::{LagSettings, LaggySocket};
 pub use layer::{DEFAULT_LAYER, Layer};

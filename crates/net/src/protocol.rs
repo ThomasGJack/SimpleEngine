@@ -31,8 +31,9 @@ use crate::movement::MoveInput;
 /// `fire` / `combat`) ; 9 = phase 30 (boutons dans les entrées, état de l'entité pilotée
 /// dans l'instantané) ; 10 = phase 34 (`transfer` : changement de shard invisible) ; 11 =
 /// phase 22 (`environment` : heure et météo du serveur) ; 12 = phase 36 (`chat_message` riche
-/// venu de `se_chat`, trames de voix binaires).
-pub const PROTOCOL_VERSION: u32 = 13;
+/// venu de `se_chat`, trames de voix binaires) ; 13 = phase 84 (`extension`) ; 14 = phase 100
+/// (instantanés à delta par champ type 8, message `patch`, dictionnaire zstd entraîné).
+pub const PROTOCOL_VERSION: u32 = 14;
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).
 pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
@@ -389,6 +390,15 @@ pub enum ServerMessage {
         /// Message.
         message: serde_json::Value,
     },
+    /// Phase 100 : delta **par champ** des composants modifiés. Chaque valeur est un
+    /// *JSON Merge Patch* (RFC 7386) à appliquer au composant déjà connu : seuls les champs
+    /// qui ont changé voyagent (voir [`crate::patch`]).
+    Patch {
+        /// Identifiant réseau.
+        net_id: u32,
+        /// Composant → correctif.
+        components: SerializedComponents,
+    },
 }
 
 /// Encode un message fiable en JSON.
@@ -522,7 +532,22 @@ pub struct SnapshotEntity {
     pub height: f32,
     /// Drapeaux 3D ([`FLAG_AVATAR`], [`FLAG_MOVING`]) ; toujours 0 en 2D.
     pub flags: u8,
+    /// Phase 100 : champs présents dans le paquet ([`FIELD_POSITION`], [`FIELD_ROTATION`],
+    /// [`FIELD_HEIGHT`], [`FIELD_FLAGS`]). Un champ absent n'a pas changé : le client garde
+    /// la dernière valeur reçue. Les anciens formats portent toujours [`FIELDS_ALL`].
+    pub fields: u8,
 }
+
+/// Champ d'instantané : position dans le plan.
+pub const FIELD_POSITION: u8 = 1;
+/// Champ d'instantané : rotation (lacet en 3D).
+pub const FIELD_ROTATION: u8 = 2;
+/// Champ d'instantané : hauteur (3D).
+pub const FIELD_HEIGHT: u8 = 4;
+/// Champ d'instantané : drapeaux (3D).
+pub const FIELD_FLAGS: u8 = 8;
+/// Tous les champs.
+pub const FIELDS_ALL: u8 = FIELD_POSITION | FIELD_ROTATION | FIELD_HEIGHT | FIELD_FLAGS;
 
 /// Drapeau 3D : avatar (joueur ou bot) dont le client choisit l'animation marche / repos.
 pub const FLAG_AVATAR: u8 = 1;
@@ -699,6 +724,10 @@ impl Snapshot {
         if bytes.first() == Some(&crate::packed::KIND_SNAPSHOT_PACKED) {
             return crate::packed::decode_packed(bytes);
         }
+        // Phase 100 : delta par champ (2D et 3D).
+        if bytes.first() == Some(&crate::delta::KIND_SNAPSHOT_DELTA) {
+            return crate::delta::decode_delta(bytes);
+        }
         let mut r = ByteReader::new(bytes, "instantané");
         let kind = r.u8()?;
         if kind != KIND_SNAPSHOT {
@@ -730,6 +759,7 @@ impl Snapshot {
                 (0.0, 0)
             };
             Some(SnapshotEntity {
+                fields: crate::protocol::FIELDS_ALL,
                 net_id,
                 position,
                 rotation,
@@ -752,6 +782,7 @@ impl Snapshot {
                 (0.0, 0)
             };
             entities.push(SnapshotEntity {
+                fields: crate::protocol::FIELDS_ALL,
                 net_id,
                 position: Vec2::new(x, y),
                 rotation,
@@ -829,6 +860,7 @@ mod tests {
         };
         assert_eq!(InputFrame::decode(&frame.encode()).unwrap(), frame);
         let own = SnapshotEntity {
+            fields: crate::protocol::FIELDS_ALL,
             net_id: 1,
             position: Vec2::new(1000.123, -2.5),
             rotation: 0.1,
@@ -843,6 +875,7 @@ mod tests {
             own: Some(own),
             entities: vec![
                 SnapshotEntity {
+                    fields: crate::protocol::FIELDS_ALL,
                     net_id: 3,
                     position: Vec2::new(1001.5, -2.0),
                     rotation: 0.25,
@@ -850,6 +883,7 @@ mod tests {
                     flags: 0,
                 },
                 SnapshotEntity {
+                    fields: crate::protocol::FIELDS_ALL,
                     net_id: 300,
                     position: Vec2::new(950.0, 60.0),
                     rotation: 0.0,
