@@ -505,12 +505,10 @@ fn main() -> Result<()> {
         se_core::ENGINE_VERSION,
         options.project.display()
     );
-    let scene = options.scene.clone().or_else(|| {
-        let default = assets_root.join("scenes/empty.sescene");
-        default.exists().then_some(default)
-    });
-    if let Some(scene) = scene {
-        state.open_scene(Path::new(&scene));
+    match &options.scene {
+        Some(scene) => state.open_scene(Path::new(scene)),
+        // `empty.sescene` sert de modèle : l'ouvrir ferait enregistrer le travail dedans.
+        None => state.start_untitled(),
     }
     if state.mcp_config.enabled {
         state.start_mcp();

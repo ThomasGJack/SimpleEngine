@@ -16,7 +16,7 @@ mod journal;
 
 pub use command::{Command, CommandOutput, resolve_ids};
 pub use error::CommandError;
-pub use history::{CommandHistory, DEFAULT_HISTORY_LIMIT};
+pub use history::{CommandHistory, DEFAULT_HISTORY_LIMIT, HistoryStacks};
 pub use id::{
     EntityId, EntityIndex, IdAllocator, assign_ids, entity_by_id, existing_ids, id_of,
     world_snapshot,

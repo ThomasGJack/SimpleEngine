@@ -33,6 +33,17 @@ image, Luau…) sont compilées optimisées, une seule fois, puis restent en cac
 incrémentale de nos crates ne change pas, mais les tests et l'éditeur lancé en debug vont
 beaucoup plus vite. Le premier build complet est un peu plus long.
 
+### Symboles de debug
+
+`Cargo.toml` : `debug = "line-tables-only"` pour nos crates, aucun symbole pour les dépendances.
+Les traces d'erreur gardent fichier et ligne, et le build complet des tests ne remplit plus 60 Go.
+Pour un débogueur : `CARGO_PROFILE_DEV_DEBUG=full cargo build`.
+
+### Une CI par fusion dans main
+
+Un nouveau push annule la CI précédente d'une PR, jamais celle de `main` : chaque fusion garde
+son propre résultat.
+
 ### Cache
 
 Sur les machines GitHub, `Swatinem/rust-cache` garde les dépendances compilées. Seul `main`
