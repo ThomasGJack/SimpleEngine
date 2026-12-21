@@ -172,6 +172,7 @@ pub const EXTRA_TABS: [Tab; 6] = [
     Tab::Layers,
     Tab::Brains,
     Tab::Semis,
+    Tab::Mods,
 ];
 
 fn shortcut_of(label: &str) -> &'static str {
