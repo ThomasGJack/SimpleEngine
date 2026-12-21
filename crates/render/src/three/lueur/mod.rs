@@ -757,6 +757,14 @@ impl Resources {
 }
 
 /// Plus petite échelle d'une matrice (longueur minimale des axes) : distances sûres.
+fn max_scale(m: &Mat4) -> f32 {
+    m.x_axis
+        .truncate()
+        .length()
+        .max(m.y_axis.truncate().length())
+        .max(m.z_axis.truncate().length())
+}
+
 fn min_scale(m: &Mat4) -> f32 {
     m.x_axis
         .truncate()
@@ -969,6 +977,19 @@ impl LueurRenderer {
         self.upload_fields(gpu);
         let layout = LueurLayout::around(eye, settings.voxel_size, settings.cascades);
 
+        // Phase 91 : boîte couverte par les volumes (plus une marge) ; les instances hors
+        // de cette boîte n'entrent dans aucun volume et sont écartées avant le hachage.
+        let mut reach = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        for cascade in &layout.cascades {
+            let extent = Vec3::new(
+                LUEUR_FIELD_DIMS[0] as f32,
+                LUEUR_FIELD_DIMS[1] as f32,
+                LUEUR_FIELD_DIMS[2] as f32,
+            ) * cascade.voxel;
+            let margin = Vec3::splat(MARGIN * cascade.voxel);
+            reach.0 = reach.0.min(cascade.origin - margin);
+            reach.1 = reach.1.max(cascade.origin + extent + margin);
+        }
         // Instances assemblées : opaques, non animées, avec un champ.
         let mut hasher = DefaultHasher::new();
         let mut included: Vec<(&ModelInstance, &FieldSlot)> = Vec::new();
@@ -989,6 +1010,17 @@ impl LueurRenderer {
             };
             if !instance.transform.is_finite() {
                 continue;
+            }
+            {
+                let f = &slot.field;
+                let half =
+                    Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel * 0.5;
+                let center = instance.transform.transform_point3(f.origin + half);
+                let radius = half.length() * max_scale(&instance.transform);
+                let near = center.clamp(reach.0, reach.1);
+                if near.distance_squared(center) > radius * radius {
+                    continue;
+                }
             }
             instance.model.0.hash(&mut hasher);
             for v in instance.transform.to_cols_array() {

@@ -12,12 +12,14 @@
 //! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
 //! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
 //! Phase 70 : Lueur, éclairage global dynamique ([`LueurStats`], réglages [`Lueur`]).
+//! Phase 91 : Tamis, objets écartés avant le dessin ([`Culling`], [`RenderProfile`]).
 
 mod animation;
 mod builtin;
 mod camera;
 mod crowd;
 mod crowd_gpu;
+mod cull;
 mod effects;
 mod light;
 mod lighting;
@@ -28,6 +30,7 @@ mod material;
 mod model;
 mod nature;
 mod post;
+mod profile;
 mod raytrace;
 mod renderer;
 mod upscale;
@@ -44,6 +47,7 @@ pub use crowd::{
     quantize_time, select_level,
 };
 pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
+pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 pub use effects::{
     DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
     StyleMode, StyleSettings,
@@ -68,10 +72,11 @@ pub use nature::{
     sun_transmittance,
 };
 pub use post::{
-    AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
-    Lueur, LueurMode, MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows,
-    SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    AntiAliasing, Bloom, ColorGrading, ContactShadows, Culling, DepthOfField, EFFECT_NAMES,
+    Exposure, Gi, Lueur, LueurMode, MotionBlur, PostSettings, Quality, Reflections, ShadowFilter,
+    Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
 };
+pub use profile::{PassTime, RenderProfile};
 pub use raytrace::PathTraceSettings;
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,

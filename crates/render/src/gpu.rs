@@ -68,7 +68,16 @@ impl GpuContext {
         // Phase 24 : ray tracing matériel demandé seulement si l'adaptateur le gère ; si le
         // pilote refuse quand même, on recrée le périphérique sans (le RT se coupe proprement).
         let rt = ray_tracing_request(&adapter);
-        let base_features = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+        // Phase 91 : horodatages entre les passes (profil GPU) quand l'adaptateur les donne.
+        let timestamps =
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let timestamps = if adapter.features().contains(timestamps) {
+            timestamps
+        } else {
+            wgpu::Features::empty()
+        };
+        let base_features =
+            (adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC) | timestamps;
         let base_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
         let attempt = |rt: Option<&(wgpu::Features, wgpu::ExperimentalFeatures)>| {
             let mut desc = wgpu::DeviceDescriptor {
