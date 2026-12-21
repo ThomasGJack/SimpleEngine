@@ -22,6 +22,24 @@ use crate::NetError;
 use crate::codec::{ByteReader, ByteWriter};
 use crate::movement::MoveInput;
 
+/// Preuve de compte jointe au `hello` (phase 37).
+#[cfg(feature = "native")]
+pub use se_lobby::AccountProof;
+
+/// Preuve de compte jointe au `hello` (phase 37) : copie sans dépendance de
+/// `se_lobby::AccountProof` pour le client navigateur, même format sur le réseau.
+#[cfg(not(feature = "native"))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountProof {
+    /// Fournisseur : `steam`, `discord`, `dev`.
+    pub provider: String,
+    /// Ticket, jeton ou secret selon le fournisseur.
+    pub credential: String,
+    /// Nom ou identifiant annoncé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+}
+
 /// Version du protocole de jeu. À incrémenter à chaque changement incompatible des messages.
 /// Historique : 1 = phase 8 ; 2 = phase 11 (message `resource`) ; 3 = phase 13
 /// (`update_announce`, `restarting`) ; 4 = phase 9 (instantanés AOI, delta et quantifiés) ;
@@ -90,7 +108,7 @@ pub enum ClientMessage {
         session_token: Option<String>,
         /// Phase 37 : preuve de compte (Steam, Discord, dev), vérifiée par le serveur.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        account: Option<se_lobby::AccountProof>,
+        account: Option<AccountProof>,
         /// Phase 37 : mot de passe du serveur, s'il en demande un.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         password: Option<String>,

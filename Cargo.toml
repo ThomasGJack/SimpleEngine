@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/mods", "crates/color", "crates/debug", "crates/store", "crates/community", "crates/launcher", "crates/trail"]
+members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/mods", "crates/color", "crates/debug", "crates/store", "crates/community", "crates/launcher", "crates/trail", "crates/web"]
 
 [workspace.package]
 version = "0.1.0"
@@ -146,6 +146,23 @@ psd = "0.3"
 semver = "1"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
 getrandom = "0.2"
+# Phase 103 (Élan 6) : profil du runtime distribué d'un jeu (`sebuild`). LTO fin et une seule
+# unité de code : binaire plus petit et plus rapide ; symboles retirés (non livrés au joueur).
+# Plus lent à compiler qu'un `--release` : réservé au build de distribution.
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+# Même binaire que `dist`, avec les symboles à part (fichier .pdb sous Windows, .dwp sous
+# Linux) : pour lire la pile d'un rapport de crash. `cargo build --profile dist-symbols`.
+[profile.dist-symbols]
+inherits = "dist"
+strip = "none"
+debug = "line-tables-only"
+split-debuginfo = "packed"
+
 # Phase 103 (Élan 6) : les dépendances (rapier, wgpu, naga, image, Luau…) sont optimisées
 # même en debug. Compilées une seule fois puis mises en cache, elles ne ralentissent pas la
 # compilation incrémentale, mais l'éditeur en debug et les tests tournent bien plus vite.
