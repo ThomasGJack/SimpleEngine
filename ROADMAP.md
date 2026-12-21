@@ -232,10 +232,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc L — L'IA pilote tout
 
-### [ ] Phase 42 — MCP à 100 %
+### [x] Phase 42 — MCP à 100 %
 - **Livrables :** outils MCP pour rendu, matériaux, lumières, terrain, végétation, animations, UI, audio, build ; un test vérifie que chaque action de l'éditeur a son outil MCP.
 - **Validé si :** le test de couverture passe à 100 %.
-- *État :* infrastructure faite (registre `crates/editor/src/actions.rs` + test `mcp_coverage` à 100 %, découverte automatique des boutons, `find_tools`, `tool_coverage`). Reste : outils des domaines livrés par les phases parallèles (matériaux, lumières, terrain, végétation, UI), vérifiés par `tool_coverage` en fin de course.
+- **Fait :** registre des actions de l'éditeur (`crates/editor/src/actions.rs`, test `mcp_coverage`), `find_tools`, `tool_coverage`, outils lumières (`light_list`, `light_add`, `light_set`) et `material_set`. Test `crates/mcp/tests/catalog.rs` (`every_domain_is_covered`) : 9/9 domaines couverts.
 
 ### [x] Phase 43 — L'IA voit et joue
 - **Livrables :** vidéo courte, vues multiples (dessus, personnage), lecture de l'UI ; l'IA contrôle un personnage, fait un playtest et rapporte ; bots LLM.
