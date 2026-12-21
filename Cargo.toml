@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/trail"]
+members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/trail"]
 
 [workspace.package]
 version = "0.1.0"
@@ -55,6 +55,7 @@ se_terrain = { path = "crates/terrain" }
 se_proc = { path = "crates/proc" }
 se_vehicle = { path = "crates/vehicle" }
 se_trail = { path = "crates/trail" }
+se_xr = { path = "crates/xr" }
 se_shader = { path = "crates/shader" }
 se_vcs = { path = "crates/vcs" }
 se_collab = { path = "crates/collab" }

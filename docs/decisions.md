@@ -593,3 +593,15 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Modes | `exact` (pose), `inputs` (état de départ + entrées dans la physique déterministe), `mixed` (suivi cinématique + écart latéral borné, côté opposé à l'obstacle, puis retour) | `inputs` garde les réactions physiques ; `mixed` sert aux poursuites qui doivent contourner ce que les joueurs mettent sur la route |
 | Véhicule piloté | Marqueur `se_vehicle::ScriptedMotion` : le pas des véhicules ignore l'entité | Évite que la physique et le trajet se disputent la position |
 | Ordre | Système Sillage avant `vehicle_step_system` | Les entrées rejouées servent au même tick : l'enregistrement et la relecture tombent juste au tick près |
+
+## Phase 84 — Immersion (VR), partie 1
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Crate | `se_xr`, indépendant du rendu | Poses, stéréo, confort et réseau se testent sans casque ni GPU ; le runtime OpenXR viendra derrière l'interface `XrDevice` |
+| Casque simulé | `SimulatedHeadset` (poses et manettes réglées par le code) | Tests, IA et essais sans matériel ; même chemin de code qu'un vrai casque |
+| Manettes | Présentées à `se_input` comme une manette classique (sticks, A/B/X/Y, gâchettes, poignées) | Les actions d'`input.toml` marchent en VR sans nouveau type de liaison |
+| Réseau | Nouveau message générique `ClientMessage::Extension { kind, payload }` (protocole 13, 4 Ko au plus), lu par le module concerné | Les poses VR et le « use » passent sans que `se_net` connaisse la VR ; le serveur valide tout (autorité) |
+| Poses | Envoyées relatives à l'avatar, refusées au-delà de 2,5 m ou si non finies ; `XrRig` répliqué | Pas de téléportation par la tête ; les autres voient la tête et les mains |
+| Saisie | Sur le front montant de la poignée, objet le plus proche à portée ; « use » PC = prendre, ou donner à une main VR serrée à moins d'1 m | Échange naturel entre joueurs VR et PC, décidé au serveur |
+| OpenXR | Pas encore branché (partie 2) | Demande l'interop Vulkan avec wgpu (`unsafe` local, autorisé pour le FFI par la règle des lints) et un vrai casque pour valider |
