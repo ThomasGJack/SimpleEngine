@@ -53,6 +53,9 @@ impl GameSource {
             .unwrap_or_else(|| "game".to_owned());
         let cache = paths::cache_dir(&exe).join(stem);
         let mounted = mount_pak(pak, &cache)?;
+        // Phase 101 : textures déjà décodées gardées d'un lancement à l'autre (à côté des
+        // extractions, pas dedans : la purge des anciennes versions ne les touche pas).
+        se_render::set_prepared_cache_dir(Some(paths::cache_dir(&exe).join("prepared")));
         Ok(Self {
             scene: mounted.start_scene(),
             assets: mounted.assets_dir(),

@@ -22,13 +22,17 @@ pub mod codec;
 pub mod compress;
 #[cfg(feature = "native")]
 pub mod config;
+pub mod delta;
 pub mod error;
+pub mod idhash;
+pub mod interest;
 pub mod interpolation;
 #[cfg(feature = "native")]
 pub mod lag;
 pub mod layer;
 pub mod movement;
 pub mod packed;
+pub mod patch;
 pub mod priority;
 pub mod protocol;
 pub mod replication;
@@ -38,7 +42,10 @@ pub mod server;
 pub mod snapshot;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
-pub use bandwidth::{BandwidthBudget, BandwidthStats, BandwidthSummary, DEFAULT_CLIENT_BUDGET};
+pub use bandwidth::{
+    BandwidthBudget, BandwidthStats, BandwidthSummary, CongestionControl, DEFAULT_CLIENT_BUDGET,
+    DetailSummary, TickDetail,
+};
 pub use bots::BotBrain;
 #[cfg(feature = "native")]
 pub use client::{
@@ -51,6 +58,7 @@ pub use config::{
     WebConfig,
 };
 pub use error::NetError;
+pub use interest::{InterestLayer, NetAudible, ViewPoint};
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
 #[cfg(feature = "native")]
 pub use lag::{LagSettings, LaggySocket};

@@ -2,7 +2,7 @@
 //! texture d'animation, atlas d'imposteurs pré-rendu par le moteur), tampons d'instances et
 //! appels de dessin (un par modèle et par niveau).
 
-use std::time::Instant;
+use crate::clock::Instant;
 
 use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;

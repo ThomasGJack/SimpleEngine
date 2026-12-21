@@ -97,9 +97,17 @@ impl ImageData {
 
     /// Décode un PNG en mémoire. `origin` sert uniquement aux messages d'erreur.
     ///
+    /// Passe par le cache des assets préparés s'il est actif (phase 101, voir
+    /// [`crate::set_prepared_cache_dir`]) : même résultat, plus rapide au second chargement.
+    ///
     /// # Errors
     /// [`RenderError::DecodeImage`] si les octets ne sont pas un PNG valide.
     pub fn from_png_bytes(bytes: &[u8], origin: &str) -> Result<Self, RenderError> {
+        crate::prepared::decode_png_prepared(bytes, origin)
+    }
+
+    /// Décode un PNG sans passer par le cache.
+    pub(crate) fn decode_png(bytes: &[u8], origin: &str) -> Result<Self, RenderError> {
         let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
             .map_err(|e| RenderError::DecodeImage {
                 origin: origin.to_owned(),

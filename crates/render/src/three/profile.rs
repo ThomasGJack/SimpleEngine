@@ -156,21 +156,21 @@ impl RenderProfile {
 
 /// Temps CPU par étape d'une image.
 pub(crate) struct CpuTimer {
-    last: std::time::Instant,
+    last: crate::clock::Instant,
     pub stages: Vec<PassTime>,
 }
 
 impl CpuTimer {
     pub fn start() -> Self {
         Self {
-            last: std::time::Instant::now(),
+            last: crate::clock::Instant::now(),
             stages: Vec::new(),
         }
     }
 
     /// Fin de l'étape `label` (temps depuis la marque précédente).
     pub fn mark(&mut self, label: &str) {
-        let now = std::time::Instant::now();
+        let now = crate::clock::Instant::now();
         self.stages.push(PassTime {
             name: label.to_owned(),
             ms: (now - self.last).as_secs_f32() * 1000.0,

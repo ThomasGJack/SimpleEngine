@@ -62,14 +62,14 @@ pub use material::{
     RayTracing, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
-pub use registry::{ComponentRegistry, SerializedComponents};
+pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
-    LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, ReflectionsOverride,
-    RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode, ShadowsOverride,
-    SimpleEffectOverride, SsaoOverride, SsrOverride, StreamingOverride, TonemapMode,
-    VignetteOverride,
+    LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride,
+    ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode,
+    ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride, StreamingOverride,
+    TonemapMode, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;

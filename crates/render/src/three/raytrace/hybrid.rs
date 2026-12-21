@@ -1,0 +1,993 @@
+//! Phase 104 — Rayons : effets ray tracés temps réel à partir du G-buffer.
+//!
+//! - reflets (lobe GGX, couleur relue à l'écran quand le point touché est visible, sinon
+//!   éclairage direct de la surface touchée) et occlusion ambiante, à pleine ou mi-résolution ;
+//! - débruitage : accumulation temporelle reprojetée + filtre « à trous » guidé par la
+//!   profondeur et les normales (`denoise.wgsl`) ;
+//! - path tracing temps réel (mode « référence ») : un échantillon par pixel et par image,
+//!   accumulé tant que la vue ne bouge pas, débruité tant qu'il reste peu d'échantillons.
+//!
+//! Tout passe par des requêtes de rayons wgpu (`EXPERIMENTAL_RAY_QUERY`) : NVIDIA, AMD et
+//! Intel avec un pilote Vulkan / DirectX 12 qui les annonce. Rien de ce module n'existe sur un
+//! GPU sans ray tracing matériel : le rendu garde SSAO, SSR et la carte d'ombre.
+
+use glam::{Mat4, Vec3};
+use serde::Serialize;
+
+use crate::GpuContext;
+
+/// Format des textures des effets (lisibles avec filtrage par le post-traitement).
+const RT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Format de l'accumulation du path tracing (précision sur des milliers d'échantillons).
+const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+/// Écart entre deux tranches d'uniformes du débruitage (alignement des décalages dynamiques).
+const DENOISE_SLOT: u64 = 256;
+/// Tranches d'uniformes : 1 temporelle + 4 passes à trous au plus.
+const DENOISE_SLOTS: u64 = 5;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct TraceParams {
+    inv_view_proj: [[f32; 4]; 4],
+    view_proj: [[f32; 4]; 4],
+    camera: [f32; 4],
+    sun_dir: [f32; 4],
+    sun_color: [f32; 4],
+    sky: [f32; 4],
+    opts: [u32; 4],
+    tune: [f32; 4],
+    full: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct DenoiseParams {
+    inv_view_proj: [[f32; 4]; 4],
+    view_proj: [[f32; 4]; 4],
+    prev_view_proj: [[f32; 4]; 4],
+    size: [u32; 4],
+    tune: [f32; 4],
+    full: [u32; 4],
+}
+
+/// Ce que la passe hybride doit faire à cette image.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct HybridRequest {
+    pub reflections: bool,
+    pub ao: bool,
+    pub half_resolution: bool,
+    pub denoise: bool,
+    pub ao_radius: f32,
+    pub ao_samples: u32,
+    pub reflection_roughness: f32,
+    /// Rayons par pixel multipliés (capture : image unique, sans historique à accumuler).
+    pub rays_multiplier: u32,
+}
+
+/// Paramètres du path tracing temps réel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PathRequest {
+    pub bounces: u32,
+    pub max_samples: u32,
+    pub denoise: bool,
+    /// Échantillons tracés à cette image (1 en temps réel, plus pour une capture).
+    pub samples_per_frame: u32,
+}
+
+/// Vue et lumière de l'image (matrices avec la gigue TAA, comme la scène tramée).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RtFrame {
+    pub view_proj: Mat4,
+    pub camera: Vec3,
+    pub sun_dir: Vec3,
+    pub sun_color: Vec3,
+    pub sun_on: bool,
+    pub sky: [f32; 4],
+    /// Historique à oublier (coupure de caméra, capture).
+    pub reset: bool,
+    /// Empreinte de la scène (instances, couleurs) : le path tracing repart de zéro si elle
+    /// change.
+    pub scene_key: u64,
+}
+
+/// Entrées lues dans le G-buffer de la scène (taille interne).
+pub(crate) struct GBuffer<'a> {
+    pub depth: &'a wgpu::TextureView,
+    pub normal: &'a wgpu::TextureView,
+    pub hdr: &'a wgpu::TextureView,
+    pub size: (u32, u32),
+}
+
+/// Résultats prêts pour l'éclairage en espace écran : reflets, occlusion, profondeur de vue
+/// des pixels tracés (remontée bilatérale à mi-résolution).
+#[derive(Clone)]
+pub(crate) struct HybridOutput {
+    pub reflections: Option<wgpu::TextureView>,
+    pub ao: Option<wgpu::TextureView>,
+    pub meta: wgpu::TextureView,
+    pub half: bool,
+}
+
+/// État lisible du ray tracing après la dernière image (outil MCP `get_ray_tracing`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RayTracingStats {
+    /// Le GPU fait du ray tracing matériel (requêtes de rayons).
+    pub supported: bool,
+    /// Lecture des sommets touchés (normales exactes, path tracing).
+    pub vertex_return: bool,
+    /// Explication lisible : actif, coupé par le réglage, ou pourquoi le GPU ne peut pas.
+    pub status: String,
+    /// Effets réellement ray tracés à la dernière image.
+    pub shadows: bool,
+    /// Reflets ray tracés.
+    pub reflections: bool,
+    /// Occlusion ambiante ray tracée.
+    pub ao: bool,
+    /// Image entière en path tracing.
+    pub path_tracing: bool,
+    /// Débruitage actif.
+    pub denoise: bool,
+    /// Taille des textures tracées (mi-résolution ou pleine).
+    pub trace_size: [u32; 2],
+    /// Instances dans la TLAS.
+    pub instances: u32,
+    /// Échantillons accumulés par pixel (path tracing).
+    pub path_samples: u32,
+    /// Replis utilisés à la place (carte d'ombre, SSAO, SSR…).
+    pub fallbacks: Vec<String>,
+}
+
+impl RayTracingStats {
+    /// JSON pour `RenderInfo` / MCP.
+    #[must_use]
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::to_value(self).unwrap_or_default()
+    }
+}
+
+struct Targets {
+    size: (u32, u32),
+    half: bool,
+    path: bool,
+    raw_refl: wgpu::TextureView,
+    raw_ao: wgpu::TextureView,
+    hist_refl: [wgpu::TextureView; 2],
+    hist_ao: [wgpu::TextureView; 2],
+    meta: [wgpu::TextureView; 2],
+    tmp_refl: [wgpu::TextureView; 2],
+    tmp_ao: [wgpu::TextureView; 2],
+    accum: [wgpu::TextureView; 2],
+}
+
+fn storage_texture(
+    device: &wgpu::Device,
+    label: &str,
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
+) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: size.0.max(1),
+                height: size.1.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+impl Targets {
+    fn new(device: &wgpu::Device, size: (u32, u32), half: bool, path: bool) -> Self {
+        let t = |label: &str| storage_texture(device, label, size, RT_FORMAT);
+        let accum_size = if path { size } else { (1, 1) };
+        Self {
+            size,
+            half,
+            path,
+            raw_refl: t("se_render.rt_refl_raw"),
+            raw_ao: t("se_render.rt_ao_raw"),
+            hist_refl: [t("se_render.rt_refl_a"), t("se_render.rt_refl_b")],
+            hist_ao: [t("se_render.rt_ao_a"), t("se_render.rt_ao_b")],
+            meta: [t("se_render.rt_meta_a"), t("se_render.rt_meta_b")],
+            tmp_refl: [t("se_render.rt_refl_t0"), t("se_render.rt_refl_t1")],
+            tmp_ao: [t("se_render.rt_ao_t0"), t("se_render.rt_ao_t1")],
+            accum: [
+                storage_texture(device, "se_render.rt_accum_a", accum_size, ACCUM_FORMAT),
+                storage_texture(device, "se_render.rt_accum_b", accum_size, ACCUM_FORMAT),
+            ],
+        }
+    }
+}
+
+fn tex(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn storage(binding: u32, format: wgpu::TextureFormat) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::StorageTexture {
+            access: wgpu::StorageTextureAccess::WriteOnly,
+            format,
+            view_dimension: wgpu::TextureViewDimension::D2,
+        },
+        count: None,
+    }
+}
+
+fn uniform(binding: u32, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: dynamic,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry {
+        binding,
+        resource: wgpu::BindingResource::TextureView(view),
+    }
+}
+
+/// Source WGSL de la passe de tracé selon la lecture des sommets touchés.
+pub(crate) fn hybrid_source(vertex_return: bool) -> String {
+    let src = include_str!("hybrid.wgsl");
+    if vertex_return {
+        src.replacen(
+            "//#vertex_return_enable",
+            "enable wgpu_ray_query_vertex_return;",
+            1,
+        )
+        .replacen(
+            "//#tlas_binding",
+            "@group(0) @binding(1) var tlas: acceleration_structure<vertex_return>;",
+            1,
+        )
+        .replace("RAY_QUERY_TYPE", "ray_query<vertex_return>")
+        .replacen(
+            "//#hit_normal",
+            "let v = getCommittedHitVertexPositions(&rq);\n    \
+             var nn = normalize(h.object_to_world * vec4<f32>(cross(v[1] - v[0], v[2] - v[0]), 0.0));\n    \
+             if dot(nn, dir) > 0.0 {\n        nn = -nn;\n    }\n    \
+             out.normal = nn;",
+            1,
+        )
+    } else {
+        src.replacen("//#vertex_return_enable", "", 1)
+            .replacen(
+                "//#tlas_binding",
+                "@group(0) @binding(1) var tlas: acceleration_structure;",
+                1,
+            )
+            .replace("RAY_QUERY_TYPE", "ray_query")
+            // Sans les sommets : la normale est approchée par la direction d'arrivée.
+            .replacen("//#hit_normal", "out.normal = -dir;", 1)
+    }
+}
+
+/// Passes ray tracées temps réel (reflets, AO, path tracing) et leur débruitage.
+pub(crate) struct HybridTracer {
+    vertex_return: bool,
+    layout: wgpu::BindGroupLayout,
+    hybrid: wgpu::ComputePipeline,
+    path: Option<wgpu::ComputePipeline>,
+    denoise_layout: wgpu::BindGroupLayout,
+    temporal: wgpu::ComputePipeline,
+    atrous: wgpu::ComputePipeline,
+    blit_layout: wgpu::BindGroupLayout,
+    blit: wgpu::RenderPipeline,
+    params: wgpu::Buffer,
+    denoise_params: wgpu::Buffer,
+    colors: wgpu::Buffer,
+    colors_capacity: usize,
+    targets: Option<Targets>,
+    prev_view_proj: Option<Mat4>,
+    hist_cur: usize,
+    frame: u32,
+    /// Path tracing : (empreinte de la vue et de la scène, échantillons accumulés).
+    path_state: Option<(u64, u32)>,
+    accum_cur: usize,
+}
+
+fn colors_buffer(device: &wgpu::Device, count: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.rt_colors"),
+        size: (count.max(1) * 16) as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Empreinte d'une matrice et de valeurs de scène (relance du path tracing).
+fn hash_view(m: Mat4, light: [f32; 7], scene: u64) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for v in m.to_cols_array() {
+        v.to_bits().hash(&mut h);
+    }
+    for v in light {
+        v.to_bits().hash(&mut h);
+    }
+    scene.hash(&mut h);
+    h.finish()
+}
+
+impl HybridTracer {
+    pub(crate) fn new(
+        gpu: &GpuContext,
+        vertex_return: bool,
+        hdr_format: wgpu::TextureFormat,
+    ) -> Self {
+        let device = &gpu.device;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.rt_hybrid"),
+            source: wgpu::ShaderSource::Wgsl(hybrid_source(vertex_return).into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.rt_hybrid_layout"),
+            entries: &[
+                uniform(0, false),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::AccelerationStructure { vertex_return },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                tex(3),
+                tex(4),
+                tex(5),
+                storage(6, RT_FORMAT),
+                storage(7, RT_FORMAT),
+                tex(8),
+                storage(9, ACCUM_FORMAT),
+            ],
+        });
+        let compute =
+            |label: &str, layout: &wgpu::BindGroupLayout, m: &wgpu::ShaderModule, entry: &str| {
+                let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some(label),
+                    bind_group_layouts: &[Some(layout)],
+                    immediate_size: 0,
+                });
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pl),
+                    module: m,
+                    entry_point: Some(entry),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    cache: None,
+                })
+            };
+        let hybrid = compute(
+            "se_render.rt_hybrid_pipeline",
+            &layout,
+            &module,
+            "cs_hybrid",
+        );
+        // Le path tracing a besoin des normales exactes des surfaces touchées.
+        let path = vertex_return
+            .then(|| compute("se_render.rt_path_pipeline", &layout, &module, "cs_path"));
+        let denoise_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.rt_denoise"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("denoise.wgsl").into()),
+        });
+        let denoise_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.rt_denoise_layout"),
+            entries: &[
+                uniform(0, true),
+                tex(1),
+                tex(2),
+                tex(3),
+                tex(4),
+                tex(5),
+                tex(6),
+                tex(7),
+                storage(8, RT_FORMAT),
+                storage(9, RT_FORMAT),
+                storage(10, RT_FORMAT),
+            ],
+        });
+        let temporal = compute(
+            "se_render.rt_temporal_pipeline",
+            &denoise_layout,
+            &denoise_module,
+            "cs_temporal",
+        );
+        let atrous = compute(
+            "se_render.rt_atrous_pipeline",
+            &denoise_layout,
+            &denoise_module,
+            "cs_atrous",
+        );
+        let blit_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.rt_blit"),
+            source: wgpu::ShaderSource::Wgsl(BLIT.into()),
+        });
+        let blit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.rt_blit_layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ..tex(0)
+            }],
+        });
+        let blit_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.rt_blit_pipeline_layout"),
+            bind_group_layouts: &[Some(&blit_layout)],
+            immediate_size: 0,
+        });
+        let blit = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("se_render.rt_blit_pipeline"),
+            layout: Some(&blit_pl),
+            vertex: wgpu::VertexState {
+                module: &blit_module,
+                entry_point: Some("vs_blit"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &blit_module,
+                entry_point: Some("fs_blit"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: hdr_format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.rt_hybrid_params"),
+            size: std::mem::size_of::<TraceParams>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let denoise_params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.rt_denoise_params"),
+            size: DENOISE_SLOT * DENOISE_SLOTS,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            vertex_return,
+            layout,
+            hybrid,
+            path,
+            denoise_layout,
+            temporal,
+            atrous,
+            blit_layout,
+            blit,
+            params,
+            denoise_params,
+            colors: colors_buffer(device, 64),
+            colors_capacity: 64,
+            targets: None,
+            prev_view_proj: None,
+            hist_cur: 0,
+            frame: 0,
+            path_state: None,
+            accum_cur: 0,
+        }
+    }
+
+    /// Path tracing temps réel possible (lecture des sommets touchés).
+    pub(crate) fn can_path_trace(&self) -> bool {
+        self.path.is_some()
+    }
+
+    /// Échantillons accumulés par le path tracing temps réel.
+    pub(crate) fn path_samples(&self) -> u32 {
+        self.path_state.map_or(0, |(_, n)| n)
+    }
+
+    /// Oublie l'historique (effets coupés : la prochaine activation repart de zéro).
+    pub(crate) fn idle(&mut self) {
+        self.prev_view_proj = None;
+        self.path_state = None;
+    }
+
+    fn ensure(&mut self, device: &wgpu::Device, size: (u32, u32), half: bool, path: bool) {
+        if self
+            .targets
+            .as_ref()
+            .is_none_or(|t| t.size != size || t.half != half || t.path != path)
+        {
+            self.targets = Some(Targets::new(device, size, half, path));
+            self.prev_view_proj = None;
+            self.path_state = None;
+        }
+    }
+
+    fn upload_colors(&mut self, gpu: &GpuContext, colors: &[[f32; 4]]) {
+        if colors.len() > self.colors_capacity {
+            self.colors_capacity = colors.len().next_power_of_two();
+            self.colors = colors_buffer(&gpu.device, self.colors_capacity);
+        }
+        if !colors.is_empty() {
+            gpu.queue
+                .write_buffer(&self.colors, 0, bytemuck::cast_slice(colors));
+        }
+    }
+
+    fn trace_params(
+        &self,
+        f: &RtFrame,
+        size: (u32, u32),
+        flags: u32,
+        tune: [f32; 4],
+        full: [u32; 4],
+    ) -> TraceParams {
+        TraceParams {
+            inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
+            view_proj: f.view_proj.to_cols_array_2d(),
+            camera: f.camera.extend(1.0).to_array(),
+            sun_dir: f
+                .sun_dir
+                .normalize_or(Vec3::NEG_Y)
+                .extend(if f.sun_on { 1.0 } else { 0.0 })
+                .to_array(),
+            sun_color: f.sun_color.extend(1.0).to_array(),
+            sky: f.sky,
+            opts: [size.0, size.1, self.frame, flags],
+            tune,
+            full,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn trace_group(
+        &self,
+        device: &wgpu::Device,
+        tlas: &wgpu::Tlas,
+        g: &GBuffer<'_>,
+        t: &Targets,
+        accum_in: &wgpu::TextureView,
+        accum_out: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.rt_hybrid_group"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::AccelerationStructure(tlas),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: self.colors.as_entire_binding(),
+                },
+                view_entry(3, g.depth),
+                view_entry(4, g.normal),
+                view_entry(5, g.hdr),
+                view_entry(6, &t.raw_refl),
+                view_entry(7, &t.raw_ao),
+                view_entry(8, accum_in),
+                view_entry(9, accum_out),
+            ],
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn denoise_group(
+        &self,
+        device: &wgpu::Device,
+        g: &GBuffer<'_>,
+        inputs: [&wgpu::TextureView; 5],
+        outputs: [&wgpu::TextureView; 3],
+    ) -> wgpu::BindGroup {
+        let [refl_in, ao_in, refl_hist, ao_hist, meta_hist] = inputs;
+        let [refl_out, ao_out, meta_out] = outputs;
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.rt_denoise_group"),
+            layout: &self.denoise_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.denoise_params,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(std::mem::size_of::<DenoiseParams>() as u64),
+                    }),
+                },
+                view_entry(1, g.depth),
+                view_entry(2, g.normal),
+                view_entry(3, refl_in),
+                view_entry(4, ao_in),
+                view_entry(5, refl_hist),
+                view_entry(6, ao_hist),
+                view_entry(7, meta_hist),
+                view_entry(8, refl_out),
+                view_entry(9, ao_out),
+                view_entry(10, meta_out),
+            ],
+        })
+    }
+
+    fn dispatch(
+        encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::ComputePipeline,
+        group: &wgpu::BindGroup,
+        offset: Option<u32>,
+        size: (u32, u32),
+    ) {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("se_render.rt_pass"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(pipeline);
+        match offset {
+            Some(o) => pass.set_bind_group(0, group, &[o]),
+            None => pass.set_bind_group(0, group, &[]),
+        }
+        pass.dispatch_workgroups(size.0.div_ceil(8), size.1.div_ceil(8), 1);
+    }
+
+    /// Écrit les tranches d'uniformes du débruitage : 0 = temporelle, 1.. = à trous.
+    #[allow(clippy::too_many_arguments)]
+    fn write_denoise(
+        &self,
+        gpu: &GpuContext,
+        f: &RtFrame,
+        t: &Targets,
+        g: &GBuffer<'_>,
+        reset: bool,
+        path: bool,
+        accumulate: bool,
+    ) {
+        let prev = self.prev_view_proj.unwrap_or(f.view_proj);
+        let mut data = vec![0u8; (DENOISE_SLOT * DENOISE_SLOTS) as usize];
+        for slot in 0..DENOISE_SLOTS {
+            let step = if slot == 0 {
+                0.0
+            } else {
+                (1u32 << (slot - 1)) as f32
+            };
+            // Sans débruitage, l'étape temporelle ne fait que recopier (et poser la profondeur).
+            let (max_refl, max_ao) = if accumulate { (12.0, 32.0) } else { (1.0, 1.0) };
+            let p = DenoiseParams {
+                inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
+                view_proj: f.view_proj.to_cols_array_2d(),
+                prev_view_proj: prev.to_cols_array_2d(),
+                size: [
+                    t.size.0,
+                    t.size.1,
+                    if t.half { 2 } else { 1 },
+                    u32::from(reset),
+                ],
+                tune: [step, max_refl, max_ao, if path { 1.0 } else { 0.0 }],
+                full: [g.size.0, g.size.1, 0, 0],
+            };
+            let start = (slot * DENOISE_SLOT) as usize;
+            let bytes = bytemuck::bytes_of(&p);
+            data[start..start + bytes.len()].copy_from_slice(bytes);
+        }
+        gpu.queue.write_buffer(&self.denoise_params, 0, &data);
+    }
+
+    /// Reflets et occlusion ray tracés, débruités. `None` si rien n'est demandé.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run_hybrid(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        (tlas, colors): (&wgpu::Tlas, &[[f32; 4]]),
+        g: &GBuffer<'_>,
+        f: &RtFrame,
+        req: &HybridRequest,
+    ) -> Option<HybridOutput> {
+        if !(req.reflections || req.ao) {
+            return None;
+        }
+        let device = &gpu.device;
+        let size = if req.half_resolution {
+            (g.size.0.div_ceil(2).max(1), g.size.1.div_ceil(2).max(1))
+        } else {
+            (g.size.0.max(1), g.size.1.max(1))
+        };
+        self.ensure(device, size, req.half_resolution, false);
+        self.path_state = None;
+        self.upload_colors(gpu, colors);
+        self.frame = self.frame.wrapping_add(1);
+        let flags = u32::from(req.reflections)
+            | (u32::from(req.ao) << 1)
+            | (u32::from(req.half_resolution) << 2);
+        let params = self.trace_params(
+            f,
+            size,
+            flags,
+            [
+                req.ao_radius,
+                req.reflection_roughness,
+                req.ao_samples as f32,
+                0.0,
+            ],
+            [g.size.0, g.size.1, 0, req.rays_multiplier.clamp(1, 32)],
+        );
+        gpu.queue
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+        let t = self.targets.as_ref()?;
+        let trace = self.trace_group(device, tlas, g, t, &t.accum[0], &t.accum[1]);
+        Self::dispatch(encoder, &self.hybrid, &trace, None, size);
+
+        let reset = f.reset || self.prev_view_proj.is_none();
+        self.write_denoise(gpu, f, t, g, reset, false, req.denoise);
+        let prev = self.hist_cur;
+        let cur = 1 - prev;
+        let temporal = self.denoise_group(
+            device,
+            g,
+            [
+                &t.raw_refl,
+                &t.raw_ao,
+                &t.hist_refl[prev],
+                &t.hist_ao[prev],
+                &t.meta[prev],
+            ],
+            [&t.hist_refl[cur], &t.hist_ao[cur], &t.meta[cur]],
+        );
+        Self::dispatch(encoder, &self.temporal, &temporal, Some(0), size);
+        let (mut refl, mut ao) = (t.hist_refl[cur].clone(), t.hist_ao[cur].clone());
+        if req.denoise {
+            let mut ping = 0;
+            for pass in 1..=3u64 {
+                let group = self.denoise_group(
+                    device,
+                    g,
+                    [&refl, &ao, &refl, &ao, &t.meta[cur]],
+                    [&t.tmp_refl[ping], &t.tmp_ao[ping], &t.meta[prev]],
+                );
+                Self::dispatch(
+                    encoder,
+                    &self.atrous,
+                    &group,
+                    Some((pass * DENOISE_SLOT) as u32),
+                    size,
+                );
+                refl = t.tmp_refl[ping].clone();
+                ao = t.tmp_ao[ping].clone();
+                ping = 1 - ping;
+            }
+        }
+        let out = HybridOutput {
+            reflections: req.reflections.then_some(refl),
+            ao: req.ao.then_some(ao),
+            meta: t.meta[cur].clone(),
+            half: req.half_resolution,
+        };
+        self.hist_cur = cur;
+        self.prev_view_proj = Some(f.view_proj);
+        Some(out)
+    }
+
+    /// Path tracing temps réel : accumule un échantillon et copie l'image (débruitée tant
+    /// qu'elle est jeune) dans `hdr_target`. Faux si le GPU ne peut pas.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run_path(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        (tlas, colors): (&wgpu::Tlas, &[[f32; 4]]),
+        g: &GBuffer<'_>,
+        f: &RtFrame,
+        req: &PathRequest,
+        hdr_target: &wgpu::TextureView,
+    ) -> bool {
+        if self.path.is_none() {
+            return false;
+        }
+        let device = &gpu.device;
+        let size = (g.size.0.max(1), g.size.1.max(1));
+        self.ensure(device, size, false, true);
+        self.prev_view_proj = None;
+        self.upload_colors(gpu, colors);
+        let light = [
+            f.sun_dir.x,
+            f.sun_dir.y,
+            f.sun_dir.z,
+            f.sun_color.x,
+            f.sun_color.y,
+            f.sun_color.z,
+            req.bounces as f32,
+        ];
+        let key = hash_view(f.view_proj, light, f.scene_key);
+        let samples = match self.path_state {
+            Some((k, n)) if k == key && !f.reset => n,
+            _ => 0,
+        };
+        let (Some(path), Some(t)) = (self.path.as_ref(), self.targets.as_ref()) else {
+            return false;
+        };
+        let max = req.max_samples.max(1);
+        let mut src_index = self.accum_cur;
+        let mut accumulated = samples;
+        if samples < max {
+            let spp = req.samples_per_frame.clamp(1, 256).min(max - samples);
+            self.frame = self.frame.wrapping_add(1);
+            let params = self.trace_params(
+                f,
+                size,
+                0,
+                [0.0, 0.0, 0.0, req.bounces as f32],
+                [g.size.0, g.size.1, samples, spp],
+            );
+            gpu.queue
+                .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+            let prev = self.accum_cur;
+            let cur = 1 - prev;
+            let group = self.trace_group(device, tlas, g, t, &t.accum[prev], &t.accum[cur]);
+            Self::dispatch(encoder, path, &group, None, size);
+            src_index = cur;
+            accumulated = samples + spp;
+        }
+        // Débruitage décroissant : 3 passes au début, aucune une fois l'image convergée.
+        let passes = match accumulated {
+            _ if !req.denoise => 0,
+            0..=3 => 3,
+            4..=15 => 2,
+            16..=63 => 1,
+            _ => 0,
+        };
+        let mut shown = t.accum[src_index].clone();
+        if passes > 0 {
+            self.write_denoise(gpu, f, t, g, true, true, false);
+            let mut ping = 0;
+            for pass in 1..=passes as u64 {
+                let group = self.denoise_group(
+                    device,
+                    g,
+                    [&shown, &t.raw_ao, &shown, &t.raw_ao, &t.meta[0]],
+                    [&t.tmp_refl[ping], &t.tmp_ao[ping], &t.meta[1]],
+                );
+                Self::dispatch(
+                    encoder,
+                    &self.atrous,
+                    &group,
+                    Some((pass * DENOISE_SLOT) as u32),
+                    size,
+                );
+                shown = t.tmp_refl[ping].clone();
+                ping = 1 - ping;
+            }
+        }
+        let blit = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.rt_blit_group"),
+            layout: &self.blit_layout,
+            entries: &[view_entry(0, &shown)],
+        });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.rt_blit_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: hdr_target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.blit);
+            pass.set_bind_group(0, &blit, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.accum_cur = src_index;
+        self.path_state = Some((key, accumulated));
+        true
+    }
+
+    /// Lecture des sommets touchés (normales exactes).
+    pub(crate) fn vertex_return(&self) -> bool {
+        self.vertex_return
+    }
+}
+
+/// Copie d'une image HDR (path tracing) vers le tampon HDR de la scène.
+const BLIT: &str = r"
+@group(0) @binding(0) var src: texture_2d<f32>;
+
+@vertex
+fn vs_blit(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_blit(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(textureLoad(src, vec2<i32>(pos.xy), 0).rgb, 1.0);
+}
+";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uniforms_have_wgsl_sizes() {
+        assert_eq!(std::mem::size_of::<TraceParams>(), 240);
+        assert_eq!(std::mem::size_of::<DenoiseParams>(), 240);
+        assert!(std::mem::size_of::<DenoiseParams>() as u64 <= DENOISE_SLOT);
+    }
+
+    fn validate(src: &str) {
+        let module = naga::front::wgsl::parse_str(src)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    }
+
+    #[test]
+    fn shaders_are_valid_wgsl() {
+        for vertex_return in [false, true] {
+            let src = hybrid_source(vertex_return);
+            assert!(
+                !src.contains("RAY_QUERY_TYPE") && !src.contains("//#"),
+                "{src}"
+            );
+            validate(&src);
+        }
+        validate(include_str!("denoise.wgsl"));
+        validate(BLIT);
+        validate(&crate::three::renderer::pbr_source(None, true));
+        validate(&crate::three::renderer::pbr_source(None, false));
+    }
+
+    #[test]
+    fn view_hash_changes_with_camera() {
+        let a = hash_view(Mat4::IDENTITY, [0.0; 7], 1);
+        let b = hash_view(Mat4::from_translation(Vec3::X), [0.0; 7], 1);
+        assert_ne!(a, b);
+        assert_eq!(a, hash_view(Mat4::IDENTITY, [0.0; 7], 1));
+        assert_ne!(a, hash_view(Mat4::IDENTITY, [0.0; 7], 2));
+    }
+}
