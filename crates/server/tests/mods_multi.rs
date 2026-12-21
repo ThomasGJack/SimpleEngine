@@ -188,26 +188,39 @@ fn two_hundred_bots_download_ten_mods_and_a_modified_one_is_refused() {
 
     // Les 200 bots se connectent en annonçant leurs mods, puis jouent.
     let dt = Duration::from_millis(5);
+    // Par vagues de 10, pour que le test tienne aussi en debug sur une petite machine.
     let mut clients: Vec<NetClient> = Vec::new();
-    for (i, mods, _) in &results {
-        let mut options = ClientOptions::new(addr, format!("bot_{i:03}"));
-        options.reconnect_for = Duration::ZERO;
-        options.mods = hello(mods);
-        clients.push(NetClient::connect(options).unwrap());
-    }
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while clients.iter().any(|c| c.state() != &ClientState::Connected) {
-        pump(&mut game, &mut clients, dt);
-        if let Some(c) = clients
-            .iter()
-            .find(|c| matches!(c.state(), ClientState::Rejected(_)))
-        {
-            panic!("bot refusé : {:?}", c.state());
+    let deadline = Instant::now() + Duration::from_secs(240);
+    for wave in results.chunks(10) {
+        for (i, mods, _) in wave {
+            let mut options = ClientOptions::new(addr, format!("bot_{i:03}"));
+            options.reconnect_for = Duration::ZERO;
+            options.mods = hello(mods);
+            clients.push(NetClient::connect(options).unwrap());
         }
-        assert!(
-            Instant::now() < deadline,
-            "tous les bots ne sont pas entrés"
-        );
+        while clients.iter().any(|c| c.state() != &ClientState::Connected) {
+            pump(&mut game, &mut clients, dt);
+            let entered = clients
+                .iter()
+                .filter(|c| c.state() == &ClientState::Connected)
+                .count();
+            let stuck: Vec<String> = clients
+                .iter()
+                .filter(|c| {
+                    matches!(
+                        c.state(),
+                        ClientState::Rejected(_) | ClientState::Disconnected(_)
+                    )
+                })
+                .map(|c| format!("{:?}", c.state()))
+                .take(3)
+                .collect();
+            assert!(stuck.is_empty(), "{entered}/{BOTS} bots entrés ; {stuck:?}");
+            assert!(
+                Instant::now() < deadline,
+                "{entered}/{BOTS} bots entrés à l'échéance"
+            );
+        }
     }
     for _ in 0..40 {
         pump(&mut game, &mut clients, dt);

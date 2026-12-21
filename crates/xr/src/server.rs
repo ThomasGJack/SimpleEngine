@@ -1,0 +1,342 @@
+//! Côté serveur (autoritaire) : applique les poses VR reçues après validation, décide des
+//! saisies, des dons et des téléportations, et fait suivre les objets tenus.
+
+use std::collections::BTreeMap;
+
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
+use glam::Vec3;
+use se_ecs::Transform3d;
+use se_net::{ExtensionMessage, NetId, NetServer};
+
+use crate::grab::{
+    GIVE_REACH, Grabbable, Held, HoldSlot, USE_REACH, carry_position, nearest_within,
+};
+use crate::rig::{MAX_RIG_DISTANCE, RIG_MESSAGE_KIND, RigMessage, USE_MESSAGE_KIND, XrRig};
+use crate::{Hand, PRESS_THRESHOLD};
+
+/// Ce que le serveur a décidé pendant un tick (journal, tests, outils).
+#[derive(Debug, Clone, PartialEq)]
+pub enum XrEvent {
+    /// Un joueur a pris un objet (`from` : joueur qui le tenait avant).
+    Grabbed {
+        /// Joueur.
+        holder: u32,
+        /// Objet (entité).
+        object: Entity,
+        /// Où il le tient.
+        slot: HoldSlot,
+        /// Ancien porteur.
+        from: Option<u32>,
+    },
+    /// Un objet a été lâché.
+    Released {
+        /// Joueur.
+        holder: u32,
+        /// Objet.
+        object: Entity,
+    },
+    /// Téléportation acceptée.
+    Teleported {
+        /// Joueur.
+        player: u32,
+        /// Arrivée.
+        to: Vec3,
+    },
+    /// Message refusé (pose aberrante, téléportation trop loin…).
+    Rejected {
+        /// Joueur.
+        player: u32,
+        /// Raison lisible.
+        reason: String,
+    },
+}
+
+/// État VR du serveur.
+#[derive(Debug, Clone)]
+pub struct XrServer {
+    /// Portée maximale d'une téléportation (m).
+    pub teleport_range: f32,
+    /// Poignées au tick précédent, par joueur.
+    grips: BTreeMap<u32, [bool; 2]>,
+    /// Décisions depuis le dernier `drain_events`.
+    events: Vec<XrEvent>,
+}
+
+impl Default for XrServer {
+    fn default() -> Self {
+        Self {
+            teleport_range: 12.0,
+            grips: BTreeMap::new(),
+            events: Vec::new(),
+        }
+    }
+}
+
+fn avatars(world: &mut World) -> BTreeMap<u32, Entity> {
+    world
+        .query::<(Entity, &NetId)>()
+        .iter(world)
+        .map(|(e, id)| (id.0, e))
+        .collect()
+}
+
+fn grabbables(world: &mut World) -> Vec<(Vec3, f32, Entity)> {
+    let mut list: Vec<(Vec3, f32, Entity)> = world
+        .query::<(Entity, &Grabbable, &Transform3d)>()
+        .iter(world)
+        .map(|(e, g, t)| (t.translation, g.reach, e))
+        .collect();
+    list.sort_by_key(|(_, _, e)| *e);
+    list
+}
+
+impl XrServer {
+    /// Décisions prises depuis le dernier appel.
+    pub fn drain_events(&mut self) -> Vec<XrEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// Un tick : lit les messages VR et « use » reçus, puis fait suivre les objets tenus.
+    /// À appeler au pas fixe, après `NetServer::apply_inputs` et avant `NetServer::send`.
+    pub fn tick(&mut self, net: &mut NetServer, world: &mut World) {
+        let rigs = net.drain_extensions_of(RIG_MESSAGE_KIND);
+        let uses = net.drain_extensions_of(USE_MESSAGE_KIND);
+        let avatars = avatars(world);
+        // Dernier message de pose de chaque joueur (ordre d'arrivée).
+        let mut latest: BTreeMap<u32, RigMessage> = BTreeMap::new();
+        for m in rigs {
+            match serde_json::from_value::<RigMessage>(m.payload.clone()) {
+                Ok(rig) => {
+                    if latest.get(&m.net_id).is_none_or(|old| rig.tick >= old.tick) {
+                        latest.insert(m.net_id, rig);
+                    }
+                }
+                Err(e) => self.reject(m.net_id, format!("pose VR illisible : {e}")),
+            }
+        }
+        for (player, rig) in latest {
+            if let Some(&avatar) = avatars.get(&player) {
+                self.apply_rig(world, player, avatar, &rig);
+            }
+        }
+        for m in uses {
+            self.apply_use(world, &avatars, &m);
+        }
+        self.follow(world, &avatars);
+    }
+
+    fn reject(&mut self, player: u32, reason: String) {
+        self.events.push(XrEvent::Rejected { player, reason });
+    }
+
+    fn apply_rig(&mut self, world: &mut World, player: u32, avatar: Entity, rig: &RigMessage) {
+        let Some(mut base) = world.get::<Transform3d>(avatar).copied() else {
+            return;
+        };
+        let poses = [rig.head, rig.hands[0], rig.hands[1]];
+        if let Some(bad) = poses
+            .iter()
+            .find(|p| !p.is_valid() || p.position.length() > MAX_RIG_DISTANCE)
+        {
+            self.reject(
+                player,
+                format!(
+                    "pose VR refusée : {:?} à {:.1} m de l'avatar ({MAX_RIG_DISTANCE} m au plus)",
+                    bad.position,
+                    bad.position.length()
+                ),
+            );
+            return;
+        }
+        if let Some(to) = rig.teleport {
+            let flat = Vec3::new(to.x - base.translation.x, 0.0, to.z - base.translation.z);
+            if to.is_finite() && flat.length() <= self.teleport_range {
+                base.translation = to;
+                world.entity_mut(avatar).insert(base);
+                self.events.push(XrEvent::Teleported { player, to });
+            } else {
+                self.reject(
+                    player,
+                    format!(
+                        "téléportation refusée : {:.1} m ({} m au plus)",
+                        flat.length(),
+                        self.teleport_range
+                    ),
+                );
+            }
+        }
+        let world_pose = |p: crate::XrPose| crate::XrPose {
+            position: base.translation + p.position,
+            orientation: p.orientation,
+        };
+        let grips = [rig.grip[0] > PRESS_THRESHOLD, rig.grip[1] > PRESS_THRESHOLD];
+        let state = XrRig {
+            head: world_pose(rig.head),
+            hands: [world_pose(rig.hands[0]), world_pose(rig.hands[1])],
+            grips,
+            tick: rig.tick,
+        };
+        world.entity_mut(avatar).insert(state);
+        let before = self.grips.insert(player, grips).unwrap_or([false; 2]);
+        for hand in Hand::BOTH {
+            let i = hand.index();
+            if grips[i] && !before[i] {
+                self.grab_with_hand(world, player, hand, state.hands[i].position);
+            } else if !grips[i] && before[i] {
+                self.release(world, player, HoldSlot::Hand(hand));
+            }
+        }
+    }
+
+    fn grab_with_hand(&mut self, world: &mut World, player: u32, hand: Hand, at: Vec3) {
+        let candidates = grabbables(world);
+        let Some(object) = nearest_within(at, 0.0, &candidates) else {
+            return;
+        };
+        let slot = HoldSlot::Hand(hand);
+        let from = world.get::<Held>(object).map(|h| h.holder);
+        world.entity_mut(object).insert(Held {
+            holder: player,
+            slot,
+        });
+        self.events.push(XrEvent::Grabbed {
+            holder: player,
+            object,
+            slot,
+            from: from.filter(|f| *f != player),
+        });
+    }
+
+    fn release(&mut self, world: &mut World, player: u32, slot: HoldSlot) {
+        let held: Vec<Entity> = world
+            .query::<(Entity, &Held)>()
+            .iter(world)
+            .filter(|(_, h)| h.holder == player && h.slot == slot)
+            .map(|(e, _)| e)
+            .collect();
+        for object in held {
+            world.entity_mut(object).remove::<Held>();
+            self.events.push(XrEvent::Released {
+                holder: player,
+                object,
+            });
+        }
+    }
+
+    /// « use » d'un joueur PC : donner l'objet porté à une main VR tendue et serrée, sinon
+    /// prendre l'objet le plus proche (posé, ou tendu par un joueur VR).
+    fn apply_use(
+        &mut self,
+        world: &mut World,
+        avatars: &BTreeMap<u32, Entity>,
+        m: &ExtensionMessage,
+    ) {
+        let player = m.net_id;
+        let Some(&avatar) = avatars.get(&player) else {
+            return;
+        };
+        let Some(base) = world.get::<Transform3d>(avatar).copied() else {
+            return;
+        };
+        let carried: Option<Entity> = world
+            .query::<(Entity, &Held)>()
+            .iter(world)
+            .find(|(_, h)| h.holder == player && h.slot == HoldSlot::Carry)
+            .map(|(e, _)| e);
+        if let Some(object) = carried {
+            let at = world
+                .get::<Transform3d>(object)
+                .map_or(base.translation, |t| t.translation);
+            // Mains VR serrées et libres, à portée.
+            let mut hands: Vec<(Vec3, f32, (u32, usize))> = Vec::new();
+            for (other, entity) in avatars {
+                if *other == player {
+                    continue;
+                }
+                if let Some(rig) = world.get::<XrRig>(*entity).copied() {
+                    for hand in Hand::BOTH {
+                        if rig.grips[hand.index()]
+                            && !self.holds(world, *other, HoldSlot::Hand(hand))
+                        {
+                            hands.push((
+                                rig.hand(hand).position,
+                                GIVE_REACH,
+                                (*other, hand.index()),
+                            ));
+                        }
+                    }
+                }
+            }
+            if let Some((to, i)) = nearest_within(at, 0.0, &hands) {
+                let slot = HoldSlot::Hand(Hand::BOTH[i]);
+                world.entity_mut(object).insert(Held { holder: to, slot });
+                self.events.push(XrEvent::Grabbed {
+                    holder: to,
+                    object,
+                    slot,
+                    from: Some(player),
+                });
+            } else {
+                self.release(world, player, HoldSlot::Carry);
+            }
+            return;
+        }
+        let chest = base.translation + Vec3::Y * 1.0;
+        let candidates = grabbables(world);
+        if let Some(object) = nearest_within(chest, USE_REACH, &candidates) {
+            let from = world.get::<Held>(object).map(|h| h.holder);
+            world.entity_mut(object).insert(Held {
+                holder: player,
+                slot: HoldSlot::Carry,
+            });
+            self.events.push(XrEvent::Grabbed {
+                holder: player,
+                object,
+                slot: HoldSlot::Carry,
+                from: from.filter(|f| *f != player),
+            });
+        }
+    }
+
+    fn holds(&self, world: &mut World, player: u32, slot: HoldSlot) -> bool {
+        world
+            .query::<&Held>()
+            .iter(world)
+            .any(|h| h.holder == player && h.slot == slot)
+    }
+
+    /// Les objets tenus suivent la main ou l'avatar ; ceux d'un joueur parti tombent.
+    fn follow(&mut self, world: &mut World, avatars: &BTreeMap<u32, Entity>) {
+        let held: Vec<(Entity, Held)> = world
+            .query::<(Entity, &Held)>()
+            .iter(world)
+            .map(|(e, h)| (e, *h))
+            .collect();
+        for (object, h) in held {
+            let target = avatars.get(&h.holder).and_then(|&avatar| match h.slot {
+                HoldSlot::Hand(hand) => world.get::<XrRig>(avatar).map(|r| r.hand(hand).position),
+                HoldSlot::Carry => world
+                    .get::<Transform3d>(avatar)
+                    .map(|t| carry_position(t.translation, t.rotation.y)),
+            });
+            match target {
+                Some(p) => {
+                    let mut t = world
+                        .get::<Transform3d>(object)
+                        .copied()
+                        .unwrap_or_default();
+                    t.translation = p;
+                    world.entity_mut(object).insert(t);
+                }
+                None => {
+                    world.entity_mut(object).remove::<Held>();
+                    self.events.push(XrEvent::Released {
+                        holder: h.holder,
+                        object,
+                    });
+                }
+            }
+        }
+    }
+}

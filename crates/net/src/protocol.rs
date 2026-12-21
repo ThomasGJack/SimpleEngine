@@ -31,9 +31,9 @@ use crate::movement::MoveInput;
 /// `fire` / `combat`) ; 9 = phase 30 (boutons dans les entrées, état de l'entité pilotée
 /// dans l'instantané) ; 10 = phase 34 (`transfer` : changement de shard invisible) ; 11 =
 /// phase 22 (`environment` : heure et météo du serveur) ; 12 = phase 36 (`chat_message` riche
-/// venu de `se_chat`, trames de voix binaires) ; 13 = phase 88 (`hello.mods` : mods du client,
+/// venu de `se_chat`, trames de voix binaires) ; 13 = phase 84 (`extension` : messages des modules, VR) ; 14 = phase 88 (`hello.mods` : mods du client,
 /// refus `mods`).
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,7 +141,19 @@ pub enum ClientMessage {
         /// Raison donnée par le joueur.
         reason: String,
     },
+    /// Phase 84 : message d'un module de gameplay (ex. `xr_rig` : pose du casque et des
+    /// mains, `grab` : prendre / donner), opaque pour le réseau. Le serveur le confie au
+    /// module, qui le valide (autorité) avant d'agir.
+    Extension {
+        /// Sorte du message (ex. `xr_rig`).
+        kind: String,
+        /// Contenu JSON propre au module.
+        payload: serde_json::Value,
+    },
 }
+
+/// Taille maximale du contenu d'un message [`ClientMessage::Extension`] (octets JSON).
+pub const MAX_EXTENSION_BYTES: usize = 4096;
 
 /// Résultat d'un tir, décidé par le serveur (phase 35) : envoyé au tireur et aux joueurs
 /// qui voient la cible.
