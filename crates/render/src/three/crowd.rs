@@ -53,6 +53,49 @@ pub struct CrowdAgent {
     pub looping: bool,
     /// Ami ou membre du groupe : LOD 0 et animation pleine fréquence, jamais d'imposteur.
     pub priority: bool,
+    /// Phase 81 (Cohue) : couleur des emplacements peau, haut, bas, cheveux (voir
+    /// [`pack_look_color`] ; 0 = couleur du modèle). Appliquée aux maillages et aux imposteurs.
+    pub colors: [u32; 4],
+}
+
+/// Emplacement de recoloration (1 à 4, 0 = aucun) d'un matériau d'après son nom : peau
+/// (peau, visage, skin), haut (chemise, veste, robe…), bas (pantalon, jupe…), cheveux et
+/// chapeau.
+#[must_use]
+pub fn look_slot_of(material: &str) -> u32 {
+    let name = material.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    if has(&["peau", "visage", "skin", "face", "body", "corps"]) {
+        1
+    } else if has(&[
+        "chemise", "haut", "veste", "pull", "robe", "manteau", "shirt", "top", "jacket", "coat",
+        "dress",
+    ]) {
+        2
+    } else if has(&[
+        "pantalon", "bas", "jupe", "short", "jean", "pants", "trousers", "skirt",
+    ]) {
+        3
+    } else if has(&[
+        "cheveu",
+        "chapeau",
+        "casquette",
+        "bonnet",
+        "hair",
+        "hat",
+        "cap",
+    ]) {
+        4
+    } else {
+        0
+    }
+}
+
+/// Couleur sRGB 0..1 → entier RGBA8 (alpha 255) pour [`CrowdAgent::colors`].
+#[must_use]
+pub fn pack_look_color(rgb: [f32; 3]) -> u32 {
+    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    q(rgb[0]) | (q(rgb[1]) << 8) | (q(rgb[2]) << 16) | (255 << 24)
 }
 
 impl CrowdAgent {
@@ -68,6 +111,7 @@ impl CrowdAgent {
             time: 0.0,
             looping: true,
             priority: false,
+            colors: [0; 4],
         }
     }
 }
