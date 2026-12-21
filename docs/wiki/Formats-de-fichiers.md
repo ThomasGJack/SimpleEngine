@@ -19,6 +19,7 @@ Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML 
 | `.seflow` | Réflexion IA : déroulé expliqué d'un script | JSON |
 | `.serelief` | Relief : terrain volumique en maillage (sol de base, arches, surplombs, tunnels) | JSON |
 | `.seproc` | Semis : graphe de génération procédurale (terrain, forêt, labyrinthe, donjon…) | JSON |
+| `.setrail` | Sillage : trajet enregistré ou généré (position, rotation, vitesse, entrées par tick) pour poursuites, PNJ, hélicoptères, caméras | JSON |
 | `.luau` | Script | Luau |
 
 Assets standards : `.png` (images), `.ogg` (sons), `.glb` (modèles 3D).

@@ -297,10 +297,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc N — Éditeur pro
 
-### [ ] Phase 57 — Ergonomie de l'éditeur
+### [x] Phase 57 — Ergonomie de l'éditeur
 - **Validé si :** gizmos, navigateur d'assets, palette de commandes et multi-écrans utilisables sans souris pour les raccourcis courants.
 - **Fait :** palette de commandes (Ctrl+K), outils Q/W/E/R avec gizmos déplacer/tourner/échelle, flèches pour décaler la sélection (annulable), Ctrl+1…8 pour les panneaux, ouverture d'assets depuis la palette, F1 (liste des raccourcis).
-- **Reste :** vraies fenêtres sur plusieurs écrans (aujourd'hui, panneaux détachés flottants dans la fenêtre principale seulement).
+- **Multi-écrans :** chaque panneau détaché a sa vraie fenêtre (sur un autre écran s'il y en a un), Ctrl+Maj+D détache ou ramène le panneau actif, Ctrl+Maj+→ / ← change la fenêtre d'écran. Test `crates/editor/tests/multi_window.rs`.
 
 ### [x] Phase 58 — Code Luau et collaboration
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
@@ -448,7 +448,7 @@ Principes communs au bloc :
 - **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
 - **État :** partie 1 faite (crate `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau ; critère validé avec un casque simulé). Reste : runtime OpenXR et affichage dans un vrai casque, à tester sur matériel.
 
-### [ ] Phase 85 — Sillage (enregistrements de trajets)
+### [x] Phase 85 — Sillage (enregistrements de trajets)
 - **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
 - **Validé si :** une poursuite enregistrée rejouée à l'identique sur deux clients, avec un obstacle évité puis le trajet rejoint.
 
@@ -475,6 +475,26 @@ Principes communs au bloc :
 ### [ ] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
 - **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
 - **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
+
+## Bloc W — Tamis : performance des scènes chargées
+
+*(Ajouté le 21 décembre 2026 à la demande du mainteneur : le rendu de base s'effondrait dès qu'il y avait beaucoup d'objets. Chaque phase est mesurée sur deux machines : un portable Radeon 780M et un PC fixe RTX 5070 Ti.)*
+
+### [ ] Phase 91 — Tamis 1 : profil et tri des objets par vue
+- **Livrables :** profil de chaque image (`RenderProfile` : temps GPU par passe par horodatages, temps CPU par étape, objets dessinés et écartés par la caméra, les ombres et les sondes, appels, triangles), outil MCP `get_render_profile` ; tri des objets par vue (grille au sol, pyramide de la caméra, de chaque cascade d'ombre, de chaque face de lumière et de sonde), objets trop petits écartés (`culling` dans `RenderSettings`, effet MCP `culling`) ; opaques dessinés de l'avant vers l'arrière ; Lueur et sa TLAS limitées à la portée de ses volumes, TLAS gardée tant que la scène ne bouge pas ; banc `--example tamis` (scène dense, ville de 50 000 objets).
+- **Validé si :** la ville de 50 000 objets tourne au moins deux fois plus vite qu'avant sur les deux machines, le tri sans seuil de taille ne change aucun pixel, et le profil désigne la passe la plus lente.
+
+### [ ] Phase 92 — Tamis 2 : LOD automatiques et HLOD
+- **Livrables :** niveaux de détail générés à l'import (simplification par contraction d'arêtes), choix par taille à l'écran avec fondu, regroupement des objets lointains d'un quartier en un seul maillage (HLOD), ombres avec un LOD plus grossier.
+- **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe et 30 FPS sur le portable.
+
+### [ ] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
+- **Livrables :** tri des instances sur le GPU (compute), dessin indirect, occlusion par pyramide de profondeur (Hi-Z, en reprenant celle de Maille), objets cachés derrière les immeubles non dessinés.
+- **Validé si :** dans une rue, les objets cachés par les bâtiments ne coûtent plus rien (mesuré par le profil).
+
+### [ ] Phase 94 — Tamis 4 : déchargement hors caméra et budgets
+- **Livrables :** maillages et textures non vus depuis un moment déchargés de la mémoire vidéo puis rechargés en arrière-plan à l'approche (budget mémoire), mise à jour moins fréquente de ce qui est loin (animations, particules), budget de temps par image avec baisse automatique de la qualité.
+- **Validé si :** une scène qui dépasse la mémoire vidéo du portable tourne sans saccade et reste sous le budget fixé.
 
 ## Bloc X — Élan : optimiser tout le moteur hors rendu
 
