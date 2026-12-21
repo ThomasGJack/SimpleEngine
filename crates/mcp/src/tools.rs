@@ -296,5 +296,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::quality::defs());
     // Phase 64 : traduction par l'IA, accessibilité.
     defs.extend(crate::locale::defs());
+    // Phase 86 : Greffe, les mods.
+    defs.extend(crate::mods::defs());
     defs
 }
