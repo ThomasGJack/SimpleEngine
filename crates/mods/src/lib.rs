@@ -8,6 +8,11 @@
 //! se modifient par patchs ([`merge_patch`] RFC 7386 avec fusion des tableaux par `id`,
 //! [`json_patch`] RFC 6902). Les conflits entre mods sans lien de dépendance sont nommés.
 //!
+//! Phase 87 (Greffe 2) : les scripts Luau des mods tournent dans un hôte à part
+//! ([`ModRuntime`]) : permissions par API, exports et bus d'événements à espaces de noms,
+//! hooks du créateur, désactivation après plantages, kill switch, mode sans échec et
+//! bissection ([`bisect`]).
+//!
 //! Ce qui est moddable est décidé par le créateur du jeu dans la section `[mods]` du
 //! `.seproj` ([`se_build::ModsSettings`]), désactivée par défaut.
 
@@ -16,6 +21,8 @@ pub mod manifest;
 pub mod order;
 pub mod package;
 pub mod patch;
+pub mod runtime;
+pub mod safety;
 pub mod vfs;
 
 pub use error::ModError;
@@ -29,6 +36,11 @@ pub use package::{
     write_semod,
 };
 pub use patch::{diff_paths, json_patch, merge_patch};
+pub use runtime::{
+    ALWAYS_ALLOWED, DEPRECATED, GATED, MAX_CRASHES, MOD_API_VERSION, ModRuntime, ModRuntimeConfig,
+    ModStatus, denied_tables, run_mods,
+};
+pub use safety::{CRASH_MARKER, CrashGuard, bisect};
 pub use vfs::{
     GameInfo, JSON_PATCH_SUFFIX, LoadPolicy, MERGE_PATCH_SUFFIX, ModLayer, ModsActivation,
     RefusedMod, activate, find_mods,

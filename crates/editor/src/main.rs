@@ -491,9 +491,13 @@ fn main() -> Result<()> {
     if state.mcp_config.enabled {
         state.start_mcp();
         if let (Some(url), Some(client)) = (state.mcp_url(), state.mcp_config.clients.first()) {
+            // Jamais le jeton en clair dans la console (le bouton « Copier » du panneau MCP
+            // donne la commande complète).
             println!(
-                "MCP : {}",
-                se_mcp::client_config_snippet("claude-code", &url, &client.token).trim()
+                "MCP : {} ({} : jeton du client « {} » dans .simpleengine/mcp.toml du projet)",
+                se_mcp::client_config_hint("claude-code", &url).trim(),
+                se_mcp::TOKEN_PLACEHOLDER,
+                client.name
             );
         }
     }
