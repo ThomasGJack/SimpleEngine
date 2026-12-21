@@ -35,6 +35,7 @@ mod lights;
 mod maille;
 mod material;
 mod material_text;
+mod player_view;
 mod registry;
 mod render_settings;
 mod scatter;
@@ -62,6 +63,7 @@ pub use material::{
     RayTracing, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use player_view::PlayerView;
 pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
@@ -72,4 +74,4 @@ pub use render_settings::{
     TonemapMode, VignetteOverride,
 };
 pub use scatter::ScatterField;
-pub use ui_label::UiLabel;
+pub use ui_label::{LabelAnchor, UiLabel};

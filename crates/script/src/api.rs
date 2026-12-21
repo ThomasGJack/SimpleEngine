@@ -14,7 +14,10 @@ use se_core::{PressedKeys, Tick};
 use se_ecs::{ComponentRegistry, SerializedComponents};
 
 use crate::convert::{json_to_lua, lua_to_json};
-use crate::game::{AUDIO_BUSES, AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
+use crate::game::{
+    AUDIO_BUSES, AudioRequest, InputRequest, MAX_SCRIPT_PLAYERS, PlayerActions, RumbleRequest,
+    ScriptActions, ScriptAudio, ScriptI18n,
+};
 use crate::{LogLevel, ScriptLogs};
 
 /// Ce que l'API emprunte pendant un tick.
@@ -74,11 +77,25 @@ fn display(value: &LuaValue) -> String {
 
 const NO_I18N: &str = "aucune traduction chargée : ajouter un dossier assets/i18n avec un <langue>.json par langue (outil MCP set_translation)";
 
+const NO_ACTIONS: &str = "aucune action chargée : ajouter assets/input.toml (outil MCP set_input_action) ; en attendant, input.key_down(\"w\")";
+
+fn all_actions(world: &World) -> mlua::Result<&ScriptActions> {
+    world
+        .get_resource::<ScriptActions>()
+        .ok_or_else(|| runtime(NO_ACTIONS))
+}
+
+fn all_actions_mut(
+    world: &mut World,
+) -> mlua::Result<bevy_ecs::change_detection::Mut<'_, ScriptActions>> {
+    world
+        .get_resource_mut::<ScriptActions>()
+        .ok_or_else(|| runtime(NO_ACTIONS))
+}
+
 /// Actions chargées, avec une erreur lisible si `action` n'existe pas.
 fn actions<'w>(world: &'w World, action: &str) -> mlua::Result<&'w ScriptActions> {
-    let a = world.get_resource::<ScriptActions>().ok_or_else(|| {
-        runtime("aucune action chargée : ajouter assets/input.toml (outil MCP set_input_action) ; en attendant, input.key_down(\"w\")")
-    })?;
+    let a = all_actions(world)?;
     if a.contains(action) {
         Ok(a)
     } else {
@@ -92,6 +109,17 @@ fn actions<'w>(world: &'w World, action: &str) -> mlua::Result<&'w ScriptActions
             }
         )))
     }
+}
+
+/// Actions d'un joueur (le premier par défaut), en vérifiant que `action` existe.
+fn player_actions<'w>(
+    world: &'w World,
+    action: &str,
+    player: Option<u8>,
+) -> mlua::Result<&'w PlayerActions> {
+    actions(world, action)?
+        .player(player.unwrap_or(1))
+        .map_err(runtime)
 }
 
 fn translator(world: &World) -> mlua::Result<&se_i18n::Translator> {
@@ -296,9 +324,9 @@ pub(crate) fn with_api<R>(
         for (name, kind) in [("pressed", 0_u8), ("just_pressed", 1), ("just_released", 2)] {
             input.set(
                 name,
-                scope.create_function(move |_, action: String| {
+                scope.create_function(move |_, (action, player): (String, Option<u8>)| {
                     let world = ctx.world.borrow();
-                    let a = actions(&world, &action)?;
+                    let a = player_actions(&world, &action, player)?;
                     Ok(match kind {
                         0 => a.pressed(&action),
                         1 => a.just_pressed(&action),
@@ -309,18 +337,153 @@ pub(crate) fn with_api<R>(
         }
         input.set(
             "value",
-            scope.create_function(|_, action: String| {
+            scope.create_function(|_, (action, player): (String, Option<u8>)| {
                 let world = ctx.world.borrow();
-                Ok(actions(&world, &action)?.value(&action))
+                Ok(player_actions(&world, &action, player)?.value(&action))
+            })?,
+        )?;
+        for (name, motion) in [("axis", false), ("motion", true)] {
+            input.set(
+                name,
+                scope.create_function(
+                    move |_, (negative, positive, player): (String, String, Option<u8>)| {
+                        let world = ctx.world.borrow();
+                        let a = player_actions(&world, &negative, player)?;
+                        actions(&world, &positive)?;
+                        Ok(if motion {
+                            a.motion(&positive) - a.motion(&negative)
+                        } else {
+                            a.value(&positive) - a.value(&negative)
+                        })
+                    },
+                )?,
+            )?;
+        }
+        input.set(
+            "context",
+            scope.create_function(|_, player: Option<u8>| {
+                let world = ctx.world.borrow();
+                let a = all_actions(&world)?.player(player.unwrap_or(1));
+                Ok(a.map_err(runtime)?.context.clone())
             })?,
         )?;
         input.set(
-            "axis",
-            scope.create_function(|_, (negative, positive): (String, String)| {
+            "set_context",
+            scope.create_function(|_, (name, player): (String, Option<u8>)| {
+                let mut world = ctx.world.borrow_mut();
+                all_actions_mut(&mut world)?
+                    .set_context(player.unwrap_or(1), &name)
+                    .map_err(runtime)
+            })?,
+        )?;
+        input.set(
+            "players",
+            scope.create_function(|_, ()| Ok(all_actions(&ctx.world.borrow())?.player_count()))?,
+        )?;
+        input.set(
+            "set_players",
+            scope.create_function(|_, count: u8| {
+                if !(1..=MAX_SCRIPT_PLAYERS).contains(&count) {
+                    return Err(runtime(format!(
+                        "{count} joueur(s) sur un écran : attendu de 1 à {MAX_SCRIPT_PLAYERS}"
+                    )));
+                }
+                all_actions_mut(&mut ctx.world.borrow_mut())?.set_player_count(count);
+                Ok(())
+            })?,
+        )?;
+        input.set(
+            "device",
+            scope.create_function(|_, player: Option<u8>| {
                 let world = ctx.world.borrow();
-                let a = actions(&world, &negative)?;
-                actions(&world, &positive)?;
-                Ok(a.value(&positive) - a.value(&negative))
+                let a = all_actions(&world)?.player(player.unwrap_or(1));
+                let device = a.map_err(runtime)?.device.clone();
+                Ok(if device.is_empty() {
+                    "none".to_owned()
+                } else {
+                    device
+                })
+            })?,
+        )?;
+        input.set(
+            "rumble",
+            scope.create_function(
+                |_, (strong, weak, seconds, player): (f32, f32, f32, Option<u8>)| {
+                    let mut world = ctx.world.borrow_mut();
+                    let mut a = all_actions_mut(&mut world)?;
+                    let player = player.unwrap_or(1);
+                    a.player(player).map_err(runtime)?;
+                    a.rumble(RumbleRequest {
+                        player,
+                        strong,
+                        weak,
+                        seconds,
+                    });
+                    Ok(())
+                },
+            )?,
+        )?;
+        input.set(
+            "capture_mouse",
+            scope.create_function(|_, capture: Option<bool>| {
+                all_actions_mut(&mut ctx.world.borrow_mut())?.capture_mouse = capture;
+                Ok(())
+            })?,
+        )?;
+        input.set(
+            "bindings",
+            scope.create_function(|_, action: String| {
+                let world = ctx.world.borrow();
+                let a = actions(&world, &action)?;
+                Ok(a.bindings.get(&action).cloned().unwrap_or_default())
+            })?,
+        )?;
+        input.set(
+            "rebind",
+            scope.create_function(|_, (action, player): (String, Option<u8>)| {
+                let mut world = ctx.world.borrow_mut();
+                actions(&world, &action)?;
+                let mut a = all_actions_mut(&mut world)?;
+                let player = player.unwrap_or(1);
+                a.player(player).map_err(runtime)?;
+                a.rebinding = Some(action.clone());
+                a.request(InputRequest::Rebind { action, player });
+                Ok(())
+            })?,
+        )?;
+        input.set(
+            "rebinding",
+            scope.create_function(|_, ()| Ok(all_actions(&ctx.world.borrow())?.rebinding.clone()))?,
+        )?;
+        for (name, request) in [
+            ("cancel_rebind", InputRequest::CancelRebind),
+            ("reset_bindings", InputRequest::ResetBindings),
+        ] {
+            input.set(
+                name,
+                scope.create_function(move |_, ()| {
+                    all_actions_mut(&mut ctx.world.borrow_mut())?.request(request.clone());
+                    Ok(())
+                })?,
+            )?;
+        }
+        input.set(
+            "mouse_sensitivity",
+            scope.create_function(|_, ()| Ok(all_actions(&ctx.world.borrow())?.mouse_sensitivity))?,
+        )?;
+        input.set(
+            "set_mouse_sensitivity",
+            scope.create_function(|_, value: f32| {
+                if !(0.0..=10.0).contains(&value) {
+                    return Err(runtime(format!(
+                        "sensibilité {value} : attendu de 0 à 10 (degrés par unité de souris, 0.1 par défaut)"
+                    )));
+                }
+                let mut world = ctx.world.borrow_mut();
+                let mut a = all_actions_mut(&mut world)?;
+                a.mouse_sensitivity = value;
+                a.request(InputRequest::MouseSensitivity(value));
+                Ok(())
             })?,
         )?;
         input.set(

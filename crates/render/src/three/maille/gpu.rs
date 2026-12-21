@@ -1141,6 +1141,11 @@ impl MailleRenderer {
         self.active = true;
     }
 
+    /// Phase 131 : la prochaine image vient d'une autre caméra (écran partagé).
+    pub(crate) fn forget_view(&mut self) {
+        self.invalidate_hzb();
+    }
+
     fn invalidate_hzb(&mut self) {
         if let Some(hzb) = &mut self.hzb {
             hzb.invalidate();

@@ -33,7 +33,7 @@ use super::occlusion::{
 };
 use super::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
-    ShadowFilter, TargetLayout, taa_jitter,
+    ShadowFilter, TargetLayout, ViewHistory, taa_jitter,
 };
 use super::profile::{CpuTimer, GpuTimer, PassTime, RenderProfile};
 use super::raytrace::{
@@ -540,6 +540,10 @@ pub struct Renderer3d {
     stream_budget: u64,
     /// Phase 94 : qualité automatique selon le budget de temps.
     budget: BudgetController,
+    /// Phase 131 : vue d'écran partagé en cours et nombre de vues de l'image.
+    split: (usize, usize),
+    /// Phase 131 : historique des vues qui ne sont pas en cours (vide sans écran partagé).
+    view_histories: Vec<ViewHistory>,
 }
 
 /// Phase 94 : poses des instances lointaines, partagées dans une image.
@@ -2184,6 +2188,8 @@ impl Renderer3d {
             clock: 0.0,
             stream_budget: u64::from(super::post::Streaming::default().budget_mb) * 1024 * 1024,
             budget: BudgetController::default(),
+            split: (0, 1),
+            view_histories: Vec::new(),
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),
             point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
@@ -2259,6 +2265,36 @@ impl Renderer3d {
     #[must_use]
     pub fn detected_quality(&self) -> Quality {
         self.detected
+    }
+
+    /// Phase 131 : choisit la vue d'écran partagé que le prochain [`Self::draw`] dessine.
+    /// Chaque vue garde son historique (TAA, exposition, flou de mouvement). `count` = 1 :
+    /// plein écran, les historiques des autres vues sont libérés.
+    ///
+    /// À plus d'une vue, ce qui suit une seule caméra est remplacé : Lueur laisse la place aux
+    /// sondes de lumière de la scène (communes à tous), et les cartes d'ombre du soleil sont
+    /// redessinées pour chaque vue. Soumettre chaque vue à part : les tampons sont partagés.
+    pub fn select_view(&mut self, index: usize, count: usize) {
+        let count = count.max(1);
+        let index = index.min(count - 1);
+        let (current, before) = self.split;
+        if current != index {
+            let len = count.max(before).max(current + 1);
+            self.view_histories.resize_with(len, ViewHistory::default);
+            self.post.swap_history(&mut self.view_histories[current]);
+            self.post.swap_history(&mut self.view_histories[index]);
+        }
+        if count == 1 {
+            self.view_histories.clear();
+        } else {
+            self.view_histories.truncate(count);
+        }
+        if before != count || current != index {
+            // Pyramide de profondeur, cartes d'ombre : elles suivaient l'autre caméra.
+            self.maille.forget_view();
+            self.shadow_cache.clear();
+        }
+        self.split = (index, count);
     }
 
     /// Réglages de post-traitement réellement appliqués à la dernière image (après bornage
@@ -3064,7 +3100,11 @@ impl Renderer3d {
         } else {
             0.0
         };
-        self.clock += f64::from(dt);
+        // Écran partagé : le temps n'avance qu'une fois par image, pas à chaque vue.
+        let first_view = self.split.0 == 0;
+        if first_view {
+            self.clock += f64::from(dt);
+        }
         let measured = if self.profile.gpu_timing {
             self.profile.gpu_ms
         } else {
@@ -3076,7 +3116,14 @@ impl Renderer3d {
         if !frame.continuous {
             self.post.reset_frame_index();
         }
-        let budget_level = if frame.continuous {
+        // Phase 131 : le budget de temps vaut pour toute l'image, donc partagé entre les vues ;
+        // les réglages attachés à une seule caméra sont coupés (voir `select_view`).
+        if self.split.1 > 1 {
+            settings.budget.target_ms /= self.split.1 as f32;
+            settings.lueur.enabled = false;
+            settings.shadows.cache = false;
+        }
+        let budget_level = if frame.continuous && first_view {
             self.budget.update(&settings.budget, measured, dt)
         } else {
             self.budget.level()
@@ -3609,7 +3656,8 @@ impl Renderer3d {
             sun_color: light.color * light.intensity.max(0.0),
             sun_on: light.intensity > 0.0,
             sky: [0.35, 0.55, 0.9, (light.ambient.length() * 2.0).max(0.3)],
-            reset: !frame.continuous,
+            // L'historique des rayons suit une seule caméra.
+            reset: !frame.continuous || self.split.1 > 1,
             scene_key: self.rt.as_ref().map_or(0, |rt| rt.tracer.scene_key()),
         };
         let (hybrid_out, path_done) = if tlas_built && (rt_hybrid || rt_path) {

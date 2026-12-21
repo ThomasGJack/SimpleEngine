@@ -719,3 +719,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
 | Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
 | Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |
+
+## Entrées et écran partagé (phase 131)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Contextes | Un seul contexte actif par joueur, plus les actions de `[actions]`, valables partout | Plus simple à comprendre qu'une pile de priorités ; un menu et une voiture ne sont jamais actifs ensemble |
+| Visée | `input.motion` renvoie des degrés, à la souris (`mouse_sensitivity`) comme au stick (`stick_speed`) | Le même script marche avec les deux, quel que soit le nombre d'images par seconde |
+| Contexte changé touche enfoncée | La touche ne compte dans le nouveau contexte qu'après avoir été relâchée | Le clic qui ferme un menu ne tire pas |
+| Manettes | Seul : toutes les manettes commandent le joueur. À plusieurs : une chacun, le premier garde clavier et souris ; une place ne change plus de main | On branche et on joue, sans écran de choix obligatoire |
+| Touches du joueur | Écarts avec le jeu gardés dans `input_user.toml` (dossier du joueur), pas de copie complète | Une mise à jour du jeu peut ajouter ou changer des actions sans effacer ses choix |
+| Écran partagé | Chaque vue est rendue dans sa texture avec son propre historique, puis posée à l'écran | Image identique à la caméra seule ; aucun mélange entre les vues |
+| Lumière à plusieurs vues | Sondes à la place de Lueur, sans cache d'ombres, budget de temps divisé par le nombre de vues | Lueur garde un seul historique de caméra ; l'éclairage reste cohérent entre les vues |
+| Éditeur | La souris et la molette vont au jeu en lecture ; l'écran partagé se voit dans la capture et le client, pas dans la vue de l'éditeur | La vue de l'éditeur garde sa propre caméra (phases 145 à 147) |

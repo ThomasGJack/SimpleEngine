@@ -38,6 +38,7 @@ mod game_data;
 mod gamegen;
 mod gameplay;
 mod generation;
+mod inputs;
 mod journal;
 mod lights;
 mod locale;

@@ -297,10 +297,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Aujourd'hui, `se_input` ne connaît que le clavier et la manette.)*
 
-### [ ] Phase 131 — Entrées complètes
+### [x] Phase 131 — Entrées complètes
 - **Vague :** 2
 - **Livrables :** souris et molette dans les actions, contextes (à pied, en voiture, menu), touches modifiables en jeu, vibrations, une manette par joueur local et écran partagé.
 - **Validé si :** un jeu de tir se joue à la souris ou à la manette, et 4 joueurs jouent sur un même écran.
+- **Résultat :** `examples/arene`, joué à la souris, à la manette et à 4 sur un écran, puis refait par MCP (`crates/client/tests/arene.rs`).
 
 ### [ ] Phase 132 — Tactile et gyroscope
 - **Vague :** 4

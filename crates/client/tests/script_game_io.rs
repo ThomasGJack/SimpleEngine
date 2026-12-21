@@ -62,6 +62,10 @@ fn project(name: &str) -> PathBuf {
     dir
 }
 
+fn engine_step() -> std::time::Duration {
+    std::time::Duration::from_millis(50)
+}
+
 fn data(engine: &mut Engine, id: EntityId) -> serde_json::Map<String, serde_json::Value> {
     let e = entity_by_id(&mut engine.world, id).unwrap();
     engine.world.get::<Data>(e).unwrap().0.clone()
@@ -86,7 +90,7 @@ fn scripts_read_actions_play_sounds_and_translate() {
     io.set_audio(AudioEngine::new_silent().unwrap());
 
     let frame = |engine: &mut Engine, io: &mut client::game_io::GameIo| {
-        io.before_ticks(&mut engine.world);
+        io.before_ticks(&mut engine.world, engine_step());
         engine.tick();
         io.after_ticks(&mut engine.world);
     };
@@ -219,7 +223,7 @@ end
 
     let mut music = Vec::new();
     for _ in 0..4 {
-        io.before_ticks(&mut engine.world);
+        io.before_ticks(&mut engine.world, engine_step());
         engine.tick();
         io.after_ticks(&mut engine.world);
         let current = io.audio().unwrap().current_music().map(Path::to_path_buf);

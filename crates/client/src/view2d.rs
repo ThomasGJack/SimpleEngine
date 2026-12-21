@@ -16,7 +16,10 @@ use se_ecs::{
     ComponentRegistry, Light2d, Light2dKind, Lighting2d, Occluder2d, ParallaxLayer, PixelStyle,
     Sprite, SpriteFilter, SpriteNormal, Tilemap, Weather2d, Weather2dKind,
 };
-use se_render::{Camera2d, GpuContext, ImageData, OffscreenRenderer, TextureFilter, TextureId};
+use se_render::{
+    Camera2d, GpuContext, ImageData, OffscreenRenderer, RenderError, SplitView, TextureFilter,
+    TextureId,
+};
 use se_render2d::{Frame2d, Occluder, Renderer2d, Sprite2d, Weather, WeatherKind};
 
 use crate::view::{SceneTextures, load_image};
@@ -129,6 +132,28 @@ impl World2d {
             ));
         }
         out
+    }
+
+    /// Phase 131 : dessine une vue d'écran partagé.
+    ///
+    /// # Errors
+    /// Voir [`Renderer2d::draw`].
+    pub fn draw_view(
+        &self,
+        renderer: &mut Renderer2d,
+        camera: &Camera2d,
+        target: SplitView<'_>,
+    ) -> Result<(), RenderError> {
+        let aspect = target.size.0.max(1) as f32 / target.size.1.max(1) as f32;
+        let sprites = self.sprites(camera, aspect);
+        let frame = self.frame(camera, &sprites, [0.05, 0.05, 0.08, 1.0]);
+        renderer.draw(
+            target.gpu,
+            target.encoder,
+            target.target,
+            target.size,
+            &frame,
+        )
     }
 
     /// Image à dessiner : `sprites` vient de [`Self::sprites`] pour la même caméra.
@@ -426,7 +451,8 @@ pub fn fit_camera(
     Camera2d::new(center, height)
 }
 
-/// Rend la scène 2D avancée hors écran (capture MCP).
+/// Rend la scène 2D avancée hors écran (capture MCP) : vues des joueurs (`views`) ou caméra
+/// `camera`.
 ///
 /// # Errors
 /// Image introuvable, GPU indisponible.
@@ -440,11 +466,18 @@ pub fn render_offscreen(
     alpha: f32,
     time: f64,
     camera: (Option<Vec2>, Option<f32>),
+    views: &[(crate::split_view::ActiveView, Camera2d)],
 ) -> Result<ImageData> {
     let (w, h) = target.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     scene.reload_changed(renderer, target.gpu());
     let content = scene.collect(world, registry, alpha, time, renderer, target.gpu())?;
+    if !views.is_empty() {
+        let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();
+        return Ok(target.render_split(&rects, &mut |view| {
+            content.draw_view(renderer, &views[view.index].1, view)
+        })?);
+    }
     let camera = fit_camera(&content, aspect, camera.0, camera.1);
     let sprites = content.sprites(&camera, aspect);
     let frame = content.frame(&camera, &sprites, [0.05, 0.05, 0.08, 1.0]);

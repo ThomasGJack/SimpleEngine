@@ -36,7 +36,7 @@ end
 |---|---|---|
 | `entity` | `get(id, "Composant")`, `set(id, "Composant", valeur)`, `remove`, `create({...})`, `delete`, `exists` | Lire et écrire les composants (chaque écriture est une commande annulable) |
 | `world` | `query("Composant", ...)`, `tick()` | Parcourir les entités qui ont certains composants |
-| `input` | `pressed(action)`, `just_pressed(action)`, `value(action)`, `axis(action)`, `key_down(touche)` | Lire les actions définies dans `input.toml` (clavier, souris, manette) |
+| `input` | `pressed(action, joueur?)`, `just_pressed`, `just_released`, `value`, `axis(négatif, positif, joueur?)`, `motion(négatif, positif, joueur?)`, `set_context(nom, joueur?)`, `players()`, `set_players(n)`, `rumble(fort, léger, secondes, joueur?)`, `rebind(action)`, `key_down(touche)` | Lire les actions définies dans `input.toml` (clavier, souris, manette) |
 | `audio` | `play(son)`, `music(piste)`, `set_volume(bus, v)` | Sons et musique (bus musique, effets, UI) |
 | `i18n` | `t(clé, {arguments})`, `set_language(code)` | Textes traduits (fichiers JSON par langue) |
 | `log` | `info`, `warn`, `error` | Écrire dans la console (avec fichier et ligne) |

@@ -958,6 +958,7 @@ impl NetApp {
                 ..se_ecs::UiLabel::new(self.session.status())
             });
         }
+        let labels = crate::split_view::place_labels(labels, &[]);
         if view3d::has_3d(&mut self.session.engine.world) {
             // Interface par-dessus la 3D : aide et commerces, chat, admin, mise à jour.
             let camera = Camera2d::new(Vec2::ZERO, VIEW_HEIGHT);
