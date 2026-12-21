@@ -7,6 +7,7 @@
 //! `--detach PANNEAU` (répétable) : ouvre ce panneau dans sa propre fenêtre dès le départ
 //! (ex. `--detach Inspecteur`), sur un autre écran s'il y en a plusieurs.
 //!
+//! `--modkit DOSSIER` : ouvre un jeu compilé à travers son kit de mod (`game/modkit`).
 //! `--project` : dossier du projet (ses assets sont dans `DOSSIER/assets`, sinon `DOSSIER`).
 //! La configuration MCP est dans `DOSSIER/.simpleengine/mcp.toml` (créée au besoin, jeton
 //! aléatoire) ; le serveur démarre si elle l'active.
@@ -47,6 +48,19 @@ impl Options {
                 "--project" => {
                     options.project = args.next().context("--project attend un dossier")?.into()
                 }
+                // Phase 86 : ouvre le jeu à travers son kit de mod (seulement ce qui est ouvert).
+                "--modkit" => {
+                    let kit: PathBuf = args
+                        .next()
+                        .context("--modkit attend le dossier du kit")?
+                        .into();
+                    let manifest = se_build::ModKitManifest::load(&kit)?;
+                    println!(
+                        "kit de mod de « {} » {} (jeu « {} ») : seuls les éléments ouverts aux mods sont visibles",
+                        manifest.game, manifest.game_version, manifest.game_id
+                    );
+                    options.project = kit;
+                }
                 "--scene" => {
                     options.scene = Some(args.next().context("--scene attend un fichier")?.into())
                 }
@@ -69,7 +83,7 @@ impl Options {
                 }
                 other => {
                     bail!(
-                        "option « {other} » inconnue ; options : --project, --scene, --seconds, --detach"
+                        "option « {other} » inconnue ; options : --project, --modkit, --scene, --seconds, --detach"
                     )
                 }
             }
