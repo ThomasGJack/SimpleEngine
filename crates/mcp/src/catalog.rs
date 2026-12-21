@@ -273,6 +273,7 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("personnages réalistes", crate::figure::TOOLS),
+    ("capture faciale", crate::mirror::TOOLS),
     ("environnement", crate::environment::TOOLS),
     ("génération procédurale", crate::proc::TOOLS),
     ("matériaux et effets", crate::materials::TOOLS),
