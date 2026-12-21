@@ -4,7 +4,8 @@
 //! `cargo run --release -p se_render --example tamis -- [--scene dense|ville]
 //! [--objects N] [--low|--high] [--size 1920x1080] [--fsr 0.67] [--no-cull]
 //! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]
-//! [--no-early] [--no-spread] [--latency N] [--no-occlusion] [--detail N]`
+//! [--detail] [--no-lod] [--no-hlod] [--no-early] [--no-spread] [--latency N]
+//! [--no-occlusion]`
 //!
 //! - `dense` : 1000 cubes opaques serrés devant la caméra (banc de la phase 75).
 //! - `ville` : `--objects` objets (50 000 par défaut) sur une ville de 1 km, caméra dans
@@ -12,9 +13,11 @@
 //! - `--capture` : images isolées (`continuous = false`), comme une capture d'écran :
 //!   toutes les sondes et Lueur repartent de zéro à chaque image (ancien banc Vitrail).
 //! - `--no-cull` : tout est dessiné dans chaque vue (référence « avant »).
-//! - `--no-occlusion` : tri par vue de la phase 91 sans l'occlusion Hi-Z de la phase 93.
-//! - `--detail N` : objets de la ville en sphères de N × 2N facettes (décor détaillé,
-//!   4N² triangles) au lieu de cubes de 12 triangles.
+//! - `--detail` (phase 92) : le mobilier de la ville devient des objets détaillés (rochers
+//!   et bornes lisses de 2 000 à 4 600 triangles) au lieu de cubes.
+//! - `--no-lod` : toujours le modèle complet (référence « avant » de la phase 92).
+//! - `--no-hlod` : pas de fusion des carrés lointains (HLOD).
+//! - `--no-occlusion` : pas d'occlusion Hi-Z sur le GPU (référence « avant » de la phase 93).
 //! - Phase 97 : `--no-early` coupe la soumission anticipée de Lueur, `--no-spread` met à
 //!   jour toutes les cascades de Lueur à chaque image ; `--latency N` garde N images en
 //!   vol comme un jeu (sans : attente du GPU après chaque image, temps de bout en bout).
@@ -25,51 +28,74 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
-    Camera3d, Frame3d, FrameStats, MaterialOverride, ModelData, ModelInstance, OffscreenRenderer,
-    PointLight, PostSettings, Quality, Upscaling,
+    Camera3d, Frame3d, FrameStats, MaterialOverride, MeshData, ModelData, ModelInstance,
+    OffscreenRenderer, PointLight, PostSettings, Quality, Upscaling, Vertex3d,
 };
+
+/// Objet lisse détaillé : sphère déformée (`bumps` > 0, rocher) ou colonne arrondie.
+fn detailed(rings: u32, segments: u32, column: bool) -> ModelData {
+    let mut vertices = Vec::new();
+    for r in 0..=rings {
+        let theta = std::f32::consts::PI * r as f32 / rings as f32;
+        for s in 0..segments {
+            let phi = std::f32::consts::TAU * s as f32 / segments as f32;
+            let dir = match r {
+                0 => Vec3::Y,
+                r if r == rings => Vec3::NEG_Y,
+                _ => Vec3::new(
+                    theta.sin() * phi.cos(),
+                    theta.cos(),
+                    theta.sin() * phi.sin(),
+                ),
+            };
+            let (position, normal) = if column {
+                // Colonne : rayon 0,15, hauteur 1, extrémités arrondies.
+                let y = 0.5 + 0.5 * dir.y.signum() * dir.y.abs().powf(0.2);
+                (
+                    Vec3::new(dir.x * 0.15, y.clamp(0.0, 1.0), dir.z * 0.15),
+                    dir,
+                )
+            } else {
+                let bump = 1.0 + 0.08 * (phi * 5.0).sin() * (theta * 4.0).cos();
+                (dir * 0.5 * bump + Vec3::Y * 0.5, dir)
+            };
+            vertices.push(Vertex3d {
+                position: position.to_array(),
+                normal: normal.to_array(),
+                uv: [s as f32 / segments as f32, r as f32 / rings as f32],
+            });
+        }
+    }
+    // UV en ruban (u = 0) : pas de couture, les niveaux de détail peuvent tout simplifier.
+    for v in &mut vertices {
+        v.uv = [0.0, v.uv[1]];
+    }
+    let mut indices = Vec::new();
+    for r in 0..rings {
+        for s in 0..segments {
+            let a = r * segments + s;
+            let b = r * segments + (s + 1) % segments;
+            indices.extend([a, a + segments, b, b, a + segments, b + segments]);
+        }
+    }
+    let mut model = ModelData::cube(1.0, [1.0; 4]);
+    model.origin = if column { "borne" } else { "rocher" }.to_owned();
+    model.meshes = vec![MeshData {
+        name: model.origin.clone(),
+        vertices,
+        indices,
+        material: 0,
+        skin: Vec::new(),
+        morph_targets: Vec::new(),
+    }];
+    model
+}
 
 fn lcg(state: &mut u64) -> f32 {
     *state = state
         .wrapping_mul(6_364_136_223_846_793_005)
         .wrapping_add(1_442_695_040_888_963_407);
     ((*state >> 33) as f32) / (1u64 << 31) as f32
-}
-
-/// Sphère UV de `n` anneaux et `2n` méridiens, de diamètre 1 (décor détaillé).
-fn sphere(n: u32) -> ModelData {
-    let mut model = ModelData::cube(1.0, [1.0; 4]);
-    let mut vertices = Vec::new();
-    let mut indices = Vec::new();
-    let (rings, segments) = (n.max(2), n.max(2) * 2);
-    for r in 0..=rings {
-        let theta = std::f32::consts::PI * r as f32 / rings as f32;
-        for k in 0..=segments {
-            let phi = std::f32::consts::TAU * k as f32 / segments as f32;
-            let normal = Vec3::new(
-                theta.sin() * phi.cos(),
-                theta.cos(),
-                theta.sin() * phi.sin(),
-            );
-            vertices.push(se_render::Vertex3d {
-                position: (normal * 0.5).to_array(),
-                normal: normal.to_array(),
-                uv: [k as f32 / segments as f32, r as f32 / rings as f32],
-            });
-        }
-    }
-    let row = segments + 1;
-    for r in 0..rings {
-        for k in 0..segments {
-            let a = r * row + k;
-            let b = a + row;
-            indices.extend([a, a + 1, b, a + 1, b + 1, b]);
-        }
-    }
-    model.origin = "sphère".to_owned();
-    model.meshes[0].vertices = vertices;
-    model.meshes[0].indices = indices;
-    model
 }
 
 fn tinted(model: se_render::ModelId, transform: Mat4, color: [f32; 3]) -> ModelInstance {
@@ -115,9 +141,10 @@ fn dense(cube: se_render::ModelId, ground: se_render::ModelId) -> (Vec<ModelInst
 
 /// Ville de 1 km : immeubles en îlots, mobilier urbain, petits objets.
 fn city(
-    (cube, prop): (se_render::ModelId, se_render::ModelId),
+    cube: se_render::ModelId,
     ground: se_render::ModelId,
     objects: usize,
+    props: &[se_render::ModelId],
 ) -> (Vec<ModelInstance>, Camera3d) {
     let mut instances = vec![ModelInstance::new(
         ground,
@@ -154,12 +181,20 @@ fn city(
         let z = (lcg(&mut seed) - 0.5) * 2.0 * half;
         let s = 0.1 + lcg(&mut seed) * lcg(&mut seed) * 1.5;
         let color = [lcg(&mut seed), lcg(&mut seed), lcg(&mut seed)];
+        let turn = lcg(&mut seed) * 6.3;
+        let model = if props.is_empty() {
+            cube
+        } else {
+            props[instances.len() % props.len()]
+        };
+        // Les objets détaillés ont leur base à y = 0 ; le cube est centré.
+        let lift = if props.is_empty() { s * 0.5 } else { 0.0 };
         instances.push(tinted(
-            prop,
+            model,
             Mat4::from_scale_rotation_translation(
                 Vec3::splat(s),
-                Quat::from_rotation_y(lcg(&mut seed) * 6.3),
-                Vec3::new(x, s * 0.5, z),
+                Quat::from_rotation_y(turn),
+                Vec3::new(x, lift, z),
             ),
             color,
         ));
@@ -203,8 +238,14 @@ fn main() -> Result<()> {
     if has("--no-cull") {
         post.culling.enabled = false;
     }
+    if has("--no-lod") {
+        post.culling.lod_error_px = 0.0;
+    }
     if has("--no-occlusion") {
         post.culling.occlusion = false;
+    }
+    if has("--no-hlod") {
+        post.culling.hlod_distance = 0.0;
     }
     if has("--no-early") {
         post.cadence.early_submit = false;
@@ -222,13 +263,24 @@ fn main() -> Result<()> {
     let mut renderer = OffscreenRenderer::new(w, h).context("GPU indisponible")?;
     let cube = renderer.load_model(&ModelData::cube(1.0, [1.0; 4]))?;
     let ground = renderer.load_model(&ModelData::plane(60.0, [0.35, 0.36, 0.38, 1.0]))?;
-    let detail: Option<u32> = value("--detail").and_then(|s| s.parse().ok());
-    let prop = match detail {
-        Some(n) => renderer.load_model(&sphere(n))?,
-        None => cube,
-    };
     let (instances, camera) = match scene.as_str() {
-        "ville" => city((cube, prop), ground, objects),
+        "ville" => {
+            let props = if has("--detail") {
+                let t = Instant::now();
+                let props = vec![
+                    renderer.load_model(&detailed(48, 96, false))?,
+                    renderer.load_model(&detailed(24, 48, true))?,
+                ];
+                println!(
+                    "objets détaillés chargés (niveaux de détail compris) en {:.0} ms",
+                    t.elapsed().as_secs_f64() * 1000.0
+                );
+                props
+            } else {
+                Vec::new()
+            };
+            city(cube, ground, objects, &props)
+        }
         "dense" => dense(cube, ground),
         other => anyhow::bail!("scène « {other} » inconnue, scènes existantes : dense, ville"),
     };
@@ -258,6 +310,24 @@ fn main() -> Result<()> {
         frame.continuous = continuous && i > 0;
         renderer.draw_3d(&frame)?;
         renderer.gpu().wait_idle()?;
+    }
+    // Phase 92 : les carrés lointains se fusionnent (HLOD) au fil des images ; on attend
+    // qu'il n'y en ait plus de nouveaux pendant 10 images (400 images au plus).
+    if continuous && frame.post.culling.hlod_distance > 0.0 {
+        let t = Instant::now();
+        let (mut last, mut calm, mut n) = (0, 0, 0);
+        while calm < 10 && n < 400 {
+            renderer.draw_3d(&frame)?;
+            let cells = renderer.gpu_and_renderer_3d()?.1.profile().hlod_cells;
+            calm = if cells == last { calm + 1 } else { 0 };
+            last = cells;
+            n += 1;
+        }
+        renderer.gpu().wait_idle()?;
+        println!(
+            "HLOD : {last} carrés fusionnés en {n} images ({:.0} ms)",
+            t.elapsed().as_secs_f64() * 1000.0
+        );
     }
     // Chauffe de Lueur : en régime calme (après la convergence rapide d'une demi-seconde
     // simulée), le travail est réparti sur plusieurs images.
@@ -296,7 +366,7 @@ fn main() -> Result<()> {
     let (gpu, r3d) = renderer.gpu_and_renderer_3d()?;
     let profile = r3d.collect_profile(gpu).clone();
     println!(
-        "{summary} — scène {scene}, {} objets, {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, culling {}, occlusion {} : {ms:.2} ms par image ({:.1} FPS)",
+        "{summary} — scène {scene}, {} objets, {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, culling {} : {ms:.2} ms par image ({:.1} FPS)",
         instances.len(),
         if continuous {
             "images continues"
@@ -307,11 +377,6 @@ fn main() -> Result<()> {
             "actif"
         } else {
             "coupé"
-        },
-        if profile.occlusion {
-            "active"
-        } else {
-            "coupée"
         },
         1000.0 / ms
     );

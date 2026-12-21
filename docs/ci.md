@@ -22,6 +22,8 @@ son propre processus et remplit tous les cœurs, quels que soient les binaires.
 Profil `ci` (`.config/nextest.toml`) : pas d'arrêt au premier échec (tous les tests cassés sont
 listés d'un coup), un test bloqué plus de 10 minutes est tué. Les tests de documentation ne
 passent pas par nextest : `cargo test --doc` les lance à part.
+Les tests qui mesurent un temps (charge du serveur, gain FPS du FSR) tournent seuls, sans autre
+test en parallèle (`threads-required`), pour que la charge des voisins ne fausse pas la mesure.
 
 ### Dépendances optimisées en debug
 
@@ -42,11 +44,12 @@ Le job « Clippy et tests » peut tourner sur nos propres machines : plus de cœ
 et un dossier `target` qui reste d'un job à l'autre (pas de cache à télécharger, compilation
 incrémentale).
 
-- **Choix du runner** : variable de dépôt Actions `SE_RUNNER` (Settings → Secrets and variables
+- **Choix du runner** : variables de dépôt Actions `SE_RUNNER` (main) et `SE_RUNNER_PR` (PR) (Settings → Secrets and variables
   → Actions → Variables). Valeur `se-interne` = nos runners ; vide ou absente = machines GitHub.
-- **Sécurité (dépôt public)** : seuls `main` et les PR ouvertes depuis ce dépôt vont sur le
-  runner interne. Une PR venant d'un fork tourne toujours chez GitHub : jamais de code inconnu
-  sur nos machines.
+- **Qui y va** : `SE_RUNNER` pour les pushs sur `main`, `SE_RUNNER_PR` pour les PR ouvertes
+  depuis ce dépôt. Une PR venant d'un fork tourne toujours chez GitHub (dépôt public). Choix :
+  runners internes = 7 à 15 min par job mais deux à la fois ; GitHub = environ 25 min par job
+  mais toutes les PR en parallèle.
 - **Essai sans changer la variable** : Actions → CI → Run workflow, champ « runner » =
   `se-interne` (ou `gh workflow run CI --ref <branche> -f runner=se-interne`).
 - **PC éteint** : les jobs attendent qu'un runner revienne. Vider `SE_RUNNER` renvoie tout chez
@@ -75,6 +78,35 @@ avec le même label : même environnement que la CI GitHub, aucune fenêtre sur 
    --name <nom> --labels se-interne --work _work`.
 3. Installer Rust (rustup ; `rust-toolchain.toml` choisit 1.100) et
    `cargo install cargo-nextest --locked`. Sous Linux, les paquets listés dans `ci.yml`.
+
+## Temps de compilation et taille des binaires
+
+Profils Cargo (`Cargo.toml`) :
+
+| Profil | Usage | Réglages |
+|---|---|---|
+| `dev` (défaut) | développement, tests | nos crates sans optimisation (compilation incrémentale rapide), dépendances et crates de calcul (`se_proc`, `se_terrain`, `se_cloth`, `se_brain`) en `opt-level = 2` |
+| `release` | `cargo run --release`, installeur du moteur | réglages Cargo par défaut |
+| `dist` | runtime d'un jeu distribué (`sebuild`, bouton « Build ») | LTO fin, `codegen-units = 1`, symboles retirés |
+| `dist-symbols` | lire la pile d'un crash d'un jeu distribué | comme `dist`, symboles à part (.pdb / .dwp) |
+
+Le runtime distribué se compile sans la feature `mcp` du client : ni le serveur MCP ni ses
+dépendances (axum, rmcp, rustls, génération IA…) n'y entrent. Mesure du 21 décembre 2026
+(Linux) : 76,3 Mo avec `--release` → 33,1 Mo avec `dist` (−57 %). `build_report.txt` donne
+la taille de l'exécutable et du dossier `game/`.
+
+Compilation incrémentale de l'éditeur sur le PC fixe (Ryzen 7 9800X3D, Windows, `cargo build
+-p editor` après une modification) :
+
+| Modification dans | link.exe (défaut) | rust-lld |
+|---|---|---|
+| `crates/editor` | 6,0 s | 5,3 s |
+| `crates/gameplay` (plus bas dans l'arbre) | 8,2 s | 8,1 s |
+
+Le critère de la phase 103 (moins de 10 s) est tenu avec le linker par défaut. Pour gagner
+encore ~0,7 s par édition de liens sous Windows, chacun peut activer lld chez lui sans toucher
+au dépôt : variable `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld` (le premier build
+recompile tout). Sous Linux, Rust utilise déjà lld par défaut.
 
 ## En local
 

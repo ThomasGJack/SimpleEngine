@@ -45,6 +45,12 @@ pub struct RenderProfile {
     pub main_outside: u32,
     /// Écartées par la caméra : trop petites (moins de `culling.min_screen_px`).
     pub main_small: u32,
+    /// Instances dessinées par la caméra avec un niveau de détail simplifié (phase 92).
+    pub main_lod: u32,
+    /// Carrés lointains fusionnés (HLOD) dessinés (phase 92).
+    pub hlod_cells: u32,
+    /// Objets remplacés par ces carrés fusionnés (non comptés dans `instances`).
+    pub hlod_merged: u32,
     /// Phase 93 : occlusion Hi-Z active sur la dernière image.
     pub occlusion: bool,
     /// Phase 93 : occulteurs dessinés dans la pré-passe de profondeur.
@@ -92,7 +98,7 @@ impl RenderProfile {
     #[must_use]
     pub fn summary(&self) -> String {
         let mut s = format!(
-            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, cachés {} sur {} testés, {} occulteurs), ombres {} (écartés {}), sondes {} (écartés {}), {} vues, {} appels, {} triangles ({} cachés){}",
+            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}, cachés {} sur {} testés, {} occulteurs), ombres {} (écartés {}), sondes {} (écartés {}), {} vues, {} appels, {} triangles ({} cachés), HLOD {} carrés pour {} objets{}",
             self.cpu_ms,
             if self.gpu_timing {
                 format!("{:.2} ms", self.gpu_ms)
@@ -103,6 +109,7 @@ impl RenderProfile {
             self.main_drawn,
             self.main_outside,
             self.main_small,
+            self.main_lod,
             self.main_occluded,
             self.main_tested,
             self.occluders,
@@ -114,6 +121,8 @@ impl RenderProfile {
             self.draw_calls,
             self.triangles,
             self.triangles_occluded,
+            self.hlod_cells,
+            self.hlod_merged,
             if self.occlusion_paused {
                 ", occlusion en pause"
             } else {
@@ -138,21 +147,21 @@ impl RenderProfile {
 
 /// Temps CPU par étape d'une image.
 pub(crate) struct CpuTimer {
-    last: std::time::Instant,
+    last: crate::clock::Instant,
     pub stages: Vec<PassTime>,
 }
 
 impl CpuTimer {
     pub fn start() -> Self {
         Self {
-            last: std::time::Instant::now(),
+            last: crate::clock::Instant::now(),
             stages: Vec::new(),
         }
     }
 
     /// Fin de l'étape `label` (temps depuis la marque précédente).
     pub fn mark(&mut self, label: &str) {
-        let now = std::time::Instant::now();
+        let now = crate::clock::Instant::now();
         self.stages.push(PassTime {
             name: label.to_owned(),
             ms: (now - self.last).as_secs_f32() * 1000.0,

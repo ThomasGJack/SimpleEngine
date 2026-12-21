@@ -59,6 +59,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+#[cfg(feature = "mcp")]
 use client::capture::Capturer;
 use client::console::Console;
 use client::demo::spin_scene;
@@ -70,6 +71,7 @@ use glam::Vec2;
 use se_assets::{AssetEvent, AssetServer, AssetStreamer, StreamerConfig, SyncReport, ZoneSet};
 use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
+#[cfg(feature = "mcp")]
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, TOKEN_PLACEHOLDER, client_config_hint};
 use se_physics::{PhysicsConfig, add_physics_systems, register_physics_components};
 use se_pixel::{AnimLibrary, animate_sprites, register_pixel_components};
@@ -471,7 +473,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .insert_non_send(client::cloth_view::ClothSystem::new(asset_root(options)));
     se_audio::register_audio_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
-    se_mcp::install_populate(&mut engine)?;
+    se_nav::install_nav(&mut engine)?;
+    se_populate::register_populate_components(&mut engine.registry)?;
     // Phase 69 : mini IA (cerveaux, mini vies, dialogues) avant l'hôte de scripts. Les
     // cerveaux sont relatifs aux ressources, les modèles de dialogue aux assets.
     let brain_root = options
@@ -628,11 +631,24 @@ fn start_mcp(
     if !options.mcp && options.mcp_stdio.is_none() {
         return Ok(None);
     }
-    if cfg!(not(feature = "mcp")) {
+    #[cfg(not(feature = "mcp"))]
+    {
+        let _ = (with_capture, asset_server);
         bail!(
             "ce runtime est compilé sans MCP (build de distribution) ; utiliser `cargo run -p client`"
         );
     }
+    #[cfg(feature = "mcp")]
+    start_mcp_server(options, with_capture, asset_server)
+}
+
+/// Démarre vraiment le serveur MCP (build de développement).
+#[cfg(feature = "mcp")]
+fn start_mcp_server(
+    options: &Options,
+    with_capture: bool,
+    asset_server: &mut Option<AssetServer>,
+) -> Result<Option<McpRuntime>> {
     let mut config = McpConfig::load_or_create(&options.mcp_config)?;
     if let Some(port) = options.mcp_port {
         config.port = port;

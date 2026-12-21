@@ -44,7 +44,7 @@ pub use grad::{
     targets_of,
 };
 pub use library::BrainLibrary;
-pub use net::{Dense, Gru, Matrix, Network, Scratch, WEIGHTS_MAGIC, WEIGHTS_VERSION};
+pub use net::{BatchScratch, Dense, Gru, Matrix, Network, Scratch, WEIGHTS_MAGIC, WEIGHTS_VERSION};
 pub use script::{decide_json, install_script_api, reload_json};
 pub use spec::{
     Action, Activation, Algorithm, BrainSpec, Lod, MAX_LAYER, MAX_RAYS, NearbyOf, NetKind,

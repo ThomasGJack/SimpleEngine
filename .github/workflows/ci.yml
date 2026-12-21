@@ -6,9 +6,10 @@
 #   au lieu d'un binaire de test après l'autre avec `cargo test` (24 min sur 30 avant).
 # - Runner interne : si la variable de dépôt `SE_RUNNER` contient un label (ex. `se-interne`),
 #   le job « Clippy et tests » tourne sur nos machines (PC fixe de Thomas), avec un dossier
-#   target qui reste d'une fois sur l'autre. Seuls main et les PR ouvertes depuis CE dépôt y
-#   vont : le dépôt est public, une PR venant d'un fork tourne toujours chez GitHub.
-#   Variable vide = machines GitHub pour tout le monde (PC éteint, panne…).
+#   target qui reste d'une fois sur l'autre. `SE_RUNNER` vaut pour les pushs sur main ;
+#   `SE_RUNNER_PR` pour les PR ouvertes depuis CE dépôt (jamais les forks : dépôt public).
+#   Variable vide = machines GitHub (gratuites, toutes les PR en parallèle, mais 4 cœurs et
+#   sans cache chaud). Essai ponctuel : « Run workflow » avec le champ runner.
 name: CI
 
 on:
@@ -42,9 +43,26 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo fmt --all -- --check
 
+  web:
+    name: Client navigateur (wasm32)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: web-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: web-${{ runner.os }}-
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo clippy -p se_web --target wasm32-unknown-unknown --locked -- -D warnings
+
   check:
     name: Clippy et tests
-    runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.SE_RUNNER) || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest' }}
     timeout-minutes: 90
     defaults:
       run:

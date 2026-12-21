@@ -12,9 +12,9 @@ use std::collections::HashMap;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With};
+use bevy_ecs::query::{Or, QueryState, With};
 use bevy_ecs::resource::Resource;
-use bevy_ecs::world::{Mut, World};
+use bevy_ecs::world::{Mut, World, WorldId};
 use glam::{EulerRot, Quat, Vec3};
 use rapier3d::prelude as rp;
 use se_command::EntityId;
@@ -207,7 +207,8 @@ struct Link {
 
 struct Entry {
     entity: Entity,
-    label: String,
+    /// `EntityId` s'il y en a un (le libellé d'erreur n'est construit qu'en cas d'erreur).
+    id: Option<u64>,
     transform: Transform3d,
     body: Option<RigidBody3d>,
     collider: Option<Collider3d>,
@@ -219,6 +220,31 @@ pub struct Physics3d {
     world: rp::PhysicsWorld,
     links: HashMap<Entity, Link>,
     warnings: Vec<PhysicsError>,
+    /// Tampons et requête gardés d'un tick à l'autre (phase 101 : aucune allocation par
+    /// tick une fois chaud).
+    scratch: Scratch3d,
+}
+
+type EntryQuery = QueryState<
+    (
+        Entity,
+        &'static Transform3d,
+        Option<&'static RigidBody3d>,
+        Option<&'static Collider3d>,
+        Option<&'static EntityId>,
+    ),
+    Or<(With<RigidBody3d>, With<Collider3d>)>,
+>;
+
+/// Tampons réutilisés par [`Physics3d::step`].
+#[derive(Default)]
+struct Scratch3d {
+    query: Option<(WorldId, EntryQuery)>,
+    keyed: Vec<((u8, u64), Entry)>,
+    entries: Vec<Entry>,
+    present: std::collections::HashSet<Entity>,
+    gone: Vec<Entity>,
+    simulated: Vec<Entity>,
 }
 
 fn v(x: Vec3) -> rp::Vector {
@@ -265,26 +291,35 @@ impl Physics3d {
     /// Calcule un tick : ECS → `rapier3d`, un pas de `dt` secondes, `rapier3d` → ECS.
     pub fn step(&mut self, world: &mut World, dt: f32, config: Physics3dConfig) {
         self.warnings.clear();
-        let entries = collect_entries(world);
-        let present: std::collections::HashSet<Entity> = entries.iter().map(|e| e.entity).collect();
-        let mut gone: Vec<Entity> = self
-            .links
-            .keys()
-            .filter(|e| !present.contains(e))
-            .copied()
-            .collect();
-        gone.sort();
-        for entity in gone {
+        let mut scratch = std::mem::take(&mut self.scratch);
+        collect_entries(world, &mut scratch);
+        scratch.present.clear();
+        scratch
+            .present
+            .extend(scratch.entries.iter().map(|e| e.entity));
+        scratch.gone.clear();
+        scratch.gone.extend(
+            self.links
+                .keys()
+                .filter(|e| !scratch.present.contains(e))
+                .copied(),
+        );
+        scratch.gone.sort();
+        for &entity in &scratch.gone {
             self.unlink(entity);
         }
-        let mut simulated = Vec::with_capacity(entries.len());
-        for entry in &entries {
+        scratch.simulated.clear();
+        let simulated = &mut scratch.simulated;
+        for entry in &scratch.entries {
             match self.sync_entry(entry) {
                 Ok(()) => simulated.push(entry.entity),
                 Err(reason) => {
                     self.unlink(entry.entity);
                     self.warnings.push(PhysicsError::EntitySkipped {
-                        entity: entry.label.clone(),
+                        entity: match entry.id {
+                            Some(id) => id.to_string(),
+                            None => format!("{} (sans ID)", entry.entity),
+                        },
                         reason,
                     });
                 }
@@ -293,9 +328,10 @@ impl Physics3d {
         self.world.gravity = v(config.gravity);
         self.world.integration_parameters.dt = dt;
         self.world.step();
-        for entity in simulated {
+        for &entity in &scratch.simulated {
             self.write_back(world, entity);
         }
+        self.scratch = scratch;
     }
 
     fn unlink(&mut self, entity: Entity) {
@@ -493,35 +529,43 @@ impl Physics3d {
     }
 }
 
-fn collect_entries(world: &mut World) -> Vec<Entry> {
-    let mut query = world.query_filtered::<(
-        Entity,
-        &Transform3d,
-        Option<&RigidBody3d>,
-        Option<&Collider3d>,
-        Option<&EntityId>,
-    ), Or<(With<RigidBody3d>, With<Collider3d>)>>();
-    let mut entries: Vec<((u8, u64), Entry)> = query
-        .iter(world)
-        .map(|(entity, transform, body, collider, id)| {
-            let (key, label) = match id {
-                Some(id) => ((0, id.0), id.0.to_string()),
-                None => ((1, entity.to_bits()), format!("{entity} (sans ID)")),
-            };
-            (
-                key,
-                Entry {
-                    entity,
-                    label,
-                    transform: *transform,
-                    body: body.copied(),
-                    collider: collider.copied(),
-                },
-            )
-        })
-        .collect();
-    entries.sort_by_key(|(key, _)| *key);
-    entries.into_iter().map(|(_, e)| e).collect()
+fn collect_entries(world: &mut World, scratch: &mut Scratch3d) {
+    let world_id = world.id();
+    if scratch.query.as_ref().is_none_or(|(id, _)| *id != world_id) {
+        scratch.query = Some((world_id, world.query_filtered()));
+    }
+    scratch.keyed.clear();
+    scratch.entries.clear();
+    let Some((_, query)) = scratch.query.as_mut() else {
+        return;
+    };
+    scratch.keyed.extend(
+        query
+            .iter(world)
+            .map(|(entity, transform, body, collider, id)| {
+                let key = match id {
+                    Some(id) => (0, id.0),
+                    None => (1, entity.to_bits()),
+                };
+                (
+                    key,
+                    Entry {
+                        entity,
+                        id: id.map(|id| id.0),
+                        transform: *transform,
+                        body: body.copied(),
+                        collider: collider.copied(),
+                    },
+                )
+            }),
+    );
+    // Tri sans tampon ; l'entité départage deux `EntityId` en double (ordre déterministe).
+    scratch
+        .keyed
+        .sort_unstable_by_key(|(key, e)| (*key, e.entity.to_bits()));
+    scratch
+        .entries
+        .extend(scratch.keyed.drain(..).map(|(_, e)| e));
 }
 
 /// Système exclusif : un pas de physique 3D par tick.

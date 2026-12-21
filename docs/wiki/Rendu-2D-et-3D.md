@@ -20,12 +20,27 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 - Shaders **WGSL** validés hors GPU par `naga` : l'IA peut écrire un shader et vérifier qu'il compile.
 - Upscaling (FSR 1) pour les petites cartes graphiques.
 
+### Ray tracing matériel (« Rayons »)
+
+Sur une carte qui le permet (NVIDIA RTX, AMD Radeon RX 6000 et plus, Intel Arc, avec un pilote Vulkan ou DirectX 12 récent), le moteur trace des rayons pour :
+
+- les **ombres douces** du soleil (pénombre réglable par la taille du soleil) ;
+- les **reflets** : sols mouillés, métaux, vitres reflètent aussi ce qui est hors de l'écran ;
+- l'**occlusion ambiante** : coins, pieds des murs et dessous des objets s'assombrissent ;
+- un mode **path tracing** « référence » : toute l'image est tracée et s'affine tant que la caméra ne bouge pas.
+
+Un **débruiteur** (accumulation dans le temps + filtre qui respecte les bords) lisse le résultat. Les préréglages **haut** et **ultra** l'activent tout seuls. Sur une carte sans ray tracing (ou avec `SE_RAYTRACING=off`), rien ne casse : le moteur garde ses ombres en carte, son SSAO et son SSR, et l'outil MCP `get_ray_tracing` explique pourquoi.
+
+Côté IA : `set_raytracing` (`auto`, `off`, `shadows`, `full`, `path_tracing`), `set_render_effect` avec l'effet `ray_tracing` pour les réglages fins, `get_ray_tracing` pour l'état. Banc d'essai : `cargo run --release -p se_render --example rayons`.
+
 ## Performance des scènes chargées (Tamis)
 
 - Chaque vue ne dessine que ce qu'elle voit : la caméra, chaque cascade d'ombre, chaque face de lumière et de sonde trient les objets (grille au sol, pyramide de vue). Les objets plus petits qu'un pixel sont écartés. Réglage `culling` (`enabled`, `min_screen_px`, `shadow_min_texels`) dans `RenderSettings`, ou par MCP : `set_render_effect {"effect": "culling", ...}`.
 - **Objets cachés non dessinés** (occlusion Hi-Z) : les plus gros objets à l'écran (immeubles, murs, sol) sont d'abord dessinés en profondeur seule ; le GPU compare ensuite la boîte de chaque objet à cette profondeur et ne dessine que ceux qui dépassent. Dans une rue, les objets derrière les façades ne coûtent plus rien. Le test est fait sur l'image en cours : pas d'objet qui apparaît en retard quand la caméra tourne. Réglage `culling.occlusion` (actif par défaut, sur les GPU qui savent faire le calcul et le dessin indirect).
 - **Profil de l'image** : temps GPU de chaque passe, temps CPU par étape, objets dessinés et écartés. L'IA le lit avec `get_render_profile` après un `screenshot` pour savoir ce qui coûte dans une scène lente.
 - Banc d'essai : `cargo run --release -p se_render --example tamis -- --scene ville` (50 000 objets ; `--no-cull` ou `--no-occlusion` pour comparer, `--capture` pour mesurer des captures isolées).
+- **Niveaux de détail automatiques** : chaque modèle statique reçoit au chargement des versions simplifiées. Chaque vue prend la plus simple qui reste à moins d'un pixel d'écart (`lod_error_px`), les ombres tolèrent davantage (`shadow_lod_scale`). Rien à faire côté jeu.
+- **HLOD** : au-delà de `hlod_distance` (250 m en moyen), les objets immobiles d'un carré de 64 m sont fusionnés en un seul maillage. Un objet qui bouge fait repasser son carré en objets séparés. `hlod_distance = 0` coupe la fusion.
 - Attention aux mesures : une capture isolée (`screenshot`) recalcule tout l'éclairage global à chaque fois, elle est bien plus lente qu'une image en jeu.
 
 ## Monde ouvert

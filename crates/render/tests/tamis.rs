@@ -184,3 +184,139 @@ fn profile_times_passes_when_the_gpu_has_timestamps() {
         p.summary()
     );
 }
+
+/// Sphère lisse de `rings` × `segments` (sans couture), base à y = 0.
+fn ball(rings: u32, segments: u32) -> ModelData {
+    let mut vertices = Vec::new();
+    for r in 0..=rings {
+        let theta = std::f32::consts::PI * r as f32 / rings as f32;
+        for s in 0..segments {
+            let phi = std::f32::consts::TAU * s as f32 / segments as f32;
+            let n = match r {
+                0 => Vec3::Y,
+                r if r == rings => Vec3::NEG_Y,
+                _ => Vec3::new(
+                    theta.sin() * phi.cos(),
+                    theta.cos(),
+                    theta.sin() * phi.sin(),
+                ),
+            };
+            vertices.push(se_render::Vertex3d {
+                position: (n * 0.5 + Vec3::Y * 0.5).to_array(),
+                normal: n.to_array(),
+                uv: [0.0, 0.0],
+            });
+        }
+    }
+    let mut indices = Vec::new();
+    for r in 0..rings {
+        for s in 0..segments {
+            let a = r * segments + s;
+            let b = r * segments + (s + 1) % segments;
+            indices.extend([a, a + segments, b, b, a + segments, b + segments]);
+        }
+    }
+    let mut model = ModelData::cube(1.0, [1.0; 4]);
+    model.meshes[0].vertices = vertices;
+    model.meshes[0].indices = indices;
+    model
+}
+
+/// Phase 92 : niveaux de détail et HLOD gardent l'image et allègent la scène.
+#[test]
+fn lods_and_hlod_keep_the_image_and_lighten_the_scene() {
+    let Some(mut r) = renderer() else {
+        return;
+    };
+    let sphere = r.load_model(&ball(32, 64)).unwrap();
+    let ground = r
+        .load_model(&ModelData::plane(60.0, [0.35, 0.36, 0.38, 1.0]))
+        .unwrap();
+    let mut instances = vec![ModelInstance::new(
+        ground,
+        Mat4::from_scale(Vec3::new(10.0, 1.0, 10.0)),
+    )];
+    let mut seed = 92u64;
+    for _ in 0..4000 {
+        let x = (lcg(&mut seed) - 0.5) * 560.0;
+        let z = (lcg(&mut seed) - 0.5) * 560.0;
+        let s = 0.5 + lcg(&mut seed) * 4.0;
+        let mut instance = ModelInstance::new(
+            sphere,
+            Mat4::from_scale_rotation_translation(
+                Vec3::splat(s),
+                Quat::IDENTITY,
+                Vec3::new(x, 0.0, z),
+            ),
+        );
+        instance.material = Some(MaterialOverride {
+            base_color: [lcg(&mut seed), lcg(&mut seed), lcg(&mut seed), 1.0],
+            ..MaterialOverride::default()
+        });
+        instances.push(instance);
+    }
+    let camera = Camera3d {
+        far: 1500.0,
+        ..Camera3d::look_at(Vec3::new(-250.0, 20.0, 0.0), Vec3::new(200.0, 0.0, 0.0))
+    };
+    let mut post = PostSettings::preset(Quality::Low);
+    post.culling.hlod_distance = 0.0;
+    let render = |r: &mut OffscreenRenderer, post: &PostSettings, frames: usize| {
+        let mut image = None;
+        for _ in 0..frames {
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    ..Frame3d::new(camera, &instances)
+                })
+                .unwrap(),
+            );
+        }
+        (image.unwrap(), r.renderer_3d().unwrap().profile().clone())
+    };
+    // Niveaux de détail : moins de triangles, même image à un pixel près par objet.
+    let mut full = post.clone();
+    full.culling.lod_error_px = 0.0;
+    let (reference, p_full) = render(&mut r, &full, 1);
+    let (lod, p_lod) = render(&mut r, &post, 1);
+    assert_eq!(p_full.main_lod, 0, "{}", p_full.summary());
+    assert!(p_lod.main_lod > 0, "{}", p_lod.summary());
+    assert!(
+        p_lod.triangles * 3 < p_full.triangles,
+        "{} / {}",
+        p_lod.summary(),
+        p_full.summary()
+    );
+    let changed = different_pixels(&reference, &lod);
+    assert!(
+        changed * 50 < 320 * 180,
+        "les niveaux de détail changent {changed} pixels"
+    );
+
+    // HLOD : les carrés lointains se fusionnent au fil des images.
+    let mut hlod = post.clone();
+    hlod.culling.hlod_distance = 150.0;
+    let (merged, p) = render(&mut r, &hlod, 120);
+    assert!(p.hlod_cells > 4, "{}", p.summary());
+    assert!(p.hlod_merged > 500, "{}", p.summary());
+    assert_eq!(
+        p.instances as usize + p.hlod_merged as usize,
+        instances.len() + p.hlod_cells as usize
+    );
+    let changed = different_pixels(&lod, &merged);
+    assert!(changed * 50 < 320 * 180, "le HLOD change {changed} pixels");
+    // Un objet déplacé dans un carré fusionné : le carré redevient des objets séparés.
+    let mut moved = instances.clone();
+    let far = moved
+        .iter()
+        .position(|i| i.transform.w_axis.x > 200.0)
+        .unwrap();
+    moved[far].transform.w_axis.y += 1.0;
+    r.render_3d(&Frame3d {
+        post: hlod.clone(),
+        ..Frame3d::new(camera, &moved)
+    })
+    .unwrap();
+    let after = r.renderer_3d().unwrap().profile().clone();
+    assert!(after.hlod_merged < p.hlod_merged, "{}", after.summary());
+}
