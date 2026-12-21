@@ -15,6 +15,7 @@
 //!   --bot carre|aucun     déplacement automatique (démo, tests)
 //!   --protocol-version N  annonce une autre version de protocole (test du refus)
 //!   --token JETON         reprend une session existante
+//!   --connect-token HEX   jeton de connexion du mode sécurisé (outil admin_connect_token)
 //!   --seconds N           quitte après N secondes
 //!   --headless            sans fenêtre
 //!   --screenshot F.png    capture PNG (hors écran) en quittant
@@ -63,7 +64,8 @@ use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
 
 const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
-                           --bot, --protocol-version, --token, --seconds, --headless, \
+                           --bot, --protocol-version, --token, --connect-token, --seconds, \
+                           --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
                            --view-height, --admin-token, --mods-url";
 
@@ -112,6 +114,8 @@ pub struct NetOptions {
     pub protocol_version: u32,
     /// Jeton de session à reprendre.
     pub token: Option<String>,
+    /// Jeton de connexion du mode sécurisé (octets, lus en hexadécimal).
+    pub connect_token: Option<Vec<u8>>,
     /// Durée maximale.
     pub seconds: Option<f64>,
     /// Sans fenêtre.
@@ -162,6 +166,7 @@ impl NetOptions {
             bot: BotPattern::None,
             protocol_version: PROTOCOL_VERSION,
             token: None,
+            connect_token: None,
             seconds: None,
             headless: false,
             screenshot: None,
@@ -214,6 +219,19 @@ impl NetOptions {
                     options.protocol_version = number("--protocol-version", args.next())?;
                 }
                 "--token" => options.token = Some(value("--token", args.next())?),
+                "--connect-token" => {
+                    let hex = value("--connect-token", args.next())?;
+                    let bytes: Option<Vec<u8>> = (0..hex.len())
+                        .step_by(2)
+                        .map(|i| {
+                            hex.get(i..i + 2)
+                                .and_then(|b| u8::from_str_radix(b, 16).ok())
+                        })
+                        .collect();
+                    options.connect_token = Some(bytes.filter(|b| !b.is_empty()).context(
+                        "--connect-token attend le jeton en hexadécimal (champ « token » de admin_connect_token)",
+                    )?);
+                }
                 "--seconds" => options.seconds = Some(number("--seconds", args.next())?),
                 "--headless" => options.headless = true,
                 "--screenshot" => {
@@ -244,6 +262,7 @@ impl NetOptions {
         options.protocol_version = self.protocol_version;
         options.session_token = self.token.clone();
         options.mods.clone_from(&self.mods);
+        options.connect_token = self.connect_token.clone();
         options
     }
 

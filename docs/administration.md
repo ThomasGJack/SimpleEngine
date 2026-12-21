@@ -101,7 +101,11 @@ Avec `secure = true` dans le `.seserver`, netcode chiffre et authentifie chaque 
 n'accepte que les clients porteurs d'un jeton de connexion signé par la clé du serveur
 (`SE_NET_KEY`, créée avec `server --new-net-key`). Le jeton est émis par
 `NetServer::issue_connect_token` et remis au client par un canal sûr (service de connexion,
-Steam) ; le client le passe dans `ClientOptions::connect_token`.
+Steam) ; le client le passe dans `ClientOptions::connect_token` (`client --connect-token HEX`).
+L'outil `admin_connect_token` émet ce jeton depuis la console web (`POST /api/call`) ou le MCP :
+un service de connexion n'a besoin que du rôle intégré `login` (permission `connect`). Pour
+un joueur navigateur (`transport` = `webtransport` ou `websocket`), la réponse contient
+`page_query`, à ajouter à l'adresse de la page.
 
 ### RGPD
 

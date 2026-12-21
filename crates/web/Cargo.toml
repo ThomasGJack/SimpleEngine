@@ -19,14 +19,14 @@ glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
-# Navigateur seulement : WebTransport / WebSocket (renet2_netcode), rendu WebGPU (wgpu,
-# WebGL2 en secours), API du navigateur. Toutes déjà présentes dans l'arbre des dépendances
+# Navigateur seulement : WebTransport / WebSocket (renet2_netcode), rendu par se_render
+# (wgpu : WebGPU, WebGL2 en secours), API du navigateur. Toutes déjà présentes dans l'arbre des dépendances
 # (wasm-bindgen et web-sys via wgpu et winit, url via renet2_netcode).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 renet2_netcode = { workspace = true, features = ["ws_client_transport", "wt_client_transport"] }
 wgpu = { workspace = true, features = ["webgl"] }
-bytemuck.workspace = true
+se_render.workspace = true
 url = "2"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
@@ -39,6 +39,7 @@ web-sys = { version = "0.3", features = [
     "KeyboardEvent",
     "Location",
     "Performance",
+    "Response",
     "UrlSearchParams",
     "Window",
 ] }

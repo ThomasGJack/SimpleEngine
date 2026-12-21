@@ -169,6 +169,61 @@ fn str_arg<'a>(args: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str).map(str::trim)
 }
 
+/// `admin_connect_token` : jeton du mode sécurisé pour un joueur PC ou navigateur.
+fn connect_token(game: &GameServer, args: &Map<String, Value>) -> Out {
+    let transport = str_arg(args, "transport").unwrap_or("webtransport");
+    let address = match str_arg(args, "address") {
+        Some(a) => Some(a.parse::<std::net::SocketAddr>().map_err(|e| {
+            format!("adresse « {a} » invalide ({e}) : attendu « ip:port », ex. 203.0.113.4:5002")
+        })?),
+        None => None,
+    };
+    let client_id = args
+        .get("client_id")
+        .and_then(Value::as_u64)
+        .unwrap_or_else(se_net::random_client_id);
+    let hex = |bytes: Vec<u8>| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let web = match transport {
+        "udp" => None,
+        "webtransport" => Some(se_net::WebTransportKind::WebTransport),
+        "websocket" => Some(se_net::WebTransportKind::WebSocket),
+        other => {
+            return Err(format!(
+                "transport « {other} » inconnu : webtransport, websocket ou udp"
+            ));
+        }
+    };
+    let token = match web {
+        Some(kind) => game.net.issue_web_connect_token(client_id, kind, address),
+        None => game.net.issue_connect_token(client_id),
+    }
+    .map_err(|e| e.to_string())?;
+    let token = hex(token);
+    let mut out = json!({
+        "token": token,
+        "client_id": client_id,
+        "transport": transport,
+        "expires_in_seconds": se_net::CONNECT_TOKEN_SECONDS,
+    });
+    if web.is_some() {
+        let access = game.net.web_access();
+        let mut query = match web {
+            Some(se_net::WebTransportKind::WebSocket) => format!("ws_token={token}"),
+            _ => format!("wt_token={token}"),
+        };
+        if web == Some(se_net::WebTransportKind::WebTransport)
+            && let Some(cert) = &access.cert_hash
+        {
+            query.push_str(&format!("&cert={cert}"));
+        }
+        out["page_query"] = json!(query);
+    }
+    ok(
+        out,
+        format!("jeton {transport} émis pour le client {client_id}"),
+    )
+}
+
 fn round1(v: f32) -> f64 {
     (f64::from(v) * 10.0).round() / 10.0
 }
@@ -1071,6 +1126,7 @@ pub fn call(game: &mut GameServer, actor: &str, tool: &str, args: &Map<String, V
                 format!("{} états pour {name}", snaps.len()),
             )
         }
+        "admin_connect_token" => connect_token(game, args),
         "admin_announce" => {
             let message = str_arg(args, "message").unwrap_or_default();
             if message.is_empty() {

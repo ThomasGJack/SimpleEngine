@@ -71,7 +71,7 @@ mod lobby;
 mod web;
 
 pub use lobby::{Admission, JoinReport, LobbyEvent, QueueMember, QueueRow};
-pub use web::WebAccess;
+pub use web::{WebAccess, WebTransportKind};
 
 /// Délai laissé à un client pour envoyer `hello` après la connexion.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -653,6 +653,12 @@ pub fn new_net_key() -> String {
         .collect()
 }
 
+/// Identifiant `netcode` aléatoire pour un jeton de connexion (jamais 0).
+#[must_use]
+pub fn random_client_id() -> u64 {
+    u64::from_le_bytes(renet2_netcode::generate_random_bytes::<8>()).max(1)
+}
+
 /// Envoi régulier de l'environnement pour recaler l'heure (en ticks).
 pub const ENVIRONMENT_RESYNC_TICKS: u32 = 100;
 
@@ -805,13 +811,8 @@ impl NetServer {
             sockets.push(socket);
             addresses.push(public);
         }
-        // Phase 38 (Toile) : sockets WebSocket / WebTransport des joueurs navigateur.
-        if config.web.enabled() && key.is_some() {
-            return Err(NetError::Config {
-                path: "[web]".into(),
-                reason: "les joueurs navigateur se connectent sans jeton : `secure = true` et `[web]` ne vont pas encore ensemble (retirer l'un des deux)".into(),
-            });
-        }
+        // Phase 38 (Toile) : sockets WebSocket / WebTransport des joueurs navigateur (en
+        // mode sécurisé, avec un jeton : `issue_web_connect_token`).
         let lan: Vec<std::net::IpAddr> = local_interface_addrs(0)
             .unwrap_or_default()
             .into_iter()
@@ -1808,6 +1809,62 @@ impl NetServer {
     /// # Errors
     /// Serveur non sécurisé, génération impossible.
     pub fn issue_connect_token(&self, client_id: u64) -> Result<Vec<u8>, NetError> {
+        self.connect_token(client_id, 0, self.public_addresses.clone())
+    }
+
+    /// Jeton de connexion d'un joueur **navigateur** (phase 38, mode sécurisé) pour la socket
+    /// web `kind`. `address` : l'adresse que joindra la page (ex. l'IP publique), placée en
+    /// premier ; elle doit être une des adresses de la socket. `None` : la première.
+    ///
+    /// # Errors
+    /// Serveur non sécurisé, socket web `kind` fermée (avec les transports ouverts),
+    /// adresse inconnue (avec les adresses possibles).
+    pub fn issue_web_connect_token(
+        &self,
+        client_id: u64,
+        kind: WebTransportKind,
+        address: Option<SocketAddr>,
+    ) -> Result<Vec<u8>, NetError> {
+        let Some((socket, addresses)) = self.web.socket(kind) else {
+            let open: Vec<&str> = self.web.sockets.iter().map(|(k, _, _)| k.name()).collect();
+            return Err(NetError::Config {
+                path: "[web]".into(),
+                reason: format!(
+                    "pas de socket {} ouverte (ouvertes : {})",
+                    kind.name(),
+                    if open.is_empty() {
+                        "aucune, ajouter la section [web] au .seserver".to_owned()
+                    } else {
+                        open.join(", ")
+                    }
+                ),
+            });
+        };
+        let mut ordered = addresses.to_vec();
+        if let Some(address) = address {
+            let Some(i) = ordered.iter().position(|a| *a == address) else {
+                let known: Vec<String> = ordered.iter().map(ToString::to_string).collect();
+                return Err(NetError::Config {
+                    path: "[web]".into(),
+                    reason: format!(
+                        "adresse {address} inconnue pour {} (possibles : {} ; en ajouter avec                          `public_addresses`)",
+                        kind.name(),
+                        known.join(", ")
+                    ),
+                });
+            };
+            let first = ordered.remove(i);
+            ordered.insert(0, first);
+        }
+        self.connect_token(client_id, socket, ordered)
+    }
+
+    fn connect_token(
+        &self,
+        client_id: u64,
+        socket_id: u8,
+        addresses: Vec<SocketAddr>,
+    ) -> Result<Vec<u8>, NetError> {
         let Some(key) = &self.secure_key else {
             return Err(NetError::Transport(
                 "serveur non sécurisé : pas besoin de jeton (mettre `secure = true`)".to_owned(),
@@ -1819,8 +1876,8 @@ impl NetServer {
             CONNECT_TOKEN_SECONDS,
             client_id,
             15,
-            0,
-            self.public_addresses.clone(),
+            socket_id,
+            addresses,
             None,
             key,
         )

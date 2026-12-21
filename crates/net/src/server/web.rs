@@ -8,6 +8,11 @@
 //! [`WebSockets`] tant que le serveur vit. WebTransport utilise un certificat autosigné
 //! valable 14 jours : le navigateur le reconnaît par son empreinte SHA-256, donnée dans
 //! l'adresse de la page ([`WebAccess::join_query`]).
+//!
+//! Mode sécurisé (`secure = true`) : comme un joueur PC, le navigateur présente un jeton de
+//! connexion signé par la clé du serveur (`NetServer::issue_web_connect_token`, outil
+//! d'admin `admin_connect_token`), passé à la page par `token=…` ; le jeton désigne la
+//! socket web et l'adresse à joindre.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -27,6 +32,29 @@ pub struct WebAccess {
     pub webtransport: Option<(String, u8)>,
     /// Empreinte SHA-256 (hexadécimal) du certificat WebTransport autosigné.
     pub cert_hash: Option<String>,
+    /// Mode sécurisé : chaque joueur navigateur a besoin d'un jeton (`token=…`).
+    pub secure: bool,
+}
+
+/// Transport d'un joueur navigateur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebTransportKind {
+    /// WebTransport (QUIC, certificat autosigné).
+    WebTransport,
+    /// WebSocket (TCP, secours).
+    WebSocket,
+}
+
+impl WebTransportKind {
+    /// Nom lisible (`webtransport`, `websocket`).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::WebTransport => "webtransport",
+            Self::WebSocket => "websocket",
+        }
+    }
 }
 
 impl WebAccess {
@@ -68,6 +96,19 @@ pub(crate) struct WebSockets {
     #[cfg(feature = "web")]
     _runtime: tokio::runtime::Runtime,
     pub(crate) access: WebAccess,
+    /// Pour chaque socket web : transport, numéro `netcode` et adresses publiques (celles
+    /// que portent les jetons du mode sécurisé).
+    pub(crate) sockets: Vec<(WebTransportKind, u8, Vec<SocketAddr>)>,
+}
+
+impl WebSockets {
+    /// Socket web du transport `kind`, si elle est ouverte.
+    pub(crate) fn socket(&self, kind: WebTransportKind) -> Option<(u8, &[SocketAddr])> {
+        self.sockets
+            .iter()
+            .find(|(k, _, _)| *k == kind)
+            .map(|(_, id, addrs)| (*id, addrs.as_slice()))
+    }
 }
 
 impl WebSockets {
@@ -81,8 +122,8 @@ impl WebSockets {
         extra_public: &[IpAddr],
     ) -> Result<(Self, ExtraSockets), NetError> {
         use renet2_netcode::{
-            WebServerDestination, WebSocketServer, WebSocketServerConfig, WebTransportServer,
-            WebTransportServerConfig,
+            WebServerDestination, WebSocketAcceptor, WebSocketServer, WebSocketServerConfig,
+            WebTransportServer, WebTransportServerConfig,
         };
 
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -103,7 +144,11 @@ impl WebSockets {
             list
         };
         let mut sockets = Vec::new();
-        let mut access = WebAccess::default();
+        let mut opened = Vec::new();
+        let mut access = WebAccess {
+            secure: config.secure,
+            ..WebAccess::default()
+        };
         if config.web.webtransport_port != 0 {
             let listen = SocketAddr::new(config.bind, config.web.webtransport_port);
             let public = addresses(config.web.webtransport_port);
@@ -125,27 +170,41 @@ impl WebSockets {
             let index = first_index + sockets.len();
             access.webtransport = Some((format!("https://{}", public[0]), socket_id(index)?));
             access.cert_hash = Some(hash.hash.iter().map(|b| format!("{b:02x}")).collect());
+            opened.push((
+                WebTransportKind::WebTransport,
+                socket_id(index)?,
+                public.clone(),
+            ));
             sockets.push((BoxedSocket::new(server), public));
         }
         if config.web.websocket_port != 0 {
             let listen = SocketAddr::new(config.bind, config.web.websocket_port);
-            let server = WebSocketServer::new(
-                WebSocketServerConfig::new(listen, max_clients),
-                runtime.handle().clone(),
-            )
-            .map_err(|e| NetError::Bind {
-                addr: listen,
-                reason: format!("WebSocket : {e}"),
-            })?;
+            let mut ws_config = WebSocketServerConfig::new(listen, max_clients);
+            ws_config.acceptor = WebSocketAcceptor::Plain {
+                has_tls_proxy: config.web.websocket_tls_proxy,
+            };
+            let server =
+                WebSocketServer::new(ws_config, runtime.handle().clone()).map_err(|e| {
+                    NetError::Bind {
+                        addr: listen,
+                        reason: format!("WebSocket : {e}"),
+                    }
+                })?;
             let public = addresses(config.web.websocket_port);
             let index = first_index + sockets.len();
             access.websocket = Some((format!("ws://{}", public[0]), socket_id(index)?));
+            opened.push((
+                WebTransportKind::WebSocket,
+                socket_id(index)?,
+                public.clone(),
+            ));
             sockets.push((BoxedSocket::new(server), public));
         }
         Ok((
             Self {
                 _runtime: runtime,
                 access,
+                sockets: opened,
             },
             sockets,
         ))
@@ -167,6 +226,7 @@ impl WebSockets {
         Ok((
             Self {
                 access: WebAccess::default(),
+                sockets: Vec::new(),
             },
             Vec::new(),
         ))
