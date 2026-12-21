@@ -2,7 +2,7 @@
 //! croisent (verre, eau, fumée, feuillage), hors écran.
 //!
 //! `cargo run --release -p se_render --example vitrail -- [--weighted] [--low|--high]
-//! [--size 1920x1080] [--png image.png]`
+//! [--size 1920x1080] [--fsr 0.67] [--png image.png]`
 
 use std::time::Instant;
 
@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
     Camera3d, Frame3d, MaterialOverride, ModelData, ModelInstance, OffscreenRenderer, PostSettings,
-    Quality, ShadingModel, TransparencyMode,
+    Quality, ShadingModel, TransparencyMode, Upscaling,
 };
 
 fn lcg(state: &mut u64) -> f32 {
@@ -83,8 +83,12 @@ fn main() -> Result<()> {
         instances.push(i);
     }
     let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 7.0), Vec3::new(0.0, 1.8, 0.0));
+    let upscaling = value("--fsr")
+        .and_then(|s| s.parse::<f32>().ok())
+        .map_or(Upscaling::default(), Upscaling::fsr);
     let frame = Frame3d {
         post,
+        upscaling,
         ..Frame3d::new(camera, &instances)
     };
     for _ in 0..3 {
@@ -99,7 +103,7 @@ fn main() -> Result<()> {
     }
     let ms = begin.elapsed().as_secs_f64() * 1000.0 / f64::from(n);
     println!(
-        "{} — {w}x{h}, préréglage {quality:?}, 1000 transparents, {:?} : {ms:.2} ms par image ({:.0} FPS)",
+        "{} — {w}x{h}, préréglage {quality:?}, {upscaling:?}, 1000 transparents, {:?} : {ms:.2} ms par image ({:.0} FPS)",
         renderer.gpu().adapter_summary(),
         frame.post.transparency.mode,
         1000.0 / ms
