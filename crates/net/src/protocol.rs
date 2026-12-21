@@ -44,6 +44,9 @@ pub struct HelloMod {
     pub version: String,
     /// Empreinte des fichiers (`sha256:<hex>`).
     pub hash: String,
+    /// Phase 90 : mod natif (DLL), refusé par les serveurs avec anti-triche.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub native: bool,
 }
 
 /// Identifiant `netcode`, **fixe** pour toujours (voir la doc du module).

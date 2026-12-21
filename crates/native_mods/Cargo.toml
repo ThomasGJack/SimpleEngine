@@ -1,0 +1,16 @@
+[package]
+name = "se_native_mods"
+description = "Greffe 5 : chargement des mods natifs (DLL), isolé, après confirmation du joueur"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+se_mods.workspace = true
+thiserror.workspace = true
+libloading.workspace = true
+
+[lints]
+workspace = true

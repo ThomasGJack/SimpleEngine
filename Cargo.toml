@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/mods"]
+members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/mods", "crates/native_mods", "crates/native_mods/fixture", "crates/portal"]
 
 [workspace.package]
 version = "0.1.0"
@@ -59,6 +59,8 @@ se_shader = { path = "crates/shader" }
 se_vcs = { path = "crates/vcs" }
 se_collab = { path = "crates/collab" }
 se_mods = { path = "crates/mods" }
+se_native_mods = { path = "crates/native_mods" }
+se_portal = { path = "crates/portal" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -101,6 +103,7 @@ rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 12 : streaming d'assets
 sha2 = "0.10"
 ureq = { version = "3", default-features = false }
+libloading = "0.8"
 rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 16 : build et Steam
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "zstd"] }

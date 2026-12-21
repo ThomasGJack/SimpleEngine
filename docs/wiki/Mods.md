@@ -57,3 +57,11 @@ auteur.mon_mod/
 ## En multijoueur
 
 Le serveur impose ses mods (section `[mods]` du `.seserver`) : le joueur voit « moddé » ou « vanilla » et la taille à télécharger, le client télécharge les mods par hash (`--mods-url`), et le serveur refuse un mod manquant, modifié ou coupé avec un message qui le nomme. Par défaut, seuls les mods signés sont acceptés ; les mods client optionnels passent par une liste blanche, et aucun n'est accepté en partie classée.
+
+## Le portail se.simplegames.fr
+
+Le portail publie les mods après une analyse automatique et une **revue humaine**. On y trouve les profils des moddeurs, les commentaires, les notes, le suivi des bugs, les badges et les game jams. Un mod signalé trois fois repart en revue ; le contenu adulte est caché par défaut. SimpleEngine ne prend **aucune commission** ; un mod n'est payant que si le créateur du jeu l'autorise. Dans le jeu : `client --portal URL --install auteur.mod`.
+
+## Mods natifs (DLL)
+
+Un mod peut contenir une bibliothèque native (section `[native]` de `mod.toml`). Ce code n'est **pas dans la sandbox** : il s'installe à la main uniquement, le jeu demande la confirmation du joueur avant de le charger (et redemande si le mod change), et les serveurs avec anti-triche le refusent.

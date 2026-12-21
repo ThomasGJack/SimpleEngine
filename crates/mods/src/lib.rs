@@ -31,6 +31,7 @@ pub mod order;
 pub mod pack;
 pub mod package;
 pub mod patch;
+pub mod portal;
 pub mod registry;
 pub mod runtime;
 pub mod safety;
@@ -39,7 +40,8 @@ pub mod vfs;
 pub use error::ModError;
 pub use manifest::{
     KNOWN_PERMISSIONS, MOD_EXTENSION, MOD_FORMAT_VERSION, MOD_MANIFEST, ModCompat, ModManifest,
-    ModPermissions, ModSide, ModSideSection, ModSignature, is_valid_id, lenient_version,
+    ModNative, ModPermissions, ModSide, ModSideSection, ModSignature, is_valid_id, lenient_version,
+    native_platform,
 };
 pub use net::{
     ClientMod, DownloadedMods, MOD_ARCHIVE_DIR, MOD_LIST_FILE, MOD_LIST_VERSION, ModPolicy,
@@ -55,6 +57,7 @@ pub use package::{
     write_semod,
 };
 pub use patch::{diff_paths, json_patch, merge_patch};
+pub use portal::{portal_install, portal_search};
 pub use registry::{
     BrowseSort, DEFAULT_PROFILE, ModRegistry, PROFILES_DIR, Profile, Profiles, REGISTRY_FILE,
     REGISTRY_VERSION, RegistryMod, RegistryVersion,

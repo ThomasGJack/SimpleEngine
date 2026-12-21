@@ -57,3 +57,11 @@ author.my_mod/
 ## Multiplayer
 
 The server enforces its mods (`[mods]` section of the `.seserver`): players see "moddé" (modded) or "vanilla" and the download size, the client downloads the mods by hash (`--mods-url`), and the server refuses a missing, modified or killed mod with a message naming it. By default only signed mods are accepted; optional client mods go through a whitelist, and none are allowed in ranked games.
+
+## The se.simplegames.fr portal
+
+The portal publishes mods after an automatic analysis and a **human review**. It has modder profiles, comments, ratings, bug tracking, badges and game jams. A mod reported three times goes back to review; adult content is hidden by default. SimpleEngine takes **no commission**; a mod can be paid only if the game creator allows it. In game: `client --portal URL --install author.mod`.
+
+## Native mods (DLL)
+
+A mod may ship a native library (`[native]` section of `mod.toml`). This code is **outside the sandbox**: it is installed by hand only, the game asks the player before loading it (and asks again if the mod changes), and servers with anti-cheat refuse it.

@@ -108,6 +108,7 @@ impl GameSource {
         depot: Option<&Path>,
         pack: Option<&str>,
         update: bool,
+        portal: Option<(&str, &str)>,
     ) -> Result<(PathBuf, Vec<String>)> {
         let profiles =
             se_mods::Profiles::new(&paths::user_data_dir(&self.project.executable_name()));
@@ -133,6 +134,11 @@ impl GameSource {
                 }
                 lines.extend(journal);
             }
+        }
+        // Phase 90 : installation depuis le portail (mod approuvé, vérifié par hash et clé).
+        if let Some((url, id)) = portal {
+            let path = se_mods::portal_install(url, id, &profile)?;
+            lines.push(format!("installé depuis le portail : {}", path.display()));
         }
         Ok((profile.mods_dir(), lines))
     }

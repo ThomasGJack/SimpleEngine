@@ -86,7 +86,7 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
-                            --project, --achievement, --ui, --mods, --no-mods, --profile, --depot, --modpack, --mods-update";
+                            --project, --achievement, --ui, --mods, --no-mods, --profile, --depot, --modpack, --mods-update, --portal, --install";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -137,6 +137,9 @@ struct Options {
     depot: Option<PathBuf>,
     modpack: Option<String>,
     mods_update: bool,
+    /// Phase 90 : portail de mods et mod à installer depuis lui.
+    portal: Option<String>,
+    install: Option<String>,
     achievement: Option<String>,
     /// Écran d'UI en jeu ouvert au démarrage (`assets/ui/<nom>.seui`).
     ui: Option<String>,
@@ -187,6 +190,8 @@ impl Options {
             depot: None,
             modpack: None,
             mods_update: false,
+            portal: None,
+            install: None,
             achievement: None,
             ui: None,
             game: None,
@@ -286,6 +291,12 @@ impl Options {
                     options.modpack = Some(args.next().context("--modpack attend un code court")?);
                 }
                 "--mods-update" => options.mods_update = true,
+                "--portal" => {
+                    options.portal = Some(args.next().context("--portal attend une URL")?);
+                }
+                "--install" => {
+                    options.install = Some(args.next().context("--install attend un id de mod")?);
+                }
                 "--project" => {
                     options.project =
                         Some(args.next().context("--project attend un fichier")?.into());
@@ -328,13 +339,17 @@ impl Options {
             if !self.no_mods {
                 // Phase 89 : un profil (ou un modpack, une mise à jour) choisit le dossier.
                 if self.mods.is_none()
-                    && (self.profile.is_some() || self.modpack.is_some() || self.mods_update)
+                    && (self.profile.is_some()
+                        || self.modpack.is_some()
+                        || self.mods_update
+                        || self.install.is_some())
                 {
                     let (dir, lines) = game.prepare_profile(
                         self.profile.as_deref(),
                         self.depot.as_deref(),
                         self.modpack.as_deref(),
                         self.mods_update,
+                        self.portal.as_deref().zip(self.install.as_deref()),
                     )?;
                     for line in lines {
                         say!("{line}");

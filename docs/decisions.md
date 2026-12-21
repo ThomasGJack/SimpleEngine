@@ -650,3 +650,19 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Outils IA | `mod_create`, `mod_check`, `mod_test` (scripts serveur sans fenêtre, ms par pas), `mod_translate` (deux temps, l'IA connectée traduit comme en phase 64), `mod_publish` | Une conversation suffit, sans service payant |
 | Écritures MCP | Les outils de mods écrivent les fichiers du mod directement, comme `mod_set_moddable` (phase 86) | Ce sont des fichiers hors scène ; l'historique Git du projet sert d'annulation |
 | Reste à faire | Écran de navigateur en jeu (le modèle de données est prêt : recherche, tags, tri, installation), Steam Workshop (`se_platform`, feature `steam`) | Demandent l'UI en jeu et un vrai App ID ; le critère de validation ne les exige pas |
+
+## Greffe 5 : portail et code natif (phase 90)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Portail | Crate `se_portal` (axum, comme le serveur maître) posé sur un dépôt `ModRegistry` + `portail.json` lisible ; binaire `se_portal` derrière un proxy HTTPS (dédié OVH de Thomas, à voir avec la piste du site) | Même format que les dépôts locaux : le client installe pareil depuis un dossier ou depuis le portail |
+| Publication | Moddeur inscrit (jeton, seul son SHA-256 est gardé) ; archive signée ; un id appartient à son premier auteur ; analyse automatique puis **revue humaine** avant toute mise en ligne, y compris pour chaque nouvelle version | Rien n'apparaît sans qu'un humain l'ait vu |
+| Analyse « IA » | Règles déterministes et expliquées : exécutable hors `[native]` = refus ; code natif, `getfenv`/`setfenv`/`loadstring`/`debug.`/`os.`/`io.`, lignes obscurcies = avertissements pour la revue | Explicable au moddeur, sans service payant ; un modèle pourra s'y ajouter plus tard |
+| Modération | Signalements distincts : au 3e (`report_threshold`), le mod repart en revue (retrait sur plainte) ; actions approve, remove, ban_author (tous ses mods retirés, publication refusée), feature | Réaction rapide sans attendre un modérateur |
+| Âge et adulte | Âge 3, 7, 12, 16 ou 18 ; contenu adulte = 18 et caché tant que `adult=1` n'est pas demandé ; filtre `max_age` | Classement simple, filtre par défaut prudent |
+| Argent | `COMMISSION_PERCENT` = 0 ; prix accepté seulement si le jeu l'autorise (`GamePolicy::paid_mods`, `jeux.toml`) ; paiement non branché | Choix de Thomas : zéro commission, le créateur décide |
+| Licence | Choisie par le moddeur dans `mod.toml`, CC-BY-4.0 proposée par défaut (déjà en phase 86) | Questionnaire mods |
+| Code natif | Section `[native] libraries` (`<os>-<arch>` → fichier) ; jamais installé en un clic (dépôt, portail), jamais imposé ni téléchargé par un serveur ; chargé par `se_native_mods` après l'accord du joueur, gardé par empreinte des fichiers (un mod modifié redemande) ; ABI C versionnée | Recommandation validée par Thomas le 2026-12-21 |
+| Anti-triche | `HelloMod.native` (absent = faux, protocole 14 inchangé) ; un serveur dont `[anticheat] enabled` est vrai refuse tout mod natif annoncé, message qui le nomme | Un serveur compétitif ne laisse pas entrer de code hors sandbox ; un client menteur relève de l'anti-triche lui-même |
+| Exception à `unsafe` | `#![allow(unsafe_code)]` dans `se_native_mods` seulement (charger une bibliothèque et lire ses symboles via `libloading`, chaque bloc commenté `SAFETY`) et dans la bibliothèque de test `se_native_fixture` (`#[unsafe(no_mangle)]`) ; le reste du workspace garde `unsafe_code = "deny"` | Exception demandée par le plan Greffe, isolée dans un crate que seul le chargement natif utilise |
+| Dépendance ajoutée | `libloading` 0.8 (déjà dans l'arbre via d'autres crates) | Chargement portable des DLL / .so / .dylib |

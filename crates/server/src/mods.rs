@@ -83,17 +83,25 @@ pub fn install_server_mods(
     .map_err(|e| anyhow::anyhow!("{e}"))?;
     let whitelist =
         ModPolicy::parse_whitelist(&config.client_whitelist).map_err(anyhow::Error::msg)?;
-    let policy = Arc::new(Mutex::new(mods.policy(whitelist, config.ranked)));
+    let mut rules = mods.policy(whitelist, config.ranked);
+    // Phase 90 : un serveur avec anti-triche refuse tout mod natif.
+    rules.refuse_native = game.admin.config.anticheat.enabled;
+    let policy = Arc::new(Mutex::new(rules));
     let check = Arc::clone(&policy);
     game.net.set_mod_check(Box::new(move |client: &[HelloMod]| {
         let list: Vec<se_mods::ClientMod> = client
             .iter()
             .map(|m| (m.id.clone(), m.version.clone(), m.hash.clone()))
             .collect();
-        check
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .check(&list)
+        let native: Vec<String> = client
+            .iter()
+            .filter(|m| m.native)
+            .map(|m| m.id.clone())
+            .collect();
+        let policy = check.lock().unwrap_or_else(PoisonError::into_inner);
+        policy
+            .check_native(&native)
+            .and_then(|()| policy.check(&list))
             .err()
     }));
     let assets = AssetServer::start(&publish, bind)

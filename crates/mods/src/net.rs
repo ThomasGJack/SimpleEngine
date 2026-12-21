@@ -111,6 +111,8 @@ pub struct ModPolicy {
     pub ranked: bool,
     /// Mods coupés par le kill switch (refusés même s'ils sont imposés ailleurs).
     pub killed: BTreeMap<String, String>,
+    /// Phase 90 : serveur avec anti-triche, qui refuse tout mod natif.
+    pub refuse_native: bool,
 }
 
 impl ModPolicy {
@@ -131,6 +133,19 @@ impl ModPolicy {
                     })
             })
             .collect()
+    }
+
+    /// Phase 90 : refuse les mods natifs annoncés si le serveur a un anti-triche.
+    ///
+    /// # Errors
+    /// Mod natif sur un serveur avec anti-triche (le message le nomme).
+    pub fn check_native(&self, native: &[String]) -> Result<(), String> {
+        match native.first() {
+            Some(id) if self.refuse_native => Err(format!(
+                "le mod natif « {id} » (DLL) est refusé : ce serveur a un anti-triche ; jouez sans lui ou choisissez un autre profil"
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// Vérifie les mods d'un client ; `Err` nomme le premier mod refusé.
@@ -228,11 +243,12 @@ impl ServerMods {
             client_whitelist,
             ranked,
             killed: BTreeMap::new(),
+            refuse_native: false,
         }
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .fold(String::new(), |mut s, b| {
@@ -257,6 +273,13 @@ pub fn publish_server_mods(
     let mut packages = Vec::new();
     for path in find_mods(mods_dir) {
         let pkg = ModPackage::open(&path, cache)?;
+        if pkg.manifest.is_native() {
+            return Err(ModError::Refused {
+                id: pkg.id().to_owned(),
+                reason: "mod natif (DLL) : un serveur n'impose jamais de code natif à ses joueurs"
+                    .to_owned(),
+            });
+        }
         if verified_only && pkg.signature == SignatureState::Unsigned {
             return Err(ModError::Signature {
                 id: pkg.id().to_owned(),
@@ -342,7 +365,7 @@ impl DownloadedMods {
     }
 }
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .proxy(None)
         .timeout_global(Some(Duration::from_secs(60)))
@@ -350,7 +373,7 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut response = agent.get(url).call().map_err(|e| format!("{url} : {e}"))?;
     response
         .body_mut()

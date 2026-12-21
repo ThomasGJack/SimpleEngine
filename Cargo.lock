@@ -5007,6 +5007,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_native_fixture"
+version = "0.1.0"
+
+[[package]]
+name = "se_native_mods"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "se_mods",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_nav"
 version = "0.1.0"
 dependencies = [
@@ -5106,6 +5119,23 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_portal"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "getrandom 0.2.17",
+ "se_build",
+ "se_mods",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "ureq",
 ]
 
 [[package]]

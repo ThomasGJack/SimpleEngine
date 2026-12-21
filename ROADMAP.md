@@ -463,7 +463,7 @@ Principes communs au bloc :
 - **Livrables :** navigateur de mods en jeu (recherche, tags, notes, captures, collections, tendances, mis en avant par le créateur, installation en un clic, mises à jour automatiques avec journal) ; Steam Workshop ; profils par joueur installés à part ; modpacks `.semodpack` partageables par fichier ou code court, modpack officiel d'un serveur ; graphe des dépendances ; outils MCP `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` ; test en un clic et serveur local multi-clients ; rapport de perf du mod ; mods sans code, tutoriels et exemples officiels ; doc API et doc des hooks de chaque jeu, en français et en anglais.
 - **Validé si :** l'IA crée, teste et publie un mod en une conversation ; un joueur installe un modpack depuis un code court.
 
-### [ ] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
+### [x] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
 - **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
 - **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
 

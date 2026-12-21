@@ -84,6 +84,9 @@ pub struct RegistryMod {
     /// Mis en avant par le créateur du jeu.
     #[serde(default)]
     pub featured: bool,
+    /// Phase 90 : contient du code natif (jamais installé en un clic).
+    #[serde(default)]
+    pub native: bool,
 }
 
 impl RegistryMod {
@@ -318,6 +321,7 @@ impl ModRegistry {
                     downloads: 0,
                     ratings: Vec::new(),
                     featured: false,
+                    native: m.is_native(),
                 };
                 fill_card(&mut entry, m);
                 self.index.mods.push(entry);
@@ -435,6 +439,19 @@ impl ModRegistry {
         &mut self.index.mods[pos]
     }
 
+    /// Compte un téléchargement (portail : archive servie).
+    ///
+    /// # Errors
+    /// Mod absent, écriture impossible.
+    pub fn count_download(&mut self, id: &str) -> Result<u64, ModError> {
+        self.get(id)?;
+        let entry = self.entry_mut(id);
+        entry.downloads += 1;
+        let n = entry.downloads;
+        self.save()?;
+        Ok(n)
+    }
+
     /// Crée un modpack à partir des dernières versions de `ids` et renvoie son code court.
     ///
     /// # Errors
@@ -525,6 +542,12 @@ impl ModRegistry {
     ) -> Result<PathBuf, ModError> {
         let v = self.find_version(id, version)?;
         let path = self.archive_path(&v);
+        if self.get(id)?.native {
+            return Err(ModError::Refused {
+                id: id.to_owned(),
+                reason: "mod natif (DLL) : il s'installe à la main seulement, après avoir lu l'avertissement".to_owned(),
+            });
+        }
         let bytes = std::fs::read(&path).map_err(|e| ModError::io(&path, &e))?;
         if sha256_hex(&bytes) != v.archive {
             return Err(ModError::Signature {
@@ -629,6 +652,7 @@ impl ModRegistry {
 }
 
 fn fill_card(entry: &mut RegistryMod, m: &ModManifest) {
+    entry.native = m.is_native();
     entry.name.clone_from(&m.name);
     entry.description.clone_from(&m.description);
     entry.authors.clone_from(&m.authors);

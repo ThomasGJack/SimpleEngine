@@ -84,6 +84,7 @@ fn hello(mods: &[se_mods::ClientMod]) -> Vec<HelloMod> {
             id: id.clone(),
             version: version.clone(),
             hash: hash.clone(),
+            native: false,
         })
         .collect()
 }

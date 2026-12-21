@@ -263,7 +263,12 @@ impl NetOptions {
         self.mods = got
             .hello_mods()
             .into_iter()
-            .map(|(id, version, hash)| se_net::HelloMod { id, version, hash })
+            .map(|(id, version, hash)| se_net::HelloMod {
+                id,
+                version,
+                hash,
+                native: false,
+            })
             .collect();
         Ok(vec![
             format!("serveur {summary}"),

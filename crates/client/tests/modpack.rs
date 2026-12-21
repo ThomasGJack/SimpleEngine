@@ -168,6 +168,7 @@ fn ai_creates_tests_and_publishes_a_mod_and_a_player_installs_its_modpack() {
             Some(&root.join("depot")),
             Some(&typed),
             false,
+            None,
         )
         .unwrap();
     println!("{}", journal.join("\n"));
