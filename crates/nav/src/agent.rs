@@ -771,8 +771,11 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
             match agent.mode {
                 NavMode::Path => {
                     if !path.points.is_empty() {
+                        // Point suivant seulement s'il est en vue : un coin frôlé ne
+                        // fait pas viser le point d'après à travers un obstacle (phase 102).
                         while path.next + 1 < path.points.len()
                             && path.points[path.next].distance(pos) < 0.3
+                            && mesh.segment_walkable(pos, path.points[path.next + 1])
                         {
                             path.next += 1;
                         }

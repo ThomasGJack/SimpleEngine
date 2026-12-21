@@ -519,6 +519,29 @@ impl ToolContext<'_> {
         Ok((vec![ToolContent::Text(text)], summary))
     }
 
+    fn script_budget(&mut self) -> Out {
+        let Some(host) = self.engine.world.get_non_send::<ScriptHost>() else {
+            return Err(
+                "aucun hôte de scripts dans ce moteur : rien n'est mesuré (le jeu n'a pas de scripts Luau)"
+                    .to_owned(),
+            );
+        };
+        let report = host.script_report();
+        let value = json!({
+            "report": report,
+            "bytecode_cache": host.bytecode_stats(),
+        });
+        let summary = format!(
+            "{} appels au dernier tick, {:.0} µs (moyenne {:.0} µs, budget {:.0} µs) ; natif : {}",
+            report.calls,
+            report.last_tick_us,
+            report.avg_tick_us,
+            report.budget_tick_us,
+            if report.native { "oui" } else { "non" }
+        );
+        Ok((vec![ToolContent::Text(value.to_string())], summary))
+    }
+
     fn get_logs(&mut self, args: &Map<String, Value>) -> Out {
         let since = args.get("since").and_then(Value::as_u64).unwrap_or(0);
         let limit = args
@@ -760,6 +783,7 @@ impl ToolContext<'_> {
             "get_logs" => self.get_logs(args),
             "get_tick_profile" => self.get_tick_profile(args),
             "get_memory_report" => self.get_memory_report(args),
+            "script_budget" => self.script_budget(),
             "write_script" => self.write_script(args),
             "reload_script" => self.reload_script(args),
             "list_resources" => self.list_resources(),
