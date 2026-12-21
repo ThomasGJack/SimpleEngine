@@ -79,13 +79,7 @@ pub struct BoneMap {
 }
 
 fn swap_side(name: &str) -> String {
-    if let Some(base) = name.strip_suffix(".G") {
-        format!("{base}.D")
-    } else if let Some(base) = name.strip_suffix(".D") {
-        format!("{base}.G")
-    } else {
-        name.to_owned()
-    }
+    crate::pantin::mirror_name(name)
 }
 
 fn rest_globals(s: &Skeleton) -> Vec<Mat4> {
@@ -102,8 +96,8 @@ fn depth(s: &Skeleton, mut i: usize) -> usize {
 }
 
 impl BoneMap {
-    /// Correspondance automatique : noms identiques, puis table Mixamo ; orientation et
-    /// côtés déduits.
+    /// Correspondance automatique : noms identiques, puis table Mixamo (dans les deux sens :
+    /// Mixamo → moteur et moteur → Mixamo) ; orientation et côtés déduits.
     #[must_use]
     pub fn auto(source: &Skeleton, target: &Skeleton) -> Self {
         let mut via_table = false;
@@ -114,6 +108,14 @@ impl BoneMap {
             } else if let Some(standard) = standard_name(&node.name) {
                 via_table = true;
                 candidates.push((si, standard.to_owned(), true));
+            } else if let Some(mixamo) = target
+                .nodes
+                .iter()
+                .find(|t| standard_name(&t.name) == Some(node.name.as_str()))
+            {
+                // Sens inverse (phase 80) : moteur → Mixamo.
+                via_table = true;
+                candidates.push((si, mixamo.name.clone(), true));
             }
         }
         let facing = if via_table {
@@ -125,7 +127,8 @@ impl BoneMap {
         // Côtés : le « gauche » source tombe-t-il du côté des os « .G » de la cible ?
         let mut agree = 0.0_f32;
         for (si, name, table) in &candidates {
-            if !table || !(name.ends_with(".G") || name.ends_with(".D")) {
+            let side = standard_name(name).unwrap_or(name);
+            if !table || !(side.ends_with(".G") || side.ends_with(".D")) {
                 continue;
             }
             if let (Some(ti), Some(a)) = (target.node_index(name), gs.get(*si)) {

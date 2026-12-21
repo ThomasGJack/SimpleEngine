@@ -1,8 +1,8 @@
 //! Rendu hors écran : sans fenêtre, avec relecture des pixels (tests, serveur, captures).
 
 use crate::{
-    Camera2d, Frame3d, GpuContext, ImageData, ModelData, ModelId, RenderError, Renderer3d, Sprite,
-    SpriteRenderer,
+    Camera2d, Frame3d, GpuContext, GpuTimer, ImageData, ModelData, ModelId, RenderError,
+    Renderer3d, Sprite, SpriteRenderer,
 };
 
 /// Format de la cible hors écran (sRGB, comme une fenêtre classique).
@@ -13,6 +13,7 @@ pub struct OffscreenRenderer {
     gpu: GpuContext,
     sprites: SpriteRenderer,
     three: Option<Renderer3d>,
+    timer: Option<GpuTimer>,
     target: wgpu::Texture,
     width: u32,
     height: u32,
@@ -45,14 +46,28 @@ impl OffscreenRenderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
+        let timer = GpuTimer::new(&gpu);
         Ok(Self {
             gpu,
             sprites,
             three: None,
+            timer,
             target,
             width,
             height,
         })
+    }
+
+    /// Temps GPU (ms) du dernier rendu, si l'adaptateur sait horodater (phase 63).
+    #[must_use]
+    pub fn gpu_frame_ms(&self) -> Option<f64> {
+        self.timer.as_ref().and_then(GpuTimer::last_ms)
+    }
+
+    /// `true` si les temps GPU sont mesurables sur cet adaptateur.
+    #[must_use]
+    pub fn gpu_timing_supported(&self) -> bool {
+        self.timer.is_some()
     }
 
     /// Contexte GPU (pour charger des textures).
@@ -104,6 +119,9 @@ impl OffscreenRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("se_render.offscreen_encoder"),
             });
+        if let Some(timer) = &self.timer {
+            timer.begin(&mut encoder);
+        }
         self.sprites.draw(
             &self.gpu,
             &mut encoder,
@@ -264,6 +282,9 @@ impl OffscreenRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("se_render.offscreen_encoder_3d"),
             });
+        if let Some(timer) = &self.timer {
+            timer.begin(&mut encoder);
+        }
         if let Some(three) = self.three.as_mut() {
             three.draw(
                 &self.gpu,
@@ -353,7 +374,10 @@ impl OffscreenRenderer {
     }
 
     /// Copie la cible dans un tampon, soumet `encoder` et relit les pixels.
-    fn read_back(&self, mut encoder: wgpu::CommandEncoder) -> Result<ImageData, RenderError> {
+    fn read_back(&mut self, mut encoder: wgpu::CommandEncoder) -> Result<ImageData, RenderError> {
+        if let Some(timer) = self.timer.as_mut() {
+            timer.end(&mut encoder);
+        }
         // Les lignes copiées doivent être alignées sur 256 octets.
         let unpadded = self.width * 4;
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -386,6 +410,9 @@ impl OffscreenRenderer {
             },
         );
         self.gpu.queue.submit([encoder.finish()]);
+        if let Some(timer) = self.timer.as_mut() {
+            timer.after_submit();
+        }
 
         let (sender, receiver) = std::sync::mpsc::channel();
         buffer.map_async(wgpu::MapMode::Read, .., move |result| {
@@ -396,6 +423,9 @@ impl OffscreenRenderer {
             .device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|e| RenderError::Readback(e.to_string()))?;
+        if let Some(timer) = self.timer.as_mut() {
+            timer.poll(&self.gpu, true);
+        }
         receiver
             .recv()
             .map_err(|e| RenderError::Readback(e.to_string()))?
