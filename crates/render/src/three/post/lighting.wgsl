@@ -93,6 +93,41 @@ fn contact_shadow(uv: vec2<f32>, depth: f32) -> f32 {
     return 1.0;
 }
 
+// Phase 96 : AO en demi-résolution ramenée à pleine résolution. Les 4 texels voisins sont
+// pondérés par leur distance (bilinéaire) et par l'écart de profondeur avec le pixel, pour
+// ne pas baver d'un objet sur le fond.
+fn ao_upsample(uv: vec2<f32>, depth: f32) -> f32 {
+    let dims = vec2<f32>(textureDimensions(aux1_tex));
+    let p = uv * dims - 0.5;
+    let base = floor(p);
+    let f = p - base;
+    let z = view_pos(uv, depth).z;
+    var sum = 0.0;
+    var weight = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let o = vec2<f32>(f32(i & 1), f32(i >> 1u));
+        let texel = clamp(base + o, vec2<f32>(0.0), dims - 1.0);
+        let tuv = (texel + 0.5) / dims;
+        let tz = view_pos(tuv, depth_at(tuv)).z;
+        let bw = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y);
+        let w = (bw + 1e-3) / (1.0 + abs(tz - z) * 16.0 / max(abs(z), 1.0));
+        sum += textureLoad(aux1_tex, vec2<i32>(texel), 0).r * w;
+        weight += w;
+    }
+    return sum / max(weight, 1e-4);
+}
+
+// Phase 96 : SSR seul, en demi-résolution (couleur réfléchie + force), relu par fs_lighting.
+@fragment
+fn fs_ssr(in: FsIn) -> @location(0) vec4<f32> {
+    let depth = depth_at(in.uv);
+    if depth >= 1.0 {
+        return vec4<f32>(0.0);
+    }
+    let nr = normal_at(in.uv);
+    return ssr(in.uv, depth, nr.xyz, nr.w);
+}
+
 @fragment
 fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
     let base = textureSampleLevel(src_tex, point_sampler, in.uv, 0.0);
@@ -102,7 +137,11 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
         return base;
     }
     if post.ssao.w > 0.5 {
-        color *= textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).r;
+        if post.exposure2.z > 0.5 {
+            color *= ao_upsample(in.uv, depth);
+        } else {
+            color *= textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).r;
+        }
     }
     if post.light.w > 0.5 {
         let nr = normal_at(in.uv);
@@ -114,7 +153,12 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
     }
     if post.ssr.w > 0.5 {
         let nr = normal_at(in.uv);
-        let hit = ssr(in.uv, depth, nr.xyz, nr.w);
+        var hit: vec4<f32>;
+        if post.exposure2.y > 0.5 {
+            hit = textureSampleLevel(aux2_tex, lin_sampler, in.uv, 0.0);
+        } else {
+            hit = ssr(in.uv, depth, nr.xyz, nr.w);
+        }
         if hit.a > 0.0 {
             let p = view_pos(in.uv, depth);
             let n = normalize((post.view * vec4<f32>(nr.xyz, 0.0)).xyz);

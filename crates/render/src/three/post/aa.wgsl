@@ -1,8 +1,7 @@
 // Anticrénelage sur l'image LDR (encodée gamma) : FXAA et SMAA simplifié (3 passes).
 
 // FXAA (version compacte inspirée de FXAA 3.11 « console »).
-@fragment
-fn fs_fxaa(in: FsIn) -> @location(0) vec4<f32> {
+fn fxaa(in: FsIn) -> vec4<f32> {
     let t = post.size.zw;
     let rgb_m = textureSampleLevel(src_tex, lin_sampler, in.uv, 0.0).rgb;
     let l_nw = luma(textureSampleLevel(src_tex, lin_sampler, in.uv + vec2<f32>(-1.0, -1.0) * t, 0.0).rgb);
@@ -106,8 +105,7 @@ fn fs_smaa_weights(in: FsIn) -> @location(0) vec4<f32> {
 }
 
 // SMAA 3 : mélange avec les voisins selon les poids (le pixel et ses voisins bas / droite).
-@fragment
-fn fs_smaa_blend(in: FsIn) -> @location(0) vec4<f32> {
+fn smaa_blend(in: FsIn) -> vec4<f32> {
     let t = post.size.zw;
     let own = textureSampleLevel(aux1_tex, point_sampler, in.uv, 0.0).rg;
     let w_top = own.x;
@@ -125,4 +123,26 @@ fn fs_smaa_blend(in: FsIn) -> @location(0) vec4<f32> {
     let right = textureSampleLevel(src_tex, point_sampler, in.uv + vec2<f32>(t.x, 0.0), 0.0).rgb;
     let mixed = c * max(1.0 - total, 0.0) + top * w_top + bottom * w_bottom + left * w_left + right * w_right;
     return vec4<f32>(mixed / max(max(1.0 - total, 0.0) + total, 1e-4), 1.0);
+}
+
+@fragment
+fn fs_fxaa(in: FsIn) -> @location(0) vec4<f32> {
+    return fxaa(in);
+}
+
+// Phase 96 : même passe, écrite directement dans la cible (passe finale fusionnée).
+@fragment
+fn fs_fxaa_out(in: FsIn) -> @location(0) vec4<f32> {
+    return encode_out(fxaa(in));
+}
+
+@fragment
+fn fs_smaa_blend(in: FsIn) -> @location(0) vec4<f32> {
+    return smaa_blend(in);
+}
+
+// Phase 96 : même passe, écrite directement dans la cible (passe finale fusionnée).
+@fragment
+fn fs_smaa_blend_out(in: FsIn) -> @location(0) vec4<f32> {
+    return encode_out(smaa_blend(in));
 }

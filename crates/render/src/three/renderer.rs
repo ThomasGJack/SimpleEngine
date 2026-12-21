@@ -25,7 +25,7 @@ use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
 use super::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
-    ShadowFilter, taa_jitter,
+    ShadowFilter, TargetLayout, taa_jitter,
 };
 use super::profile::{CpuTimer, GpuTimer, RenderProfile};
 use super::raytrace::{PathTraceSettings, PathTracer, RayTracer, TraceInstance, TraceView};
@@ -2212,13 +2212,29 @@ impl Renderer3d {
             settings.render_scale = frame.upscaling.scale;
         }
         let fsr = frame.upscaling.is_active() && frame.upscaling.mode == UpscaleMode::Fsr1;
+        // Phase 96 : l'upscaling temporel passe par la TAA, qui sort à la taille de l'écran.
+        if frame.upscaling.is_active() && frame.upscaling.mode == UpscaleMode::Temporal {
+            settings.anti_aliasing = AntiAliasing::Taa;
+        }
         let scale = settings.render_scale;
         let size = (
             ((out_size.0 as f32 * scale).round() as u32).clamp(1, gpu.max_texture_size()),
             ((out_size.1 as f32 * scale).round() as u32).clamp(1, gpu.max_texture_size()),
         );
-        self.post
-            .ensure_targets(&gpu.device, size, msaa, settings.bloom.levels);
+        // TAA à échelle réduite (sans FSR) = TAAU : historique et passes suivantes à la
+        // taille de sortie.
+        let temporal =
+            settings.anti_aliasing == AntiAliasing::Taa && !fsr && size != out_size && scale < 1.0;
+        self.post.ensure_targets(
+            &gpu.device,
+            TargetLayout {
+                size,
+                post_size: if temporal { out_size } else { size },
+                msaa,
+                bloom_levels: settings.bloom.levels,
+                half_res: settings.half_res_effects,
+            },
+        );
         self.ensure_samples(&gpu.device, msaa);
         // Style (phase 23) : appliqué après le post-traitement, sur l'image finale (LDR).
         let styled = frame.style.is_active();
@@ -2317,7 +2333,12 @@ impl Renderer3d {
         // TAA : décalage sous-pixel de la projection, différent à chaque image.
         let taa = settings.anti_aliasing == AntiAliasing::Taa && frame.continuous;
         let jitter_px = if taa {
-            taa_jitter(self.post.frame_index())
+            let phases = if temporal {
+                ((8.0 / (scale * scale)).ceil() as u32).clamp(8, 32)
+            } else {
+                8
+            };
+            taa_jitter(self.post.frame_index(), phases)
         } else {
             [0.0, 0.0]
         };
@@ -2578,14 +2599,27 @@ impl Renderer3d {
         };
         match (fsr, self.upscaler.scene_view()) {
             (true, Some(scene)) => {
-                self.post
-                    .run(gpu, encoder, scene, size, &settings, &post_frame);
+                self.post.run(
+                    gpu,
+                    encoder,
+                    scene,
+                    size,
+                    &settings,
+                    &post_frame,
+                    Some(&mut self.timer),
+                );
                 self.upscaler
                     .upscale(gpu, encoder, styled_out, (size, out_size), &frame.upscaling);
             }
-            _ => self
-                .post
-                .run(gpu, encoder, styled_out, out_size, &settings, &post_frame),
+            _ => self.post.run(
+                gpu,
+                encoder,
+                styled_out,
+                out_size,
+                &settings,
+                &post_frame,
+                Some(&mut self.timer),
+            ),
         }
         if let (Some(source), true) = (&self.style_target, styled)
             && let Some((depth, _)) = self.post.scene_views()
@@ -2600,7 +2634,7 @@ impl Renderer3d {
                 &frame.style,
             );
         }
-        self.timer.mark(encoder, "post-traitement et style");
+        self.timer.mark(encoder, "agrandissement FSR et style");
         self.timer.end_frame(encoder);
         cpu.mark("scène et post-traitement (enregistrement)");
         self.profile.cpu_stages = cpu.stages;

@@ -491,6 +491,10 @@ Principes communs au bloc :
 - **Livrables :** maillages et textures non vus depuis un moment déchargés de la mémoire vidéo puis rechargés en arrière-plan à l'approche (budget mémoire), mise à jour moins fréquente de ce qui est loin (animations, particules), budget de temps par image avec baisse automatique de la qualité.
 - **Validé si :** une scène qui dépasse la mémoire vidéo du portable tourne sans saccade et reste sous le budget fixé.
 
+### [ ] Phase 96 — Tamis 6 : pixels moins chers
+- **Livrables :** upscaling temporel maison (TAAU : scène rendue plus petite, la TAA accumule les images décalées et sort à la taille de l'écran ; `upscaler = "temporal"`), TAA de meilleure qualité (reconstruction sans gigue, historique en Catmull-Rom, boîte de variance en YCoCg, mélange pondéré par la luminance), SSAO et SSR en demi-résolution avec retour à pleine résolution guidé par la profondeur (`half_res_effects`), dernière passe du post-traitement fusionnée avec la sortie, temps de chaque passe du post-traitement dans le profil, anticrénelage par défaut sur chaque préréglage (FXAA, SMAA, TAA). Le VRS attend que wgpu l'expose.
+- **Validé si :** la fusion ne change aucun pixel, les effets en demi-résolution restent à plus de 32 dB de la pleine résolution, l'upscaling temporel à 50 % est plus fidèle que FSR 1 au même rapport (référence suréchantillonnée), et le post-traitement de la ville en 1080p moyen coûte au moins 30 % de moins sur les deux machines (profil).
+
 ---
 
 ## Jalons

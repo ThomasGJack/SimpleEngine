@@ -570,6 +570,9 @@ pub struct PostSettings {
     pub lueur: Lueur,
     /// Objets écartés avant le dessin (phase 91).
     pub culling: Culling,
+    /// Phase 96 : SSAO et reflets en espace écran calculés en demi-résolution (quatre fois
+    /// moins de pixels), puis ramenés à pleine résolution en suivant la profondeur.
+    pub half_res_effects: bool,
 }
 
 impl Default for PostSettings {
@@ -628,6 +631,7 @@ impl PostSettings {
             reflections: Reflections::default(),
             lueur: Lueur::default(),
             culling: Culling::default(),
+            half_res_effects: true,
         };
         match quality {
             Quality::Low => Self {
@@ -729,6 +733,7 @@ impl PostSettings {
                 ..base
             },
             Quality::Ultra => Self {
+                half_res_effects: false,
                 culling: Culling {
                     min_screen_px: 0.75,
                     shadow_min_texels: 1.0,

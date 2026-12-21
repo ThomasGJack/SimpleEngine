@@ -18,13 +18,16 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 - **Ciel** physique, saisons, 6 météos (clair, nuageux, brouillard, pluie, neige, orage), eau.
 - **Styles** : réaliste, toon, peint, PS1.
 - Shaders **WGSL** validés hors GPU par `naga` : l'IA peut écrire un shader et vérifier qu'il compile.
-- Upscaling (FSR 1) pour les petites cartes graphiques.
+- Upscaling pour les petites cartes graphiques : **temporel** (TAAU maison, le plus fidèle) ou FSR 1.
 
 ## Performance des scènes chargées (Tamis)
 
 - Chaque vue ne dessine que ce qu'elle voit : la caméra, chaque cascade d'ombre, chaque face de lumière et de sonde trient les objets (grille au sol, pyramide de vue). Les objets plus petits qu'un pixel sont écartés. Réglage `culling` (`enabled`, `min_screen_px`, `shadow_min_texels`) dans `RenderSettings`, ou par MCP : `set_render_effect {"effect": "culling", ...}`.
 - **Profil de l'image** : temps GPU de chaque passe, temps CPU par étape, objets dessinés et écartés. L'IA le lit avec `get_render_profile` après un `screenshot` pour savoir ce qui coûte dans une scène lente.
 - Banc d'essai : `cargo run --release -p se_render --example tamis -- --scene ville` (50 000 objets ; `--no-cull` pour comparer, `--capture` pour mesurer des captures isolées).
+- **Post-traitement allégé** (phase 96) : SSAO et reflets en espace écran calculés en demi-résolution (`half_res_effects`, actif sauf en ultra), dernière passe écrite directement à l'écran (une passe plein écran de moins), temps de chaque passe du post-traitement dans le profil.
+- **Upscaling temporel** (phase 96) : la scène est rendue plus petite (67 % ou 50 % par axe) et la TAA accumule les images décalées pour rendre l'image à la taille de l'écran. Plus net que FSR 1 au même rapport. Par MCP : `set_upscaling {"upscaler": "temporal", "render_scale": 0.67}` ; dans les réglages : `anti_aliasing = "taa"` et `render_scale` < 1. Banc : `--example tamis -- --taau 0.67`.
+- Anticrénelage par défaut : FXAA en bas, SMAA en moyen, TAA en haut et ultra. Le VRS (ombrage à taux variable) n'est pas encore exposé par wgpu : il viendra quand wgpu le proposera.
 - Attention aux mesures : une capture isolée (`screenshot`) recalcule tout l'éclairage global à chaque fois, elle est bien plus lente qu'une image en jeu.
 
 ## Monde ouvert

@@ -1,7 +1,7 @@
 //! Phase 24 : outils MCP de qualité du rendu.
 //!
 //! - `get_render_capabilities` : GPU, ray tracing disponible ou pourquoi pas, réglage actuel ;
-//! - `set_upscaling` : FSR 1 / bilinéaire / aucun, échelle, netteté, résolution dynamique ;
+//! - `set_upscaling` : upscaling temporel / FSR 1 / bilinéaire / aucun, échelle, netteté, résolution dynamique ;
 //! - `set_raytracing` : ombres ray tracées (coupées proprement sur un GPU sans RT) ;
 //! - `screenshot_path_traced` : capture en path tracing (GPU à RT matériel).
 //!
@@ -36,7 +36,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_upscaling",
-            description: "Règle l'agrandissement : `upscaler` fsr (AMD FSR 1), bilinear ou off ; `render_scale` 0.25-1 (0.67 qualité, 0.5 performance) ; `sharpness` 0-1 ; `target_fps` > 0 active la résolution dynamique (échelle ajustée entre `min_scale` et 1). Annulable.",
+            description: "Règle l'agrandissement : `upscaler` temporal (TAAU maison, le plus fidèle, active la TAA), fsr (AMD FSR 1), bilinear ou off ; `render_scale` 0.25-1 (0.67 qualité, 0.5 performance) ; `sharpness` 0-1 ; `target_fps` > 0 active la résolution dynamique (échelle ajustée entre `min_scale` et 1). Annulable.",
             schema: object(
                 json!({
                     "upscaler": { "type": "string", "enum": upscalers },

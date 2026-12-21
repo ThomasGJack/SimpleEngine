@@ -176,7 +176,7 @@ fn ai_sets_fsr_and_ray_tracing_through_mcp() {
     assert!(caps["gpu"].is_string(), "{caps}");
     assert_eq!(
         caps["upscalers"],
-        json!(["off", "bilinear", "fsr"]),
+        json!(["off", "bilinear", "fsr", "temporal"]),
         "{caps}"
     );
     let ray_query = caps["ray_traced_shadows"].as_bool().unwrap();

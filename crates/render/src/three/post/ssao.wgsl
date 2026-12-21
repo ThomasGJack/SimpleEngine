@@ -48,7 +48,8 @@ fn fs_ssao(in: FsIn) -> @location(0) vec4<f32> {
 // Flou 4×4 qui respecte les bords (poids selon l'écart de profondeur).
 @fragment
 fn fs_ssao_blur(in: FsIn) -> @location(0) vec4<f32> {
-    let texel = post.size.zw;
+    // Taille de l'AO (demi-résolution possible, phase 96).
+    let texel = 1.0 / vec2<f32>(textureDimensions(src_tex));
     let center_z = view_pos(in.uv, depth_at(in.uv)).z;
     var sum = 0.0;
     var weight = 0.0;
