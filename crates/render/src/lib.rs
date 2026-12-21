@@ -27,6 +27,7 @@ mod filter;
 mod gpu;
 pub mod ktx2;
 mod offscreen;
+mod perf_overlay;
 mod sprite;
 mod texture;
 mod three;
@@ -41,6 +42,10 @@ pub use error::RenderError;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use offscreen::OffscreenRenderer;
+pub use perf_overlay::{
+    ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
+    overlay_lines, preset_label, rasterize_lines,
+};
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{

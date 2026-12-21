@@ -20,6 +20,7 @@ serde_json.workspace = true
 se_anim.workspace = true
 zstd.workspace = true
 se_shader.workspace = true
+ab_glyph.workspace = true
 
 [dev-dependencies]
 naga.workspace = true

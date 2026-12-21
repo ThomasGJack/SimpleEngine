@@ -5,8 +5,8 @@ use std::sync::Arc;
 use winit::window::Window;
 
 use crate::{
-    Camera2d, Frame3d, GpuContext, ModelData, ModelId, RenderError, Renderer3d, Sprite,
-    SpriteRenderer,
+    Camera2d, Frame3d, GpuContext, ModelData, ModelId, PerfOverlay, RenderError, Renderer3d,
+    Sprite, SpriteRenderer,
 };
 
 /// Contenu d'une image : sprites 2D, scène 3D ou dessin fourni par un autre crate.
@@ -33,6 +33,8 @@ pub struct WindowRenderer {
     gpu: GpuContext,
     sprites: SpriteRenderer,
     three: Option<Renderer3d>,
+    /// Compteur FPS en surimpression (variable `SE_FPS_OVERLAY` ou [`Self::set_perf_overlay`]).
+    perf: Option<PerfOverlay>,
     /// Taille demandée par la fenêtre (peut être 0 × 0 si minimisée).
     requested_size: (u32, u32),
 }
@@ -74,6 +76,7 @@ impl WindowRenderer {
             gpu,
             sprites,
             three: None,
+            perf: PerfOverlay::from_env(),
             requested_size: (size.width, size.height),
         })
     }
@@ -311,6 +314,21 @@ impl WindowRenderer {
         self.render_content(Content::Scene3d(frame))
     }
 
+    /// Affiche ou masque le compteur de performances (FPS, ms par image, GPU, résolution,
+    /// préréglage) en haut à gauche. Aussi activable sans code par `SE_FPS_OVERLAY`.
+    pub fn set_perf_overlay(&mut self, enabled: bool) {
+        match (enabled, self.perf.is_some()) {
+            (true, false) => self.perf = Some(PerfOverlay::new()),
+            (false, true) => self.perf = None,
+            _ => {}
+        }
+    }
+
+    /// Compteur de performances, s'il est affiché (titre, préréglage, lignes libres).
+    pub fn perf_overlay_mut(&mut self) -> Option<&mut PerfOverlay> {
+        self.perf.as_mut()
+    }
+
     /// Format de la surface (pour créer un pipeline externe, ex. `se_render2d`).
     #[must_use]
     pub fn format(&self) -> wgpu::TextureFormat {
@@ -375,6 +393,7 @@ impl WindowRenderer {
                 label: Some("se_render.frame_encoder"),
             });
         let size = (self.config.width, self.config.height);
+        let mut preset = "2D";
         match content {
             Content::Sprites(camera, sprites) => {
                 self.sprites
@@ -383,9 +402,20 @@ impl WindowRenderer {
             Content::Scene3d(scene) => {
                 if let Some(three) = self.three.as_mut() {
                     three.draw(&self.gpu, &mut encoder, &view, size, scene)?;
+                    preset = three.last_post_settings().quality.name();
                 }
             }
             Content::Custom(draw) => draw(&self.gpu, &mut encoder, &view, size)?,
+        }
+        if let Some(perf) = self.perf.as_mut() {
+            perf.draw(
+                &self.gpu,
+                &mut encoder,
+                &view,
+                self.config.format,
+                size,
+                preset,
+            )?;
         }
         self.gpu.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
