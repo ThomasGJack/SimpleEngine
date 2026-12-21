@@ -31,6 +31,10 @@ const DIST_MARKER: &str = ".sebuild";
 /// Paquet Cargo du runtime.
 pub const RUNTIME_PACKAGE: &str = "client";
 
+/// Profil Cargo du runtime distribué (phase 103, `Cargo.toml` : LTO fin, une seule unité de
+/// code, symboles retirés).
+pub const DIST_PROFILE: &str = "dist";
+
 /// Paramètres d'un build.
 #[derive(Debug, Clone)]
 pub struct BuildOptions {
@@ -61,6 +65,10 @@ pub struct BuildReport {
     pub game_dir: PathBuf,
     /// Exécutable du jeu.
     pub executable: PathBuf,
+    /// Phase 103 : taille de l'exécutable, en octets.
+    pub executable_bytes: u64,
+    /// Phase 103 : taille totale du dossier `game/` (ce que le joueur télécharge), en octets.
+    pub game_bytes: u64,
     /// Archive écrite.
     pub pak: PakReport,
     /// Fichiers Steam générés (`steam/…`), vide sans section `[steam]`.
@@ -82,7 +90,17 @@ impl BuildReport {
             self.project.name, self.project.game_version
         );
         let _ = writeln!(s, "jeu : {}", self.game_dir.display());
-        let _ = writeln!(s, "exécutable : {}", self.executable.display());
+        let _ = writeln!(
+            s,
+            "exécutable : {} ({} Ko)",
+            self.executable.display(),
+            self.executable_bytes.div_ceil(1024)
+        );
+        let _ = writeln!(
+            s,
+            "taille du jeu à télécharger : {} Ko",
+            self.game_bytes.div_ceil(1024)
+        );
         let _ = writeln!(
             s,
             "{DIST_PAK_NAME} : {} fichiers, {} Ko d'assets → {} Ko (empreinte {})",
@@ -156,7 +174,9 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         return Err(BuildError::Missing {
             what: "exécutable du runtime".to_owned(),
             path: runtime.display().to_string(),
-            hint: format!("compiler d'abord « cargo build --release -p {RUNTIME_PACKAGE}"),
+            hint: format!(
+                "compiler d'abord « cargo build --profile {DIST_PROFILE} -p {RUNTIME_PACKAGE} --no-default-features »"
+            ),
         });
     }
 
@@ -218,10 +238,16 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         None => Vec::new(),
     };
 
+    let executable_bytes = std::fs::metadata(&executable)
+        .map_err(|e| BuildError::io(&executable, &e))?
+        .len();
+    let game_bytes = dir_size(&game_dir);
     let report = BuildReport {
         project,
         game_dir,
         executable,
+        executable_bytes,
+        game_bytes,
         pak,
         steam_files,
         pipeline,
@@ -230,6 +256,22 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
     let report_path = options.out.join("build_report.txt");
     std::fs::write(&report_path, report.summary()).map_err(|e| BuildError::io(&report_path, &e))?;
     Ok(report)
+}
+
+/// Taille totale des fichiers d'un dossier (récursif), en octets ; les entrées illisibles
+/// comptent pour zéro.
+fn dir_size(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&entry.path()),
+            Ok(_) => entry.metadata().map_or(0, |m| m.len()),
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 /// Dossier temporaire (dans la sortie) où sont réunis assets et ressources embarquées.
@@ -292,7 +334,7 @@ pub fn run_pipeline(
     })
 }
 
-/// Compile le runtime en release, sans éditeur ni MCP (`--no-default-features`).
+/// Compile le runtime avec le profil `dist`, sans éditeur ni MCP (`--no-default-features`).
 /// Sur Windows (MSVC), le CRT est lié statiquement : aucun « Visual C++ Redistributable »
 /// n'est nécessaire sur le PC du joueur.
 fn compile_runtime(options: &BuildOptions) -> Result<PathBuf, BuildError> {
@@ -300,7 +342,8 @@ fn compile_runtime(options: &BuildOptions) -> Result<PathBuf, BuildError> {
     let mut cmd = Command::new(cargo);
     cmd.current_dir(&options.workspace).args([
         "build",
-        "--release",
+        "--profile",
+        DIST_PROFILE,
         "-p",
         RUNTIME_PACKAGE,
         "--no-default-features",
@@ -352,7 +395,7 @@ fn compile_runtime(options: &BuildOptions) -> Result<PathBuf, BuildError> {
     if let Some(t) = &target {
         dir.push(t);
     }
-    dir.push("release");
+    dir.push(DIST_PROFILE);
     let windows = target
         .as_deref()
         .map_or(cfg!(windows), |t| t.contains("windows"));

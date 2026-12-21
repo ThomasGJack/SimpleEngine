@@ -28,6 +28,7 @@ mod gpu;
 mod gpu_timer;
 pub mod ktx2;
 mod offscreen;
+mod screenshot;
 mod sprite;
 mod texture;
 mod three;
@@ -40,6 +41,7 @@ pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use gpu_timer::GpuTimer;
 pub use offscreen::OffscreenRenderer;
+pub use screenshot::ScreenshotRequest;
 pub use se_color::{
     ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
     apply_color_matrix,

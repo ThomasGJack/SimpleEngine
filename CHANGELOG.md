@@ -6,6 +6,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Modifié
+- **Phase 103 (partie 2) — jeux distribués plus légers.** Le runtime d'un jeu (`sebuild`, bouton « Build ») est compilé avec le nouveau profil Cargo `dist` (LTO fin, une seule unité de code, symboles retirés ; `dist-symbols` garde les symboles à part pour lire un crash) et ne compile plus le serveur MCP : `se_mcp` devient une dépendance de la feature `mcp` du client, ce qui retire environ 75 paquets (axum, rmcp, rustls, génération IA, déploiement…). Binaire du jeu sous Linux : 76,3 Mo → 33,1 Mo (−57 %). `build_report.txt` donne la taille de l'exécutable et du dossier à télécharger. `ScreenshotRequest` passe dans `se_render` (toujours réexporté par `se_mcp`).
+
 ### Corrigé
 - `se_ui` compile de nouveau sans sa feature `render` (cassé par la phase 64, ce qui empêchait `cargo test -p se_mcp`) : les filtres de couleur d'accessibilité passent dans le petit crate sans GPU `se_color`, réexporté par `se_render`.
 
