@@ -203,6 +203,7 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
                         "out": r.out.display().to_string(),
                         "files": r.files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>(),
                         "wasm_bytes": r.wasm_bytes,
+                        "assets": r.assets,
                         "summary": r.summary(),
                     })
                 })

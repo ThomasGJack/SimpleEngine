@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{TITLE}}</title>
+  <!-- Serveur par défaut du build (si l'adresse de la page n'en donne pas), lu par main.js. -->
+  <meta name="se-server" content="{{DEFAULT_SERVER}}">
   <style>
     html, body { margin: 0; height: 100%; background: #18191c; color: #e6e7ea;
                  font-family: system-ui, sans-serif; overflow: hidden; }
@@ -16,14 +18,7 @@
 <body>
   <canvas id="toile" tabindex="0"></canvas>
   <div id="hud"><b>{{TITLE}}</b> · chargement…</div>
-  <script type="module">
-    // Serveur par défaut du build (si l'adresse de la page n'en donne pas).
-    const fallback = "{{DEFAULT_SERVER}}".replaceAll("&amp;", "&");
-    if (!location.search && fallback) {
-      history.replaceState(null, "", "?" + fallback);
-    }
-    import init from "./se_web.js";
-    init();
-  </script>
+  <!-- Pas de script en ligne : la page marche avec une CSP « script-src 'self' 'wasm-unsafe-eval' ». -->
+  <script type="module" src="./main.js"></script>
 </body>
 </html>

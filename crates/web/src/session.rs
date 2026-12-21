@@ -9,15 +9,16 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use renet2::RenetClient;
-use se_ecs::{SerializedComponents, Transform, Transform3d};
+use se_ecs::{DirectionalLight, Model3d, SerializedComponents, Sprite, Transform, Transform3d};
 use se_net::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, KIND_VOICE_DOWN, decode_json, encode_json,
 };
 use se_net::{
-    ClientMessage, InputFrame, InterpolationBuffer, MoveInput, NetPose, PROTOCOL_VERSION,
-    PacketCodec, ServerClock, ServerMessage, Snapshot, apply_input, connection_config, plane_of,
+    ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame, InterpolationBuffer, MoveInput, NetPose,
+    PROTOCOL_VERSION, PacketCodec, ServerClock, ServerMessage, Snapshot, apply_input,
+    connection_config, from_plane, plane_of,
 };
 use serde::Serialize;
 
@@ -49,6 +50,22 @@ pub enum SessionState {
 struct WebEntity {
     name: Option<String>,
     buffer: InterpolationBuffer,
+    /// Composants répliqués (même JSON que les scènes), mis à jour par `update`.
+    components: SerializedComponents,
+    /// Drapeaux 3D du dernier instantané (avatar, en marche).
+    flags: u8,
+    /// Temps local de l'animation (s) : le serveur n'envoie que le nom du clip.
+    anim_time: f32,
+    /// Clip joué au dernier appel (le temps repart de 0 quand il change).
+    anim_clip: Option<String>,
+}
+
+impl WebEntity {
+    fn component<T: serde::de::DeserializeOwned>(&self, name: &str) -> Option<T> {
+        self.components
+            .get(name)
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+    }
 }
 
 /// Entité à dessiner.
@@ -62,6 +79,69 @@ pub struct ViewEntity {
     pub position: [f32; 2],
     /// C'est le joueur de ce navigateur.
     pub own: bool,
+    /// Image du `Sprite` répliqué, s'il y en a un.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sprite: Option<String>,
+    /// Modèle `.glb` du `Model3d` répliqué, s'il y en a un.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// Animation à jouer sur un modèle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawAnimation {
+    /// Nom du clip.
+    pub clip: String,
+    /// Temps (s).
+    pub time: f32,
+    /// En boucle.
+    pub looping: bool,
+}
+
+/// Entité à dessiner avec ses composants visibles (rendu du navigateur).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawEntity {
+    /// Identifiant réseau.
+    pub net_id: u32,
+    /// C'est le joueur de ce navigateur.
+    pub own: bool,
+    /// Pose 2D affichée (en 3D : projection au sol, plan X / −Z).
+    pub transform: Transform,
+    /// Pose 3D affichée (entités qui ont un `Transform3d`).
+    pub transform3d: Option<Transform3d>,
+    /// Sprite répliqué.
+    pub sprite: Option<Sprite>,
+    /// Modèle répliqué.
+    pub model: Option<Model3d>,
+    /// Animation du modèle (composant `Animator`, ou marche / repos des avatars).
+    pub animation: Option<DrawAnimation>,
+}
+
+/// Ce que le navigateur dessine à une image.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WebScene {
+    /// Entités, dans l'ordre des identifiants réseau (ordre de la scène).
+    pub entities: Vec<DrawEntity>,
+    /// Soleil répliqué (`DirectionalLight` de la carte).
+    pub sun: Option<DirectionalLight>,
+    /// Le monde est en 3D (au moins un `Model3d` ou un `Transform3d`).
+    pub is_3d: bool,
+}
+
+impl WebScene {
+    /// Entité du joueur local.
+    #[must_use]
+    pub fn own(&self) -> Option<&DrawEntity> {
+        self.entities.iter().find(|e| e.own)
+    }
+
+    /// Position 3D du joueur local (monde 3D).
+    #[must_use]
+    pub fn own_position_3d(&self) -> Option<Vec3> {
+        self.own()
+            .and_then(|e| e.transform3d)
+            .map(|t| t.translation)
+    }
 }
 
 /// Résumé lisible (page de test, console du navigateur).
@@ -82,6 +162,9 @@ struct Welcome {
     player: u32,
     tick_rate: f64,
     speed: f32,
+    /// Avatars 3D : clips de marche et de repos.
+    walk_clip: Option<String>,
+    idle_clip: Option<String>,
 }
 
 /// Partie en cours côté navigateur.
@@ -180,6 +263,22 @@ impl WebSession {
         let Some(welcome) = &self.welcome else {
             return;
         };
+        let walk = welcome.walk_clip.clone();
+        let idle = welcome.idle_clip.clone();
+        for entity in self.entities.values_mut() {
+            let clip = animation_of(entity, walk.as_deref(), idle.as_deref());
+            let clip_name = clip.as_ref().map(|(c, _, _)| c.clone());
+            if clip_name != entity.anim_clip {
+                entity.anim_clip = clip_name;
+                entity.anim_time = 0.0;
+            }
+            if let Some((_, speed, _)) = clip {
+                entity.anim_time += dt.as_secs_f32() * speed;
+            }
+        }
+        let Some(welcome) = &self.welcome else {
+            return;
+        };
         let rate = welcome.tick_rate.max(1.0);
         self.clock.advance(dt.as_secs_f64() * rate);
         let step = Duration::from_secs_f64(1.0 / rate);
@@ -245,12 +344,16 @@ impl WebSession {
                 player,
                 tick_rate,
                 player_speed,
+                walk_clip,
+                idle_clip,
                 ..
             } => {
                 self.welcome = Some(Welcome {
                     player,
                     tick_rate,
                     speed: player_speed,
+                    walk_clip,
+                    idle_clip,
                 });
                 self.state = SessionState::Connected;
             }
@@ -262,6 +365,10 @@ impl WebSession {
                 let mut entity = WebEntity {
                     name: name_of(&components),
                     buffer: InterpolationBuffer::default(),
+                    components: SerializedComponents::new(),
+                    flags: 0,
+                    anim_time: 0.0,
+                    anim_clip: None,
                 };
                 if let Some(pose) = pose_of(&components) {
                     entity.buffer.push_pose(f64::from(self.last_tick), pose);
@@ -269,13 +376,22 @@ impl WebSession {
                         self.predicted = Some(pose.transform.translation);
                     }
                 }
+                entity.components = components;
                 self.entities.insert(net_id, entity);
             }
             ServerMessage::Update { net_id, components } => {
-                if let Some(entity) = self.entities.get_mut(&net_id)
-                    && let Some(name) = name_of(&components)
-                {
-                    entity.name = Some(name);
+                if let Some(entity) = self.entities.get_mut(&net_id) {
+                    if let Some(name) = name_of(&components) {
+                        entity.name = Some(name);
+                    }
+                    // `null` : composant retiré par le serveur.
+                    for (name, value) in components {
+                        if value.is_null() {
+                            entity.components.remove(&name);
+                        } else {
+                            entity.components.insert(name, value);
+                        }
+                    }
                 }
             }
             ServerMessage::Despawn { net_id } => {
@@ -303,6 +419,7 @@ impl WebSession {
             pose.transform.rotation = e.rotation;
             pose.height = e.height;
             entity.buffer.push_pose(tick, pose);
+            entity.flags = e.flags;
             if Some(e.net_id) == player {
                 self.reconcile(e.position, snapshot.ack_input);
             }
@@ -356,9 +473,70 @@ impl WebSession {
                     name: e.name.clone(),
                     position: position.to_array(),
                     own,
+                    sprite: e.component::<Sprite>("Sprite").map(|s| s.image),
+                    model: e.component::<Model3d>("Model3d").map(|m| m.model),
                 })
             })
             .collect()
+    }
+
+    /// Tout ce qu'il faut dessiner : poses affichées (joueur local prédit, autres
+    /// interpolés) et composants visibles répliqués (`Sprite`, `Model3d`, `Animator`,
+    /// `DirectionalLight`).
+    #[must_use]
+    pub fn scene(&self) -> WebScene {
+        let render_tick = self.clock.now().map(|now| now - INTERPOLATION_TICKS);
+        let latest = |e: &WebEntity| e.buffer.latest_tick().and_then(|t| e.buffer.sample_pose(t));
+        let player = self.player();
+        let mut scene = WebScene::default();
+        for (net_id, e) in &self.entities {
+            if scene.sun.is_none() {
+                scene.sun = e.component::<DirectionalLight>("DirectionalLight");
+            }
+            let own = Some(*net_id) == player;
+            let sampled = if own {
+                latest(e)
+            } else {
+                render_tick
+                    .and_then(|t| e.buffer.sample_pose(t))
+                    .or_else(|| latest(e))
+            };
+            let Some(mut pose) = sampled else {
+                continue;
+            };
+            if own && let Some(p) = self.predicted {
+                pose.transform.translation = p;
+            }
+            let base2d = e.component::<Transform>("Transform").unwrap_or_default();
+            let transform = Transform {
+                translation: pose.transform.translation,
+                rotation: pose.transform.rotation,
+                scale: base2d.scale,
+            };
+            let transform3d = e
+                .component::<Transform3d>("Transform3d")
+                .map(|base| from_plane(&base, &pose.transform, pose.height));
+            let model = e.component::<Model3d>("Model3d");
+            scene.is_3d |= transform3d.is_some() || model.is_some();
+            let animation = self
+                .welcome
+                .as_ref()
+                .and_then(|w| animation_of(e, w.walk_clip.as_deref(), w.idle_clip.as_deref()));
+            scene.entities.push(DrawEntity {
+                net_id: *net_id,
+                own,
+                transform,
+                transform3d,
+                sprite: e.component::<Sprite>("Sprite"),
+                model,
+                animation: animation.map(|(clip, _, looping)| DrawAnimation {
+                    clip,
+                    time: e.anim_time,
+                    looping,
+                }),
+            });
+        }
+        scene
     }
 
     /// Résumé (état, joueur, entités vues).
@@ -371,6 +549,28 @@ impl WebSession {
             entities: self.view(),
         }
     }
+}
+
+/// Clip à jouer (nom, vitesse, boucle) : marche / repos pour un avatar selon l'instantané,
+/// sinon le composant `Animator` répliqué.
+fn animation_of(
+    entity: &WebEntity,
+    walk: Option<&str>,
+    idle: Option<&str>,
+) -> Option<(String, f32, bool)> {
+    if entity.flags & FLAG_AVATAR != 0
+        && let (Some(walk), Some(idle)) = (walk, idle)
+    {
+        let clip = if entity.flags & FLAG_MOVING != 0 {
+            walk
+        } else {
+            idle
+        };
+        return Some((clip.to_owned(), 1.0, true));
+    }
+    entity
+        .component::<se_ecs::Animator>("Animator")
+        .map(|a| (a.clip, a.speed, a.looping))
 }
 
 fn name_of(components: &SerializedComponents) -> Option<String> {

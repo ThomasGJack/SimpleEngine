@@ -36,6 +36,7 @@
 //! [web]                               # phase 38 (Toile) : joueurs dans le navigateur
 //! websocket_port = 5001               # 0 = désactivé
 //! webtransport_port = 5002            # 0 = désactivé (certificat autosigné, 14 jours)
+//! websocket_tls_proxy = false         # true si un proxy (Caddy, nginx) sert le WebSocket en wss://
 //! ```
 
 use std::net::IpAddr;
@@ -63,6 +64,12 @@ pub struct WebConfig {
     /// donnée au navigateur ; 0 = fermé.
     #[serde(default)]
     pub webtransport_port: u16,
+    /// Le WebSocket est servi derrière un proxy qui termine le TLS (Caddy, nginx…) : les pages
+    /// s'y connectent en `wss://` et considèrent le transport déjà chiffré. Le serveur doit le
+    /// savoir pour parler le même netcode, sinon le navigateur ne lit pas la réponse du serveur
+    /// et la connexion expire (`ConnectionRequestTimedOut`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub websocket_tls_proxy: bool,
 }
 
 impl WebConfig {
@@ -394,6 +401,19 @@ impl ServerConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_section_knows_the_tls_proxy() {
+        let config = ServerConfig::from_toml(
+            "version = 1\n[web]\nwebsocket_port = 5001\nwebsocket_tls_proxy = true",
+            "a.seserver",
+        )
+        .unwrap();
+        assert!(config.web.enabled() && config.web.websocket_tls_proxy);
+        let plain =
+            ServerConfig::from_toml("version = 1\n[web]\nwebsocket_port = 5001", "a").unwrap();
+        assert!(!plain.web.websocket_tls_proxy, "sans proxy par défaut");
+    }
 
     #[test]
     fn defaults_and_errors() {
