@@ -53,6 +53,10 @@ se_admin.workspace = true
 # Phase 31 : capture GPU de la poignée de main vue par un client (test handshake).
 client = { path = "../client" }
 se_render.workspace = true
+# Phase 100 : ville générée du test de bande passante (bandwidth_city).
+se_populate.workspace = true
+# Phase 100 : entraînement du dictionnaire zstd (exemple train_net_dictionary).
+zstd = { workspace = true, features = ["zdict_builder"] }
 
 [lints]
 workspace = true
