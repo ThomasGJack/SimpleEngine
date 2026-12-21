@@ -7,7 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Modifié
-- **Roadmap par système.** 39 nouvelles phases (110 à 148) pour rendre chaque système de base plus stable, plus optimisé, plus fonctionnel et plus réaliste, en 4 vagues. Nouvelle règle : tout en Rust, sauf exceptions listées dans `docs/decisions.md`.
+- **Roadmap par système.** 42 nouvelles phases (110 à 151) pour rendre chaque système de base plus stable, plus optimisé, plus fonctionnel et plus réaliste, en 4 vagues. Nouvelles règles : tout en Rust, sauf exceptions listées dans `docs/decisions.md` ; lumière et physique calculées juste d'abord, puis optimisées à résultat identique.
 - **Feuille de route complétée.** Cinq nouvelles phases : 105 (captures et occlusion fidèles), 106 Voûte (ciel moins cher, idée non lancée), 107 (fin de l'audit de fiabilité), 108 (nouveau projet et modèles de jeu) et 109 (tutoriels pour débutants) ; jalon « Version 0.2 ».
 - **Nouveau positionnement : permettre à tout le monde de créer un jeu vidéo.** README, site se.simplegames.fr, `docs/decisions.md` et `CLAUDE.md` réécrits dans un ton sobre ; site : galerie en mosaïque alignée, vidéo d'introduction en lecture automatique (muette), icônes vectorielles à la place des emojis, site ajouté à la page de statut.
 - **Wiki et site mis à jour avec le lot 139** (phases 98, 100 à 102, 104) : tableau des technologies maison dans le wiki, cartes Rayons, Tamis et Élan et nouveaux chiffres de performance sur le site.
