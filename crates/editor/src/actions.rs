@@ -219,6 +219,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Fenêtre (Ctrl+1 … Ctrl+7)",
         mcp: Mcp::UiOnly("disposition personnelle des panneaux"),
     },
+    EditorAction {
+        label: "Ramener dans l'éditeur",
+        place: "Fenêtre d'un panneau détaché (Ctrl+Maj+D ; Ctrl+Maj+→ / ← : écran)",
+        mcp: Mcp::UiOnly("disposition personnelle des fenêtres sur les écrans"),
+    },
     // Éditeur d'UI (phase 56)
     EditorAction {
         label: "+ Écran",
