@@ -77,13 +77,28 @@ fn create(name: &str, x: f64) -> Command {
 }
 
 fn settle(editors: &mut [&mut Editor]) {
-    // Plusieurs tours : les messages traversent l'hôte puis reviennent.
-    let end = Instant::now() + Duration::from_millis(400);
-    while Instant::now() < end {
+    // Plusieurs tours : les messages traversent l'hôte puis reviennent. On
+    // attend que toutes les scènes soient identiques (au moins 400 ms, au plus
+    // 10 s) : une fenêtre fixe échoue quand la machine est chargée (CI, tests
+    // en parallèle).
+    let start = Instant::now();
+    let min = start + Duration::from_millis(400);
+    let max = start + Duration::from_secs(10);
+    loop {
         for e in editors.iter_mut() {
             e.pump();
         }
         std::thread::sleep(Duration::from_millis(5));
+        let now = Instant::now();
+        if now >= max {
+            return;
+        }
+        if now >= min {
+            let snaps: Vec<String> = editors.iter_mut().map(|e| e.snapshot()).collect();
+            if snaps.windows(2).all(|w| w[0] == w[1]) {
+                return;
+            }
+        }
     }
 }
 
