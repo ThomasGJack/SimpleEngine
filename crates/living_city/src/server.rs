@@ -1,10 +1,11 @@
 //! Côté serveur : la ville habitée (piétons, circulation, voitures à conduire, commerces).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
+use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
@@ -129,7 +130,100 @@ fn city_step(world: &mut World) {
         world.entity_mut(entity).insert(Pedestrian);
     }
     step_parked_cars(world, &ground, dt);
+    hold_walkers(world, dt);
     restock(world, dt);
+}
+
+/// Piéton arrêté devant une voiture : sa vitesse de marche, et depuis combien de temps.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+struct Waiting {
+    speed: f32,
+    since: f32,
+}
+
+/// Un piéton attend au plus ce temps (s) devant une voiture immobile, puis passe.
+const MAX_WAIT: f32 = 8.0;
+/// Demi-tailles (largeur, longueur) d'une voiture, marge comprise (m).
+const CAR_HALF: Vec2 = Vec2::new(1.25, 2.5);
+
+/// Les piétons s'arrêtent avant d'entrer dans une voiture (les voitures, elles, freinent
+/// devant eux : [`se_populate::traffic_step`]).
+fn hold_walkers(world: &mut World, dt: f32) {
+    const CELL: f32 = 8.0;
+    let cell = |p: Vec2| ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32);
+    let ahead = |yaw_degrees: f32| {
+        let yaw = yaw_degrees.to_radians();
+        Vec2::new(-yaw.sin(), -yaw.cos())
+    };
+    let mut grid: HashMap<(i32, i32), Vec<(Vec2, Vec2)>> = HashMap::new();
+    let mut cars =
+        world.query_filtered::<&Transform3d, Or<(With<TrafficCar>, With<VehicleState>)>>();
+    for t in cars.iter(world) {
+        let p = Vec2::new(t.translation.x, t.translation.z);
+        grid.entry(cell(p))
+            .or_default()
+            .push((p, ahead(t.rotation.y)));
+    }
+    let blocked = |p: Vec2| {
+        let (cx, cz) = cell(p);
+        (cx - 1..=cx + 1).any(|x| {
+            (cz - 1..=cz + 1).any(|z| {
+                grid.get(&(x, z)).is_some_and(|cars| {
+                    cars.iter().any(|(at, forward)| {
+                        let d = p - *at;
+                        d.dot(*forward).abs() < CAR_HALF.y
+                            && d.perp_dot(*forward).abs() < CAR_HALF.x
+                    })
+                })
+            })
+        })
+    };
+    let mut stop = Vec::new();
+    let mut go = Vec::new();
+    let mut walkers = world.query_filtered::<(
+        Entity,
+        &Transform3d,
+        &mut NavAgent,
+        &mut Animator,
+        Option<&mut Waiting>,
+    ), With<LivingPart>>();
+    for (entity, t, mut agent, mut animator, waiting) in walkers.iter_mut(world) {
+        let p = Vec2::new(t.translation.x, t.translation.z);
+        // Déjà contre la voiture (elle vient de s'arrêter là) : il s'en écarte en marchant.
+        let inside = blocked(p);
+        let hold = !inside && blocked(p + ahead(t.rotation.y) * 0.9);
+        match waiting {
+            None if hold => {
+                stop.push((
+                    entity,
+                    Waiting {
+                        speed: agent.speed,
+                        since: 0.0,
+                    },
+                ));
+                agent.speed = 0.0;
+                "repos".clone_into(&mut animator.clip);
+            }
+            Some(mut w) => {
+                w.since += dt;
+                if agent.speed == 0.0 && (!hold || w.since > MAX_WAIT) {
+                    agent.speed = w.speed;
+                    "marche".clone_into(&mut animator.clip);
+                }
+                // Gardé tant qu'il contourne la voiture : il ne s'arrête pas deux fois.
+                if !hold && !inside {
+                    go.push(entity);
+                }
+            }
+            None => {}
+        }
+    }
+    for (entity, waiting) in stop {
+        world.entity_mut(entity).insert(waiting);
+    }
+    for entity in go {
+        world.entity_mut(entity).remove::<Waiting>();
+    }
 }
 
 fn step_parked_cars(world: &mut World, ground: &CityGround, dt: f32) {
@@ -531,4 +625,51 @@ pub fn nearest_shop(plan: &LivingPlan, at: Vec2) -> Option<(usize, &crate::ShopS
         .filter(|(_, _, d)| *d <= SHOP_REACH * SHOP_REACH)
         .min_by(|a, b| a.2.total_cmp(&b.2))
         .map(|(i, s, _)| (i, s))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_walker_waits_for_a_stopped_car_then_goes_on() {
+        let mut world = World::new();
+        // Voiture en travers du chemin d'un piéton qui marche vers −Z.
+        let car = world
+            .spawn((
+                Transform3d {
+                    rotation: Vec3::new(0.0, 90.0, 0.0),
+                    ..Transform3d::from_xyz(0.0, 0.0, -2.0)
+                },
+                TrafficCar { index: 0 },
+            ))
+            .id();
+        let walker = world
+            .spawn((
+                Transform3d::from_xyz(0.0, 0.0, 0.0),
+                NavAgent::default(),
+                Animator {
+                    clip: "marche".to_owned(),
+                    time: 0.0,
+                    speed: 1.0,
+                    looping: true,
+                },
+                LivingPart {},
+            ))
+            .id();
+        let speed = |world: &World| world.get::<NavAgent>(walker).unwrap().speed;
+        hold_walkers(&mut world, 0.05);
+        assert_eq!(speed(&world), 0.0, "il attend");
+        world.get_mut::<Transform3d>(car).unwrap().translation.x = 30.0;
+        hold_walkers(&mut world, 0.05);
+        assert_eq!(speed(&world), NavAgent::default().speed, "voie libre");
+        world.get_mut::<Transform3d>(car).unwrap().translation.x = 0.0;
+        hold_walkers(&mut world, 0.05);
+        assert_eq!(speed(&world), 0.0);
+        hold_walkers(&mut world, MAX_WAIT + 1.0);
+        assert!(speed(&world) > 0.0, "jamais bloqué pour toujours");
+        hold_walkers(&mut world, 0.05);
+        assert!(speed(&world) > 0.0);
+    }
 }

@@ -1444,6 +1444,14 @@ impl NetClient {
     }
 }
 
+/// Fermer le jeu prévient le serveur : la place et l'avatar sont libérés tout de suite, sans
+/// attendre l'expiration de la connexion.
+impl Drop for NetClient {
+    fn drop(&mut self) {
+        self.transport.disconnect();
+    }
+}
+
 fn transform_of(components: &SerializedComponents) -> Option<Transform> {
     components
         .get(TRANSFORM)

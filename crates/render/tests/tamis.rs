@@ -288,8 +288,10 @@ fn lods_and_hlod_keep_the_image_and_lighten_the_scene() {
         p_full.summary()
     );
     let changed = different_pixels(&reference, &lod);
+    // Moins d'un pixel pour deux objets : les silhouettes bougent d'un pixel au plus, et
+    // tranchent davantage sur le sol depuis que les reflets suivent le modèle GGX.
     assert!(
-        changed * 50 < 320 * 180,
+        changed * 2 < instances.len(),
         "les niveaux de détail changent {changed} pixels"
     );
 

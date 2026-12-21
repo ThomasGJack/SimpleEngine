@@ -45,7 +45,8 @@ struct PointLightRaw {
 
 // Toutes les lumières de l'image (phase 20).
 struct Lights {
-    // xyz : direction de propagation du soleil (ou de la lune), w : 1 si ombres.
+    // xyz : direction de propagation du soleil (ou de la lune) ; w : 1 si ombres, 2 si des
+    // objets animés complètent les ombres par rayons (cartes rangées après les cascades).
     sun_dir: vec4<f32>,
     // rgb × intensité.
     sun_color: vec4<f32>,
@@ -443,7 +444,9 @@ fn pcf(uv: vec2<f32>, depth: f32, layer: i32, radius: f32, angle: f32) -> f32 {
 }
 
 // PCSS : recherche des bloqueurs, puis pénombre proportionnelle à l'écart receveur-bloqueur.
-fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32) -> f32 {
+// `range` : profondeur de la cascade (m), `texel` : taille d'un texel (m), `slope` : biais de
+// profondeur par texel de rayon (surface inclinée).
+fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32, range: f32, texel: f32, slope: f32) -> f32 {
     let size = f32(textureDimensions(shadow_map).x);
     let search = 4.0 + lights.shadow.y * 24.0;
     var blockers = 0.0;
@@ -461,8 +464,9 @@ fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32) -> f32 {
         return 1.0;
     }
     let blocker = sum / blockers;
-    let penumbra = clamp((depth - blocker) / max(blocker, 0.02) * lights.shadow.y * 40.0, 1.0, 24.0);
-    return pcf(uv, depth, layer, penumbra, angle);
+    // Largeur réelle : distance au bloqueur × demi-angle du soleil (0,27° pour la douceur 0,3).
+    let penumbra = clamp((depth - blocker) * range * lights.shadow.y * 0.0155 / texel, 1.0, 24.0);
+    return pcf(uv, depth - penumbra * slope, layer, penumbra, angle);
 }
 
 // Ombre du soleil : cascade choisie selon la distance à la caméra principale.
@@ -472,8 +476,18 @@ fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>
     }
     let traced = rt_shadow(world_pos, n_dot_l, pixel);
     if traced >= 0.0 {
-        return traced;
+        // Les rayons ne voient pas les objets animés (os, foules) : leur ombre vient de
+        // cartes à part, rangées après les cascades.
+        if lights.sun_dir.w < 1.5 || traced <= 0.0 {
+            return traced;
+        }
+        return min(traced, cascade_shadow(world_pos, n, n_dot_l, pixel, i32(lights.main_cam_pos.w)));
     }
+    return cascade_shadow(world_pos, n, n_dot_l, pixel, 0);
+}
+
+// Ombre lue dans les cartes en cascades, à partir de la couche `first`.
+fn cascade_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>, first: i32) -> f32 {
     let count = i32(lights.main_cam_pos.w);
     let dist = dot(world_pos - lights.main_cam_pos.xyz, lights.main_cam_fwd.xyz);
     var index = count;
@@ -496,11 +510,19 @@ fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>
         return 1.0;
     }
     let angle = fract(sin(dot(pixel, vec2<f32>(12.9898, 78.233))) * 43758.5453) * 6.2831853;
-    let depth = ndc.z - 0.0002;
+    // Biais en mètres, quelle que soit la profondeur de la cascade (elle suit la taille du
+    // monde) ; deux texels couvrent aussi les maillages allégés de la carte. En fraction de
+    // profondeur, l'ombre d'un personnage disparaissait dans une ville.
+    let m = lights.cascade_vp[index];
+    let range = 1.0 / max(length(vec3<f32>(m[0].z, m[1].z, m[2].z)), 1e-6);
+    let tilt = min(sqrt(max(1.0 - n_dot_l * n_dot_l, 0.0)) / max(n_dot_l, 0.05), 4.0);
+    let slope = 0.5 * texel * tilt / range;
+    let depth = ndc.z - (0.01 + 2.0 * texel) / range;
     if lights.main_cam_fwd.w > 0.5 {
-        return pcss(uv, depth, index, angle);
+        return pcss(uv, depth, first + index, angle, range, texel, slope);
     }
-    return pcf(uv, depth, index, 1.0 + lights.shadow.y * 3.0, angle);
+    let radius = 1.0 + lights.shadow.y * 3.0;
+    return pcf(uv, depth - radius * slope, first + index, radius, angle);
 }
 
 // Ombre d'une lumière ponctuelle : face de la cubemap selon l'axe dominant.
@@ -856,6 +878,101 @@ fn apply_pattern(s: ptr<function, Surface>, o: Override, p: vec3<f32>) {
     }
 }
 
+// Lumières ponctuelles directes. Avec Myriade (`clustered`), seulement celles à cubemap.
+fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>, clustered: bool) -> vec3<f32> {
+    var total = vec3<f32>(0.0);
+    // Lumières ponctuelles (phase 20) : avec Myriade, seules celles qui ont une cubemap
+    // d'ombre passent ici, les autres par les grappes (phase 71).
+    let point_count = i32(lights.shadow.z);
+    for (var i = 0; i < point_count; i++) {
+        let light = lights.points[i];
+        if clustered && light.color_shadow.w < 0.0 {
+            continue;
+        }
+        // Hors de portée ou derrière la surface : pas de contribution, donc pas de lecture
+        // de la cubemap d'ombre (16 lumières × 4 lectures par pixel sinon).
+        let to_point = light.pos_range.xyz - world_pos;
+        if dot(to_point, to_point) >= light.pos_range.w * light.pos_range.w || dot(n, to_point) <= 0.0 {
+            continue;
+        }
+        var point_shadow_factor = 1.0;
+        if light.color_shadow.w >= 0.0 {
+            point_shadow_factor = point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, world_pos, n);
+        }
+        total += point_contrib(light.pos_range, light.color_shadow.rgb, world_pos, n, v, base, metallic, roughness, f0)
+            * point_shadow_factor;
+    }
+    return total;
+}
+
+// Irradiance de Lueur reçue au point donné (a : confiance).
+fn lueur_received(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec4<f32> {
+    // Surfaces de la scène : irradiance du cache monde (8 voxels). Objets sans champ
+    // (personnages, loin des surfaces) : sondes du cache de radiance.
+    var li = lueur_surface_irradiance(world_pos, n);
+    if li.a < 0.25 {
+        let probes = lueur_irradiance(world_pos, n, normalize(n * 0.6 + v * 0.4), -1.0);
+        li = vec4<f32>(mix(probes.rgb, li.rgb, li.a * 4.0), probes.a);
+    }
+    return li;
+}
+
+// Part de la lumière de l'environnement renvoyée par le reflet : intégrale du modèle GGX
+// (approximation analytique de Karis). Une surface mate vue de biais ne se couvre plus d'un
+// voile de ciel, contrairement au Fresnel seul.
+fn environment_brdf(f0: vec3<f32>, roughness: f32, n_dot_v: f32) -> vec3<f32> {
+    let r = roughness * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let a004 = min(r.x * r.x, exp2(-9.28 * n_dot_v)) * r.x + r.y;
+    let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
+    return max(f0 * ab.x + vec3<f32>(ab.y), vec3<f32>(0.0));
+}
+
+struct Indirect {
+    diffuse: vec3<f32>,
+    // Lumière venant de la direction du reflet.
+    env: vec3<f32>,
+};
+
+// Lumière indirecte d'une surface (objets et foules) : Lueur, sondes de GI ou ambiante, et
+// lumière du reflet.
+fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>) -> Indirect {
+    let n_dot_v = max(dot(n, v), 1e-4);
+    // Ambiante hémisphérique : un peu plus claire vers le haut.
+    let sky = 0.75 + 0.25 * n.y;
+    var ambient_diffuse = scene.ambient.rgb * sky * base * (1.0 - metallic);
+    let lueur_on = (lueur.frame.y & 1u) != 0u && scene.camera_pos.w < 0.5;
+    if lueur_on {
+        // Lueur (phase 70) : irradiance du cache de radiance (reflets diffus), décalée vers
+        // la normale et la caméra contre les fuites de lumière.
+        let kd_amb = (vec3<f32>(1.0) - fresnel_schlick(n_dot_v, f0)) * (1.0 - metallic);
+        let li = lueur_received(world_pos, n, v);
+        if li.a > 0.0 {
+            ambient_diffuse = (li.rgb * lueur.settings.w / PI + scene.ambient.rgb * 0.05) * base * kd_amb;
+        }
+    } else if lights.ambient.w > 0.5 {
+        // GI par sondes (phase 20) : lumière rebondie, plus un peu d'ambiante.
+        let kd_amb = (vec3<f32>(1.0) - fresnel_schlick(n_dot_v, f0)) * (1.0 - metallic);
+        let e = gi_irradiance(world_pos, n) * lights.gi_origin.w;
+        ambient_diffuse = (e / PI + scene.ambient.rgb * 0.15) * base * kd_amb;
+    }
+    // Reflet approximatif de l'environnement (sans carte d'environnement) : sans lui, les
+    // métaux, qui n'ont pas de diffus, paraîtraient noirs à l'ombre.
+    let reflected = reflect(-v, n);
+    var env = scene.ambient.rgb * (2.0 + 4.0 * max(reflected.y, 0.0));
+    if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
+        // Sonde de réflexion (phase 20) : mip choisi selon la rugosité.
+        env = textureSampleLevel(env_cube, env_sampler, reflected, roughness * lights.probe.w).rgb
+            * lights.sky.w;
+    }
+    if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 {
+        // Reflets brillants de Lueur : rayon dans le champ de la scène, lumière du cache
+        // monde au point touché (le SSR de l'écran passe par-dessus).
+        let hit = lueur_reflection(world_pos, n, reflected);
+        env = mix(env, hit.rgb, hit.a * (1.0 - roughness / 0.6));
+    }
+    return Indirect(ambient_diffuse, env);
+}
+
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     // Échantillonné hors de toute branche : WebGPU (Tint) exige un flot de contrôle
@@ -985,79 +1102,23 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
         default: {}
     }
     var direct = (diffuse + specular * n_dot_l * shadow) * scene.light_color.rgb;
-    // Lumières ponctuelles (phase 20) : avec Myriade, seules celles qui ont une cubemap
-    // d'ombre passent ici, les autres par les grappes (phase 71).
-    let point_count = i32(lights.shadow.z);
-    for (var i = 0; i < point_count; i++) {
-        let light = lights.points[i];
-        if myriade_on && light.color_shadow.w < 0.0 {
-            continue;
-        }
-        // Hors de portée ou derrière la surface : pas de contribution, donc pas de lecture
-        // de la cubemap d'ombre (16 lumières × 4 lectures par pixel sinon).
-        let to_point = light.pos_range.xyz - in.world_pos;
-        if dot(to_point, to_point) >= light.pos_range.w * light.pos_range.w || dot(n, to_point) <= 0.0 {
-            continue;
-        }
-        var point_shadow_factor = 1.0;
-        if light.color_shadow.w >= 0.0 {
-            point_shadow_factor = point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, in.world_pos, n);
-        }
-        direct += point_contrib(light.pos_range, light.color_shadow.rgb, in.world_pos, n, v, base.rgb, metallic, roughness, f0)
-            * point_shadow_factor;
-    }
+    direct += mapped_point_lights(in.world_pos, n, v, base.rgb, metallic, roughness, f0, myriade_on);
     if myriade_on {
         direct += myriade_light;
     }
 
-    // Ambiante hémisphérique : un peu plus claire vers le haut.
-    let sky = 0.75 + 0.25 * n.y;
-    var ambient_diffuse = scene.ambient.rgb * sky * base.rgb * (1.0 - metallic);
-    let lueur_on = (lueur.frame.y & 1u) != 0u && scene.camera_pos.w < 0.5;
-    if lueur_on {
-        // Lueur (phase 70) : irradiance du cache de radiance (reflets diffus), décalée vers
-        // la normale et la caméra contre les fuites de lumière.
-        let kd_amb = (vec3<f32>(1.0) - fresnel_schlick(n_dot_v, f0)) * (1.0 - metallic);
-        // Surfaces de la scène : irradiance du cache monde (8 voxels). Objets sans champ
-        // (personnages, loin des surfaces) : sondes du cache de radiance.
-        var li = lueur_surface_irradiance(in.world_pos, n);
-        if li.a < 0.25 {
-            let probes = lueur_irradiance(in.world_pos, n, normalize(n * 0.6 + v * 0.4), -1.0);
-            li = vec4<f32>(mix(probes.rgb, li.rgb, li.a * 4.0), probes.a);
-        }
-        if li.a > 0.0 {
-            ambient_diffuse = (li.rgb * lueur.settings.w / PI + scene.ambient.rgb * 0.05) * base.rgb * kd_amb;
-        }
+    if (lueur.frame.y & 48u) != 0u && (lueur.frame.y & 1u) != 0u && scene.camera_pos.w < 0.5 {
         if (lueur.frame.y & 32u) != 0u {
             // Vue de diagnostic (SE_LUEUR_DEBUG=2) : cache monde au point affiché.
             return scene_out(lueur_cache_radiance(in.world_pos + n * 0.05, -n), 1.0, n, roughness);
         }
-        if (lueur.frame.y & 16u) != 0u {
-            // Vue de diagnostic (SE_LUEUR_DEBUG=1) : irradiance indirecte seule.
-            return scene_out(li.rgb / PI, 1.0, n, roughness);
-        }
-    } else if lights.ambient.w > 0.5 {
-        // GI par sondes (phase 20) : lumière rebondie, plus un peu d'ambiante.
-        let kd_amb = (vec3<f32>(1.0) - fresnel_schlick(n_dot_v, f0)) * (1.0 - metallic);
-        let e = gi_irradiance(in.world_pos, n) * lights.gi_origin.w;
-        ambient_diffuse = (e / PI + scene.ambient.rgb * 0.15) * base.rgb * kd_amb;
+        // Vue de diagnostic (SE_LUEUR_DEBUG=1) : irradiance indirecte seule.
+        return scene_out(lueur_received(in.world_pos, n, v).rgb / PI, 1.0, n, roughness);
     }
-    // Reflet approximatif de l'environnement (sans carte d'environnement) : sans lui, les
-    // métaux, qui n'ont pas de diffus, paraîtraient noirs à l'ombre.
-    let reflected = reflect(-v, n);
-    var env = scene.ambient.rgb * (2.0 + 4.0 * max(reflected.y, 0.0));
-    if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
-        // Sonde de réflexion (phase 20) : mip choisi selon la rugosité.
-        env = textureSampleLevel(env_cube, env_sampler, reflected, roughness * lights.probe.w).rgb
-            * lights.sky.w;
-    }
-    if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 {
-        // Reflets brillants de Lueur : rayon dans le champ de la scène, lumière du cache
-        // monde au point touché (le SSR de l'écran passe par-dessus).
-        let hit = lueur_reflection(in.world_pos, n, reflected);
-        env = mix(env, hit.rgb, hit.a * (1.0 - roughness / 0.6));
-    }
-    let ambient_specular = env * fresnel_schlick(n_dot_v, f0) * (1.0 - 0.7 * roughness);
+    let indirect = indirect_light(in.world_pos, n, v, base.rgb, metallic, roughness, f0);
+    let ambient_diffuse = indirect.diffuse;
+    let env = indirect.env;
+    let ambient_specular = env * environment_brdf(f0, roughness, n_dot_v);
     if shading == 4u {
         // Verre : très peu de diffus, reflet de Fresnel fort (selon l'ior), teinte
         // transmise ; l'opacité monte sur les bords.
