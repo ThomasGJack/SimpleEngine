@@ -175,7 +175,8 @@ pub fn save_scene(
 ) -> Result<(), CoreError> {
     let path = path.as_ref();
     let text = scene_to_string(world, registry)?;
-    std::fs::write(path, text).map_err(|source| CoreError::Io {
+    // Écriture atomique : un plantage pendant l'enregistrement laisse l'ancienne scène intacte.
+    crate::fs::write_atomic(path, text).map_err(|source| CoreError::Io {
         action: "d'écrire",
         path: path.to_owned(),
         source,

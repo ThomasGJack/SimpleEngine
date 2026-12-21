@@ -231,7 +231,7 @@ fn set_input_action(assets: &Path, args: &Map<String, Value>) -> Out {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, text).map_err(|e| format!("écriture impossible : {e}"))?;
+    se_core::write_atomic(&path, text).map_err(|e| format!("écriture impossible : {e}"))?;
     let summary = if removed {
         format!("action « {action} » supprimée de « {rel} »")
     } else {
@@ -299,7 +299,7 @@ fn set_translation(assets: &Path, args: &Map<String, Value>) -> Out {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, json + "\n").map_err(|e| format!("écriture impossible : {e}"))?;
+    se_core::write_atomic(&path, json + "\n").map_err(|e| format!("écriture impossible : {e}"))?;
     let summary = format!("« {key} » = « {text} » ({language})");
     Ok((vec![ToolContent::Text(summary.clone())], summary))
 }

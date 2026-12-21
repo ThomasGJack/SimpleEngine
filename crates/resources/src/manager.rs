@@ -677,7 +677,7 @@ impl ResourceManager {
             std::fs::create_dir_all(&sub).map_err(|e| io(&sub, &e))?;
         }
         let path = dir.join(format!("{}.{RESOURCE_EXTENSION}", manifest.name));
-        std::fs::write(&path, text).map_err(|e| io(&path, &e))?;
+        se_core::write_atomic(&path, text).map_err(|e| io(&path, &e))?;
         self.refresh()?;
         Ok(dir)
     }
