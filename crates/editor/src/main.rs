@@ -1,8 +1,11 @@
 //! Binaire de l'éditeur SimpleEngine.
 //!
 //! ```text
-//! cargo run -p editor [-- --project DOSSIER] [--scene FICHIER.sescene] [--seconds N]
+//! cargo run -p editor [-- --project DOSSIER] [--scene FICHIER.sescene] [--seconds N] [--detach PANNEAU]
 //! ```
+//!
+//! `--detach PANNEAU` (répétable) : ouvre ce panneau dans sa propre fenêtre dès le départ
+//! (ex. `--detach Inspecteur`), sur un autre écran s'il y en a plusieurs.
 //!
 //! `--modkit DOSSIER` : ouvre un jeu compilé à travers son kit de mod (`game/modkit`).
 //! `--project` : dossier du projet (ses assets sont dans `DOSSIER/assets`, sinon `DOSSIER`).
@@ -14,12 +17,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use editor::gfx::Gfx;
-use editor::panels::EditorUi;
+use editor::gfx::{Gfx, WindowGfx};
+use editor::panels::{EditorUi, Tab, WindowRequest};
 use editor::state::{EditorState, PlayMode};
 use editor::viewport::Viewport;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
@@ -28,6 +31,7 @@ struct Options {
     project: PathBuf,
     scene: Option<PathBuf>,
     seconds: Option<f64>,
+    detach: Vec<Tab>,
 }
 
 impl Options {
@@ -36,6 +40,7 @@ impl Options {
             project: PathBuf::from("."),
             scene: None,
             seconds: None,
+            detach: Vec::new(),
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -66,9 +71,19 @@ impl Options {
                             .map_err(|_| anyhow::anyhow!("--seconds : « {v} » invalide"))?,
                     );
                 }
+                "--detach" => {
+                    let v = args.next().context("--detach attend un nom de panneau")?;
+                    let tab = Tab::from_title(&v).with_context(|| {
+                        format!(
+                            "--detach : panneau « {v} » inconnu ; panneaux : {}",
+                            Tab::ALL.map(Tab::title).join(", ")
+                        )
+                    })?;
+                    options.detach.push(tab);
+                }
                 other => {
                     bail!(
-                        "option « {other} » inconnue ; options : --project, --modkit, --scene, --seconds"
+                        "option « {other} » inconnue ; options : --project, --modkit, --scene, --seconds, --detach"
                     )
                 }
             }
@@ -86,12 +101,21 @@ impl Options {
     }
 }
 
+/// Panneau détaché dans sa propre fenêtre du système.
+struct Detached {
+    tab: Tab,
+    gfx: WindowGfx,
+    /// Texture du viewport enregistrée dans le rendu egui de cette fenêtre, et sa génération.
+    viewport_texture: Option<(egui::TextureId, u64)>,
+}
+
 struct App {
     options: Options,
     state: EditorState,
     ui: EditorUi,
     gfx: Option<Gfx>,
     viewport: Option<Viewport>,
+    detached: Vec<Detached>,
     last: Instant,
     started: Instant,
     error: Option<anyhow::Error>,
@@ -110,6 +134,9 @@ impl App {
         );
         let gfx = Gfx::new(window)?;
         println!("GPU : {}", gfx.gpu.adapter_summary());
+        for tab in std::mem::take(&mut self.options.detach) {
+            self.ui.detach(tab);
+        }
         let mut viewport = Viewport::new(&gfx.gpu, &self.state.assets_root);
         let bg = editor::theme::color::VIEWPORT;
         let lin = |c: u8| {
@@ -128,6 +155,144 @@ impl App {
         Ok(())
     }
 
+    /// Ouvre une fenêtre pour chaque panneau détaché qui n'en a pas, ferme les autres.
+    fn sync_windows(&mut self, event_loop: &ActiveEventLoop) {
+        self.detached
+            .retain(|d| self.ui.os_windows.contains(&d.tab));
+        let Some(gfx) = &self.gfx else { return };
+        let missing: Vec<Tab> = self
+            .ui
+            .os_windows
+            .iter()
+            .copied()
+            .filter(|t| !self.detached.iter().any(|d| d.tab == *t))
+            .collect();
+        for tab in missing {
+            match open_detached(event_loop, gfx, tab, self.detached.len()) {
+                Ok(d) => self.detached.push(d),
+                Err(e) => {
+                    self.ui.attach(tab);
+                    self.state.say(
+                        editor::state::Severity::Error,
+                        format!("fenêtre du panneau « {} » impossible : {e:#}", tab.title()),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Dessine chaque panneau détaché dans sa fenêtre.
+    fn draw_detached(&mut self) {
+        let (Some(gfx), Some(viewport)) = (&mut self.gfx, &mut self.viewport) else {
+            return;
+        };
+        for d in &mut self.detached {
+            // Le viewport est une texture du GPU partagé : chaque fenêtre l'enregistre dans
+            // son propre rendu egui, et la réenregistre quand elle est recréée.
+            let mut swapped = None;
+            if d.tab == Tab::Viewport
+                && let Some(view) = viewport.egui_view()
+            {
+                let generation = viewport.generation;
+                let id = match d.viewport_texture {
+                    Some((id, g)) if g == generation => id,
+                    Some((id, _)) => {
+                        d.gfx.renderer.update_egui_texture_from_wgpu_texture(
+                            &gfx.gpu.device,
+                            view,
+                            wgpu::FilterMode::Nearest,
+                            id,
+                        );
+                        id
+                    }
+                    None => d.gfx.renderer.register_native_texture(
+                        &gfx.gpu.device,
+                        view,
+                        wgpu::FilterMode::Nearest,
+                    ),
+                };
+                d.viewport_texture = Some((id, generation));
+                swapped = Some(viewport.texture_id.replace(id));
+            }
+            let input = d.gfx.egui_state.take_egui_input(&d.gfx.window);
+            let ui_state = &mut self.ui;
+            let state = &mut self.state;
+            let tab = d.tab;
+            let output = d.gfx.egui.run_ui(input, |ui| {
+                ui_state.show_window(ui, state, viewport, tab);
+            });
+            if let Some(main_id) = swapped {
+                viewport.texture_id = main_id;
+            }
+            d.gfx.paint(&gfx.gpu, output);
+        }
+    }
+
+    /// Applique les demandes de l'interface (écran suivant, premier plan).
+    fn handle_window_requests(&mut self) {
+        let Some(gfx) = &self.gfx else { return };
+        for request in std::mem::take(&mut self.ui.window_requests) {
+            match request {
+                WindowRequest::MoveToScreen { tab, step } => {
+                    let window = match tab {
+                        None => Some(&gfx.main.window),
+                        Some(t) => self
+                            .detached
+                            .iter()
+                            .find(|d| d.tab == t)
+                            .map(|d| &d.gfx.window),
+                    };
+                    if let Some(window) = window {
+                        let name = move_to_screen(window, step);
+                        self.state.say(editor::state::Severity::Info, name);
+                    }
+                }
+                WindowRequest::Focus(t) => {
+                    if let Some(d) = self.detached.iter().find(|d| d.tab == t) {
+                        d.gfx.window.focus_window();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Clavier : va au jeu pendant la lecture quand la souris est sur le viewport.
+    fn key_event(&mut self, key: &winit::event::KeyEvent, wants_keyboard: bool) {
+        let pressed = key.state == ElementState::Pressed;
+        let to_game =
+            self.state.mode() == PlayMode::Playing && self.ui.game_focus && !wants_keyboard;
+        if to_game || !pressed {
+            self.state.game_io.handle_key_event(key);
+            client::keys::apply_key(&mut self.state.engine.world, &key.logical_key, pressed);
+        }
+    }
+
+    /// Événement d'une fenêtre de panneau détaché.
+    fn detached_event(&mut self, index: usize, event: &WindowEvent) {
+        let Some(gfx) = &self.gfx else { return };
+        let d = &mut self.detached[index];
+        let response = d.gfx.egui_state.on_window_event(&d.gfx.window, event);
+        let wants_keyboard = d.gfx.egui.egui_wants_keyboard_input();
+        match event {
+            // Fermer la fenêtre ramène le panneau dans l'éditeur.
+            WindowEvent::CloseRequested => {
+                let tab = d.tab;
+                self.ui.attach(tab);
+            }
+            WindowEvent::Resized(size) => d.gfx.resize(&gfx.gpu, size.width, size.height),
+            WindowEvent::KeyboardInput { event: key, .. } => {
+                let key = key.clone();
+                self.key_event(&key, wants_keyboard);
+            }
+            _ => {}
+        }
+        if response.repaint
+            && let Some(d) = self.detached.get(index)
+        {
+            d.gfx.window.request_redraw();
+        }
+    }
+
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let (Some(gfx), Some(viewport)) = (&mut self.gfx, &mut self.viewport) else {
             return;
@@ -142,7 +307,7 @@ impl App {
             let _s = profiler.scope("rendu");
             viewport.render(
                 &gfx.gpu,
-                &mut gfx.renderer,
+                &mut gfx.main.renderer,
                 &mut self.state.engine,
                 self.ui.viewport_pixels,
             )
@@ -153,13 +318,17 @@ impl App {
         profiler.record_gpu(viewport.gpu_frame_ms());
         {
             let _s = profiler.scope("interface");
-            let input = gfx.egui_state.take_egui_input(&gfx.window);
+            let main = &mut gfx.main;
+            let input = main.egui_state.take_egui_input(&main.window);
             let ui_state = &mut self.ui;
             let state = &mut self.state;
-            let output = gfx
+            let output = main
                 .egui
                 .run_ui(input, |ui| ui_state.show(ui, state, viewport));
-            gfx.paint(output);
+            main.paint(&gfx.gpu, output);
+            self.sync_windows(event_loop);
+            self.draw_detached();
+            self.handle_window_requests();
         }
         profiler.end_frame();
         if self
@@ -170,6 +339,80 @@ impl App {
             event_loop.exit();
         }
     }
+}
+
+/// Ouvre la fenêtre d'un panneau détaché : sur un autre écran que la fenêtre principale
+/// s'il y en a un, sinon décalée devant elle.
+fn open_detached(
+    event_loop: &ActiveEventLoop,
+    gfx: &Gfx,
+    tab: Tab,
+    rank: usize,
+) -> Result<Detached> {
+    let main = &gfx.main.window;
+    let size = if tab == Tab::Viewport {
+        LogicalSize::new(960.0, 600.0)
+    } else {
+        LogicalSize::new(480.0, 640.0)
+    };
+    let mut attributes = Window::default_attributes()
+        .with_title(format!("{} — {}", se_core::ENGINE_NAME, tab.title()))
+        .with_inner_size(size);
+    let current = main.current_monitor();
+    let other = event_loop
+        .available_monitors()
+        .find(|m| Some(m) != current.as_ref());
+    let offset = 40 * (rank as i32 + 1);
+    if let Some(monitor) = other {
+        let p = monitor.position();
+        attributes = attributes.with_position(PhysicalPosition::new(p.x + offset, p.y + offset));
+    } else if let Ok(p) = main.outer_position() {
+        attributes = attributes.with_position(PhysicalPosition::new(p.x + offset, p.y + offset));
+    }
+    let window = Arc::new(
+        event_loop
+            .create_window(attributes)
+            .context("création de la fenêtre impossible")?,
+    );
+    let gfx = gfx.open_window(window)?;
+    Ok(Detached {
+        tab,
+        gfx,
+        viewport_texture: None,
+    })
+}
+
+/// Envoie `window` sur l'écran suivant (`step` = 1) ou précédent (-1), en gardant sa place
+/// relative dans l'écran. Renvoie un message pour la console.
+fn move_to_screen(window: &Window, step: i32) -> String {
+    let monitors: Vec<_> = window.available_monitors().collect();
+    if monitors.len() < 2 {
+        return format!(
+            "un seul écran détecté ({}) : rien à déplacer",
+            monitors.len()
+        );
+    }
+    let current = window.current_monitor();
+    let index = current
+        .as_ref()
+        .and_then(|c| monitors.iter().position(|m| m == c))
+        .unwrap_or(0);
+    let n = monitors.len() as i32;
+    let target = &monitors[(index as i32 + step).rem_euclid(n) as usize];
+    let (from, pos) = match (current.as_ref(), window.outer_position()) {
+        (Some(c), Ok(p)) => (c.position(), p),
+        _ => (PhysicalPosition::new(0, 0), PhysicalPosition::new(40, 40)),
+    };
+    let to = target.position();
+    let x = to.x + (pos.x - from.x).max(0).min(target.size().width as i32 / 2);
+    let y = to.y + (pos.y - from.y).max(0).min(target.size().height as i32 / 2);
+    window.set_outer_position(PhysicalPosition::new(x, y));
+    format!(
+        "fenêtre envoyée sur l'écran {} / {}{}",
+        (index as i32 + step).rem_euclid(n) + 1,
+        n,
+        target.name().map(|s| format!(" ({s})")).unwrap_or_default()
+    )
 }
 
 fn viewport_set_clear(viewport: &mut Viewport, color: [f64; 4]) {
@@ -187,33 +430,23 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let Some(gfx) = &mut self.gfx else { return };
-        let response = gfx.egui_state.on_window_event(&gfx.window, &event);
+        if id != gfx.main.window.id() {
+            if let Some(index) = self.detached.iter().position(|d| d.gfx.window.id() == id) {
+                self.detached_event(index, &event);
+            }
+            return;
+        }
+        let main = &mut gfx.main;
+        let response = main.egui_state.on_window_event(&main.window, &event);
         let repaint = response.repaint;
-        let wants_keyboard = gfx.egui.egui_wants_keyboard_input();
+        let wants_keyboard = main.egui.egui_wants_keyboard_input();
         match &event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => {
-                if let Some(gfx) = &mut self.gfx {
-                    gfx.resize(size.width, size.height);
-                }
-            }
+            WindowEvent::Resized(size) => gfx.main.resize(&gfx.gpu, size.width, size.height),
             WindowEvent::RedrawRequested => self.frame(event_loop),
-            WindowEvent::KeyboardInput { event: key, .. } => {
-                let pressed = key.state == ElementState::Pressed;
-                // Pendant la lecture, le clavier va au jeu quand la souris est sur le viewport.
-                let to_game =
-                    self.state.mode() == PlayMode::Playing && self.ui.game_focus && !wants_keyboard;
-                if to_game || !pressed {
-                    self.state.game_io.handle_key_event(key);
-                    client::keys::apply_key(
-                        &mut self.state.engine.world,
-                        &key.logical_key,
-                        pressed,
-                    );
-                }
-            }
+            WindowEvent::KeyboardInput { event: key, .. } => self.key_event(key, wants_keyboard),
             WindowEvent::Focused(false) => {
                 client::keys::release_all(&mut self.state.engine.world);
                 self.state.game_io.release_all(&mut self.state.engine.world);
@@ -221,13 +454,13 @@ impl ApplicationHandler for App {
             _ => {}
         }
         if repaint && let Some(gfx) = &self.gfx {
-            gfx.window.request_redraw();
+            gfx.main.window.request_redraw();
         }
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
         if let Some(gfx) = &self.gfx {
-            gfx.window.request_redraw();
+            gfx.main.window.request_redraw();
         }
     }
 }
@@ -277,6 +510,7 @@ fn main() -> Result<()> {
         ui: EditorUi::default(),
         gfx: None,
         viewport: None,
+        detached: Vec::new(),
         last: now,
         started: now,
         error: None,

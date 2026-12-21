@@ -6,20 +6,29 @@ use anyhow::{Context, Result};
 use se_render::GpuContext;
 use winit::window::Window;
 
-/// Surface, GPU et intégration egui.
-pub struct Gfx {
+/// Une fenêtre du système : surface wgpu et intégration egui (contexte egui propre).
+///
+/// La fenêtre principale et chaque panneau détaché sur un autre écran (phase 57) en ont une ;
+/// toutes partagent le même [`GpuContext`].
+pub struct WindowGfx {
     /// Fenêtre.
     pub window: Arc<Window>,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
-    /// Contexte GPU partagé avec le viewport.
-    pub gpu: GpuContext,
-    /// Contexte egui.
+    /// Contexte egui de cette fenêtre.
     pub egui: egui::Context,
     /// Entrées winit → egui.
     pub egui_state: egui_winit::State,
     /// Rendu egui.
     pub renderer: egui_wgpu::Renderer,
+}
+
+/// GPU partagé et fenêtre principale de l'éditeur.
+pub struct Gfx {
+    /// Contexte GPU partagé avec le viewport et les fenêtres détachées.
+    pub gpu: GpuContext,
+    /// Fenêtre principale.
+    pub main: WindowGfx,
 }
 
 impl Gfx {
@@ -33,6 +42,30 @@ impl Gfx {
             .create_surface(window.clone())
             .context("création de la surface impossible")?;
         let gpu = pollster::block_on(GpuContext::from_instance(instance, Some(&surface)))?;
+        let main = WindowGfx::with_surface(window, surface, &gpu)?;
+        Ok(Self { gpu, main })
+    }
+
+    /// Ouvre une fenêtre de plus sur le même GPU (panneau détaché).
+    ///
+    /// # Errors
+    /// Surface impossible à créer ou non prise en charge par le GPU.
+    pub fn open_window(&self, window: Arc<Window>) -> Result<WindowGfx> {
+        let surface = self
+            .gpu
+            .instance
+            .create_surface(window.clone())
+            .context("création de la surface impossible")?;
+        WindowGfx::with_surface(window, surface, &self.gpu)
+    }
+}
+
+impl WindowGfx {
+    fn with_surface(
+        window: Arc<Window>,
+        surface: wgpu::Surface<'static>,
+        gpu: &GpuContext,
+    ) -> Result<Self> {
         let size = window.inner_size();
         let mut config = surface
             .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
@@ -63,7 +96,6 @@ impl Gfx {
             window,
             surface,
             config,
-            gpu,
             egui,
             egui_state,
             renderer,
@@ -71,17 +103,17 @@ impl Gfx {
     }
 
     /// Redimensionne la surface.
-    pub fn resize(&mut self, width: u32, height: u32) {
+    pub fn resize(&mut self, gpu: &GpuContext, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
         }
         self.config.width = width;
         self.config.height = height;
-        self.surface.configure(&self.gpu.device, &self.config);
+        self.surface.configure(&gpu.device, &self.config);
     }
 
     /// Dessine la sortie d'egui et présente l'image.
-    pub fn paint(&mut self, mut output: egui::FullOutput) {
+    pub fn paint(&mut self, gpu: &GpuContext, mut output: egui::FullOutput) {
         self.egui_state
             .handle_platform_output(&self.window, std::mem::take(&mut output.platform_output));
         let ppp = output.pixels_per_point;
@@ -91,22 +123,22 @@ impl Gfx {
         for (id, deltas) in output.textures_delta.set.drain() {
             for delta in &deltas {
                 self.renderer
-                    .update_texture(&self.gpu.device, &self.gpu.queue, id, delta);
+                    .update_texture(&gpu.device, &gpu.queue, id, delta);
             }
         }
         let to_free: Vec<egui::TextureId> = output.textures_delta.free.drain().collect();
-        self.draw(&jobs, ppp);
+        self.draw(gpu, &jobs, ppp);
         for id in &to_free {
             self.renderer.free_texture(id);
         }
     }
 
-    fn draw(&mut self, jobs: &[egui::ClippedPrimitive], ppp: f32) {
+    fn draw(&mut self, gpu: &GpuContext, jobs: &[egui::ClippedPrimitive], ppp: f32) {
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f)
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.gpu.device, &self.config);
+                self.surface.configure(&gpu.device, &self.config);
                 return;
             }
             _ => return,
@@ -118,19 +150,14 @@ impl Gfx {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point: ppp,
         };
-        let mut encoder = self
-            .gpu
+        let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("editor.egui"),
             });
-        let extra = self.renderer.update_buffers(
-            &self.gpu.device,
-            &self.gpu.queue,
-            &mut encoder,
-            jobs,
-            &screen,
-        );
+        let extra =
+            self.renderer
+                .update_buffers(&gpu.device, &gpu.queue, &mut encoder, jobs, &screen);
         {
             let bg = crate::theme::color::APP_BG;
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -157,10 +184,9 @@ impl Gfx {
             let mut pass = pass.forget_lifetime();
             self.renderer.render(&mut pass, jobs, &screen);
         }
-        self.gpu
-            .queue
+        gpu.queue
             .submit(extra.into_iter().chain([encoder.finish()]));
         self.window.pre_present_notify();
-        self.gpu.queue.present(frame);
+        gpu.queue.present(frame);
     }
 }
