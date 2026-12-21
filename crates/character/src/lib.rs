@@ -9,6 +9,8 @@
 //! - [`Cloth`] : réglage d'un vêtement simulé (calcul dans `se_cloth`, côté client).
 //! - [`Figure`] (phase 77) : personnage réaliste (morphologie, visage, peau, cheveux par
 //!   mèches, yeux, dents, LOD), créé aussi depuis une description en français.
+//! - Miroir (phase 78) : capture faciale locale depuis une vidéo, une webcam ou la voix seule
+//!   ([`FaceTracker`], [`analyze_voice`]), clip `.seface` ([`FaceClip`]), [`FaceCapture`].
 
 mod catalog;
 mod character;
@@ -16,6 +18,7 @@ mod cloth;
 mod error;
 mod figure;
 mod lipsync;
+mod mirror;
 
 pub use catalog::{CATALOG_DIR, CATALOG_VERSION, Catalog, PartInfo, REQUIRED_SLOTS, SLOTS};
 pub use character::{
@@ -30,12 +33,16 @@ pub use figure::{
     Makeup, OUTFIT_SLOTS, Skin, Teeth,
 };
 pub use lipsync::{LipSync, Viseme, VisemeKey, advance_lipsync, phonemes_fr};
+pub use mirror::{
+    CHANNELS, FACE_CHANNELS, FACE_CLIP_EXTENSION, FACE_CLIP_VERSION, FaceCapture, FaceClip,
+    FaceTracker, VOICE_FPS, VideoFrame, advance_face_capture, analyze_voice, combine,
+};
 
 use se_core::Engine;
 use se_ecs::{ComponentRegistry, EcsError};
 
-/// Enregistre « Character », « LipSync », « Cloth » et « Figure » dans le registre (scènes,
-/// MCP).
+/// Enregistre « Character », « LipSync », « Cloth », « Figure » et « FaceCapture » dans le
+/// registre (scènes, MCP).
 ///
 /// # Errors
 /// [`EcsError::DuplicateName`] si déjà enregistrés.
@@ -43,7 +50,8 @@ pub fn register_character_components(registry: &mut ComponentRegistry) -> Result
     registry.register::<Character>("Character")?;
     registry.register::<LipSync>("LipSync")?;
     registry.register::<Cloth>("Cloth")?;
-    registry.register::<Figure>("Figure")
+    registry.register::<Figure>("Figure")?;
+    registry.register::<FaceCapture>("FaceCapture")
 }
 
 /// Installe les personnages : composants + système à pas fixe du lip sync.
@@ -52,7 +60,7 @@ pub fn register_character_components(registry: &mut ComponentRegistry) -> Result
 /// Voir [`register_character_components`].
 pub fn install_character(engine: &mut Engine) -> Result<(), EcsError> {
     register_character_components(&mut engine.registry)?;
-    engine.add_fixed_systems(advance_lipsync);
+    engine.add_fixed_systems((advance_lipsync, advance_face_capture));
     Ok(())
 }
 
