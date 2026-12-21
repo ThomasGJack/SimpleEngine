@@ -5087,9 +5087,14 @@ name = "se_mods"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bevy_ecs",
  "ed25519-dalek",
  "getrandom 0.2.17",
+ "mlua",
  "se_build",
+ "se_core",
+ "se_ecs",
+ "se_script",
  "semver",
  "serde",
  "serde_json",
@@ -5223,6 +5228,7 @@ dependencies = [
 name = "se_render"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "bytemuck",
  "glam 0.34.3",
