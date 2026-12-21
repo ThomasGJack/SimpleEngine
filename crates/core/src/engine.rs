@@ -78,7 +78,7 @@ fn stage_mark(world: &mut World) {
 }
 
 /// Nombre d'étapes internes du tick avant les étapes des systèmes.
-const BUILTIN_STAGES: usize = 2;
+const BUILTIN_STAGES: usize = 3;
 
 /// Monde ECS et boucle logique à pas fixe.
 ///
@@ -104,6 +104,8 @@ pub struct Engine {
     stage_allocs: Vec<AllocCounters>,
     /// Requête de l'étape `advance_environment`, gardée (créer une requête alloue).
     env_query: Option<(WorldId, QueryState<&'static mut se_ecs::Environment>)>,
+    /// Requêtes et tampons du LOD de simulation (phase 99).
+    sim_lod: crate::SimLodCache,
 }
 
 impl Engine {
@@ -130,7 +132,11 @@ impl Engine {
             stage_times: Vec::new(),
             stage_allocs: Vec::new(),
             env_query: None,
+            sim_lod: crate::SimLodCache::default(),
         };
+        // LOD de simulation (phase 99) : réglable depuis les scènes et le MCP.
+        let _ = engine.registry.register::<crate::SimLod>("SimLod");
+        let _ = engine.registry.register::<crate::SimViewer>("SimViewer");
         // Animations squelettiques : temps avancé à pas fixe (no-op sans `Animator`).
         engine.add_fixed_systems(crate::animation::advance_animators);
         Ok(engine)
@@ -221,11 +227,18 @@ impl Engine {
                 env.advance(dt);
             }
         }
+        let t2 = Instant::now();
+        self.stage_times.push(t2 - t1);
+        let alloc_env = alloc_counters();
+        if probe {
+            self.stage_allocs.push(alloc_env.since(alloc_t1));
+        }
+        self.sim_lod.update(&mut self.world);
         let start = Instant::now();
-        self.stage_times.push(start - t1);
+        self.stage_times.push(start - t2);
         let alloc_t2 = alloc_counters();
         if probe {
-            self.stage_allocs.push(alloc_t2.since(alloc_t1));
+            self.stage_allocs.push(alloc_t2.since(alloc_env));
         }
         match self.world.get_resource_mut::<StageClock>() {
             Some(mut clock) => {
@@ -262,6 +275,7 @@ impl Engine {
             self.stage_names = vec![
                 "snapshot_previous_transforms".to_owned(),
                 "advance_environment".to_owned(),
+                "sim_lod".to_owned(),
             ];
             self.stage_names.extend(self.stage_labels());
         }
@@ -365,10 +379,14 @@ mod tests {
         let report = engine.tick_profile().report();
         let names: Vec<&str> = report.stages.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(
-            names[..2],
-            ["snapshot_previous_transforms", "advance_environment"]
+            names[..3],
+            [
+                "snapshot_previous_transforms",
+                "advance_environment",
+                "sim_lod"
+            ]
         );
-        let mut systems = names[2..].to_vec();
+        let mut systems = names[3..].to_vec();
         systems.sort_unstable();
         assert_eq!(systems, ["advance_animators", "move_right"]);
         assert_eq!(report.ticks, 5);
@@ -377,7 +395,7 @@ mod tests {
         // Étape ajoutée après coup : nommée au tick suivant.
         engine.add_fixed_systems(move_right);
         engine.tick();
-        assert_eq!(engine.tick_profile().report().stages.len(), 5);
+        assert_eq!(engine.tick_profile().report().stages.len(), 6);
     }
 
     #[test]

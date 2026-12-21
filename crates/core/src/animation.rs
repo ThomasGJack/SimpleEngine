@@ -8,10 +8,17 @@ use crate::FixedStep;
 
 /// Système à pas fixe : `time += dt × speed` pour chaque [`Animator`].
 /// Installé par défaut par [`crate::Engine::new`].
-pub fn advance_animators(step: Res<FixedStep>, mut animators: Query<&mut Animator>) {
-    for mut animator in &mut animators {
-        if animator.speed != 0.0 {
-            animator.time += step.0 * animator.speed;
+///
+/// Phase 99 : une entité avec [`crate::SimLod`] n'avance qu'à ses ticks, du temps écoulé
+/// depuis son dernier passage.
+pub fn advance_animators(
+    step: Res<FixedStep>,
+    mut animators: Query<(&mut Animator, Option<&crate::SimLod>)>,
+) {
+    for (mut animator, lod) in &mut animators {
+        let ticks = crate::sim_ticks(lod);
+        if animator.speed != 0.0 && ticks > 0 {
+            animator.time += step.0 * ticks as f32 * animator.speed;
         }
     }
 }
