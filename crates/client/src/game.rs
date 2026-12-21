@@ -74,12 +74,18 @@ impl GameSource {
         })
     }
 
-    /// `data.sepak` à côté de l'exécutable, s'il existe (jeu distribué).
+    /// `data.sepak` à côté de l'exécutable, s'il existe (jeu distribué) ; sur macOS, dans
+    /// `../Resources` du paquet `.app` (phase 61).
     #[must_use]
     pub fn pak_next_to_exe() -> Option<PathBuf> {
         let exe = std::env::current_exe().ok()?;
-        let pak = exe.parent()?.join(DIST_PAK_NAME);
-        pak.is_file().then_some(pak)
+        let dir = exe.parent()?;
+        [
+            dir.join(DIST_PAK_NAME),
+            dir.join("../Resources").join(DIST_PAK_NAME),
+        ]
+        .into_iter()
+        .find(|pak| pak.is_file())
     }
 
     /// Phase 86 : pose les mods de `mods_dir` (défaut : `mods/` à côté de l'exe) sur les
