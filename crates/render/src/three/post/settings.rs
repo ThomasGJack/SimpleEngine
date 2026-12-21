@@ -478,6 +478,39 @@ impl Default for Lueur {
     }
 }
 
+/// Phase 71 — Myriade : des milliers de lumières ponctuelles (grappes), ombres par lancer de
+/// rayons dans le champ de Lueur pour celles qui n'ont pas de cubemap d'ombre.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Myriade {
+    /// Actif (sinon les 8 premières lumières seulement, comme la phase 20).
+    pub enabled: bool,
+    /// Rayons d'ombre par pixel (0 à 4 ; 0 = pas d'ombre par rayon).
+    pub shadow_rays: u32,
+    /// Pas de marche par rayon (8 à 64).
+    pub ray_steps: u32,
+    /// Lumières visées tirées au sort (débruitées par le TAA) ; sans TAA, les plus fortes.
+    pub stochastic: bool,
+    /// Lumières les plus importantes ombrées par cubemap (0 à 16) ; les autres par rayons.
+    pub shadow_maps: u32,
+    /// Rayons en demi-résolution horizontale (un pixel sur deux trace, son voisin reprend
+    /// sa visibilité ; les bords d'objets tracent toujours).
+    pub half_res: bool,
+}
+
+impl Default for Myriade {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            shadow_rays: 0,
+            ray_steps: 16,
+            stochastic: false,
+            shadow_maps: 4,
+            half_res: true,
+        }
+    }
+}
+
 /// Sonde de réflexion (cubemap de la scène, mise à jour en continu).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -630,6 +663,8 @@ pub struct PostSettings {
     pub lueur: Lueur,
     /// Ray tracing matériel complet (phase 104).
     pub ray_tracing: RayTracingSettings,
+    /// Milliers de lumières ombrées Myriade (phase 71).
+    pub myriade: Myriade,
 }
 
 impl Default for PostSettings {
@@ -639,7 +674,7 @@ impl Default for PostSettings {
 }
 
 /// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
-pub const EFFECT_NAMES: [&str; 17] = [
+pub const EFFECT_NAMES: [&str; 18] = [
     "exposure",
     "bloom",
     "color_grading",
@@ -657,6 +692,7 @@ pub const EFFECT_NAMES: [&str; 17] = [
     "reflections",
     "lueur",
     "ray_tracing",
+    "myriade",
 ];
 
 impl PostSettings {
@@ -689,6 +725,7 @@ impl PostSettings {
             reflections: Reflections::default(),
             lueur: Lueur::default(),
             ray_tracing: RayTracingSettings::default(),
+            myriade: Myriade::default(),
         };
         match quality {
             Quality::Low => Self {
@@ -706,6 +743,11 @@ impl PostSettings {
                 ..base
             },
             Quality::Medium => Self {
+                myriade: Myriade {
+                    shadow_rays: 2,
+                    shadow_maps: 8,
+                    ..base.myriade
+                },
                 lueur: Lueur {
                     enabled: true,
                     ..base.lueur
@@ -738,6 +780,13 @@ impl PostSettings {
                 ray_tracing: RayTracingSettings {
                     enabled: true,
                     ..base.ray_tracing
+                },
+                myriade: Myriade {
+                    shadow_rays: 2,
+                    ray_steps: 24,
+                    stochastic: true,
+                    shadow_maps: 12,
+                    ..base.myriade
                 },
                 lueur: Lueur {
                     enabled: true,
@@ -796,6 +845,14 @@ impl PostSettings {
                     ao_samples: 4,
                     half_resolution: false,
                     ..base.ray_tracing
+                },
+                myriade: Myriade {
+                    shadow_rays: 4,
+                    ray_steps: 32,
+                    stochastic: true,
+                    shadow_maps: 16,
+                    half_res: false,
+                    ..base.myriade
                 },
                 lueur: Lueur {
                     enabled: true,
@@ -932,6 +989,9 @@ impl PostSettings {
         rt.ao_samples = rt.ao_samples.clamp(1, 8);
         rt.path_bounces = rt.path_bounces.min(8);
         rt.path_max_samples = rt.path_max_samples.clamp(16, 16384);
+        s.myriade.shadow_rays = s.myriade.shadow_rays.min(4);
+        s.myriade.ray_steps = s.myriade.ray_steps.clamp(8, 64);
+        s.myriade.shadow_maps = s.myriade.shadow_maps.min(16);
         s
     }
 }
@@ -977,6 +1037,21 @@ mod tests {
         assert_eq!(s.msaa, 4);
         assert_eq!(s.bloom.levels, 7);
         assert_eq!(s.ssr.steps, 8);
+    }
+
+    #[test]
+    fn myriade_rays_grow_with_quality_and_are_bounded() {
+        assert!(PostSettings::preset(Quality::Low).myriade.enabled);
+        assert_eq!(PostSettings::preset(Quality::Low).myriade.shadow_rays, 0);
+        assert_eq!(PostSettings::preset(Quality::Medium).myriade.shadow_rays, 2);
+        assert!(!PostSettings::preset(Quality::Medium).myriade.stochastic);
+        assert!(PostSettings::preset(Quality::High).myriade.stochastic);
+        let mut s = PostSettings::default();
+        s.myriade.shadow_rays = 99;
+        s.myriade.ray_steps = 1;
+        let s = s.sanitized();
+        assert_eq!((s.myriade.shadow_rays, s.myriade.ray_steps), (4, 8));
+        assert!(serde_json::from_str::<Myriade>(r#"{"rayons": 2}"#).is_err());
     }
 
     #[test]

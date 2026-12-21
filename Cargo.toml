@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/mods", "crates/color"]
+members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/mods", "crates/color", "crates/debug", "crates/store", "crates/community", "crates/launcher"]
 
 [workspace.package]
 version = "0.1.0"
@@ -31,6 +31,7 @@ se_assets = { path = "crates/assets" }
 se_pixel = { path = "crates/pixel" }
 se_build = { path = "crates/build" }
 se_platform = { path = "crates/platform" }
+se_debug = { path = "crates/debug" }
 se_character = { path = "crates/character" }
 se_cloth = { path = "crates/cloth" }
 se_chat = { path = "crates/chat" }
@@ -59,6 +60,8 @@ se_xr = { path = "crates/xr" }
 se_shader = { path = "crates/shader" }
 se_vcs = { path = "crates/vcs" }
 se_collab = { path = "crates/collab" }
+se_store = { path = "crates/store" }
+se_community = { path = "crates/community" }
 se_mods = { path = "crates/mods" }
 
 # Phase 1 : fenêtre, rendu, maths, images
@@ -128,6 +131,10 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 # Phase 14 : pixel art (import Aseprite)
 asefile = "0.3"
 
+# Phase 63 : profilage Tracy (optionnel, feature `tracy` de se_debug)
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+tracing-tracy = "0.12"
 # Phase 64 : langue de l'interface du système (Windows, macOS ; Linux par variables d'environnement)
 sys-locale = "0.3"
 # Phase 35 (paquets réseau) et 60 (pipeline d'assets : KTX2, archives, PSD) : zstd

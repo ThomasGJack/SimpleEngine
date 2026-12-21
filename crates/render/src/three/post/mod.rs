@@ -12,7 +12,7 @@ mod settings;
 
 pub use settings::{
     AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
-    Lueur, LueurMode, MotionBlur, PostSettings, Quality, RayTracingSettings, Reflections,
+    Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality, RayTracingSettings, Reflections,
     ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
 };
 
