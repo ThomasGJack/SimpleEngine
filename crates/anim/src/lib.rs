@@ -41,7 +41,8 @@ pub use blend_tree::{weights_1d, weights_2d};
 pub use emote::Emote;
 pub use error::AnimError;
 pub use eval::{
-    PoseResult, entity_joint_positions, entity_palette, evaluate_entity, has_advanced_anim,
+    PoseResult, advanced_anim_entities, entity_joint_positions, entity_palette, evaluate_entity,
+    has_advanced_anim,
 };
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
 pub use graph::{

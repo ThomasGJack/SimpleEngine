@@ -672,7 +672,7 @@ Tests : unitaires + `crates/tilemap/tests/data/village.tmx` / `.tsx`.
 | `emote` | `crates/anim/src/emote.rs` | `Emote` (composant : `new`, `weight_at`) | Couche ponctuelle avec fondus, masque d'os |
 | `interaction` | `crates/anim/src/interaction.rs` | `Interaction` (composant : `handshake`, `started`, `time_at`, `hand_weight`), `HANDSHAKE`, `GRIP_GAP`, `yaw_facing`, `step_interactions` (serveur), `sync_interaction_clock` (client), `apply_hand_ik` | Interactions à deux décidées par le serveur, temps synchronisé par le tick |
 | `assets` | `crates/anim/src/assets.rs` | `AnimAssets` (ressource : `new`, `root`, `skeleton`, `clip` (dont `autre.glb#clip` reciblé), `graph`, `refresh`, `insert_skeleton`, `insert_graph`, `clear`) | Cache paresseux, graphes relus à chaud |
-| `eval` | `crates/anim/src/eval.rs` | `evaluate_entity`, `entity_palette`, `entity_joint_positions`, `has_advanced_anim`, `PoseResult` (`palette`, `position`) | Pose finale : base (interaction / graphe / `Animator`) → émote → IK mains → IK pieds → ragdoll |
+| `eval` | `crates/anim/src/eval.rs` | `evaluate_entity`, `entity_palette`, `entity_joint_positions`, `has_advanced_anim`, `advanced_anim_entities` (phase 65 : toutes les entités concernées en une requête), `PoseResult` (`palette`, `position`) | Pose finale : base (interaction / graphe / `Animator`) → émote → IK mains → IK pieds → ragdoll |
 | `system` | `crates/anim/src/system.rs` | `install_anim`, `register_anim_components`, `anim_step` (système exclusif), `advance_local` (client réseau), `AnimSettings` (`authority`) | Installation et pas fixe |
 | `error` | `crates/anim/src/error.rs` | `AnimError` | « clip « x » introuvable dans « m.glb » ; clips existants : … » |
 

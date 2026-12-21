@@ -60,6 +60,25 @@ pub fn has_advanced_anim(entity: &EntityRef<'_>) -> bool {
         || entity.contains::<ActiveRagdoll>()
 }
 
+/// Entités qui ont une animation avancée (voir [`has_advanced_anim`]), en une requête :
+/// bien plus rapide que de tester chaque entité d'une grande scène.
+pub fn advanced_anim_entities(
+    world: &mut bevy_ecs::world::World,
+) -> std::collections::HashSet<bevy_ecs::entity::Entity> {
+    use bevy_ecs::query::{Or, With};
+    world
+        .query_filtered::<bevy_ecs::entity::Entity, Or<(
+            With<AnimGraph>,
+            With<Emote>,
+            With<FootIk>,
+            With<Ragdoll>,
+            With<Interaction>,
+            With<ActiveRagdoll>,
+        )>>()
+        .iter(world)
+        .collect()
+}
+
 /// Animation de base + émote, sans IK. `extra` : secondes d'avance (interpolation).
 pub(crate) fn base_pose(
     assets: &AnimAssets,

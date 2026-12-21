@@ -17,6 +17,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - Phase 69 — mini vies livrées dans le jeu : ressource officielle `mini-vie` (PNJ avec besoins, routine apprise, déplacements et dialogues), cerveaux et modèles de dialogue embarqués dans le `.sepak` (`resources` dans le `.seproj`) et remplaçables à chaud (`brain.reload`, `talk.reload`, `restart <ressource>`), apprentissage pendant la partie borné (section `[brain_learning]` du `.seserver`, désactivé par défaut, retour au cerveau gelé en un clic), détection de machine faible (modèle micro, petit ou dialogues écrits), banc d'essai `brain_bench` (outil MCP, éditeur, exemple), jeu de démo `examples/mini-vie` et guide « Créer sa première mini IA en 10 minutes ».
 
 ### Modifié
+- Rendu 3D : la préparation de chaque image lit les `Model3d` par une requête typée en colonnes compactes au lieu de chercher une vingtaine de composants sur chaque entité (−30 % de temps processeur par image dans la démo ville RP, 46 000 pièces). `ComponentRegistry::has_any` teste la présence d'un composant sans le sérialiser.
 - Les mini IA locales (bloc Q) prennent le nom de marque **Instinct** : panneau « Instinct » dans l'éditeur, groupe « Instinct » dans le catalogue MCP, docs et wiki. Le code ne change pas (`se_brain`, `brain_*`, `talk_*`).
 
 ## [0.1.0] - 2026-12-20

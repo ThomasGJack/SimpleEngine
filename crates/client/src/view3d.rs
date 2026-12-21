@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
-use se_core::{interpolated_transform3d, scene_entities};
+use se_core::interpolated_transform3d;
 use se_ecs::{
     Animator, Billboard, BillboardMode, ComponentRegistry, Model3d, RenderInfo, RenderQuality,
     RenderSettings, ScatterField, Transform3d,
@@ -574,55 +574,118 @@ where
         .map_or(0.05, |s| s.0);
     scene.time = time;
     let mut light_found = false;
-    for entity in scene_entities(world, registry) {
+    // Chemin rapide (phase 65) : les `Model3d` sont lus par une requête typée, sans chercher
+    // une vingtaine de composants rares sur chaque entité (≈ 450 ns par entité : 23 ms par
+    // image pour une ville de 50 000 pièces). Même ordre qu'avant : celui de la scène.
+    let advanced = se_anim::advanced_anim_entities(world);
+    // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
+    // animations, rares dans une grande scène, sont rangés à part.
+    let mut order: Vec<((u64, u32), u32)> = Vec::new();
+    let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32)> = Vec::new();
+    let mut extras: Vec<ModelExtras> = Vec::new();
+    {
+        let mut q = world.query::<(
+            Entity,
+            Option<&se_core::SceneOrder>,
+            &Model3d,
+            Option<&Transform3d>,
+            Option<&se_core::PreviousTransform3d>,
+            Option<&se_ecs::Material3d>,
+            Option<&Animator>,
+        )>();
+        let count = q.iter(world).len();
+        order.reserve(count);
+        rows.reserve(count);
+        // Cache local chemin → modèle au hachage rapide (FNV).
+        let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
+            HashMap::default();
+        for (entity, scene_order, model, current, previous, material, animator) in q.iter(world) {
+            let transform = match (current, previous) {
+                (Some(c), Some(p)) => p.0.lerp(c, alpha.clamp(0.0, 1.0)),
+                (Some(c), None) => *c,
+                _ => Transform3d::default(),
+            };
+            let id = match ids.get(model.model.as_str()) {
+                Some(id) => *id,
+                None => {
+                    let id = models.get_or_load(&model.model, load)?;
+                    ids.insert(model.model.as_str(), id);
+                    id
+                }
+            };
+            let extra = if material.is_some() || animator.is_some() {
+                extras.push(ModelExtras {
+                    material: material
+                        .map(|m| (crate::effects3d::material_override(m), m.shader.clone())),
+                    animator: animator.map(|a| (a.clip.clone(), a.time, a.speed, a.looping)),
+                });
+                (extras.len() - 1) as u32
+            } else {
+                u32::MAX
+            };
+            order.push((
+                (scene_order.map_or(u64::MAX, |o| o.0), entity.index_u32()),
+                rows.len() as u32,
+            ));
+            rows.push((entity, id, transform, model.tint, extra));
+        }
+    }
+    order.sort_unstable_by_key(|o| o.0);
+    let extra_time = alpha.clamp(0.0, 1.0) * step;
+    scene.instances.reserve(order.len());
+    scene.entities.reserve(order.len());
+    for (_, row) in order {
+        let (entity, id, transform, tint, extra) = rows[row as usize];
+        let mut extra = extras.get_mut(extra as usize).map(std::mem::take);
+        let matrix = transform.matrix();
+        // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
+        let joints = if advanced.contains(&entity) {
+            se_anim::entity_palette(world, entity, extra_time, Some(matrix))
+                .filter(|p| !p.is_empty())
+                .and_then(|p| {
+                    let start = u32::try_from(scene.joint_palette.len()).ok()?;
+                    let count = u32::try_from(p.len()).ok()?;
+                    scene.joint_palette.extend(p);
+                    Some([start, count])
+                })
+        } else {
+            None
+        };
+        let (material, shader) = match extra.as_mut().and_then(|e| e.material.take()) {
+            Some((m, shader)) => (Some(m), shader),
+            None => (None, None),
+        };
+        if let Some(path) = shader {
+            scene.shader_requests.push((scene.instances.len(), path));
+        }
+        scene.instances.push(ModelInstance {
+            model: id,
+            transform: matrix,
+            tint,
+            pose: None,
+            joints,
+            material,
+            morph_weights: None,
+        });
+        scene.entities.push(entity);
+        // Sans palette CPU, le GPU échantillonne l'`Animator`.
+        if joints.is_none()
+            && let Some((clip, time, speed, looping)) = extra.and_then(|e| e.animator)
+        {
+            // Temps interpolé entre deux ticks, comme les positions.
+            let time = time + extra_time * speed;
+            scene
+                .animations
+                .push((scene.instances.len() - 1, clip, time, looping));
+        }
+    }
+    // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
+    let rare = rare_entities(world, registry);
+    for entity in rare {
         let Ok(entity_ref) = world.get_entity(entity) else {
             continue;
         };
         let transform = interpolated_transform3d(&entity_ref, alpha).unwrap_or_default();
-        if let Some(model) = entity_ref.get::<Model3d>() {
-            let id = models.get_or_load(&model.model, load)?;
-            let extra = alpha.clamp(0.0, 1.0) * step;
-            // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
-            let joints = if se_anim::has_advanced_anim(&entity_ref) {
-                se_anim::entity_palette(world, entity, extra, Some(transform.matrix()))
-                    .filter(|p| !p.is_empty())
-                    .and_then(|p| {
-                        let start = u32::try_from(scene.joint_palette.len()).ok()?;
-                        let count = u32::try_from(p.len()).ok()?;
-                        scene.joint_palette.extend(p);
-                        Some([start, count])
-                    })
-            } else {
-                None
-            };
-            let material = entity_ref.get::<se_ecs::Material3d>();
-            if let Some(path) = material.and_then(|m| m.shader.clone()) {
-                scene.shader_requests.push((scene.instances.len(), path));
-            }
-            scene.instances.push(ModelInstance {
-                model: id,
-                transform: transform.matrix(),
-                tint: model.tint,
-                pose: None,
-                joints,
-                material: material.map(crate::effects3d::material_override),
-                morph_weights: None,
-            });
-            scene.entities.push(entity);
-            // Sans palette CPU, le GPU échantillonne l'`Animator`.
-            if joints.is_none()
-                && let Some(animator) = entity_ref.get::<Animator>()
-            {
-                // Temps interpolé entre deux ticks, comme les positions.
-                let time = animator.time + alpha.clamp(0.0, 1.0) * step * animator.speed;
-                scene.animations.push((
-                    scene.instances.len() - 1,
-                    animator.clip.clone(),
-                    time,
-                    animator.looping,
-                ));
-            }
-        }
         if let Some(character) = entity_ref.get::<se_character::Character>() {
             let catalog = models.catalog()?.clone();
             let mut load_part = |path: &str| models.get_or_load(path, load);
@@ -744,6 +807,65 @@ where
         scene.light = sky.light();
     }
     Ok(scene)
+}
+
+/// Matériau et animation d'un `Model3d` (rares : rangés à part pendant la collecte).
+#[derive(Default)]
+struct ModelExtras {
+    material: Option<(se_render::MaterialOverride, Option<String>)>,
+    animator: Option<(String, f32, f32, bool)>,
+}
+
+/// Hachage FNV-1a (chemins de modèles : courts, nombreux, sans risque d'attaque).
+#[derive(Default)]
+struct Fnv(u64);
+
+impl std::hash::Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = if self.0 == 0 {
+            0xcbf2_9ce4_8422_2325
+        } else {
+            self.0
+        };
+        for b in bytes {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        self.0 = h;
+    }
+}
+
+/// Entités de la scène portant un composant de rendu autre que `Model3d`, dans l'ordre de
+/// la scène (comme [`se_core::scene_entities`]).
+fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity> {
+    use bevy_ecs::query::{Or, With};
+    let mut q = world.query_filtered::<(Entity, Option<&se_core::SceneOrder>), Or<(
+        With<se_character::Character>,
+        With<Billboard>,
+        With<se_ecs::Camera3d>,
+        With<RenderSettings>,
+        With<se_ecs::ParticleEmitter>,
+        With<se_ecs::Decal3d>,
+        With<se_ecs::RenderStyle>,
+        With<se_ecs::AdvancedRendering>,
+        With<se_ecs::Environment>,
+        With<se_ecs::Water>,
+        With<se_ecs::GrassField>,
+        With<se_ecs::PointLight>,
+        With<se_ecs::ReflectionProbe>,
+        With<se_ecs::DirectionalLight>,
+    )>>();
+    let mut list: Vec<(u64, u32, Entity)> = q
+        .iter(world)
+        .map(|(e, o)| (o.map_or(u64::MAX, |o| o.0), e.index_u32(), e))
+        .collect();
+    list.retain(|(_, _, e)| registry.has_any(world, *e));
+    list.sort_unstable();
+    list.into_iter().map(|(_, _, e)| e).collect()
 }
 
 fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Camera3d {
