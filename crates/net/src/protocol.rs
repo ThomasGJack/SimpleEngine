@@ -9,7 +9,7 @@
 //!
 //! La couche `netcode` utilise un identifiant fixe ([`NETCODE_PROTOCOL_ID`]) pour que tout
 //! client, même ancien, atteigne le handshake : c'est le message `hello` qui porte
-//! [`PROTOCOL_VERSION`] et permet de répondre un refus clair (« Mets à jour via Steam »).
+//! [`PROTOCOL_VERSION`] et permet de répondre un refus clair (« Installe la dernière version »).
 
 use std::time::Duration;
 
@@ -51,8 +51,9 @@ pub struct AccountProof {
 /// phase 22 (`environment` : heure et météo du serveur) ; 12 = phase 36 (`chat_message` riche
 /// venu de `se_chat`, trames de voix binaires) ; 13 = phase 84 (`extension`) ; 14 = phase 100
 /// (instantanés à delta par champ type 8, message `patch`, dictionnaire zstd entraîné) ;
-/// 15 = phase 88 (`hello.mods` : mods du client, refus `mods`).
-pub const PROTOCOL_VERSION: u32 = 15;
+/// 15 = phase 88 (`hello.mods` : mods du client, refus `mods`) ; 16 = phase 65 (`extension`
+/// du serveur vers le client : décor de la ville vivante).
+pub const PROTOCOL_VERSION: u32 = 16;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -285,7 +286,7 @@ impl RejectReason {
     pub fn message(&self) -> String {
         match self {
             Self::ProtocolTooOld { client, server } => format!(
-                "Ton jeu n'est plus à jour (protocole {client}, serveur {server}). Mets à jour via Steam."
+                "Ton jeu n'est plus à jour (protocole {client}, serveur {server}). Installe la dernière version."
             ),
             Self::ProtocolTooNew { client, server } => format!(
                 "Le serveur n'est pas encore à jour (protocole {server}, ton jeu {client}). Réessaie dans quelques minutes."
@@ -382,6 +383,14 @@ pub enum ServerMessage {
     Environment {
         /// État complet.
         environment: se_ecs::Environment,
+    },
+    /// Phase 65 : message d'un module de gameplay du serveur (ex. `living_city` : réglages de
+    /// la ville, dont le client génère le décor), opaque pour le réseau.
+    Extension {
+        /// Sorte du message.
+        kind: String,
+        /// Contenu JSON propre au module.
+        payload: serde_json::Value,
     },
     /// Le serveur sauvegarde le monde et redémarre maintenant : le client garde son jeton,
     /// affiche l'écran de mise à jour et se reconnecte seul.
@@ -881,7 +890,7 @@ mod tests {
             client: 0,
             server: PROTOCOL_VERSION,
         };
-        assert!(reason.message().contains("Mets à jour via Steam"));
+        assert!(reason.message().contains("Installe la dernière version"));
     }
 
     #[test]

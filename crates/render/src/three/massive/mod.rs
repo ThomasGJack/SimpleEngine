@@ -140,6 +140,9 @@ pub struct FieldSettings {
     pub upload_budget: usize,
     /// Occurrences résidentes au maximum sur le GPU.
     pub max_resident: usize,
+    /// Phase 73 : en deçà de cette distance (mètres, position de l'occurrence), rien n'est
+    /// dessiné ici : Maille Sylve dessine ces arbres en vraie géométrie. 0 = désactivé.
+    pub near_cutoff: f32,
 }
 
 impl Default for FieldSettings {
@@ -152,6 +155,7 @@ impl Default for FieldSettings {
             thin_distance: None,
             upload_budget: 262_144,
             max_resident: 4_194_304,
+            near_cutoff: 0.0,
         }
     }
 }

@@ -21,6 +21,7 @@
 
 mod field;
 
+use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -28,6 +29,7 @@ use glam::{IVec2, IVec3, Mat4, Vec3};
 
 pub use field::{FIELD_MAX_RES, MeshField};
 
+use super::maille::NearInstance;
 use super::post::{Lueur, LueurMode};
 use super::renderer::ModelInstance;
 use crate::GpuContext;
@@ -307,6 +309,14 @@ struct SplatRaw {
     box_size: [i32; 4],
 }
 
+/// Occurrence assemblée dans la scène de Lueur.
+struct Included<'a> {
+    transform: &'a Mat4,
+    slot: &'a FieldSlot,
+    /// Teinte (multiplie la couleur du champ).
+    tint: [f32; 3],
+}
+
 /// Champ d'un modèle rangé dans le tampon GPU.
 struct FieldSlot {
     field: MeshField,
@@ -371,6 +381,8 @@ struct Dummies {
 /// Lueur côté GPU : champs des modèles, volumes, caches et passes de calcul.
 pub(crate) struct LueurRenderer {
     fields: Vec<Option<FieldSlot>>,
+    /// Phase 73 : champs des modèles Maille (par identifiant Maille).
+    maille_fields: BTreeMap<u32, FieldSlot>,
     fields_dirty: bool,
     mesh_fields: wgpu::Buffer,
     mesh_fields_len: u64,
@@ -914,6 +926,7 @@ impl LueurRenderer {
         };
         Self {
             fields: Vec::new(),
+            maille_fields: BTreeMap::new(),
             fields_dirty: false,
             mesh_fields: buffer(device, "se_render.lueur_mesh_fields", 16, storage),
             mesh_fields_len: 16,
@@ -955,6 +968,24 @@ impl LueurRenderer {
         self.fields[index] =
             MeshField::from_model(data).map(|field| FieldSlot { field, offset: 0 });
         self.fields_dirty = true;
+    }
+
+    /// Phase 73 : champ de distance d'un modèle Maille (`None` : retiré).
+    pub fn set_maille_field(&mut self, model: u32, field: Option<MeshField>) {
+        match field {
+            Some(field) => {
+                self.maille_fields
+                    .insert(model, FieldSlot { field, offset: 0 });
+            }
+            None => {
+                self.maille_fields.remove(&model);
+            }
+        }
+        self.fields_dirty = true;
+    }
+
+    fn field_count(&self) -> u32 {
+        (self.fields.iter().flatten().count() + self.maille_fields.len()) as u32
     }
 
     /// Champ de distance d'un modèle (diagnostic, tests).
@@ -1018,7 +1049,7 @@ impl LueurRenderer {
         self.stats = LueurStats {
             tracing: "coupé",
             reason: reason.to_owned(),
-            fields: self.fields.iter().filter(|f| f.is_some()).count() as u32,
+            fields: self.field_count(),
             rebuilds: self.stats.rebuilds,
             ..LueurStats::default()
         };
@@ -1036,6 +1067,8 @@ impl LueurRenderer {
         eye: Vec3,
         light: &LueurLight,
         (instances, spheres): (&[&ModelInstance], &[crate::three::cull::Sphere]),
+        // Phase 73 : occurrences Maille proches et version de l'ensemble.
+        (maille, maille_version): (&[NearInstance], u64),
         timing: (f32, bool, bool),
         tlas: Option<&wgpu::Tlas>,
     ) -> bool {
@@ -1062,7 +1095,15 @@ impl LueurRenderer {
         let reach = layout.reach();
         // Instances assemblées : opaques, non animées, avec un champ.
         let mut hasher = DefaultHasher::new();
-        let mut included: Vec<(&ModelInstance, &FieldSlot)> = Vec::new();
+        let mut included: Vec<Included<'_>> = Vec::new();
+        let in_reach = |f: &MeshField, transform: &Mat4| {
+            let half =
+                Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel * 0.5;
+            let center = transform.transform_point3(f.origin + half);
+            let radius = half.length() * max_scale(transform);
+            let near = center.clamp(reach.0, reach.1);
+            near.distance_squared(center) <= radius * radius
+        };
         for (k, instance) in instances.iter().enumerate() {
             // Phase 91 : test rapide sur la sphère déjà calculée par le tri des vues.
             if let Some(s) = spheres.get(k)
@@ -1088,16 +1129,8 @@ impl LueurRenderer {
             if !instance.transform.is_finite() {
                 continue;
             }
-            {
-                let f = &slot.field;
-                let half =
-                    Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel * 0.5;
-                let center = instance.transform.transform_point3(f.origin + half);
-                let radius = half.length() * max_scale(&instance.transform);
-                let near = center.clamp(reach.0, reach.1);
-                if near.distance_squared(center) > radius * radius {
-                    continue;
-                }
+            if !in_reach(&slot.field, &instance.transform) {
+                continue;
             }
             instance.model.0.hash(&mut hasher);
             for v in instance.transform.to_cols_array() {
@@ -1110,7 +1143,26 @@ impl LueurRenderer {
             for v in instance.tint.iter().chain(tint.iter()) {
                 v.to_bits().hash(&mut hasher);
             }
-            included.push((instance, slot));
+            let t = instance.tint;
+            included.push(Included {
+                transform: &instance.transform,
+                slot,
+                tint: [t[0] * tint[0], t[1] * tint[1], t[2] * tint[2]],
+            });
+        }
+        // Phase 73 : modèles Maille. La version suffit à l'empreinte : la liste proche suit la
+        // caméra, mais ce que contient chaque volume ne dépend que de sa position.
+        maille_version.hash(&mut hasher);
+        for instance in maille {
+            if let Some(slot) = self.maille_fields.get(&instance.model)
+                && in_reach(&slot.field, &instance.transform)
+            {
+                included.push(Included {
+                    transform: &instance.transform,
+                    slot,
+                    tint: [1.0; 3],
+                });
+            }
         }
         let scene_hash = hasher.finish();
         let scene_changed = scene_hash != self.scene_hash || created;
@@ -1135,23 +1187,23 @@ impl LueurRenderer {
         let mut total = 0u32;
         let mut splat_instances = 0u32;
         if dirty != 0 {
-            for (instance, slot) in &included {
+            for Included {
+                transform,
+                slot,
+                tint,
+            } in &included
+            {
                 let f = &slot.field;
                 let size =
                     Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel;
-                let (lo, hi) = world_box(&instance.transform, f.origin, f.origin + size);
+                let (lo, hi) = world_box(transform, f.origin, f.origin + size);
                 let extent = (hi - lo).max_element();
                 let to_field = Mat4::from_scale(Vec3::splat(1.0 / f.voxel))
                     * Mat4::from_translation(-f.origin)
-                    * instance.transform.inverse();
+                    * transform.inverse();
                 if !to_field.is_finite() {
                     continue;
                 }
-                let tint = instance
-                    .material
-                    .as_ref()
-                    .map_or([1.0; 4], |m| m.base_color);
-                let t = instance.tint;
                 let mut used = false;
                 for (c, cascade) in layout.cascades.iter().enumerate() {
                     if dirty & (1 << c) == 0 || (c > 0 && extent < cascade.voxel * 0.5) {
@@ -1183,12 +1235,7 @@ impl LueurRenderer {
                         inv: to_field.to_cols_array_2d(),
                         fwd: to_field.inverse().to_cols_array_2d(),
                         dims: [f.dims[0], f.dims[1], f.dims[2], slot.offset],
-                        scale_tint: [
-                            min_scale(&instance.transform) * f.voxel,
-                            t[0] * tint[0],
-                            t[1] * tint[1],
-                            t[2] * tint[2],
-                        ],
+                        scale_tint: [min_scale(transform) * f.voxel, tint[0], tint[1], tint[2]],
                         box_min: [a.x, a.y, a.z, c as i32],
                         box_size: [box_size.x, box_size.y, box_size.z, total as i32],
                     });
@@ -1513,7 +1560,7 @@ impl LueurRenderer {
             probes: PROBES_PER_CASCADE * updated,
             rays_per_frame: PROBES_PER_CASCADE * updated * settings.rays_per_probe * iterations,
             cascades_updated: updated,
-            fields: self.fields.iter().filter(|f| f.is_some()).count() as u32,
+            fields: self.field_count(),
             instances: if rebuilt {
                 splat_instances
             } else {
@@ -1625,7 +1672,7 @@ impl LueurRenderer {
         cache: &mut Option<(u64, IVec2, Option<f32>)>,
         eye: Vec3,
         scene_hash: u64,
-        included: &[(&ModelInstance, &FieldSlot)],
+        included: &[Included<'_>],
     ) -> Option<f32> {
         let cell = IVec2::new((eye.x / 4.0).floor() as i32, (eye.z / 4.0).floor() as i32);
         if let Some((hash, c, ground)) = *cache
@@ -1635,10 +1682,13 @@ impl LueurRenderer {
             return ground;
         }
         let mut ground: Option<f32> = None;
-        for (instance, slot) in included {
+        for Included {
+            transform, slot, ..
+        } in included
+        {
             let f = &slot.field;
             let size = Vec3::new(f.dims[0] as f32, f.dims[1] as f32, f.dims[2] as f32) * f.voxel;
-            let (lo, hi) = world_box(&instance.transform, f.origin, f.origin + size);
+            let (lo, hi) = world_box(transform, f.origin, f.origin + size);
             if lo.y < eye.y && lo.x <= eye.x && eye.x <= hi.x && lo.z <= eye.z && eye.z <= hi.z {
                 ground = Some(ground.map_or(lo.y, |g: f32| g.min(lo.y)));
             }
@@ -1653,7 +1703,8 @@ impl LueurRenderer {
         }
         self.fields_dirty = false;
         let mut words: Vec<u32> = Vec::new();
-        for slot in self.fields.iter_mut().flatten() {
+        let slots = self.fields.iter_mut().flatten();
+        for slot in slots.chain(self.maille_fields.values_mut()) {
             slot.offset = words.len() as u32;
             words.extend_from_slice(&slot.field.data);
         }

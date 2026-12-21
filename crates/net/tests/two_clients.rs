@@ -269,7 +269,10 @@ fn wrong_protocol_version_gets_a_clear_message() {
         unreachable!()
     };
     println!("ancien client : {message}");
-    assert!(message.contains("Mets à jour via Steam"), "{message}");
+    assert!(
+        message.contains("Installe la dernière version"),
+        "{message}"
+    );
     assert!(
         message.contains(&format!("serveur {PROTOCOL_VERSION}")),
         "{message}"
@@ -352,4 +355,31 @@ fn prediction_survives_jitter_and_packet_loss() {
         max_speed < SPEED * 2.0,
         "saut vu par le témoin : {max_speed:.2} m/s"
     );
+}
+
+/// Deux joueurs du même nom restent distincts : l'anti-triche et les sanctions désignent un
+/// joueur par son nom.
+#[test]
+fn players_with_the_same_name_get_distinct_names() {
+    let mut h = Harness::new();
+    let addr = h.addr();
+    let still = MoveInput::default();
+    let mut clients: Vec<NetClient> = ["Ana", "ana", "Ana"]
+        .iter()
+        .map(|name| NetClient::connect(ClientOptions::new(addr, *name)).unwrap())
+        .collect();
+    let mut names = Vec::new();
+    let start = Instant::now();
+    while names.len() < 3 {
+        assert!(start.elapsed() < Duration::from_secs(10), "{names:?}");
+        let mut frame: Vec<_> = clients.iter_mut().map(|c| (c, still)).collect();
+        h.frame(&mut frame);
+        for event in h.server.drain_events() {
+            if let ServerEvent::PlayerJoined { name, .. } = event {
+                names.push(name.to_lowercase());
+            }
+        }
+    }
+    names.sort();
+    assert_eq!(names, ["ana", "ana (2)", "ana (3)"]);
 }

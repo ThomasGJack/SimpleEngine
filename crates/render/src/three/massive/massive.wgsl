@@ -61,7 +61,8 @@ struct Cull {
     lod: vec4<f32>,
     // xyz : centre de la sphère englobante (repère du modèle) ; w : début de l'éclaircissement.
     center: vec4<f32>,
-    // x : capacité d'une liste de niveau, y : nombre de pages.
+    // x : capacité d'une liste de niveau, y : nombre de pages, z : distance (bits f32) en deçà
+    // de laquelle Maille Sylve dessine l'occurrence (phase 73, 0 = aucune).
     info: vec4<u32>,
 };
 
@@ -93,6 +94,10 @@ fn cull_main(
         return;
     }
     let inst = cull_instances[i];
+    let near_cutoff = bitcast<f32>(cull.info.z);
+    if near_cutoff > 0.0 && distance(inst.position, cull.camera.xyz) < near_cutoff {
+        return;
+    }
     let scale = inst_scale(inst);
     let center = inst.position + rotate_y(cull.center.xyz, inst_yaw(inst)) * scale;
     let radius = cull.lod.w * scale;
@@ -172,8 +177,12 @@ fn wind_offset(base: vec3<f32>, height: f32) -> vec3<f32> {
 fn shade(albedo_in: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let albedo = nature_albedo(albedo_in, n);
     let l = normalize(-scene.light_dir.xyz);
-    let n_dot_l = max(dot(n, l), 0.0);
-    let direct = albedo / PI * scene.light_color.rgb * n_dot_l;
+    let n_dot_l = dot(n, l);
+    // Feuillage : un peu de lumière traverse les feuilles (même règle que Maille Sylve, pour
+    // que la frontière vraie géométrie / imposteurs ne se voie pas).
+    let foliage = select(0.0, 0.35, albedo.g > albedo.r && albedo.g > albedo.b);
+    let wrap = max(n_dot_l, 0.0) + foliage * max(-n_dot_l, 0.0);
+    let direct = albedo / PI * scene.light_color.rgb * wrap;
     let ambient = scene.ambient.rgb * (0.75 + 0.25 * n.y) * albedo;
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement (phase 19).
     return direct + ambient;

@@ -861,7 +861,12 @@ impl MassiveRenderer {
                     .chain_center
                     .extend(field.settings.thin_distance(field.radius))
                     .to_array(),
-                info: [capacity, field.page_count, 0, 0],
+                info: [
+                    capacity,
+                    field.page_count,
+                    field.settings.near_cutoff.max(0.0).to_bits(),
+                    0,
+                ],
             };
             gpu.queue
                 .write_buffer(&field.cull_uniform, 0, bytemuck::bytes_of(&uniform));

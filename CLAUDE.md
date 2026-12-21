@@ -64,6 +64,8 @@ Ajouter une dépendance hors de cette liste : le signaler et le justifier dans l
 
 **Tout en Rust :** une brique existante n'est reprise que si elle est en Rust, très bonne et modifiable pour SE. Exceptions dans `docs/decisions.md` (Luau, Steam, Tracy).
 
+**Juste d'abord, rapide ensuite :** lumière, physique et ragdolls partent des lois physiques et sont comparés à une référence, puis optimisés à fond sans changer le résultat (règle complète dans `ROADMAP.md`, « Roadmap par système »). Vérifier les reflets et les ombres sur une capture avant de rendre.
+
 ## 5. Organisation
 
 - Bibliothèques : `crates/<nom>`, paquet `se_<nom>` (ex. `se_core`, `se_render`). Binaires courts : `editor`, `client`, `server`, `simpleengine-setup` (installeur).

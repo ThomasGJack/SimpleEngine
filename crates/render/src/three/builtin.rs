@@ -8,7 +8,7 @@ use glam::Vec3;
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 4] = ["@sapin", "@arbre", "@cube", "@plan"];
+pub const BUILTIN_MODELS: [&str; 5] = ["@sapin", "@arbre", "@feuillu", "@cube", "@plan"];
 
 impl ModelData {
     /// Modèle intégré nommé `name` (voir [`BUILTIN_MODELS`]) ; `None` si le nom est inconnu.
@@ -17,6 +17,7 @@ impl ModelData {
         match name {
             "@sapin" => Some(Self::pine_tree()),
             "@arbre" => Some(Self::broadleaf_tree()),
+            "@feuillu" => Some(Self::detailed_tree()),
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             _ => None,
@@ -43,6 +44,34 @@ impl ModelData {
         let mut crown = MeshData::empty("couronne", 1);
         crown.add_blob(Vec3::new(0.0, 4.6, 0.0), Vec3::new(2.6, 2.2, 2.6), 3);
         Self::two_materials("@arbre", trunk, crown, [0.16, 0.40, 0.10, 1.0])
+    }
+
+    /// Phase 73 : feuillu en vraie géométrie (~23 000 triangles : tronc, branches, feuilles
+    /// une à une), pour Maille Sylve.
+    #[must_use]
+    pub fn detailed_tree() -> Self {
+        let tree = super::maille::tree_mesh(&super::maille::TreeSettings::default());
+        let mut trunk = MeshData::empty("tronc", 0);
+        let mut leaves = MeshData::empty("feuilles", 1);
+        let bark = tree.vertices.first().map(|v| v.color);
+        for tri in tree.indices.as_chunks::<3>().0 {
+            let first = &tree.vertices[tri[0] as usize];
+            let target = if Some(first.color) == bark {
+                &mut trunk
+            } else {
+                &mut leaves
+            };
+            for &i in tri {
+                let v = &tree.vertices[i as usize];
+                target.indices.push(target.vertices.len() as u32);
+                target.vertices.push(super::Vertex3d {
+                    position: v.position,
+                    normal: v.normal,
+                    uv: [0.0, 0.0],
+                });
+            }
+        }
+        Self::two_materials("@feuillu", trunk, leaves, [0.20, 0.42, 0.12, 1.0])
     }
 
     fn two_materials(origin: &str, trunk: MeshData, leaves: MeshData, green: [f32; 4]) -> Self {

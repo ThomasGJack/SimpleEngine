@@ -95,6 +95,8 @@ pub struct GameServer {
     pub mods: Option<mods::ServerModsHost>,
     /// Phase 84 : joueurs VR (poses validées, saisies, dons, téléportations).
     pub xr: se_xr::XrServer,
+    /// Phase 65 : ville vivante, si la scène contient un `LivingCity`.
+    pub city: Option<se_living_city::CityServer>,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -191,6 +193,8 @@ impl GameServer {
         engine
             .world
             .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+        // Ville vivante (phase 65) : composants connus avant la scène et l'instantané.
+        se_living_city::install_server(&mut engine)?;
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
@@ -236,7 +240,24 @@ impl GameServer {
         for name in se_xr::XR_REPLICATED {
             replication.add(name, &engine.registry)?;
         }
-        let mut net = NetServer::bind(config, replication)?;
+        // Phase 65 : la scène (ou l'instantané) contient un `LivingCity` → ville habitée.
+        let city = se_living_city::populate_from_scene(&mut engine)?;
+        let mut config = config.clone();
+        if let Some(city) = &city {
+            city.configure(&mut config);
+            println!(
+                "ville vivante : {} bâtiments, {} commerces, {} piétons, {} voitures, {} à conduire",
+                city.plan.city.buildings.len(),
+                city.plan.shops.len(),
+                city.walkers,
+                city.cars,
+                city.plan.parked.len()
+            );
+        }
+        let mut net = NetServer::bind(&config, replication)?;
+        if let Some(city) = &city {
+            city.attach(&mut net);
+        }
         se_vehicle::install_net_server(&mut net);
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
@@ -261,6 +282,7 @@ impl GameServer {
             building,
             mods: None,
             xr: se_xr::XrServer::default(),
+            city,
             next_tick: now,
             last_receive: now,
         })
@@ -370,6 +392,10 @@ impl GameServer {
                 self.net
                     .send_environment(*client_id, &mut self.engine.world);
             }
+        }
+        if let Some(city) = &self.city {
+            city.on_events(&mut self.net, &mut self.engine.world, &events);
+            city.pump(&mut self.net, &mut self.engine);
         }
         if let Some(p) = self.persistence.as_mut() {
             for session in self.net.drain_departed() {

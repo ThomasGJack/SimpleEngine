@@ -98,6 +98,22 @@ pub fn apply_input_facing(
     next
 }
 
+/// Obstacles de la marche (phase 65 : bâtiments de la ville) : `(départ, arrivée)` dans le
+/// plan → arrivée corrigée. Fonction pure : le serveur l'applique après chaque entrée et le
+/// client la rejoue pour sa prédiction, donc les deux doivent brancher la même.
+pub type WalkRule = std::sync::Arc<dyn Fn(Vec2, Vec2) -> Vec2 + Send + Sync>;
+
+/// Applique `rule` au pas de `from` à `to` (sans règle : pas d'obstacle).
+#[must_use]
+pub fn constrain_walk(rule: Option<&WalkRule>, from: Transform, mut to: Transform) -> Transform {
+    if let Some(rule) = rule
+        && from.translation != to.translation
+    {
+        to.translation = rule(from.translation, to.translation);
+    }
+    to
+}
+
 /// Lacet (rad) qui oriente l'avant d'un modèle 3D (−Z) vers `direction`, exprimée dans le
 /// plan au sol (X, −Z) : (0, 1) = vers −Z → 0 ; (1, 0) = vers +X → −π/2.
 #[must_use]

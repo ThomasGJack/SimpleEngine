@@ -17,6 +17,7 @@ pub mod admin_panel;
 pub mod capture;
 pub mod character_view;
 pub mod chat_overlay;
+pub mod city_view;
 pub mod cloth_view;
 pub mod console;
 pub mod creator;

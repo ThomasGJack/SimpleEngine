@@ -33,6 +33,28 @@ Les joueurs et le monde sont sauvegardés dans **PostgreSQL** par lots, et à ch
 - **Administration web** (joueurs, bannissements, métriques), outils RGPD.
 - Voir [Déployer un serveur](Deployer-un-serveur).
 
+## Une ville habitée en un composant
+
+`assets/ville_rp.seserver` lance la démo publique : une ville procédurale avec piétons, circulation, voitures à conduire et commerces.
+
+```
+cargo run --release -p server -- --config assets/ville_rp.seserver
+cargo run --release -p client -- --connect 127.0.0.1:5000
+```
+
+Toute la ville tient dans un composant de la scène. Changer la graine donne une autre ville :
+
+```json
+{ "LivingCity": { "seed": 65, "size": [600, 600], "walkers": 1500, "cars": 400, "shops": 40 } }
+```
+
+Pour distribuer un jeu qui rejoint votre serveur au lancement, placez à côté de l'exécutable un fichier `multijoueur.toml` :
+
+```toml
+version = 1
+connect = "mon-jeu.fr:5000"
+```
+
 ## Tester avec des bots
 
 ```bash
