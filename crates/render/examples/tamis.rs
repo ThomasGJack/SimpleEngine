@@ -3,7 +3,8 @@
 //!
 //! `cargo run --release -p se_render --example tamis -- [--scene dense|ville]
 //! [--objects N] [--low|--high] [--size 1920x1080] [--fsr 0.67] [--no-cull]
-//! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]`
+//! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]
+//! [--no-shadow-cache] [--walk] [--movers N]`
 //!
 //! - `dense` : 1000 cubes opaques serrés devant la caméra (banc de la phase 75).
 //! - `ville` : `--objects` objets (50 000 par défaut) sur une ville de 1 km, caméra dans
@@ -11,6 +12,9 @@
 //! - `--capture` : images isolées (`continuous = false`), comme une capture d'écran :
 //!   toutes les sondes et Lueur repartent de zéro à chaque image (ancien banc Vitrail).
 //! - `--no-cull` : tout est dessiné dans chaque vue (référence « avant »).
+//! - Phase 95 : `--no-shadow-cache` redessine toutes les cartes d'ombre à chaque image
+//!   (référence « avant ») ; `--walk` fait marcher la caméra (1,5 m/s à 60 images/s, en
+//!   tournant lentement) ; `--movers N` fait bouger N petits objets à chaque image.
 
 use std::time::Instant;
 
@@ -159,6 +163,9 @@ fn main() -> Result<()> {
     if has("--no-cull") {
         post.culling.enabled = false;
     }
+    if has("--no-shadow-cache") {
+        post.shadows.cache = false;
+    }
     let scene = value("--scene").unwrap_or_else(|| "dense".to_owned());
     let objects: usize = value("--objects")
         .and_then(|s| s.parse().ok())
@@ -187,6 +194,12 @@ fn main() -> Result<()> {
     let upscaling = value("--fsr")
         .and_then(|s| s.parse::<f32>().ok())
         .map_or(Upscaling::default(), Upscaling::fsr);
+    let walk = has("--walk");
+    let movers: usize = value("--movers")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+        .min(instances.len().saturating_sub(1));
+    let mut moving = instances.clone();
     let mut frame = Frame3d {
         post,
         upscaling,
@@ -200,17 +213,36 @@ fn main() -> Result<()> {
         renderer.draw_3d(&frame)?;
         renderer.gpu().wait_idle()?;
     }
-    let begin = Instant::now();
-    for _ in 0..frames {
-        renderer.draw_3d(&frame)?;
+    let mut ms_total = 0.0;
+    for step in 0..frames {
+        let t = step as f32 / 60.0;
+        let mut cam = camera;
+        if walk {
+            let yaw = Quat::from_rotation_y(t * 0.15);
+            let forward = yaw * (camera.target - camera.position);
+            cam.position = camera.position + forward.normalize_or_zero() * (1.5 * t);
+            cam.target = cam.position + forward;
+        }
+        for (k, m) in moving.iter_mut().enumerate().skip(1).take(movers) {
+            let dx = (t * 2.0 + k as f32).sin() * 0.05;
+            m.transform = Mat4::from_translation(Vec3::new(dx, 0.0, 0.0)) * m.transform;
+        }
+        let f = Frame3d {
+            camera: cam,
+            instances: if movers > 0 { &moving } else { &instances },
+            ..frame.clone()
+        };
+        let begin = Instant::now();
+        renderer.draw_3d(&f)?;
         renderer.gpu().wait_idle()?;
+        ms_total += begin.elapsed().as_secs_f64() * 1000.0;
     }
-    let ms = begin.elapsed().as_secs_f64() * 1000.0 / f64::from(frames.max(1));
+    let ms = ms_total / f64::from(frames.max(1));
     let summary = renderer.gpu().adapter_summary();
     let (gpu, r3d) = renderer.gpu_and_renderer_3d()?;
     let profile = r3d.collect_profile(gpu).clone();
     println!(
-        "{summary} — scène {scene}, {} objets, {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, culling {} : {ms:.2} ms par image ({:.1} FPS)",
+        "{summary} — scène {scene}, {} objets, {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, culling {}, cache d'ombres {}{}{} : {ms:.2} ms par image ({:.1} FPS)",
         instances.len(),
         if continuous {
             "images continues"
@@ -221,6 +253,17 @@ fn main() -> Result<()> {
             "actif"
         } else {
             "coupé"
+        },
+        if frame.post.shadows.cache {
+            "actif"
+        } else {
+            "coupé"
+        },
+        if walk { ", caméra qui marche" } else { "" },
+        if movers > 0 {
+            format!(", {movers} objets qui bougent")
+        } else {
+            String::new()
         },
         1000.0 / ms
     );

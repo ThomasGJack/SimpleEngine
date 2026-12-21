@@ -33,6 +33,7 @@ mod post;
 mod profile;
 mod raytrace;
 mod renderer;
+mod shadow_cache;
 mod upscale;
 
 pub use animation::{

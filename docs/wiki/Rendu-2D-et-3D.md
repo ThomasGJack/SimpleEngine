@@ -25,6 +25,7 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 - Chaque vue ne dessine que ce qu'elle voit : la caméra, chaque cascade d'ombre, chaque face de lumière et de sonde trient les objets (grille au sol, pyramide de vue). Les objets plus petits qu'un pixel sont écartés. Réglage `culling` (`enabled`, `min_screen_px`, `shadow_min_texels`) dans `RenderSettings`, ou par MCP : `set_render_effect {"effect": "culling", ...}`.
 - **Profil de l'image** : temps GPU de chaque passe, temps CPU par étape, objets dessinés et écartés. L'IA le lit avec `get_render_profile` après un `screenshot` pour savoir ce qui coûte dans une scène lente.
 - Banc d'essai : `cargo run --release -p se_render --example tamis -- --scene ville` (50 000 objets ; `--no-cull` pour comparer, `--capture` pour mesurer des captures isolées).
+- **Ombres en cache** (phase 95) : une carte d'ombre n'est redessinée que si quelque chose a bougé dedans. Les cascades lointaines restent fixes quand la caméra bouge un peu et sont redessinées une image sur `far_cascade_interval` ; les faces des lumières ponctuelles sont redessinées par priorité (`point_faces_per_frame` par image, 0 = sans limite). `set_render_effect {"effect": "shadows", "cache": false}` pour comparer ; le profil compte les cartes redessinées, gardées et différées.
 - Attention aux mesures : une capture isolée (`screenshot`) recalcule tout l'éclairage global à chaque fois, elle est bien plus lente qu'une image en jeu.
 
 ## Monde ouvert
