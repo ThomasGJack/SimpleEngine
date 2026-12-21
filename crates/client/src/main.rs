@@ -480,6 +480,12 @@ fn build_engine(options: &Options) -> Result<Engine> {
             engine.add_fixed_systems(run_scripts);
         }
     }
+    // Phase 87 : scripts Luau des mods, après ceux du jeu.
+    if let Some(game) = &options.game {
+        for line in game.start_mod_scripts(&mut engine)? {
+            say!("{line}");
+        }
+    }
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
@@ -1348,6 +1354,9 @@ fn main() -> Result<()> {
         return client::net_game::run(args);
     }
     let result = run_local();
+    if result.is_ok() {
+        client::game::finish_mods();
+    }
     if let Err(err) = &result {
         // Sans console (version distribuée), l'erreur reste lisible dans un fichier.
         let exe = std::env::current_exe()
