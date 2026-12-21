@@ -3,12 +3,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_nav::{Footprint, ObstacleShape};
 use se_net::WalkRule;
+use se_physics::{CollisionLayer, Physics3d, StaticCollider3d, StaticShape3d};
 use se_populate::{Rect, SIDEWALK_HEIGHT};
 
-use crate::LivingPlan;
+use crate::{LivingCityError, LivingPlan};
 
 /// Côté des cases de recherche (m).
 const CELL: f32 = 16.0;
@@ -19,6 +22,11 @@ const MAX_RADIUS: f32 = 3.0;
 pub const PLAYER_RADIUS: f32 = 0.35;
 /// Distance (m) au-delà du bord de la ville où les joueurs sont arrêtés (avant la forêt).
 const EDGE: f32 = 30.0;
+/// Épaisseur et hauteur (m) du mur invisible au bord.
+const EDGE_WALL: f32 = 4.0;
+const EDGE_WALL_HEIGHT: f32 = 60.0;
+/// Hauteur (m) des lampadaires et des troncs.
+const POST_HEIGHT: f32 = 5.0;
 
 type Grid = HashMap<(i32, i32), Vec<u32>>;
 
@@ -144,6 +152,87 @@ impl CityGround {
             }
         }
         p
+    }
+
+    /// La ville en formes solides pour le monde physique commun (phase 114) : chaussée,
+    /// trottoirs, bâtiments jusqu'au toit, poteaux et troncs, et le bord où l'on s'arrête.
+    /// Le serveur et les clients en déduisent les mêmes, dans le même ordre.
+    #[must_use]
+    pub fn solids(&self) -> Vec<StaticCollider3d> {
+        let slab = |center: Vec2, half: Vec2, bottom: f32, top: f32, layer| {
+            StaticCollider3d::new(
+                StaticShape3d::Box {
+                    half_extents: Vec3::new(half.x, (top - bottom) * 0.5, half.y),
+                },
+                Vec3::new(center.x, (top + bottom) * 0.5, center.y),
+                layer,
+            )
+        };
+        let l = self.limits;
+        let (center, half) = ((l.min + l.max) * 0.5, (l.max - l.min) * 0.5);
+        let mut out = vec![slab(
+            center,
+            half + Vec2::splat(EDGE_WALL),
+            -2.0,
+            0.0,
+            CollisionLayer::Terrain,
+        )];
+        for b in &self.blocks {
+            let (center, half) = ((b.min + b.max) * 0.5, (b.max - b.min) * 0.5);
+            out.push(slab(
+                center,
+                half,
+                -1.0,
+                SIDEWALK_HEIGHT,
+                CollisionLayer::Terrain,
+            ));
+        }
+        for (i, wall) in self.walls.iter().enumerate() {
+            let top = self.heights.get(i).copied().unwrap_or(POST_HEIGHT);
+            out.push(match wall.shape {
+                ObstacleShape::Box { half_extents } => slab(
+                    wall.center,
+                    Vec2::from(half_extents),
+                    -1.0,
+                    top,
+                    CollisionLayer::Building,
+                ),
+                ObstacleShape::Circle { radius } => StaticCollider3d::new(
+                    StaticShape3d::Cylinder {
+                        half_height: (top + 1.0) * 0.5,
+                        radius,
+                    },
+                    Vec3::new(wall.center.x, (top - 1.0) * 0.5, wall.center.y),
+                    CollisionLayer::Building,
+                ),
+            });
+        }
+        for side in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+            let along = Vec2::new(side.y.abs(), side.x.abs());
+            out.push(slab(
+                center + side * (half + Vec2::splat(EDGE_WALL * 0.5)),
+                side.abs() * EDGE_WALL * 0.5 + along * (half + Vec2::splat(EDGE_WALL)),
+                -2.0,
+                EDGE_WALL_HEIGHT,
+                CollisionLayer::Building,
+            ));
+        }
+        out
+    }
+
+    /// Pose [`CityGround::solids`] dans le monde physique, au nom de `owner`.
+    ///
+    /// # Errors
+    /// Forme refusée par le monde physique.
+    pub fn make_solid(&self, world: &mut World, owner: Entity) -> Result<(), LivingCityError> {
+        let mut physics = world.get_resource_or_insert_with(Physics3d::default);
+        physics.remove_statics(owner);
+        for (key, solid) in self.solids().iter().enumerate() {
+            physics
+                .insert_static(owner, key as u64, solid)
+                .map_err(|e| LivingCityError::Invalid(e.to_string()))?;
+        }
+        Ok(())
     }
 
     /// `true` si un disque de `radius` m en `p` touche un mur (à 1 cm près).
@@ -294,6 +383,36 @@ mod tests {
         }
         let far = ground.push_out(Vec2::new(5000.0, 0.0), 0.35);
         assert!(far.x <= plan.city.bounds.max.x + EDGE + 0.01, "{far}");
+    }
+
+    /// Le monde physique et le sol de la ville disent la même chose : mêmes hauteurs, mêmes
+    /// murs.
+    #[test]
+    fn solid_city_matches_its_ground() {
+        let (plan, ground) = setup();
+        let mut world = World::new();
+        let owner = world.spawn_empty().id();
+        ground.make_solid(&mut world, owner).unwrap();
+        let mut physics = world.resource_mut::<Physics3d>();
+        physics.refresh_queries();
+        let filter = se_physics::QueryFilter3d::fixed();
+        for i in 0..2000 {
+            let p = Vec2::new((i % 50) as f32 * 6.0 - 150.0, (i / 50) as f32 * 7.0 - 140.0);
+            let inside = ground.blocked(p, 0.05);
+            let hit = physics
+                .ground_below(Vec3::new(p.x, 200.0, p.y), 300.0, &filter)
+                .expect("sol partout");
+            assert_eq!(
+                hit.layer == CollisionLayer::Building,
+                inside,
+                "{p} : {hit:?}"
+            );
+            if !inside {
+                assert!((hit.point.y - ground.height(p.x, p.y)).abs() < 1e-3, "{p}");
+            }
+        }
+        assert_eq!(physics.static_count(), ground.solids().len());
+        assert!(plan.city.buildings.len() > 10);
     }
 
     #[test]

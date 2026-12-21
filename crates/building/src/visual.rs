@@ -8,6 +8,7 @@ use bevy_ecs::world::World;
 use glam::Vec3;
 use se_ecs::{Model3d, Transform3d};
 use se_nav::{NavObstacle, ObstacleShape};
+use se_physics::{Collider3d, ColliderShape3d, CollisionLayer};
 
 use crate::catalog;
 use crate::components::{
@@ -196,6 +197,23 @@ pub fn refresh_visual(world: &mut World, entity: Entity) {
     if e.get::<Model3d>() != Some(&model) {
         e.insert(model);
     }
+    // Solide dans le monde physique commun (phase 114) : bloque joueurs, véhicules, objets
+    // et tirs, avec la boîte affichée.
+    let solid = is_solid(world, entity);
+    if let Ok(mut e) = world.get_entity_mut(entity) {
+        let collider = Collider3d {
+            friction: 0.8,
+            ..Collider3d::new(ColliderShape3d::Box {
+                half_extents: Vec3::splat(0.5),
+            })
+            .in_layer(CollisionLayer::Building)
+        };
+        if !solid {
+            e.remove::<Collider3d>();
+        } else if e.get::<Collider3d>() != Some(&collider) {
+            e.insert(collider);
+        }
+    }
     // Les PNJ (se_nav) contournent ce qui bloque le passage au sol.
     if blocks_ground(world, entity) {
         let obstacle = NavObstacle {
@@ -213,6 +231,19 @@ pub fn refresh_visual(world: &mut World, entity: Entity) {
     {
         e.remove::<NavObstacle>();
     }
+}
+
+/// Vrai si l'objet arrête ce qui le touche : pièces (sauf portes ouvertes), meubles, arbres
+/// et souches. Les plantes, les parcelles et les marques au sol se traversent.
+#[must_use]
+pub fn is_solid(world: &World, entity: Entity) -> bool {
+    let Ok(e) = world.get_entity(entity) else {
+        return false;
+    };
+    if let Some(p) = e.get::<BuildPiece>() {
+        return p.kind != PieceKind::Door || !e.get::<Door>().is_some_and(|d| d.open);
+    }
+    e.contains::<Furniture>() || e.contains::<Tree>()
 }
 
 /// Vrai si l'objet bloque le passage des PNJ au sol : murs, fenêtres et portes fermées

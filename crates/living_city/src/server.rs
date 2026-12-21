@@ -207,12 +207,12 @@ fn restock(world: &mut World, dt: f32) {
 /// # Errors
 /// Réglages hors limites, navmesh impossible.
 pub fn populate_from_scene(engine: &mut Engine) -> Result<Option<CityServer>, LivingCityError> {
-    let Some(settings) = engine
+    let Some((root, settings)) = engine
         .world
-        .query::<&LivingCity>()
+        .query::<(Entity, &LivingCity)>()
         .iter(&engine.world)
         .next()
-        .cloned()
+        .map(|(e, c)| (e, c.clone()))
     else {
         return Ok(None);
     };
@@ -226,6 +226,7 @@ pub fn populate_from_scene(engine: &mut Engine) -> Result<Option<CityServer>, Li
     for entity in old {
         world.despawn(entity);
     }
+    ground.make_solid(world, root)?;
     world.insert_resource(CityGroundResource(ground.clone()));
     let shared = Arc::new(SharedGround(ground.clone()));
     world.insert_resource(GroundResource(shared.clone()));

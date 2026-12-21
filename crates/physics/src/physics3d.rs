@@ -1105,12 +1105,15 @@ pub fn register_physics3d_components(registry: &mut ComponentRegistry) -> Result
     registry.register::<Collider3d>("Collider3d")
 }
 
-/// Installe la physique 3D : composants + système à pas fixe (après les scripts).
+/// Installe la physique 3D : composants + système à pas fixe (après les scripts). Peut être
+/// rappelée : les composants déjà connus sont gardés.
 ///
 /// # Errors
 /// Voir [`register_physics3d_components`].
 pub fn install_physics3d(engine: &mut Engine, config: Physics3dConfig) -> Result<(), EcsError> {
-    register_physics3d_components(&mut engine.registry)?;
+    if !engine.registry.contains("RigidBody3d") {
+        register_physics3d_components(&mut engine.registry)?;
+    }
     add_physics3d_systems(engine, config);
     Ok(())
 }

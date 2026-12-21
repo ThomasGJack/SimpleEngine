@@ -441,7 +441,7 @@ pub fn set_local_controls(world: &mut World, driver: Entity, controls: VehicleCo
     }
 }
 
-/// Sol partagé du monde, ou le sol plat par défaut.
+/// Sol de repli du monde, ou le sol plat par défaut (voir [`crate::WorldGround`]).
 #[must_use]
 pub fn world_ground(world: &World) -> GroundResource {
     world

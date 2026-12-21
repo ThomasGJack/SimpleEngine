@@ -28,6 +28,7 @@ pub mod mesh;
 pub mod noise;
 pub mod recipe;
 pub mod relief;
+pub mod solid;
 pub mod spline;
 pub mod stream;
 pub mod terrain;
@@ -48,6 +49,7 @@ pub use relief::{
     ChunkKey, RELIEF_EXTENSION, RELIEF_VERSION, Relief, ReliefBase, ReliefView, SculptMode,
     SculptOp, Shape, bake_relief, bake_relief_columns, relief_chunk_mesh, relief_column_mesh,
 };
+pub use solid::{TerrainSolids, terrain_colliders, terrain_solids_system};
 pub use spline::{SplineKind, TerrainSpline};
 pub use stream::TerrainTileLoader;
 pub use terrain::{ChunkCoord, SurfaceSample, Terrain};
