@@ -28,17 +28,19 @@ pub use comfort::{
 };
 pub use device::{
     BUTTON_MENU, BUTTON_PRIMARY, BUTTON_SECONDARY, BUTTON_STICK, ControllerState, Hand,
-    PRESS_THRESHOLD, SimulatedHeadset, XrDevice, XrFrame, apply_to_input,
+    PRESS_THRESHOLD, SimulatedHeadset, TrackedEye, XrDevice, XrFrame, apply_to_input,
 };
 pub use grab::{
     CARRY_OFFSET, GIVE_REACH, Grabbable, Held, HoldSlot, USE_REACH, carry_position, nearest_within,
 };
-pub use pose::{DEFAULT_IPD, Eye, EyeFov, EyeView, Viewport, XrPose, eye_views, side_by_side};
+pub use pose::{
+    DEFAULT_IPD, Eye, EyeFov, EyeView, Viewport, XrPose, eye_view, eye_views, side_by_side,
+};
 pub use rig::{
     MAX_RIG_DISTANCE, RIG_MESSAGE_KIND, RigMessage, USE_MESSAGE_KIND, UseMessage, XR_REPLICATED,
     XrRig, register_xr_components,
 };
-pub use server::{XrEvent, XrServer};
+pub use server::{LOCAL_PLAYER, XrEvent, XrServer};
 
 /// Erreur VR lisible.
 #[derive(Debug, Error)]

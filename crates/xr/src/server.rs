@@ -52,6 +52,9 @@ pub enum XrEvent {
     },
 }
 
+/// Identifiant du joueur d'une scène locale ([`XrServer::tick_local`]).
+pub const LOCAL_PLAYER: u32 = 0;
+
 /// État VR du serveur.
 #[derive(Debug, Clone)]
 pub struct XrServer {
@@ -124,6 +127,14 @@ impl XrServer {
             self.apply_use(world, &avatars, &m);
         }
         self.follow(world, &avatars);
+    }
+
+    /// Un tick sans réseau : la scène locale est sa propre autorité. `avatar` porte le
+    /// `Transform3d` du joueur ; saisies, lâchers et téléportation suivent les mêmes règles
+    /// que sur un serveur.
+    pub fn tick_local(&mut self, world: &mut World, avatar: Entity, rig: &RigMessage) {
+        self.apply_rig(world, LOCAL_PLAYER, avatar, rig);
+        self.follow(world, &BTreeMap::from([(LOCAL_PLAYER, avatar)]));
     }
 
     fn reject(&mut self, player: u32, reason: String) {

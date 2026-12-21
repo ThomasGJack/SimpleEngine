@@ -447,7 +447,7 @@ Principes communs au bloc :
 ### [ ] Phase 84 — Immersion (VR / XR)
 - **Livrables :** OpenXR (Steam Frame et autres casques), rendu stéréo, suivi tête et mains, manettes branchées sur les actions `se_input`, saisie à la main, options de confort (téléportation, vignette).
 - **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
-- **État :** partie 1 faite (crate `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau ; critère validé avec un casque simulé). Reste : runtime OpenXR et affichage dans un vrai casque, à tester sur matériel.
+- **État :** parties 1 et 2 faites. `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau. `se_openxr` : runtime OpenXR et images dans le casque, testé avec Monado (runtime libre, casque simulé) ; client `--vr`, `--vr-simulated`, projet `vr = true`. Critère validé avec un casque simulé. **Reste à valider sur un vrai casque :** affichage et confort, cadence (72 à 120 images par seconde), touches et vibrations des manettes, runtimes SteamVR et Meta sous Windows, échange d'objet entre un joueur en casque et un joueur PC. Suites possibles : interface du jeu dans le casque, rendu des deux yeux en une passe, suivi des doigts.
 
 ### [x] Phase 85 — Sillage (enregistrements de trajets)
 - **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.

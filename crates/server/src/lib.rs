@@ -157,6 +157,8 @@ impl GameServer {
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
         // Phase 35 : santé, armes et importance réseau dans les scènes et le MCP.
         se_combat::register_components(&mut engine.registry)?;
+        // Phase 84 : avant la scène, qui peut contenir des objets à prendre (`Grabbable`).
+        se_xr::register_xr_components(&mut engine.registry)?;
         engine
             .registry
             .register::<se_net::NetImportance>("NetImportance")?;
@@ -232,7 +234,6 @@ impl GameServer {
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
         // Phase 84 : joueurs VR (tête et mains) et objets tenus, décidés par le serveur.
-        se_xr::register_xr_components(&mut engine.registry)?;
         for name in se_xr::XR_REPLICATED {
             replication.add(name, &engine.registry)?;
         }
