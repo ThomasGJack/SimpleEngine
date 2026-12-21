@@ -69,10 +69,10 @@ pub use nature::{
 };
 pub use post::{
     AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
-    Lueur, LueurMode, MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows,
-    SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    Lueur, LueurMode, MotionBlur, PostSettings, Quality, RayTracingSettings, Reflections,
+    ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
 };
-pub use raytrace::PathTraceSettings;
+pub use raytrace::{PathTraceSettings, RayTracingStats};
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
 };

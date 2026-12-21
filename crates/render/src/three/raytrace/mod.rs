@@ -4,17 +4,22 @@
 //!   chargement du modèle ;
 //! - une TLAS (scène) reconstruite à chaque image avec les instances visibles ;
 //! - ombres du soleil par requête de rayon dans le shader PBR (`shadow_rt.wgsl`) ;
-//! - path tracing des captures ([`PathTracer`], `path_trace.wgsl`).
+//! - path tracing des captures ([`PathTracer`], `path_trace.wgsl`) ;
+//! - phase 104 (« Rayons ») : ombres douces, reflets, occlusion ambiante, path tracing temps
+//!   réel et débruitage (`hybrid.rs`).
 //!
 //! Sur un GPU sans ray tracing, rien de ce module n'est créé : le rendu garde la carte
 //! d'ombre et la capture classique (voir [`crate::GpuContext::ray_tracing`]).
 
+mod hybrid;
 mod path;
 
 use std::collections::HashMap;
 
 use glam::Mat4;
 
+pub use hybrid::RayTracingStats;
+pub(crate) use hybrid::{GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RtFrame};
 pub(crate) use path::TraceView;
 pub use path::{PathTraceSettings, PathTracer};
 
@@ -44,6 +49,8 @@ pub(crate) struct RayTracer {
     pub colors: Vec<[f32; 4]>,
     /// Nombre d'instances de la dernière TLAS.
     pub instance_count: u32,
+    /// Phase 104 : empreinte des instances de la dernière TLAS (relance du path tracing).
+    scene_key: u64,
 }
 
 /// Matrice 3×4 en lignes, format attendu par la TLAS.
@@ -56,6 +63,19 @@ fn rows_3x4(m: Mat4) -> [f32; 12] {
     ]
 }
 
+/// Empreinte des instances (maillage, transformation, couleur).
+fn scene_hash(instances: &[TraceInstance]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for i in instances {
+        (i.model, i.mesh).hash(&mut h);
+        for v in i.transform.to_cols_array().iter().chain(&i.color) {
+            v.to_bits().hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 impl RayTracer {
     pub fn new(vertex_return: bool) -> Self {
         Self {
@@ -64,6 +84,7 @@ impl RayTracer {
             tlas: None,
             colors: Vec::new(),
             instance_count: 0,
+            scene_key: 0,
         }
     }
 
@@ -169,6 +190,7 @@ impl RayTracer {
             n += 1;
         }
         self.instance_count = n;
+        self.scene_key = scene_hash(instances);
         // Géométries des BLAS pas encore construites.
         let mut pending: Vec<(&wgpu::Blas, Vec<wgpu::BlasTriangleGeometry<'_>>)> = Vec::new();
         let mut keys = Vec::new();
@@ -207,6 +229,11 @@ impl RayTracer {
                 mesh.built = true;
             }
         }
+    }
+
+    /// Empreinte des instances de la dernière construction.
+    pub fn scene_key(&self) -> u64 {
+        self.scene_key
     }
 
     /// TLAS de la dernière construction.

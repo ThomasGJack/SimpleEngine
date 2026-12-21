@@ -467,6 +467,14 @@ Principes communs au bloc :
 - **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
 - **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
 
+## Bloc RT — Rayons : ray tracing matériel complet
+
+*(Ajouté le 21 décembre 2026 à la demande du mainteneur, après l'arrivée d'une RTX 5070 Ti sur le PC fixe. Indépendant du fabricant : requêtes de rayons wgpu, NVIDIA, AMD et Intel.)*
+
+### [ ] Phase 104 — Rayons (ray tracing matériel complet)
+- **Livrables :** ombres douces ray tracées (taille du soleil), reflets ray tracés (objets hors écran compris), occlusion ambiante ray tracée, débruitage (temporel + spatial), mode path tracing temps réel « référence » ; réglages dans les préréglages (haut, ultra), outils MCP (`get_ray_tracing`, `set_raytracing` étendu, effet `ray_tracing`) ; repli propre sans RT (carte d'ombre, SSAO, SSR) avec la raison affichée.
+- **Validé si :** sur un GPU RT, reflets, AO et ombres douces sont visibles et débruités, le path tracing converge quand la caméra est immobile ; le préréglage haut tient 60 FPS en 1080p sur GPU dédié récent (RTX 5070 Ti) ; sur un GPU sans RT, les mêmes réglages donnent le rendu classique sans erreur.
+
 ---
 
 ## Jalons

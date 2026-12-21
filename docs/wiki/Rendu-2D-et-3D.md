@@ -20,6 +20,19 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 - Shaders **WGSL** validés hors GPU par `naga` : l'IA peut écrire un shader et vérifier qu'il compile.
 - Upscaling (FSR 1) pour les petites cartes graphiques.
 
+### Ray tracing matériel (« Rayons »)
+
+Sur une carte qui le permet (NVIDIA RTX, AMD Radeon RX 6000 et plus, Intel Arc, avec un pilote Vulkan ou DirectX 12 récent), le moteur trace des rayons pour :
+
+- les **ombres douces** du soleil (pénombre réglable par la taille du soleil) ;
+- les **reflets** : sols mouillés, métaux, vitres reflètent aussi ce qui est hors de l'écran ;
+- l'**occlusion ambiante** : coins, pieds des murs et dessous des objets s'assombrissent ;
+- un mode **path tracing** « référence » : toute l'image est tracée et s'affine tant que la caméra ne bouge pas.
+
+Un **débruiteur** (accumulation dans le temps + filtre qui respecte les bords) lisse le résultat. Les préréglages **haut** et **ultra** l'activent tout seuls. Sur une carte sans ray tracing (ou avec `SE_RAYTRACING=off`), rien ne casse : le moteur garde ses ombres en carte, son SSAO et son SSR, et l'outil MCP `get_ray_tracing` explique pourquoi.
+
+Côté IA : `set_raytracing` (`auto`, `off`, `shadows`, `full`, `path_tracing`), `set_render_effect` avec l'effet `ray_tracing` pour les réglages fins, `get_ray_tracing` pour l'état. Banc d'essai : `cargo run --release -p se_render --example rayons`.
+
 ## Monde ouvert
 
 - **Terrain** sculptable avec grottes, **streaming** par tuiles autour du joueur.
