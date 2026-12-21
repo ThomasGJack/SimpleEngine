@@ -156,6 +156,12 @@ pub fn tool_defs() -> Vec<ToolDef> {
             permission: Read,
         },
         ToolDef {
+            name: "script_budget",
+            description: "Phase 102 : temps des scripts Luau — par fichier : appels au dernier tick, µs du dernier tick, moyenne, pire appel, ticks au-dessus du budget (2 ms par fichier, 5 ms pour tous par défaut) ; compilation native active ou non ; compteurs du cache de bytecode.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
             name: "write_script",
             description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` ; API : entity.get/set/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action) (actions d'input.toml, clavier + manette) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
             schema: object(

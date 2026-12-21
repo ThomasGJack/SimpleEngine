@@ -52,9 +52,10 @@ pub(crate) fn runtime<E: std::fmt::Display>(e: E) -> mlua::Error {
 
 pub(crate) fn apply(ctx: &ApiContext<'_>, command: Command) -> mlua::Result<Option<EntityId>> {
     let mut world = ctx.world.borrow_mut();
+    // L'inverse n'est pas gardé : pas de relecture de l'ancienne valeur (phase 102).
     command
-        .apply(&mut world, ctx.registry)
-        .map(|(out, _)| out.entity)
+        .apply_forward(&mut world, ctx.registry)
+        .map(|out| out.entity)
         .map_err(runtime)
 }
 
@@ -149,6 +150,12 @@ pub(crate) fn with_api<R>(
                 let id = to_id(&id)?;
                 let mut world = ctx.world.borrow_mut();
                 let e = entity_by_id(&mut world, id).map_err(runtime)?;
+                // Phase 102 : chemin direct pour les composants les plus lus.
+                if ctx.registry.contains(&name)
+                    && let Some(fast) = crate::fast::get_fast(lua, &world, e, &name)
+                {
+                    return fast;
+                }
                 match ctx.registry.get(&world, e, &name).map_err(runtime)? {
                     Some(v) => json_to_lua(lua, &v),
                     None => Ok(LuaValue::Nil),

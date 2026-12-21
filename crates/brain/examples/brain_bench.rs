@@ -1,6 +1,6 @@
 //! Banc d'essai des mini vies sur cette machine (phase 69).
 //!
-//! `cargo run --release -p se_brain --example brain_bench` (`NPCS`, `THREADS` facultatifs ;
+//! `cargo run --release -p se_brain --example brain_bench` (`NPCS`, `THREADS`, `BATCH` facultatifs ;
 //! mesure aussi les modèles `assets/talk/base.setalk` et `assets/talk/micro.setalk`).
 
 use se_brain::bench::{BenchOptions, run_bench};
@@ -16,6 +16,7 @@ fn main() -> Result<(), String> {
     let r = run_bench(&BenchOptions {
         npcs: env("NPCS", 200),
         threads: env("THREADS", 1),
+        batch: env("BATCH", 32),
         root: "assets".into(),
         petit_model: "talk/base.setalk".into(),
         micro_model: "talk/micro.setalk".into(),
@@ -26,6 +27,10 @@ fn main() -> Result<(), String> {
         r.machine.cores,
         r.machine.memory_mb,
         if r.weak { " (faible)" } else { "" }
+    );
+    println!(
+        "{} mini vies ({} paramètres) : {:.3} ms par tick, pire {:.3} ms, {} au plus",
+        r.npcs, r.brain_params, r.tick_ms, r.worst_tick_ms, r.max_npcs
     );
     for a in &r.advice {
         println!("- {a}");

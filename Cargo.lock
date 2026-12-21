@@ -5055,6 +5055,7 @@ dependencies = [
 name = "se_nav"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "bevy_ecs",
  "glam 0.34.3",
  "se_command",
@@ -5222,7 +5223,9 @@ dependencies = [
 name = "se_script"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "bevy_ecs",
+ "glam 0.34.3",
  "mlua",
  "notify",
  "se_anim",
@@ -5232,6 +5235,7 @@ dependencies = [
  "se_i18n",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
 ]
 

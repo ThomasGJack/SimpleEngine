@@ -33,7 +33,9 @@ pub use components::{
     AudioEmitter, AudioListener, AudioOccluder, MusicTrigger, OCCLUDER_MATERIALS, ReverbZone,
     collect_acoustics, entity_pose, find_listener, register_audio_components,
 };
-pub use engine::{AudioEngine, AudioOutput, Bus, VoiceId, volume_to_decibels};
+pub use engine::{
+    AudioEngine, AudioOutput, Bus, DEFAULT_MAX_REAL_VOICES, VoiceId, VoiceStats, volume_to_decibels,
+};
 pub use error::AudioError;
 pub use info::{SoundInfo, sound_envelope, sound_info};
 pub use map::{AudioMap, AudioMapOptions, MapPlane, render_audio_map};

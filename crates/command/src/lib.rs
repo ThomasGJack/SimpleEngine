@@ -18,6 +18,7 @@ pub use command::{Command, CommandOutput, resolve_ids};
 pub use error::CommandError;
 pub use history::{CommandHistory, DEFAULT_HISTORY_LIMIT};
 pub use id::{
-    EntityId, IdAllocator, assign_ids, entity_by_id, existing_ids, id_of, world_snapshot,
+    EntityId, EntityIndex, IdAllocator, assign_ids, entity_by_id, existing_ids, id_of,
+    world_snapshot,
 };
 pub use journal::{CommandSource, DEFAULT_JOURNAL_LIMIT, Journal, JournalAction, JournalEntry};

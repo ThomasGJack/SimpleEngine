@@ -22,12 +22,15 @@
 
 mod anim_api;
 mod api;
+mod budget;
+mod bytecode;
 mod completion;
 mod component;
 mod convert;
 mod debug;
 mod error;
 mod extension;
+mod fast;
 mod flow;
 mod game;
 mod host;
@@ -35,6 +38,14 @@ mod log;
 mod testing;
 mod watch;
 
+pub use budget::{
+    DEFAULT_SCRIPT_BUDGET, DEFAULT_SCRIPTS_TICK_BUDGET, ScriptBudget, ScriptProfiler, ScriptReport,
+    ScriptTiming,
+};
+pub use bytecode::{
+    BYTECODE_EXTENSION, BytecodeCache, BytecodeKey, BytecodeStats, CompileOptions, LUAU_VERSION,
+    OPTIMIZATION_LEVEL, bytecode_key,
+};
 pub use completion::{
     API_DOCS, ApiDoc, Completion, CompletionKind, GLOBAL_FUNCTIONS, KEYWORDS, complete,
     declared_names, modules,
