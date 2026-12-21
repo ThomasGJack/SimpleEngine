@@ -221,9 +221,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
             if pdl <= 0.0 {
                 continue;
             }
-            let ratio = dist / pos.w;
-            let window = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
-            let atten = window * window / (dist * dist + 1.0);
+            let atten = light_falloff(dist * dist, pos.w);
             let vis = lueur_shadow(start, dir, max(dist - voxel, 0.0), 32);
             e += lueur.points[i * 2u + 1u].rgb * atten * pdl * vis;
         }

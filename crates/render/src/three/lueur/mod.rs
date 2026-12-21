@@ -421,7 +421,12 @@ pub(crate) fn compute_source(hardware: bool) -> String {
         },
         1,
     );
-    let source = format!("{}\n{}", include_str!("common.wgsl"), body);
+    let source = format!(
+        "{}\n{}\n{}",
+        include_str!("common.wgsl"),
+        include_str!("../falloff.wgsl"),
+        body
+    );
     if hardware {
         format!("enable wgpu_ray_query;\n{source}")
     } else {

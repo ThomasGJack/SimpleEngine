@@ -20,6 +20,8 @@
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
+mod brdf;
+mod brdf_table;
 mod budget;
 mod builtin;
 mod camera;
@@ -42,6 +44,7 @@ mod occlusion;
 mod post;
 mod profile;
 mod raytrace;
+mod reference;
 mod renderer;
 mod residency;
 mod shadow_cache;
@@ -103,7 +106,10 @@ pub use post::{
     Streaming, Tonemap, Vignette,
 };
 pub use profile::{PassTime, RenderProfile};
-pub use raytrace::{PathTraceSettings, RayTracingStats};
+pub use raytrace::RayTracingStats;
+pub use reference::{PathTraceSettings, ReferenceStats};
+pub(crate) use reference::reference_post;
+pub(crate) use renderer::reference_batch;
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
 };

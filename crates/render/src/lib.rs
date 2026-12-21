@@ -24,6 +24,7 @@ mod cadence;
 mod camera;
 mod clock;
 mod color_filter;
+mod compare;
 mod error;
 mod filter;
 mod gpu;
@@ -42,12 +43,13 @@ mod window;
 pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
+pub use compare::{CompareSettings, Comparison, DiffRegion, HdrImage, compare_images};
 pub use error::RenderError;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
-pub use offscreen::OffscreenRenderer;
+pub use offscreen::{OffscreenRenderer, ReferenceImage};
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,
@@ -99,7 +101,7 @@ pub use three::{
     MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere,
     TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
 };
-pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
+pub use three::{DynamicResolution, PathTraceSettings, ReferenceStats, UpscaleMode, Upscaler, Upscaling};
 pub use three::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, Lueur, LueurCascade, LueurLayout, LueurMode, LueurStats,

@@ -37,8 +37,11 @@ use super::post::{
 };
 use super::profile::{CpuTimer, GpuTimer, PassTime, RenderProfile};
 use super::raytrace::{
-    GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, PathTraceSettings, PathTracer,
-    RayTracer, RayTracingStats, RtFrame, TraceInstance, TraceView,
+    GBuffer, HybridOutput, HybridRequest, HybridTracer, NO_SOURCE, PathRequest, RayTracer,
+    RayTracingStats, RtFrame, TraceInstance,
+};
+use super::reference::{
+    Background, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight, SceneMesh,
 };
 use super::residency::{
     ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,
@@ -249,8 +252,10 @@ struct GpuMesh {
     skin: Option<wgpu::Buffer>,
     /// Blend shapes du maillage (groupe de liaison 2 des pipelines « morph »).
     morph: Option<wgpu::BindGroup>,
-    /// Couleur de base du matériau (path tracing, phase 24).
+    /// Couleur de base vue par les reflets ray tracés (phase 24).
     base_color: [f32; 4],
+    /// Matériau complet (image de référence, phase 149).
+    surface: MeshSurface,
 }
 
 /// Phase 92 : niveau de détail simplifié d'un modèle (maillages statiques seulement).
@@ -390,7 +395,8 @@ struct RtState {
     module: wgpu::ShaderModule,
     layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
     pipelines: Vec<(u32, PbrSet)>,
-    path: Option<PathTracer>,
+    /// Phase 149 : path tracer de référence, créé à la première demande.
+    reference: Option<ReferenceTracer>,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
     hybrid: HybridTracer,
     /// Phase 104 : uniforme des ombres RT douces.
@@ -485,6 +491,10 @@ pub struct Renderer3d {
     rt_used: bool,
     /// Phase 104 : état du ray tracing après la dernière image.
     rt_stats: RayTracingStats,
+    /// Phase 149 : garder l'accumulation de la référence d'un dessin au suivant.
+    reference_hold: bool,
+    /// Phase 149 : pourquoi la dernière image n'a pas pu être path tracée.
+    reference_error: Option<String>,
     /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
     early_submitted: bool,
     massive: MassiveRenderer,
@@ -1630,7 +1640,7 @@ fn override_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
 /// Source WGSL du PBR : fonction `surface` donnée (ou celle par défaut), et ombres par
 /// requête de rayon si `ray_traced` (phase 24).
 pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
-    let composed = se_shader::compose(include_str!("pbr.wgsl"), surface).replacen(
+    let composed = se_shader::compose(&super::brdf::material_source(), surface).replacen(
         "//#lueur",
         &lueur::pbr_block(),
         1,
@@ -1647,6 +1657,26 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
             1,
         )
     }
+}
+
+/// Matériau `index` du modèle, tel que lu par l'image de référence.
+fn mesh_surface(model: &ModelData, index: usize) -> MeshSurface {
+    let default = super::model::MaterialData::default();
+    let m = model.materials.get(index).unwrap_or(&default);
+    MeshSurface {
+        base_color: m.base_color,
+        metallic: m.metallic,
+        roughness: m.roughness,
+        emissive: m.emissive,
+        texture: m.base_color_texture,
+    }
+}
+
+/// Échantillons par pixel d'un envoi au GPU : assez peu pour qu'il réponde en moins d'une
+/// seconde (au-delà de 2 s, Windows réinitialise le pilote).
+pub(crate) fn reference_batch(size: (u32, u32)) -> u32 {
+    let pixels = u64::from(size.0.max(1)) * u64::from(size.1.max(1));
+    (8_000_000 / pixels).clamp(1, 64) as u32
 }
 
 /// Shader PBR du moteur avec la fonction `surface` donnée (ou celle par défaut).
@@ -2063,9 +2093,7 @@ impl Renderer3d {
                     layouts: (plain, morph),
                     pipelines: Vec::new(),
                     scene_layout: rt_scene,
-                    path: support
-                        .vertex_return
-                        .then(|| PathTracer::new(gpu, target_format)),
+                    reference: None,
                     hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
@@ -2165,6 +2193,8 @@ impl Renderer3d {
             rt,
             rt_used: false,
             rt_stats: RayTracingStats::default(),
+            reference_hold: false,
+            reference_error: None,
             early_submitted: false,
             massive: MassiveRenderer::new(gpu),
             maille,
@@ -2421,7 +2451,8 @@ impl Renderer3d {
     ) -> Result<Vec<GpuMesh>, RenderError> {
         let device = &gpu.device;
         let rt_usage = if self.rt.is_some() {
-            wgpu::BufferUsages::BLAS_INPUT
+            // COPY_SRC : géométrie relue par l'image de référence (phase 149).
+            wgpu::BufferUsages::BLAS_INPUT | wgpu::BufferUsages::COPY_SRC
         } else {
             wgpu::BufferUsages::empty()
         };
@@ -2520,6 +2551,7 @@ impl Renderer3d {
                     .materials
                     .get(mesh.material)
                     .map_or([0.8; 4], |m| m.base_color),
+                surface: mesh_surface(model, mesh.material),
             });
         }
         Ok(meshes)
@@ -2642,6 +2674,7 @@ impl Renderer3d {
                             .materials
                             .get(mesh.material)
                             .map_or([0.8; 4], |m| m.base_color),
+                        surface: mesh_surface(model, mesh.material),
                     })
                     .collect(),
                 error: level.error,
@@ -3280,10 +3313,7 @@ impl Renderer3d {
         let rt_shadows = (frame.ray_traced_shadows || rts.wants_shadows()) && sun_shadows;
         let rt_path = rts.wants_path_tracing()
             && !empty
-            && self
-                .rt
-                .as_ref()
-                .is_some_and(|rt| rt.hybrid.can_path_trace());
+            && self.rt.is_some();
         let rt_hybrid = rts.wants_hybrid() && !empty && self.rt.is_some();
         let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
         // Phase 91 : pour Lueur seule, la TLAS ne garde que les objets à portée de ses
@@ -3610,13 +3640,21 @@ impl Renderer3d {
             sun_on: light.intensity > 0.0,
             sky: [0.35, 0.55, 0.9, (light.ambient.length() * 2.0).max(0.3)],
             reset: !frame.continuous,
-            scene_key: self.rt.as_ref().map_or(0, |rt| rt.tracer.scene_key()),
         };
         let (hybrid_out, path_done) = if tlas_built && (rt_hybrid || rt_path) {
             if !late && frame.sky.is_none() {
                 self.post.copy_depth(&gpu.device, encoder);
             }
-            self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, rt_path), frame)
+            // Phase 149 : le path tracing lit la scène entière (matériaux, textures, lampes).
+            self.reference_error = None;
+            if rt_path
+                && let Err(e) =
+                    self.prepare_reference(gpu, encoder, frame, &order, rts.shadow_softness)
+            {
+                self.reference_error = Some(e);
+            }
+            let path = rt_path && self.reference_error.is_none();
+            self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, path), frame)
         } else {
             if let Some(rt) = self.rt.as_mut() {
                 rt.hybrid.idle();
@@ -4096,6 +4134,7 @@ impl Renderer3d {
                 .unwrap_or(Vec3::ZERO)
                 .extend(self.env.as_ref().map_or(0.0, |e| (e.mips - 1) as f32))
                 .to_array(),
+            brdf_table: super::brdf::table_rows(),
         };
         LightingPlan {
             uniform,
@@ -5635,7 +5674,8 @@ impl Renderer3d {
                             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                                 label: Some(label),
                                 contents,
-                                usage: wgpu::BufferUsages::BLAS_INPUT,
+                                usage: wgpu::BufferUsages::BLAS_INPUT
+                                    | wgpu::BufferUsages::COPY_SRC,
                             })
                     };
                     (
@@ -5695,6 +5735,11 @@ impl Renderer3d {
                     mesh: index,
                     transform: instance.transform,
                     color: [base[0] * t[0], base[1] * t[1], base[2] * t[2], 1.0],
+                    transparent: instance
+                        .material
+                        .as_ref()
+                        .is_some_and(MaterialOverride::is_transparent),
+                    source: k as u32,
                 });
             }
         }
@@ -5709,6 +5754,8 @@ impl Renderer3d {
                 mesh: 0,
                 transform: near.transform,
                 color: [r, g, b, 1.0],
+                transparent: false,
+                source: NO_SOURCE,
             });
         }
         let proxies = &self.maille_proxies;
@@ -5781,11 +5828,22 @@ impl Renderer3d {
                 bounces: rts.path_bounces,
                 max_samples: rts.path_max_samples,
                 denoise: rts.denoise,
-                samples_per_frame: if capture { 64 } else { 1 },
+                samples_per_frame: if capture {
+                    reference_batch(size)
+                } else {
+                    1
+                },
+                // En temps réel, un échantillon très lumineux isolé reste visible longtemps :
+                // il est borné. L'image de référence ne l'est jamais.
+                clamp: if capture { 0.0 } else { 64.0 },
+                keep: self.reference_hold,
             };
-            let done =
-                rt.hybrid
-                    .run_path(gpu, encoder, (tlas, &rt.tracer.colors), &g, f, &req, hdr);
+            let Some(reference) = rt.reference.as_ref() else {
+                return (None, false);
+            };
+            let done = rt
+                .hybrid
+                .run_path(gpu, encoder, (tlas, reference), &g, f, &req, hdr);
             return (None, done);
         }
         if !hybrid {
@@ -5830,10 +5888,10 @@ impl Renderer3d {
                 .to_owned()
         } else {
             if rts.path_tracing && !path {
-                fallbacks.push(
-                    "path tracing : impossible sans lecture des sommets touchés (ray_hit_vertex_return) ; rendu hybride"
-                        .to_owned(),
-                );
+                fallbacks.push(format!(
+                    "path tracing : {}",
+                    self.reference_error.as_deref().unwrap_or("scène vide")
+                ));
             }
             if rts.shadows && !sun_shadows {
                 fallbacks.push("ombres : pas de soleil ombré dans la scène".to_owned());
@@ -5890,53 +5948,164 @@ impl Renderer3d {
         self.rt_used
     }
 
-    /// Phase 24 : rend `frame` en path tracing dans `target` (captures, cinématiques).
-    ///
-    /// # Errors
-    /// [`RenderError::RayTracingUnavailable`] si le GPU n'a pas le ray tracing matériel avec
-    /// lecture des sommets touchés ; erreurs de [`Self::draw`] sinon.
-    pub fn path_trace(
+    /// Phase 149 : range la scène de l'image de référence dans les tampons du GPU.
+    fn prepare_reference(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (target, size): (&wgpu::TextureView, (u32, u32)),
         frame: &Frame3d<'_>,
-        settings: PathTraceSettings,
-    ) -> Result<(), RenderError> {
-        if self.rt.as_ref().is_none_or(|rt| rt.path.is_none()) {
-            return Err(RenderError::RayTracingUnavailable(gpu.ray_tracing().reason));
+        order: &[&ModelInstance],
+        sun_degrees: f32,
+    ) -> Result<(), String> {
+        let Some(rt) = self.rt.as_mut() else {
+            return Err("ray tracing matériel absent".to_owned());
+        };
+        let mut list = Vec::with_capacity(rt.tracer.placed.len());
+        for placed in &rt.tracer.placed {
+            if placed.source == NO_SOURCE {
+                let Some((vertices, indices)) = self
+                    .maille_proxies
+                    .get(&(placed.model & !MAILLE_RAY_KEY))
+                    .and_then(|p| p.buffers.as_ref())
+                else {
+                    return Err(format!("modèle Maille {} sans maillage", placed.model));
+                };
+                list.push(SceneInstance {
+                    mesh: SceneMesh {
+                        key: (placed.model, placed.mesh),
+                        vertices,
+                        indices,
+                        texture: None,
+                        surface: MeshSurface {
+                            base_color: placed.color,
+                            metallic: 0.0,
+                            roughness: 0.9,
+                            emissive: [0.0; 3],
+                            texture: None,
+                        },
+                    },
+                    transform: placed.transform,
+                    tint: [1.0; 4],
+                    material: None,
+                    transparent: false,
+                    radius: 0.0,
+                });
+                continue;
+            }
+            let (Some(instance), Some(model)) = (
+                order.get(placed.source as usize),
+                self.models.get(placed.model as usize),
+            ) else {
+                return Err(format!("modèle {} absent de la scène", placed.model));
+            };
+            let Some(mesh) = model.meshes.get(placed.mesh) else {
+                return Err(format!(
+                    "maillage {} du modèle {} déchargé de la mémoire vidéo",
+                    placed.mesh, placed.model
+                ));
+            };
+            list.push(SceneInstance {
+                mesh: SceneMesh {
+                    key: (placed.model, placed.mesh),
+                    vertices: &mesh.vertices,
+                    indices: &mesh.indices,
+                    texture: mesh.surface.texture.and_then(|t| model.textures.get(t)),
+                    surface: mesh.surface,
+                },
+                transform: placed.transform,
+                tint: instance.tint,
+                material: instance.material.as_ref().map(OverrideGpu::from),
+                transparent: placed.transparent,
+                radius: model.radius
+                    * placed
+                        .transform
+                        .to_scale_rotation_translation()
+                        .0
+                        .abs()
+                        .max_element(),
+            });
         }
-        self.check_models(frame.instances)?;
-        let order: Vec<&ModelInstance> = frame.instances.iter().collect();
-        self.sync_maille_proxies(gpu);
-        self.maille
-            .update_near(frame.camera.position, MAILLE_RAY_DISTANCE);
-        self.build_tlas(gpu, encoder, &order, &[], None);
-        let Some(rt) = self.rt.as_ref() else {
-            return Ok(());
+        let reference = rt
+            .reference
+            .get_or_insert_with(|| ReferenceTracer::new(gpu));
+        reference.stats.skipped = order
+            .iter()
+            .filter(|i| {
+                self.models.get(i.model.0 as usize).is_some_and(|m| {
+                    (0..m.meshes.len()).any(|k| !rt.tracer.has_mesh((i.model.0, k)))
+                })
+            })
+            .count() as u32;
+        reference.stats.simplified = order
+            .iter()
+            .filter_map(|i| i.material.as_ref())
+            .filter(|m| !m.matches_reference())
+            .count() as u32;
+        let background = match &frame.sky {
+            Some(_) => Background::Sky(self.nature.uniform(), self.nature.sky_key()),
+            None => {
+                let [r, g, b, _] = frame.clear_color.map(|c| c as f32);
+                Background::Color([r, g, b])
+            }
         };
-        let (Some(path), Some(tlas)) = (rt.path.as_ref(), rt.tracer.tlas()) else {
-            return Ok(());
-        };
-        let size = (size.0.max(1), size.1.max(1));
-        let aspect = size.0 as f32 / size.1 as f32;
-        let light = &frame.light;
-        let view = TraceView {
-            view_proj: frame.camera.view_projection(aspect),
-            camera: frame.camera.position,
-            sun_dir: light.direction.normalize_or(Vec3::NEG_Y),
-            sun_color: light.color * light.intensity,
-            sky: [0.35, 0.55, 0.9, (light.ambient.length() * 2.0).max(0.3)],
-        };
-        path.render(
+        reference.prepare(
             gpu,
             encoder,
-            (tlas, &rt.tracer.colors),
-            &view,
-            (target, size),
-            settings,
-        );
-        Ok(())
+            &list,
+            &SceneLight {
+                sun: frame.light,
+                sun_degrees,
+                points: frame.point_lights,
+                background,
+                snow: frame.sky.map_or(0.0, |s| s.snow_cover),
+                time: frame.time,
+            },
+            rt.tracer.revision(),
+        )
+    }
+
+    /// Phase 149 : prochaine image dessinée = image de référence, calculée en plusieurs envois
+    /// (l'accumulation est gardée d'un dessin à l'autre). À refermer avec `false`.
+    pub(crate) fn hold_reference(&mut self, on: bool) {
+        self.reference_hold = on;
+    }
+
+    /// Phase 149 : ajoute `samples` échantillons à l'image de référence en cours ; vrai s'il en
+    /// reste à tracer.
+    pub(crate) fn accumulate_reference(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        samples: u32,
+    ) -> bool {
+        let Some(rt) = self.rt.as_mut() else {
+            return false;
+        };
+        let (Some(reference), Some(tlas)) = (rt.reference.as_ref(), rt.tracer.tlas()) else {
+            return false;
+        };
+        rt.hybrid
+            .accumulate(gpu, encoder, reference, tlas, samples)
+    }
+
+    /// Phase 149 : image de référence accumulée (HDR linéaire, RGBA32F).
+    pub(crate) fn reference_texture(&self) -> Option<&wgpu::Texture> {
+        self.rt.as_ref()?.hybrid.accumulated()
+    }
+
+    /// Phase 149 : contenu de la dernière image de référence, ou pourquoi elle manque.
+    ///
+    /// # Errors
+    /// Raison lisible si la scène n'a pas pu être tracée.
+    pub fn reference_stats(&self) -> Result<ReferenceStats, String> {
+        if let Some(e) = &self.reference_error {
+            return Err(e.clone());
+        }
+        self.rt
+            .as_ref()
+            .and_then(|rt| rt.reference.as_ref())
+            .map(|r| r.stats)
+            .ok_or_else(|| "aucune image de référence calculée".to_owned())
     }
 
     /// Dessine les groupes opaques (`transparent == false`) ou transparents, et les coques
