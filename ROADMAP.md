@@ -414,7 +414,7 @@ Principes communs au bloc :
 - **Livrables :** morphologie complète, visage par curseurs et mélanges, peau (pores, rides, maquillage), cheveux par mèches, yeux et dents réalistes, LOD automatiques ; étend le créateur de la phase 32 ; personnages créés par l'IA depuis une description.
 - **Validé si :** 50 personnages réalistes tous différents générés par l'IA, sauvegardés et rechargés.
 
-### [ ] Phase 78 — Miroir (capture faciale)
+### [x] Phase 78 — Miroir (capture faciale)
 - **Livrables :** animation du visage depuis une webcam, une vidéo ou la voix seule, entièrement en local (pas de cloud) ; enregistrement en clip d'animation ; en direct en jeu (option) ; appliqué à n'importe quelle Figure.
 - **Validé si :** une vidéo d'un visage qui parle anime une Figure avec un lip sync juste, et la voix seule suffit en mode dégradé.
 
