@@ -172,6 +172,7 @@ pub const EXTRA_TABS: [Tab; 7] = [
     Tab::Layers,
     Tab::Brains,
     Tab::Semis,
+    Tab::Pantin,
     Tab::Mods,
 ];
 
