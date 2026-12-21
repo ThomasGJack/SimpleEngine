@@ -10,9 +10,9 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Nom | SimpleEngine, par SimpleGames |
 | Extensions | Préfixe `.se` |
 | Licence | Logiciel libre, modèle Blender (2026-12-20) : GNU GPL v3 ou ultérieure (`LICENSE`) + exception « Jeux libres » 1.0 (`EXCEPTION-JEUX.md`). Jeux et contenus créés : à leurs auteurs, vendables sans redevance, Steam/consoles autorisés ; modifications du moteur distribuées : publiées sous la même licence. Forks permis mais attribution « Basé sur SimpleEngine » obligatoire et nom/logo réservés (`TRADEMARK.md`). Thomas garde le droit de relicencier (voir `CONTRIBUTING.md`) |
-| Vision | Moteur assisté par IA pour créer facilement des jeux multijoueur massifs, 2D et 3D, optimisés et jolis |
+| Vision | Objectif premier (2026-12-21) : **permettre à tout le monde de créer un jeu vidéo**. L'IA prend en charge la technique ; le moteur est optimisé pour les sujets pointus (multijoueur massif, mobile, 2D et 3D, rendu, réseau…) afin qu'un débutant réalise un jeu ambitieux qui demanderait sinon des semaines de développement |
 | Cible | 1000 joueurs par serveur |
-| Genres | Rythme lent : MMO, survie, RP, Life, type Sims |
+| Genres | Tous genres ; optimisations poussées pour le rythme lent en ligne : MMO, survie, RP, Life, type Sims |
 | Plateforme | Windows (client), cible Steam ; serveur Windows + Linux |
 | Distribution du moteur | Installeur maison **SimpleEngine Setup** (Rust, made by SimpleGames, écrans Braise + Atelier + Hub retenus le 2026-12-20) ; releases GitHub par tag `vX.Y.Z` avec installeur, version portable, zip des sources et `SHA256SUMS.txt` |
 | Dépôt | `main` protégée, fusion par pull request uniquement, seuls le mainteneur et son assistant IA fusionnent, via le contournement administrateur ; les autres PR exigent son approbation (2026-12-20) |
