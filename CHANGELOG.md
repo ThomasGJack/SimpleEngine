@@ -18,6 +18,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - Rendu 3D : la préparation de chaque image lit les `Model3d` par une requête typée en colonnes compactes au lieu de chercher une vingtaine de composants sur chaque entité (−30 % de temps processeur par image dans la démo ville RP, 46 000 pièces). `ComponentRegistry::has_any` teste la présence d'un composant sans le sérialiser.
+- Roadmap : nouveau bloc V **Greffe** (phases 86 à 90) pour les mods : kit de mod et format `.semod`, API Luau et sécurité, mods en multijoueur, navigateur et outils IA, portail et code natif. La phase 61 ne couvre plus les mods.
 - Les mini IA locales (bloc Q) prennent le nom de marque **Instinct** : panneau « Instinct » dans l'éditeur, groupe « Instinct » dans le catalogue MCP, docs et wiki. Le code ne change pas (`se_brain`, `brain_*`, `talk_*`).
 
 ## [0.1.0] - 2026-12-20
