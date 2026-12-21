@@ -1,4 +1,5 @@
-//! Outils `build_game` / `build_status` : l'IA lance le build de distribution (phase 16).
+//! Outils `build_game` / `build_status` : l'IA lance le build de distribution (phase 16),
+//! pour PC ou pour le navigateur (`platform: "web"`, phase 38).
 //!
 //! La compilation release prend plusieurs minutes : elle tourne dans un fil à part et
 //! `build_game` rend la main tout de suite ; l'IA suit l'avancement avec `build_status`.
@@ -95,14 +96,18 @@ fn list_projects(root: &Path) -> Vec<String> {
     found
 }
 
-/// `build_game` : lance le build en arrière-plan.
+/// `build_game` : lance le build en arrière-plan (PC, ou navigateur avec
+/// `"platform": "web"`, phase 38).
 pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Value>) -> Out {
     let root = assets_root.parent().unwrap_or(Path::new(".")).to_path_buf();
     let projects = list_projects(&root);
+    let web = args.get("platform").and_then(Value::as_str) == Some("web");
     let rel = match args.get("project").and_then(Value::as_str) {
-        Some(p) => p.to_owned(),
+        Some(p) => Some(p.to_owned()),
         None => match projects.as_slice() {
-            [only] => only.clone(),
+            [only] => Some(only.clone()),
+            // Le build navigateur n'a besoin du projet que pour le titre de la page.
+            [] if web => None,
             [] => {
                 return Err(format!(
                     "aucun fichier .seproj dans « {} » ; en créer un (name, start_scene…)",
@@ -117,20 +122,30 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
             }
         },
     };
-    let project_path = relative(&root, &rel, "projet")?;
-    let project = ProjectFile::load(&project_path).map_err(|e| {
-        format!(
-            "{e} ; projets disponibles : {}",
-            if projects.is_empty() {
-                "aucun".to_owned()
-            } else {
-                projects.join(", ")
-            }
-        )
-    })?;
+    let loaded = match &rel {
+        Some(rel) => {
+            let path = relative(&root, rel, "projet")?;
+            let project = ProjectFile::load(&path).map_err(|e| {
+                format!(
+                    "{e} ; projets disponibles : {}",
+                    if projects.is_empty() {
+                        "aucun".to_owned()
+                    } else {
+                        projects.join(", ")
+                    }
+                )
+            })?;
+            Some((path, project))
+        }
+        None => None,
+    };
     let out_rel = match args.get("out").and_then(Value::as_str) {
         Some(o) => o.to_owned(),
-        None => format!("dist/{}", project.executable_name()),
+        None if web => "dist/web".to_owned(),
+        None => match &loaded {
+            Some((_, project)) => format!("dist/{}", project.executable_name()),
+            None => "dist/jeu".to_owned(),
+        },
     };
     let out = relative(&root, &out_rel, "dossier de sortie")?;
     let confirm = args.get("confirm").and_then(Value::as_bool) == Some(true);
@@ -141,9 +156,14 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
         ));
     }
     let steam = args.get("steam").and_then(Value::as_bool).unwrap_or(false);
+    // « web » : version navigateur (phase 38) ; « pc » : la machine actuelle ; sinon une
+    // plateforme de distribution (phase 61).
     let platform = match args.get("platform").and_then(Value::as_str) {
-        Some(name) => Some(se_build::DistPlatform::from_name(name)?),
-        None => None,
+        Some("web" | "pc") | None => None,
+        Some(name) => Some(
+            se_build::DistPlatform::from_name(name)
+                .map_err(|e| format!("{e} ; ou web (version navigateur)"))?,
+        ),
     };
     let optimize = args
         .get("optimize")
@@ -157,28 +177,54 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
             started.elapsed().as_secs_f64()
         ));
     }
-    let name = project.name.clone();
+    let name = loaded
+        .as_ref()
+        .map_or_else(|| "SimpleEngine".to_owned(), |(_, p)| p.name.clone());
     jobs.set(JobState::Running {
         project: name.clone(),
         started: Instant::now(),
     });
-    let options = BuildOptions {
-        project: project_path,
-        out,
-        steam,
-        target: None,
-        platform,
-        runtime: None,
-        workspace: se_build::default_workspace(),
-        optimize,
-    };
-    let thread_jobs = jobs.clone();
-    let thread_name = name.clone();
-    let spawned = std::thread::Builder::new()
-        .name("se-build".to_owned())
-        .spawn(move || {
-            let started = Instant::now();
-            let result = build(&options)
+    let job: Box<dyn FnOnce() -> Result<Value, String> + Send> = if web {
+        let options = se_build::WebBuildOptions {
+            project: loaded.map(|(path, _)| path),
+            out,
+            workspace: se_build::default_workspace(),
+            wasm: None,
+            default_server: args
+                .get("server")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        };
+        Box::new(move || {
+            se_build::build_web(&options)
+                .map(|r| {
+                    json!({
+                        "platform": "web",
+                        "out": r.out.display().to_string(),
+                        "files": r.files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>(),
+                        "wasm_bytes": r.wasm_bytes,
+                        "summary": r.summary(),
+                    })
+                })
+                .map_err(|e| e.to_string())
+        })
+    } else {
+        let Some((project_path, _)) = loaded else {
+            jobs.set(JobState::Idle);
+            return Err("aucun projet à construire".to_owned());
+        };
+        let options = BuildOptions {
+            project: project_path,
+            out,
+            steam,
+            target: None,
+            platform,
+            runtime: None,
+            workspace: se_build::default_workspace(),
+            optimize,
+        };
+        Box::new(move || {
+            build(&options)
                 .map(|r| {
                     json!({
                         "game_dir": r.game_dir.display().to_string(),
@@ -192,7 +238,16 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
                         "summary": r.summary(),
                     })
                 })
-                .map_err(|e| e.to_string());
+                .map_err(|e| e.to_string())
+        })
+    };
+    let thread_jobs = jobs.clone();
+    let thread_name = name.clone();
+    let spawned = std::thread::Builder::new()
+        .name("se-build".to_owned())
+        .spawn(move || {
+            let started = Instant::now();
+            let result = job();
             thread_jobs.set(JobState::Done {
                 project: thread_name,
                 seconds: started.elapsed().as_secs_f64(),
@@ -205,9 +260,10 @@ pub(crate) fn start(world: &mut World, assets_root: &Path, args: &Map<String, Va
         return Err(format!("fil de build impossible à créer : {e}"));
     }
     let summary = format!(
-        "build de « {name} » lancé vers « {out_rel} »{} ; compilation release de quelques \
+        "build {}de « {name} » lancé vers « {out_rel} »{} ; compilation release de quelques \
          minutes, suivre avec build_status",
-        if steam { " (avec Steam)" } else { "" }
+        if web { "navigateur (WebGPU) " } else { "" },
+        if steam && !web { " (avec Steam)" } else { "" }
     );
     Ok((vec![ToolContent::Text(summary.clone())], summary))
 }
@@ -221,6 +277,18 @@ pub fn start_build(world: &mut World, assets_root: &Path, steam: bool) -> Result
     let mut args = Map::new();
     args.insert("confirm".into(), json!(true));
     args.insert("steam".into(), json!(steam));
+    start(world, assets_root, &args).map(|(_, summary)| summary)
+}
+
+/// Bouton « Build web » de l'éditeur (phase 38) : `build_game` avec `platform: "web"`,
+/// sortie `dist/web` remplacée.
+///
+/// # Errors
+/// Projet invalide, build déjà en cours.
+pub fn start_web_build(world: &mut World, assets_root: &Path) -> Result<String, String> {
+    let mut args = Map::new();
+    args.insert("confirm".into(), json!(true));
+    args.insert("platform".into(), json!("web"));
     start(world, assets_root, &args).map(|(_, summary)| summary)
 }
 

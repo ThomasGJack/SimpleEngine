@@ -80,6 +80,7 @@ fn linux_and_steam_deck_share_the_linux_depot() {
         let (root, report) = build_for(name, platform);
         let out = root.join("dist");
         assert!(out.join("game/data.sepak").is_file());
+        assert!(report.executable.is_file());
         assert!(out.join("game/Mon_Jeu___Co.desktop").is_file());
         assert!(out.join("steam/depot_build_482.vdf").is_file());
         let upload = std::fs::read_to_string(out.join("steam/upload.sh")).unwrap();
