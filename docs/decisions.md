@@ -583,6 +583,17 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Dépendance ajoutée hors liste | `sys-locale` 0.3 (langue de l'interface Windows / macOS, sans `unsafe` dans notre code) | Windows n'expose pas la langue par variables d'environnement ; le workspace interdit `unsafe` |
 | Limites | Filtre de couleur sur l'image 2D et l'UI (pas encore sur le rendu 3D) ; pas de lecteur d'écran ; pas d'écriture de droite à gauche (aucune langue livrée n'en a besoin) | Hors des 10 langues et du rendu 2D actuel |
 
+## Phase 85 — Sillage (enregistrements de trajets)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Crate | `se_trail` (dépend de `se_vehicle`) | Les trajets pilotent surtout des véhicules ; PNJ, hélicoptères et caméras n'ont besoin que de `Transform3d` |
+| Format | `.setrail` JSON, un échantillon par tick du pas fixe (`p`, `r`, `v`, `i`), une ligne par échantillon | Lisible et diffable ; relecture exacte sans rééchantillonnage |
+| Relecture | Au serveur seulement ; les clients reçoivent les positions par la réplication habituelle | Serveur autoritaire : tous les clients voient la même poursuite, sans nouveau message réseau |
+| Modes | `exact` (pose), `inputs` (état de départ + entrées dans la physique déterministe), `mixed` (suivi cinématique + écart latéral borné, côté opposé à l'obstacle, puis retour) | `inputs` garde les réactions physiques ; `mixed` sert aux poursuites qui doivent contourner ce que les joueurs mettent sur la route |
+| Véhicule piloté | Marqueur `se_vehicle::ScriptedMotion` : le pas des véhicules ignore l'entité | Évite que la physique et le trajet se disputent la position |
+| Ordre | Système Sillage avant `vehicle_step_system` | Les entrées rejouées servent au même tick : l'enregistrement et la relecture tombent juste au tick près |
+
 ## Greffe 1 : kit de mod et format .semod (phase 86)
 
 | Sujet | Décision | Pourquoi |
@@ -599,6 +610,19 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Pipeline | Si des assets sont remplaçables, le build n'en fait ni atlas ni KTX2 et garde données et assets ouverts même inutilisés | Un mod remplace un fichier par son chemin d'origine |
 | Kit de mod | `game/modkit/` : `modkit.toml`, `assets/` (seulement ce qui est ouvert), `schemas/components.json` (champs observés), `hooks.md`, `README.md` ; `editor --modkit` l'ouvre comme un projet | Le jeu est livré compilé ; l'éditeur ne voit que ce que le créateur a ouvert |
 | Dépendances ajoutées hors liste | `ed25519-dalek` 2 (signature), `semver` 1 et `getrandom` 0.2 (déjà dans l'arbre) | Signature d'auteur sans `unsafe` dans notre code ; plages de versions standard |
+
+## Greffe 2 : API Luau des mods et sécurité (phase 87)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Hôte | Un `ScriptHost` à part pour les mods (sandbox identique), scripts copiés sous `<id>/server|client|shared/` ; `shared/` chargé avant le côté | Les erreurs nomment le mod et le fichier ; un mod ne touche pas aux variables des scripts du jeu |
+| Permissions | Accordées par le créateur (`[mods] permissions`) et demandées par le mod (`[permissions] requests`) ; une demande non accordée refuse le mod au chargement ; une table de l'API non demandée lève une erreur qui coupe le mod tout de suite. Tables : `entity`/`world` = `entities`, `ui`, `audio`, `input`, `render`, `net` = `net_events`, `db`, `hooks`, `exports` ; services de gameplay = `entities` | Le moddeur dit ce qu'il veut, le créateur ce qu'il permet, le joueur le voit avant d'installer |
+| Couche d'API | `ScriptHost::set_env_overlay` : une table par script entre l'environnement et l'API (aucune copie de l'API) | Mécanisme générique, rien de spécifique aux mods dans `se_script` |
+| Entre mods | `export(nom, fn)` à l'exécution du fichier, `exports["id"].nom()` ; bus `events.on("id:nom")` / `events.emit` limité à son propre id ; chaque appel d'un autre mod protégé (`pcall`) et attribué au mod appelé | Façon FiveM ; une panne chez un mod ne fait pas planter l'appelant |
+| État | Registres de fonctions seulement côté Luau ; données des mods dans l'ECS, composant `Data`, clés `<id>:Nom` | Règle « l'état vit dans l'ECS », espace de noms par mod sans nouveau composant |
+| Plantages | Toutes les erreurs d'exécution comptées (`take_tick_errors`, même répétées) ; 3 = désactivé ; témoin de lancement : un lancement interrompu donne un mode sans échec au suivant ; `bisect` coupe en deux en gardant les dépendances | Spécification de la phase ; la bissection retrouve un fautif en ⌈log₂ n⌉ + 1 lancements |
+| Versions | `MOD_API_VERSION` = 1.0.0, `[compat] api` (semver) ; table `DEPRECATED` (`events.send` → `events.emit`, retrait prévu en 2.0.0) avec un avertissement par mod | Avertir avant tout retrait |
+| Conversions totales | `total_conversion = true` dans `mod.toml` : passe outre les listes, refusé si `[mods] total_conversion = false` (défaut) | Choix validé : le créateur décide |
 
 ## Phase 84 — Immersion (VR), partie 1
 

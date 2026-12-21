@@ -712,6 +712,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_world(client, other, args) => out,
             other if let Some(out) = self.call_terrain(client, other, args) => out,
             other if let Some(out) = self.call_vehicle(client, other, args) => out,
+            other if let Some(out) = self.call_trail(client, other, args) => out,
             other if let Some(out) = self.call_editing(client, other, args) => out,
             other if let Some(out) = self.call_gameplay(client, other, args) => out,
             other if let Some(out) = self.call_play(client, other, args) => out,
@@ -727,6 +728,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_proc(client, other, args) => out,
             other if let Some(out) = self.call_figure(client, other, args) => out,
+            other if let Some(out) = self.call_mirror(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
@@ -741,6 +743,16 @@ impl ToolContext<'_> {
             other
                 if let Some(out) =
                     crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>
+            {
+                out
+            }
+            other
+                if let Some(out) = crate::platform::call(
+                    &mut self.engine.world,
+                    self.assets_root,
+                    other,
+                    args,
+                ) =>
             {
                 out
             }

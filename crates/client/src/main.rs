@@ -36,6 +36,8 @@
 //!   --pak FICHIER     lance le jeu d'une archive .sepak (défaut : data.sepak à côté de l'exe)
 //!   --project F       lance le jeu d'un fichier .seproj (développement)
 //!   --achievement ID  débloque un succès au lancement (test de l'intégration Steam)
+//!   --deck            simule un Steam Deck : profil 1280×800, manette d'abord (sur un vrai
+//!                     Deck, détecté tout seul, la fenêtre passe en plein écran)
 //! ```
 //!
 //! Sans scène ni option, un `data.sepak` placé à côté de l'exécutable est lancé : c'est la
@@ -67,10 +69,10 @@ use se_assets::{AssetEvent, AssetServer, AssetStreamer, StreamerConfig, SyncRepo
 use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
 #[cfg(feature = "mcp")]
-use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
+use se_mcp::{McpConfig, McpLog, McpServer, RunState, TOKEN_PLACEHOLDER, client_config_hint};
 use se_physics::{PhysicsConfig, add_physics_systems, register_physics_components};
 use se_pixel::{AnimLibrary, animate_sprites, register_pixel_components};
-use se_platform::{Platform, Startup};
+use se_platform::{DeviceProfile, Platform, PlatformConfig, Startup};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
 use se_resources::{ResourceManager, Side};
 use se_script::{ScriptHost, register_script_component, run_scripts};
@@ -79,7 +81,7 @@ use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
-use winit::window::{Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowId};
 
 /// Intervalle de vérification des images modifiées sur le disque.
 const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
@@ -135,6 +137,8 @@ struct Options {
     /// Lance le jeu sans aucun mod.
     no_mods: bool,
     achievement: Option<String>,
+    /// Phase 61 : simule un Steam Deck (`--deck`).
+    deck: bool,
     /// Écran d'UI en jeu ouvert au démarrage (`assets/ui/<nom>.seui`).
     ui: Option<String>,
     /// Jeu résolu (archive ou projet) : titre, Steam, réglages du joueur.
@@ -181,6 +185,7 @@ impl Options {
             mods: None,
             no_mods: false,
             achievement: None,
+            deck: false,
             ui: None,
             game: None,
         };
@@ -273,6 +278,7 @@ impl Options {
                     options.project =
                         Some(args.next().context("--project attend un fichier")?.into());
                 }
+                "--deck" => options.deck = true,
                 "--achievement" => {
                     options.achievement =
                         Some(args.next().context("--achievement attend un identifiant")?);
@@ -338,16 +344,43 @@ impl Options {
     }
 }
 
-/// Services de plateforme (Steam ou local) du jeu lancé ; `None` sans projet.
+/// Services de plateforme (Steam ou local) : ceux du jeu lancé, ou un mode local de
+/// développement sans projet. Ressource du monde (scripts, MCP).
 /// Renvoie `Err(())` si Steam relance le jeu (quitter tout de suite).
-fn start_platform(options: &mut Options) -> Result<Option<Platform>, ()> {
-    let Some(game) = &options.game else {
-        return Ok(None);
-    };
-    let (mut platform, startup) = Platform::init(&game.platform_config());
+fn start_platform(options: &mut Options) -> Result<Platform, ()> {
+    let config = options.game.as_ref().map_or_else(
+        || PlatformConfig {
+            game: "developpement".to_owned(),
+            steam_app_id: None,
+            require_steam: false,
+            local_dir: None,
+        },
+        GameSource::platform_config,
+    );
+    let (mut platform, startup) = Platform::init(&config);
     say!("plateforme : {}", platform.status());
     if startup == Startup::RestartingThroughSteam {
         return Err(());
+    }
+    if options.deck && !platform.device().steam_deck {
+        let mut device = platform.device().clone();
+        device.steam_deck = true;
+        device.reason = "option --deck (simulation)".to_owned();
+        platform.set_device(device);
+    }
+    let profile = platform.profile();
+    say!(
+        "appareil : {} ({}) ; profil {} {}×{}, texte ≥ {}×, rendu « {} »",
+        platform.device().os.name(),
+        platform.device().reason,
+        profile.name,
+        profile.width,
+        profile.height,
+        profile.min_text_scale,
+        profile.render_preset
+    );
+    if options.game.is_none() {
+        return Ok(platform);
     }
     match platform.read_settings(SETTINGS_FILE) {
         Ok(Some(data)) => match PlayerSettings::from_bytes(&data) {
@@ -372,12 +405,17 @@ fn start_platform(options: &mut Options) -> Result<Option<Platform>, ()> {
             Err(e) => say!("succès « {id} » : {e}"),
         }
     }
-    Ok(Some(platform))
+    Ok(platform)
 }
 
 /// Sauvegarde les réglages du joueur (Steam Cloud si actif).
-fn save_player_settings(platform: Option<&Platform>, filter: TextureFilter, vsync: bool) {
-    let Some(platform) = platform else {
+fn save_player_settings(
+    platform: Option<&Platform>,
+    has_game: bool,
+    filter: TextureFilter,
+    vsync: bool,
+) {
+    let Some(platform) = platform.filter(|_| has_game) else {
         return;
     };
     let settings = PlayerSettings {
@@ -485,6 +523,12 @@ fn build_engine(options: &Options) -> Result<Engine> {
             );
             engine.world.insert_non_send(host);
             engine.add_fixed_systems(run_scripts);
+        }
+    }
+    // Phase 87 : scripts Luau des mods, après ceux du jeu.
+    if let Some(game) = &options.game {
+        for line in game.start_mod_scripts(&mut engine)? {
+            say!("{line}");
         }
     }
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
@@ -606,9 +650,12 @@ fn start_mcp_server(
             options.mcp_config.display()
         );
         if let Some(client) = config.clients.first() {
+            // Jamais le jeton en clair : la console peut finir dans des journaux.
             say!(
-                "MCP : pour Claude Code → {}",
-                client_config_snippet("claude-code", &url, &client.token).trim()
+                "MCP : pour Claude Code → {} ({TOKEN_PLACEHOLDER} : jeton du client « {} » dans « {} »)",
+                client_config_hint("claude-code", &url).trim(),
+                client.name,
+                options.mcp_config.display()
             );
         }
     } else {
@@ -727,11 +774,12 @@ fn run_headless_mcp(
 }
 
 fn run_without_window(options: &mut Options) -> Result<()> {
-    let Ok(_platform) = start_platform(options) else {
+    let Ok(platform) = start_platform(options) else {
         return Ok(());
     };
     let options = &*options;
     let mut engine = build_engine(options)?;
+    engine.world.insert_resource(platform);
     let mut asset_server = start_asset_server(options)?;
     let streamer = start_streamer(options)?;
     if let Some(mut mcp) = start_mcp(options, true, &mut asset_server)? {
@@ -796,7 +844,6 @@ struct App {
     paused: bool,
     last_reload_check: Instant,
     modifiers: ModifiersState,
-    platform: Option<Platform>,
     /// Actions, audio et traductions des scripts (phase 7).
     game_io: client::game_io::GameIo,
     /// UI en jeu (écrans `.seui`, phase 56).
@@ -829,7 +876,6 @@ impl App {
         mcp: Option<McpRuntime>,
         streamer: Option<(AssetStreamer, SyncReport)>,
         asset_server: Option<AssetServer>,
-        platform: Option<Platform>,
     ) -> Self {
         let paused = options.paused;
         let asset_root = options
@@ -890,7 +936,6 @@ impl App {
             _asset_server: asset_server,
             local_history: CommandHistory::default(),
             modifiers: ModifiersState::default(),
-            platform,
             error: None,
         }
     }
@@ -900,9 +945,21 @@ impl App {
             || format!("{ENGINE_NAME} — client"),
             |g| g.project.name.clone(),
         );
-        let attributes = Window::default_attributes()
+        // Phase 61 : taille du profil de l'appareil (1280×800 sur Steam Deck, plein écran sur
+        // un vrai Deck ; `--deck` simule le profil dans une fenêtre).
+        let (profile, real_deck) = self
+            .engine
+            .world
+            .get_resource::<Platform>()
+            .map_or((DeviceProfile::desktop(), false), |p| {
+                (p.profile(), p.device().steam_deck && !self.options.deck)
+            });
+        let mut attributes = Window::default_attributes()
             .with_title(title)
-            .with_inner_size(PhysicalSize::new(1280, 720));
+            .with_inner_size(PhysicalSize::new(profile.width, profile.height));
+        if real_deck && profile.fullscreen {
+            attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None)));
+        }
         let window = Arc::new(
             event_loop
                 .create_window(attributes)
@@ -1187,8 +1244,11 @@ impl App {
             mcp.pump(&mut self.engine);
             self.paused = mcp.run.paused;
         }
-        if let Some(platform) = &self.platform {
+        if let Some(platform) = self.engine.world.get_resource::<Platform>() {
             platform.run_callbacks();
+            for event in platform.steam_events() {
+                say!("Steam : {event}");
+            }
         }
         if !self.paused {
             let _s = profiler.scope("logique");
@@ -1349,13 +1409,14 @@ fn run_with_window(mut options: Options) -> Result<()> {
     let Ok(platform) = start_platform(&mut options) else {
         return Ok(());
     };
-    let engine = build_engine(&options)?;
+    let mut engine = build_engine(&options)?;
+    engine.world.insert_resource(platform);
     let mut asset_server = start_asset_server(&options)?;
     let streamer = start_streamer(&options)?;
     let mcp = start_mcp(&options, true, &mut asset_server)?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut app = App::new(options, engine, mcp, streamer, asset_server, platform);
+    let mut app = App::new(options, engine, mcp, streamer, asset_server);
     event_loop.run_app(&mut app)?;
     if let Some(err) = app.error.take() {
         return Err(err);
@@ -1366,7 +1427,12 @@ fn run_with_window(mut options: Options) -> Result<()> {
         .renderer
         .as_ref()
         .map_or(app.options.filter, |r| r.sprites().default_filter());
-    save_player_settings(app.platform.as_ref(), filter, app.options.vsync);
+    save_player_settings(
+        app.engine.world.get_resource::<Platform>(),
+        app.options.game.is_some(),
+        filter,
+        app.options.vsync,
+    );
     let seconds = app.started.elapsed().as_secs_f64();
     say!(
         "bilan : {} images en {seconds:.1} s, moyenne {:.1} FPS, {} ticks, {} {}, {} textures, {} modèles 3D",
@@ -1398,6 +1464,9 @@ fn main() -> Result<()> {
         return client::net_game::run(args);
     }
     let result = run_local();
+    if result.is_ok() {
+        client::game::finish_mods();
+    }
     if let Err(err) = &result {
         // Sans console (version distribuée), l'erreur reste lisible dans un fichier.
         let exe = std::env::current_exe()

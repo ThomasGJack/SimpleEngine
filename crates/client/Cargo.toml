@@ -81,6 +81,8 @@ workspace = true
 
 [dev-dependencies]
 se_mcp.workspace = true
+se_populate.workspace = true
+se_nav.workspace = true
 se_shader.workspace = true
 se_cine.workspace = true
 base64.workspace = true

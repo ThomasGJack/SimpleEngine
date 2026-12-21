@@ -1,6 +1,9 @@
 //! Dossier de distribution : runtime release (sans éditeur ni MCP) + `.sepak` + fichiers
 //! Steam, prêt à envoyer avec `steamcmd`.
 //!
+//! Phase 61 : une plateforme par build (`windows`, `linux`, `macos`, `steamdeck`, voir
+//! [`crate::platforms`]) ; macOS reçoit un paquet `.app`, chaque plateforme son dépôt Steam.
+//!
 //! ```text
 //! <sortie>/
 //!   game/                 contenu du dépôt Steam (ce que reçoit le joueur)
@@ -20,6 +23,7 @@ use std::process::Command;
 
 use crate::BuildError;
 use crate::pak::{PakCompression, PakReport, write_pak, write_pak_with};
+use crate::platforms::{DistPlatform, finish_platform};
 use crate::project::{ProjectFile, SteamSettings};
 use crate::resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
 use se_assetpipe::{PipelineReport, TextureMode};
@@ -44,8 +48,11 @@ pub struct BuildOptions {
     pub out: PathBuf,
     /// Compile le runtime avec Steamworks.
     pub steam: bool,
-    /// Cible Rust (ex. `x86_64-pc-windows-msvc`) ; `None` : machine actuelle.
+    /// Cible Rust (ex. `x86_64-pc-windows-msvc`) ; `None` : celle de la plateforme, ou la
+    /// machine actuelle.
     pub target: Option<String>,
+    /// Phase 61 : plateforme visée ; `None` : déduite de la cible, sinon machine actuelle.
+    pub platform: Option<DistPlatform>,
     /// Exécutable runtime déjà compilé (saute `cargo build`, utile pour les tests).
     pub runtime: Option<PathBuf>,
     /// Racine du workspace Cargo (pour compiler le runtime).
@@ -63,12 +70,16 @@ pub struct BuildReport {
     pub project: ProjectFile,
     /// Dossier `game/` (à envoyer sur Steam).
     pub game_dir: PathBuf,
-    /// Exécutable du jeu.
+    /// Exécutable du jeu (dans `<Jeu>.app` sur macOS).
     pub executable: PathBuf,
     /// Phase 103 : taille de l'exécutable, en octets.
     pub executable_bytes: u64,
     /// Phase 103 : taille totale du dossier `game/` (ce que le joueur télécharge), en octets.
     pub game_bytes: u64,
+    /// Plateforme construite.
+    pub platform: DistPlatform,
+    /// Fichiers propres à la plateforme (`.desktop`, `Info.plist`, liste Steam Deck…).
+    pub platform_files: Vec<PathBuf>,
     /// Archive écrite.
     pub pak: PakReport,
     /// Fichiers Steam générés (`steam/…`), vide sans section `[steam]`.
@@ -89,6 +100,7 @@ impl BuildReport {
             "{} {} — build terminé",
             self.project.name, self.project.game_version
         );
+        let _ = writeln!(s, "plateforme : {}", self.platform.name());
         let _ = writeln!(s, "jeu : {}", self.game_dir.display());
         let _ = writeln!(
             s,
@@ -117,6 +129,9 @@ impl BuildReport {
             for (file, reference) in &p.missing {
                 let _ = writeln!(s, "  ! référence cassée dans {file} : « {reference} »");
             }
+        }
+        for f in &self.platform_files {
+            let _ = writeln!(s, "{} : {}", self.platform.name(), f.display());
         }
         if let Some(kit) = &self.modkit {
             let _ = writeln!(
@@ -166,9 +181,25 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         });
     }
 
+    let platform = options
+        .platform
+        .or_else(|| {
+            options
+                .target
+                .as_deref()
+                .and_then(DistPlatform::from_target)
+        })
+        .unwrap_or_else(DistPlatform::current);
+    // Cible explicite, sinon celle de la plateforme quand elle n'est pas la machine actuelle.
+    let target = options.target.clone().or_else(|| {
+        let native = DistPlatform::current();
+        let same = platform == native
+            || (platform == DistPlatform::SteamDeck && native == DistPlatform::Linux);
+        (!same).then(|| platform.default_target().to_owned())
+    });
     let runtime = match &options.runtime {
         Some(path) => path.clone(),
-        None => compile_runtime(options)?,
+        None => compile_runtime(options, target.as_deref())?,
     };
     if !runtime.is_file() {
         return Err(BuildError::Missing {
@@ -233,8 +264,16 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
     if options.steam {
         copy_steam_runtime_lib(&runtime, &game_dir)?;
     }
+    let (executable, platform_files) = finish_platform(
+        platform,
+        &project,
+        &game_dir,
+        &executable,
+        &pak_path,
+        &options.workspace,
+    )?;
     let steam_files = match project.steam {
-        Some(steam) => write_steam_scripts(&project, steam, &options.out)?,
+        Some(steam) => write_steam_scripts(&project, steam, platform, &options.out)?,
         None => Vec::new(),
     };
 
@@ -248,6 +287,8 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         executable,
         executable_bytes,
         game_bytes,
+        platform,
+        platform_files,
         pak,
         steam_files,
         pipeline,
@@ -337,7 +378,7 @@ pub fn run_pipeline(
 /// Compile le runtime avec le profil `dist`, sans éditeur ni MCP (`--no-default-features`).
 /// Sur Windows (MSVC), le CRT est lié statiquement : aucun « Visual C++ Redistributable »
 /// n'est nécessaire sur le PC du joueur.
-fn compile_runtime(options: &BuildOptions) -> Result<PathBuf, BuildError> {
+fn compile_runtime(options: &BuildOptions, target: Option<&str>) -> Result<PathBuf, BuildError> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut cmd = Command::new(cargo);
     cmd.current_dir(&options.workspace).args([
@@ -351,7 +392,7 @@ fn compile_runtime(options: &BuildOptions) -> Result<PathBuf, BuildError> {
     if options.steam {
         cmd.args(["--features", "steam"]);
     }
-    let target = options.target.clone();
+    let target = target.map(str::to_owned);
     if let Some(t) = &target {
         cmd.args(["--target", t]);
     }
@@ -363,6 +404,9 @@ fn compile_runtime(options: &BuildOptions) -> Result<PathBuf, BuildError> {
     let linux = target
         .as_deref()
         .map_or(cfg!(target_os = "linux"), |t| t.contains("linux"));
+    let macos = target
+        .as_deref()
+        .map_or(cfg!(target_os = "macos"), |t| t.contains("apple-darwin"));
     // Dossier séparé : changer RUSTFLAGS invaliderait le cache du build de développement.
     let dist_dir = options.workspace.join("target/dist");
     if msvc {
@@ -371,6 +415,10 @@ fn compile_runtime(options: &BuildOptions) -> Result<PathBuf, BuildError> {
     } else if linux && options.steam {
         // libsteam_api.so est cherchée à côté de l'exécutable (Windows le fait d'office).
         cmd.env("RUSTFLAGS", "-C link-arg=-Wl,-rpath,$ORIGIN");
+        cmd.env("CARGO_TARGET_DIR", &dist_dir);
+    } else if macos && options.steam {
+        // Phase 61 : même chose sur macOS, à côté de l'exécutable dans `<Jeu>.app`.
+        cmd.env("RUSTFLAGS", "-C link-arg=-Wl,-rpath,@executable_path");
         cmd.env("CARGO_TARGET_DIR", &dist_dir);
     }
     // Sortie capturée : en MCP stdio, stdout est réservé au protocole.
@@ -385,7 +433,7 @@ fn compile_runtime(options: &BuildOptions) -> Result<PathBuf, BuildError> {
             reason: format!("cargo build a échoué ({}) :\n{tail}", output.status),
         });
     }
-    let target_dir = if msvc || (linux && options.steam) {
+    let target_dir = if msvc || ((linux || macos) && options.steam) {
         dist_dir
     } else {
         std::env::var_os("CARGO_TARGET_DIR")
@@ -508,24 +556,34 @@ fn steam_lib_missing(runtime: &Path) -> BuildError {
 fn write_steam_scripts(
     project: &ProjectFile,
     steam: SteamSettings,
+    platform: DistPlatform,
     out: &Path,
 ) -> Result<Vec<PathBuf>, BuildError> {
     let dir = out.join("steam");
     create_dir(&dir)?;
     let app = steam.app_id;
-    let depot = steam.depot();
+    let depot = platform.depot(&steam);
     let app_vdf = dir.join(format!("app_build_{app}.vdf"));
     let depot_vdf = dir.join(format!("depot_build_{depot}.vdf"));
-    let upload = dir.join("upload.ps1");
-    let desc = format!("{} {}", project.name, project.game_version).replace('"', "'");
+    let windows = platform == DistPlatform::Windows;
+    let upload = dir.join(if windows { "upload.ps1" } else { "upload.sh" });
+    let desc = format!(
+        "{} {} ({})",
+        project.name,
+        project.game_version,
+        platform.name()
+    )
+    .replace('"', "'");
+    let sep = if windows { "\\" } else { "/" };
     let app_text = format!(
-        "\"AppBuild\"\n{{\n\t\"AppID\" \"{app}\"\n\t\"Desc\" \"{desc}\"\n\t\"ContentRoot\" \"..\\game\\\"\n\t\"BuildOutput\" \"..\\steam_output\\\"\n\t\"SetLive\" \"\"\n\t\"Depots\"\n\t{{\n\t\t\"{depot}\" \"depot_build_{depot}.vdf\"\n\t}}\n}}\n"
+        "\"AppBuild\"\n{{\n\t\"AppID\" \"{app}\"\n\t\"Desc\" \"{desc}\"\n\t\"ContentRoot\" \"..{sep}game{sep}\"\n\t\"BuildOutput\" \"..{sep}steam_output{sep}\"\n\t\"SetLive\" \"\"\n\t\"Depots\"\n\t{{\n\t\t\"{depot}\" \"depot_build_{depot}.vdf\"\n\t}}\n}}\n"
     );
     let depot_text = format!(
         "\"DepotBuild\"\n{{\n\t\"DepotID\" \"{depot}\"\n\t\"FileMapping\"\n\t{{\n\t\t\"LocalPath\" \"*\"\n\t\t\"DepotPath\" \".\"\n\t\t\"Recursive\" \"1\"\n\t}}\n\t\"FileExclusion\" \"*.pdb\"\n\t\"FileExclusion\" \"steam_appid.txt\"\n}}\n"
     );
-    let upload_text = format!(
-        "# Envoi du build sur Steam (App {app}, dépôt {depot}).\n\
+    let upload_text = if windows {
+        format!(
+            "# Envoi du build sur Steam (App {app}, dépôt {depot}).\n\
          # Pré-requis : steamcmd (SDK Steamworks, tools/ContentBuilder/builder) dans le PATH.\n\
          # Usage : ./upload.ps1 -User <compte_steamworks>\n\
          param([Parameter(Mandatory = $true)][string]$User)\n\
@@ -534,13 +592,30 @@ fn write_steam_scripts(
          steamcmd +login $User +run_app_build \"$PSScriptRoot\\app_build_{app}.vdf\" +quit\n\
          if ($LASTEXITCODE -ne 0) {{ throw \"steamcmd a échoué (code $LASTEXITCODE)\" }}\n\
          Write-Host 'Build envoyé. Le mettre en ligne depuis la page Builds de Steamworks.'\n"
-    );
+        )
+    } else {
+        format!(
+            "#!/bin/sh\n\
+             # Envoi du build {os} sur Steam (App {app}, dépôt {depot}).\n\
+             # Pré-requis : steamcmd (SDK Steamworks, tools/ContentBuilder/builder_{os}) dans le PATH.\n\
+             # Usage : ./upload.sh <compte_steamworks>\n\
+             set -e\n\
+             if [ -z \"$1\" ]; then echo \"usage : ./upload.sh <compte_steamworks>\" >&2; exit 1; fi\n\
+             cd \"$(dirname \"$0\")\"\n\
+             steamcmd +login \"$1\" +run_app_build \"$(pwd)/app_build_{app}.vdf\" +quit\n\
+             echo 'Build envoyé. Le mettre en ligne depuis la page Builds de Steamworks.'\n",
+            os = platform.steam_os()
+        )
+    };
     for (path, text) in [
         (&app_vdf, app_text),
         (&depot_vdf, depot_text),
         (&upload, upload_text),
     ] {
         std::fs::write(path, text).map_err(|e| BuildError::io(path, &e))?;
+    }
+    if !windows {
+        crate::platforms::make_executable(&upload)?;
     }
     Ok(vec![app_vdf, depot_vdf, upload])
 }
