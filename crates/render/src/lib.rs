@@ -68,11 +68,11 @@ pub use three::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
     MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData, ModelData, ModelId,
     ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, ParticleParams,
-    ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality, ReflectionProbe, Reflections,
-    Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId, ShadingModel,
-    ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode,
-    StyleSettings, SurfacePattern, Tonemap, Vertex3d, Vignette, WaterSurface, sky_radiance_cpu,
-    sun_transmittance,
+    ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality, RayTracingSettings,
+    RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance,
+    ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton,
+    SkinData, SkinVertex, Sky, Ssao, Ssr, StyleMode, StyleSettings, SurfacePattern, Tonemap,
+    Vertex3d, Vignette, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,

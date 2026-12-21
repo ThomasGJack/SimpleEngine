@@ -1147,7 +1147,7 @@ fn prepare_post(
     gpu: &GpuContext,
     three: &mut Renderer3d,
     asset_root: &Path,
-    settings: Option<&RenderSettings>,
+    (settings, quality): (Option<&RenderSettings>, Option<&se_ecs::AdvancedRendering>),
 ) -> PostSettings {
     let detected = three.detected_quality();
     let mut error = None;
@@ -1155,6 +1155,7 @@ fn prepare_post(
         error = Some(e);
         PostSettings::preset(detected)
     });
+    apply_ray_tracing_mode(&mut post, quality);
     let wanted = post.color_grading.lut.clone();
     if wanted.as_deref() != three.lut_key() {
         let result = match &wanted {
@@ -1178,6 +1179,7 @@ fn prepare_post(
         effective: serde_json::to_value(post.sanitized()).unwrap_or_default(),
         error,
         lueur: three.lueur_stats().to_json(),
+        ray_tracing: three.ray_tracing_stats().to_json(),
         profile: three.profile().to_json(),
         // Phase 97 : la cadence est publiée par la boucle de la fenêtre, après la présentation.
         cadence: world
@@ -1192,18 +1194,54 @@ fn prepare_post(
     post
 }
 
-/// Met à jour l'état de Lueur et de Myriade (outils MCP `get_lueur`, `get_myriade`) et le
-/// profil de l'image (phase 91, `get_render_profile`) dans [`RenderInfo`] après l'image.
+/// Met à jour l'état de Lueur, de Myriade et du ray tracing (outils MCP `get_lueur`,
+/// `get_myriade`, `get_ray_tracing`) et le profil de l'image (phase 91, `get_render_profile`)
+/// dans [`RenderInfo`] après l'image.
 fn publish_lueur(world: &mut World, three: &Renderer3d) {
     let state = three.lueur_stats().to_json();
     let lights = three.myriade_stats().to_json();
+    let rt = three.ray_tracing_stats().to_json();
     let profile = three.profile().to_json();
     if let Some(mut info) = world.get_resource_mut::<RenderInfo>()
-        && (info.lueur != state || info.myriade != lights || info.profile != profile)
+        && (info.lueur != state
+            || info.myriade != lights
+            || info.ray_tracing != rt
+            || info.profile != profile)
     {
         info.lueur = state;
         info.myriade = lights;
+        // Phase 104 : état du ray tracing (outil MCP `get_ray_tracing`).
+        info.ray_tracing = rt;
         info.profile = profile;
+    }
+}
+
+/// Phase 104 : le mode de ray tracing d'`AdvancedRendering` (outil `set_raytracing`) passe
+/// devant le préréglage ; `auto` (défaut) laisse le préréglage et les surcharges décider.
+fn apply_ray_tracing_mode(post: &mut PostSettings, quality: Option<&se_ecs::AdvancedRendering>) {
+    use se_ecs::RayTracing;
+    let rt = &mut post.ray_tracing;
+    match quality.map_or(RayTracing::Auto, |q| q.raytracing) {
+        RayTracing::Auto => {}
+        RayTracing::Off => rt.enabled = false,
+        RayTracing::Shadows => {
+            rt.enabled = true;
+            rt.shadows = true;
+            rt.reflections = false;
+            rt.ao = false;
+            rt.path_tracing = false;
+        }
+        RayTracing::Full => {
+            rt.enabled = true;
+            rt.shadows = true;
+            rt.reflections = true;
+            rt.ao = true;
+            rt.path_tracing = false;
+        }
+        RayTracing::PathTracing => {
+            rt.enabled = true;
+            rt.path_tracing = true;
+        }
     }
 }
 
@@ -1255,7 +1293,7 @@ pub fn render_window(
         gpu,
         three,
         &models.asset_root,
-        scene.settings.as_ref(),
+        (scene.settings.as_ref(), scene.quality.as_ref()),
     );
     let instances = scene.all_instances(camera.position);
     let frame = se_render::Frame3d {
@@ -1276,7 +1314,6 @@ pub fn render_window(
         decals: &scene.decals,
         style: scene.style,
         upscaling: models.upscaling_for(scene.quality.as_ref()),
-        ray_traced_shadows: ray_traced(scene.quality.as_ref()),
         ..se_render::Frame3d::new(camera, &instances)
     };
     let status = renderer.render_3d(&frame)?;
@@ -1286,11 +1323,6 @@ pub fn render_window(
         world.insert_resource(stats);
     }
     Ok((status, instances.len() + agents.len()))
-}
-
-/// Ombres ray tracées demandées par `AdvancedRendering` (ignoré par un GPU qui ne les a pas).
-fn ray_traced(quality: Option<&se_ecs::AdvancedRendering>) -> bool {
-    quality.is_some_and(|q| q.raytracing == se_ecs::RayTracing::Shadows)
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).
@@ -1388,7 +1420,7 @@ fn offscreen_frame<T>(
         gpu,
         three,
         &models.asset_root,
-        scene.settings.as_ref(),
+        (scene.settings.as_ref(), scene.quality.as_ref()),
     );
     let mut camera = scene.camera_or_framing(three, aspect);
     if let Some(eye) = eye {
@@ -1426,7 +1458,6 @@ fn offscreen_frame<T>(
             .map_or_else(se_render::Upscaling::default, |q| {
                 crate::effects3d::upscaling(q, None)
             }),
-        ray_traced_shadows: ray_traced(scene.quality.as_ref()),
         ..se_render::Frame3d::new(camera, &instances)
     };
     let image = render(renderer, &frame)?;

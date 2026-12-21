@@ -19,7 +19,7 @@ use crate::tools::{ToolDef, object};
 use crate::{Permission, ToolContext};
 
 /// Effets réglables par `set_render_effect` (clés du composant `RenderSettings`).
-pub(crate) const EFFECTS: [&str; 23] = [
+pub(crate) const EFFECTS: [&str; 24] = [
     "render_scale",
     "anti_aliasing",
     "msaa",
@@ -43,11 +43,12 @@ pub(crate) const EFFECTS: [&str; 23] = [
     "culling",
     "cadence",
     "myriade",
+    "ray_tracing",
 ];
 
 macro_rules! effect_help {
     () => {
-        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, lut (PNG bande N tuiles N×N relative aux assets), lut_strength}, vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity, samples}, ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur), myriade {enabled, shadow_rays 0-4, ray_steps 8-64, stochastic, shadow_maps 0-16 (lumières les plus proches ombrées par cubemap), half_res} (milliers de lumières ponctuelles en grappes, ombres par lancer de rayons dans le champ de Lueur ; état par get_myriade), culling {enabled, min_screen_px (diamètre minimal à l'écran, 0-64), shadow_min_texels (diamètre minimal dans une carte d'ombre, 0-64), lod_error_px (écart toléré à l'écran avant un niveau de détail plus simple, 0 = modèle complet), shadow_lod_scale (tolérance des ombres, 1-16), hlod_distance (m : au-delà, objets immobiles fusionnés par carrés de 64 m, 0 = jamais)} (Tamis : objets hors champ ou trop petits non dessinés, niveaux de détail automatiques ; effet mesuré par get_render_profile), cadence {early_submit (Lueur soumis au GPU avant le tri des vues), spread_lueur (cascades lointaines de Lueur une image sur 2 ou 4)} (Tamis : travail du GPU réparti dans le temps ; rythme des images par set_frame_pacing)"
+        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, lut (PNG bande N tuiles N×N relative aux assets), lut_strength}, vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity, samples}, ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur), myriade {enabled, shadow_rays 0-4, ray_steps 8-64, stochastic, shadow_maps 0-16 (lumières les plus proches ombrées par cubemap), half_res} (milliers de lumières ponctuelles en grappes, ombres par lancer de rayons dans le champ de Lueur ; état par get_myriade), ray_tracing {enabled, shadows, shadow_softness (degrés, 0 = net), shadow_samples 1-8, reflections, reflection_roughness 0-1, ao, ao_radius (m), ao_samples 1-8, half_resolution, denoise, path_tracing, path_bounces 0-8, path_max_samples} (ray tracing matériel, préréglages high/ultra ; ignoré sans GPU RT, repli carte d'ombre/SSAO/SSR ; état par get_ray_tracing), culling {enabled, min_screen_px (diamètre minimal à l'écran, 0-64), shadow_min_texels (diamètre minimal dans une carte d'ombre, 0-64), lod_error_px (écart toléré à l'écran avant un niveau de détail plus simple, 0 = modèle complet), shadow_lod_scale (tolérance des ombres, 1-16), hlod_distance (m : au-delà, objets immobiles fusionnés par carrés de 64 m, 0 = jamais)} (Tamis : objets hors champ ou trop petits non dessinés, niveaux de détail automatiques ; effet mesuré par get_render_profile), cadence {early_submit (Lueur soumis au GPU avant le tri des vues), spread_lueur (cascades lointaines de Lueur une image sur 2 ou 4)} (Tamis : travail du GPU réparti dans le temps ; rythme des images par set_frame_pacing)"
     };
 }
 
@@ -106,6 +107,12 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
                 &["lights"],
             ),
             permission: Scenes,
+        },
+        ToolDef {
+            name: "get_ray_tracing",
+            description: "État du ray tracing matériel (phase 104) après la dernière image : GPU compatible ou non et pourquoi, effets réellement tracés (ombres, reflets, occlusion, path tracing), débruitage, taille tracée, instances de la TLAS, échantillons du path tracing, replis utilisés (carte d'ombre, SSAO, SSR), réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_raytracing (mode) ou set_render_effect {\"effect\": \"ray_tracing\", ...}.",
+            schema: object(json!({}), &[]),
+            permission: Read,
         },
         ToolDef {
             name: "set_render_quality",
@@ -433,6 +440,47 @@ impl ToolContext<'_> {
         ))
     }
 
+    fn get_ray_tracing(&mut self) -> Out {
+        let current = self.render_settings_entity();
+        let Some(info) = self.engine.world.get_resource::<RenderInfo>().cloned() else {
+            return Err(
+                "aucune image 3D rendue : faire une capture (screenshot) d'une scène 3D d'abord"
+                    .to_owned(),
+            );
+        };
+        let state = info.ray_tracing.clone();
+        let value = json!({
+            "state": state,
+            "effective": info.effective.get("ray_tracing").cloned(),
+            "scene_override": current
+                .as_ref()
+                .and_then(|(_, s)| s.ray_tracing.as_ref())
+                .map(|r| serde_json::to_value(r).unwrap_or_default()),
+            "gpu": info.gpu,
+        });
+        let flag = |k: &str| state.get(k).and_then(Value::as_bool) == Some(true);
+        let traced: Vec<&str> = [
+            ("shadows", "ombres"),
+            ("reflections", "reflets"),
+            ("ao", "occlusion"),
+            ("path_tracing", "path tracing"),
+        ]
+        .into_iter()
+        .filter(|(k, _)| flag(k))
+        .map(|(_, name)| name)
+        .collect();
+        let status = state
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("état inconnu");
+        let summary = if traced.is_empty() {
+            format!("rien n'est ray tracé : {status}")
+        } else {
+            format!("{status} : {} sur {}", traced.join(", "), info.gpu)
+        };
+        Ok((vec![json_text(&value)], summary))
+    }
+
     fn set_render_quality(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let text = arg_str(args, "quality")?;
         let quality = RenderQuality::parse(text).ok_or_else(|| {
@@ -513,6 +561,7 @@ impl ToolContext<'_> {
         Some(match tool {
             "get_render_settings" => self.get_render_settings(),
             "get_lueur" => self.get_lueur(),
+            "get_ray_tracing" => self.get_ray_tracing(),
             "get_render_profile" => self.get_render_profile(),
             "get_myriade" => self.get_myriade(),
             "lights_add" => self.lights_add(client, args),

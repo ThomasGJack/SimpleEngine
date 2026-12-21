@@ -32,7 +32,10 @@ use super::post::{
     ShadowFilter, taa_jitter,
 };
 use super::profile::{CpuTimer, GpuTimer, PassTime, RenderProfile};
-use super::raytrace::{PathTraceSettings, PathTracer, RayTracer, TraceInstance, TraceView};
+use super::raytrace::{
+    GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, PathTraceSettings, PathTracer,
+    RayTracer, RayTracingStats, RtFrame, TraceInstance, TraceView,
+};
 use super::upscale::{UpscaleMode, Upscaler, Upscaling};
 use super::{
     Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
@@ -352,6 +355,8 @@ struct DrawGroup {
 
 /// Liaison de la TLAS dans le groupe 0 des pipelines à ombres RT (après celles de la scène).
 const RT_TLAS_BINDING: u32 = 12;
+/// Phase 104 : réglages des ombres RT douces (cône du soleil, rayons, image).
+const RT_SHADOW_PARAMS_BINDING: u32 = 30;
 
 /// Ray tracing matériel : structures d'accélération, pipelines PBR à ombres RT (par nombre
 /// d'échantillons MSAA), path tracer.
@@ -362,6 +367,10 @@ struct RtState {
     layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
     pipelines: Vec<(u32, PbrSet)>,
     path: Option<PathTracer>,
+    /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
+    hybrid: HybridTracer,
+    /// Phase 104 : uniforme des ombres RT douces.
+    shadow_params: wgpu::Buffer,
 }
 
 /// Phase 97 : avec la soumission anticipée, l'écart entre le lot de Lueur et le lot
@@ -450,6 +459,8 @@ pub struct Renderer3d {
     rt: Option<RtState>,
     /// Ombres RT dans la dernière image.
     rt_used: bool,
+    /// Phase 104 : état du ray tracing après la dernière image.
+    rt_stats: RayTracingStats,
     /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
     early_submitted: bool,
     massive: MassiveRenderer,
@@ -1334,7 +1345,7 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
     } else {
         composed.replacen(
             "//#raytrace",
-            "fn rt_shadow(p: vec3<f32>, n_dot_l: f32) -> f32 {\n    return -1.0;\n}",
+            "fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> f32 {\n    return -1.0;\n}",
             1,
         )
     }
@@ -1706,6 +1717,16 @@ impl Renderer3d {
                     },
                     count: None,
                 });
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: RT_SHADOW_PARAMS_BINDING,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                });
                 let rt_scene = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                     label: Some("se_render.scene3d_rt_layout"),
                     entries: &entries,
@@ -1736,6 +1757,13 @@ impl Renderer3d {
                     path: support
                         .vertex_return
                         .then(|| PathTracer::new(gpu, target_format)),
+                    hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
+                    shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("se_render.rt_shadow_params"),
+                        size: 16,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }),
                 }
             })
         };
@@ -1826,6 +1854,7 @@ impl Renderer3d {
             crowd: None,
             rt,
             rt_used: false,
+            rt_stats: RayTracingStats::default(),
             early_submitted: false,
             massive: MassiveRenderer::new(gpu),
             hlod: HlodCache::default(),
@@ -2652,11 +2681,20 @@ impl Renderer3d {
         // Phase 24 : TLAS de la scène pour les ombres ray tracées (et Lueur en RT matériel).
         self.rt_used = false;
         let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
-        let rt_shadows = frame.ray_traced_shadows && sun_shadows;
+        // Phase 104 : ray tracing complet (réglage `ray_tracing`, préréglages haut / ultra).
+        let rts = settings.ray_tracing;
+        let rt_shadows = (frame.ray_traced_shadows || rts.wants_shadows()) && sun_shadows;
+        let rt_path = rts.wants_path_tracing()
+            && !empty
+            && self
+                .rt
+                .as_ref()
+                .is_some_and(|rt| rt.hybrid.can_path_trace());
+        let rt_hybrid = rts.wants_hybrid() && !empty && self.rt.is_some();
         let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
         // Phase 91 : pour Lueur seule, la TLAS ne garde que les objets à portée de ses
-        // volumes (les ombres RT gardent toute la scène).
-        let reach = (lueur_hw && !rt_shadows).then(|| {
+        // volumes (les ombres RT, les reflets, l'AO et le path tracing gardent toute la scène).
+        let reach = (lueur_hw && !rt_shadows && !rt_hybrid && !rt_path).then(|| {
             LueurLayout::around(
                 frame.camera.position,
                 settings.lueur.voxel_size,
@@ -2664,7 +2702,7 @@ impl Renderer3d {
             )
             .reach()
         });
-        let tlas_built = (rt_shadows || lueur_hw)
+        let tlas_built = (rt_shadows || lueur_hw || rt_hybrid || rt_path)
             && self
                 .build_tlas(
                     gpu,
@@ -2674,6 +2712,23 @@ impl Renderer3d {
                     reach,
                 )
                 .is_some();
+        if rt_shadows && let Some(rt) = self.rt.as_ref() {
+            let cone = if rts.enabled {
+                (rts.shadow_softness.to_radians() * 0.5).tan()
+            } else {
+                0.0
+            };
+            let samples = if rts.enabled && cone > 0.0 {
+                rts.shadow_samples
+            } else {
+                1
+            };
+            gpu.queue.write_buffer(
+                &rt.shadow_params,
+                0,
+                bytemuck::cast_slice(&[cone, samples as f32, self.post.frame_index() as f32, 0.0]),
+            );
+        }
         // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
         if lueur_on {
             let lueur_light = LueurLight {
@@ -2893,6 +2948,36 @@ impl Renderer3d {
             }
             self.timer.mark(encoder, "brouillard et pluie");
         }
+
+        // Phase 104 : reflets / AO ray tracés depuis le G-buffer, ou image path tracée.
+        let rt_frame = RtFrame {
+            view_proj: jitter_ndc * proj * view,
+            camera: frame.camera.position,
+            sun_dir: light.direction,
+            sun_color: light.color * light.intensity.max(0.0),
+            sun_on: light.intensity > 0.0,
+            sky: [0.35, 0.55, 0.9, (light.ambient.length() * 2.0).max(0.3)],
+            reset: !frame.continuous,
+            scene_key: self.rt.as_ref().map_or(0, |rt| rt.tracer.scene_key()),
+        };
+        let (hybrid_out, path_done) = if tlas_built && (rt_hybrid || rt_path) {
+            if !late && frame.sky.is_none() {
+                self.post.copy_depth(&gpu.device, encoder);
+            }
+            self.run_ray_traced(gpu, encoder, &rts, &rt_frame, (rt_hybrid, rt_path), frame)
+        } else {
+            if let Some(rt) = self.rt.as_mut() {
+                rt.hybrid.idle();
+            }
+            (None, false)
+        };
+        self.rt_stats = self.ray_tracing_report(
+            gpu,
+            &settings,
+            (rt_shadows && self.rt_used, hybrid_out.as_ref(), path_done),
+            sun_shadows,
+        );
+        self.post.set_ray_traced(hybrid_out, path_done);
 
         let post_frame = PostFrame {
             view,
@@ -4478,11 +4563,148 @@ impl Renderer3d {
             binding: RT_TLAS_BINDING,
             resource: wgpu::BindingResource::AccelerationStructure(tlas),
         });
+        entries.push(wgpu::BindGroupEntry {
+            binding: RT_SHADOW_PARAMS_BINDING,
+            resource: rt.shadow_params.as_entire_binding(),
+        });
         Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.scene3d_rt_group"),
             layout: &rt.scene_layout,
             entries: &entries,
         }))
+    }
+
+    /// Phase 104 : passe hybride (reflets, AO) ou path tracing temps réel de l'image.
+    fn run_ray_traced(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        rts: &super::post::RayTracingSettings,
+        f: &RtFrame,
+        (hybrid, path): (bool, bool),
+        frame: &Frame3d<'_>,
+    ) -> (Option<HybridOutput>, bool) {
+        let (Some(rt), Some((depth, normal, hdr, size))) = (self.rt.as_mut(), self.post.gbuffer())
+        else {
+            return (None, false);
+        };
+        let Some(tlas) = rt.tracer.tlas() else {
+            return (None, false);
+        };
+        let g = GBuffer {
+            depth,
+            normal,
+            hdr,
+            size,
+        };
+        // Capture (image unique) : plus de rayons d'un coup, faute d'historique.
+        let capture = !frame.continuous;
+        if path {
+            let req = PathRequest {
+                bounces: rts.path_bounces,
+                max_samples: rts.path_max_samples,
+                denoise: rts.denoise,
+                samples_per_frame: if capture { 64 } else { 1 },
+            };
+            let done =
+                rt.hybrid
+                    .run_path(gpu, encoder, (tlas, &rt.tracer.colors), &g, f, &req, hdr);
+            return (None, done);
+        }
+        if !hybrid {
+            return (None, false);
+        }
+        let req = HybridRequest {
+            reflections: rts.reflections,
+            ao: rts.ao,
+            half_resolution: rts.half_resolution,
+            denoise: rts.denoise,
+            ao_radius: rts.ao_radius,
+            ao_samples: rts.ao_samples,
+            reflection_roughness: rts.reflection_roughness,
+            rays_multiplier: if capture { 8 } else { 1 },
+        };
+        let out = rt
+            .hybrid
+            .run_hybrid(gpu, encoder, (tlas, &rt.tracer.colors), &g, f, &req);
+        (out, false)
+    }
+
+    /// Phase 104 : ce que le ray tracing a fait à cette image, et les replis utilisés.
+    fn ray_tracing_report(
+        &self,
+        gpu: &GpuContext,
+        settings: &PostSettings,
+        (shadows, hybrid, path): (bool, Option<&HybridOutput>, bool),
+        sun_shadows: bool,
+    ) -> RayTracingStats {
+        let support = gpu.ray_tracing();
+        let rts = &settings.ray_tracing;
+        let mut fallbacks = Vec::new();
+        let status = if !support.ray_query {
+            if rts.enabled {
+                fallbacks.push(
+                    "ombres : carte d'ombre ; reflets : SSR + sonde ; occlusion : SSAO".to_owned(),
+                );
+            }
+            format!("repli sans ray tracing : {}", support.reason)
+        } else if !rts.enabled {
+            "ray tracing disponible mais coupé par le réglage (préréglages haut et ultra l'activent)"
+                .to_owned()
+        } else {
+            if rts.path_tracing && !path {
+                fallbacks.push(
+                    "path tracing : impossible sans lecture des sommets touchés (ray_hit_vertex_return) ; rendu hybride"
+                        .to_owned(),
+                );
+            }
+            if rts.shadows && !sun_shadows {
+                fallbacks.push("ombres : pas de soleil ombré dans la scène".to_owned());
+            }
+            "ray tracing matériel actif".to_owned()
+        };
+        let (instances, path_samples, vertex_return) =
+            self.rt.as_ref().map_or((0, 0, false), |rt| {
+                (
+                    rt.tracer.instance_count,
+                    rt.hybrid.path_samples(),
+                    rt.hybrid.vertex_return(),
+                )
+            });
+        RayTracingStats {
+            supported: support.ray_query,
+            vertex_return,
+            status,
+            shadows,
+            reflections: hybrid.is_some_and(|h| h.reflections.is_some()),
+            ao: hybrid.is_some_and(|h| h.ao.is_some()),
+            path_tracing: path,
+            denoise: (hybrid.is_some() || path) && rts.denoise,
+            trace_size: match (hybrid, path) {
+                (Some(h), _) => {
+                    let s = self.post.internal_size();
+                    if h.half {
+                        [s.0.div_ceil(2), s.1.div_ceil(2)]
+                    } else {
+                        [s.0, s.1]
+                    }
+                }
+                (None, true) => {
+                    let s = self.post.internal_size();
+                    [s.0, s.1]
+                }
+                _ => [0, 0],
+            },
+            instances,
+            path_samples: if path { path_samples } else { 0 },
+            fallbacks,
+        }
+    }
+
+    /// Phase 104 : état du ray tracing après la dernière image (outil MCP `get_ray_tracing`).
+    #[must_use]
+    pub fn ray_tracing_stats(&self) -> &RayTracingStats {
+        &self.rt_stats
     }
 
     /// Phase 24 : vrai si la dernière image a utilisé les ombres ray tracées.
