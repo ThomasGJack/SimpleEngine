@@ -20,6 +20,11 @@ use serde::Serialize;
 
 use crate::ImageData;
 
+/// Attente (s) avant de réaffiner un modèle dont les textures viennent d'être rendues
+/// plus grossières, et avant de dégrader un modèle qui vient d'être affiné : évite les
+/// allers-retours (envoi, réduction, envoi…) quand le budget est serré.
+const SETTLE_SECONDS: f64 = 2.0;
+
 /// Côté minimal d'une image réduite (en dessous, on garde ce niveau).
 pub const MIN_STREAMED_SIDE: u32 = 32;
 
@@ -65,6 +70,10 @@ struct Slot {
     resident: Option<u8>,
     /// Dernière fois (s) où le modèle était vu ou proche.
     last_seen: f64,
+    /// Dernière fois (s) où ses textures ont été rendues plus grossières.
+    coarsened_at: f64,
+    /// Dernière fois (s) où il a été envoyé ou affiné.
+    refined_at: f64,
     /// Besoin de l'image en cours.
     need: Option<ModelNeed>,
 }
@@ -145,6 +154,8 @@ pub struct StreamingStats {
 #[derive(Debug, Clone, Default)]
 pub struct ResidencyPlanner {
     slots: Vec<Slot>,
+    /// Instant de la dernière planification (s).
+    now: f64,
     peak: u64,
     loads_total: u64,
     evictions_total: u64,
@@ -175,6 +186,8 @@ impl ResidencyPlanner {
             tex_side,
             resident: (resident || pinned).then_some(0),
             last_seen: f64::NEG_INFINITY,
+            coarsened_at: f64::NEG_INFINITY,
+            refined_at: f64::NEG_INFINITY,
             need: None,
         });
         let index = self.slots.len() as u32 - 1;
@@ -226,8 +239,14 @@ impl ResidencyPlanner {
     pub fn applied(&mut self, action: ResidencyAction) {
         match action {
             ResidencyAction::Load { model, level } => {
+                let now = self.now;
                 if let Some(s) = self.slots.get_mut(model as usize) {
-                    s.resident = Some(level.min(s.max_level()));
+                    let level = level.min(s.max_level());
+                    match s.resident {
+                        Some(old) if old < level => s.coarsened_at = now,
+                        _ => s.refined_at = now,
+                    }
+                    s.resident = Some(level);
                     self.loads_total += 1;
                 }
             }
@@ -244,6 +263,7 @@ impl ResidencyPlanner {
     /// Décide des envois et déchargements de l'image (à appliquer dans l'ordre, puis à
     /// confirmer par [`Self::applied`]). Efface les besoins notés.
     pub fn plan(&mut self, now: f64, limits: ResidencyLimits) -> Vec<ResidencyAction> {
+        self.now = now;
         for s in &mut self.slots {
             if s.need.is_some() {
                 s.last_seen = now;
@@ -267,7 +287,7 @@ impl ResidencyPlanner {
                 let target = s.wanted_level(need.pixels);
                 let missing = match s.resident {
                     None => true,
-                    Some(l) => l > target,
+                    Some(l) => l > target && now - s.coarsened_at >= SETTLE_SECONDS,
                 };
                 missing.then_some((i as u32, target, need.pixels, need.visible))
             })
@@ -410,6 +430,7 @@ impl ResidencyPlanner {
                         // Plus fin que nécessaire : réduire sans perte visible.
                         candidates.push((1, f64::from(need.pixels), i as u32, Some(target)));
                     } else if l < s.max_level()
+                        && now - s.refined_at >= SETTLE_SECONDS
                         && (!need.visible || visible)
                         && ((!need.visible && visible) || need.pixels < pixels)
                     {
@@ -663,6 +684,26 @@ mod tests {
         assert_eq!(p.resident(0), Some(0));
         assert_eq!(p.resident(1), Some(0));
         assert!(p.stats().over_budget);
+    }
+
+    #[test]
+    fn coarsened_textures_wait_before_coming_back() {
+        let mut p = planner(3);
+        // Tous vus et gros à l'écran : le budget force une réduction.
+        for m in 0..3 {
+            p.need(m, visible(500.0));
+        }
+        let a = p.plan(10.0, LIMITS);
+        apply(&mut p, &a);
+        let coarse: Vec<u32> = (0..3).filter(|&m| p.resident(m) != Some(0)).collect();
+        assert!(!coarse.is_empty(), "{a:?}");
+        // Image suivante, même demande : pas de réaffinage immédiat (pas d'aller-retour).
+        for m in 0..3 {
+            p.need(m, visible(500.0));
+        }
+        let a = p.plan(10.1, LIMITS);
+        assert!(a.is_empty(), "aller-retour : {a:?}");
+        assert!(p.resident_bytes() <= LIMITS.budget);
     }
 
     #[test]
