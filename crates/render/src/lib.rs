@@ -64,7 +64,7 @@ pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
     CrowdModelId, CrowdPlanner, CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
-    impostor_fade, joint_names, quantize_time, select_level,
+    impostor_fade, joint_names, look_slot_of, pack_look_color, quantize_time, select_level,
 };
 pub use three::{
     BudgetController, BudgetStats, FrameBudget, MAX_BUDGET_LEVEL, MIN_STREAMED_SIDE, ModelNeed,

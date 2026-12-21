@@ -7,9 +7,9 @@
 //! marge), et on attend une seconde après chaque changement (les temps GPU arrivent avec
 //! deux images de retard).
 //!
-//! Le temps mesuré est le travail du rendu quand le GPU fournit des horodatages
-//! (max du GPU et du CPU de rendu) : un jeu lent pour une autre raison (physique,
-//! scripts) ne fait pas baisser la qualité pour rien. Sans horodatage, c'est le temps
+//! Le temps mesuré est le temps GPU quand le GPU fournit des horodatages : les paliers
+//! allègent surtout le GPU, donc une image limitée par le CPU (tri, physique, scripts)
+//! ne fait pas baisser la qualité pour rien. Sans horodatage, c'est le temps
 //! entre deux images.
 
 use serde::Serialize;

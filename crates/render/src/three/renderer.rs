@@ -2550,8 +2550,9 @@ impl Renderer3d {
         if frame.upscaling.is_active() {
             settings.render_scale = frame.upscaling.scale;
         }
-        // Phase 94 : budget de temps. Mesure = travail du rendu (GPU, deux images de retard,
-        // et CPU) s'il y a des horodatages, sinon le temps entre deux images.
+        // Phase 94 : budget de temps. Mesure = temps GPU (deux images de retard) s'il y a
+        // des horodatages : les paliers allègent surtout le GPU, une image limitée par le
+        // CPU ne doit pas faire baisser la qualité pour rien. Sinon : temps entre deux images.
         let dt = if frame.dt.is_finite() {
             frame.dt.max(0.0)
         } else {
@@ -2559,7 +2560,7 @@ impl Renderer3d {
         };
         self.clock += f64::from(dt);
         let measured = if self.profile.gpu_timing {
-            self.profile.gpu_ms.max(self.profile.cpu_ms)
+            self.profile.gpu_ms
         } else {
             dt * 1000.0
         };
