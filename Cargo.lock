@@ -5234,6 +5234,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_xr"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_ecs",
+ "se_input",
+ "se_net",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "self_cell"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5374,6 +5389,7 @@ dependencies = [
  "se_shard",
  "se_vehicle",
  "se_voice",
+ "se_xr",
  "serde",
  "serde_json",
 ]
