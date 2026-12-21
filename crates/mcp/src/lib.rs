@@ -47,6 +47,7 @@ mod mods;
 mod nav;
 mod pantin;
 mod pixel;
+mod platform;
 mod play;
 mod populate;
 mod proc;
