@@ -6,6 +6,10 @@
 //! s'il est disponible, sinon WebSocket. L'état est publié dans `window.__toile` (JSON) pour
 //! les tests et la console. `&backend=webgl` force WebGL2 (sinon WebGPU d'abord),
 //! `&assets=URL` change le dossier des images et modèles (`assets/` à côté de la page).
+//!
+//! Serveur en mode sécurisé : `wt_token=HEX&cert=HEX` (WebTransport) ou `ws_token=HEX`
+//! (WebSocket), jeton émis pour ce joueur par l'outil d'admin `admin_connect_token` ; le
+//! jeton porte l'adresse du serveur, `wt` / `ws` ne sont alors plus utiles.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -13,9 +17,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use renet2_netcode::{
-    ClientAuthentication, NetcodeClientTransport, ServerCertHash, WebServerDestination,
-    WebSocketClient, WebSocketClientConfig, WebTransportClient, WebTransportClientConfig,
-    webtransport_is_available,
+    ClientAuthentication, ConnectToken, NetcodeClientTransport, ServerCertHash,
+    WebServerDestination, WebSocketClient, WebSocketClientConfig, WebTransportClient,
+    WebTransportClientConfig, webtransport_is_available,
 };
 use se_net::{MoveInput, NETCODE_PROTOCOL_ID};
 use wasm_bindgen::JsCast;
@@ -72,15 +76,18 @@ fn publish(json: &str) {
     }
 }
 
-fn hex_hash(hex: &str) -> Option<ServerCertHash> {
-    let bytes: Option<Vec<u8>> = (0..hex.len())
+fn hex_bytes(hex: &str) -> Option<Vec<u8>> {
+    (0..hex.len())
         .step_by(2)
         .map(|i| {
             hex.get(i..i + 2)
                 .and_then(|b| u8::from_str_radix(b, 16).ok())
         })
-        .collect();
-    ServerCertHash::try_from(bytes?).ok()
+        .collect()
+}
+
+fn hex_hash(hex: &str) -> Option<ServerCertHash> {
+    ServerCertHash::try_from(hex_bytes(hex)?).ok()
 }
 
 /// Ouvre WebTransport si possible, sinon WebSocket, et le transport `netcode` par-dessus.
@@ -98,6 +105,45 @@ fn open_transport(
         protocol_id: NETCODE_PROTOCOL_ID,
     };
     let fail = |e: renet2_netcode::NetcodeError| JsValue::from_str(&format!("transport : {e:?}"));
+    // Mode sécurisé : le jeton désigne la socket et l'adresse du serveur.
+    for (key, via) in [("wt_token", "WebTransport"), ("ws_token", "WebSocket")] {
+        let Some(hex) = param(params, key) else {
+            continue;
+        };
+        let bytes = hex_bytes(&hex).ok_or_else(|| format!("{key} : hexadécimal invalide"))?;
+        let token = ConnectToken::read(&mut bytes.as_slice())
+            .map_err(|e| format!("{key} : jeton illisible ({e:?}) ; en redemander un"))?;
+        let addr = token
+            .server_addresses
+            .iter()
+            .flatten()
+            .next()
+            .copied()
+            .ok_or_else(|| format!("{key} : le jeton ne contient aucune adresse"))?;
+        let auth = ClientAuthentication::Secure {
+            connect_token: token,
+        };
+        let transport = if via == "WebTransport" {
+            if !webtransport_is_available() {
+                return Err("ce navigateur n'a pas WebTransport : demander un jeton « websocket » (ws_token)".into());
+            }
+            let hashes: Vec<ServerCertHash> = param(params, "cert")
+                .and_then(|h| hex_hash(&h))
+                .into_iter()
+                .collect();
+            let config =
+                WebTransportClientConfig::new_with_certs(WebServerDestination::from(addr), hashes);
+            NetcodeClientTransport::new(now(), auth, WebTransportClient::new(config))
+                .map_err(fail)?
+        } else {
+            let server_url = url::Url::parse(&format!("ws://{addr}"))
+                .map_err(|e| format!("adresse WebSocket {addr} : {e}"))?;
+            let client = WebSocketClient::new(WebSocketClientConfig { server_url })
+                .map_err(|e| format!("WebSocket : {e}"))?;
+            NetcodeClientTransport::new(now(), auth, client).map_err(fail)?
+        };
+        return Ok((transport, addr, via));
+    }
     if let Some(url) = param(params, "wt")
         && webtransport_is_available()
     {

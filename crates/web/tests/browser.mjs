@@ -7,7 +7,11 @@
 // 1. monde 2D, WebSocket + WebGL2 de secours puis WebTransport + WebGPU : les joueurs sont
 //    dessinés avec leur sprite (`player_sprite`) ;
 // 2. monde 3D (village `monde3d.sescene`, joueurs en `personnage.glb` animés), WebTransport
-//    + WebGPU : le rendu 3D du moteur dessine la carte et les joueurs.
+//    + WebGPU : le rendu 3D du moteur dessine la carte et les joueurs ;
+// 3. mode sécurisé (`secure = true`, clé SE_NET_KEY) : un « service de connexion » (rôle
+//    `login` d'admin.toml) demande à la console d'admin un jeton par joueur
+//    (`admin_connect_token`) ; le joueur PC (UDP) et les joueurs navigateur (WebTransport,
+//    WebSocket) entrent avec leur jeton, et une page sans jeton est refusée.
 //
 //   cargo build -p server -p client
 //   cargo run -p se_build --bin sebuild -- --web --out target/toile
@@ -26,6 +30,7 @@ import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, extname, resolve } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 
 // `require` suit NODE_PATH (Playwright installé globalement ou dans le projet).
@@ -58,8 +63,8 @@ webtransport_port = ${udp + 2}
 }
 
 const children = [];
-function run(bin, args, name) {
-  const child = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
+function run(bin, args, name, env = process.env) {
+  const child = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"], env });
   child.log = "";
   const keep = (d) => { child.log += d.toString(); };
   child.stdout.on("data", keep);
@@ -105,18 +110,75 @@ const status = async (page) => {
   return s;
 };
 
-async function scenario({ label, udp, transports, check, extra = "" }) {
+// Mode sécurisé : jeton d'un joueur demandé à la console d'admin, comme le ferait le
+// service de connexion du jeu (rôle `login`).
+const LOGIN_TOKEN = "jeton-du-service-de-connexion";
+async function connectToken(adminPort, transport) {
+  const res = await fetch(`http://127.0.0.1:${adminPort}/api/call`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${LOGIN_TOKEN}` },
+    body: JSON.stringify({ tool: "admin_connect_token", args: { transport } }),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`admin_connect_token (${transport}) : HTTP ${res.status} ${text}`);
+  const json = JSON.parse(text);
+  const out = json.result ?? json;
+  const found = (o) => o && typeof o === "object"
+    ? (o.token ? o : Object.values(o).map(found).find(Boolean)) : null;
+  const token = found(out);
+  if (!token) throw new Error(`admin_connect_token : réponse sans jeton : ${text}`);
+  return token;
+}
+
+async function scenario({ label, udp, transports, check, extra = "", secure = false }) {
   const config = serverConfig(label, udp, extra);
-  const server = run(serverBin, ["--config", config, "--headless", "--seconds", "90"], `serveur ${label}`);
+  const env = { ...process.env };
+  const serverArgs = ["--config", config, "--headless", "--seconds", "90"];
+  const adminPort = udp + 9;
+  if (secure) {
+    env.SE_NET_KEY = randomBytes(32).toString("hex");
+    const admin = join(dir, `${label}-admin.toml`);
+    writeFileSync(admin, `version = 1
+[web]
+port = ${adminPort}
+
+[[admins]]
+name = "connexion"
+role = "login"
+token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
+`);
+    serverArgs.push("--admin-config", admin);
+  }
+  const server = run(serverBin, serverArgs, `serveur ${label}`, env);
   const query = await waitFor("adresse navigateur du serveur", () =>
     server.log.match(/index\.html\?(\S+)/)?.[1]);
   const params = new URLSearchParams(query);
-  const pc = run(clientBin, ["--connect", `127.0.0.1:${udp}`, "--name", "PC", "--bot", "carre",
-                             "--headless", "--seconds", "80"], `client PC ${label}`);
+  const pcArgs = ["--connect", `127.0.0.1:${udp}`, "--name", "PC", "--bot", "carre",
+                  "--headless", "--seconds", "80"];
+  if (secure) {
+    await waitFor("console d'admin", () => fetch(`http://127.0.0.1:${adminPort}/`).then(() => true, () => false));
+    pcArgs.push("--connect-token", (await connectToken(adminPort, "udp")).token);
+    // Sans jeton, le serveur sécurisé ne laisse pas entrer la page.
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${HTTP}/index.html?${params}&name=SansJeton`);
+    await sleep(3000);
+    const s = await status(page);
+    if (s?.state === "connected") throw new Error("une page sans jeton est entrée sur le serveur sécurisé");
+    if (server.log.includes("+ SansJeton")) throw new Error("le serveur sécurisé a accueilli une page sans jeton");
+    console.log(`${label} : page sans jeton refusée (état ${s?.state ?? "aucun"})`);
+    await page.close();
+  }
+  const pc = run(clientBin, pcArgs, `client PC ${label}`);
 
   for (const transport of transports) {
     const only = new URLSearchParams();
-    for (const [k, v] of params) if (k.startsWith(transport) || (transport === "wt" && k === "cert")) only.set(k, v);
+    if (secure) {
+      // Jeton propre à ce joueur ; il porte l'adresse du serveur.
+      const t = await connectToken(adminPort, transport === "wt" ? "webtransport" : "websocket");
+      for (const [k, v] of new URLSearchParams(t.page_query)) only.set(k, v);
+    } else {
+      for (const [k, v] of params) if (k.startsWith(transport) || (transport === "wt" && k === "cert")) only.set(k, v);
+    }
     only.set("name", `Navigateur-${label}-${transport}`);
     // WebSocket : rendu WebGL2 de secours (et capture lisible : Chromium sans écran ne
     // capture pas toujours un canvas WebGPU) ; WebTransport : WebGPU.
@@ -193,16 +255,16 @@ async function scenario({ label, udp, transports, check, extra = "" }) {
   pc.kill();
 }
 
-const only = process.env.SE_ONLY; // « 2d » ou « 3d » : un seul scénario (mise au point)
+const only = process.env.SE_ONLY; // « 2d », « 3d » ou « secure » : un seul scénario
 try {
-  if (only !== "3d") await scenario({
+  if (!only || only === "2d") await scenario({
     label: "2d",
     udp: 5640,
     transports: ["ws", "wt"],
     // Les deux joueurs avec leur sprite (smiley), plus aucun repère d'attente, sans erreur.
     check: (r) => r.mode === "2d" && r.sprites >= 2 && r.markers === 0 && r.errors.length === 0,
   });
-  if (only !== "2d") await scenario({
+  if (!only || only === "3d") await scenario({
     label: "3d",
     udp: 5650,
     extra: `scene = "${join(assetsDir, "scenes/monde3d.sescene").replaceAll("\\", "/")}"
@@ -216,8 +278,16 @@ idle_clip = "repos"
     check: (r) => r.mode === "3d" && r.models >= 3 && r.animated >= 2 && r.markers === 0 &&
       r.errors.length === 0,
   });
+  if (!only || only === "secure") await scenario({
+    label: "secure",
+    udp: 5660,
+    extra: "secure = true\n",
+    secure: true,
+    transports: ["ws", "wt"],
+    check: (r) => r.mode === "2d" && r.sprites >= 2 && r.markers === 0 && r.errors.length === 0,
+  });
   console.log("OK : joueurs navigateur (WebSocket, WebTransport) et joueur PC sur le même serveur, " +
-              "sprites 2D et modèles 3D animés dessinés par le moteur");
+              "sprites 2D et modèles 3D animés dessinés par le moteur, mode sécurisé avec jetons");
 } catch (e) {
   failed = true;
   console.error(`ÉCHEC : ${e.message}`);

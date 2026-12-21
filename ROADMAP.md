@@ -209,10 +209,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - **Livrables :** comptes Steam + Discord, liste de serveurs avec filtres, favoris, whitelist, file d'attente, Steam Datagram Relay.
 - **Validé si :** 1200 bots, 200 en file d'attente qui entrent dans l'ordre.
 
-### [ ] Phase 38 — Toile (client navigateur et builds WebGPU)
+### [x] Phase 38 — Toile (client navigateur et builds WebGPU)
 - **Livrables :** client WebGPU + WebTransport (et WebSocket de secours) ; export d'un jeu en build WebGPU en un clic depuis l'éditeur. *(Accord du mainteneur donné le 20 décembre 2026.)*
 - **Validé si :** un joueur navigateur et un joueur PC se voient sur le même serveur.
-- **Parties 1 et 2 faites :** `[web]` du `.seserver` (WebTransport + WebSocket), client `se_web` (WebGPU, WebGL2 de secours), `sebuild --web` / bouton « Build web » / `build_game` `platform: "web"`. Validation `crates/web/tests/browser.mjs` (Chromium : WebSocket + WebGL2 puis WebTransport + WebGPU, avec un joueur PC qui voit le joueur navigateur) et `crates/web/tests/session.rs`. Le navigateur dessine les sprites et les modèles 3D animés de la scène avec `se_render` (test Chromium : smileys 2D en WebGL2 et WebGPU, village 3D et personnages animés en WebGPU). Reste avant de cocher : mode `secure` côté web.
+- **Fait :** `[web]` du `.seserver` (WebTransport + WebSocket), client `se_web` qui dessine le jeu avec `se_render` (sprites 2D, modèles 3D animés, WebGPU ; WebGL2 de secours pour la 2D), `sebuild --web` / bouton « Build web » / `build_game` `platform: "web"`, mode sécurisé par jeton (`admin_connect_token`, rôle `login`). Validation `crates/web/tests/browser.mjs` (Chromium : joueur PC et joueurs navigateur se voient en 2D WebSocket + WebGL2 et WebTransport + WebGPU, village 3D animé en WebGPU, serveur sécurisé avec jetons et page sans jeton refusée), `crates/web/tests/session.rs`, `crates/net/tests/web_token.rs`.
 
 ## Bloc K — Exploitation et sécurité
 
