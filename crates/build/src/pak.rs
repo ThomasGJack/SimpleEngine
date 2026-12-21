@@ -22,6 +22,8 @@ pub const PAK_EXTENSION: &str = "sepak";
 pub const PAK_PROJECT_FILE: &str = "project.seproj";
 /// Dossier des assets dans l'archive.
 pub const PAK_ASSETS_DIR: &str = "assets";
+/// Fils d'extraction au plus (au-delà, le disque limite).
+const MAX_EXTRACT_THREADS: usize = 8;
 /// Fichier témoin d'une extraction complète.
 const MOUNT_MARKER: &str = ".sepak-ok";
 
@@ -291,10 +293,17 @@ fn extract(pak: &Path, cache_root: &Path, root: &Path) -> Result<(), BuildError>
         std::fs::remove_dir_all(&tmp).map_err(|e| BuildError::io(&tmp, &e))?;
     }
     std::fs::create_dir_all(&tmp).map_err(|e| BuildError::io(&tmp, &e))?;
-    let file = File::open(pak).map_err(|e| BuildError::io(pak, &e))?;
-    let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| pak_err(e.to_string()))?;
+    let open = || -> Result<ZipArchive<BufReader<File>>, BuildError> {
+        let file = File::open(pak).map_err(|e| BuildError::io(pak, &e))?;
+        ZipArchive::new(BufReader::new(file)).map_err(|e| pak_err(e.to_string()))
+    };
+    // 1. Liste des fichiers et dossiers (chemins vérifiés), dossiers créés d'avance.
+    let mut archive = open()?;
+    let mut files: Vec<(usize, PathBuf, u64)> = Vec::new();
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(|e| pak_err(e.to_string()))?;
+        let entry = archive
+            .by_index_raw(i)
+            .map_err(|e| pak_err(e.to_string()))?;
         // `enclosed_name` refuse les chemins absolus et les « .. » (zip slip).
         let Some(rel) = entry.enclosed_name() else {
             return Err(pak_err(format!(
@@ -310,9 +319,48 @@ fn extract(pak: &Path, cache_root: &Path, root: &Path) -> Result<(), BuildError>
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent).map_err(|e| BuildError::io(parent, &e))?;
         }
-        let mut out = BufWriter::new(File::create(&dest).map_err(|e| BuildError::io(&dest, &e))?);
-        std::io::copy(&mut entry, &mut out).map_err(|e| BuildError::io(&dest, &e))?;
-        out.flush().map_err(|e| BuildError::io(&dest, &e))?;
+        files.push((i, dest, entry.size()));
+    }
+    drop(archive);
+    // 2. Décompression sur plusieurs fils (phase 101) : chaque fil ouvre l'archive et prend
+    //    les fichiers par lots équilibrés (les plus gros d'abord).
+    files.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(files.len().max(1))
+        .min(MAX_EXTRACT_THREADS);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let worker = || -> Result<(), BuildError> {
+        let mut archive = open()?;
+        loop {
+            let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some((index, dest, _)) = files.get(k) else {
+                return Ok(());
+            };
+            let mut entry = archive
+                .by_index(*index)
+                .map_err(|e| pak_err(e.to_string()))?;
+            let mut out = BufWriter::new(File::create(dest).map_err(|e| BuildError::io(dest, &e))?);
+            std::io::copy(&mut entry, &mut out).map_err(|e| BuildError::io(dest, &e))?;
+            out.flush().map_err(|e| BuildError::io(dest, &e))?;
+        }
+    };
+    if workers <= 1 {
+        worker()?;
+    } else {
+        let results: Vec<Result<(), BuildError>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..workers).map(|_| scope.spawn(worker)).collect();
+            handles
+                .into_iter()
+                .map(|h| {
+                    h.join()
+                        .unwrap_or_else(|_| Err(pak_err("fil d'extraction interrompu".to_owned())))
+                })
+                .collect()
+        });
+        for result in results {
+            result?;
+        }
     }
     std::fs::write(tmp.join(MOUNT_MARKER), b"ok").map_err(|e| BuildError::io(&tmp, &e))?;
     if root.exists() {

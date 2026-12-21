@@ -12,6 +12,7 @@ mod agent;
 mod error;
 mod flow;
 mod ground;
+mod hier;
 mod mesh;
 mod rng;
 mod shape;
@@ -24,6 +25,7 @@ pub use agent::{
 pub use error::NavError;
 pub use flow::{FlowCache, FlowField};
 pub use ground::{FlatGround, Ground, HeightGrid};
+pub use hier::{DEFAULT_CORRIDOR_CACHE, NavHierarchy, PathCacheStats};
 pub use mesh::{CellRect, NavConfig, NavMesh, NavRoute, NavStats, PolyId};
 pub use rng::Rng;
 pub use shape::{Footprint, ObstacleShape};

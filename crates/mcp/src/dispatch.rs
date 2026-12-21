@@ -20,22 +20,8 @@ pub struct RunState {
     pub paused: bool,
 }
 
-/// Paramètres d'une capture d'écran.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ScreenshotRequest {
-    /// Largeur en pixels.
-    pub width: u32,
-    /// Hauteur en pixels.
-    pub height: u32,
-    /// Centre de la vue en mètres ; `None` = cadrer toute la scène.
-    pub center: Option<[f32; 2]>,
-    /// Hauteur visible en mètres ; `None` = cadrer toute la scène.
-    pub view_height: Option<f32>,
-    /// 3D : position de l'œil ; `None` = caméra de la scène.
-    pub eye: Option<[f32; 3]>,
-    /// 3D : point regardé (avec `eye`) ; `None` = centre de la scène.
-    pub look_at: Option<[f32; 3]>,
-}
+/// Paramètres d'une capture d'écran (défini dans `se_render`, phase 103).
+pub use se_render::ScreenshotRequest;
 
 /// Fonction de capture fournie par l'application (elle seule a le GPU). Renvoie un PNG.
 pub type ScreenshotFn<'a> =
@@ -61,7 +47,7 @@ pub struct ToolContext<'a> {
 
 pub(crate) type Out = Result<(Vec<ToolContent>, String), String>;
 
-fn arg_id(args: &Map<String, Value>) -> Result<EntityId, String> {
+pub(crate) fn arg_id(args: &Map<String, Value>) -> Result<EntityId, String> {
     args.get("id")
         .and_then(Value::as_u64)
         .filter(|id| *id >= 1)
@@ -454,6 +440,108 @@ impl ToolContext<'_> {
         ))
     }
 
+    fn get_tick_profile(&mut self, args: &Map<String, Value>) -> Out {
+        let profile = self.engine.tick_profile();
+        let mut report = profile.report();
+        if let Some(top) = args.get("top").and_then(Value::as_u64) {
+            report.stages = profile.hottest(usize::try_from(top).unwrap_or(usize::MAX));
+        }
+        if report.ticks == 0 {
+            let s = "aucun tick exécuté : lancer la simulation (run) ou step, puis rappeler \
+                     get_tick_profile"
+                .to_owned();
+            return Ok((vec![ToolContent::Text(s.clone())], s));
+        }
+        let mut lines = vec![format!(
+            "tick : moyenne {:.2} ms, p95 {:.2} ms, max {:.2} ms sur {} ticks (budget {:.1} ms)",
+            report.total.mean_ms,
+            report.total.p95_ms,
+            report.total.max_ms,
+            report.window,
+            report.budget_ms
+        )];
+        for stage in &report.stages {
+            lines.push(format!(
+                "{:>7.2} ms ({:>4.1} %)  {}",
+                stage.mean_ms,
+                stage.share * 100.0,
+                stage.name
+            ));
+        }
+        let text = format!(
+            "{}\n{}",
+            lines.join("\n"),
+            serde_json::to_string(&report).unwrap_or_default()
+        );
+        let summary = lines.first().cloned().unwrap_or_default();
+        Ok((vec![ToolContent::Text(text)], summary))
+    }
+
+    fn get_memory_report(&mut self, args: &Map<String, Value>) -> Out {
+        let mut report = se_core::memory_report(&self.engine.world);
+        if let Some(top) = args.get("top").and_then(Value::as_u64) {
+            report
+                .components
+                .truncate(usize::try_from(top).unwrap_or(usize::MAX));
+        }
+        let mo = |b: u64| b as f64 / (1024.0 * 1024.0);
+        let mut lines = vec![format!(
+            "mémoire de l'ECS : {:.2} Mo de composants pour {} entités ({} archétypes, {} \
+             ressources)",
+            mo(report.component_bytes),
+            report.entities,
+            report.archetypes,
+            report.resources
+        )];
+        for c in &report.components {
+            lines.push(format!(
+                "{:>9.2} Mo  {:>9} × {:>4} o  {}",
+                mo(c.bytes),
+                c.entities,
+                c.size,
+                c.name
+            ));
+        }
+        // Allocations du dernier tick (si un allocateur compteur est branché).
+        let tick = self.engine.tick_profile().report();
+        if se_core::alloc_probe_installed() && tick.ticks > 0 {
+            lines.push(format!(
+                "allocations : {} au dernier tick ({} octets), {:.1} en moyenne",
+                tick.total.allocs_last, tick.total.alloc_bytes_last, tick.total.allocs_mean
+            ));
+        }
+        let text = format!(
+            "{}\n{}",
+            lines.join("\n"),
+            serde_json::to_string(&report).unwrap_or_default()
+        );
+        let summary = lines.first().cloned().unwrap_or_default();
+        Ok((vec![ToolContent::Text(text)], summary))
+    }
+
+    fn script_budget(&mut self) -> Out {
+        let Some(host) = self.engine.world.get_non_send::<ScriptHost>() else {
+            return Err(
+                "aucun hôte de scripts dans ce moteur : rien n'est mesuré (le jeu n'a pas de scripts Luau)"
+                    .to_owned(),
+            );
+        };
+        let report = host.script_report();
+        let value = json!({
+            "report": report,
+            "bytecode_cache": host.bytecode_stats(),
+        });
+        let summary = format!(
+            "{} appels au dernier tick, {:.0} µs (moyenne {:.0} µs, budget {:.0} µs) ; natif : {}",
+            report.calls,
+            report.last_tick_us,
+            report.avg_tick_us,
+            report.budget_tick_us,
+            if report.native { "oui" } else { "non" }
+        );
+        Ok((vec![ToolContent::Text(value.to_string())], summary))
+    }
+
     fn get_logs(&mut self, args: &Map<String, Value>) -> Out {
         let since = args.get("since").and_then(Value::as_u64).unwrap_or(0);
         let limit = args
@@ -693,6 +781,9 @@ impl ToolContext<'_> {
             "step" => self.step(args),
             "screenshot" => self.screenshot(args),
             "get_logs" => self.get_logs(args),
+            "get_tick_profile" => self.get_tick_profile(args),
+            "get_memory_report" => self.get_memory_report(args),
+            "script_budget" => self.script_budget(),
             "write_script" => self.write_script(args),
             "reload_script" => self.reload_script(args),
             "list_resources" => self.list_resources(),
@@ -726,6 +817,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_world(client, other, args) => out,
             other if let Some(out) = self.call_terrain(client, other, args) => out,
             other if let Some(out) = self.call_vehicle(client, other, args) => out,
+            other if let Some(out) = self.call_trail(client, other, args) => out,
             other if let Some(out) = self.call_editing(client, other, args) => out,
             other if let Some(out) = self.call_gameplay(client, other, args) => out,
             other if let Some(out) = self.call_play(client, other, args) => out,
@@ -741,6 +833,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_proc(client, other, args) => out,
             other if let Some(out) = self.call_figure(client, other, args) => out,
+            other if let Some(out) = self.call_mirror(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
@@ -748,12 +841,23 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_brain_train(client, other, args) => out,
             other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
+            other if let Some(out) = self.call_lights(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
             other if let Some(out) = self.call_community(client, other, args) => out,
             other if let Some(out) = self.call_debug(client, other, args) => out,
             other
                 if let Some(out) =
                     crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>
+            {
+                out
+            }
+            other
+                if let Some(out) = crate::platform::call(
+                    &mut self.engine.world,
+                    self.assets_root,
+                    other,
+                    args,
+                ) =>
             {
                 out
             }

@@ -53,6 +53,9 @@ impl GameSource {
             .unwrap_or_else(|| "game".to_owned());
         let cache = paths::cache_dir(&exe).join(stem);
         let mounted = mount_pak(pak, &cache)?;
+        // Phase 101 : textures déjà décodées gardées d'un lancement à l'autre (à côté des
+        // extractions, pas dedans : la purge des anciennes versions ne les touche pas).
+        se_render::set_prepared_cache_dir(Some(paths::cache_dir(&exe).join("prepared")));
         Ok(Self {
             scene: mounted.start_scene(),
             assets: mounted.assets_dir(),
@@ -88,12 +91,18 @@ impl GameSource {
         })
     }
 
-    /// `data.sepak` à côté de l'exécutable, s'il existe (jeu distribué).
+    /// `data.sepak` à côté de l'exécutable, s'il existe (jeu distribué) ; sur macOS, dans
+    /// `../Resources` du paquet `.app` (phase 61).
     #[must_use]
     pub fn pak_next_to_exe() -> Option<PathBuf> {
         let exe = std::env::current_exe().ok()?;
-        let pak = exe.parent()?.join(DIST_PAK_NAME);
-        pak.is_file().then_some(pak)
+        let dir = exe.parent()?;
+        [
+            dir.join(DIST_PAK_NAME),
+            dir.join("../Resources").join(DIST_PAK_NAME),
+        ]
+        .into_iter()
+        .find(|pak| pak.is_file())
     }
 
     /// Phase 89 : profil de mods du joueur (`profils/<nom>/mods/` dans ses données), avec

@@ -13,6 +13,8 @@
 //! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
 //! Phase 71 : Myriade, milliers de lumières ombrées ([`MyriadeStats`], réglages [`Myriade`]).
 //! Phase 70 : Lueur, éclairage global dynamique ([`LueurStats`], réglages [`Lueur`]).
+//! Phase 91 : Tamis, objets écartés avant le dessin ([`Culling`], [`RenderProfile`]).
+//! Phase 92 : niveaux de détail générés au chargement ([`build_lods`], [`simplify_mesh`]).
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
@@ -20,7 +22,9 @@ mod builtin;
 mod camera;
 mod crowd;
 mod crowd_gpu;
+mod cull;
 mod effects;
+mod hlod;
 mod light;
 mod lighting;
 mod lights_gpu;
@@ -32,8 +36,10 @@ mod model;
 mod myriade;
 mod nature;
 mod post;
+mod profile;
 mod raytrace;
 mod renderer;
+mod simplify;
 mod upscale;
 
 pub use animation::{
@@ -45,13 +51,15 @@ pub use crowd::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
     CrowdModelId, CrowdPlanner, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, PlannedInstance, impostor_fade, joint_names,
-    quantize_time, select_level,
+    look_slot_of, pack_look_color, quantize_time, select_level,
 };
 pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
+pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 pub use effects::{
     DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
     StyleMode, StyleSettings,
 };
+pub use hlod::{HLOD_CELL, hlod_cell};
 pub use light::DirectionalLight;
 pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
@@ -82,12 +90,15 @@ pub use nature::{
     sun_transmittance,
 };
 pub use post::{
-    AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
-    Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality, Reflections, ShadowFilter,
-    Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
+    EFFECT_NAMES, Exposure, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality,
+    RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Tonemap,
+    Vignette,
 };
-pub use raytrace::PathTraceSettings;
+pub use profile::{PassTime, RenderProfile};
+pub use raytrace::{PathTraceSettings, RayTracingStats};
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
 };
+pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};

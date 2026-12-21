@@ -17,8 +17,12 @@ pub struct Viewport {
     target: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32))>,
     /// Temps GPU du rendu de la scène (phase 63), si l'adaptateur sait horodater.
     timer: Option<se_render::GpuTimer>,
-    /// Texture enregistrée auprès d'egui.
+    /// Texture enregistrée auprès d'egui (fenêtre principale).
     pub texture_id: Option<egui::TextureId>,
+    /// Vue de la texture lue par egui, pour l'afficher aussi dans une fenêtre détachée.
+    egui_view: Option<wgpu::TextureView>,
+    /// Augmente à chaque recréation de la texture (changement de taille).
+    pub generation: u64,
     /// Caméra de l'éditeur (indépendante du jeu).
     pub camera: Camera2d,
     /// Derniers sprites dessinés (sélection à la souris).
@@ -38,9 +42,18 @@ impl Viewport {
             target: None,
             timer: se_render::GpuTimer::new(gpu),
             texture_id: None,
+            egui_view: None,
+            generation: 0,
             camera: Camera2d::new(Vec2::ZERO, 12.0),
             last_sprites: Vec::new(),
         }
+    }
+
+    /// Vue de la texture du viewport telle qu'egui la lit (à enregistrer dans le rendu egui
+    /// d'une autre fenêtre). `None` avant le premier rendu.
+    #[must_use]
+    pub fn egui_view(&self) -> Option<&wgpu::TextureView> {
+        self.egui_view.as_ref()
     }
 
     /// Temps GPU (ms) du rendu de la scène, si l'adaptateur sait horodater.
@@ -97,6 +110,8 @@ impl Viewport {
                 }
             }
             self.target = Some((texture, view, size));
+            self.egui_view = Some(egui_view);
+            self.generation += 1;
         }
         // Rechargement à chaud des images modifiées (spritesheets du pixel art, PNG externes).
         if self

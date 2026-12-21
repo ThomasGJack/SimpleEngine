@@ -160,6 +160,25 @@ impl Ground for se_terrain::Terrain {
     }
 }
 
+/// Le relief volumique de la phase 83, vu à l'altitude de l'agent : sous une arche, le sol
+/// du passage. Les trous (aucun sol) et l'eau sont infranchissables.
+impl Ground for se_terrain::ReliefView {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        se_terrain::ReliefView::height(self, x, z)
+    }
+
+    fn is_blocked(&self, x: f32, z: f32) -> bool {
+        match self.ground(x, z) {
+            None => true,
+            Some(h) => self.relief.water_level.is_some_and(|w| h < w),
+        }
+    }
+
+    fn normal(&self, x: f32, z: f32) -> Vec3 {
+        se_terrain::ReliefView::normal(self, x, z)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,5 +215,37 @@ mod tests {
         assert!(!t.is_blocked(0.0, 0.0));
         t.water_level = 10.0;
         assert!(t.is_blocked(0.0, 0.0), "sous l'eau = bloqué");
+    }
+
+    #[test]
+    fn relief_view_is_nav_ground() {
+        let mut r = se_terrain::Relief::flat(
+            "r",
+            Vec3::new(-32.0, -8.0, -32.0),
+            Vec3::new(32.0, 24.0, 32.0),
+            1.0,
+            16,
+            0.0,
+        )
+        .expect("relief");
+        // Surplomb au-dessus de l'origine.
+        r.sculpt(se_terrain::SculptOp {
+            mode: se_terrain::SculptMode::Add,
+            shape: se_terrain::Shape::Box {
+                center: [0.0, 8.0, 0.0],
+                half_size: [6.0, 1.5, 6.0],
+                yaw_degrees: 0.0,
+            },
+            smooth: 0.0,
+        })
+        .expect("surplomb");
+        let view = se_terrain::ReliefView::new(std::sync::Arc::new(r), 0.0);
+        assert!(
+            Ground::height(&view, 0.0, 0.0).abs() < 0.1,
+            "sol sous le surplomb"
+        );
+        assert!(!Ground::is_blocked(&view, 0.0, 0.0));
+        assert!(Ground::is_blocked(&view, 100.0, 0.0), "hors région");
+        assert!(Ground::normal(&view, 0.0, 0.0).y > 0.9);
     }
 }

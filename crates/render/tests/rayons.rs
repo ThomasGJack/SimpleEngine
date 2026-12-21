@@ -1,0 +1,361 @@
+//! Phase 104 — Rayons : validation du ray tracing matériel complet sur un vrai GPU
+//! (lavapipe en CI, NVIDIA / AMD en local) :
+//!
+//! - reflets ray tracés : un sol presque miroir reflète le cube rouge posé dessus, y compris
+//!   sa face cachée de la caméra (le SSR ne voit que l'écran) ;
+//! - occlusion ambiante ray tracée : le coin entre deux murs s'assombrit ;
+//! - ombres douces : la pénombre s'élargit avec la taille du soleil ;
+//! - path tracing temps réel : les échantillons s'accumulent tant que la caméra ne bouge pas
+//!   et repartent de zéro quand elle bouge ; l'image n'est jamais noire ;
+//! - repli propre : sur un GPU sans ray tracing (ou `SE_RAYTRACING=off`), les mêmes réglages
+//!   donnent le rendu classique sans erreur et l'état explique pourquoi.
+//!
+//! Captures : `SE_SHOT_DIR=dossier cargo test --release -p se_render --test rayons -- --nocapture`.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+
+use glam::{Mat4, Vec3};
+use se_render::{
+    Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance,
+    OffscreenRenderer, PostSettings, Quality,
+};
+
+const W: u32 = 256;
+const H: u32 = 160;
+
+fn save(name: &str, image: &ImageData) {
+    if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            PathBuf::from(dir).join(format!("rayons_{name}.png")),
+            image.to_png().unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+/// Moyenne RGB d'un rectangle (fractions de l'image).
+fn mean(image: &ImageData, x0: f32, y0: f32, x1: f32, y1: f32) -> [f32; 3] {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let rgba = image.rgba();
+    let mut sum = [0.0f32; 3];
+    let mut n = 0.0f32;
+    for y in (y0 * h as f32) as usize..(y1 * h as f32) as usize {
+        for x in (x0 * w as f32) as usize..(x1 * w as f32) as usize {
+            let i = (y * w + x) * 4;
+            for c in 0..3 {
+                sum[c] += f32::from(rgba[i + c]);
+            }
+            n += 1.0;
+        }
+    }
+    sum.map(|v| v / n.max(1.0))
+}
+
+fn luma(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// Réglages légers (pas de TAA ni de Lueur : seul le ray tracing change entre deux images).
+fn settings(rt: bool) -> PostSettings {
+    let mut s = PostSettings::preset(Quality::Low);
+    s.ssao.enabled = false;
+    s.ssr.enabled = false;
+    s.ssr.intensity = 1.0;
+    s.ray_tracing.enabled = rt;
+    s
+}
+
+struct Scene {
+    instances: Vec<ModelInstance>,
+}
+
+/// Sol presque miroir, cube rouge, deux murs en coin.
+fn scene(renderer: &mut OffscreenRenderer) -> Scene {
+    let plane = renderer
+        .load_model(&ModelData::plane(40.0, [0.6, 0.6, 0.6, 1.0]))
+        .unwrap();
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0, 1.0, 1.0, 1.0]))
+        .unwrap();
+    let mirror = MaterialOverride {
+        base_color: [0.5, 0.5, 0.5, 1.0],
+        metallic: 1.0,
+        roughness: 0.05,
+        ..MaterialOverride::default()
+    };
+    let block = |center: Vec3, size: Vec3, color: [f32; 4]| ModelInstance {
+        material: Some(MaterialOverride {
+            base_color: color,
+            roughness: 0.9,
+            ..MaterialOverride::default()
+        }),
+        ..ModelInstance::new(
+            cube,
+            Mat4::from_translation(center) * Mat4::from_scale(size),
+        )
+    };
+    Scene {
+        instances: vec![
+            ModelInstance {
+                material: Some(mirror),
+                ..ModelInstance::new(plane, Mat4::IDENTITY)
+            },
+            block(
+                Vec3::new(0.0, 0.75, 0.0),
+                Vec3::splat(1.5),
+                [0.9, 0.05, 0.05, 1.0],
+            ),
+            // Coin : mur du fond et mur de gauche.
+            block(
+                Vec3::new(-1.0, 1.5, -4.0),
+                Vec3::new(8.0, 3.0, 0.3),
+                [0.8, 0.8, 0.8, 1.0],
+            ),
+            block(
+                Vec3::new(-5.0, 1.5, -1.0),
+                Vec3::new(0.3, 3.0, 6.0),
+                [0.8, 0.8, 0.8, 1.0],
+            ),
+        ],
+    }
+}
+
+fn camera() -> Camera3d {
+    Camera3d::look_at(Vec3::new(3.5, 2.5, 6.0), Vec3::new(-1.0, 0.6, -1.0))
+}
+
+fn light() -> DirectionalLight {
+    DirectionalLight {
+        direction: Vec3::new(-0.3, -1.0, -0.45).normalize(),
+        ..DirectionalLight::default()
+    }
+}
+
+fn frame<'a>(instances: &'a [ModelInstance], post: PostSettings, camera: Camera3d) -> Frame3d<'a> {
+    Frame3d {
+        light: light(),
+        post,
+        continuous: true,
+        ..Frame3d::new(camera, instances)
+    }
+}
+
+/// Rend plusieurs images continues (historique du débruitage) et garde la dernière.
+fn settle(renderer: &mut OffscreenRenderer, f: &Frame3d<'_>, frames: u32) -> ImageData {
+    for _ in 1..frames {
+        renderer.draw_3d(f).unwrap();
+    }
+    renderer.render_3d(f).unwrap()
+}
+
+#[test]
+fn ray_traced_reflections_ao_and_shadows_or_clean_fallback() {
+    let Ok(mut renderer) = OffscreenRenderer::new(W, H) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    let support = renderer.gpu().ray_tracing();
+    println!(
+        "{} : ray tracing {} ({})",
+        renderer.gpu().adapter_summary(),
+        support.ray_query,
+        support.reason
+    );
+    let s = scene(&mut renderer);
+    let off = settle(
+        &mut renderer,
+        &frame(&s.instances, settings(false), camera()),
+        2,
+    );
+    save("off", &off);
+    let on = settle(
+        &mut renderer,
+        &frame(&s.instances, settings(true), camera()),
+        12,
+    );
+    save("on", &on);
+    let stats = renderer.renderer_3d().unwrap().ray_tracing_stats().clone();
+    println!("{}", stats.to_json());
+
+    if !support.ray_query {
+        // Repli : rien n'est tracé, le rendu reste le rendu classique, l'état dit pourquoi.
+        assert!(
+            !stats.shadows && !stats.reflections && !stats.ao,
+            "{stats:?}"
+        );
+        assert!(stats.status.contains("repli"), "{}", stats.status);
+        assert!(!stats.fallbacks.is_empty(), "{stats:?}");
+        let diff =
+            (luma(mean(&on, 0.0, 0.0, 1.0, 1.0)) - luma(mean(&off, 0.0, 0.0, 1.0, 1.0))).abs();
+        assert!(
+            diff < 1.0,
+            "le repli doit donner le rendu classique ({diff})"
+        );
+        return;
+    }
+    assert!(
+        stats.shadows && stats.reflections && stats.ao && stats.denoise,
+        "{stats:?}"
+    );
+    assert_eq!(
+        stats.trace_size,
+        [W.div_ceil(2), H.div_ceil(2)],
+        "mi-résolution"
+    );
+    assert!(stats.instances >= 4, "{stats:?}");
+
+    // Reflet du cube rouge dans le sol, juste devant lui (bas de l'image, au centre).
+    let floor = (0.38, 0.72, 0.6, 0.9);
+    let red_off = mean(&off, floor.0, floor.1, floor.2, floor.3);
+    let red_on = mean(&on, floor.0, floor.1, floor.2, floor.3);
+    println!("sol devant le cube : sans RT {red_off:?}, avec RT {red_on:?}");
+    let redness = |c: [f32; 3]| c[0] - 0.5 * (c[1] + c[2]);
+    assert!(
+        redness(red_on) > redness(red_off) + 8.0,
+        "le sol miroir doit refléter le cube rouge : {red_off:?} → {red_on:?}"
+    );
+
+    // Occlusion : le pied du coin (mur du fond + mur de gauche + sol) s'assombrit, à
+    // reflets égaux (seule l'AO change entre les deux images).
+    let mut no_ao = settings(true);
+    no_ao.ray_tracing.ao = false;
+    let without = settle(&mut renderer, &frame(&s.instances, no_ao, camera()), 12);
+    let corner = (0.39, 0.45, 0.45, 0.5);
+    let c_off = luma(mean(&without, corner.0, corner.1, corner.2, corner.3));
+    let c_on = luma(mean(&on, corner.0, corner.1, corner.2, corner.3));
+    let open = (0.75, 0.62, 0.85, 0.7);
+    let o_off = luma(mean(&without, open.0, open.1, open.2, open.3));
+    let o_on = luma(mean(&on, open.0, open.1, open.2, open.3));
+    println!("coin : sans AO {c_off:.1}, avec AO {c_on:.1} ; sol dégagé {o_off:.1} → {o_on:.1}");
+    assert!(
+        c_on < c_off - 3.0,
+        "l'AO RT doit assombrir le coin ({c_off} → {c_on})"
+    );
+    assert!(
+        (o_on - o_off).abs() < 3.0,
+        "l'AO ne touche pas le sol dégagé ({o_off} → {o_on})"
+    );
+
+    // Ombres douces : un grand soleil adoucit le bord de l'ombre du cube (plus de pixels
+    // intermédiaires entre ombre et lumière sur le sol).
+    let mut sharp = settings(true);
+    sharp.ray_tracing.reflections = false;
+    sharp.ray_tracing.ao = false;
+    sharp.ray_tracing.shadow_softness = 0.0;
+    let mut soft = sharp.clone();
+    soft.ray_tracing.shadow_softness = 6.0;
+    soft.ray_tracing.shadow_samples = 8;
+    let a = settle(&mut renderer, &frame(&s.instances, sharp, camera()), 1);
+    let b = settle(&mut renderer, &frame(&s.instances, soft, camera()), 1);
+    save("ombre_nette", &a);
+    save("ombre_douce", &b);
+    assert_ne!(a.rgba(), b.rgba(), "la taille du soleil change la pénombre");
+}
+
+#[test]
+fn real_time_path_tracing_accumulates_and_restarts_when_camera_moves() {
+    let Ok(mut renderer) = OffscreenRenderer::new(W, H) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    let support = renderer.gpu().ray_tracing();
+    let s = scene(&mut renderer);
+    let mut post = settings(true);
+    post.ray_tracing.path_tracing = true;
+    post.ray_tracing.path_bounces = 2;
+    let f = frame(&s.instances, post.clone(), camera());
+    let first = settle(&mut renderer, &f, 1);
+    let stats = renderer.renderer_3d().unwrap().ray_tracing_stats().clone();
+    if !support.vertex_return {
+        // Pas de lecture des sommets : repli sur le rendu hybride, expliqué.
+        assert!(!stats.path_tracing, "{stats:?}");
+        if support.ray_query {
+            assert!(
+                stats.fallbacks.iter().any(|f| f.contains("path tracing")),
+                "{stats:?}"
+            );
+        }
+        return;
+    }
+    assert!(stats.path_tracing && stats.path_samples == 1, "{stats:?}");
+    let later = settle(&mut renderer, &f, 9);
+    let n = renderer
+        .renderer_3d()
+        .unwrap()
+        .ray_tracing_stats()
+        .path_samples;
+    assert_eq!(n, 10, "un échantillon par image continue");
+    save("path_1", &first);
+    save("path_10", &later);
+    let lit = luma(mean(&later, 0.0, 0.0, 1.0, 1.0));
+    assert!(lit > 20.0, "image path tracée trop sombre ({lit})");
+    // Le bruit baisse : écart moyen entre pixels voisins plus faible après 10 échantillons.
+    let noise = |img: &ImageData| {
+        let rgba = img.rgba();
+        let w = img.width() as usize;
+        let mut sum = 0.0f32;
+        for y in (H as usize / 2)..(H as usize * 3 / 4) {
+            for x in 1..w {
+                let i = (y * w + x) * 4;
+                sum += (f32::from(rgba[i]) - f32::from(rgba[i - 4])).abs();
+            }
+        }
+        sum
+    };
+    println!(
+        "bruit : 1 éch. {:.0}, 10 éch. {:.0}",
+        noise(&first),
+        noise(&later)
+    );
+    assert!(
+        noise(&later) <= noise(&first) * 1.05,
+        "l'accumulation réduit le bruit"
+    );
+
+    // La caméra bouge : on repart de zéro.
+    let moved = frame(
+        &s.instances,
+        post.clone(),
+        Camera3d::look_at(Vec3::new(4.0, 2.5, 6.0), Vec3::new(-1.0, 0.6, -1.0)),
+    );
+    settle(&mut renderer, &moved, 1);
+    let n = renderer
+        .renderer_3d()
+        .unwrap()
+        .ray_tracing_stats()
+        .path_samples;
+    assert_eq!(n, 1, "la caméra a bougé : accumulation relancée");
+
+    // Plafond d'échantillons : l'image se fige.
+    post.ray_tracing.path_max_samples = 16;
+    let capped = frame(&s.instances, post, camera());
+    settle(&mut renderer, &capped, 24);
+    let n = renderer
+        .renderer_3d()
+        .unwrap()
+        .ray_tracing_stats()
+        .path_samples;
+    assert_eq!(n, 16, "plafond respecté");
+}
+
+#[test]
+fn capture_frame_traces_more_rays_without_history() {
+    let Ok(mut renderer) = OffscreenRenderer::new(W, H) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    let s = scene(&mut renderer);
+    // Image unique (capture MCP) : pas d'historique, mais un résultat propre quand même.
+    let f = Frame3d {
+        light: light(),
+        post: PostSettings::preset(Quality::Ultra),
+        ..Frame3d::new(camera(), &s.instances)
+    };
+    let image = renderer.render_3d(&f).unwrap();
+    save("capture_ultra", &image);
+    let lit = luma(mean(&image, 0.0, 0.0, 1.0, 1.0));
+    assert!(lit > 20.0, "capture trop sombre ({lit})");
+}

@@ -1,0 +1,310 @@
+//! Phase 91 — Tamis : profil d'une image (temps GPU par passe, temps CPU, objets
+//! dessinés ou écartés).
+//!
+//! Les temps GPU viennent de requêtes d'horodatage écrites entre les passes, quand
+//! l'adaptateur les accepte (`TIMESTAMP_QUERY` + `TIMESTAMP_QUERY_INSIDE_ENCODERS`).
+//! Ils arrivent avec deux images de retard (lecture sans attente) ; un banc d'essai
+//! peut attendre avec [`super::Renderer3d::collect_profile`].
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use serde::Serialize;
+
+/// Marques par image au plus.
+const MAX_MARKS: u32 = 32;
+
+/// Temps d'une passe.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PassTime {
+    /// Nom de la passe.
+    pub name: String,
+    /// Durée GPU, en millisecondes.
+    pub ms: f32,
+}
+
+/// Profil de la dernière image mesurée.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RenderProfile {
+    /// Le GPU fournit des horodatages (sinon seuls les compteurs et le temps CPU).
+    pub gpu_timing: bool,
+    /// Temps GPU total entre la première et la dernière marque, en millisecondes.
+    pub gpu_ms: f32,
+    /// Temps GPU par passe, dans l'ordre de l'image.
+    pub passes: Vec<PassTime>,
+    /// Temps CPU de l'image dans le moteur de rendu (tri, poses, tri des vues, envois,
+    /// enregistrement des passes), en ms.
+    pub cpu_ms: f32,
+    /// Temps CPU par étape, dans l'ordre de l'image.
+    pub cpu_stages: Vec<PassTime>,
+    /// Instances reçues.
+    pub instances: u32,
+    /// Instances dessinées par la caméra.
+    pub main_drawn: u32,
+    /// Écartées par la caméra : hors champ.
+    pub main_outside: u32,
+    /// Écartées par la caméra : trop petites (moins de `culling.min_screen_px`).
+    pub main_small: u32,
+    /// Instances dessinées par la caméra avec un niveau de détail simplifié (phase 92).
+    pub main_lod: u32,
+    /// Carrés lointains fusionnés (HLOD) dessinés (phase 92).
+    pub hlod_cells: u32,
+    /// Objets remplacés par ces carrés fusionnés (non comptés dans `instances`).
+    pub hlod_merged: u32,
+    /// Instances dessinées dans toutes les cartes d'ombre.
+    pub shadow_drawn: u32,
+    /// Instances écartées des cartes d'ombre.
+    pub shadow_culled: u32,
+    /// Instances dessinées dans les captures de sondes (GI, reflets).
+    pub capture_drawn: u32,
+    /// Instances écartées des captures de sondes.
+    pub capture_culled: u32,
+    /// Vues dessinées (caméra, cascades, faces de lumières et de sondes).
+    pub views: u32,
+    /// Appels de dessin de la passe principale (objets classiques).
+    pub draw_calls: u32,
+    /// Triangles de la passe principale (objets classiques).
+    pub triangles: u64,
+    /// Phase 97 : Lueur (et la TLAS) sont partis au GPU dans un lot à part, avant le tri
+    /// des vues (soumission anticipée).
+    pub early_submit: bool,
+    /// Phase 97 : cascades de Lueur mises à jour dans cette image (0 si Lueur est coupé).
+    pub lueur_cascades_updated: u32,
+}
+
+impl RenderProfile {
+    /// Profil en JSON (outils MCP, journaux).
+    #[must_use]
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::to_value(self).unwrap_or(serde_json::Value::Null)
+    }
+
+    /// Résumé d'une ligne par passe, pour la console.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let mut s = format!(
+            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}), ombres {} (écartés {}), sondes {} (écartés {}), {} vues, {} appels, {} triangles, HLOD {} carrés pour {} objets",
+            self.cpu_ms,
+            if self.gpu_timing {
+                format!("{:.2} ms", self.gpu_ms)
+            } else {
+                "non mesuré (pas d'horodatage sur ce GPU)".to_owned()
+            },
+            self.instances,
+            self.main_drawn,
+            self.main_outside,
+            self.main_small,
+            self.main_lod,
+            self.shadow_drawn,
+            self.shadow_culled,
+            self.capture_drawn,
+            self.capture_culled,
+            self.views,
+            self.draw_calls,
+            self.triangles,
+            self.hlod_cells,
+            self.hlod_merged,
+        );
+        if !self.cpu_stages.is_empty() {
+            s.push_str("\n CPU :");
+        }
+        for p in &self.cpu_stages {
+            s.push_str(&format!("\n  {:<36} {:>8.3} ms", p.name, p.ms));
+        }
+        if !self.passes.is_empty() {
+            s.push_str("\n GPU :");
+        }
+        for p in &self.passes {
+            s.push_str(&format!("\n  {:<36} {:>8.3} ms", p.name, p.ms));
+        }
+        s
+    }
+}
+
+/// Temps CPU par étape d'une image.
+pub(crate) struct CpuTimer {
+    last: crate::clock::Instant,
+    pub stages: Vec<PassTime>,
+}
+
+impl CpuTimer {
+    pub fn start() -> Self {
+        Self {
+            last: crate::clock::Instant::now(),
+            stages: Vec::new(),
+        }
+    }
+
+    /// Fin de l'étape `label` (temps depuis la marque précédente).
+    pub fn mark(&mut self, label: &str) {
+        let now = crate::clock::Instant::now();
+        self.stages.push(PassTime {
+            name: label.to_owned(),
+            ms: (now - self.last).as_secs_f32() * 1000.0,
+        });
+        self.last = now;
+    }
+}
+
+/// État du tampon de relecture.
+const FREE: u8 = 0;
+const COPIED: u8 = 1;
+const MAPPING: u8 = 2;
+const MAPPED: u8 = 3;
+
+/// Horodatages GPU entre les passes d'une image.
+pub(crate) struct GpuTimer {
+    query: Option<wgpu::QuerySet>,
+    resolve: Option<wgpu::Buffer>,
+    readback: Option<wgpu::Buffer>,
+    period_ns: f32,
+    /// Marques écrites dans l'image en cours d'enregistrement.
+    marks: Vec<&'static str>,
+    /// Marques de l'image copiée dans `readback`.
+    copied: Vec<&'static str>,
+    state: Arc<AtomicU8>,
+    /// Dernier résultat lu.
+    pub last: Vec<PassTime>,
+    pub last_total: f32,
+    recording: bool,
+}
+
+impl GpuTimer {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let wanted =
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let enabled = device.features().contains(wanted);
+        let size = u64::from(MAX_MARKS) * 8;
+        Self {
+            query: enabled.then(|| {
+                device.create_query_set(&wgpu::QuerySetDescriptor {
+                    label: Some("se_render.profile_queries"),
+                    ty: wgpu::QueryType::Timestamp,
+                    count: MAX_MARKS,
+                })
+            }),
+            resolve: enabled.then(|| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("se_render.profile_resolve"),
+                    size,
+                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                })
+            }),
+            readback: enabled.then(|| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("se_render.profile_readback"),
+                    size,
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            }),
+            period_ns: queue.get_timestamp_period(),
+            marks: Vec::new(),
+            copied: Vec::new(),
+            state: Arc::new(AtomicU8::new(FREE)),
+            last: Vec::new(),
+            last_total: 0.0,
+            recording: false,
+        }
+    }
+
+    pub fn available(&self) -> bool {
+        self.query.is_some()
+    }
+
+    /// Début d'une image : lit le résultat prêt, lance la lecture de l'image copiée
+    /// (soumise depuis), et décide si cette image peut être mesurée.
+    pub fn begin_frame(&mut self, device: &wgpu::Device) {
+        self.marks.clear();
+        self.recording = false;
+        if self.query.is_none() {
+            return;
+        }
+        let _ = device.poll(wgpu::PollType::Poll);
+        self.read_if_mapped();
+        if self.state.load(Ordering::Acquire) == COPIED {
+            self.start_map();
+        }
+        self.recording = self.state.load(Ordering::Acquire) == FREE;
+    }
+
+    fn start_map(&mut self) {
+        let Some(readback) = &self.readback else {
+            return;
+        };
+        self.state.store(MAPPING, Ordering::Release);
+        let state = Arc::clone(&self.state);
+        readback.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+            state.store(if r.is_ok() { MAPPED } else { FREE }, Ordering::Release);
+        });
+    }
+
+    fn read_if_mapped(&mut self) {
+        if self.state.load(Ordering::Acquire) != MAPPED {
+            return;
+        }
+        let Some(readback) = &self.readback else {
+            return;
+        };
+        if let Ok(data) = readback.slice(..).get_mapped_range() {
+            let stamps: &[u64] = bytemuck::cast_slice(&data);
+            let n = self.copied.len().min(stamps.len());
+            let to_ms = |a: u64, b: u64| b.saturating_sub(a) as f32 * self.period_ns / 1.0e6;
+            self.last = (1..n)
+                .map(|i| PassTime {
+                    name: self.copied[i].to_owned(),
+                    ms: to_ms(stamps[i - 1], stamps[i]),
+                })
+                .collect();
+            self.last_total = if n > 1 {
+                to_ms(stamps[0], stamps[n - 1])
+            } else {
+                0.0
+            };
+        }
+        readback.unmap();
+        self.state.store(FREE, Ordering::Release);
+    }
+
+    /// Horodatage après le travail déjà enregistré ; `label` nomme ce travail.
+    pub fn mark(&mut self, encoder: &mut wgpu::CommandEncoder, label: &'static str) {
+        let Some(query) = &self.query else {
+            return;
+        };
+        if !self.recording || self.marks.len() as u32 >= MAX_MARKS {
+            return;
+        }
+        encoder.write_timestamp(query, self.marks.len() as u32);
+        self.marks.push(label);
+    }
+
+    /// Fin d'une image : copie les horodatages vers le tampon de relecture.
+    pub fn end_frame(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        let (Some(query), Some(resolve), Some(readback)) =
+            (&self.query, &self.resolve, &self.readback)
+        else {
+            return;
+        };
+        if !self.recording || self.marks.len() < 2 {
+            return;
+        }
+        let n = self.marks.len() as u32;
+        encoder.resolve_query_set(query, 0..n, resolve, 0);
+        encoder.copy_buffer_to_buffer(resolve, 0, readback, 0, u64::from(n) * 8);
+        self.copied = std::mem::take(&mut self.marks);
+        self.state.store(COPIED, Ordering::Release);
+        self.recording = false;
+    }
+
+    /// Attend le résultat de la dernière image copiée (à appeler après sa soumission).
+    pub fn collect_blocking(&mut self, device: &wgpu::Device) {
+        if self.state.load(Ordering::Acquire) == COPIED {
+            self.start_map();
+        }
+        if self.state.load(Ordering::Acquire) == MAPPING {
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        self.read_if_mapped();
+    }
+}

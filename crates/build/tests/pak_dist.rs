@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use se_build::{BuildError, BuildOptions, build, mount_pak};
+use se_build::{BuildError, BuildOptions, DistPlatform, build, mount_pak};
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("se_build_{name}_{}", std::process::id()));
@@ -39,6 +39,8 @@ fn options(project: PathBuf, out: PathBuf, runtime: PathBuf) -> BuildOptions {
         out,
         steam: false,
         target: None,
+        // Disposition Windows (dépôt 481, upload.ps1) quelle que soit la machine de test.
+        platform: Some(DistPlatform::Windows),
         runtime: Some(runtime),
         workspace: PathBuf::from("."),
         optimize: false,

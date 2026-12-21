@@ -19,6 +19,7 @@ fn distributed_folder_runs_on_its_own() {
         out: root.join("dist"),
         steam: false,
         target: None,
+        platform: None,
         runtime: Some(PathBuf::from(env!("CARGO_BIN_EXE_client"))),
         workspace,
         optimize: true,
