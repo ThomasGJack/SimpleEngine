@@ -50,10 +50,11 @@ impl Session {
     }
 
     /// Capture « stabilisée » : la 2e de deux captures identiques. Sur un vrai GPU, la 1re
-    /// capture après un changement garde un peu de l'historique de la capture précédente
-    /// (anti-aliasing temporel, adaptation d'exposition, Lueur : ~520 px sur les contours en
-    /// 480×270 sur la RTX 5070 Ti, aussi sur main) ; la 2e est identique au pixel près d'une
-    /// fois sur l'autre. Les comparaisons exactes (undo) se font donc entre captures stabilisées.
+    /// capture après un changement garde encore un peu de l'état de la capture précédente
+    /// (~170 px sur les contours en 480×270 sur la RTX 5070 Ti, aussi sur main ; 520 px avant
+    /// que les images isolées repartent du numéro d'image 0) ; la 2e est identique au pixel
+    /// près d'une fois sur l'autre. Les comparaisons exactes (undo) se font donc entre
+    /// captures stabilisées.
     fn settled_screenshot(&mut self, name: &str) -> Option<ImageData> {
         self.screenshot(&format!("{name}_brouillon"))?;
         self.screenshot(name)

@@ -3045,6 +3045,12 @@ impl Renderer3d {
         } else {
             dt * 1000.0
         };
+        // Image isolée (capture MCP, rendu hors écran) : même numéro d'image à chaque fois,
+        // sinon le bruit qui en dépend (ombres douces, Myriade, gigue) change d'une capture à
+        // l'autre selon le nombre d'images rendues avant (~520 px d'écart en 480×270 sur RTX).
+        if !frame.continuous {
+            self.post.reset_frame_index();
+        }
         let budget_level = if frame.continuous {
             self.budget.update(&settings.budget, measured, dt)
         } else {
