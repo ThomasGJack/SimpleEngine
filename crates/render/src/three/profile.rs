@@ -65,6 +65,11 @@ pub struct RenderProfile {
     pub draw_calls: u32,
     /// Triangles de la passe principale (objets classiques).
     pub triangles: u64,
+    /// Phase 97 : Lueur (et la TLAS) sont partis au GPU dans un lot à part, avant le tri
+    /// des vues (soumission anticipée).
+    pub early_submit: bool,
+    /// Phase 97 : cascades de Lueur mises à jour dans cette image (0 si Lueur est coupé).
+    pub lueur_cascades_updated: u32,
 }
 
 impl RenderProfile {

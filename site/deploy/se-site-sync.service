@@ -1,0 +1,25 @@
+[Unit]
+Description=se.simplegames.fr : lecture des releases et de la feuille de route sur GitHub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=se-site
+Group=se-site
+ExecStart=/usr/bin/python3 /opt/se-site/se_sync.py /var/lib/se-site/data
+Nice=10
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/se-site
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=128M
+TimeoutStartSec=120

@@ -163,7 +163,13 @@ fn profile_times_passes_when_the_gpu_has_timestamps() {
             names.contains(&"scène (opaques, ciel, foules)"),
             "{names:?}"
         );
-        let sum: f32 = p.passes.iter().map(|x| x.ms).sum();
+        // Phase 97 : l'attente du CPU après le lot soumis en avance n'est pas du travail.
+        let sum: f32 = p
+            .passes
+            .iter()
+            .filter(|x| !x.name.starts_with("attente du CPU"))
+            .map(|x| x.ms)
+            .sum();
         assert!(
             (sum - p.gpu_ms).abs() < 0.01 + p.gpu_ms * 0.01,
             "{}",

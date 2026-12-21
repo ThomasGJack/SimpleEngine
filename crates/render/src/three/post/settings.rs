@@ -545,6 +545,30 @@ impl Default for Culling {
     }
 }
 
+/// Phase 97 — Tamis : travail du GPU réparti dans le temps.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Cadence {
+    /// Soumission anticipée : Lueur (et la TLAS) partent au GPU dans leur propre lot de
+    /// commandes avant le tri des vues et l'enregistrement de la scène. wgpu n'expose
+    /// qu'une file : c'est la forme portable du calcul asynchrone (le GPU calcule
+    /// l'éclairage global pendant que le CPU prépare la scène).
+    pub early_submit: bool,
+    /// Lueur réparti sur plusieurs images : en régime calme, la cascade 1 n'est mise à
+    /// jour qu'une image sur 2 et la cascade 2 une sur 4 (tout est recalculé après un
+    /// changement de la scène ou un déplacement des volumes).
+    pub spread_lueur: bool,
+}
+
+impl Default for Cadence {
+    fn default() -> Self {
+        Self {
+            early_submit: true,
+            spread_lueur: true,
+        }
+    }
+}
+
 /// Sonde de réflexion (cubemap de la scène, mise à jour en continu).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -615,6 +639,8 @@ pub struct PostSettings {
     pub lueur: Lueur,
     /// Objets écartés avant le dessin (phase 91).
     pub culling: Culling,
+    /// Travail du GPU réparti dans le temps (phase 97).
+    pub cadence: Cadence,
     /// Milliers de lumières ombrées Myriade (phase 71).
     pub myriade: Myriade,
 }
@@ -676,6 +702,7 @@ impl PostSettings {
             reflections: Reflections::default(),
             lueur: Lueur::default(),
             culling: Culling::default(),
+            cadence: Cadence::default(),
             myriade: Myriade::default(),
         };
         match quality {
