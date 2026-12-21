@@ -583,6 +583,20 @@ fn main() -> Result<()> {
         "{ENGINE_NAME} {ENGINE_VERSION} — serveur « {} » sur UDP {addr}, protocole {PROTOCOL_VERSION}, {} Hz, {} places, {} bots",
         config.name, config.tick_rate, config.slots, options.bots
     );
+    // Phase 38 (Toile) : adresse à donner à la page du client navigateur.
+    let web = game.net.web_access();
+    if let Some((url, _)) = &web.webtransport {
+        println!("navigateur : WebTransport {url}");
+    }
+    if let Some((url, _)) = &web.websocket {
+        println!("navigateur : WebSocket {url}");
+    }
+    if web.websocket.is_some() || web.webtransport.is_some() {
+        println!(
+            "navigateur : ouvrir index.html?{} (build : sebuild --web)",
+            web.join_query()
+        );
+    }
     let mut update: Option<RunningUpdate> = None;
     let mut restarts = ops::restart_tracker(config)?;
     let mut health = options.health_file.clone().map(ops::HealthFile::new);

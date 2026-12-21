@@ -64,7 +64,10 @@ use crate::{NetError, ServerConfig};
 
 pub mod handoff;
 mod lobby;
+mod web;
+
 pub use lobby::{Admission, JoinReport, LobbyEvent, QueueMember, QueueRow};
+pub use web::WebAccess;
 
 /// Délai laissé à un client pour envoyer `hello` après la connexion.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -464,6 +467,8 @@ pub struct NetServer {
     secure_key: Option<[u8; NET_KEY_BYTES]>,
     /// Adresses annoncées dans les jetons de connexion.
     public_addresses: Vec<SocketAddr>,
+    /// Phase 38 : sockets des joueurs navigateur (leur runtime vit avec le serveur).
+    web: web::WebSockets,
     /// Dernier environnement envoyé et ticks depuis (phase 22).
     environment_sent: Option<(se_ecs::Environment, u32)>,
     /// Phase 36 : chat et voix reçus des joueurs, lus par `se_chat` / `se_voice`.
@@ -674,6 +679,24 @@ impl NetServer {
             sockets.push(socket);
             addresses.push(public);
         }
+        // Phase 38 (Toile) : sockets WebSocket / WebTransport des joueurs navigateur.
+        if config.web.enabled() && key.is_some() {
+            return Err(NetError::Config {
+                path: "[web]".into(),
+                reason: "les joueurs navigateur se connectent sans jeton : `secure = true` et `[web]` ne vont pas encore ensemble (retirer l'un des deux)".into(),
+            });
+        }
+        let lan: Vec<std::net::IpAddr> = local_interface_addrs(0)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| a.ip())
+            .chain(config.public_addresses.iter().map(SocketAddr::ip))
+            .collect();
+        let (web, web_sockets) = web::WebSockets::open(config, sockets.len(), &lan)?;
+        for (socket, public) in web_sockets {
+            sockets.push(socket);
+            addresses.push(public);
+        }
         let token_addresses = addresses.first().cloned().unwrap_or_default();
         let setup = ServerSetupConfig {
             current_time: now_since_epoch(),
@@ -729,6 +752,7 @@ impl NetServer {
             secure_key: key,
             public_addresses: token_addresses,
             environment_sent: None,
+            web,
         })
     }
 
@@ -736,6 +760,12 @@ impl NetServer {
     #[must_use]
     pub fn config(&self) -> &ServerConfig {
         &self.config
+    }
+
+    /// Phase 38 : comment un navigateur rejoint ce serveur (vide sans `[web]`).
+    #[must_use]
+    pub fn web_access(&self) -> &WebAccess {
+        &self.web.access
     }
 
     /// Adresse UDP locale réellement ouverte.

@@ -13,6 +13,7 @@ mod error;
 pub mod pak;
 pub mod project;
 pub mod resources;
+pub mod web;
 
 pub use dist::{BuildOptions, BuildReport, DIST_PAK_NAME, build, default_workspace};
 pub use error::BuildError;
@@ -22,3 +23,4 @@ pub use project::{
 };
 pub use resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
 pub use se_assetpipe::{PipelineReport, TextureMode};
+pub use web::{WebBuildOptions, WebBuildReport, build_web};
