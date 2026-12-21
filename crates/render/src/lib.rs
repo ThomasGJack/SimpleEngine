@@ -30,6 +30,7 @@ mod gpu_timer;
 pub mod ktx2;
 mod offscreen;
 mod perf_overlay;
+mod screenshot;
 mod sprite;
 mod texture;
 mod three;
@@ -47,6 +48,7 @@ pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,
 };
+pub use screenshot::ScreenshotRequest;
 pub use se_color::{
     ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
     apply_color_matrix,
