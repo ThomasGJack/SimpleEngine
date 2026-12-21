@@ -58,6 +58,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `gamegen` (paquet `se_gamegen`) | Un jeu en une conversation : modèles de projets (MMO, survie, RP, life, ferme), niveau, PNJ, quêtes, économie équilibrée, script serveur Luau généré | 47 | Phase 47 faite |
 | `terrain` (paquet `se_terrain`) | Terrain : heightmap sculptable, couches peintes, bruit + érosion, recette ou texte → terrain, routes/rivières par splines, grottes, cuisson `.glb` ; **Relief** (terrain volumique : arches, surplombs, tunnels) | 26, 83 | Phases 26 et 83 faites (`.seterrain`, `.serelief`, région 2 km × 2 km avec arches et tunnel traversée à pied et en véhicule) |
 | `vehicle` (paquet `se_vehicle`) | Véhicules et montures : voiture, moto, bateau, avion, cheval ; physique serveur déterministe + prédiction du conducteur | 30 | Phase 30 faite (`.sevehicle`, 100 véhicules en réseau fluides à 150 ms) |
+| `trail` (paquet `se_trail`) | Sillage : enregistrer et rejouer des trajets (véhicules, PNJ, hélicoptères, caméras), relecture déterministe au serveur, mode mixte avec évitement | 85 | Phase 85 faite (`.setrail`, poursuite identique sur deux clients, obstacle évité puis trajet rejoint) |
 | `xr` (paquet `se_xr`) | Immersion : réalité virtuelle (poses, rendu stéréo, casque simulé, manettes sur `se_input`, confort, saisie à la main) et joueurs VR en réseau | 84 | Phase 84, partie 1 faite (joueur VR et joueur PC se voient et échangent un objet) ; reste le runtime OpenXR et l'affichage dans un vrai casque |
 | `world` (paquet `se_world`) | Streaming de monde (World Partition) : tuiles, chargement asynchrone, intérieurs, instances, plusieurs cartes | 27 | Phase 27 faite (`.seworld`, `WorldStreamer`, traversée de 16 km² validée) |
 | `nav` (paquet `se_nav`) | Navigation des PNJ : sol (`Ground`), navmesh auto et dynamique, A* + entonnoir, flow fields, foule à 20 Hz | 28 | Phase 28 faite |
@@ -117,6 +118,7 @@ Format : une section par crate, un tableau par module.
 | `scripts/test-deploy-local.sh` | Validation phase 40 en local (Docker) |
 | `docs/deploiement.md` | Guide du déploiement (cibles, mesures, S3, redémarrages planifiés) |
 | `docs/administration.md` | Guide de l'administration (admin.toml, rôles, sanctions, rollback, console web, panneau en jeu, Grafana, Discord) |
+| `site/` | Site officiel se.simplegames.fr : `public/` (page statique), `sync/se_sync.py` (releases, chiffres du dépôt et `ROADMAP.md` → JSON), `deploy/install.sh` (installation sur le dédié, fichier Caddy, minuterie) |
 | `deploy/prometheus.yml`, `deploy/grafana/simpleengine-dashboard.json` | Prometheus + tableau de bord Grafana des métriques du serveur |
 | `docs/nedo.md` | Étude NVIDIA NeDO (tissus appris) et plan d'intégration en calcul wgpu |
 | `docs/ui-design.md` + `docs/ui/maquettes/` | Design complet de l'UI (thème Forge Doux) : jetons, composants, 14 écrans de jeu, 7 écrans d'éditeur, outils MCP `ui_*` (phases 56-57) ; `docs/ui/moteur/` : captures réelles du moteur |
@@ -295,6 +297,18 @@ Pur CPU. Repère : x = est, z = sud (nord = −z), y = haut, 1 u = 1 m.
 Validation phase 83 : `crates/terrain/tests/relief_region.rs` (région 2 km × 2 km avec arches, surplomb, tunnel et falaise, traversée à pied et en véhicule sans trou ni saccade, maillage étanche, streaming).
 
 Validation : `crates/mcp/tests/terrain_tools.rs` (l'IA crée par MCP une région 2 km × 2 km depuis un texte, cuit, capture aérienne, vérifie reliefs, lac, route plate, grotte).
+### trail (`se_trail`) — Sillage, phase 85
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `file` | `crates/trail/src/file.rs` | `TrailFile` (`new`, `validate`, `from_json`, `load`, `to_json`, `duration`, `length`, `cumulative_lengths`, `sample_at`, `at_distance`, `from_waypoints`), `TrailSample`, `TrailInputs`, `TrailKind` (`vehicle`, `npc`, `helicopter`, `camera`, `other`), `TRAIL_VERSION`, `TRAIL_EXTENSION`, `wrap_angle`, `lerp_degrees` | Format `.setrail` (JSON versionné, un échantillon par tick : position, rotation, vitesse, entrées ; `start_state` du véhicule) ; trajets générés par points de passage (Catmull-Rom, vitesse par point, hélicoptère incliné dans les virages) |
+| `components` | `crates/trail/src/components.rs` | `TrailPlayback` (`trail`, `mode`, `loop`, `tick`, `distance`, `lateral`, `clearance`, `status`, `avoided`, `message`), `TrailMode` (`exact`, `inputs`, `mixed`), `TrailStatus`, `TrailRecorder`, `TrailObstacle`, `register_trail_components` | Composants « TrailPlayback », « TrailRecorder », « TrailObstacle » |
+| `systems` | `crates/trail/src/systems.rs` | `install` (avec les véhicules, avant leur pas fixe), `trail_system`, `record_system`, `playback_system`, `finish_recording`, `LOOKAHEAD_SECONDS`, `LOOKAHEAD_MIN`, `AVOID_MARGIN` | Pas fixe déterministe (ordre des `EntityId`) : `exact` = pose de chaque tick ; `inputs` = état de départ + entrées dans la physique ; `mixed` = suit le trajet, s'écarte de l'obstacle devant (côté opposé) puis rejoint. Un véhicule piloté porte `se_vehicle::ScriptedMotion` |
+| `library` | `crates/trail/src/library.rs` | `TrailLibrary` (ressource : `new`, `get`, `insert`, `invalidate`, `loaded`, `root`), `LoadedTrail` | Trajets lus une fois depuis les assets |
+| `error` | `crates/trail/src/error.rs` | `TrailError` | Erreurs lisibles |
+
+Outils MCP (`crates/mcp/src/trail.rs`, groupe « véhicules ») : `trail_create`, `trail_record_start`, `trail_record_stop`, `trail_play`, `trail_stop`, `trail_info` ; test `crates/mcp/tests/trail_tools.rs`. Validation : `crates/trail/tests/chase_two_clients.rs` (voiture enregistrée 12 s, fuyard `exact` + poursuivant `mixed` au serveur, 2 clients UDP à 60 ms, écart entre clients 0 mm, avec le serveur ≈ 5 mm, obstacle contourné puis trajet rejoint).
+
 ### xr (`se_xr`) — Immersion, phase 84
 
 | Module | Fichier | Éléments publics | Rôle |
@@ -313,7 +327,7 @@ Validation : `crates/xr/tests/vr_and_pc_exchange.rs` (vrai serveur 3D, 2 clients
 | `params` | `crates/vehicle/src/params.rs` | `VehicleKind`, `VehicleParams`, `CarParams`, `MotoParams`, `BoatParams`, `PlaneParams`, `HorseParams` | Réglages par type (allures, endurance et saut du cheval) |
 | `physics` | `crates/vehicle/src/physics.rs` | `step`, `initial_state`, `resting_height`, `GRAVITY` | Modèles à pas fixe déterministes, partagés serveur / prédiction |
 | `state` | `crates/vehicle/src/state.rs` | `VehicleState`, `STATE_BYTES`, `FLAG_GROUNDED`, `FLAG_IN_WATER`, `FLAG_CRASHED`, `FLAG_EXHAUSTED` | État compact répliqué |
-| `components` | `crates/vehicle/src/components.rs` | `Vehicle`, `VehicleControls`, `VehicleAi`, `Seats`, `Seated`, `InputEdge`, `register_vehicle_components`, `seat_offset` | Composants ECS |
+| `components` | `crates/vehicle/src/components.rs` | `Vehicle`, `VehicleControls`, `VehicleAi`, `Seats`, `Seated`, `InputEdge`, `ScriptedMotion` (phase 85 : pas de physique tant qu'un trajet pilote le véhicule), `register_vehicle_components`, `seat_offset` | Composants ECS |
 | `seats` | `crates/vehicle/src/seats.rs` | `enter_vehicle`, `exit_vehicle`, `plan_enter`, `plan_exit`, `nearest_free_vehicle`, `seat_transform`, `vehicle_of`, `ENTER_REACH`, `MAX_EXIT_SPEED` | Monter / descendre (conducteur + passagers) |
 | `ground` | `crates/vehicle/src/ground.rs` | trait `Ground`, `GroundResource`, `SimpleGround`, `Lake`, `water_depth` | Sol et eau ; `se_terrain::Terrain` et `se_terrain::ReliefView` (phase 83) l'implémentent (hauteur, normale, eau) |
 | `file` | `crates/vehicle/src/file.rs` | `VehicleType`, `VEHICLE_TYPE_VERSION`, `VEHICLE_TYPE_EXTENSION`, `default_model_path` | Fichier `.sevehicle` (JSON versionné) |

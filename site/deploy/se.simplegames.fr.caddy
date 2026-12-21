@@ -1,0 +1,46 @@
+# Site officiel de SimpleEngine (géré par site/deploy/install.sh du dépôt ThomasGJack/SimpleEngine).
+# Ne pas modifier à la main : relancer install.sh. Le Caddyfile commun n'est jamais touché.
+se.simplegames.fr, se.217-182-175-155.sslip.io {
+	import securite
+
+	header {
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	# Serveur SE de test : WebSocket des joueurs navigateur (Toile) → serveur local (se-test, port 5001)
+	handle_path /test/ws* {
+		reverse_proxy 127.0.0.1:5001
+	}
+
+	# Build web (Toile) du serveur de test, déposé par `se-test-deployer --web`
+	handle_path /toile/* {
+		header Cache-Control "no-cache"
+		header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'"
+		root * /var/lib/se-test/toile
+		file_server
+	}
+
+	# Données en direct (releases, feuille de route), écrites par se-site-sync.timer
+	handle_path /data/* {
+		header Cache-Control "no-cache"
+		root * /var/lib/se-site/data
+		file_server
+	}
+
+	handle {
+		root * /var/www/se.simplegames.fr
+		@longtemps path /img/* /fonts/* /media/*
+		header @longtemps Cache-Control "public, max-age=604800"
+		@court path / /index.html /style.css /app.js
+		header @court Cache-Control "no-cache"
+		file_server
+	}
+
+	handle_errors 404 {
+		root * /var/www/se.simplegames.fr
+		rewrite * /404.html
+		file_server
+	}
+}
