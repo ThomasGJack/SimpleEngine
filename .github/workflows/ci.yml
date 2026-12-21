@@ -44,7 +44,7 @@ jobs:
 
   check:
     name: Clippy et tests
-    runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && vars.SE_RUNNER || 'ubuntu-latest') }}
+    runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.SE_RUNNER) || 'ubuntu-latest' }}
     timeout-minutes: 90
     defaults:
       run:
