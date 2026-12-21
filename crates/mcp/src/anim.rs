@@ -1,14 +1,15 @@
 //! Outils MCP de l'animation avancée (phase 31) : graphes `.seanimgraph`, paramètres,
 //! émotes, ragdoll, IK des pieds, interactions à deux, retargeting ; ragdoll actif
-//! (phase 33 bis) : `ragdoll_push`, `ragdoll_trip`, `ragdoll_settings`, `ragdoll_state`.
+//! (phase 33 bis) : `ragdoll_push`, `ragdoll_trip`, `ragdoll_settings`, `ragdoll_state` ;
+//! Allure, motion matching (phase 79) : `allure_move`, `allure_state`, `allure_database`.
 //!
 //! Toute modification passe par `Command` (annulable, journal IA) : `WriteFile` pour les
 //! graphes, `SetComponent` pour les composants.
 
 use bevy_ecs::entity::Entity;
 use se_anim::{
-    ActiveRagdoll, AnimAssets, AnimGraph, AnimGraphAsset, BoneMap, Emote, FootIk, Interaction,
-    Ragdoll, entity_joint_positions,
+    ActiveRagdoll, Allure, AnimAssets, AnimGraph, AnimGraphAsset, BoneMap, Emote, FootIk,
+    Interaction, MotionDbCache, Ragdoll, entity_joint_positions,
 };
 use se_command::{Command, EntityId, assign_ids, entity_by_id};
 use se_ecs::Model3d;
@@ -126,6 +127,36 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
             permission: Read,
         },
         ToolDef {
+            name: "allure_move",
+            description: "Allure (motion matching) : donne à un personnage la vitesse voulue « velocity » [x, y, z] (m/s, monde ; [0,0,0] = s'arrêter) et, en option, l'orientation « facing » (lacet en degrés), « strafe » (se déplacer sans tourner), « drive_root » (true : Allure déplace le personnage par son pied d'appui, PNJ ; false : le jeu le déplace, joueurs). Ajoute le composant s'il manque. Le serveur cherche la meilleure pose de la base de mouvements (marche, course, arrêt, virage sans glisser), répliquée à l'identique chez tous les clients. Annulable.",
+            schema: object(
+                json!({ "id": id_prop("Entité avec Model3d à squelette"),
+                        "velocity": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                        "facing": { "type": ["number", "null"], "description": "Lacet voulu en degrés (null : regarde où il va)" },
+                        "strafe": { "type": "boolean" }, "drive_root": { "type": "boolean" },
+                        "turn_rate": { "type": "number", "minimum": 0, "description": "Degrés par seconde (défaut 360)" },
+                        "clips": { "type": "array", "items": { "type": "string" }, "description": "Clips de la base (défaut : repos, marche, course, recul présents)" } }),
+                &["id", "velocity"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "allure_state",
+            description: "État d'Allure d'un personnage : vitesse voulue, clip courant et temps, clip quitté et poids du fondu, nombre de transitions, coût de la dernière recherche, pieds épinglés au sol, position et lacet.",
+            schema: object(json!({ "id": id_prop("Entité") }), &["id"]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "allure_database",
+            description: "Base de mouvements d'Allure pour un modèle .glb : clips retenus (durée, vitesse propre déduite du pied d'appui), nombre de poses (30 par seconde), caractéristiques comparées (trajectoire à 0,2/0,4/0,6 s, pieds, vitesses des pieds et du bassin).",
+            schema: object(
+                json!({ "model": { "type": "string", "description": "Ex. models/personnage.glb" },
+                        "clips": { "type": "array", "items": { "type": "string" } } }),
+                &["model"],
+            ),
+            permission: Read,
+        },
+        ToolDef {
             name: "anim_foot_ik",
             description: "Active ou coupe l'IK des pieds d'une entité (pieds posés sur le sol réel, bassin abaissé, pieds plantés sans glissement). Annulable.",
             schema: object(
@@ -191,6 +222,9 @@ impl ToolContext<'_> {
                 self.ragdoll_write(client, tool, args)
             }
             "ragdoll_state" => self.ragdoll_state(args),
+            "allure_move" => self.allure_move(client, args),
+            "allure_state" => self.allure_state(args),
+            "allure_database" => self.allure_database(args),
             _ => return None,
         })
     }
@@ -514,6 +548,147 @@ impl ToolContext<'_> {
             rag.state.name(),
             rag.timer,
             rag.falls
+        );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn allure_current(&mut self, id: EntityId) -> Result<(Entity, Option<Allure>), String> {
+        let (entity, _) = self.anim_entity(id)?;
+        if !self.engine.registry.contains("Allure") {
+            return Err("Allure non installé dans ce moteur (se_anim::install_anim)".into());
+        }
+        Ok((entity, self.engine.world.get::<Allure>(entity).cloned()))
+    }
+
+    fn allure_move(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_id_of(args, "id")?;
+        let (_, current) = self.allure_current(id)?;
+        let mut allure = current.unwrap_or_default();
+        let v = args
+            .get("velocity")
+            .and_then(Value::as_array)
+            .filter(|v| v.len() == 3)
+            .ok_or("argument « velocity » manquant : tableau [x, y, z] en m/s")?;
+        for (slot, x) in allure.velocity.iter_mut().zip(v) {
+            *slot = x.as_f64().ok_or("« velocity » : nombres attendus")? as f32;
+        }
+        match args.get("facing") {
+            Some(Value::Null) => allure.facing = None,
+            Some(x) => {
+                allure.facing =
+                    Some(x.as_f64().ok_or("« facing » : nombre (degrés) ou null")? as f32);
+            }
+            None => {}
+        }
+        if let Some(b) = args.get("strafe").and_then(Value::as_bool) {
+            allure.strafe = b;
+        }
+        if let Some(b) = args.get("drive_root").and_then(Value::as_bool) {
+            allure.drive_root = b;
+        }
+        if let Some(x) = args.get("turn_rate").and_then(Value::as_f64) {
+            allure.turn_rate = (x as f32).max(0.0);
+        }
+        if let Some(list) = args.get("clips").and_then(Value::as_array) {
+            allure.clips = list
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+        }
+        let speed = glam::Vec3::from(allure.velocity).length();
+        self.set_component_cmd(client, "allure_move", id, "Allure", to_value(&allure)?)?;
+        let summary = if speed < 0.01 {
+            format!(
+                "entité {id} : arrêt demandé (clip actuel : {})",
+                allure.current_clip()
+            )
+        } else {
+            format!(
+                "entité {id} : vitesse voulue {speed:.2} m/s (clip actuel : {})",
+                allure.current_clip()
+            )
+        };
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn allure_state(&mut self, args: &Map<String, Value>) -> Out {
+        let id = arg_id_of(args, "id")?;
+        let (entity, current) = self.allure_current(id)?;
+        let Some(a) = current else {
+            return Err(format!(
+                "l'entité {id} n'a pas d'Allure ; l'ajouter avec allure_move"
+            ));
+        };
+        let t = self
+            .engine
+            .world
+            .get::<se_ecs::Transform3d>(entity)
+            .copied()
+            .unwrap_or_default();
+        let tick = a.display_tick;
+        let time = a.track.current.as_ref().map(|p| p.time_at(tick, a.tick_dt));
+        let value = json!({
+            "velocity": a.velocity,
+            "facing": a.facing,
+            "strafe": a.strafe,
+            "drive_root": a.drive_root,
+            "clip": a.current_clip(),
+            "time": time,
+            "rate": a.track.current.as_ref().map(|p| p.rate),
+            "previous": a.track.previous.as_ref().map(|p| p.clip.clone()),
+            "blend_weight": a.blend_weight(&a.track, tick),
+            "transitions": a.track.transitions,
+            "cost": a.cost,
+            "locked_feet": a.locks,
+            "position": t.translation.to_array(),
+            "yaw": t.rotation.y,
+        });
+        let summary = format!(
+            "entité {id} : clip « {} », {} transition(s), lacet {:.1}°",
+            a.current_clip(),
+            a.track.transitions,
+            t.rotation.y
+        );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn allure_database(&mut self, args: &Map<String, Value>) -> Out {
+        let model = arg_str(args, "model")?;
+        let clips: Vec<String> = args
+            .get("clips")
+            .and_then(Value::as_array)
+            .map(|l| {
+                l.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let db = MotionDbCache::default()
+            .get(&self.anim_assets(), model, &clips)
+            .map_err(|e| e.to_string())?;
+        let list: Vec<Value> = db
+            .clips
+            .iter()
+            .map(|c| {
+                json!({ "name": c.name, "duration": c.duration,
+                        "velocity": c.velocity.to_array(), "speed": c.velocity.length() })
+            })
+            .collect();
+        let value = json!({
+            "model": db.model,
+            "clips": list,
+            "frames": db.frames.len(),
+            "features": se_anim::allure::FEATURES,
+            "trajectory_times": se_anim::allure::TRAJECTORY_TIMES,
+            "contact_height": db.contact_height,
+        });
+        let summary = format!(
+            "{} : {} clips, {} poses",
+            db.model,
+            db.clips.len(),
+            db.frames.len()
         );
         Ok((vec![json_text(&value)], summary))
     }
