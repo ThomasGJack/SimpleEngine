@@ -700,13 +700,15 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
-## Roadmap par système (phases 110 à 153) — 2026-12-21
+## Roadmap par système (phases 110 à 159) — 2026-12-21
 
 | Sujet | Décision | Raison |
 |---|---|---|
 | Langage des briques | Tout en Rust ; une brique existante n'est reprise que si elle est en Rust, très bonne et modifiable pour SE | Choix du mainteneur |
 | Lumière, physique, ragdolls | Calcul fondé sur les lois physiques, comparé à une référence (phases 149 et 150), puis optimisé à fond sans changer le résultat au-delà du seuil d'écart | Exigence du mainteneur : rendu réaliste et cohérent, puis le plus rapide possible |
 | Données des matériaux | Une seule bibliothèque pour la lumière, la physique et le son (phases 152 et 153) ; valeurs mesurées, avec unité et source, tirées de données libres ; une valeur inconnue reste marquée inconnue | MatWeb interdit la redistribution, et les compilations du NIST sont sous droits |
+| Chaleur, électricité, pression | Simulées par zones, objets et réseaux avec les lois réelles (phases 154 à 156), décidées au serveur ; pas de simulation de fluide complète dans tout le monde | Trop coûteux en temps réel avec 1000 joueurs ; les résultats utiles au jeu restent justes |
+| Compatibilité | Un projet ancien doit s'ouvrir et se jouer avec une version plus récente (phase 157) | Des jeux seront vendus et doivent durer |
 | Exceptions non Rust | Luau (C++) pour les scripts ; DLL Steam et Tracy en option ; pilotes et bibliothèques du système | Pas d'équivalent Rust éprouvé pour Luau ; Valve ne fournit que sa DLL |
 | Briques C à remplacer | `zstd`, `ring` / `aws-lc` : phase 148, seulement si l'équivalent Rust est aussi rapide et aussi sûr | La règle ne doit pas coûter en débit ni en sécurité |
 | Moteur physique | `rapier` gardé, modifié si besoin : réglages et points d'extension d'abord, copie modifiée ensuite, chaque changement noté ici | Rust, déterministe, multicœur depuis 0.35 ; une copie oblige à reporter les mises à jour |

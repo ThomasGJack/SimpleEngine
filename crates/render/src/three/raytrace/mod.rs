@@ -147,6 +147,11 @@ impl RayTracer {
         );
     }
 
+    /// Oublie la BLAS d'un maillage retiré.
+    pub fn remove_mesh(&mut self, key: (u32, usize)) {
+        self.blas.remove(&key);
+    }
+
     /// Vrai si le maillage a une BLAS.
     pub fn has_mesh(&self, key: (u32, usize)) -> bool {
         self.blas.contains_key(&key)

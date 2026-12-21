@@ -81,6 +81,8 @@ pub trait FieldHost {
     ) -> Result<FieldId, RenderError>;
     /// Retire un champ.
     fn remove_field(&mut self, id: FieldId);
+    /// Phase 73 : Maille fonctionne (les `ScatterField` à `maille: true` lui reviennent).
+    fn maille_supported(&mut self) -> bool;
 }
 
 macro_rules! field_host {
@@ -98,6 +100,10 @@ macro_rules! field_host {
                 if let Ok(three) = self.renderer_3d() {
                     three.massive_mut().remove_field(id);
                 }
+            }
+            fn maille_supported(&mut self) -> bool {
+                self.renderer_3d()
+                    .is_ok_and(|three| three.maille().is_supported())
             }
         }
     };
@@ -143,10 +149,92 @@ pub fn sync_maille(
             .1
             .push(matrix);
     }
+    // Phase 73 : forêts `ScatterField { maille: true }` → un lot Maille par champ (arbres en
+    // vraie géométrie, volume au loin, vent, ombres).
+    let forests: Vec<(Entity, ScatterField, Vec3)> = if three.maille().is_supported() {
+        let mut v: Vec<_> = world
+            .query::<(Entity, &ScatterField, Option<&Transform3d>)>()
+            .iter(world)
+            .filter(|(_, f, _)| f.maille)
+            .map(|(e, f, t)| (e, f.clone(), t.map_or(Vec3::ZERO, |t| t.translation)))
+            .collect();
+        v.sort_by_key(|(e, _, _)| *e);
+        v
+    } else {
+        Vec::new()
+    };
+    let mut forest_keys = std::collections::HashSet::new();
+    for (entity, field, center) in forests {
+        field
+            .validate()
+            .map_err(|e| anyhow::anyhow!("entité {entity} : {e}"))?;
+        let key = format!(
+            "forêt {entity} {}@{center}",
+            serde_json::to_string(&field).unwrap_or_default()
+        );
+        forest_keys.insert(key.clone());
+        if models.maille.contains_key(&key) {
+            continue;
+        }
+        let mesh_key = format!("{}#volume", field.model);
+        let mesh = match models.maille_meshes.get(&mesh_key) {
+            Some(mesh) => mesh.clone(),
+            None => {
+                let path = if field.model.starts_with('@') {
+                    PathBuf::from(&field.model)
+                } else {
+                    models.asset_root.join(&field.model)
+                };
+                let data = load_model_data(&path).with_context(|| {
+                    format!(
+                        "ScatterField (Maille) de l'entité {entity} : modèle « {} »",
+                        field.model
+                    )
+                })?;
+                let mesh = std::sync::Arc::new(
+                    se_render::MailleMesh::from_lod_mesh_with_volume(
+                        &se_render::LodMesh::from_model(&data),
+                        &data.origin,
+                    )
+                    .with_context(|| format!("modèle « {} » sans triangle", field.model))?,
+                );
+                models.maille_meshes.insert(mesh_key, mesh.clone());
+                mesh
+            }
+        };
+        let instances: Vec<se_render::MailleInstance> = ScatterSettings {
+            count: field.count as usize,
+            center,
+            area: glam::Vec2::from(field.area),
+            seed: field.seed,
+            scale: (field.scale[0], field.scale[1]),
+        }
+        .generate()
+        .iter()
+        .map(|i| se_render::MailleInstance::new(i.position, i.yaw, i.scale))
+        .collect();
+        let height = (mesh.bounds.0.y + mesh.bounds.1).max(0.5);
+        let settings = se_render::MailleSettings {
+            max_distance: forest_maille_distance(&field),
+            // Feuillage : 2 px d'erreur ne se voient pas et divisent le coût.
+            threshold: 2.0,
+            visible_capacity: 1 << 21,
+            wind: 0.04,
+            wind_height: height,
+            volume_radius: 4.0,
+            // Feuilles en cartes : visibles des deux côtés.
+            double_sided: true,
+            ..se_render::MailleSettings::default()
+        };
+        let id = three
+            .maille_mut()
+            .add_model(gpu, mesh, instances, settings)?;
+        models.maille.insert(key, (id, Vec::new()));
+    }
     let gone: Vec<String> = models
         .maille
         .keys()
-        .filter(|k| !groups.contains_key(*k))
+        .filter(|k| !groups.contains_key(*k) && !forest_keys.contains(*k))
         .cloned()
         .collect();
     for key in gone {
@@ -155,7 +243,7 @@ pub fn sync_maille(
         }
     }
     if groups.is_empty() {
-        return Ok(0);
+        return Ok(count);
     }
     if !three.maille().is_supported() {
         if !models.maille_warned {
@@ -216,6 +304,13 @@ pub fn sync_maille(
     Ok(count)
 }
 
+/// Phase 73 : distance (mètres) jusqu'à laquelle une forêt `maille: true` est en vraie
+/// géométrie ; au-delà, imposteurs de la phase 21. `impostor_distance` du champ, sinon 60 m.
+#[must_use]
+pub fn forest_maille_distance(field: &ScatterField) -> f32 {
+    field.impostor_distance.unwrap_or(60.0)
+}
+
 /// Envoie au moteur 3D les `ScatterField` du monde : ajout des nouveaux, remplacement des
 /// modifiés (graine, nombre, position…), retrait des disparus. Renvoie le nombre de champs.
 ///
@@ -226,6 +321,10 @@ pub fn sync_fields(
     models: &mut SceneModels,
     host: &mut impl FieldHost,
 ) -> Result<usize> {
+    // Phase 73 : les champs `maille: true` sont hybrides quand le GPU le permet : Maille
+    // (`sync_maille`) en deçà de `forest_maille_distance`, imposteurs d'ici au-delà ; sinon
+    // tout reste ici (LOD + imposteurs de la phase 21).
+    let to_maille = host.maille_supported();
     let mut current: Vec<(Entity, ScatterField, Vec3)> = world
         .query::<(Entity, &ScatterField, Option<&Transform3d>)>()
         .iter(world)
@@ -246,8 +345,13 @@ pub fn sync_fields(
     }
     for (entity, field, center) in current {
         let key = format!(
-            "{}@{center}",
-            serde_json::to_string(&field).unwrap_or_default()
+            "{}@{center}{}",
+            serde_json::to_string(&field).unwrap_or_default(),
+            if field.maille && to_maille {
+                "+maille"
+            } else {
+                ""
+            }
         );
         if models.fields.get(&entity).is_some_and(|(k, _)| *k == key) {
             continue;
@@ -278,13 +382,18 @@ pub fn sync_fields(
             scale: (field.scale[0], field.scale[1]),
         }
         .generate();
-        let settings = FieldSettings {
+        let mut settings = FieldSettings {
             draw_distance: field.draw_distance,
             cell_size: field.cell_size,
             lod1_distance: field.lod1_distance,
             impostor_distance: field.impostor_distance,
             ..FieldSettings::default()
         };
+        if field.maille && to_maille {
+            let cutoff = forest_maille_distance(&field);
+            settings.impostor_distance = Some(cutoff);
+            settings.near_cutoff = cutoff;
+        }
         let id = host.add_field(&model, instances, settings)?;
         models.fields.insert(entity, (key, id));
     }
