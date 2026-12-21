@@ -9,6 +9,7 @@
 //! - `--lights N` (défaut 1000) ;
 //! - `--quality low|medium|high|ultra` (défaut `medium`) ;
 //! - `--rays N` : rayons d'ombre par pixel (0 à 4, surcharge du préréglage) ;
+//! - `--steps N` : pas par rayon (8 à 64, surcharge du préréglage) ;
 //! - `--no-poles` : sans les poteaux des réverbères ;
 //! - `--off` : Myriade coupé (8 lumières comme la phase 20, référence « avant ») ;
 //! - `--seconds S` (défaut 10) : FPS moyen et pire image affichés à la fin (les 2 premières
@@ -36,6 +37,7 @@ struct Options {
     lights: usize,
     quality: Quality,
     rays: Option<u32>,
+    steps: Option<u32>,
     off: bool,
     seconds: f32,
     vsync: bool,
@@ -52,6 +54,7 @@ fn options() -> Result<Options> {
         lights: 1000,
         quality: Quality::Medium,
         rays: None,
+        steps: None,
         off: false,
         seconds: 10.0,
         vsync: true,
@@ -76,6 +79,7 @@ fn options() -> Result<Options> {
                 }
             }
             "--rays" => o.rays = Some(args.next().context("--rays N")?.parse()?),
+            "--steps" => o.steps = Some(args.next().context("--steps N")?.parse()?),
             "--off" => o.off = true,
             "--no-poles" => o.poles = false,
             "--still" => o.still = true,
@@ -90,7 +94,7 @@ fn options() -> Result<Options> {
                 o.size = (w.parse()?, h.parse()?);
             }
             other => bail!(
-                "option inconnue « {other} » ; options : --lights N, --quality Q, --rays N, \
+                "option inconnue « {other} » ; options : --lights N, --quality Q, --rays N, --steps N, \
                  --off, --no-poles, --still, --seconds S, --no-vsync, --sky, --size LxH, --fsr S, --png F"
             ),
         }
@@ -209,6 +213,9 @@ fn post(o: &Options) -> PostSettings {
     s.myriade.enabled = !o.off;
     if let Some(r) = o.rays {
         s.myriade.shadow_rays = r;
+    }
+    if let Some(n) = o.steps {
+        s.myriade.ray_steps = n;
     }
     s
 }

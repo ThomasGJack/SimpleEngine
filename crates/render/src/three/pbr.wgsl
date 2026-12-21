@@ -173,6 +173,8 @@ fn myriade_rand(seed: ptr<function, u32>) -> f32 {
 }
 
 // Douceur des ombres par rayon : plus grand = bord plus net.
+// Rayon autour d'une lumière où les rayons ne cherchent plus d'obstacle (m).
+const MYRIADE_LIGHT_CLEARANCE: f32 = 1.0;
 const MYRIADE_SOFTNESS: f32 = 4.0;
 
 // Visibilité de la lumière en `light_pos` : rayon dans le champ de distance de Lueur.
@@ -196,7 +198,9 @@ fn myriade_visibility(p: vec3<f32>, n: vec3<f32>, light_pos: vec3<f32>) -> f32 {
     // La lampe elle-même (abat-jour, mur où elle est fixée) ne doit pas cacher sa lumière :
     // le rayon s'arrête avant, et l'ombre s'efface en douceur tout près de la lumière (sans
     // disque à bord franc).
-    let max_t = dist - voxel * 1.5;
+    // Autour de la lumière (abat-jour, bras, poteau à moins d'un mètre), seule la carte
+    // d'ombre est assez fine : le champ grossier y dessinait des taches à bord franc.
+    let max_t = dist - max(voxel * 1.5, MYRIADE_LIGHT_CLEARANCE);
     let fade = smoothstep(voxel * 1.5, voxel * 3.0, dist);
     if max_t <= 0.0 || fade <= 0.0 {
         return 1.0;
@@ -206,16 +210,23 @@ fn myriade_visibility(p: vec3<f32>, n: vec3<f32>, light_pos: vec3<f32>) -> f32 {
     let min_step = max_t / f32(max(myriade.shadow.y, 1u));
     for (var i = 0u; i < myriade.shadow.y; i++) {
         let q = origin + dir * t;
-        let s = lueur_distance(q);
-        if s.y == 0.0 {
+        let s0 = lueur_distance(q);
+        if s0.y == 0.0 {
             break;
         }
+        // Distance sans l'épaississement des surfaces du champ (fait pour les rayons de
+        // Lueur) : sinon un poteau fin devenait une tache ronde d'un mètre au loin.
+        let s = vec2<f32>(s0.x + 0.5 * lueur.misc.x * s0.y, s0.y);
         // Hauteur au-dessus du plan de départ : une distance qu'explique la surface de
         // départ elle-même (rayon rasant le mur où est fixée la lampe) n'est pas un
         // obstacle. Le premier voxel parcouru ne compte pas non plus (surface épaissie).
+        // Ce test est progressif (sur un voxel) : un seuil franc dessinait des arcs.
         let h = dot(q - p, n);
-        if t > s.y && s.x < min(h - s.y, h * 0.5) {
-            vis = min(vis, clamp(MYRIADE_SOFTNESS * s.x / t, 0.0, 1.0));
+        let limit = min(h - s.y, h * 0.5);
+        let gate = select(0.0, 1.0 - smoothstep(0.75, 1.0, s.x / limit), limit > 0.0)
+            * clamp(2.0 * (t / s.y - 1.0), 0.0, 1.0);
+        if gate > 0.0 {
+            vis = min(vis, mix(1.0, clamp(MYRIADE_SOFTNESS * s.x / t, 0.0, 1.0), gate));
             if vis < 0.02 {
                 vis = 0.0;
                 break;
@@ -666,6 +677,11 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, bas
             picked_u += pick_u[r];
         }
     }
+    // Poids de chaque lumière visée dans la visibilité moyenne (contribution × fondu).
+    var pick_k: array<f32, 4>;
+    for (var r = 0u; r < rays; r++) {
+        pick_k[r] = select(0.0, 1.0, pick_w[r] > 0.0);
+    }
     if stochastic {
         // Estimateur par ratio : la visibilité moyenne des lumières tirées au sort vaut pour
         // toutes ; le TAA moyenne les tirages d'une image à l'autre.
@@ -688,6 +704,13 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, bas
         let faded = pick_u[last] * (1.0 - keep);
         out.lit = direct + max(shadowed - picked_u, vec3<f32>(0.0)) + faded;
         out.rest = max(picked_u - faded, vec3<f32>(0.0));
+        // Visibilité pondérée par la contribution de chaque lumière (et le fondu de la
+        // dernière) : une moyenne simple sautait au changement de lumière visée et
+        // dessinait des arcs de disques à bord franc.
+        for (var r = 0u; r < rays; r++) {
+            pick_k[r] *= pick_w[r];
+        }
+        pick_k[last] *= keep;
     }
     if !trace {
         // Pas de rayon ici : la visibilité vient du pixel voisin (demi-résolution).
@@ -697,13 +720,13 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, bas
     var vis_sum = 0.0;
     var picked = 0.0;
     for (var r = 0u; r < rays; r++) {
-        if pick_w[r] <= 0.0 {
+        if pick_k[r] <= 0.0 {
             continue;
         }
-        vis_sum += myriade_visibility(p, n, pick_pos[r]);
-        picked += 1.0;
+        vis_sum += pick_k[r] * myriade_visibility(p, n, pick_pos[r]);
+        picked += pick_k[r];
     }
-    out.vis = vis_sum / max(picked, 1.0);
+    out.vis = select(1.0, vis_sum / picked, picked > 0.0);
     return out;
 }
 

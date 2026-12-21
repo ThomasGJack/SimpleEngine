@@ -177,10 +177,13 @@ fn wall_scene(
             Vec3::new(30.0, 0.2, 30.0),
             [0.8, 0.8, 0.8, 1.0],
         ),
+        // Mur épais (1 m) et lampes à 2,5 m : le sol est dans le volume grossier du champ de
+        // Lueur (voxels de 1 m, caméra haute), où un obstacle plus fin qu'un voxel ou à moins
+        // d'un voxel du sol ne fait plus d'ombre par rayon.
         block(
             cube,
             Vec3::new(1.5, 1.5, 0.0),
-            Vec3::new(0.4, 3.0, 8.0),
+            Vec3::new(1.0, 3.0, 8.0),
             [0.7, 0.7, 0.7, 1.0],
         ),
     ];
@@ -188,14 +191,14 @@ fn wall_scene(
     // l'une de l'autre pour que le tirage au sort ait du choix).
     let lights = [
         PointLight {
-            position: Vec3::new(0.0, 1.2, 0.0),
+            position: Vec3::new(0.0, 2.5, 0.0),
             color: Vec3::ONE,
             intensity: 12.0,
             range: 9.0,
             shadows: true,
         },
         PointLight {
-            position: Vec3::new(-0.3, 1.0, 0.8),
+            position: Vec3::new(-0.3, 2.3, 0.8),
             color: Vec3::new(1.0, 0.6, 0.3),
             intensity: 6.0,
             range: 9.0,
@@ -226,7 +229,7 @@ fn wall_scene(
     }
     let image = image.unwrap();
     save(name, &image);
-    let behind = lum_at(&image, &camera, Vec3::new(3.5, 0.0, 0.0), 3);
+    let behind = lum_at(&image, &camera, Vec3::new(4.0, 0.0, 0.0), 3);
     let open = lum_at(&image, &camera, Vec3::new(-3.5, 0.0, 0.0), 3);
     (behind, open)
 }
