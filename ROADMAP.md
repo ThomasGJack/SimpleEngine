@@ -489,7 +489,7 @@ Principes communs au bloc :
 - **Livrables :** niveaux de détail générés à l'import (simplification par contraction d'arêtes), choix par taille à l'écran avec fondu, regroupement des objets lointains d'un quartier en un seul maillage (HLOD), ombres avec un LOD plus grossier.
 - **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe et 30 FPS sur le portable.
 
-### [ ] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
+### [x] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
 - **Livrables :** tri des instances sur le GPU (compute), dessin indirect, occlusion par pyramide de profondeur (Hi-Z, en reprenant celle de Maille), objets cachés derrière les immeubles non dessinés.
 - **Validé si :** dans une rue, les objets cachés par les bâtiments ne coûtent plus rien (mesuré par le profil).
 
