@@ -486,9 +486,10 @@ Principes communs au bloc :
 - **Validé si :** la ville de 50 000 objets tourne au moins deux fois plus vite qu'avant sur les deux machines, le tri sans seuil de taille ne change aucun pixel, et le profil désigne la passe la plus lente.
 - **Mesuré (ville de 50 000 objets, 1080p, moyen) :** 159 → 65 ms sur Radeon 780M et 22,7 → 11,3 ms sur RTX 5070 Ti à la fin de la phase ; revérifié sur le PC fixe après les phases 92 à 104 : 16,3 → 4,7 ms (213 FPS), et 16,6 → 7,2 ms avec le tri seul. Tests `crates/render/tests/tamis.rs`, `crates/client/tests/tamis_mcp.rs`.
 
-### [ ] Phase 92 — Tamis 2 : LOD automatiques et HLOD
+### [x] Phase 92 — Tamis 2 : LOD automatiques et HLOD
 - **Livrables :** niveaux de détail générés à l'import (simplification par contraction d'arêtes), choix par taille à l'écran avec fondu, regroupement des objets lointains d'un quartier en un seul maillage (HLOD), ombres avec un LOD plus grossier.
-- **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe et 30 FPS sur le portable.
+- **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe (les 30 FPS sur le portable ont été retirés du critère par le mainteneur le 21 décembre 2026).
+- **Mesuré (200 000 objets détaillés, 1080p, moyen, RTX 5070 Ti) :** 12,0 ms par image (83 FPS), 11,7 ms caméra en marche, contre 25,7 ms sans niveaux de détail ni HLOD. Sur le portable (Radeon 780M), 2 à 6 FPS : la scène dépasse cette puce intégrée.
 
 ### [x] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
 - **Livrables :** tri des instances sur le GPU (compute), dessin indirect, occlusion par pyramide de profondeur (Hi-Z, en reprenant celle de Maille), objets cachés derrière les immeubles non dessinés.
