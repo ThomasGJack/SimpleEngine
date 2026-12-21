@@ -3,7 +3,8 @@
 //!
 //! `cargo run --release -p se_render --example tamis -- [--scene dense|ville]
 //! [--objects N] [--low|--high] [--size 1920x1080] [--fsr 0.67] [--no-cull]
-//! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]`
+//! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]
+//! [--no-early] [--no-spread] [--latency N]`
 //!
 //! - `dense` : 1000 cubes opaques serrés devant la caméra (banc de la phase 75).
 //! - `ville` : `--objects` objets (50 000 par défaut) sur une ville de 1 km, caméra dans
@@ -11,14 +12,18 @@
 //! - `--capture` : images isolées (`continuous = false`), comme une capture d'écran :
 //!   toutes les sondes et Lueur repartent de zéro à chaque image (ancien banc Vitrail).
 //! - `--no-cull` : tout est dessiné dans chaque vue (référence « avant »).
+//! - Phase 97 : `--no-early` coupe la soumission anticipée de Lueur, `--no-spread` met à
+//!   jour toutes les cascades de Lueur à chaque image ; `--latency N` garde N images en
+//!   vol comme un jeu (sans : attente du GPU après chaque image, temps de bout en bout).
+//!   Le temps de chaque image donne la médiane, le 99ᵉ centile et les saccades.
 
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
-    Camera3d, Frame3d, MaterialOverride, ModelData, ModelInstance, OffscreenRenderer, PointLight,
-    PostSettings, Quality, Upscaling,
+    Camera3d, Frame3d, FrameStats, MaterialOverride, ModelData, ModelInstance, OffscreenRenderer,
+    PointLight, PostSettings, Quality, Upscaling,
 };
 
 fn lcg(state: &mut u64) -> f32 {
@@ -159,6 +164,13 @@ fn main() -> Result<()> {
     if has("--no-cull") {
         post.culling.enabled = false;
     }
+    if has("--no-early") {
+        post.cadence.early_submit = false;
+    }
+    if has("--no-spread") {
+        post.cadence.spread_lueur = false;
+    }
+    let latency: usize = value("--latency").and_then(|s| s.parse().ok()).unwrap_or(0);
     let scene = value("--scene").unwrap_or_else(|| "dense".to_owned());
     let objects: usize = value("--objects")
         .and_then(|s| s.parse().ok())
@@ -200,12 +212,39 @@ fn main() -> Result<()> {
         renderer.draw_3d(&frame)?;
         renderer.gpu().wait_idle()?;
     }
-    let begin = Instant::now();
-    for _ in 0..frames {
+    // Chauffe de Lueur : en régime calme (après la convergence rapide d'une demi-seconde
+    // simulée), le travail est réparti sur plusieurs images.
+    for _ in 0..40 {
         renderer.draw_3d(&frame)?;
         renderer.gpu().wait_idle()?;
     }
+    let mut stats = FrameStats::new(frames as usize);
+    let mut in_flight = std::collections::VecDeque::new();
+    let begin = Instant::now();
+    let mut last = begin;
+    for _ in 0..frames {
+        renderer.draw_3d(&frame)?;
+        if latency == 0 {
+            renderer.gpu().wait_idle()?;
+        } else {
+            // Comme un jeu : au plus `latency` images en vol.
+            in_flight.push_back(renderer.gpu().queue.submit(std::iter::empty()));
+            if in_flight.len() > latency
+                && let Some(index) = in_flight.pop_front()
+            {
+                let _ = renderer.gpu().device.poll(wgpu::PollType::Wait {
+                    submission_index: Some(index),
+                    timeout: None,
+                });
+            }
+        }
+        let now = Instant::now();
+        stats.record((now - last).as_secs_f32() * 1000.0);
+        last = now;
+    }
+    renderer.gpu().wait_idle()?;
     let ms = begin.elapsed().as_secs_f64() * 1000.0 / f64::from(frames.max(1));
+    let cadence = stats.summary();
     let summary = renderer.gpu().adapter_summary();
     let (gpu, r3d) = renderer.gpu_and_renderer_3d()?;
     let profile = r3d.collect_profile(gpu).clone();
@@ -223,6 +262,26 @@ fn main() -> Result<()> {
             "coupé"
         },
         1000.0 / ms
+    );
+    println!(
+        "cadence : médiane {:.2} ms, 95ᵉ centile {:.2} ms, 99ᵉ centile {:.2} ms, pire {:.2} ms, écart type {:.2} ms, {} saccades ; {} ; Lueur : {} cascade(s) à la dernière image ; images en vol : {}",
+        cadence.p50_ms,
+        cadence.p95_ms,
+        cadence.p99_ms,
+        cadence.max_ms,
+        cadence.jitter_ms,
+        cadence.stutters,
+        if profile.early_submit {
+            "Lueur soumis en avance"
+        } else {
+            "un seul lot"
+        },
+        profile.lueur_cascades_updated,
+        if latency == 0 {
+            "1 (attente après chaque image)".to_owned()
+        } else {
+            latency.to_string()
+        },
     );
     println!("{}", profile.summary());
     if let Some(path) = value("--png") {
