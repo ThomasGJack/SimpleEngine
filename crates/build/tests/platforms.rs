@@ -93,7 +93,7 @@ fn linux_and_steam_deck_share_the_linux_depot() {
                 .mode();
             assert!(mode & 0o111 != 0, "exécutable sans droit d'exécution");
         }
-        // Hors Unix, le rapport ne sert qu'au contrôle des droits ci-dessus.
+        // Sous Windows, le rapport ne sert qu'au test des droits ci-dessus (Unix).
         #[cfg(not(unix))]
         let _ = &report;
         let checklist = out.join("game/steam_deck.txt");
