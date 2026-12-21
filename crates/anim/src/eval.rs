@@ -60,6 +60,18 @@ pub fn has_advanced_anim(entity: &EntityRef<'_>) -> bool {
         || entity.contains::<Ragdoll>()
         || entity.contains::<Interaction>()
         || entity.contains::<ActiveRagdoll>()
+        || entity
+            .get::<Animator>()
+            .is_some_and(|a| is_authored_clip(&a.clip))
+}
+
+/// `true` si `clip` désigne un clip créé dans l'éditeur (`.seclip`, phase 80) : il est
+/// évalué sur le CPU, le GPU ne connaît que les clips du `.glb`.
+#[must_use]
+pub fn is_authored_clip(clip: &str) -> bool {
+    std::path::Path::new(clip)
+        .extension()
+        .is_some_and(|e| e == crate::pantin::CLIP_EXTENSION)
 }
 
 /// Entités qui ont une animation avancée (voir [`has_advanced_anim`]), en une requête :
@@ -68,7 +80,7 @@ pub fn advanced_anim_entities(
     world: &mut bevy_ecs::world::World,
 ) -> std::collections::HashSet<bevy_ecs::entity::Entity> {
     use bevy_ecs::query::{Or, With};
-    world
+    let mut set: std::collections::HashSet<_> = world
         .query_filtered::<bevy_ecs::entity::Entity, Or<(
             With<AnimGraph>,
             With<Allure>,
@@ -79,7 +91,15 @@ pub fn advanced_anim_entities(
             With<ActiveRagdoll>,
         )>>()
         .iter(world)
-        .collect()
+        .collect();
+    let mut authored = world.query::<(bevy_ecs::entity::Entity, &Animator)>();
+    set.extend(
+        authored
+            .iter(world)
+            .filter(|(_, a)| is_authored_clip(&a.clip))
+            .map(|(e, _)| e),
+    );
+    set
 }
 
 /// Animation de base + émote, sans IK. `extra` : secondes d'avance (interpolation).

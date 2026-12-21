@@ -317,8 +317,12 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ### [ ] Phase 61 — Linux, macOS, Steam Deck, fonctions Steam
 - *Les mods sont sortis de cette phase : voir le bloc V (Greffe, phases 86 à 90).*
-### [ ] Phase 62 — Boutique, launcher et outils communauté
-### [ ] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
+### [x] Phase 62 — Boutique, launcher et outils communauté
+- **Livrables :** crate `se_store` (catalogue `.sestore`, achats autoritaires annulables sur le porte-monnaie et l'inventaire du gameplay de la phase 48, offres limitées, argent réel décrit mais désactivé), crate `se_community` (actualités, manifeste de version), binaire `launcher` (UI `se_ui`, liste de serveurs du serveur maître de la phase 37), outils MCP `store_list_items`, `store_add_item`, `store_purchase`, `post_news`. La modération reste celle de la phase 39.
+- **Validé si :** l'IA remplit la boutique et vend un objet par MCP (refus lisible si solde insuffisant, audit de l'économie exact, annulable) ; le launcher liste les serveurs d'un vrai serveur maître et lance le client. ✅ (`crates/mcp/tests/community_tools.rs`, `crates/store/tests/purchase.rs`, `crates/launcher/tests/launcher.rs`)
+### [x] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
+- **Livrables :** crate `se_debug` (profileur CPU par portées + export Chrome trace, Tracy derrière la feature `tracy`, rapports de crash `.secrash`, golden images avec image de diff, références de perf `.seperf`), temps GPU par horodatages wgpu (`GpuTimer`), panneau « Profileur » de l'éditeur, 11 outils MCP (`profile_start`, `profile_stop`, `get_profile`, `export_profile`, `gpu_timings`, `list_crashes`, `read_crash`, `golden_capture`, `golden_check`, `perf_baseline`, `perf_check`), `scripts/perf-check.sh` / `.ps1`.
+- **Validé si :** une panique simulée laisse un rapport lisible par l'IA ; un rendu identique passe le golden et une entité déplacée est détectée avec l'image de diff (GPU réel) ; une régression artificielle est détectée ; la trace exportée est un JSON Chrome valide ; l'IA fait tout cela uniquement par MCP. ✔ (`crates/debug/tests/crash_report.rs`, `crates/client/tests/golden_render.rs`, `crates/mcp/tests/debug_tools.rs`, tests unitaires de `se_debug`.)
 ### [x] Phase 64 — 10 langues, traduction IA, accessibilité
 - **Livrables :** textes du moteur et du Pong en 10 langues (fr, en, es, de, it, pt-BR, ru, pl, ja, zh-CN), pluriels CLDR, nombres / pourcentages / dates selon la langue, détection de la langue du système, police de secours CJK ; traduction faite par l'IA connectée via MCP (`translation_coverage`, `list_missing_translations`, `set_translations`, `set_language`) ; accessibilité : taille du texte, contraste élevé, filtres daltonisme (correction et simulation, aussi sur `screenshot` avec `color_vision`), sous-titres et légendes des sons, mouvement réduit, menus entièrement au clavier et à la manette (`get_accessibility`, `set_accessibility`).
 - **Validé si :** les 10 langues sont traduites à 100 % (clés, arguments `{…}`, formes de pluriel) et chaque caractère a un glyphe ; l'écran Accessibilité se règle au clavier et à la manette, les réglages s'appliquent (UI, matrice de couleur) et sont enregistrés ; l'IA passe une langue de 0 à 100 % par MCP. Tests : `crates/client/tests/accessibility.rs`, `crates/client/tests/pong_menu.rs`, `se_i18n`, `se_mcp` (`locale`). Captures : menu en japonais, écran Accessibilité avec filtre deutéranopie et texte à 150 %.
@@ -414,7 +418,7 @@ Principes communs au bloc :
 - **Livrables :** base de mouvements, recherche de la meilleure pose selon la trajectoire voulue, transitions automatiques, compatible IK (phase 31) et ragdoll actif ; prédiction réseau du joueur local ; outils MCP.
 - **Validé si :** un personnage qui court, tourne et s'arrête sans glisser ni pose cassée, de façon identique sur deux clients en réseau.
 
-### [ ] Phase 80 — Pantin (animer dans l'éditeur)
+### [x] Phase 80 — Pantin (animer dans l'éditeur)
 - **Livrables :** rig de contrôle, clés sur les os, courbes, couches d'animation, IK/FK, miroir, enregistrement de pose, retarget en un clic ; timeline unifiée avec les cinématiques `.secine` ; animations créées et corrigées par l'IA via MCP.
 - **Validé si :** une animation de 10 s créée entièrement dans l'éditeur, exportée et jouée en jeu, et l'IA en crée une depuis un texte.
 
