@@ -4,17 +4,22 @@
 //!   chargement du modèle ;
 //! - une TLAS (scène) reconstruite à chaque image avec les instances visibles ;
 //! - ombres du soleil par requête de rayon dans le shader PBR (`shadow_rt.wgsl`) ;
-//! - path tracing des captures ([`PathTracer`], `path_trace.wgsl`).
+//! - path tracing des captures ([`PathTracer`], `path_trace.wgsl`) ;
+//! - phase 104 (« Rayons ») : ombres douces, reflets, occlusion ambiante, path tracing temps
+//!   réel et débruitage (`hybrid.rs`).
 //!
 //! Sur un GPU sans ray tracing, rien de ce module n'est créé : le rendu garde la carte
 //! d'ombre et la capture classique (voir [`crate::GpuContext::ray_tracing`]).
 
+mod hybrid;
 mod path;
 
 use std::collections::HashMap;
 
 use glam::Mat4;
 
+pub use hybrid::RayTracingStats;
+pub(crate) use hybrid::{GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RtFrame};
 pub(crate) use path::TraceView;
 pub use path::{PathTraceSettings, PathTracer};
 
@@ -244,6 +249,12 @@ impl RayTracer {
                 mesh.built = true;
             }
         }
+    }
+
+    /// Empreinte des instances de la dernière construction (phase 104 : relance du path
+    /// tracing quand la scène change).
+    pub fn scene_key(&self) -> u64 {
+        self.last_hash.unwrap_or(0)
     }
 
     /// TLAS de la dernière construction.

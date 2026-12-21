@@ -160,6 +160,7 @@ pub fn decode_packed(bytes: &[u8]) -> Result<Snapshot, NetError> {
         let position = Vec2::new(r.f32()?, r.f32()?);
         let rotation = r.bits(16)? as f32 / 65536.0 * std::f32::consts::TAU;
         Some(SnapshotEntity {
+            fields: crate::protocol::FIELDS_ALL,
             height: 0.0,
             flags: 0,
             net_id,
@@ -197,6 +198,7 @@ pub fn decode_packed(bytes: &[u8]) -> Result<Snapshot, NetError> {
                 0.0
             };
             entities.push(SnapshotEntity {
+                fields: crate::protocol::FIELDS_ALL,
                 height: 0.0,
                 flags: 0,
                 net_id,
@@ -229,6 +231,7 @@ mod tests {
     fn crowd(n: u32) -> Snapshot {
         let entities = (0..n)
             .map(|i| SnapshotEntity {
+                fields: crate::protocol::FIELDS_ALL,
                 height: 0.0,
                 flags: 0,
                 net_id: 100 + i * 7,
@@ -245,6 +248,7 @@ mod tests {
             ack_input: 77,
             origin: Vec2::new(25.0, 25.0),
             own: Some(SnapshotEntity {
+                fields: crate::protocol::FIELDS_ALL,
                 height: 0.0,
                 flags: 0,
                 net_id: 99,

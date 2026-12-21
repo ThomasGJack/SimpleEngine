@@ -40,18 +40,22 @@ use se_ecs::{
 };
 
 use crate::aoi::{AoiGrid, Cell, ENTER_RADIUS, LEAVE_RADIUS};
-use crate::bandwidth::{BandwidthBudget, BandwidthStats, BandwidthSummary};
+use crate::bandwidth::{
+    BandwidthBudget, BandwidthStats, BandwidthSummary, CongestionControl, DetailSummary, TickDetail,
+};
 use crate::bitpack::{bits_needed, gamma_len, zigzag};
 use crate::bots::BotBrain;
 use crate::compress::PacketCodec;
 use crate::config::RespawnMode;
+use crate::delta::{self, DELTA_HEADER_BYTES};
+use crate::idhash::IdMap;
+use crate::interest::{InterestLayer, NetAudible, ViewPoint};
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
     MoveInput, NetId, Player, Replicated, apply_input, apply_input_facing, from_plane, plane_of,
     player_color,
 };
-use crate::packed::{self, PACKED_HEADER_BYTES};
-use crate::priority::{NetImportance, default_importance, keep_most_important, priority_gain};
+use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR,
     FLAG_MOVING, InputFrame, MAX_EXTENSION_BYTES, NETCODE_PROTOCOL_ID, NoticeKind, POSITION_STEP,
@@ -97,9 +101,21 @@ pub const PACKET_OVERHEAD: usize = 28 + 40;
 const SPAWN_JSON_ESTIMATE: usize = 200;
 /// Ticks sans essayer zstd sur les instantanés d'un client après un essai sans gain.
 const ZSTD_BACKOFF_TICKS: u8 = 20;
+/// Phase 100 : ticks au plus pendant lesquels une mise à jour de composant peu urgente
+/// (entité audible ou périphérique) attend pour partir dans le même lot que d'autres.
+const MAX_HOLD_TICKS: u32 = 4;
+/// Phase 100 : écart (m) depuis le dernier envoi au-delà duquel une entité est « rapide »
+/// et garde la pleine cadence quelle que soit sa couche (≈ 8 m/s à 20 Hz : véhicules).
+const FAST_ERROR: f32 = 0.4;
+/// Phase 100 : rafraîchissement complet d'une entité immobile depuis longtemps (décor),
+/// toutes les 10 s au lieu de toutes les 2 s.
+const DECOR_REFRESH_TICKS: u32 = 200;
+/// Phase 100 : nombre maximal de messages fiables gardés pour l'entraînement du
+/// dictionnaire zstd ([`NetServer::start_capture`]).
+const MAX_CAPTURE: usize = 200_000;
 
 /// Entité répliquée relevée à un tick : `(entité, NetId, Transform du plan, hauteur,
-/// avatar 3D ?, joueur ?, importance imposée, couche)`.
+/// avatar 3D ?, joueur ?, importance imposée, couche, portée sonore)`.
 type FoundEntity = (
     Entity,
     Option<NetId>,
@@ -109,6 +125,7 @@ type FoundEntity = (
     bool,
     Option<f32>,
     u32,
+    Option<f32>,
 );
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
@@ -311,6 +328,13 @@ pub struct ViewerStats {
     pub pending_spawns: usize,
     /// Bande passante détaillée de la dernière seconde (phase 35).
     pub bandwidth: BandwidthSummary,
+    /// Phase 100 : instantanés / messages fiables, mises à jour par couche d'intérêt,
+    /// économies du delta par champ et des correctifs.
+    pub detail: DetailSummary,
+    /// Phase 100 : facteur du contrôle de congestion (1 = budget entier).
+    pub congestion_factor: f32,
+    /// Phase 100 : pertes de paquets mesurées (0 à 1, vrais clients seulement).
+    pub packet_loss: Option<f64>,
 }
 
 #[derive(Debug)]
@@ -375,6 +399,8 @@ struct Tracked {
     importance: f32,
     /// Ticks depuis le dernier mouvement (priorité, phase 35).
     idle_ticks: u32,
+    /// Portée sonore (`NetAudible`, phase 100).
+    audible: Option<f32>,
 }
 
 /// Ce qu'un spectateur sait d'une entité.
@@ -384,6 +410,78 @@ struct Known {
     redundant: u8,
     /// Priorité accumulée depuis le dernier envoi (phase 35).
     priority: f32,
+    /// Phase 100 : envois restants de chaque champ modifié (position, rotation, hauteur,
+    /// drapeaux) : un champ qui change part dans 3 instantanés de suite.
+    fields_left: [u8; 4],
+}
+
+/// Phase 100 : entité candidate à l'instantané d'un spectateur.
+#[derive(Debug, Clone, Copy)]
+struct Candidate {
+    priority: f32,
+    net_id: u32,
+    fields: u8,
+    layer: InterestLayer,
+}
+
+/// Phase 100 : mises à jour de composants d'une entité retenues pour être regroupées.
+#[derive(Debug, Default)]
+struct HeldUpdate {
+    /// Composants entiers (message `update`).
+    full: SerializedComponents,
+    /// Correctifs par champ (message `patch`).
+    patch: SerializedComponents,
+    /// Tick de la première mise à jour retenue.
+    since: u32,
+}
+
+impl HeldUpdate {
+    /// Ajoute une mise à jour plus récente (elle l'emporte champ par champ).
+    fn merge(&mut self, change: &ComponentChange) {
+        for (k, v) in &change.full {
+            self.patch.remove(k);
+            self.full.insert(k.clone(), v.clone());
+        }
+        for (k, p) in &change.patch {
+            if let Some(full) = self.full.get_mut(k) {
+                crate::patch::apply_merge_patch(full, p);
+            } else {
+                let merged = match self.patch.get(k) {
+                    Some(previous) => crate::patch::compose(previous, p),
+                    None => p.clone(),
+                };
+                self.patch.insert(k.clone(), merged);
+            }
+        }
+    }
+
+    fn messages(self, net_id: u32, out: &mut Vec<Vec<u8>>) {
+        if !self.full.is_empty() {
+            out.push(encode_json(&ServerMessage::Update {
+                net_id,
+                components: self.full,
+            }));
+        }
+        if !self.patch.is_empty() {
+            out.push(encode_json(&ServerMessage::Patch {
+                net_id,
+                components: self.patch,
+            }));
+        }
+    }
+}
+
+/// Composants modifiés d'une entité à ce tick (phase 100 : entiers ou en correctifs).
+#[derive(Debug, Default)]
+struct ComponentChange {
+    /// Nouvelles valeurs de tous les composants modifiés (`null` = retiré) : mode phase 9.
+    all: SerializedComponents,
+    /// Composants à envoyer entiers.
+    full: SerializedComponents,
+    /// Composants envoyés en correctif par champ.
+    patch: SerializedComponents,
+    /// Octets JSON économisés par les correctifs.
+    saved: usize,
 }
 
 #[derive(Debug)]
@@ -399,7 +497,7 @@ struct Viewer {
     kind: ViewerKind,
     inputs: BTreeMap<u32, MoveInput>,
     last_applied: u32,
-    known: HashMap<u32, Known>,
+    known: IdMap<Known>,
     /// Cellule au tick précédent (`None` : zone d'intérêt à recalculer entièrement).
     cell: Option<Cell>,
     /// Octets par tick sur la dernière seconde (tampon circulaire).
@@ -416,6 +514,9 @@ struct Viewer {
     /// Ticks pendant lesquels on n'essaie plus de compresser les instantanés de ce client
     /// (zstd ne gagnait rien au dernier essai : économie de CPU).
     zstd_backoff: u8,
+    /// Phase 100 : contrôle de congestion (pertes mesurées) et mises à jour retenues.
+    congestion: CongestionControl,
+    held: BTreeMap<u32, HeldUpdate>,
 }
 
 impl Viewer {
@@ -426,7 +527,7 @@ impl Viewer {
             kind,
             inputs: BTreeMap::new(),
             last_applied: 0,
-            known: HashMap::new(),
+            known: IdMap::default(),
             cell: None,
             bytes: vec![0; ring.max(1)],
             ticks_seen: 0,
@@ -436,6 +537,8 @@ impl Viewer {
             pending: Vec::new(),
             reliable_ratio: 3.0,
             zstd_backoff: 0,
+            congestion: CongestionControl::default(),
+            held: BTreeMap::new(),
         }
     }
 
@@ -452,7 +555,7 @@ pub struct NetServer {
     replication: ReplicationRegistry,
     clients: HashMap<u64, ClientSlot>,
     sessions: HashMap<SessionToken, Session>,
-    tracked: HashMap<u32, Tracked>,
+    tracked: IdMap<Tracked>,
     viewers: BTreeMap<u32, Viewer>,
     grid: AoiGrid,
     next_net_id: u32,
@@ -490,6 +593,8 @@ pub struct NetServer {
     environment_sent: Option<(se_ecs::Environment, u32)>,
     /// Phase 36 : chat et voix reçus des joueurs, lus par `se_chat` / `se_voice`.
     social: SocialInbox,
+    /// Phase 100 : messages fiables gardés pour entraîner le dictionnaire zstd.
+    capture: Option<std::collections::BTreeSet<Vec<u8>>>,
 }
 
 /// Phase 36 : lignes de chat et trames de voix reçues, par entité du joueur.
@@ -740,7 +845,7 @@ impl NetServer {
             replication,
             clients: HashMap::new(),
             sessions: HashMap::new(),
-            tracked: HashMap::new(),
+            tracked: IdMap::default(),
             viewers: BTreeMap::new(),
             grid: AoiGrid::new(config.aoi_cell_size),
             next_net_id: 1,
@@ -764,6 +869,7 @@ impl NetServer {
             fire_requests: Vec::new(),
             extensions: Vec::new(),
             social: SocialInbox::default(),
+            capture: None,
             lobby,
             join_filter: None,
             input_counts: HashMap::new(),
@@ -902,6 +1008,9 @@ impl NetServer {
                     budget_bytes_per_sec: v.budget.bytes_per_sec,
                     pending_spawns: v.pending.len(),
                     bandwidth: v.stats.summary(),
+                    detail: v.stats.detail_summary(),
+                    congestion_factor: v.congestion.factor(),
+                    packet_loss: client_id.map(|id| self.server.packet_loss(id)),
                 }
             })
             .collect()
@@ -1890,8 +1999,6 @@ impl NetServer {
             viewer.layer = my_layer;
             viewer.cell = None;
         }
-        // Le format compact (phase 35) est 2D ; la 3D (phase 18) garde le format type 3.
-        let packed_ok = self.dimension == SNAPSHOT_DIMENSION_2D;
         // Entité pilotée (véhicule, phase 30) : état complet pour la prédiction, et pas de
         // doublon quantifié dans les entités de l'instantané.
         let control = match (&viewer.kind, self.control_hook.as_mut()) {
@@ -1962,7 +2069,17 @@ impl NetServer {
         entering.dedup();
         let optimized = !self.legacy;
         let mut available = if optimized {
-            viewer.budget.refill(self.config.tick_rate)
+            // Phase 100 : contrôle de congestion d'après les pertes mesurées par renet2.
+            let factor = match viewer.kind {
+                ViewerKind::Remote { client_id } => {
+                    let loss = self.server.packet_loss(client_id);
+                    viewer
+                        .congestion
+                        .observe(loss, ring_ticks(self.config.tick_rate))
+                }
+                ViewerKind::Bot { .. } => 1.0,
+            };
+            viewer.budget.refill_scaled(self.config.tick_rate, factor)
         } else {
             usize::MAX
         };
@@ -1989,21 +2106,81 @@ impl NetServer {
                 })
             });
             reliable.push(message.clone());
+            // L'apparition porte l'état actuel : les mises à jour retenues sont caduques.
+            viewer.held.remove(&net_id);
             viewer.known.insert(
                 net_id,
                 Known {
                     sent: None,
                     redundant: 0,
                     priority: 0.0,
+                    fields_left: [0; 4],
                 },
             );
         }
-        for (net_id, components) in &changes.updated {
-            if viewer.known.contains_key(net_id) {
+        let tick = self.tick;
+        // Entités sorties de la vue : leurs mises à jour retenues ne partiront plus.
+        viewer.held.retain(|id, _| viewer.known.contains_key(id));
+        let mut detail = TickDetail::default();
+        let three_d = self.dimension == SNAPSHOT_DIMENSION_3D;
+        let view = if three_d {
+            ViewPoint::facing_yaw(my_position, my_rotation)
+        } else {
+            ViewPoint::top_down(my_position)
+        };
+        for (net_id, change) in &changes.updated {
+            if !viewer.known.contains_key(net_id) {
+                continue;
+            }
+            if !optimized {
                 reliable.push(encode_json(&ServerMessage::Update {
                     net_id: *net_id,
-                    components: components.clone(),
+                    components: change.all.clone(),
                 }));
+                continue;
+            }
+            detail.patch_saved_bytes += change.saved as u32;
+            // Phase 100 : une entité ni proche ni visible attend un peu pour que ses mises à
+            // jour partent avec d'autres (un lot zstd au lieu de plusieurs petits messages).
+            let urgent = self.tracked.get(net_id).is_none_or(|t| {
+                matches!(
+                    view.classify(t.position, t.audible),
+                    InterestLayer::Near | InterestLayer::Visible
+                )
+            });
+            let held = viewer.held.entry(*net_id).or_insert_with(|| HeldUpdate {
+                since: tick,
+                ..HeldUpdate::default()
+            });
+            held.merge(change);
+            if !urgent {
+                detail.held_updates += 1;
+            } else if let Some(held) = viewer.held.remove(net_id) {
+                held.messages(*net_id, &mut reliable);
+            }
+        }
+        if optimized && !viewer.held.is_empty() {
+            // Les retenues partent avec le lot du tick s'il y en a un, sinon au plus tard
+            // après MAX_HOLD_TICKS.
+            let flush_all = !reliable.is_empty();
+            let due: Vec<u32> = viewer
+                .held
+                .iter()
+                .filter(|(_, h)| flush_all || tick.wrapping_sub(h.since) >= MAX_HOLD_TICKS)
+                .map(|(id, _)| *id)
+                .collect();
+            for id in due {
+                if let Some(held) = viewer.held.remove(&id) {
+                    held.messages(id, &mut reliable);
+                }
+            }
+        }
+        detail.reliable_messages = reliable.len() as u32;
+        if let (Some(capture), ViewerKind::Remote { .. }) = (self.capture.as_mut(), &viewer.kind) {
+            for m in &reliable {
+                if capture.len() < MAX_CAPTURE {
+                    capture.insert(m.clone());
+                }
             }
         }
 
@@ -2025,30 +2202,36 @@ impl NetServer {
             wire_bytes += n;
             reliable_out = reliable;
         }
+        detail.reliable_bytes = wire_bytes as u32;
 
-        let (snapshot, snapshot_raw, entity_count, entity_bytes) =
-            if optimized && packed_ok && control.is_none() {
-                available =
-                    available.saturating_sub(wire_bytes + PACKET_OVERHEAD + PACKED_HEADER_BYTES);
-                self.packed_snapshot(
-                    viewer_id,
-                    viewer,
-                    my_position,
-                    my_rotation,
-                    origin,
-                    available,
-                )
-            } else {
-                self.legacy_snapshot(viewer_id, viewer, my_position, my_rotation, origin, control)
-            };
+        let (snapshot, snapshot_raw, entity_count, entity_bytes) = if optimized {
+            let control_len = control.as_ref().map_or(0, |c| {
+                c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 6
+            });
+            available = available
+                .saturating_sub(wire_bytes + PACKET_OVERHEAD + DELTA_HEADER_BYTES + control_len);
+            self.delta_snapshot(
+                viewer_id,
+                viewer,
+                &view,
+                origin,
+                control,
+                available,
+                &mut detail,
+            )
+        } else {
+            self.legacy_snapshot(viewer_id, viewer, my_position, my_rotation, origin, control)
+        };
         raw_bytes += snapshot_raw + PACKET_OVERHEAD;
         wire_bytes += snapshot.len() + PACKET_OVERHEAD;
+        detail.snapshot_bytes = (snapshot.len() + PACKET_OVERHEAD) as u32;
         if optimized {
             viewer.budget.spend(wire_bytes);
         }
         viewer
             .stats
             .record(self.tick, raw_bytes, wire_bytes, entity_count, entity_bytes);
+        viewer.stats.record_detail(self.tick, detail);
         if let ViewerKind::Remote { client_id } = viewer.kind {
             for message in reliable_out {
                 self.server
@@ -2125,114 +2308,220 @@ impl NetServer {
         chosen
     }
 
-    /// Phase 35 : instantané compact sous budget, entités choisies par importance.
-    /// Renvoie `(paquet, octets avant compression, entités, octets des entités)`.
-    fn packed_snapshot(
+    /// Phase 100 : instantané à delta par champ (2D et 3D), sous le budget du client.
+    ///
+    /// Pour chaque entité connue : champs modifiés depuis le dernier envoi (répétés 3 fois),
+    /// couche d'intérêt (cadence et poids), priorité accumulée ; puis les plus prioritaires
+    /// qui tiennent dans le budget. Renvoie `(paquet, octets avant compression, entités,
+    /// octets des entités)`.
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    fn delta_snapshot(
         &mut self,
         viewer_id: u32,
         viewer: &mut Viewer,
-        my_position: Vec2,
-        my_rotation: f32,
+        view: &ViewPoint,
         origin: Vec2,
+        control: Option<ControlState>,
         entity_budget: usize,
+        detail: &mut TickDetail,
     ) -> (Vec<u8>, usize, usize, usize) {
         let tick = self.tick;
-        let mut candidates: Vec<(f32, u32)> = Vec::new();
+        let dimension = self.dimension;
+        let three_d = dimension == SNAPSHOT_DIMENSION_3D;
+        let allowed = delta::dimension_fields(dimension);
+        let controlled = control.as_ref().map(|c| c.net_id);
+        let (my_height, my_flags, my_rotation) = self
+            .tracked
+            .get(&viewer_id)
+            .map_or((0.0, 0, 0.0), |t| (t.height, t.flags, t.rotation));
+        let my_position = view.position;
+        let mut candidates: Vec<Candidate> = Vec::new();
         let mut max_coord = 0u32;
+        let mut height_bits = 1u32;
         for (net_id, known) in &mut viewer.known {
-            if *net_id == viewer_id {
+            if *net_id == viewer_id || Some(*net_id) == controlled {
                 continue;
             }
             let Some(t) = self.tracked.get(net_id) else {
                 continue;
             };
-            let changed = known.sent != Some(t.key);
-            let refresh = (tick.wrapping_add(*net_id)) % REFRESH_TICKS == 0;
-            if !(changed || known.redundant > 0 || refresh) {
+            let key = t.key;
+            let mut pending = 0u8;
+            match known.sent {
+                None => pending = allowed,
+                Some(sent) => {
+                    let changed = [
+                        (sent.0, sent.1) != (key.0, key.1),
+                        sent.3 != key.3,
+                        three_d && sent.2 != key.2,
+                        three_d && sent.4 != key.4,
+                    ];
+                    for (i, c) in changed.iter().enumerate() {
+                        if *c {
+                            known.fields_left[i] = REDUNDANT_SENDS + 1;
+                        }
+                        if known.fields_left[i] > 0 {
+                            pending |= 1 << i;
+                        }
+                    }
+                }
+            }
+            // Diviseurs constants (pas de vraie division : appelé pour chaque entité de
+            // chaque spectateur).
+            let phase = tick.wrapping_add(*net_id);
+            let refresh = if t.idle_ticks > crate::priority::DECOR_AFTER_TICKS {
+                phase % DECOR_REFRESH_TICKS == 0
+            } else {
+                phase % REFRESH_TICKS == 0
+            };
+            if refresh {
+                pending = allowed;
+            }
+            if pending == 0 {
                 known.priority = 0.0;
                 continue;
             }
+            let offset = t.position - my_position;
+            let distance_sq = offset.length_squared();
+            let layer = view.classify_offset(offset, distance_sq, t.audible);
             let error = known.sent.map_or(4.0, |s| {
-                let dx = (t.key.0 - s.0) as f32 * POSITION_STEP;
-                let dy = (t.key.1 - s.1) as f32 * POSITION_STEP;
-                (dx * dx + dy * dy).sqrt()
+                let dx = (key.0 - s.0) as f32 * POSITION_STEP;
+                let dy = (key.1 - s.1) as f32 * POSITION_STEP;
+                let dh = (key.2 - s.2) as f32 * POSITION_STEP;
+                (dx * dx + dy * dy + dh * dh).sqrt() + if pending & !1 != 0 { 0.25 } else { 0.0 }
             });
-            let distance = t.position.distance(my_position);
-            known.priority += priority_gain(t.importance, distance, error);
-            let qx = zigzag(i32::from(quantize_coord(t.position.x, origin.x)));
-            let qy = zigzag(i32::from(quantize_coord(t.position.y, origin.y)));
-            max_coord = max_coord.max(qx).max(qy);
-            candidates.push((known.priority, *net_id));
+            // Cadence réduite pour les entités lentes seulement : un véhicule rapide envoyé à
+            // 10 Hz laisserait l'interpolation (≈ 100 ms) à court d'échantillons.
+            let interval = if error > FAST_ERROR {
+                1
+            } else {
+                layer.interval_ticks_sq(distance_sq)
+            };
+            // `interval` vaut 1 ou 2 : un tick sur deux selon la parité.
+            if known.sent.is_some() && interval > 1 && phase & 1 != 0 {
+                continue; // pas son tour : la priorité est gardée
+            }
+            known.priority += priority_gain_sq(t.importance * layer.weight(), distance_sq, error);
+            if pending & crate::protocol::FIELD_POSITION != 0 {
+                let qx = zigzag(i32::from(quantize_coord(t.position.x, origin.x)));
+                let qy = zigzag(i32::from(quantize_coord(t.position.y, origin.y)));
+                max_coord = max_coord.max(qx).max(qy);
+            }
+            if three_d && pending & crate::protocol::FIELD_HEIGHT != 0 {
+                let dh = ((t.height - my_height) / POSITION_STEP).round() as i32;
+                height_bits = height_bits.max(bits_needed(zigzag(dh)));
+            }
+            candidates.push(Candidate {
+                priority: known.priority,
+                net_id: *net_id,
+                fields: pending,
+                layer,
+            });
         }
-        // Estimation du coût d'une entrée, puis ajustement exact après encodage.
+        // Estimation du nombre d'entrées qui tiennent, puis ajustement exact après tri.
         let width = bits_needed(max_coord).max(1);
         let budget_bits = entity_budget * 8;
         let mut keep = 0;
         if !candidates.is_empty() && budget_bits > 0 {
-            let span = candidates.iter().map(|c| c.1).max().unwrap_or(1);
-            let mut guess = (budget_bits / (2 * width as usize + 12)).max(1);
+            let n = candidates.len();
+            let avg_fields: usize = candidates
+                .iter()
+                .map(|c| delta::entry_bits(c.fields, 1, dimension, width, height_bits))
+                .sum::<usize>()
+                / n;
+            let span = candidates.iter().map(|c| c.net_id).max().unwrap_or(1);
+            let mut guess = (budget_bits / avg_fields.max(1)).max(1);
             for _ in 0..2 {
                 let id_bits = gamma_len(span / guess.max(1) as u32) as usize;
-                let entry = 2 * width as usize + 2 + id_bits;
-                guess = (budget_bits / entry).max(1);
+                guess = (budget_bits / (avg_fields + id_bits).max(1)).max(1);
             }
-            keep = guess.min(candidates.len());
+            keep = guess.min(n);
         }
-        keep_most_important(&mut candidates, keep);
-        let mut entities: Vec<SnapshotEntity> = candidates
-            .iter()
-            .filter_map(|(_, id)| {
-                let t = self.tracked.get(id)?;
-                Some(SnapshotEntity {
-                    height: 0.0,
-                    flags: 0,
-                    net_id: *id,
-                    position: t.position,
-                    rotation: t.rotation,
-                })
-            })
-            .collect();
-        // Les moins prioritaires sortent jusqu'à tenir dans le budget.
-        let fits = |list: &[SnapshotEntity]| {
-            let mut sorted = list.to_vec();
-            sorted.sort_by_key(|e| e.net_id);
-            packed::entities_bits(&sorted, origin)
+        let order = |a: &Candidate, b: &Candidate| {
+            b.priority
+                .total_cmp(&a.priority)
+                .then(a.net_id.cmp(&b.net_id))
         };
-        let mut bits = fits(&entities);
-        while bits > budget_bits && !entities.is_empty() {
-            let drop = (entities.len() / 10).max(1);
-            entities.truncate(entities.len() - drop);
-            bits = fits(&entities);
+        if candidates.len() > keep {
+            candidates.select_nth_unstable_by(keep, order);
+            candidates.truncate(keep);
         }
-        for e in &entities {
-            let (Some(t), Some(known)) =
-                (self.tracked.get(&e.net_id), viewer.known.get_mut(&e.net_id))
+        // Les moins prioritaires sortent jusqu'à tenir dans le budget.
+        let mut bits;
+        let mut entities: Vec<SnapshotEntity>;
+        loop {
+            let tracked = &self.tracked;
+            entities = candidates
+                .iter()
+                .filter_map(|c| {
+                    let t = tracked.get(&c.net_id)?;
+                    Some(SnapshotEntity {
+                        net_id: c.net_id,
+                        position: t.position,
+                        rotation: t.rotation,
+                        height: t.height,
+                        flags: t.flags,
+                        fields: c.fields,
+                    })
+                })
+                .collect();
+            entities.sort_unstable_by_key(|e| e.net_id);
+            let (b, full) =
+                delta::entities_bits_vs_full(&entities, origin, my_height, dimension, allowed);
+            bits = b;
+            if bits <= budget_bits || candidates.is_empty() {
+                detail.field_delta_saved_bits += full.saturating_sub(bits) as u32;
+                break;
+            }
+            candidates.sort_by(order);
+            let drop = (candidates.len() / 10).max(1);
+            candidates.truncate(candidates.len() - drop);
+        }
+        for c in &candidates {
+            let (Some(known), Some(t)) =
+                (viewer.known.get_mut(&c.net_id), self.tracked.get(&c.net_id))
             else {
                 continue;
             };
+            detail.layer_entities[c.layer.index()] += 1;
             known.priority = 0.0;
-            if known.sent == Some(t.key) {
-                known.redundant = known.redundant.saturating_sub(1);
-            } else {
-                known.redundant = REDUNDANT_SENDS;
-                known.sent = Some(t.key);
+            let (key, fields) = (t.key, c.fields);
+            let mut sent = known.sent.unwrap_or(key);
+            for (i, left) in known.fields_left.iter_mut().enumerate() {
+                if fields & (1 << i) != 0 {
+                    *left = left.saturating_sub(1);
+                }
             }
+            if fields & crate::protocol::FIELD_POSITION != 0 {
+                (sent.0, sent.1) = (key.0, key.1);
+            }
+            if fields & crate::protocol::FIELD_ROTATION != 0 {
+                sent.3 = key.3;
+            }
+            if fields & crate::protocol::FIELD_HEIGHT != 0 {
+                sent.2 = key.2;
+            }
+            if fields & crate::protocol::FIELD_FLAGS != 0 {
+                sent.4 = key.4;
+            }
+            known.sent = Some(sent);
         }
         let count = entities.len();
-        let raw = packed::encode_packed(&Snapshot {
-            dimension: crate::protocol::SNAPSHOT_DIMENSION_2D,
+        let raw = delta::encode_delta(&Snapshot {
+            dimension,
             tick,
             ack_input: viewer.last_applied,
             origin,
             own: Some(SnapshotEntity {
-                height: 0.0,
-                flags: 0,
                 net_id: viewer_id,
                 position: my_position,
                 rotation: my_rotation,
+                height: my_height,
+                flags: my_flags,
+                fields: allowed,
             }),
             entities,
-            control: None,
+            control,
         });
         let raw_len = raw.len();
         let wire = if self.compress_snapshots && viewer.zstd_backoff == 0 {
@@ -2315,6 +2604,7 @@ impl NetServer {
                 known.sent = Some(t.key);
             }
             entities.push(SnapshotEntity {
+                fields: crate::protocol::FIELDS_ALL,
                 net_id,
                 position: t.position,
                 rotation: t.rotation,
@@ -2329,6 +2619,7 @@ impl NetServer {
             ack_input: viewer.last_applied,
             origin,
             own: Some(SnapshotEntity {
+                fields: crate::protocol::FIELDS_ALL,
                 net_id: viewer_id,
                 position: my_position,
                 rotation: my_rotation,
@@ -2362,11 +2653,12 @@ impl NetServer {
             bevy_ecs::query::Has<Player>,
             Option<&NetImportance>,
             Option<&Layer>,
+            Option<&NetAudible>,
         )>();
         let mut any_3d = self.config.is_3d();
         let found: Vec<FoundEntity> = query
             .iter(world)
-            .map(|(e, _, id, t, t3, player, importance, layer)| {
+            .map(|(e, _, id, t, t3, player, importance, layer, audible)| {
                 let (plane, height) = match t3 {
                     Some(t3) => {
                         any_3d = true;
@@ -2383,6 +2675,7 @@ impl NetServer {
                     player,
                     importance.map(|i| i.0),
                     layer.map_or(DEFAULT_LAYER, |l| l.0),
+                    audible.map(|a| a.0),
                 )
             })
             .collect();
@@ -2393,7 +2686,7 @@ impl NetServer {
         };
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
-        for (entity, id, transform, height, avatar, is_player, forced, layer) in found {
+        for (entity, id, transform, height, avatar, is_player, forced, layer, audible) in found {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -2424,6 +2717,7 @@ impl NetServer {
                         moved.push((net_id, cell));
                     }
                     entry.layer = layer;
+                    entry.audible = audible;
                     if (entry.key.0, entry.key.1) == (key.0, key.1) {
                         entry.idle_ticks = entry.idle_ticks.saturating_add(1);
                     } else {
@@ -2462,6 +2756,7 @@ impl NetServer {
                             layer,
                             importance: forced.unwrap_or_else(|| default_importance(is_player, 0)),
                             idle_ticks: 0,
+                            audible,
                         },
                     );
                 }
@@ -2487,20 +2782,43 @@ impl NetServer {
                 .replication
                 .serialize(world, registry, tracked.entity, false);
             if current != tracked.components {
-                let mut changed: SerializedComponents = current
-                    .iter()
-                    .filter(|(k, v)| tracked.components.get(*k) != Some(*v))
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect();
+                let mut change = ComponentChange::default();
+                for (k, v) in &current {
+                    let Some(old) = tracked.components.get(k) else {
+                        change.full.insert(k.clone(), v.clone());
+                        change.all.insert(k.clone(), v.clone());
+                        continue;
+                    };
+                    if old == v {
+                        continue;
+                    }
+                    change.all.insert(k.clone(), v.clone());
+                    // Phase 100 : delta par champ quand il est sûr et plus court.
+                    match crate::patch::merge_diff(old, v) {
+                        Some(p) => {
+                            let (full_len, patch_len) = (json_len(v), json_len(&p));
+                            if patch_len < full_len {
+                                change.saved += full_len - patch_len;
+                                change.patch.insert(k.clone(), p);
+                            } else {
+                                change.full.insert(k.clone(), v.clone());
+                            }
+                        }
+                        None => {
+                            change.full.insert(k.clone(), v.clone());
+                        }
+                    }
+                }
                 // Phase 31 : composant retiré (fin d'interaction, d'émote…) → `null`.
                 for k in tracked.components.keys() {
                     if !current.contains_key(k) {
-                        changed.insert(k.clone(), serde_json::Value::Null);
+                        change.full.insert(k.clone(), serde_json::Value::Null);
+                        change.all.insert(k.clone(), serde_json::Value::Null);
                     }
                 }
                 tracked.components = current;
-                if !first && !changed.is_empty() {
-                    updated.insert(*net_id, changed);
+                if !first && !change.all.is_empty() {
+                    updated.insert(*net_id, change);
                 }
             }
         }
@@ -2510,6 +2828,21 @@ impl NetServer {
             moved,
             removed,
         }
+    }
+
+    /// Phase 100 : commence à garder les messages fiables (JSON, avant lot et compression)
+    /// envoyés aux vrais clients, sans doublon, pour entraîner le dictionnaire zstd
+    /// (exemple `train_net_dictionary` du serveur). Au plus 200 000 messages.
+    pub fn start_capture(&mut self) {
+        self.capture = Some(std::collections::BTreeSet::new());
+    }
+
+    /// Phase 100 : arrête la capture et rend les messages gardés (ordre stable).
+    pub fn take_capture(&mut self) -> Vec<Vec<u8>> {
+        self.capture
+            .take()
+            .map(|c| c.into_iter().collect())
+            .unwrap_or_default()
     }
 
     /// Messages de module reçus depuis le dernier appel (phase 84), dans l'ordre d'arrivée.
@@ -2622,10 +2955,20 @@ impl NetServer {
 }
 
 struct Changes {
-    updated: HashMap<u32, SerializedComponents>,
+    updated: HashMap<u32, ComponentChange>,
     /// Entités nouvelles ou ayant changé de cellule, avec leur cellule.
     moved: Vec<(u32, Cell)>,
     removed: Vec<u32>,
+}
+
+/// Ticks par seconde (au moins 1).
+fn ring_ticks(tick_rate: f64) -> u32 {
+    tick_rate.round().max(1.0) as u32
+}
+
+/// Taille d'une valeur JSON encodée (octets).
+fn json_len(value: &serde_json::Value) -> usize {
+    serde_json::to_vec(value).map_or(0, |v| v.len())
 }
 
 fn version_reason(client: u32) -> RejectReason {

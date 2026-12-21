@@ -655,11 +655,18 @@ named_enum!(
 named_enum!(
     /// Phase 24 : ray tracing matériel (GPU compatibles seulement ; coupé proprement ailleurs).
     RayTracing, "mode de ray tracing", {
-        /// Ombres par carte d'ombre classique.
+        /// Phase 104 : le préréglage décide (haut et ultra : ray tracing complet si le GPU
+        /// le permet ; bas et moyen : rendu classique).
         #[default]
+        Auto = "auto",
+        /// Rendu classique : carte d'ombre, SSAO, SSR.
         Off = "off",
-        /// Ombres du soleil ray tracées.
+        /// Ombres du soleil ray tracées seulement.
         Shadows = "shadows",
+        /// Phase 104 : ombres douces, reflets et occlusion ambiante ray tracés, débruités.
+        Full = "full",
+        /// Phase 104 : image entière en path tracing (référence, très lourd).
+        PathTracing = "path_tracing",
     }
 );
 
@@ -721,7 +728,7 @@ impl Default for AdvancedRendering {
             sharpness: Self::default_sharpness(),
             target_fps: 0.0,
             min_scale: Self::default_min_scale(),
-            raytracing: RayTracing::Off,
+            raytracing: RayTracing::Auto,
             fps_limit: 0.0,
             present: None,
             frame_latency: Self::default_latency(),

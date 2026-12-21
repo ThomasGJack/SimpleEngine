@@ -13,7 +13,8 @@ mod settings;
 pub use settings::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality,
-    Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Tonemap,
+    Vignette,
 };
 
 use glam::{Mat4, Vec3, Vec4};
@@ -373,6 +374,10 @@ pub(crate) struct PostProcessor {
     msaa_supported: Vec<u32>,
     /// Derniers réglages effectivement appliqués (après bornage).
     pub last_settings: PostSettings,
+    /// Phase 104 : reflets / AO ray tracés de l'image en cours.
+    rt: Option<super::raytrace::HybridOutput>,
+    /// Phase 104 : l'image HDR est path tracée (pas d'AO ni de reflets écran par-dessus).
+    path_traced: bool,
 }
 
 impl PostProcessor {
@@ -590,6 +595,8 @@ impl PostProcessor {
             history_cur: 0,
             msaa_supported,
             last_settings: PostSettings::default(),
+            rt: None,
+            path_traced: false,
         })
     }
 
@@ -737,6 +744,11 @@ impl PostProcessor {
         out: (u32, u32),
         reset: bool,
     ) -> PostUniform {
+        let rt_ao = self.rt.as_ref().is_some_and(|r| r.ao.is_some());
+        let rt_refl = self.rt.as_ref().is_some_and(|r| r.reflections.is_some());
+        let rt_half = self.rt.as_ref().is_some_and(|r| r.half);
+        let rt_flags =
+            (u32::from(rt_refl) | (u32::from(rt_ao) << 1) | (u32::from(rt_half) << 2)) as f32;
         let view_proj = f.proj * f.view;
         let prev = self.prev_view_proj.unwrap_or(view_proj);
         let m = |m: Mat4| m.to_cols_array_2d();
@@ -820,13 +832,13 @@ impl PostProcessor {
                 s.ssao.radius,
                 s.ssao.intensity.clamp(0.0, 4.0),
                 s.ssao.samples as f32,
-                flag(s.ssao.enabled),
+                flag(rt_ao || (s.ssao.enabled && !self.path_traced)),
             ],
             ssr: [
                 s.ssr.intensity.clamp(0.0, 1.0),
                 s.ssr.max_distance,
                 s.ssr.steps as f32,
-                flag(s.ssr.enabled),
+                flag(s.ssr.enabled && !rt_refl && !self.path_traced),
             ],
             misc: [
                 s.sharpen,
@@ -834,10 +846,15 @@ impl PostProcessor {
                 flag(f.keep_alpha),
                 self.lut.as_ref().map_or(16.0, |(_, n)| *n as f32),
             ],
-            light: Vec4::from((light_view, flag(f.contact_shadows.is_some()))).to_array(),
+            light: Vec4::from((
+                light_view,
+                flag(f.contact_shadows.is_some() && !self.path_traced),
+            ))
+            .to_array(),
             extra: {
                 let (length, intensity) = f.contact_shadows.unwrap_or((0.0, 0.0));
-                [length, f.gi_strength, intensity, 0.0]
+                // w : phase 104, effets ray tracés (1 reflets, 2 AO, 4 mi-résolution).
+                [length, f.gi_strength, intensity, rt_flags]
             },
             post_size: sz(post_size),
         }
@@ -861,6 +878,36 @@ impl PostProcessor {
             });
             Self::pass(encoder, &self.depth_copy, copy, &group, false);
         }
+    }
+
+    /// Phase 104 : G-buffer de l'image (profondeur lisible, normales + rugosité, HDR résolu,
+    /// taille interne) pour les passes ray tracées.
+    pub(crate) fn gbuffer(
+        &self,
+    ) -> Option<(
+        &wgpu::TextureView,
+        &wgpu::TextureView,
+        &wgpu::TextureView,
+        (u32, u32),
+    )> {
+        self.targets
+            .as_ref()
+            .map(|t| (t.post_depth(), &t.normal, &t.hdr[0], t.layout.size))
+    }
+
+    /// Taille interne des tampons (0 × 0 avant la première image).
+    pub(crate) fn internal_size(&self) -> (u32, u32) {
+        self.targets.as_ref().map_or((0, 0), |t| t.layout.size)
+    }
+
+    /// Phase 104 : résultats ray tracés à utiliser par la prochaine [`Self::run`].
+    pub(crate) fn set_ray_traced(
+        &mut self,
+        hybrid: Option<super::raytrace::HybridOutput>,
+        path_traced: bool,
+    ) {
+        self.rt = hybrid;
+        self.path_traced = path_traced;
     }
 
     /// Profondeur de la scène lisible comme flottant (copie R32Float en MSAA) et image HDR
@@ -895,8 +942,14 @@ impl PostProcessor {
         let reset = frame.reset || self.prev_view_proj.is_none();
         let layout = targets.layout;
         let sizes = (layout.size, layout.post_size);
-        let ssr_split = settings.ssr.enabled && targets.ssr.is_some();
+        // Le SSR à part (demi-résolution) ne sert que si des reflets ray tracés ne le remplacent
+        // pas ; `uniform` lit encore `self.rt` et `self.path_traced`, pris juste après.
+        let path_traced = self.path_traced;
+        let rt_refl_on = self.rt.as_ref().is_some_and(|r| r.reflections.is_some());
+        let ssr_split =
+            settings.ssr.enabled && !rt_refl_on && !path_traced && targets.ssr.is_some();
         let mut uniform = self.uniform(settings, frame, sizes, target_size, reset);
+        self.path_traced = false;
         // y : SSR calculé à part (aux2), z : AO en demi-résolution (suréchantillonnage
         // guidé par la profondeur).
         uniform.exposure2[1] = flag(ssr_split);
@@ -944,27 +997,37 @@ impl PostProcessor {
             Slot::History(_) => Slot::Hdr(0),
         };
 
-        if settings.ssao.enabled {
+        // Phase 104 : l'AO et les reflets ray tracés remplacent SSAO et SSR ; une image path
+        // tracée n'en reçoit aucun (sa lumière est déjà complète).
+        let rt = self.rt.take();
+        let rt_ao = rt.as_ref().and_then(|r| r.ao.clone());
+        let rt_refl = rt.as_ref().and_then(|r| r.reflections.clone());
+        let ssao = settings.ssao.enabled && rt_ao.is_none() && !path_traced;
+        let ssr = settings.ssr.enabled && rt_refl.is_none() && !path_traced;
+        let contact = frame.contact_shadows.is_some() && !path_traced;
+        if ssao {
             let g = self.group(device, &targets, u_in, &targets.hdr[0], None, None, None);
             Self::pass(encoder, &p.ssao, &targets.ao[0], &g, false);
             let g = self.group(device, &targets, u_in, &targets.ao[0], None, None, None);
             Self::pass(encoder, &p.ssao_blur, &targets.ao[1], &g, false);
             mark(encoder, "post : SSAO");
         }
-        if let (true, Some(ssr)) = (ssr_split, targets.ssr.as_ref()) {
+        if let (true, Some(ssr_tex)) = (ssr_split, targets.ssr.as_ref()) {
             let g = self.group(device, &targets, u_in, &targets.hdr[0], None, None, None);
-            Self::pass(encoder, &p.ssr, ssr, &g, false);
+            Self::pass(encoder, &p.ssr, ssr_tex, &g, false);
             mark(encoder, "post : SSR (demi-résolution)");
         }
-        if settings.ssao.enabled || settings.ssr.enabled || frame.contact_shadows.is_some() {
+        if ssao || ssr || contact || rt_ao.is_some() || rt_refl.is_some() {
             let g = self.group(
                 device,
                 &targets,
                 u_in,
                 &targets.hdr[0],
-                Some(&targets.ao[1]),
-                ssr_split.then_some(targets.ssr.as_ref()).flatten(),
-                None,
+                Some(rt_ao.as_ref().unwrap_or(&targets.ao[1])),
+                rt_refl
+                    .as_ref()
+                    .or(ssr_split.then_some(targets.ssr.as_ref()).flatten()),
+                rt.as_ref().map(|r| &r.meta),
             );
             Self::pass(encoder, &p.lighting, &targets.hdr[1], &g, false);
             slot = Slot::Hdr(1);

@@ -2,7 +2,8 @@
 //!
 //! - `get_render_capabilities` : GPU, ray tracing disponible ou pourquoi pas, réglage actuel ;
 //! - `set_upscaling` : upscaling temporel / FSR 1 / bilinéaire / aucun, échelle, netteté, résolution dynamique ;
-//! - `set_raytracing` : ombres ray tracées (coupées proprement sur un GPU sans RT) ;
+//! - `set_raytracing` : mode de ray tracing (`auto`, `off`, `shadows`, `full`,
+//!   `path_tracing`), coupé proprement sur un GPU sans RT ;
 //! - `screenshot_path_traced` : capture en path tracing (GPU à RT matériel) ;
 //! - `set_frame_pacing` (phase 97) : limite de FPS, mode de présentation, latence.
 //!
@@ -55,7 +56,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_raytracing",
-            description: "Active (`shadows`) ou coupe (`off`) les ombres ray tracées. Sur un GPU sans ray tracing matériel, le réglage est gardé mais le rendu reste en carte d'ombre ; la réponse le dit. Annulable.",
+            description: "Mode de ray tracing matériel : `auto` (le préréglage décide : high/ultra = tout en RT si le GPU le permet), `off` (rendu classique), `shadows` (ombres seulement), `full` (ombres douces + reflets + occlusion, débruités), `path_tracing` (image entière path tracée, référence très lourde). Sur un GPU sans ray tracing matériel (ou sans lecture des sommets pour le path tracing), le réglage est gardé mais le rendu se replie (carte d'ombre, SSAO, SSR) ; la réponse le dit. Détails par get_ray_tracing. Annulable.",
             schema: object(
                 json!({ "mode": { "type": "string", "enum": rt } }),
                 &["mode"],
@@ -233,20 +234,36 @@ impl ToolContext<'_> {
         let caps = self.gpu_capabilities();
         let (mut value, _) =
             self.edit_quality(client, "set_raytracing", |q| q.raytracing = mode)?;
-        let active = mode == RayTracing::Shadows && caps.as_ref().is_some_and(|c| c.ray_query);
-        value["active"] = json!(active);
-        let summary = match (mode, &caps) {
-            (RayTracing::Off, _) => "ombres ray tracées coupées (carte d'ombre)".to_owned(),
-            (RayTracing::Shadows, Some(c)) if c.ray_query => {
-                format!("ombres ray tracées actives sur {}", c.adapter)
+        let traced = !matches!(mode, RayTracing::Off | RayTracing::Auto);
+        let possible = caps.as_ref().is_some_and(|c| {
+            if mode == RayTracing::PathTracing {
+                c.path_tracing
+            } else {
+                c.ray_query
             }
-            (RayTracing::Shadows, Some(c)) => format!(
-                "ombres ray tracées demandées mais coupées : {} ; le rendu garde la carte d'ombre",
-                c.reason
+        });
+        value["active"] = json!(traced && possible);
+        let what = match mode {
+            RayTracing::Auto => "selon le préréglage (high / ultra : ray tracing complet)",
+            RayTracing::Off => "coupé (carte d'ombre, SSAO, SSR)",
+            RayTracing::Shadows => "ombres ray tracées",
+            RayTracing::Full => "ombres douces, reflets et occlusion ray tracés",
+            RayTracing::PathTracing => "path tracing de toute l'image",
+        };
+        let summary = match (&caps, traced) {
+            (_, false) => format!("ray tracing {what}"),
+            (Some(c), true) if possible => format!("{what} actif sur {}", c.adapter),
+            (Some(c), true) => format!(
+                "{what} demandé mais impossible ici : {} ; le rendu se replie (carte d'ombre, SSAO, SSR{})",
+                c.reason,
+                if mode == RayTracing::PathTracing && c.ray_query {
+                    " ; path tracing sans lecture des sommets : rendu hybride"
+                } else {
+                    ""
+                }
             ),
-            (RayTracing::Shadows, None) => {
-                "ombres ray tracées demandées ; pas de GPU ici, elles s'activeront sur un GPU compatible"
-                    .to_owned()
+            (None, true) => {
+                format!("{what} demandé ; pas de GPU ici, il s'activera sur un GPU compatible")
             }
         };
         value["status"] = json!(summary);

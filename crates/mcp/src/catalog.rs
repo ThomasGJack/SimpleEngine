@@ -52,7 +52,16 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "exécution",
-        &["run", "pause", "step", "stop", "screenshot", "get_logs"],
+        &[
+            "run",
+            "pause",
+            "step",
+            "stop",
+            "screenshot",
+            "get_logs",
+            "get_tick_profile",
+            "get_memory_report",
+        ],
     ),
     (
         "scripts",
@@ -64,6 +73,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "get_script_flow",
             "complete_script",
             "run_script_tests",
+            "script_budget",
         ],
     ),
     (
@@ -329,6 +339,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("render", "rendu"),
     ("lueur", "rendu"),
     ("myriade", "rendu"),
+    ("ray_tracing", "rendu"),
     ("camera", "rendu"),
     ("terrain", "monde"),
     ("vegetation", "monde"),

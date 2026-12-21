@@ -20,6 +20,19 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 - Shaders **WGSL** validés hors GPU par `naga` : l'IA peut écrire un shader et vérifier qu'il compile.
 - Upscaling pour les petites cartes graphiques : **temporel** (TAAU maison, le plus fidèle) ou FSR 1.
 
+### Ray tracing matériel (« Rayons »)
+
+Sur une carte qui le permet (NVIDIA RTX, AMD Radeon RX 6000 et plus, Intel Arc, avec un pilote Vulkan ou DirectX 12 récent), le moteur trace des rayons pour :
+
+- les **ombres douces** du soleil (pénombre réglable par la taille du soleil) ;
+- les **reflets** : sols mouillés, métaux, vitres reflètent aussi ce qui est hors de l'écran ;
+- l'**occlusion ambiante** : coins, pieds des murs et dessous des objets s'assombrissent ;
+- un mode **path tracing** « référence » : toute l'image est tracée et s'affine tant que la caméra ne bouge pas.
+
+Un **débruiteur** (accumulation dans le temps + filtre qui respecte les bords) lisse le résultat. Les préréglages **haut** et **ultra** l'activent tout seuls. Sur une carte sans ray tracing (ou avec `SE_RAYTRACING=off`), rien ne casse : le moteur garde ses ombres en carte, son SSAO et son SSR, et l'outil MCP `get_ray_tracing` explique pourquoi.
+
+Côté IA : `set_raytracing` (`auto`, `off`, `shadows`, `full`, `path_tracing`), `set_render_effect` avec l'effet `ray_tracing` pour les réglages fins, `get_ray_tracing` pour l'état. Banc d'essai : `cargo run --release -p se_render --example rayons`.
+
 ## Performance des scènes chargées (Tamis)
 
 - Chaque vue ne dessine que ce qu'elle voit : la caméra, chaque cascade d'ombre, chaque face de lumière et de sonde trient les objets (grille au sol, pyramide de vue). Les objets plus petits qu'un pixel sont écartés. Réglage `culling` (`enabled`, `min_screen_px`, `shadow_min_texels`) dans `RenderSettings`, ou par MCP : `set_render_effect {"effect": "culling", ...}`.
@@ -28,6 +41,8 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 - **Post-traitement allégé** (phase 96) : SSAO et reflets en espace écran calculés en demi-résolution (`half_res_effects`, actif sauf en ultra), dernière passe écrite directement à l'écran (une passe plein écran de moins), temps de chaque passe du post-traitement dans le profil.
 - **Upscaling temporel** (phase 96) : la scène est rendue plus petite (67 % ou 50 % par axe) et la TAA accumule les images décalées pour rendre l'image à la taille de l'écran. Plus net que FSR 1 au même rapport. Par MCP : `set_upscaling {"upscaler": "temporal", "render_scale": 0.67}` ; dans les réglages : `anti_aliasing = "taa"` et `render_scale` < 1. Banc : `--example tamis -- --taau 0.67`.
 - Anticrénelage par défaut : FXAA en bas, SMAA en moyen, TAA en haut et ultra. Le VRS (ombrage à taux variable) n'est pas encore exposé par wgpu : il viendra quand wgpu le proposera.
+- **Niveaux de détail automatiques** : chaque modèle statique reçoit au chargement des versions simplifiées. Chaque vue prend la plus simple qui reste à moins d'un pixel d'écart (`lod_error_px`), les ombres tolèrent davantage (`shadow_lod_scale`). Rien à faire côté jeu.
+- **HLOD** : au-delà de `hlod_distance` (250 m en moyen), les objets immobiles d'un carré de 64 m sont fusionnés en un seul maillage. Un objet qui bouge fait repasser son carré en objets séparés. `hlod_distance = 0` coupe la fusion.
 - Attention aux mesures : une capture isolée (`screenshot`) recalcule tout l'éclairage global à chaque fois, elle est bien plus lente qu'une image en jeu.
 
 ## Monde ouvert

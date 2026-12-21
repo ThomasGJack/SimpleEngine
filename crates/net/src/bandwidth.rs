@@ -41,7 +41,14 @@ impl BandwidthBudget {
 
     /// Ajoute la part d'un tick ; renvoie les octets disponibles pour ce tick (≥ 0).
     pub fn refill(&mut self, tick_rate: f64) -> usize {
-        let per_tick = f64::from(self.bytes_per_sec) / tick_rate.max(1.0);
+        self.refill_scaled(tick_rate, 1.0)
+    }
+
+    /// Comme [`BandwidthBudget::refill`], budget multiplié par `factor` (contrôle de
+    /// congestion, phase 100).
+    pub fn refill_scaled(&mut self, tick_rate: f64, factor: f32) -> usize {
+        let per_tick =
+            f64::from(self.bytes_per_sec) * f64::from(factor.clamp(0.0, 1.0)) / tick_rate.max(1.0);
         self.tokens = (self.tokens + per_tick).min(per_tick * BURST_TICKS);
         self.available()
     }
@@ -65,6 +72,27 @@ pub struct BandwidthStats {
     wire: Vec<u32>,
     entities: Vec<u32>,
     entity_bytes: Vec<u32>,
+    /// Phase 100 : détail par tick (catégories, couches, économies).
+    detail: Vec<TickDetail>,
+}
+
+/// Détail d'un tick d'envoi à un client (phase 100), pour `bandwidth_report`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TickDetail {
+    /// Octets de l'instantané (après compression, surcoût compris).
+    pub snapshot_bytes: u32,
+    /// Octets des messages fiables (lot zstd).
+    pub reliable_bytes: u32,
+    /// Entités envoyées par couche d'intérêt (proche, visible, audible, périphérique).
+    pub layer_entities: [u32; 4],
+    /// Bits économisés par le delta par champ (entrées partielles au lieu de complètes).
+    pub field_delta_saved_bits: u32,
+    /// Octets JSON économisés par les correctifs (`patch`) au lieu des composants entiers.
+    pub patch_saved_bytes: u32,
+    /// Messages de mise à jour retenus pour être regroupés avec les suivants.
+    pub held_updates: u32,
+    /// Messages fiables envoyés ce tick (avant regroupement en lot).
+    pub reliable_messages: u32,
 }
 
 impl BandwidthStats {
@@ -77,7 +105,33 @@ impl BandwidthStats {
             wire: vec![0; ring],
             entities: vec![0; ring],
             entity_bytes: vec![0; ring],
+            detail: vec![TickDetail::default(); ring],
         }
+    }
+
+    /// Enregistre le détail d'un tick (phase 100).
+    pub fn record_detail(&mut self, tick: u32, detail: TickDetail) {
+        let i = tick as usize % self.detail.len();
+        self.detail[i] = detail;
+    }
+
+    /// Somme du détail sur la dernière seconde.
+    #[must_use]
+    pub fn detail_summary(&self) -> DetailSummary {
+        let mut out = DetailSummary::default();
+        for d in &self.detail {
+            out.snapshot_bytes_per_sec += u64::from(d.snapshot_bytes);
+            out.reliable_bytes_per_sec += u64::from(d.reliable_bytes);
+            for (i, n) in d.layer_entities.iter().enumerate() {
+                out.layer_updates_per_sec[i] += u64::from(*n);
+            }
+            out.field_delta_saved_bytes_per_sec += u64::from(d.field_delta_saved_bits);
+            out.patch_saved_bytes_per_sec += u64::from(d.patch_saved_bytes);
+            out.held_updates_per_sec += u64::from(d.held_updates);
+            out.reliable_messages_per_sec += u64::from(d.reliable_messages);
+        }
+        out.field_delta_saved_bytes_per_sec = out.field_delta_saved_bytes_per_sec.div_ceil(8);
+        out
     }
 
     /// Enregistre un tick : octets avant compression, octets envoyés, entités envoyées dans
@@ -136,6 +190,76 @@ pub struct BandwidthSummary {
     pub bytes_per_entity: f64,
 }
 
+/// Détail de la dernière seconde d'un client (phase 100).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct DetailSummary {
+    /// Octets/s des instantanés.
+    pub snapshot_bytes_per_sec: u64,
+    /// Octets/s des messages fiables.
+    pub reliable_bytes_per_sec: u64,
+    /// Mises à jour d'entités par seconde et par couche : proche, visible, audible,
+    /// périphérique.
+    pub layer_updates_per_sec: [u64; 4],
+    /// Octets/s économisés par le delta par champ des instantanés.
+    pub field_delta_saved_bytes_per_sec: u64,
+    /// Octets/s (JSON avant zstd) économisés par les correctifs de composants.
+    pub patch_saved_bytes_per_sec: u64,
+    /// Mises à jour retenues pour regroupement, par seconde.
+    pub held_updates_per_sec: u64,
+    /// Messages fiables par seconde (avant regroupement en lots).
+    pub reliable_messages_per_sec: u64,
+}
+
+/// Contrôle de congestion d'un client (phase 100), d'après les pertes mesurées par
+/// `renet2` : **diminution multiplicative** du débit quand les pertes dépassent
+/// [`LOSS_HIGH`], **augmentation additive** quand elles redescendent sous [`LOSS_LOW`]
+/// (principe AIMD de TCP). Le facteur multiplie le budget du client, entre
+/// [`MIN_CONGESTION_FACTOR`] et 1. Évalué une fois par seconde.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CongestionControl {
+    factor: f32,
+    ticks: u32,
+}
+
+/// Pertes au-delà desquelles le débit baisse.
+pub const LOSS_HIGH: f64 = 0.05;
+/// Pertes en dessous desquelles le débit remonte.
+pub const LOSS_LOW: f64 = 0.01;
+/// Facteur minimal (le client garde au moins 40 % de son budget).
+pub const MIN_CONGESTION_FACTOR: f32 = 0.4;
+
+impl Default for CongestionControl {
+    fn default() -> Self {
+        Self {
+            factor: 1.0,
+            ticks: 0,
+        }
+    }
+}
+
+impl CongestionControl {
+    /// Facteur actuel (0,4 à 1).
+    #[must_use]
+    pub fn factor(&self) -> f32 {
+        self.factor
+    }
+
+    /// Un tick de plus avec la perte mesurée `loss` (0 à 1) ; ajuste le facteur une fois
+    /// toutes les `period` ticks. Renvoie le facteur.
+    pub fn observe(&mut self, loss: f64, period: u32) -> f32 {
+        self.ticks += 1;
+        if self.ticks >= period.max(1) {
+            self.ticks = 0;
+            if loss > LOSS_HIGH {
+                self.factor = (self.factor * 0.8).max(MIN_CONGESTION_FACTOR);
+            } else if loss < LOSS_LOW {
+                self.factor = (self.factor + 0.05).min(1.0);
+            }
+        }
+        self.factor
+    }
+}
+
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
@@ -167,5 +291,40 @@ mod tests {
         assert_eq!(s.compression_ratio, 3.0);
         assert_eq!(s.entity_updates_per_sec, 1000);
         assert_eq!(s.bytes_per_entity, 5.0);
+        stats.record_detail(
+            3,
+            TickDetail {
+                snapshot_bytes: 200,
+                reliable_bytes: 100,
+                layer_entities: [1, 2, 3, 4],
+                field_delta_saved_bits: 80,
+                ..TickDetail::default()
+            },
+        );
+        let d = stats.detail_summary();
+        assert_eq!(d.snapshot_bytes_per_sec, 200);
+        assert_eq!(d.layer_updates_per_sec, [1, 2, 3, 4]);
+        assert_eq!(d.field_delta_saved_bytes_per_sec, 10);
+    }
+
+    #[test]
+    fn congestion_backs_off_then_recovers() {
+        let mut c = CongestionControl::default();
+        for _ in 0..20 * 5 {
+            c.observe(0.2, 20);
+        }
+        let low = c.factor();
+        assert!(low < 0.4 + 1e-6, "{low}");
+        let mut b = BandwidthBudget::new(10_000);
+        let avail = b.refill_scaled(20.0, low);
+        assert!(avail <= 200, "{avail}");
+        for _ in 0..20 * 20 {
+            c.observe(0.0, 20);
+        }
+        assert!((c.factor() - 1.0).abs() < 1e-6);
+        // Pertes moyennes : le facteur ne bouge pas.
+        let mut m = CongestionControl::default();
+        m.observe(0.03, 1);
+        assert_eq!(m.factor(), 1.0);
     }
 }
