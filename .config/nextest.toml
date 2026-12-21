@@ -1,0 +1,14 @@
+# Phase 103 (Élan 6) : configuration de cargo-nextest (tests en parallèle sur tous les cœurs).
+# Usage : `cargo nextest run --workspace` (local) ou `--profile ci` (CI). Voir docs/ci.md.
+
+[profile.default]
+# Un test qui dépasse 60 s est signalé « lent » (sans échouer).
+slow-timeout = { period = "60s" }
+
+[profile.ci]
+# Tout lancer même après un échec : la CI liste tous les tests cassés d'un coup.
+fail-fast = false
+# Un test bloqué plus de 10 min (10 × 60 s) est tué au lieu de bloquer le job.
+slow-timeout = { period = "60s", terminate-after = 10 }
+status-level = "slow"
+final-status-level = "flaky"

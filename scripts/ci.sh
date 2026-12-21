@@ -10,6 +10,15 @@ echo "==> cargo clippy -D warnings"
 cargo clippy --workspace --all-targets -- -D warnings
 echo "==> cargo build"
 cargo build --workspace
-echo "==> cargo test"
-cargo test --workspace
+# Phase 103 : cargo-nextest lance tous les tests de tous les binaires en parallèle
+# (`cargo install cargo-nextest --locked`) ; sinon repli sur `cargo test`.
+if cargo nextest --version >/dev/null 2>&1; then
+  echo "==> cargo nextest run"
+  cargo nextest run --workspace
+  echo "==> cargo test --doc"
+  cargo test --workspace --doc
+else
+  echo "==> cargo test (installer cargo-nextest pour aller plus vite)"
+  cargo test --workspace
+fi
 echo "CI locale OK"
