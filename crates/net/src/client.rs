@@ -26,7 +26,8 @@ use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock};
 use crate::lag::{LagSettings, LaggySocket};
 use crate::movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, apply_input, apply_input_facing, from_plane, plane_of,
+    DEFAULT_PLAYER_SPEED, MoveInput, WalkRule, apply_input, apply_input_facing, constrain_walk,
+    from_plane, plane_of,
 };
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FIELDS_ALL,
@@ -316,6 +317,10 @@ pub struct NetClient {
     environment_pending: bool,
     /// Phase 36 : messages de chat riches et trames de voix reçus, pas encore lus.
     social: SocialInbox,
+    /// Phase 65 : messages de module du serveur, pas encore lus (sorte, contenu).
+    extensions: Vec<(String, serde_json::Value)>,
+    /// Phase 65 : obstacles de la marche, les mêmes que ceux du serveur.
+    walk_rule: Option<WalkRule>,
 }
 
 /// Phase 36 : chat et voix reçus par le client.
@@ -479,6 +484,8 @@ impl NetClient {
             fire_seq: 0,
             combat: Vec::new(),
             queue: None,
+            extensions: Vec::new(),
+            walk_rule: None,
             notices: VecDeque::new(),
             chat: VecDeque::new(),
         })
@@ -914,11 +921,29 @@ impl NetClient {
 
     /// Règle de déplacement partagée avec le serveur (3D : l'avatar regarde où il va).
     fn step_input(&self, transform: Transform, input: MoveInput, dt: f32, speed: f32) -> Transform {
-        if self.three_d {
+        let next = if self.three_d {
             apply_input_facing(transform, input, dt, speed)
         } else {
             apply_input(transform, input, dt, speed)
-        }
+        };
+        constrain_walk(self.walk_rule.as_ref(), transform, next)
+    }
+
+    /// Branche les obstacles de la marche (phase 65). Ce doit être la règle du serveur
+    /// ([`crate::NetServer::set_walk_rule`]), sinon la prédiction est corrigée à chaque
+    /// instantané près d'un mur.
+    pub fn set_walk_rule(&mut self, rule: Option<WalkRule>) {
+        self.walk_rule = rule;
+    }
+
+    /// Messages de module du serveur de la sorte `kind`, dans l'ordre d'arrivée (les autres
+    /// restent en attente).
+    pub fn drain_extensions_of(&mut self, kind: &str) -> Vec<serde_json::Value> {
+        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.extensions)
+            .into_iter()
+            .partition(|(k, _)| k == kind);
+        self.extensions = rest;
+        mine.into_iter().map(|(_, payload)| payload).collect()
     }
 
     fn on_reliable(&mut self, bytes: &[u8]) {
@@ -1028,6 +1053,12 @@ impl NetClient {
                 self.entities.remove(&net_id);
             }
             ServerMessage::Resource { bundle } => self.resources.push(bundle),
+            ServerMessage::Extension { kind, payload } => {
+                // Une sorte que personne ne lit ne s'accumule pas sans fin.
+                if self.extensions.len() < 256 {
+                    self.extensions.push((kind, payload));
+                }
+            }
             ServerMessage::Environment { environment } => {
                 self.environment = Some(environment);
                 self.environment_pending = true;

@@ -24,7 +24,7 @@ Ce wiki explique le moteur pas à pas : l'installer, faire un premier jeu, compr
 
 **Comprendre** · [Concepts du moteur](Concepts-du-moteur) · [Architecture](Architecture) · [Technologies](Technologies) · [Formats de fichiers](Formats-de-fichiers)
 
-**Créer** · [L'éditeur](Editeur) · [Scripts Luau](Scripts-Luau) · [L'IA et le MCP](IA-et-MCP) · [Rendu 2D et 3D](Rendu-2D-et-3D) · [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud)
+**Créer** · [L'éditeur](Editeur) · [Scripts Luau](Scripts-Luau) · [L'IA et le MCP](IA-et-MCP) · [Rendu 2D et 3D](Rendu-2D-et-3D) · [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud) · [Mods](Mods)
 
 **En ligne** · [Multijoueur](Multijoueur) · [Déployer un serveur](Deployer-un-serveur)
 

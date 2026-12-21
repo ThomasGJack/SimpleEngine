@@ -34,15 +34,16 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use client::view3d::{self, SceneModels};
-use glam::{Vec2, Vec3};
+use glam::Vec3;
 use se_command::CommandHistory;
 use se_core::Engine;
-use se_ecs::{Animator, Camera3d, CrowdStats, Model3d, Name, ScatterField, Transform3d};
+use se_ecs::{Animator, Camera3d, CrowdStats, Model3d, Name, Transform3d};
 use se_gameplay::{Shop, ShopEntry};
+use se_living_city::{LivingPlan, spawn_forest};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_nav::NavAgent;
 use se_populate::{
-    Aircraft, City, CityParams, Kit, Landmark, Side, TrafficCar, TrafficParams, TrafficSim,
+    Aircraft, City, CityParams, Kit, Landmark, TrafficCar, TrafficParams, TrafficSim,
     install_traffic,
 };
 use se_render::{OffscreenRenderer, WindowRenderer};
@@ -81,31 +82,6 @@ const CAR_COLORS: [[f32; 4]; 8] = [
     [0.12, 0.42, 0.22, 1.0],
     [0.95, 0.80, 0.15, 1.0],
 ];
-const SHOP_KINDS: [(&str, [f32; 4], [&str; 3]); 6] = [
-    (
-        "Boulangerie",
-        [0.95, 0.70, 0.25, 1.0],
-        ["pain", "croissant", "tarte"],
-    ),
-    ("Épicerie", [0.30, 0.75, 0.35, 1.0], ["pomme", "eau", "riz"]),
-    (
-        "Pharmacie",
-        [0.20, 0.85, 0.45, 1.0],
-        ["bandage", "medicament", "vitamines"],
-    ),
-    (
-        "Garage",
-        [0.85, 0.25, 0.20, 1.0],
-        ["pneu", "essence", "huile"],
-    ),
-    (
-        "Vêtements",
-        [0.65, 0.35, 0.85, 1.0],
-        ["veste", "chapeau", "chaussures"],
-    ),
-    ("Café", [0.55, 0.35, 0.20, 1.0], ["cafe", "the", "sandwich"]),
-];
-
 struct Options {
     city: f32,
     walkers: u32,
@@ -395,7 +371,7 @@ fn build(engine: &mut Engine, options: &Options) -> Result<(bevy_ecs::entity::En
     counts.planes = traffic.flights.len();
     engine.world.insert_resource(traffic);
 
-    counts.trees = spawn_forest(engine, &city, options.trees);
+    counts.trees = spawn_forest(&mut engine.world, &city, options.trees).1;
     let cam = engine
         .world
         .spawn((
@@ -439,30 +415,14 @@ fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or_default()
 }
 
-/// Magasins : un bâtiment sur quelques-uns reçoit une boutique tenue à sa porte (destination
-/// des piétons) et une enseigne colorée.
+/// Magasins : une boutique tenue à la porte (destination des piétons) et une enseigne
+/// colorée, aux mêmes places que dans la ville en ligne (`se_living_city`).
 fn spawn_shops(engine: &mut Engine, city: &City, kit: &Kit, wanted: u32) -> usize {
-    let n = city.buildings.len();
-    if n == 0 || wanted == 0 {
-        return 0;
-    }
-    let every = (n / wanted as usize).max(1);
-    let mut made = 0;
-    for (i, plan) in city.buildings.iter().enumerate().step_by(every) {
-        if made >= wanted as usize {
-            break;
-        }
-        let half = plan.half_extents(kit);
-        let (normal, yaw) = match plan.door_side {
-            Side::North => (Vec2::new(0.0, 1.0), 0.0),
-            Side::South => (Vec2::new(0.0, -1.0), 0.0),
-            Side::East => (Vec2::new(1.0, 0.0), 90.0),
-            Side::West => (Vec2::new(-1.0, 0.0), 90.0),
-        };
-        let door = plan.center + normal * (Vec2::new(half.x, half.y).dot(normal.abs()) + 1.2);
-        let (kind, color, items) = SHOP_KINDS[made % SHOP_KINDS.len()];
-        let base = city.ground_height(door);
-        let entries = items
+    let spots = LivingPlan::place_shops(city, kit, wanted);
+    let made = spots.len();
+    for spot in spots {
+        let entries = spot
+            .items
             .iter()
             .enumerate()
             .map(|(k, item)| ShopEntry {
@@ -473,7 +433,7 @@ fn spawn_shops(engine: &mut Engine, city: &City, kit: &Kit, wanted: u32) -> usiz
             })
             .collect();
         engine.world.spawn((
-            Name(format!("{kind} {i}")),
+            Name(spot.name.clone()),
             Shop {
                 entries,
                 coins: 200,
@@ -483,61 +443,13 @@ fn spawn_shops(engine: &mut Engine, city: &City, kit: &Kit, wanted: u32) -> usiz
                 kind: "shop".to_owned(),
             },
             Model3d {
-                tint: color,
+                tint: spot.color,
                 ..Model3d::new("@cube")
             },
-            Transform3d {
-                translation: Vec3::new(door.x, base + 3.4, door.y),
-                rotation: Vec3::new(0.0, yaw, 0.0),
-                scale: Vec3::new(2.6, 0.7, 0.25),
-            },
+            spot.sign(),
         ));
-        made += 1;
     }
     made
-}
-
-/// Forêt massive autour de la ville : quatre bandes de `ScatterField` (culling GPU, LOD,
-/// imposteurs).
-fn spawn_forest(engine: &mut Engine, city: &City, trees: u32) -> u64 {
-    if trees == 0 {
-        return 0;
-    }
-    let b = city.bounds;
-    let margin = 40.0;
-    let band = 900.0;
-    let w = b.size().x + 2.0 * (margin + band);
-    let h = b.size().y + 2.0 * margin;
-    let c = b.center();
-    let bands = [
-        (Vec2::new(c.x, b.max.y + margin + band * 0.5), [w, band]),
-        (Vec2::new(c.x, b.min.y - margin - band * 0.5), [w, band]),
-        (Vec2::new(b.max.x + margin + band * 0.5, c.y), [band, h]),
-        (Vec2::new(b.min.x - margin - band * 0.5, c.y), [band, h]),
-    ];
-    let total_area: f32 = bands.iter().map(|(_, a)| a[0] * a[1]).sum();
-    let mut placed = 0u64;
-    for (k, (center, area)) in bands.into_iter().enumerate() {
-        let count = (f64::from(trees) * f64::from(area[0] * area[1] / total_area)) as u32;
-        engine.world.spawn((
-            Name(format!("Forêt {k}")),
-            ScatterField {
-                model: if k % 2 == 0 { "@sapin" } else { "@arbre" }.to_owned(),
-                count,
-                area,
-                seed: 650 + k as u64,
-                scale: [0.8, 1.6],
-                draw_distance: 2500.0,
-                cell_size: 128.0,
-                lod1_distance: None,
-                impostor_distance: None,
-                maille: false,
-            },
-            Transform3d::from_xyz(center.x, 0.0, center.y),
-        ));
-        placed += u64::from(count);
-    }
-    placed
 }
 
 /// Caméras de la démo.

@@ -1676,10 +1676,20 @@ fn main() -> Result<()> {
     );
     // Mode multijoueur (phase 8) : options et boucle propres, voir `client::net_game`.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--connect") {
-        return client::net_game::run(args);
-    }
-    let result = run_local();
+    // Jeu en ligne distribué (phase 65) : `multijoueur.toml` à côté de l'exécutable.
+    let launch = if args.is_empty() {
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf))
+            .map_or(Ok(None), |dir| client::net_game::launch_args(&dir))
+    } else {
+        Ok(args.iter().any(|a| a == "--connect").then_some(args))
+    };
+    let result = match launch {
+        Ok(Some(args)) => client::net_game::run(args),
+        Ok(None) => run_local(),
+        Err(err) => Err(err),
+    };
     if result.is_ok() {
         client::game::finish_mods();
     }

@@ -333,7 +333,8 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ## Bloc P — Premier jeu
 
 ### [ ] Phase 65 — Jeu de démo public
-- **Validé si :** le jeu est sur Steam (App ID réel) avec un serveur public ouvert.
+Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu des piétons, de la circulation et des avions. Serveur : `assets/ville_rp.seserver` ; crate `se_living_city`.
+- **Validé si :** le jeu se télécharge sur se.simplegames.fr et rejoint un serveur public ouvert. *(Critère modifié par le mainteneur le 21 décembre 2026 : publication sur le site, sans Steam.)*
 
 
 ## Bloc Q — Instinct : mini IA locales entraînables
@@ -487,9 +488,10 @@ Principes communs au bloc :
 - **Validé si :** la ville de 50 000 objets tourne au moins deux fois plus vite qu'avant sur les deux machines, le tri sans seuil de taille ne change aucun pixel, et le profil désigne la passe la plus lente.
 - **Mesuré (ville de 50 000 objets, 1080p, moyen) :** 159 → 65 ms sur Radeon 780M et 22,7 → 11,3 ms sur RTX 5070 Ti à la fin de la phase ; revérifié sur le PC fixe après les phases 92 à 104 : 16,3 → 4,7 ms (213 FPS), et 16,6 → 7,2 ms avec le tri seul. Tests `crates/render/tests/tamis.rs`, `crates/client/tests/tamis_mcp.rs`.
 
-### [ ] Phase 92 — Tamis 2 : LOD automatiques et HLOD
+### [x] Phase 92 — Tamis 2 : LOD automatiques et HLOD
 - **Livrables :** niveaux de détail générés à l'import (simplification par contraction d'arêtes), choix par taille à l'écran avec fondu, regroupement des objets lointains d'un quartier en un seul maillage (HLOD), ombres avec un LOD plus grossier.
-- **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe et 30 FPS sur le portable.
+- **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe (les 30 FPS sur le portable ont été retirés du critère par le mainteneur le 21 décembre 2026).
+- **Mesuré (200 000 objets détaillés, 1080p, moyen, RTX 5070 Ti) :** 12,0 ms par image (83 FPS), 11,7 ms caméra en marche, contre 25,7 ms sans niveaux de détail ni HLOD. Sur le portable (Radeon 780M), 2 à 6 FPS : la scène dépasse cette puce intégrée.
 
 ### [x] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
 - **Livrables :** tri des instances sur le GPU (compute), dessin indirect, occlusion par pyramide de profondeur (Hi-Z, en reprenant celle de Maille), objets cachés derrière les immeubles non dessinés.
@@ -582,20 +584,27 @@ Principes communs au bloc :
 - **Livrables :** tutoriel interactif dans l'éditeur (premier objet, premier script, premier build) ; tutoriels du wiki réécrits sans terminal, un par modèle de jeu ; page « Créer son jeu de zéro » ; page « Ça ne marche pas » (carte graphique non prise en charge, pilote, antivirus, SmartScreen) ; nouveaux exemples commentés (3D, multijoueur, véhicules ou survie).
 - **Validé si :** une personne qui n'a jamais codé termine le tutoriel et obtient un petit jeu compilé, sans aide extérieure.
 
-## Roadmap par système — phases 110 à 148
+## Roadmap par système — phases 110 à 153
 
 *(Ajoutée et validée par le mainteneur le 21 décembre 2026 : améliorer chaque système de base pour qu'il soit plus stable, plus optimisé, plus fonctionnel et plus réaliste. Constats et détails : <https://claude.ai/artifact/UWX6uC6XfQbPXEHrRycMi5>.)*
 
 **Règle : tout en Rust.** Une brique existante n'est reprise que si elle est en Rust, très bonne, et modifiable pour SE. Exceptions : Luau (C++, scripts), la DLL Steam et Tracy (en option). `rapier` est gardé, et modifié si une phase en a besoin.
 
+**Règle : juste d'abord, rapide ensuite.** Exigence du mainteneur pour la lumière, la physique et les ragdolls, dans toutes les phases du moteur :
+
+1. **Calcul réel.** On part des lois physiques (équation du rendu, conservation de l'énergie, unités réelles, mécanique des corps rigides), pas d'un effet réglé à l'œil.
+2. **Référence.** Le résultat est comparé à une référence : image calculée par le path tracer (phase 149) ou valeur connue par la formule (phase 150). Aucun reflet faux, aucune fuite de lumière, aucun tremblement d'objet au repos n'est accepté sur les captures.
+3. **Optimisation à fond, résultat identique.** Une fois le rendu juste, on l'accélère par l'algorithmique (réemploi d'échantillons, caches, calcul réservé à ce qui se voit). Une optimisation qui sort du seuil d'écart est refusée, même si elle est plus rapide.
+4. **Petites machines.** Les préréglages bas peuvent simplifier le calcul ; l'écart avec la référence est alors mesuré et affiché dans la documentation.
+
 **Ordre :** par vagues, pas par numéro. La vague 1 est la base des suivantes.
 
 | Vague | Phases |
 |---|---|
-| 1 — socle | 110, 111, 114, 115, 120, 135 |
+| 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150, 152 |
 | 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148 |
-| 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141 |
-| 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147 |
+| 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153 |
+| 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151 |
 
 ## Bloc AA — Cœur
 
@@ -635,6 +644,23 @@ Principes communs au bloc :
 - **Livrables :** terrain, Relief, bâtiments, joueurs, véhicules, ragdolls et tirs dans le même monde `rapier3d` ; groupes de collision ; une seule API de rayons et de balayages pour tout le moteur.
 - **Validé si :** une caisse posée sur le terrain est poussée par une voiture, bloque un joueur et arrête une balle.
 
+### [ ] Phase 150 — Physique de référence
+- **Vague :** 1 (après la phase 114)
+- **Livrables :** banc de scènes au résultat connu par la formule (chute libre, pendule, plan incliné, rebond, choc entre deux masses, pile de caisses, corps articulé), lancé par les tests et par MCP ; mesure de l'énergie, de la quantité de mouvement, de la pénétration et du tremblement ; masses, frottements et rebonds tirés de la bibliothèque de matériaux (phase 152) ; réglages du solveur choisis d'après ces mesures.
+- **Validé si :** chute, pendule et rebond à 1 % près de la formule ; une caisse glisse à l'angle prévu à 1° près ; quantité de mouvement conservée à 0,1 % près dans un choc sans frottement ; une pile de 10 caisses reste immobile 60 s ; pénétration au repos sous 5 mm.
+
+### [ ] Phase 152 — Matériaux réels
+- **Vague :** 1 (sert aux phases 116, 119, 121, 130, 149 et 150)
+- **Livrables :** une seule bibliothèque de matériaux pour la lumière, la physique, le son et la destruction, à la place des réglages séparés d'aujourd'hui :
+  - **tableau périodique complet** : les 118 éléments, avec masse atomique, densité, état, points de fusion et d'ébullition, conductivités et indice optique quand ils ont été mesurés ;
+  - **matériaux courants** : métaux et alliages, pierres, bétons, bois, verres, céramiques, plastiques, caoutchoucs, tissus, papiers, cuirs, sols, glace et neige, tissus vivants ;
+  - **par matériau** : densité, rigidité (module de Young, coefficient de Poisson), limite élastique, résistance à la traction, à la compression et à la rupture, dureté avec son échelle, frottement par couple de matériaux, rebond, chaleur, absorption du son, indice optique complexe par couleur, transparence ;
+  - **par finition** (poli, brossé, brut, rouillé, mouillé) : rugosité et aspect, car ils dépendent de la surface et non de la matière ;
+  - chaque valeur porte son unité, sa température, sa source et sa marge ; une valeur jamais mesurée reste marquée « inconnue », jamais inventée ;
+  - fichiers texte lisibles, extensibles par un jeu ou un mod ; choix dans l'éditeur, par Luau et par MCP (« mets cette caisse en chêne »).
+- **Sources :** données libres seulement, par exemple [refractiveindex.info](https://refractiveindex.info/about) (CC0) pour l'optique et [mendeleev](https://pypi.org/project/mendeleev) (MIT) pour les éléments, recoupées avec des publications. Pas de copie de MatWeb (redistribution interdite) ni des compilations sous droits du NIST. Licence de chaque source vérifiée avant import.
+- **Validé si :** les 118 éléments et au moins 300 matériaux sont présents, chaque valeur avec unité et source (vérifié en CI) ; 50 valeurs tirées au hasard sont confirmées par une seconde source ; choisir « acier », « chêne » ou « verre » règle d'un coup le poids, le frottement, le rebond, le son et l'aspect ; l'or, le cuivre et l'aluminium ont leur vraie couleur, calculée depuis leur indice optique, sans couleur réglée à la main.
+
 ### [ ] Phase 115 — Personnage solide
 - **Vague :** 1
 - **Livrables :** contrôleur de personnage 2D et 3D (murs, pentes, marches, saut, accroupi, plateformes mobiles), décidé au serveur et prédit chez le client avec les mêmes règles, client web compris.
@@ -642,7 +668,7 @@ Principes communs au bloc :
 
 ### [ ] Phase 116 — Articulations, formes et contacts
 - **Vague :** 2
-- **Livrables :** charnières, glissières, ressorts, cordes ; formes convexes, maillages et formes composées ; matériaux (glace, bois, métal) ; détection continue en 3D ; événements de contact et de zone.
+- **Livrables :** charnières, glissières, ressorts, cordes ; formes convexes, maillages et formes composées ; frottement et rebond par couple de matériaux (phase 152) ; détection continue en 3D ; événements de contact et de zone.
 - **Validé si :** une porte, un pont de corde et une grue fonctionnent ; un projectile à 300 m/s ne traverse pas un mur de 10 cm.
 
 ### [ ] Phase 117 — Physique multicœur
@@ -657,8 +683,13 @@ Principes communs au bloc :
 
 ### [ ] Phase 119 — Destruction, corps mous et eau
 - **Vague :** 3
-- **Livrables :** murs et vitres cassables, objets déformables, flottaison pour tout objet, débris limités par un budget.
+- **Livrables :** murs et vitres cassables selon la résistance réelle du matériau (phase 152), objets déformables, flottaison pour tout objet, débris limités par un budget.
 - **Validé si :** un mur se brise en 200 morceaux sur 10 clients en restant sous 20 Ko/s par joueur.
+
+### [ ] Phase 153 — Liquides et gaz réels
+- **Vague :** 3 (après les phases 119, 121 et 152)
+- **Livrables :** au moins 60 liquides et 20 gaz dans la bibliothèque de la phase 152 (eau douce, eau de mer, huiles, essence, alcool, lait, sang, miel, mercure, lave…) : densité, viscosité, tension de surface, points de gel et d'ébullition, indice optique, absorption et diffusion par couleur ; reflet et réfraction calculés par les équations de Fresnel, couleur selon l'épaisseur traversée (loi de Beer-Lambert) ; flottaison, traînée et écoulement tirés de la densité et de la viscosité ; surfaces mouillées.
+- **Validé si :** le reflet de l'eau suit Fresnel à 1 % près à tous les angles ; la glace flotte avec environ 90 % de son volume sous l'eau et l'acier coule, sans réglage à la main ; l'huile reste au-dessus de l'eau ; le miel coule nettement moins vite que l'eau, dans le rapport de leurs viscosités ; l'eau profonde est bleutée et un verre d'eau reste clair avec les mêmes valeurs.
 
 ## Bloc AC — Rendu et lumière
 
@@ -669,10 +700,15 @@ Principes communs au bloc :
 - **Livrables :** reprise après une perte du GPU (périphérique et ressources recréés), pipelines préparés avant la partie, `renderer.rs` découpé en modules, images de référence vérifiées sur les deux PC.
 - **Validé si :** une perte de GPU forcée en pleine partie : le jeu revient en moins de 5 s ; aucune saccade de compilation de shader dans la ville de démo.
 
+### [ ] Phase 149 — Lumière de référence
+- **Vague :** 1
+- **Livrables :** le path tracer (phases 24 et 104) devient l'image de vérité : textures, normales, rugosité, transparence, lampes ponctuelles, matériaux émissifs et ciel, que son mode temps réel ignore en partie aujourd'hui (couleur de base seule, pas de lampes ponctuelles) ; mêmes formules de matériau dans le path tracer et le rendu temps réel ; outil qui compare les deux images et montre où elles diffèrent (mesure d'écart perceptuel écrite en Rust), lancé par les tests et par MCP ; scènes d'essai : pièce fermée, miroir, métal rugueux, verre, rue mouillée de nuit, extérieur au soleil.
+- **Validé si :** une surface blanche dans une lumière uniforme ne crée ni ne perd d'énergie (écart sous 1 %) ; une lampe suit la loi en 1/d² à 1 % près ; pour chaque scène d'essai, l'écart du rendu temps réel est mesuré, et chaque défaut (reflet faux, fuite de lumière, ombre décollée) est listé avec sa cause.
+
 ### [ ] Phase 121 — Lumières réalistes
 - **Vague :** 3
 - **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons.
-- **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe.
+- **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe ; en « ultra », écart moyen à l'image de référence sous 5 % sur toutes les scènes d'essai de la phase 149, sans reflet faux ni fuite de lumière visible.
 
 ### [ ] Phase 122 — Rendu sur son propre fil
 - **Vague :** 4
@@ -688,6 +724,11 @@ Principes communs au bloc :
 - **Vague :** 3
 - **Livrables :** vecteurs de mouvement par objet (TAA, TAAU, flou de mouvement), sortie HDR, contrôle fin des couleurs.
 - **Validé si :** pas de traînée derrière une voiture à 100 km/h ; sortie HDR vérifiée sur un écran compatible.
+
+### [ ] Phase 151 — Lumière optimisée à fond
+- **Vague :** 4 (après les phases 121 et 149)
+- **Livrables :** réemploi d'échantillons entre pixels et entre images (famille ReSTIR), échantillonnage guidé vers les lumières utiles, caches de lumière, débruitage qui garde les détails, calcul réservé aux zones qui changent ; chaque technique est réécrite pour SE à partir de publications et activable séparément pour mesurer son gain.
+- **Validé si :** temps de calcul de la lumière divisé par 2 au moins par rapport à la fin de la phase 121, sur le PC fixe et en « ultra », avec un écart à l'image de référence qui n'augmente sur aucune scène d'essai ; ni scintillement ni traînée visible en mouvement.
 
 ## Bloc AD — Animation
 
@@ -705,8 +746,8 @@ Principes communs au bloc :
 
 ### [ ] Phase 127 — Corps crédible
 - **Vague :** 3
-- **Livrables :** mains posées sur les objets, regard, clips de relevé, ragdoll dans le monde physique commun (phase 114).
-- **Validé si :** un personnage ouvre une porte, tombe dans un escalier meublé puis se relève sans traverser le décor.
+- **Livrables :** mains posées sur les objets, regard, clips de relevé, ragdoll dans le monde physique commun (phase 114), masse de chaque membre tirée de tables anatomiques, articulations aux limites humaines, muscles à force limitée.
+- **Validé si :** un personnage ouvre une porte, tombe dans un escalier meublé puis se relève sans traverser le décor ; aucune articulation ne dépasse sa limite, aucun membre ne tremble au repos, et la chute du centre de masse suit la gravité à 2 % près tant que le corps est en l'air.
 
 ## Bloc AE — Audio
 
@@ -862,4 +903,4 @@ Principes communs au bloc :
 | Jeux moddables | 90 | Les jeux SE accueillent des mods, en solo et en multijoueur |
 | Moteur affûté | 103 | Tout le moteur hors rendu mesuré et optimisé |
 | Version 0.2 | 109 | Un débutant crée son premier jeu sans terminal |
-| Socle solide | 110, 111, 114, 115, 120, 135 | Un monde physique commun, des objets attachés, des scripts qui réagissent, un moteur qui survit aux plantages |
+| Socle solide | 110, 111, 114, 115, 120, 135, 149, 150, 152 | Un monde physique commun, des objets attachés, des scripts qui réagissent, un moteur qui survit aux plantages |

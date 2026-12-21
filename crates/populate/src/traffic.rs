@@ -346,6 +346,47 @@ pub struct Aircraft {
     pub index: u32,
 }
 
+impl Flight {
+    /// Rayon moyen du circuit (m).
+    fn mean_radius(&self) -> f32 {
+        ((self.radii.x + self.radii.y) * 0.5).max(1.0)
+    }
+
+    /// Le même vol `dt` secondes plus tard. La position ne dépend que du temps : un client
+    /// peut l'afficher sans la recevoir du serveur (phase 65).
+    #[must_use]
+    pub fn after(&self, dt: f32) -> Self {
+        Self {
+            angle: (self.angle + self.dir * self.speed / self.mean_radius() * dt)
+                .rem_euclid(std::f32::consts::TAU),
+            ..self.clone()
+        }
+    }
+
+    /// Pose de l'avion (penché dans le virage).
+    #[must_use]
+    pub fn pose(&self) -> Pose {
+        let (sin, cos) = self.angle.sin_cos();
+        let p = self.center + Vec2::new(cos * self.radii.x, sin * self.radii.y);
+        let tangent = Vec2::new(-sin * self.radii.x, cos * self.radii.y) * self.dir;
+        let t = tangent.normalize_or(Vec2::X);
+        // Rayon de courbure local → roulis (v² / r g).
+        let curvature = (self.radii.x * self.radii.y)
+            / (self.radii.x.powi(2) * sin * sin + self.radii.y.powi(2) * cos * cos).powf(1.5);
+        // Même signe que les véhicules (`se_vehicle`) : roulis = atan(v · vitesse de lacet / g) ;
+        // un circuit anti-horaire (dir > 0) fait décroître le lacet.
+        let roll = -(self.speed * self.speed * curvature / 9.81)
+            .atan()
+            .to_degrees()
+            * self.dir;
+        Pose {
+            position: Vec3::new(p.x, self.altitude, p.y),
+            yaw_degrees: (-t.x).atan2(-t.y).to_degrees(),
+            roll_degrees: roll,
+        }
+    }
+}
+
 impl TrafficSim {
     /// Place `params.cars` voitures sur les voies (espacées, sans chevauchement) et
     /// `params.planes` avions autour de la ville.
@@ -480,22 +521,7 @@ impl TrafficSim {
     /// Pose de l'avion `index` (penché dans le virage).
     #[must_use]
     pub fn flight_pose(&self, index: usize) -> Option<Pose> {
-        let f = self.flights.get(index)?;
-        let (sin, cos) = f.angle.sin_cos();
-        let p = f.center + Vec2::new(cos * f.radii.x, sin * f.radii.y);
-        let tangent = Vec2::new(-sin * f.radii.x, cos * f.radii.y) * f.dir;
-        let t = tangent.normalize_or(Vec2::X);
-        // Rayon de courbure local → roulis (v² / r g).
-        let curvature = (f.radii.x * f.radii.y)
-            / (f.radii.x.powi(2) * sin * sin + f.radii.y.powi(2) * cos * cos).powf(1.5);
-        // Même signe que les véhicules (`se_vehicle`) : roulis = atan(v · vitesse de lacet / g) ;
-        // un circuit anti-horaire (dir > 0) fait décroître le lacet.
-        let roll = -(f.speed * f.speed * curvature / 9.81).atan().to_degrees() * f.dir;
-        Some(Pose {
-            position: Vec3::new(p.x, f.altitude, p.y),
-            yaw_degrees: (-t.x).atan2(-t.y).to_degrees(),
-            roll_degrees: roll,
-        })
+        self.flights.get(index).map(Flight::pose)
     }
 
     /// Avance la simulation de `dt` secondes (ordre fixe : même résultat à chaque exécution).
@@ -568,8 +594,7 @@ impl TrafficSim {
             }
         }
         for f in &mut self.flights {
-            let r = ((f.radii.x + f.radii.y) * 0.5).max(1.0);
-            f.angle = (f.angle + f.dir * f.speed / r * dt).rem_euclid(std::f32::consts::TAU);
+            *f = f.after(dt);
         }
         self.stats.crossings += crossings;
         self.stats.turns += turns;
@@ -804,8 +829,17 @@ impl PedestrianGrid {
     }
 }
 
-/// Piétons vus par la circulation (agents de navigation qui ne sont ni voiture ni avion).
-type WalkerFilter = (With<NavAgent>, Without<TrafficCar>, Without<Aircraft>);
+/// Entité devant laquelle les voitures freinent comme devant un piéton (phase 65 : joueurs à
+/// pied, véhicules conduits par des joueurs). Les `NavAgent` le sont déjà.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Pedestrian;
+
+/// Piétons vus par la circulation (agents de navigation et [`Pedestrian`], ni voiture ni avion).
+type WalkerFilter = (
+    Or<(With<NavAgent>, With<Pedestrian>)>,
+    Without<TrafficCar>,
+    Without<Aircraft>,
+);
 
 /// Système à pas fixe : avance [`TrafficSim`] d'un tick et recopie les poses dans les
 /// `Transform3d` des [`TrafficCar`] et [`Aircraft`]. Les voitures freinent devant les
