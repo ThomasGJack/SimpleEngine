@@ -405,6 +405,8 @@ overrides!(
         culling: CullingOverride,
         /// Milliers de lumières ombrées (phase 71).
         myriade: MyriadeOverride,
+        /// SSAO et SSR en demi-résolution (phase 96).
+        half_res_effects: bool,
     }
 );
 
