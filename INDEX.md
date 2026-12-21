@@ -118,6 +118,7 @@ Format : une section par crate, un tableau par module.
 | `scripts/test-deploy-local.sh` | Validation phase 40 en local (Docker) |
 | `docs/deploiement.md` | Guide du déploiement (cibles, mesures, S3, redémarrages planifiés) |
 | `docs/administration.md` | Guide de l'administration (admin.toml, rôles, sanctions, rollback, console web, panneau en jeu, Grafana, Discord) |
+| `site/` | Site officiel se.simplegames.fr : `public/` (page statique), `sync/se_sync.py` (releases, chiffres du dépôt et `ROADMAP.md` → JSON), `deploy/install.sh` (installation sur le dédié, fichier Caddy, minuterie) |
 | `deploy/prometheus.yml`, `deploy/grafana/simpleengine-dashboard.json` | Prometheus + tableau de bord Grafana des métriques du serveur |
 | `docs/nedo.md` | Étude NVIDIA NeDO (tissus appris) et plan d'intégration en calcul wgpu |
 | `docs/ui-design.md` + `docs/ui/maquettes/` | Design complet de l'UI (thème Forge Doux) : jetons, composants, 14 écrans de jeu, 7 écrans d'éditeur, outils MCP `ui_*` (phases 56-57) ; `docs/ui/moteur/` : captures réelles du moteur |
