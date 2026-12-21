@@ -127,7 +127,7 @@ impl ToolContext<'_> {
         Ok(analyze_voice(&samples, rate))
     }
 
-    fn save_clip(
+    fn save_face_clip(
         &mut self,
         client: &str,
         tool: &str,
@@ -202,7 +202,7 @@ impl ToolContext<'_> {
                 clip.confidence * 100.0
             ));
         }
-        self.save_clip(client, "mirror_from_video", args, &clip)
+        self.save_face_clip(client, "mirror_from_video", args, &clip)
     }
 
     fn mirror_from_voice(&mut self, client: &str, args: &Map<String, Value>) -> Out {
@@ -210,7 +210,7 @@ impl ToolContext<'_> {
         if clip.frames.is_empty() {
             return Err("son trop court pour animer un visage".into());
         }
-        self.save_clip(client, "mirror_from_voice", args, &clip)
+        self.save_face_clip(client, "mirror_from_voice", args, &clip)
     }
 
     fn mirror_apply(&mut self, client: &str, args: &Map<String, Value>) -> Out {
