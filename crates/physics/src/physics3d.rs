@@ -1183,11 +1183,41 @@ mod tests {
             ..Physics3dConfig::default()
         });
         assert!(stats.last().unwrap().active_bodies > 50);
-        let (_, stats) = scripted_run(Physics3dConfig {
+        // Réglage du délai : une caisse posée au sol (aucune pile chaotique, donc le même
+        // résultat sur toutes les plateformes) s'endort au bout de 0,1 s, de 0,5 s par
+        // défaut, de 5 s si on l'allonge, et jamais sans sommeil.
+        let resting = |config: Physics3dConfig, ticks: u64| {
+            let mut engine = Engine::new(20.0).unwrap();
+            install_physics3d(&mut engine, config).unwrap();
+            ground(&mut engine);
+            engine.world.spawn((
+                EntityId(2),
+                Transform3d::from_xyz(0.0, 0.5, 0.0),
+                RigidBody3d::new(BodyKind::Dynamic),
+                Collider3d::new(ColliderShape3d::Box {
+                    half_extents: Vec3::splat(0.5),
+                }),
+            ));
+            engine.run_ticks(ticks);
+            engine.world.resource::<Physics3d>().stats().active_bodies
+        };
+        let quick = Physics3dConfig {
             time_until_sleep: 0.1,
             ..Physics3dConfig::default()
-        });
-        assert_eq!(stats[235].active_bodies, 0);
+        };
+        let slow = Physics3dConfig {
+            time_until_sleep: 5.0,
+            ..Physics3dConfig::default()
+        };
+        assert_eq!(resting(quick, 6), 0);
+        assert_eq!(resting(Physics3dConfig::default(), 6), 1);
+        assert_eq!(resting(Physics3dConfig::default(), 60), 0);
+        assert_eq!(resting(slow, 60), 1);
+        let awake = Physics3dConfig {
+            sleep: false,
+            ..Physics3dConfig::default()
+        };
+        assert_eq!(resting(awake, 120), 1);
     }
 
     #[test]
