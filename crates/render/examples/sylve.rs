@@ -14,6 +14,7 @@
 //! - `--fsr ECHELLE` : rendu réduit puis agrandi par FSR 1 (ex. 0.67) ;
 //! - `--threshold PX` (défaut 2) : erreur tolérée ; `--volume PX` (défaut 4) : rayon à l'écran
 //!   sous lequel un arbre devient un volume ; `--no-occlusion` : arbres cachés dessinés ;
+//! - `--no-sky`, `--no-shadows` : mesure du coût du ciel (et du vent) et des ombres ;
 //! - `--no-vsync`, `--size LxH` (défaut 1920x1080) ;
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre).
 
@@ -40,6 +41,8 @@ struct Options {
     threshold: f32,
     volume: f32,
     occlusion: bool,
+    sky: bool,
+    shadows: bool,
     vsync: bool,
     size: (u32, u32),
     png: Option<String>,
@@ -55,6 +58,8 @@ fn options() -> Result<Options> {
         threshold: 2.0,
         volume: 4.0,
         occlusion: true,
+        sky: true,
+        shadows: true,
         vsync: true,
         size: (1920, 1080),
         png: None,
@@ -72,6 +77,8 @@ fn options() -> Result<Options> {
             "--threshold" => o.threshold = args.next().context("--threshold PX")?.parse()?,
             "--volume" => o.volume = args.next().context("--volume PX")?.parse()?,
             "--no-occlusion" => o.occlusion = false,
+            "--no-sky" => o.sky = false,
+            "--no-shadows" => o.shadows = false,
             "--no-vsync" => o.vsync = false,
             "--fsr" => o.fsr = Some(args.next().context("--fsr ECHELLE")?.parse()?),
             "--png" => o.png = Some(args.next().context("--png FICHIER")?),
@@ -82,7 +89,7 @@ fn options() -> Result<Options> {
             }
             other => anyhow::bail!(
                 "option inconnue « {other} » ; options : --trees N, --fly, --maille-distance M, --seconds S, \
-                 --threshold PX, --volume PX, --no-occlusion, --no-vsync, --size LxH, \
+                 --threshold PX, --volume PX, --no-occlusion, --no-sky, --no-shadows, --no-vsync, --size LxH, \
                  --png F, --fsr ECHELLE"
             ),
         }
@@ -200,7 +207,9 @@ fn frame<'a>(o: &Options, t: f32, ground: &'a [ModelInstance]) -> Frame3d<'a> {
         ..Sky::default()
     };
     f.light = sky.light();
-    f.sky = Some(sky);
+    f.light.shadows = o.shadows;
+    // Mesure : sans ciel, plus de vent non plus (il vient du ciel).
+    f.sky = o.sky.then_some(sky);
     f.post = PostSettings::preset(Quality::Low);
     if let Some(scale) = o.fsr {
         f.upscaling = Upscaling::fsr(scale);
