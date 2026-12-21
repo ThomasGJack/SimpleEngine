@@ -67,6 +67,11 @@ pub use three::{
     impostor_fade, joint_names, quantize_time, select_level,
 };
 pub use three::{
+    CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
+    MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, Myriade, MyriadeStats,
+    build_clusters, cluster_index, depth_slice,
+};
+pub use three::{
     CLUSTER_TRIANGLES, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster, MailleInstance,
     MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer, MailleSettings,
     MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere, ViewCounts,
