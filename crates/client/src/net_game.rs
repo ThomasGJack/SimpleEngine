@@ -682,6 +682,11 @@ impl NetApp {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        // GPU perdu (pilote réinitialisé, carte débranchée) : arrêt propre avec un message
+        // clair plutôt qu'un plantage au prochain appel wgpu.
+        if let Some(reason) = self.renderer.as_ref().and_then(|r| r.gpu().health.lost()) {
+            return Err(anyhow::anyhow!("{reason} ; relancez le jeu"));
+        }
         let now = Instant::now();
         let dt = (now - self.last_frame).min(Duration::from_millis(250));
         self.last_frame = now;

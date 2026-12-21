@@ -315,6 +315,18 @@ impl App {
         if let Err(e) = rendered {
             self.state.say(editor::state::Severity::Error, e);
         }
+        // GPU perdu (pilote réinitialisé, carte débranchée…) : plus aucun rendu possible.
+        // La scène part dans la sauvegarde automatique, proposée au prochain lancement.
+        if let Some(reason) = gfx.gpu.health.lost() {
+            if self.state.has_unsaved_changes() {
+                self.state.autosave_now();
+            }
+            eprintln!(
+                "{reason} ; modifications gardées dans la sauvegarde automatique, relancez l'éditeur"
+            );
+            event_loop.exit();
+            return;
+        }
         profiler.record_gpu(viewport.gpu_frame_ms());
         {
             let _s = profiler.scope("interface");

@@ -26,6 +26,7 @@ mod color_filter;
 mod error;
 mod filter;
 mod gpu;
+mod gpu_health;
 mod gpu_timer;
 pub mod ktx2;
 mod offscreen;
@@ -41,6 +42,7 @@ pub use color_filter::filter_image;
 pub use error::RenderError;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
+pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
 pub use offscreen::OffscreenRenderer;
 pub use perf_overlay::{
