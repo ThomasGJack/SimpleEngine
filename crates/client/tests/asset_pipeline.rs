@@ -21,6 +21,7 @@ fn pipeline_shrinks_demo_by_40_percent_and_game_still_runs() {
         out: root.join(out),
         steam: false,
         target: None,
+        platform: None,
         runtime: Some(PathBuf::from(env!("CARGO_BIN_EXE_client"))),
         workspace: workspace.clone(),
         optimize,
