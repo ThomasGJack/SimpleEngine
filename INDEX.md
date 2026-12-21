@@ -27,7 +27,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `ui` (paquet `se_ui`) | UI en jeu (taffy) | 7, 56, 64 | Phases 7 et 56 faites (widgets complets, écrans `.seui`, pile d'écrans `UiFlow`, liaisons ECS, thème Forge Doux) ; phase 64 : polices de secours CJK, accessibilité (taille du texte, contraste élevé, sous-titres) |
 | `i18n` (paquet `se_i18n`) | Localisation | 7, 64 | Phase 7 faite (clés, JSON par langue, secours, `{arguments}`) ; phase 64 : 10 langues, pluriels, formats, détection système, couverture, textes du moteur intégrés |
 | `net` (paquet `se_net`) | Protocole, réplication, prédiction, AOI | 8–9 | Phase 8 faite (renet2, handshake versionné, jetons de session, réplication des composants marqués, prédiction, interpolation, latence simulée) |
-| `web` (paquet `se_web`, wasm + rlib) | Toile : client navigateur (WebGPU, WebGL2 de secours ; WebTransport, WebSocket de secours) | 38 | Phase 38 faite (`WebSession`, rendu des joueurs, build `sebuild --web`) |
+| `web` (paquet `se_web`, wasm + rlib) | Toile : client navigateur (WebGPU, WebGL2 de secours ; WebTransport, WebSocket de secours) | 38 | Phase 38 partie 1 (`WebSession`, marqueurs des joueurs, build `sebuild --web`) |
 | `server` (paquet `server`, binaire) | Serveur headless autoritaire | 8 | Phase 8 faite (`.seserver`, scène répliquée, physique, 20 Hz) |
 | `client` (paquet `client`, binaire + bibliothèque) | Runtime du jeu | 2, 8 | Phase 2 : affiche une scène ou tourne en `--headless` ; phase 8 : mode multijoueur `--connect` |
 | `persist` (paquet `se_persist`) | PostgreSQL | 10, 29 | Fait : stockage des joueurs, sauvegarde par lots, branché sur le serveur ; phase 29 : objets du monde modifiable (`WorldStore`, table `world_objects`) |
