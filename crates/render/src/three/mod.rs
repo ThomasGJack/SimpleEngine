@@ -11,7 +11,9 @@
 //!
 //! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
 //! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
+//! Phase 71 : Myriade, milliers de lumières ombrées ([`MyriadeStats`], réglages [`Myriade`]).
 //! Phase 70 : Lueur, éclairage global dynamique ([`LueurStats`], réglages [`Lueur`]).
+//! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
 mod builtin;
@@ -23,9 +25,11 @@ mod light;
 mod lighting;
 mod lights_gpu;
 mod lueur;
+mod maille;
 mod massive;
 mod material;
 mod model;
+mod myriade;
 mod nature;
 mod post;
 mod raytrace;
@@ -57,20 +61,30 @@ pub use lueur::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, LueurCascade, LueurLayout, LueurStats, MeshField,
 };
+pub use maille::{
+    CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
+    MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
+    projected_error, rock_mesh,
+};
 pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
     ScatterInstance, ScatterSettings,
 };
 pub use material::{MaterialOverride, ShaderId, ShadingModel, SurfacePattern};
 pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
+pub use myriade::{
+    CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
+    MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, MyriadeStats, build_clusters,
+    cluster_index, depth_slice,
+};
 pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
     sun_transmittance,
 };
 pub use post::{
     AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
-    Lueur, LueurMode, MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows,
-    SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality, Reflections, ShadowFilter,
+    Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
 };
 pub use raytrace::PathTraceSettings;
 pub use renderer::{

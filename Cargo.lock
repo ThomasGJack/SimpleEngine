@@ -2775,6 +2775,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam 0.34.3",
+ "se_community",
+ "se_core",
+ "se_lobby",
+ "se_render",
+ "se_ui",
+ "serde",
+ "serde_json",
+ "winit",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4811,6 +4827,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_community"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "se_core"
 version = "0.1.0"
 dependencies = [
@@ -4975,6 +5001,7 @@ dependencies = [
  "se_character",
  "se_cine",
  "se_command",
+ "se_community",
  "se_core",
  "se_debug",
  "se_deploy",
@@ -4992,6 +5019,7 @@ dependencies = [
  "se_resources",
  "se_script",
  "se_shader",
+ "se_store",
  "se_terrain",
  "se_tilemap",
  "se_ui",
@@ -5226,6 +5254,20 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+]
+
+[[package]]
+name = "se_store"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_gameplay",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
