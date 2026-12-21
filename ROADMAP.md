@@ -439,6 +439,7 @@ Principes communs au bloc :
 ### [ ] Phase 84 — Immersion (VR / XR)
 - **Livrables :** OpenXR (Steam Frame et autres casques), rendu stéréo, suivi tête et mains, manettes branchées sur les actions `se_input`, saisie à la main, options de confort (téléportation, vignette).
 - **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
+- **État :** partie 1 faite (crate `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau ; critère validé avec un casque simulé). Reste : runtime OpenXR et affichage dans un vrai casque, à tester sur matériel.
 
 ### [ ] Phase 85 — Sillage (enregistrements de trajets)
 - **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
@@ -448,7 +449,7 @@ Principes communs au bloc :
 
 *(Ajouté le 21 décembre 2026, validé par le mainteneur d'après le questionnaire mods. Un jeu SE est livré compilé : seul ce que son créateur marque « moddable » est lisible et modifiable. Les mods sont désactivés par défaut. Une ressource se recharge à chaud ; un mod est chargé au démarrage, et sa mise à jour sur un serveur passe par le niveau 3. Les deux se téléchargent à la connexion.)*
 
-### [ ] Phase 86 — Greffe 1 : kit de mod et format .semod
+### [x] Phase 86 — Greffe 1 : kit de mod et format .semod
 - **Livrables :** section `[mods]` du `.seproj` (`enabled = false` par défaut, liste de ce qui est ouvert) ; case « moddable » dans l'éditeur sur composants, prefabs, tables de données, assets et hooks (aussi par MCP) ; **kit de mod** exporté au build à côté du `.sepak` (schémas, hooks, assets remplaçables, doc générée) et ouverture du jeu dans l'éditeur à travers ce kit ; format `.semod` (manifeste TOML `mod.toml` : id, auteurs, version semver, licence, tags, compatibilité jeu et moteur, dépendances, permissions, côté client/serveur, signature) installé dans `mods/` ; système de fichiers virtuel en couches (le `.sepak` reste intact, remplacement par chemin seulement pour les assets marqués remplaçables) ; patchs de données JSON Merge Patch (RFC 7386, tableaux fusionnés par `id`), JSON Patch (RFC 6902) en option, conflits détectés et nommés.
 - **Validé si :** une voiture ajoutée et une texture remplacée par un mod tournent dans le jeu de démo compilé sans toucher au `.sepak`, et un asset non moddable est refusé avec un message clair.
 

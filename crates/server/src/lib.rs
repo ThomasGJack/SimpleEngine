@@ -89,6 +89,8 @@ pub struct GameServer {
     pub admin: ServerAdmin,
     /// Monde modifiable par les joueurs (phase 29) : sauvegarde et bots bâtisseurs.
     pub building: BuildingState,
+    /// Phase 84 : joueurs VR (poses validées, saisies, dons, téléportations).
+    pub xr: se_xr::XrServer,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -221,6 +223,11 @@ impl GameServer {
             replication.add(name, &engine.registry)?;
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
+        // Phase 84 : joueurs VR (tête et mains) et objets tenus, décidés par le serveur.
+        se_xr::register_xr_components(&mut engine.registry)?;
+        for name in se_xr::XR_REPLICATED {
+            replication.add(name, &engine.registry)?;
+        }
         let mut net = NetServer::bind(config, replication)?;
         se_vehicle::install_net_server(&mut net);
         net.set_join_filter(admin.join_filter());
@@ -244,6 +251,7 @@ impl GameServer {
             registrar: None,
             admin,
             building,
+            xr: se_xr::XrServer::default(),
             next_tick: now,
             last_receive: now,
         })
@@ -270,6 +278,12 @@ impl GameServer {
         {
             let _s = profiler.scope("entrées");
             self.net.apply_inputs(&mut self.engine.world, step);
+            self.xr.tick(&mut self.net, &mut self.engine.world);
+            for event in self.xr.drain_events() {
+                if let se_xr::XrEvent::Rejected { player, reason } = event {
+                    eprintln!("VR : joueur {player} : {reason}");
+                }
+            }
             equip_3d_avatars(&mut self.engine.world);
         }
         {
