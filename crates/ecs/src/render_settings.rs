@@ -246,6 +246,12 @@ overrides!(
         point_shadows: bool,
         /// Côté d'une face d'ombre ponctuelle, en pixels.
         point_resolution: u32,
+        /// Ombres en cache (phase 95) : cartes inchangées non redessinées.
+        cache: bool,
+        /// Cascades lointaines redessinées une image sur N (1 à 8).
+        far_cascade_interval: u32,
+        /// Faces d'ombre ponctuelles redessinées au plus par image (0 = sans limite).
+        point_faces_per_frame: u32,
     }
 );
 

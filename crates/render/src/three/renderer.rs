@@ -11,8 +11,8 @@ use super::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use super::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
 use super::hlod::{self, HlodCache, HlodSource};
 use super::lighting::{
-    self, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
-    ProbeGrid, ReflectionProbe,
+    self, CascadeAnchors, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
+    PointLight, ProbeGrid, ReflectionProbe,
 };
 use super::lights_gpu::{
     DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture, LightsUniform,
@@ -35,6 +35,9 @@ use super::profile::{CpuTimer, GpuTimer, PassTime, RenderProfile};
 use super::raytrace::{
     GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, PathTraceSettings, PathTracer,
     RayTracer, RayTracingStats, RtFrame, TraceInstance, TraceView,
+};
+use super::shadow_cache::{
+    CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
 };
 use super::upscale::{UpscaleMode, Upscaler, Upscaling};
 use super::{
@@ -486,11 +489,21 @@ pub struct Renderer3d {
     cull_grid: CullGrid,
     /// Phase 91 : avertissement « tampon d'instances plein » déjà affiché.
     warned_instances: bool,
+    /// Phase 95 : cartes d'ombre gardées d'une image à l'autre.
+    shadow_cache: ShadowCache,
+    /// Phase 95 : centres des cascades lointaines stabilisées.
+    cascade_anchors: CascadeAnchors,
+    /// Phase 95 : lumière (position, portée) de chaque emplacement d'ombre ponctuelle à
+    /// l'image précédente (une lumière garde son emplacement, donc son cache).
+    point_slots: [Option<(Vec3, f32)>; MAX_SHADOWED_POINT_LIGHTS],
 }
 
 /// Phase 91 — Tamis : groupes de dessin de chaque vue, après le tri.
 #[derive(Default)]
 struct CulledViews {
+    /// Phase 95 : cartes d'ombre gardées de l'image précédente (emplacement → matrice
+    /// avec laquelle elles ont été dessinées) : pas de passe cette image.
+    reused: HashMap<u32, Mat4>,
     /// Caméra principale.
     main: Vec<DrawGroup>,
     /// Passes d'ombre, par emplacement (cascades puis faces des lumières ponctuelles).
@@ -560,6 +573,76 @@ enum ViewKind {
     Main,
     Shadow,
     Capture,
+}
+
+/// Phase 95 — Tamis : lumières ponctuelles qui reçoivent une carte d'ombre, avec leur
+/// importance (1 = la plus proche, 0 = la plus lointaine) ; l'emplacement est l'indice dans
+/// la liste. Seules les lumières dont la sphère d'influence touche le champ de la caméra
+/// comptent ; les plus proches gagnent ; une lumière déjà ombrée garde son emplacement
+/// (`slots`, mis à jour), donc sa carte en cache.
+fn select_shadowed_lights(
+    points: &[(usize, &PointLight)],
+    (eye, camera): (Vec3, &Frustum),
+    max_maps: usize,
+    slots: &mut [Option<(Vec3, f32)>; MAX_SHADOWED_POINT_LIGHTS],
+) -> Vec<(usize, f32)> {
+    let mut candidates: Vec<(usize, f32)> = points
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, p))| {
+            p.shadows && camera.sphere(p.position, p.range) != super::cull::Side::Outside
+        })
+        .map(|(i, (_, p))| (i, (p.position.distance(eye) - p.range).max(0.0)))
+        .collect();
+    candidates.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    candidates.truncate(max_maps.min(MAX_SHADOWED_POINT_LIGHTS));
+    let n = candidates.len();
+    let importance = |rank: usize| {
+        if n <= 1 {
+            1.0
+        } else {
+            1.0 - rank as f32 / (n - 1) as f32
+        }
+    };
+    let same = |p: &PointLight, (pos, range): (Vec3, f32)| {
+        p.position.distance(pos) < 1e-3 && (p.range - range).abs() < 1e-3
+    };
+    let mut out: Vec<Option<(usize, f32)>> = vec![None; n];
+    let mut free: Vec<usize> = Vec::new();
+    let mut placed = vec![false; n];
+    // Lumières qui gardent leur emplacement.
+    for (slot, out_slot) in out.iter_mut().enumerate() {
+        let Some(prev) = slots[slot] else {
+            free.push(slot);
+            continue;
+        };
+        match candidates
+            .iter()
+            .enumerate()
+            .find(|(k, (i, _))| !placed[*k] && same(points[*i].1, prev))
+        {
+            Some((k, &(i, _))) => {
+                placed[k] = true;
+                *out_slot = Some((i, importance(k)));
+            }
+            None => free.push(slot),
+        }
+    }
+    // Les autres prennent les emplacements libres.
+    let mut free = free.into_iter();
+    for (k, &(i, _)) in candidates.iter().enumerate() {
+        if !placed[k]
+            && let Some(slot) = free.next()
+        {
+            out[slot] = Some((i, importance(k)));
+        }
+    }
+    let out: Vec<(usize, f32)> = out.into_iter().flatten().collect();
+    *slots = [None; MAX_SHADOWED_POINT_LIGHTS];
+    for (slot, &(i, _)) in out.iter().enumerate() {
+        slots[slot] = Some((points[i].1.position, points[i].1.range));
+    }
+    out
 }
 
 /// Clé de tri des instances : opaques puis transparentes, par shader, contour, modèle.
@@ -1331,6 +1414,12 @@ struct LightingPlan {
     last_cascade: Mat4,
     /// (couche de la carte des lumières ponctuelles, emplacement de la matrice).
     point_passes: Vec<(u32, u32)>,
+    /// Phase 95 : (centre, demi-côté) de chaque cascade, première cascade lointaine.
+    cascade_info: Vec<(Vec3, f32)>,
+    far_from: usize,
+    /// Phase 95 : (position, portée, importance 0..1) de chaque lumière ombrée, par
+    /// emplacement.
+    point_info: Vec<(Vec3, f32, f32)>,
     gi_on: bool,
     /// Sondes à recapturer, triées.
     gi_probes: Vec<u32>,
@@ -1890,6 +1979,9 @@ impl Renderer3d {
             profile: RenderProfile::default(),
             cull_grid: CullGrid::default(),
             warned_instances: false,
+            shadow_cache: ShadowCache::default(),
+            cascade_anchors: CascadeAnchors::default(),
+            point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
             myriade,
             myriade_stats: MyriadeStats::default(),
         })
@@ -2713,7 +2805,7 @@ impl Renderer3d {
         ));
 
         // Phase 20 : cascades, lumières ponctuelles, sondes de GI et de réflexion.
-        let plan = self.plan_lighting(
+        let mut plan = self.plan_lighting(
             gpu,
             frame,
             &settings,
@@ -2889,10 +2981,7 @@ impl Renderer3d {
             }
         }
         views.sort_by_key(|(slot, _)| *slot);
-        write_slots(&gpu.queue, &self.view_buffer, &views);
         write_slots(&gpu.queue, &self.shadow_buffer, &plan.shadow_views);
-        gpu.queue
-            .write_buffer(&self.lights_buffer, 0, bytemuck::bytes_of(&plan.uniform));
 
         cpu.mark("plan d'éclairage et vues");
         // Phase 91 — Tamis : instances utiles à chaque vue, puis tampon d'instances.
@@ -2902,12 +2991,17 @@ impl Renderer3d {
             gpu,
             frame,
             (&order, &keys, &spheres),
-            &settings,
+            (&settings, &plan, crowd_shadows),
             &cull_views,
         );
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
+        // Phase 95 : une carte gardée se lit avec la matrice qui l'a dessinée.
+        Self::apply_reused_shadows(&mut plan, &culled.reused, &mut views);
+        write_slots(&gpu.queue, &self.view_buffer, &views);
+        gpu.queue
+            .write_buffer(&self.lights_buffer, 0, bytemuck::bytes_of(&plan.uniform));
         self.timer.mark(encoder, "préparation (CPU → GPU)");
         cpu.mark("tri par vue, poses et envoi des instances");
 
@@ -3212,13 +3306,30 @@ impl Renderer3d {
 
         // Soleil : cascades.
         let sun_on = sh.enabled && light.shadows && !empty && light.intensity > 0.0;
+        // Phase 95 : cascades stabilisées (agrandies de 20 %, centre gardé tant que la vue
+        // y tient) pour que leur carte puisse rester en cache ; les lointaines peuvent en
+        // plus attendre quelques images (`far_cascade_interval`).
+        let far_from = match sh.cascades {
+            0 | 1 => MAX_CASCADES,
+            2 => 1,
+            _ => 2,
+        };
+        if sh.cache {
+            // Seule la première cascade suit la caméra au texel près : les autres sont
+            // stabilisées (une caméra qui marche ne redessine que la plus proche).
+            self.cascade_anchors.from = far_from.min(1);
+            self.cascade_anchors.margin = 1.2;
+        } else {
+            self.cascade_anchors = CascadeAnchors::default();
+        }
         let cascades = if sun_on {
-            lighting::cascades(
+            lighting::cascades_anchored(
                 &frame.camera,
                 aspect,
                 sun_dir,
                 (sh.distance, sh.cascades as usize, sh.resolution),
                 radius,
+                &mut self.cascade_anchors,
             )
         } else {
             Vec::new()
@@ -3232,6 +3343,7 @@ impl Renderer3d {
             self.sun_shadows =
                 DepthArray::new(device, "se_render.sun_shadows", sun_size.0, sun_size.1);
             self.groups_dirty = true;
+            self.shadow_cache.clear();
         }
 
         // Lumières ponctuelles : les premières avec `shadows` reçoivent une cubemap d'ombre.
@@ -3265,17 +3377,28 @@ impl Renderer3d {
             4
         };
         let point_shadows_on = sh.enabled && sh.point_shadows && !empty;
-        let mut shadowed: Vec<usize> = Vec::new();
-        let mut shadow_mapped: Vec<usize> = Vec::new();
+        // Phase 95 : les lumières ombrées sont choisies par importance (les plus proches
+        // de la caméra, parmi celles qui touchent le champ), et gardent leur emplacement.
+        let shadowed = if point_shadows_on {
+            let camera_frustum =
+                Frustum::from_view_proj(frame.camera.projection(aspect) * frame.camera.view());
+            select_shadowed_lights(
+                &points,
+                (frame.camera.position, &camera_frustum),
+                max_maps,
+                &mut self.point_slots,
+            )
+        } else {
+            self.point_slots = [None; MAX_SHADOWED_POINT_LIGHTS];
+            Vec::new()
+        };
+        let shadow_mapped: Vec<usize> = shadowed.iter().map(|&(i, _)| points[i].0).collect();
         let mut raw_points = [PointLightRaw::default(); MAX_POINT_LIGHTS];
-        for (i, (original, p)) in points.iter().enumerate() {
-            let slot = if point_shadows_on && p.shadows && shadowed.len() < max_maps {
-                shadowed.push(i);
-                shadow_mapped.push(*original);
-                (shadowed.len() - 1) as f32
-            } else {
-                -1.0
-            };
+        for (i, (_, p)) in points.iter().enumerate() {
+            let slot = shadowed
+                .iter()
+                .position(|&(index, _)| index == i)
+                .map_or(-1.0, |slot| slot as f32);
             raw_points[i] = PointLightRaw {
                 pos_range: p.position.extend(p.range).to_array(),
                 color_shadow: (p.color * p.intensity).extend(slot).to_array(),
@@ -3294,6 +3417,7 @@ impl Renderer3d {
                 point_size.1,
             );
             self.groups_dirty = true;
+            self.shadow_cache.clear();
         }
         let mut point_vp = [[[0.0; 4]; 4]; MAX_SHADOWED_POINT_LIGHTS * 6];
         let mut shadow_views: Vec<(u32, [[f32; 4]; 4])> = cascades
@@ -3302,8 +3426,10 @@ impl Renderer3d {
             .map(|(i, c)| (i as u32, c.view_proj.to_cols_array_2d()))
             .collect();
         let mut point_passes = Vec::new();
-        for (slot, &index) in shadowed.iter().enumerate() {
+        let mut point_info = Vec::with_capacity(shadowed.len());
+        for (slot, &(index, priority)) in shadowed.iter().enumerate() {
             let p = points[index].1;
+            point_info.push((p.position, p.range, priority));
             for (face, vp) in lighting::point_faces(p.position, p.range)
                 .iter()
                 .enumerate()
@@ -3462,6 +3588,9 @@ impl Renderer3d {
             cascade_count: cascades.len() as u32,
             last_cascade: cascades.last().map_or(Mat4::IDENTITY, |c| c.view_proj),
             point_passes,
+            cascade_info: cascades.iter().map(|c| (c.center, c.radius)).collect(),
+            far_from,
+            point_info,
             gi_on: grid.is_some(),
             gi_probes,
             gi_blend,
@@ -3572,7 +3701,7 @@ impl Renderer3d {
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
         (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
-        settings: &PostSettings,
+        (settings, plan, crowd_shadows): (&PostSettings, &LightingPlan, bool),
         views: &[CullView],
     ) -> CulledViews {
         let cull = settings.culling.enabled;
@@ -3636,10 +3765,25 @@ impl Renderer3d {
         gpu.queue
             .write_buffer(&self.overrides, 0, bytemuck::cast_slice(&overrides));
 
+        // Phase 95 : cartes d'ombre inchangées gardées de l'image précédente.
+        let reused = self.decide_shadows(
+            frame,
+            (order, &base, &slot_of),
+            (&lists, views),
+            (settings, plan, crowd_shadows),
+        );
         // Un segment par vue dans le tampon d'instances.
-        let total: usize = lists.iter().map(|(l, _)| l.len()).sum();
+        let total: usize = lists
+            .iter()
+            .zip(views)
+            .filter(|(_, v)| !reused.contains_key(&v.slot) || v.kind != ViewKind::Shadow)
+            .map(|((l, _), _)| l.len())
+            .sum();
         let mut raw: Vec<InstanceRaw> = Vec::with_capacity(total);
-        let mut culled = CulledViews::default();
+        let mut culled = CulledViews {
+            reused,
+            ..CulledViews::default()
+        };
         let mut profile = RenderProfile {
             instances: order.len() as u32,
             hlod_cells: self.hlod_stats.0,
@@ -3659,6 +3803,9 @@ impl Renderer3d {
                 break;
             };
             let counts = *counts;
+            if v.kind == ViewKind::Shadow && culled.reused.contains_key(&v.slot) {
+                continue;
+            }
             if v.kind == ViewKind::Main {
                 sort_by_depth(keys, spheres, frame.camera.position, list);
             }
@@ -3734,6 +3881,10 @@ impl Renderer3d {
             }
         }
         profile.views = views.len() as u32;
+        let cache = self.shadow_cache.counts;
+        profile.shadow_maps_rendered = cache.rendered;
+        profile.shadow_maps_reused = cache.reused;
+        profile.shadow_maps_deferred = cache.deferred;
         if raw.len() > self.instance_capacity {
             self.instance_capacity = raw.len().next_power_of_two();
             self.instances = Self::create_instance_buffer(&gpu.device, self.instance_capacity);
@@ -3744,6 +3895,124 @@ impl Renderer3d {
         }
         self.profile = profile;
         culled
+    }
+
+    /// Phase 95 — Tamis : signature de chaque carte d'ombre (matrice, modèles et positions
+    /// des objets dessinés) et décision du cache. Renvoie les cartes gardées de l'image
+    /// précédente avec la matrice qui les a dessinées.
+    fn decide_shadows(
+        &mut self,
+        frame: &Frame3d<'_>,
+        (order, base, slot_of): (&[&ModelInstance], &[InstanceRaw], &[u32]),
+        (lists, views): (&[(Vec<u32>, ViewCounts)], &[CullView]),
+        (settings, plan, crowd_shadows): (&PostSettings, &LightingPlan, bool),
+    ) -> HashMap<u32, Mat4> {
+        let sh = &settings.shadows;
+        let shadow_views: Vec<usize> = (0..views.len())
+            .filter(|&v| views[v].kind == ViewKind::Shadow)
+            .collect();
+        if shadow_views.is_empty() {
+            self.shadow_cache.counts = Default::default();
+            return HashMap::new();
+        }
+        let models = &self.models;
+        let signatures: Vec<Option<u64>> = par_map(shadow_views.len(), |k| {
+            let v = shadow_views[k];
+            let slot = views[v].slot;
+            if slot < plan.cascade_count && crowd_shadows {
+                return None; // foule animée dans les cascades
+            }
+            let mut sig = Signature::default();
+            for &i in &lists[v].0 {
+                let instance = order[i as usize];
+                let animated = instance.morph_weights.is_some()
+                    || models
+                        .get(instance.model.0 as usize)
+                        .is_some_and(|m| m.skeleton.is_some());
+                if animated {
+                    return None;
+                }
+                sig.add(instance.model.0);
+                sig.add_matrix(&base[slot_of[i as usize] as usize].model);
+            }
+            Some(sig.finish())
+        });
+        let requests: Vec<ShadowRequest> = shadow_views
+            .iter()
+            .zip(&signatures)
+            .filter_map(|(&v, &signature)| {
+                let slot = views[v].slot;
+                let (_, cols) = plan.shadow_views.iter().find(|(s, _)| *s == slot)?;
+                let kind = if slot < plan.cascade_count {
+                    let (center, radius) = *plan.cascade_info.get(slot as usize)?;
+                    ShadowKind::Cascade {
+                        index: slot as usize,
+                        center,
+                        radius,
+                    }
+                } else {
+                    let layer = plan.point_passes.iter().find(|(_, s)| *s == slot)?.0;
+                    let (position, range, priority) = *plan.point_info.get(layer as usize / 6)?;
+                    ShadowKind::PointFace {
+                        priority,
+                        position,
+                        range,
+                    }
+                };
+                Some(ShadowRequest {
+                    slot,
+                    kind,
+                    view_proj: Mat4::from_cols_array_2d(cols),
+                    signature,
+                })
+            })
+            .collect();
+        let policy = CachePolicy {
+            enabled: sh.cache,
+            far_from: plan.far_from,
+            far_interval: sh.far_cascade_interval,
+            point_faces_per_frame: sh.point_faces_per_frame,
+        };
+        let decisions = self
+            .shadow_cache
+            .decide(&requests, policy, frame.continuous);
+        requests
+            .iter()
+            .zip(decisions)
+            .filter_map(|(r, d)| match d {
+                ShadowDecision::Reuse(m) => Some((r.slot, m)),
+                ShadowDecision::Render => None,
+            })
+            .collect()
+    }
+
+    /// Phase 95 : remplace dans l'uniforme des lumières (et dans les vues, pour la
+    /// dernière cascade) la matrice des cartes gardées par celle qui les a dessinées.
+    fn apply_reused_shadows(
+        plan: &mut LightingPlan,
+        reused: &HashMap<u32, Mat4>,
+        views: &mut [(u32, SceneUniform)],
+    ) {
+        if reused.is_empty() {
+            return;
+        }
+        for (&slot, m) in reused {
+            let cols = m.to_cols_array_2d();
+            if slot < plan.cascade_count {
+                plan.uniform.cascade_vp[slot as usize] = cols;
+                if slot + 1 == plan.cascade_count {
+                    plan.last_cascade = *m;
+                }
+            } else if let Some(&(layer, _)) = plan.point_passes.iter().find(|(_, s)| *s == slot)
+                && let Some(vp) = plan.uniform.point_vp.get_mut(layer as usize)
+            {
+                *vp = cols;
+            }
+        }
+        let last = plan.last_cascade.to_cols_array_2d();
+        for (_, v) in views.iter_mut() {
+            v.light_view_proj = last;
+        }
     }
 
     /// Phase 92 : HLOD. Met à jour les carrés (signature, stabilité), fusionne au plus
@@ -4170,6 +4439,9 @@ impl Renderer3d {
             .iter()
             .map(|&(layer, slot)| (&self.point_shadows.layer_views[layer as usize], slot, false));
         for (view, slot, is_sun) in sun.chain(points) {
+            if culled.reused.contains_key(&slot) {
+                continue;
+            }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("se_render.shadow_pass"),
                 color_attachments: &[],
@@ -5000,5 +5272,36 @@ mod tests {
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
         assert!(std::mem::size_of::<SceneUniform>() as u64 <= SLOT_STRIDE);
         assert_eq!(std::mem::size_of::<MorphInfo>(), 272);
+    }
+
+    #[test]
+    fn shadowed_lights_keep_their_slot_and_nearest_win() {
+        let light = |x: f32| PointLight {
+            position: Vec3::new(x, 2.0, 0.0),
+            range: 5.0,
+            ..PointLight::default()
+        };
+        let camera = Camera3d::look_at(Vec3::new(0.0, 5.0, 60.0), Vec3::ZERO);
+        let frustum = Frustum::from_view_proj(camera.projection(1.0) * camera.view());
+        let mut slots = [None; MAX_SHADOWED_POINT_LIGHTS];
+        let all: Vec<PointLight> = [-25.0, -10.0, 0.0, 10.0, 20.0].map(light).to_vec();
+        let refs: Vec<(usize, &PointLight)> = all.iter().enumerate().collect();
+        let first = select_shadowed_lights(&refs, (camera.position, &frustum), 4, &mut slots);
+        assert_eq!(first.len(), 4);
+        // La plus proche (x = 0) a l'importance maximale ; la plus lointaine (x = −25)
+        // est laissée sans ombre.
+        assert!(first.iter().any(|&(i, p)| i == 2 && (p - 1.0).abs() < 1e-6));
+        assert!(!first.iter().any(|&(i, _)| i == 0));
+        // Liste réordonnée : chaque lumière garde son emplacement.
+        let mut shuffled = refs.clone();
+        shuffled.reverse();
+        let second = select_shadowed_lights(&shuffled, (camera.position, &frustum), 4, &mut slots);
+        for (slot, &(i, _)) in first.iter().enumerate() {
+            let (j, _) = second[slot];
+            assert_eq!(
+                refs[i].1.position, shuffled[j].1.position,
+                "emplacement {slot}"
+            );
+        }
     }
 }

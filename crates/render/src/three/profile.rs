@@ -61,6 +61,13 @@ pub struct RenderProfile {
     pub capture_culled: u32,
     /// Vues dessinées (caméra, cascades, faces de lumières et de sondes).
     pub views: u32,
+    /// Phase 95 : cartes d'ombre redessinées cette image.
+    pub shadow_maps_rendered: u32,
+    /// Phase 95 : cartes d'ombre gardées de l'image précédente (rien n'a changé).
+    pub shadow_maps_reused: u32,
+    /// Phase 95 : cartes d'ombre qui ont changé mais attendent une image suivante
+    /// (cascade lointaine, budget des lumières ponctuelles).
+    pub shadow_maps_deferred: u32,
     /// Appels de dessin de la passe principale (objets classiques).
     pub draw_calls: u32,
     /// Triangles de la passe principale (objets classiques).
@@ -83,7 +90,7 @@ impl RenderProfile {
     #[must_use]
     pub fn summary(&self) -> String {
         let mut s = format!(
-            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}), ombres {} (écartés {}), sondes {} (écartés {}), {} vues, {} appels, {} triangles, HLOD {} carrés pour {} objets",
+            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}), ombres {} (écartés {}), cartes d'ombre {} redessinées / {} en cache / {} différées, sondes {} (écartés {}), {} vues, {} appels, {} triangles, HLOD {} carrés pour {} objets",
             self.cpu_ms,
             if self.gpu_timing {
                 format!("{:.2} ms", self.gpu_ms)
@@ -97,6 +104,9 @@ impl RenderProfile {
             self.main_lod,
             self.shadow_drawn,
             self.shadow_culled,
+            self.shadow_maps_rendered,
+            self.shadow_maps_reused,
+            self.shadow_maps_deferred,
             self.capture_drawn,
             self.capture_culled,
             self.views,

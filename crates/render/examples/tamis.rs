@@ -5,7 +5,8 @@
 //! [--objects N] [--low|--high] [--size 1920x1080] [--fsr 0.67] [--no-cull]
 //! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]
 //! [--ultra] [--taau 0.67] [--aa none|fxaa|smaa|taa] [--full-res-effects] [--unfused]
-//! [--detail] [--no-lod] [--no-hlod] [--no-early] [--no-spread] [--latency N]`
+//! [--detail] [--no-lod] [--no-hlod] [--no-early] [--no-spread] [--latency N]
+//! [--no-shadow-cache] [--walk] [--movers N]`
 //!
 //! Phase 96 : `--taau` rend la scène plus petite et l'agrandit par la TAA (upscaling
 //! temporel) ; `--full-res-effects` remet SSAO et SSR en pleine résolution et `--unfused`
@@ -25,6 +26,9 @@
 //!   jour toutes les cascades de Lueur à chaque image ; `--latency N` garde N images en
 //!   vol comme un jeu (sans : attente du GPU après chaque image, temps de bout en bout).
 //!   Le temps de chaque image donne la médiane, le 99ᵉ centile et les saccades.
+//! - Phase 95 : `--no-shadow-cache` redessine toutes les cartes d'ombre à chaque image
+//!   (référence « avant ») ; `--walk` fait marcher la caméra (1,5 m/s à 60 images/s, en
+//!   tournant lentement) ; `--movers N` fait bouger N petits objets à chaque image.
 
 use std::time::Instant;
 
@@ -259,6 +263,9 @@ fn main() -> Result<()> {
             other => anyhow::bail!("AA « {other} » inconnu, valeurs : none, fxaa, smaa, taa"),
         };
     }
+    if has("--no-shadow-cache") {
+        post.shadows.cache = false;
+    }
     if has("--no-lod") {
         post.culling.lod_error_px = 0.0;
     }
@@ -318,6 +325,12 @@ fn main() -> Result<()> {
         (None, Some(s)) => Upscaling::temporal(s.parse().context("--taau attend une échelle")?),
         (None, None) => Upscaling::default(),
     };
+    let walk = has("--walk");
+    let movers: usize = value("--movers")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+        .min(instances.len().saturating_sub(1));
+    let mut moving = instances.clone();
     let mut frame = Frame3d {
         post,
         upscaling,
@@ -359,8 +372,25 @@ fn main() -> Result<()> {
     let mut in_flight = std::collections::VecDeque::new();
     let begin = Instant::now();
     let mut last = begin;
-    for _ in 0..frames {
-        renderer.draw_3d(&frame)?;
+    for step in 0..frames {
+        let t = step as f32 / 60.0;
+        let mut cam = camera;
+        if walk {
+            let yaw = Quat::from_rotation_y(t * 0.15);
+            let forward = yaw * (camera.target - camera.position);
+            cam.position = camera.position + forward.normalize_or_zero() * (1.5 * t);
+            cam.target = cam.position + forward;
+        }
+        for (k, m) in moving.iter_mut().enumerate().skip(1).take(movers) {
+            let dx = (t * 2.0 + k as f32).sin() * 0.05;
+            m.transform = Mat4::from_translation(Vec3::new(dx, 0.0, 0.0)) * m.transform;
+        }
+        let f = Frame3d {
+            camera: cam,
+            instances: if movers > 0 { &moving } else { &instances },
+            ..frame.clone()
+        };
+        renderer.draw_3d(&f)?;
         if latency == 0 {
             renderer.gpu().wait_idle()?;
         } else {
@@ -386,7 +416,7 @@ fn main() -> Result<()> {
     let (gpu, r3d) = renderer.gpu_and_renderer_3d()?;
     let profile = r3d.collect_profile(gpu).clone();
     println!(
-        "{summary} — scène {scene}, {} objets, {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, culling {} : {ms:.2} ms par image ({:.1} FPS)",
+        "{summary} — scène {scene}, {} objets, {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, culling {}, cache d'ombres {}{}{} : {ms:.2} ms par image ({:.1} FPS)",
         instances.len(),
         if continuous {
             "images continues"
@@ -397,6 +427,17 @@ fn main() -> Result<()> {
             "actif"
         } else {
             "coupé"
+        },
+        if frame.post.shadows.cache {
+            "actif"
+        } else {
+            "coupé"
+        },
+        if walk { ", caméra qui marche" } else { "" },
+        if movers > 0 {
+            format!(", {movers} objets qui bougent")
+        } else {
+            String::new()
         },
         1000.0 / ms
     );
