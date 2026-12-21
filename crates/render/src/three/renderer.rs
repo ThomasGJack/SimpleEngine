@@ -10,6 +10,7 @@ use super::budget::{BudgetController, apply_level, far_update_period};
 use super::crowd_gpu::CrowdRenderer;
 use super::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use super::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
+use super::hlod::{self, HlodCache, HlodSource};
 use super::lighting::{
     self, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
     ProbeGrid, ReflectionProbe,
@@ -20,8 +21,9 @@ use super::lights_gpu::{
     fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer, write_slots,
 };
 use super::lueur::{self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats};
-use super::material::{MaterialOverride, OverrideGpu, ShaderId};
+use super::material::{MaterialOverride, OverrideGpu, ShaderId, ShadingModel, SurfacePattern};
 use super::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
+use super::simplify::{LodBuild, build_lods};
 
 use super::maille::{MailleRenderer, MailleView};
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
@@ -242,14 +244,62 @@ struct GpuMesh {
     base_color: [f32; 4],
 }
 
+/// Phase 92 : niveau de détail simplifié d'un modèle (maillages statiques seulement).
+struct GpuLod {
+    meshes: Vec<GpuMesh>,
+    /// Écart avec le modèle complet, en mètres dans le repère du modèle.
+    error: f32,
+}
+
 struct GpuModel {
     meshes: Vec<GpuMesh>,
+    /// Niveaux de détail simplifiés, du plus fin au plus grossier (phase 92).
+    lods: Vec<GpuLod>,
+    /// Demi-diagonale de la boîte du modèle (passage du rayon d'une instance à son échelle).
+    radius: f32,
+    /// Géométrie apportée aux HLOD (`None` : modèle animé, trop lourd ou déjà fusionné).
+    hlod_source: Option<HlodSource>,
     morph_names: Vec<String>,
     materials: Vec<wgpu::BindGroup>,
     bounds: (Vec3, Vec3),
     skeleton: Option<Skeleton>,
     /// Textures du modèle (vides quand il est déchargé, phase 94).
     textures: Vec<wgpu::Texture>,
+}
+
+/// Sorte de modèle envoyé au GPU.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UploadKind {
+    /// Modèle chargé par le jeu.
+    Normal,
+    /// Carré fusionné (HLOD), dans l'emplacement donné s'il y en a un.
+    Hlod(Option<ModelId>),
+}
+
+impl GpuModel {
+    /// Maillages du niveau `lod` (0 = modèle complet).
+    fn level(&self, lod: u8) -> &[GpuMesh] {
+        match lod.checked_sub(1) {
+            Some(i) => self
+                .lods
+                .get(usize::from(i))
+                .map_or(&self.meshes[..], |l| &l.meshes[..]),
+            None => &self.meshes,
+        }
+    }
+
+    /// Niveau le plus simple dont l'écart reste sous `tolerance` (même unité que
+    /// `error_scale` × l'écart en mètres du modèle).
+    fn pick_lod(&self, error_scale: f32, tolerance: f32) -> u8 {
+        let mut lod = 0;
+        for (i, level) in self.lods.iter().enumerate() {
+            if level.error * error_scale > tolerance {
+                break;
+            }
+            lod = i as u8 + 1;
+        }
+        lod
+    }
 }
 
 /// Pipelines PBR d'un shader (celui du moteur ou un shader de matériau personnalisé).
@@ -300,6 +350,8 @@ struct DrawGroup {
     shader: Option<ShaderId>,
     transparent: bool,
     outline: bool,
+    /// Niveau de détail (0 = modèle complet, phase 92).
+    lod: u8,
     range: std::ops::Range<u32>,
 }
 
@@ -406,6 +458,12 @@ pub struct Renderer3d {
     /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
     early_submitted: bool,
     massive: MassiveRenderer,
+    /// Phase 92 : carrés lointains fusionnés (HLOD) et leurs modèles.
+    hlod: HlodCache,
+    /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
+    hlod_stats: (u32, u32),
+    /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
+    hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.
     maille: MailleRenderer,
     nature: NatureRenderer,
@@ -574,6 +632,44 @@ struct CullView {
     slot: u32,
     frustum: Frustum,
     size: SizeTest,
+    /// Choix du niveau de détail dans cette vue (phase 92).
+    lod: LodMetric,
+}
+
+/// Phase 92 : comment l'écart d'un niveau de détail se mesure dans une vue.
+#[derive(Clone, Copy)]
+enum LodMetric {
+    /// Toujours le modèle complet.
+    Full,
+    /// Perspective : pixels = écart × focale / distance ; seuil en pixels.
+    Perspective {
+        eye: Vec3,
+        focal: f32,
+        tolerance: f32,
+    },
+    /// Orthographique (cascades) : texels = écart / taille d'un texel ; seuil en texels.
+    Ortho { texel: f32, tolerance: f32 },
+}
+
+impl LodMetric {
+    fn pick(&self, model: &GpuModel, sphere: &Sphere) -> u8 {
+        if model.lods.is_empty() || sphere.radius < 0.0 {
+            return 0;
+        }
+        let scale = sphere.radius / model.radius.max(1e-4);
+        match *self {
+            Self::Full => 0,
+            Self::Perspective {
+                eye,
+                focal,
+                tolerance,
+            } => {
+                let distance = (sphere.center.distance(eye) - sphere.radius).max(0.05);
+                model.pick_lod(scale * focal / distance, tolerance)
+            }
+            Self::Ortho { texel, tolerance } => model.pick_lod(scale / texel.max(1e-6), tolerance),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -595,6 +691,9 @@ fn draw_key(i: &ModelInstance) -> (bool, Option<ShaderId>, bool, ModelId) {
 }
 
 /// Phase 91 : clé compacte, sphère et boîte monde d'une instance.
+/// Phase 92 : carré, empreinte, centre et rayon d'une instance fusionnable.
+type HlodInfo = ((i32, i32), u64, Vec3, f32);
+
 type Prepared = (u128, Sphere, Option<(Vec3, Vec3)>);
 
 /// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127 ; les 32 bits bas
@@ -667,6 +766,60 @@ fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
     out
 }
 
+/// Phase 92 : comme [`par_map`], mais écrit dans `out` (sa mémoire est gardée d'une
+/// image à l'autre : pas de nouvelles pages à chaque image sur de grosses scènes).
+fn par_fill<T: Copy + Send + Default, F: Fn(usize) -> T + Sync>(out: &mut Vec<T>, n: usize, f: F) {
+    out.clear();
+    out.resize(n, T::default());
+    const MIN_PER_THREAD: usize = 8192;
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8)
+        .min(n / MIN_PER_THREAD)
+        .max(1);
+    let chunk = n.div_ceil(threads).max(1);
+    let f = &f;
+    if threads == 1 {
+        for (k, slot) in out.iter_mut().enumerate() {
+            *slot = f(k);
+        }
+        return;
+    }
+    std::thread::scope(|scope| {
+        for (c, part) in out.chunks_mut(chunk).enumerate() {
+            scope.spawn(move || {
+                for (k, slot) in part.iter_mut().enumerate() {
+                    *slot = f(c * chunk + k);
+                }
+            });
+        }
+    });
+}
+
+/// Phase 92 : `f(bloc, début du bloc)` sur des blocs de `items` répartis entre les fils
+/// (comme [`par_map`]) ; résultats dans l'ordre des blocs.
+fn par_chunks<T: Sync, R: Send, F: Fn(&[T], usize) -> R + Sync>(items: &[T], f: F) -> Vec<R> {
+    const MIN_PER_THREAD: usize = 8192;
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8)
+        .min(items.len() / MIN_PER_THREAD)
+        .max(1);
+    if threads == 1 {
+        return vec![f(items, 0)];
+    }
+    let chunk = items.len().div_ceil(threads);
+    let f = &f;
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = items
+            .chunks(chunk)
+            .enumerate()
+            .map(|(k, part)| scope.spawn(move || f(part, k * chunk)))
+            .collect();
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    })
+}
+
 /// Phase 91 : dans chaque groupe de dessin de `list`, opaques de l'avant vers l'arrière
 /// (le test de profondeur rejette les pixels cachés avant l'éclairage), transparents de
 /// l'arrière vers l'avant.
@@ -691,14 +844,20 @@ fn sort_by_depth(keys: &[u128], spheres: &[Sphere], eye: Vec3, list: &mut [u32])
 
 /// Groupes consécutifs de `list` (indices triés dans `order`), placés à partir de `start`
 /// dans le tampon d'instances.
-fn groups_of(order: &[&ModelInstance], keys: &[u128], list: &[u32], start: u32) -> Vec<DrawGroup> {
+fn groups_of(
+    order: &[&ModelInstance],
+    keys: &[u128],
+    (list, lods): (&[u32], &[u8]),
+    start: u32,
+) -> Vec<DrawGroup> {
     let mut groups: Vec<DrawGroup> = Vec::new();
     let mut last_key = None;
     for (k, &i) in list.iter().enumerate() {
         let index = start + k as u32;
         let key = keys[i as usize];
+        let lod = lods.get(k).copied().unwrap_or(0);
         match groups.last_mut() {
-            Some(g) if last_key == Some(key) && g.range.end == index => {
+            Some(g) if last_key == Some(key) && g.lod == lod && g.range.end == index => {
                 g.range.end = index + 1;
             }
             _ => {
@@ -708,6 +867,7 @@ fn groups_of(order: &[&ModelInstance], keys: &[u128], list: &[u32], start: u32) 
                     shader,
                     transparent,
                     outline,
+                    lod,
                     range: index..index + 1,
                 });
                 last_key = Some(key);
@@ -1796,6 +1956,9 @@ impl Renderer3d {
             rt_used: false,
             early_submitted: false,
             massive: MassiveRenderer::new(gpu),
+            hlod: HlodCache::default(),
+            hlod_stats: (0, 0),
+            hlod_scratch: Vec::new(),
             maille: MailleRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
             lueur,
@@ -2154,6 +2317,20 @@ impl Renderer3d {
         gpu: &GpuContext,
         model: &ModelData,
     ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Normal)
+    }
+
+    /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
+    /// détail, ni structure de rayons, ni champ de Lueur, et peut réutiliser un emplacement ;
+    /// il reste toujours en mémoire vidéo (phase 94).
+    fn upload_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        kind: UploadKind,
+    ) -> Result<ModelId, RenderError> {
+        let normal = kind == UploadKind::Normal;
+        let device = &gpu.device;
         let morph_names = model.morph_names();
         if morph_names.len() > MAX_MORPH_TARGETS {
             return Err(RenderError::Model {
@@ -2167,8 +2344,9 @@ impl Renderer3d {
         // Phase 94 : avec le streaming, un modèle qui ferait dépasser le budget n'est pas
         // envoyé tout de suite : il le sera quand une vue le demandera.
         let full = mesh_bytes(model) + model.images.iter().map(image_bytes).sum::<u64>();
-        let deferred =
-            self.streaming_on && self.residency.resident_bytes() + full > self.stream_budget;
+        let deferred = normal
+            && self.streaming_on
+            && self.residency.resident_bytes() + full > self.stream_budget;
         let (textures, materials, meshes) = if deferred {
             validate_model(gpu, model)?;
             (Vec::new(), Vec::new(), Vec::new())
@@ -2178,8 +2356,11 @@ impl Renderer3d {
             let meshes = self.upload_meshes(gpu, model, &morph_names, materials.len())?;
             (textures, materials, meshes)
         };
-        let id = ModelId(self.models.len() as u32);
-        if let Some(rt) = &mut self.rt {
+        let id = match kind {
+            UploadKind::Hlod(Some(slot)) if (slot.0 as usize) < self.models.len() => slot,
+            _ => ModelId(self.models.len() as u32),
+        };
+        if let Some(rt) = self.rt.as_mut().filter(|_| normal) {
             // Maillages statiques seulement : squelette et blend shapes gardent la carte d'ombre.
             for (index, mesh) in model.meshes.iter().enumerate() {
                 if mesh.skin.is_empty() && mesh.morph_targets.is_empty() && !mesh.indices.is_empty()
@@ -2194,16 +2375,73 @@ impl Renderer3d {
             }
         }
         // Phase 70 : champ de distance du modèle (scène simplifiée de Lueur).
-        self.lueur.add_model(id.0, model);
-        self.models.push(GpuModel {
+        if normal {
+            self.lueur.add_model(id.0, model);
+        }
+        // Phase 92 : niveaux de détail simplifiés (maillages statiques seulement).
+        let levels = if normal {
+            build_lods(model, LodBuild::default())
+        } else {
+            Vec::new()
+        };
+        // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
+        let hlod_source = (normal && !model.is_skinned())
+            .then(|| HlodSource::new(model, levels.last().map(|l| &l.meshes[..])))
+            .flatten();
+        let lods = levels
+            .into_iter()
+            .map(|level| GpuLod {
+                meshes: level
+                    .meshes
+                    .iter()
+                    .map(|mesh| GpuMesh {
+                        vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("se_render.lod_vertices"),
+                            contents: bytemuck::cast_slice(&mesh.vertices),
+                            usage: wgpu::BufferUsages::VERTEX,
+                        }),
+                        indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("se_render.lod_indices"),
+                            contents: bytemuck::cast_slice(&mesh.indices),
+                            usage: wgpu::BufferUsages::INDEX,
+                        }),
+                        index_count: mesh.indices.len() as u32,
+                        material: mesh.material,
+                        skin: None,
+                        morph: None,
+                        base_color: model
+                            .materials
+                            .get(mesh.material)
+                            .map_or([0.8; 4], |m| m.base_color),
+                    })
+                    .collect(),
+                error: level.error,
+            })
+            .collect();
+        let bounds = model.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO));
+        let gpu_model = GpuModel {
             meshes,
+            lods,
+            hlod_source,
+            radius: (bounds.1 - bounds.0).length() * 0.5,
             morph_names,
             materials,
-            bounds: model.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO)),
+            bounds,
             skeleton: model.is_skinned().then(|| model.skeleton.clone()),
             textures,
-        });
-        self.track_model(model, !deferred);
+        };
+        match self.models.get_mut(id.0 as usize) {
+            Some(slot) => *slot = gpu_model,
+            None => {
+                self.models.push(gpu_model);
+                // Phase 94 : un modèle fusionné (HLOD) est suivi mais épinglé.
+                if normal {
+                    self.track_model(model, !deferred);
+                } else {
+                    self.track_pinned(model);
+                }
+            }
+        }
         Ok(id)
     }
 
@@ -2228,6 +2466,13 @@ impl Renderer3d {
         self.residency
             .add((mesh_bytes(model), tex, side), pinned, resident);
         self.sources.push(source);
+    }
+
+    /// Phase 94 : suit un modèle toujours résident (HLOD), sans copie CPU.
+    fn track_pinned(&mut self, model: &ModelData) {
+        let tex = vec![model.images.iter().map(image_bytes).sum()];
+        self.residency.add((mesh_bytes(model), tex, 0), true, true);
+        self.sources.push(None);
     }
 
     /// Phase 94 : note ce que l'image demande à chaque modèle (vus par la caméra, proches),
@@ -2649,9 +2894,21 @@ impl Renderer3d {
         // Phase 91 : une seule passe (en parallèle sur les grosses scènes) calcule la clé
         // compacte, la sphère et la boîte de chaque instance ; puis tri instable avec
         // l'indice : même ordre qu'un tri stable, bien plus rapide.
+        // Phase 92 : les objets immobiles des carrés lointains cèdent la place à leur HLOD.
+        let focal = out_size.1 as f32 * 0.5 / (frame.camera.fov_y * 0.5).tan().max(1e-4);
+        let (kept, hlod_instances) = self.hlod_pass(gpu, frame, &settings, focal)?;
+        let all: Vec<&ModelInstance> = match &kept {
+            Some(kept) => kept
+                .iter()
+                .map(|&i| &frame.instances[i as usize])
+                .chain(hlod_instances.iter())
+                .collect(),
+            None => frame.instances.iter().collect(),
+        };
+        cpu.mark("HLOD");
         let models = &self.models;
-        let prepared: Vec<Prepared> = par_map(frame.instances.len(), |index| {
-            let i = &frame.instances[index];
+        let prepared: Vec<Prepared> = par_map(all.len(), |index| {
+            let i = all[index];
             let key = pack_key(draw_key(i));
             match models.get(i.model.0 as usize) {
                 Some(model) => {
@@ -2669,7 +2926,7 @@ impl Renderer3d {
         keyed.sort_unstable_by_key(|k| k.0);
         let order: Vec<&ModelInstance> = keyed
             .iter()
-            .map(|&(_, index)| &frame.instances[index as usize])
+            .map(|&(_, index)| all[index as usize])
             .collect();
         let keys: Vec<u128> = keyed.iter().map(|k| k.0 >> 32).collect();
         let spheres: Vec<Sphere> = keyed
@@ -2881,7 +3138,6 @@ impl Renderer3d {
         cpu.mark("plan d'éclairage et vues");
         // Phase 91 — Tamis : instances utiles à chaque vue, puis tampon d'instances.
         // Seuil de taille en pixels de l'image de sortie (indépendant de l'échelle de rendu).
-        let focal = out_size.1 as f32 * 0.5 / (frame.camera.fov_y * 0.5).tan().max(1e-4);
         let cull_views = self.cull_views(frame, &settings, &plan, &views, (proj * view, focal));
         let culled = self.upload_instances(
             gpu,
@@ -3450,6 +3706,8 @@ impl Renderer3d {
         (main_vp, focal): (Mat4, f32),
     ) -> Vec<CullView> {
         let c = &settings.culling;
+        let lod_on = c.enabled && c.lod_error_px > 0.0;
+        let coarse = c.lod_error_px * c.shadow_lod_scale;
         let mut out = vec![CullView {
             kind: ViewKind::Main,
             slot: MAIN_VIEW,
@@ -3463,6 +3721,15 @@ impl Renderer3d {
             } else {
                 SizeTest::None
             },
+            lod: if lod_on {
+                LodMetric::Perspective {
+                    eye: frame.camera.position,
+                    focal,
+                    tolerance: c.lod_error_px,
+                }
+            } else {
+                LodMetric::Full
+            },
         }];
         for (i, (slot, cols)) in plan.shadow_views.iter().enumerate() {
             let size = if (i as u32) < plan.cascade_count && c.shadow_min_texels > 0.0 {
@@ -3472,11 +3739,21 @@ impl Renderer3d {
             } else {
                 SizeTest::None
             };
+            // Cascades : texels de la carte ; faces des lumières ponctuelles : modèle complet.
+            let lod = if lod_on && (i as u32) < plan.cascade_count {
+                LodMetric::Ortho {
+                    texel: plan.uniform.cascade_texel[i.min(3)],
+                    tolerance: coarse,
+                }
+            } else {
+                LodMetric::Full
+            };
             out.push(CullView {
                 kind: ViewKind::Shadow,
                 slot: *slot,
                 frustum: Frustum::from_view_proj(Mat4::from_cols_array_2d(cols)),
                 size,
+                lod,
             });
         }
         let env_size = self.env.as_ref().map_or(64, |e| e.size);
@@ -3496,6 +3773,15 @@ impl Renderer3d {
                     eye: Vec3::new(x, y, z),
                     focal: res as f32 * 0.5,
                     min_pixels: 1.0,
+                },
+                lod: if lod_on {
+                    LodMetric::Perspective {
+                        eye: Vec3::new(x, y, z),
+                        focal: res as f32 * 0.5,
+                        tolerance: coarse,
+                    }
+                } else {
+                    LodMetric::Full
                 },
             });
         }
@@ -3589,6 +3875,8 @@ impl Renderer3d {
         let mut profile = RenderProfile {
             instances: order.len() as u32,
             far_poses_shared: poses_shared,
+            hlod_cells: self.hlod_stats.0,
+            hlod_merged: self.hlod_stats.1,
             ..RenderProfile::default()
         };
         // Taille maximale du tampon d'instances : au-delà, les vues secondaires (ombres,
@@ -3597,6 +3885,7 @@ impl Renderer3d {
             / std::mem::size_of::<InstanceRaw>() as u64) as usize;
         // Segments déjà écrits (vues secondaires de même contenu : un seul segment).
         let mut written: Vec<(usize, u32)> = Vec::new();
+        let mut lods_of: Vec<Vec<u8>> = vec![Vec::new(); views.len()];
         for (index, v) in views.iter().enumerate() {
             let (before, rest) = lists.split_at_mut(index);
             let Some((list, counts)) = rest.first_mut() else {
@@ -3606,11 +3895,19 @@ impl Renderer3d {
             if v.kind == ViewKind::Main {
                 sort_by_depth(keys, spheres, frame.camera.position, list);
             }
+            // Phase 92 : niveau de détail de chaque instance dans cette vue ; dans chaque
+            // suite de même clé, les instances sont regroupées par niveau (tri stable : la
+            // vue principale garde son ordre de profondeur à l'intérieur d'un niveau).
+            let lods = self.view_lods(order, keys, spheres, v.lod, list);
             let same = (v.kind != ViewKind::Main)
                 .then(|| {
                     written
                         .iter()
-                        .find(|(w, _)| views[*w].kind != ViewKind::Main && before[*w].0 == *list)
+                        .find(|(w, _)| {
+                            views[*w].kind != ViewKind::Main
+                                && before[*w].0 == *list
+                                && lods_of[*w] == lods
+                        })
                         .map(|&(_, start)| start)
                 })
                 .flatten();
@@ -3633,7 +3930,11 @@ impl Renderer3d {
                     start
                 }
             };
-            let groups = groups_of(order, keys, list, start);
+            let groups = groups_of(order, keys, (list, &lods), start);
+            if v.kind == ViewKind::Main {
+                profile.main_lod = lods.iter().filter(|&&l| l > 0).count() as u32;
+            }
+            lods_of[index] = lods;
             match v.kind {
                 ViewKind::Main => {
                     profile.main_drawn = counts.kept;
@@ -3643,9 +3944,9 @@ impl Renderer3d {
                         if let Some(model) = self.models.get(g.model.0 as usize) {
                             let n = g.range.len() as u64;
                             let calls = if g.outline && !g.transparent { 2 } else { 1 };
-                            profile.draw_calls += model.meshes.len() as u32 * calls;
-                            profile.triangles += model
-                                .meshes
+                            let meshes = model.level(g.lod);
+                            profile.draw_calls += meshes.len() as u32 * calls;
+                            profile.triangles += meshes
                                 .iter()
                                 .map(|m| u64::from(m.index_count / 3) * n)
                                 .sum::<u64>();
@@ -3677,6 +3978,318 @@ impl Renderer3d {
         }
         self.profile = profile;
         culled
+    }
+
+    /// Phase 92 : HLOD. Met à jour les carrés (signature, stabilité), fusionne au plus
+    /// [`hlod::BUILDS_PER_FRAME`] carrés lointains par image, et renvoie les indices des
+    /// instances encore dessinées une à une (`None` = toutes) et les instances des carrés
+    /// fusionnés.
+    fn hlod_pass(
+        &mut self,
+        gpu: &GpuContext,
+        frame: &Frame3d<'_>,
+        settings: &PostSettings,
+        focal: f32,
+    ) -> Result<(Option<Vec<u32>>, Vec<ModelInstance>), RenderError> {
+        let distance = settings.culling.hlod_distance;
+        self.hlod_stats = (0, 0);
+        if !settings.culling.enabled || distance <= 0.0 {
+            let HlodCache { cells, free } = &mut self.hlod;
+            free.extend(
+                cells
+                    .drain()
+                    .filter_map(|(_, c)| c.built.map(|(_, id)| id))
+                    .filter(|id| *id != hlod::EMPTY),
+            );
+            return Ok((None, Vec::new()));
+        }
+        let models = &self.models;
+        // Carré, empreinte et rayon de chaque instance (None : jamais fusionnée).
+        let mut info = std::mem::take(&mut self.hlod_scratch);
+        par_fill(&mut info, frame.instances.len(), |index| {
+            let i = &frame.instances[index];
+            let (transparent, shader, outline, _) = draw_key(i);
+            let model = models.get(i.model.0 as usize)?;
+            if transparent
+                || shader.is_some()
+                || outline
+                || i.pose.is_some()
+                || i.joints.is_some()
+                || i.morph_weights.is_some()
+                || model.hlod_source.is_none()
+                || i.material.as_ref().is_some_and(|m| {
+                    m.shading != ShadingModel::Standard
+                        || m.pattern != SurfacePattern::None
+                        || m.toon
+                        || m.emissive != [0.0; 3]
+                })
+            {
+                return None;
+            }
+            let center = i
+                .transform
+                .transform_point3((model.bounds.0 + model.bounds.1) * 0.5);
+            let scale = i
+                .transform
+                .x_axis
+                .truncate()
+                .length()
+                .max(i.transform.y_axis.truncate().length())
+                .max(i.transform.z_axis.truncate().length());
+            Some((
+                hlod::hlod_cell(center),
+                hlod::instance_hash(i),
+                center,
+                model.radius * scale,
+            ))
+        });
+        // Cumul par carré dans une grille dense (bien plus rapide qu'une table de hachage
+        // sur des centaines de milliers d'objets) ; au-delà de 4 M de carrés, pas de HLOD.
+        let (mut min, mut max) = ((i32::MAX, i32::MAX), (i32::MIN, i32::MIN));
+        for (lo, hi) in par_chunks(&info, |part, _| {
+            let (mut lo, mut hi) = ((i32::MAX, i32::MAX), (i32::MIN, i32::MIN));
+            for (cell, ..) in part.iter().flatten() {
+                lo = (lo.0.min(cell.0), lo.1.min(cell.1));
+                hi = (hi.0.max(cell.0), hi.1.max(cell.1));
+            }
+            (lo, hi)
+        }) {
+            min = (min.0.min(lo.0), min.1.min(lo.1));
+            max = (max.0.max(hi.0), max.1.max(hi.1));
+        }
+        let width = i64::from(max.0) - i64::from(min.0) + 1;
+        let depth = i64::from(max.1) - i64::from(min.1) + 1;
+        if min.0 > max.0 || width * depth > 1 << 22 {
+            self.hlod_scratch = info;
+            return Ok((None, Vec::new()));
+        }
+        let width = width as usize;
+        let slot = |cell: (i32, i32)| (cell.0 - min.0) as usize + (cell.1 - min.1) as usize * width;
+        let empty = (0_u64, Vec3::splat(f32::MAX), Vec3::splat(f32::MIN), 0_u32);
+        let cells_count = width * depth as usize;
+        let mut grid: Vec<(u64, Vec3, Vec3, u32)> = vec![empty; cells_count];
+        for part in par_chunks(&info, |part, _| {
+            let mut local = vec![empty; cells_count];
+            for (cell, hash, center, radius) in part.iter().flatten() {
+                let e = &mut local[slot(*cell)];
+                e.0 = e.0.wrapping_add(*hash);
+                e.1 = e.1.min(*center - Vec3::splat(*radius));
+                e.2 = e.2.max(*center + Vec3::splat(*radius));
+                e.3 += 1;
+            }
+            local
+        }) {
+            for (e, l) in grid.iter_mut().zip(part) {
+                e.0 = e.0.wrapping_add(l.0);
+                e.1 = e.1.min(l.1);
+                e.2 = e.2.max(l.2);
+                e.3 += l.3;
+            }
+        }
+        let seen: HashMap<(i32, i32), (u64, Vec3, Vec3, u32)> = grid
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.3 > 0)
+            .map(|(k, e)| {
+                let cell = (min.0 + (k % width) as i32, min.1 + (k / width) as i32);
+                (cell, *e)
+            })
+            .collect();
+        // Carrés disparus : leurs modèles fusionnés sont libérés.
+        let HlodCache { cells, free } = &mut self.hlod;
+        cells.retain(|key, c| {
+            let keep = seen.contains_key(key);
+            if !keep
+                && let Some((_, id)) = c.built
+                && id != hlod::EMPTY
+            {
+                free.push(id);
+            }
+            keep
+        });
+        let eye = frame.camera.position;
+        let mut active: Vec<(i32, i32)> = Vec::new();
+        let mut to_build: Vec<(i32, i32)> = Vec::new();
+        for (key, (signature, lo, hi, count)) in &seen {
+            let cell = cells.entry(*key).or_default();
+            if cell.signature == *signature {
+                cell.stable = cell.stable.saturating_add(1);
+            } else {
+                cell.signature = *signature;
+                cell.stable = 0;
+            }
+            cell.bounds = (*lo, *hi);
+            let d = eye.clamp(*lo, *hi).distance(eye);
+            if d <= distance || *count < 2 || cell.stable < hlod::STABLE_FRAMES {
+                continue;
+            }
+            match cell.built {
+                // Fusion à jour ; refaite si la caméra a beaucoup bougé (gardée en attendant).
+                Some((built, _)) if built == *signature => {
+                    active.push(*key);
+                    if !cell.fits(d) {
+                        to_build.push(*key);
+                    }
+                }
+                _ => to_build.push(*key),
+            }
+        }
+        // Nouveaux carrés d'abord, puis les plus proches : ce sont ceux qui coûtent le plus
+        // en objets séparés.
+        let rank = |k: &(i32, i32)| {
+            let (lo, hi) = cells.get(k).map_or((eye, eye), |c| c.bounds);
+            let refresh = active.contains(k);
+            (refresh, eye.clamp(lo, hi).distance_squared(eye))
+        };
+        to_build.sort_by(|a, b| {
+            let (ra, rb) = (rank(a), rank(b));
+            ra.0.cmp(&rb.0).then(ra.1.total_cmp(&rb.1))
+        });
+        to_build.truncate(hlod::BUILDS_PER_FRAME);
+        for key in to_build {
+            let members: Vec<&ModelInstance> = info
+                .iter()
+                .zip(frame.instances)
+                .filter(|(i, _)| i.as_ref().is_some_and(|i| i.0 == key))
+                .map(|(_, instance)| instance)
+                .collect();
+            let origin = Vec3::new(
+                (key.0 as f32 + 0.5) * hlod::HLOD_CELL,
+                0.0,
+                (key.1 as f32 + 0.5) * hlod::HLOD_CELL,
+            );
+            let models = &self.models;
+            // Taille d'un pixel à la distance du carré : les objets de moins de
+            // `min_screen_px` y disparaissent, ceux de moins de 3 pixels deviennent des boîtes.
+            let d = self.hlod.cells.get(&key).map_or(distance, |c| {
+                eye.clamp(c.bounds.0, c.bounds.1).distance(eye)
+            });
+            let pixel = d / focal.max(1.0);
+            let sizes = hlod::MergeSizes {
+                drop_below: settings.culling.min_screen_px * pixel,
+                box_below: 3.0 * pixel,
+            };
+            let Some(merged) = hlod::merge_cell(
+                &members,
+                |id| models.get(id.0 as usize)?.hlod_source.clone(),
+                origin,
+                sizes,
+            ) else {
+                // Rien de visible à cette distance : carré vide, ses objets sont écartés.
+                if let Some(cell) = self.hlod.cells.get_mut(&key) {
+                    if let Some((_, old)) = cell.built
+                        && old != hlod::EMPTY
+                    {
+                        self.hlod.free.push(old);
+                    }
+                    cell.built = Some((cell.signature, hlod::EMPTY));
+                    cell.built_distance = d;
+                    if !active.contains(&key) {
+                        active.push(key);
+                    }
+                }
+                continue;
+            };
+            let slot = self
+                .hlod
+                .cells
+                .get(&key)
+                .and_then(|c| c.built.map(|(_, id)| id))
+                .filter(|id| *id != hlod::EMPTY)
+                .or_else(|| self.hlod.free.pop());
+            let id = self.upload_model(gpu, &merged, UploadKind::Hlod(slot))?;
+            if let Some(cell) = self.hlod.cells.get_mut(&key) {
+                cell.built = Some((cell.signature, id));
+                cell.built_distance = d;
+                if !active.contains(&key) {
+                    active.push(key);
+                }
+            }
+        }
+        if active.is_empty() {
+            self.hlod_scratch = info;
+            return Ok((None, Vec::new()));
+        }
+        let mut active_grid = vec![false; grid.len()];
+        for key in &active {
+            active_grid[slot(*key)] = true;
+        }
+        let kept: Vec<u32> = par_chunks(&info, |part, start| {
+            part.iter()
+                .enumerate()
+                .filter(|(_, i)| i.as_ref().is_none_or(|i| !active_grid[slot(i.0)]))
+                .map(|(k, _)| (start + k) as u32)
+                .collect::<Vec<u32>>()
+        })
+        .concat();
+        let merged_count = frame.instances.len() - kept.len();
+        let instances: Vec<ModelInstance> = active
+            .iter()
+            .filter_map(|key| {
+                let (_, id) = self.hlod.cells.get(key)?.built?;
+                (id != hlod::EMPTY).then_some(())?;
+                Some(ModelInstance::new(
+                    id,
+                    Mat4::from_translation(Vec3::new(
+                        (key.0 as f32 + 0.5) * hlod::HLOD_CELL,
+                        0.0,
+                        (key.1 as f32 + 0.5) * hlod::HLOD_CELL,
+                    )),
+                ))
+            })
+            .collect();
+        self.hlod_stats = (instances.len() as u32, merged_count as u32);
+        self.hlod_scratch = info;
+        Ok((Some(kept), instances))
+    }
+
+    /// Phase 92 : niveau de détail de chaque instance de `list` dans une vue ; réordonne
+    /// `list` pour que, dans chaque suite de même clé, les niveaux se suivent.
+    fn view_lods(
+        &self,
+        order: &[&ModelInstance],
+        keys: &[u128],
+        spheres: &[Sphere],
+        metric: LodMetric,
+        list: &mut [u32],
+    ) -> Vec<u8> {
+        if matches!(metric, LodMetric::Full) {
+            return vec![0; list.len()];
+        }
+        let pick = |i: u32| {
+            self.models
+                .get(order[i as usize].model.0 as usize)
+                .map_or(0, |m| metric.pick(m, &spheres[i as usize]))
+        };
+        let mut lods: Vec<u8> = list.iter().map(|&i| pick(i)).collect();
+        if lods.iter().all(|&l| l == 0) {
+            return lods;
+        }
+        let mut start = 0;
+        let mut pairs: Vec<(u8, u32)> = Vec::new();
+        while start < list.len() {
+            let key = keys[list[start] as usize];
+            let mut end = start + 1;
+            while end < list.len() && keys[list[end] as usize] == key {
+                end += 1;
+            }
+            if lods[start..end].iter().any(|&l| l != lods[start]) {
+                pairs.clear();
+                pairs.extend(
+                    lods[start..end]
+                        .iter()
+                        .copied()
+                        .zip(list[start..end].iter().copied()),
+                );
+                pairs.sort_by_key(|&(l, _)| l);
+                for (k, (l, i)) in pairs.iter().enumerate() {
+                    lods[start + k] = *l;
+                    list[start + k] = *i;
+                }
+            }
+            start = end;
+        }
+        lods
     }
 
     /// Complète les données GPU d'une instance : os (ajoutés à `pose`), matériau (ajouté à
@@ -3775,7 +4388,7 @@ impl Renderer3d {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
             };
-            for mesh in &model.meshes {
+            for mesh in model.level(g.lod) {
                 match &mesh.skin {
                     Some(skin) => {
                         pass.set_pipeline(skinned);
@@ -4364,7 +4977,7 @@ impl Renderer3d {
                     .and_then(|c| for_samples(&c.pipelines, msaa))
                     .unwrap_or(base),
             };
-            for mesh in &model.meshes {
+            for mesh in model.level(g.lod) {
                 let skinned = mesh.skin.is_some();
                 if let Some(skin) = &mesh.skin {
                     pass.set_vertex_buffer(2, skin.slice(..));

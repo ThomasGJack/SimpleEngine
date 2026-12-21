@@ -9,6 +9,8 @@
 //!   --target CIBLE    cible Rust (ex. x86_64-pc-windows-msvc ; défaut : celle de la plateforme)
 //!   --runtime FICHIER runtime déjà compilé (saute cargo build)
 //!   --no-optimize     sans pipeline d'assets (tous les assets, archive deflate)
+//!   --web             build navigateur (WebGPU, phase 38) : index.html + client wasm
+//!   --server PARAMS   (avec --web) serveur par défaut de la page, ex. ws=ws://1.2.3.4:5001
 //! ```
 
 use std::path::PathBuf;
@@ -17,7 +19,8 @@ use anyhow::{Context, Result, bail};
 use se_build::{BuildOptions, DistPlatform, ProjectFile, build};
 
 const USAGE: &str = "usage : sebuild <projet.seproj> [--out DOSSIER] [--steam] \
-                     [--platform windows|linux|macos|steamdeck] [--target CIBLE] [--runtime FICHIER] [--no-optimize]";
+                     [--platform windows|linux|macos|steamdeck] [--target CIBLE] [--runtime FICHIER] \
+                     [--no-optimize] [--web [--server PARAMS]]";
 
 fn main() -> Result<()> {
     let workspace = se_build::default_workspace();
@@ -28,6 +31,8 @@ fn main() -> Result<()> {
     let mut platform = None;
     let mut runtime = None;
     let mut optimize = true;
+    let mut web = false;
+    let mut server = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -38,6 +43,8 @@ fn main() -> Result<()> {
             }
             "--steam" => steam = true,
             "--no-optimize" => optimize = false,
+            "--web" => web = true,
+            "--server" => server = Some(args.next().context("--server attend des paramètres")?),
             "--platform" => {
                 let name = args.next().context("--platform attend un nom")?;
                 platform = Some(DistPlatform::from_name(&name).map_err(anyhow::Error::msg)?);
@@ -57,6 +64,18 @@ fn main() -> Result<()> {
             }
             path => project = Some(PathBuf::from(path)),
         }
+    }
+    if web {
+        let out = out.unwrap_or_else(|| PathBuf::from("dist/web"));
+        let report = se_build::build_web(&se_build::WebBuildOptions {
+            project,
+            out,
+            workspace,
+            wasm: None,
+            default_server: server,
+        })?;
+        print!("{}", report.summary());
+        return Ok(());
     }
     let Some(project) = project else {
         bail!("aucun fichier .seproj donné ; {USAGE}");

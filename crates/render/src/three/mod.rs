@@ -16,6 +16,7 @@
 //! Phase 91 : Tamis, objets écartés avant le dessin ([`Culling`], [`RenderProfile`]).
 //! Phase 94 : modèles en mémoire vidéo sous budget ([`Streaming`], [`StreamingStats`]),
 //! budget de temps par image ([`FrameBudget`], [`BudgetStats`]).
+//! Phase 92 : niveaux de détail générés au chargement ([`build_lods`], [`simplify_mesh`]).
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
@@ -26,6 +27,7 @@ mod crowd;
 mod crowd_gpu;
 mod cull;
 mod effects;
+mod hlod;
 mod light;
 mod lighting;
 mod lights_gpu;
@@ -41,6 +43,7 @@ mod profile;
 mod raytrace;
 mod renderer;
 mod residency;
+mod simplify;
 mod upscale;
 
 pub use animation::{
@@ -61,6 +64,7 @@ pub use effects::{
     DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
     StyleMode, StyleSettings,
 };
+pub use hlod::{HLOD_CELL, hlod_cell};
 pub use light::DirectionalLight;
 pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
@@ -105,4 +109,5 @@ pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,
     StreamingStats, half_image, image_pyramid,
 };
+pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};

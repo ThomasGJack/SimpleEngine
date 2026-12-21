@@ -76,6 +76,35 @@ avec le même label : même environnement que la CI GitHub, aucune fenêtre sur 
 3. Installer Rust (rustup ; `rust-toolchain.toml` choisit 1.100) et
    `cargo install cargo-nextest --locked`. Sous Linux, les paquets listés dans `ci.yml`.
 
+## Temps de compilation et taille des binaires
+
+Profils Cargo (`Cargo.toml`) :
+
+| Profil | Usage | Réglages |
+|---|---|---|
+| `dev` (défaut) | développement, tests | nos crates sans optimisation (compilation incrémentale rapide), dépendances et crates de calcul (`se_proc`, `se_terrain`, `se_cloth`, `se_brain`) en `opt-level = 2` |
+| `release` | `cargo run --release`, installeur du moteur | réglages Cargo par défaut |
+| `dist` | runtime d'un jeu distribué (`sebuild`, bouton « Build ») | LTO fin, `codegen-units = 1`, symboles retirés |
+| `dist-symbols` | lire la pile d'un crash d'un jeu distribué | comme `dist`, symboles à part (.pdb / .dwp) |
+
+Le runtime distribué se compile sans la feature `mcp` du client : ni le serveur MCP ni ses
+dépendances (axum, rmcp, rustls, génération IA…) n'y entrent. Mesure du 21 décembre 2026
+(Linux) : 76,3 Mo avec `--release` → 33,1 Mo avec `dist` (−57 %). `build_report.txt` donne
+la taille de l'exécutable et du dossier `game/`.
+
+Compilation incrémentale de l'éditeur sur le PC fixe (Ryzen 7 9800X3D, Windows, `cargo build
+-p editor` après une modification) :
+
+| Modification dans | link.exe (défaut) | rust-lld |
+|---|---|---|
+| `crates/editor` | 6,0 s | 5,3 s |
+| `crates/gameplay` (plus bas dans l'arbre) | 8,2 s | 8,1 s |
+
+Le critère de la phase 103 (moins de 10 s) est tenu avec le linker par défaut. Pour gagner
+encore ~0,7 s par édition de liens sous Windows, chacun peut activer lld chez lui sans toucher
+au dépôt : variable `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld` (le premier build
+recompile tout). Sous Linux, Rust utilise déjà lld par défaut.
+
 ## En local
 
 ```
