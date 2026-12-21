@@ -41,6 +41,7 @@ mod materials;
 mod model_info;
 mod mods;
 mod nav;
+mod pantin;
 mod pixel;
 mod play;
 mod populate;
