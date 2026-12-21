@@ -599,3 +599,15 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Pipeline | Si des assets sont remplaçables, le build n'en fait ni atlas ni KTX2 et garde données et assets ouverts même inutilisés | Un mod remplace un fichier par son chemin d'origine |
 | Kit de mod | `game/modkit/` : `modkit.toml`, `assets/` (seulement ce qui est ouvert), `schemas/components.json` (champs observés), `hooks.md`, `README.md` ; `editor --modkit` l'ouvre comme un projet | Le jeu est livré compilé ; l'éditeur ne voit que ce que le créateur a ouvert |
 | Dépendances ajoutées hors liste | `ed25519-dalek` 2 (signature), `semver` 1 et `getrandom` 0.2 (déjà dans l'arbre) | Signature d'auteur sans `unsafe` dans notre code ; plages de versions standard |
+
+## Phase 84 — Immersion (VR), partie 1
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Crate | `se_xr`, indépendant du rendu | Poses, stéréo, confort et réseau se testent sans casque ni GPU ; le runtime OpenXR viendra derrière l'interface `XrDevice` |
+| Casque simulé | `SimulatedHeadset` (poses et manettes réglées par le code) | Tests, IA et essais sans matériel ; même chemin de code qu'un vrai casque |
+| Manettes | Présentées à `se_input` comme une manette classique (sticks, A/B/X/Y, gâchettes, poignées) | Les actions d'`input.toml` marchent en VR sans nouveau type de liaison |
+| Réseau | Nouveau message générique `ClientMessage::Extension { kind, payload }` (protocole 13, 4 Ko au plus), lu par le module concerné | Les poses VR et le « use » passent sans que `se_net` connaisse la VR ; le serveur valide tout (autorité) |
+| Poses | Envoyées relatives à l'avatar, refusées au-delà de 2,5 m ou si non finies ; `XrRig` répliqué | Pas de téléportation par la tête ; les autres voient la tête et les mains |
+| Saisie | Sur le front montant de la poignée, objet le plus proche à portée ; « use » PC = prendre, ou donner à une main VR serrée à moins d'1 m | Échange naturel entre joueurs VR et PC, décidé au serveur |
+| OpenXR | Pas encore branché (partie 2) | Demande l'interop Vulkan avec wgpu (`unsafe` local, autorisé pour le FFI par la règle des lints) et un vrai casque pour valider |
