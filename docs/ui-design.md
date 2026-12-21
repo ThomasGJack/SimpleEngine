@@ -1,7 +1,7 @@
 # Design de l'UI — thème Forge Doux
 
 Référence visuelle de **toute** l'interface : éditeur (egui) et UI en jeu (`se_ui`).
-Couvre les phases 56 (UI en jeu complète) et 57 (ergonomie de l'éditeur) de `ROADMAP.md`.
+Couvre les phases 56 (UI en jeu complète) et 57 (ergonomie de l'éditeur) de `docs/roadmap-archive.md`.
 
 - Captures des maquettes : `docs/ui/maquettes/*.png`
 

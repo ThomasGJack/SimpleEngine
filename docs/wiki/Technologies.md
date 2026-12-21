@@ -73,15 +73,15 @@ Les systèmes qui n'existaient pas sous une forme adaptée ont été développé
 | **Myriade** | Jusqu'à 4096 lumières par image, ombrées par cartes d'ombre ou lancer de rayons | Disponible |
 | **Maille** | Géométrie virtualisée : clusters de 128 triangles, niveaux de détail continus, choix fait par le GPU | Disponible |
 | **Rayons** | Ray tracing matériel : ombres douces, reflets, occlusion ambiante, path tracing temps réel | Disponible |
-| **Tamis** | Optimisation des scènes chargées : tri par vue, LOD automatiques et HLOD, calcul asynchrone | En cours |
-| **Élan** | Optimisation CPU : profil du tick, parallélisme, réseau, chargement, Luau natif, build | En grande partie disponible |
+| **Tamis** | Optimisation des scènes chargées : rendu piloté par le GPU, occlusion Hi-Z, LOD et HLOD, ombres en cache, upscaling temporel | En grande partie disponible |
+| **Élan** | Optimisation CPU : profil du tick, parallélisme, LOD de simulation, réseau, chargement, Luau natif, build | Disponible |
 | **Figure** et **Miroir** | Créateur de personnage réaliste et capture faciale locale (vidéo, webcam ou voix) | Disponible |
 | **Cohue** | Foules de personnages tous différents, en quelques appels de dessin | Disponible |
 | **Relief** | Terrain volumique : falaises, arches, surplombs et tunnels | Disponible |
 | **Sillage** | Enregistrement et rejeu déterministe de trajets (véhicules, PNJ, caméras) | Disponible |
 | **Instinct** | Mini réseaux de neurones pour les PNJ, sur le CPU du serveur | Disponible |
-| **Toile** | Jouer dans le navigateur avec les joueurs PC (WebAssembly, WebGPU) | En cours |
-| **Greffe** | Mods : kit, format `.semod`, API Luau isolée avec permissions | En cours |
+| **Toile** | Jouer dans le navigateur avec les joueurs PC (WebAssembly, WebGPU) | Disponible |
+| **Greffe** | Mods : kit, format `.semod`, API Luau isolée, multijoueur, profils, portail ([détails](Mods)) | Disponible |
 
 ## Licences
 

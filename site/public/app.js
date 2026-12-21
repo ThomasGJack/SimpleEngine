@@ -80,6 +80,15 @@ function roadmap(r) {
   $$("[data-phases-faites]").forEach((n) => { n.textContent = String(r.faites); });
 
   zone.innerHTML = "";
+  const groupes = {};
+  const groupe = (cle, titre, texte) => {
+    if (!groupes[cle]) {
+      const liste = el("div", { class: "blocs" });
+      zone.append(el("div", { class: "blocs-groupe" }, el("h3", { class: "blocs-groupe__titre", text: titre }), el("p", { class: "petit", text: texte }), liste));
+      groupes[cle] = liste;
+    }
+    return groupes[cle];
+  };
   const phases = new Map();
   for (const b of r.blocs) {
     const faites = b.phases.filter((p) => p.fait).length;
@@ -100,7 +109,8 @@ function roadmap(r) {
         el("span", { class: "bloc__compte", text: `${faites} / ${b.phases.length}` })),
       ul);
     if (etat === "encours") d.open = true;
-    zone.append(d);
+    if (etat === "fini") groupe("fini", "Systèmes terminés", "Phases livrées depuis le début du projet.").append(d);
+    else groupe("avenir", "Feuille de route par système", "Chaque système du moteur gagne en stabilité, en performance, en fonctionnalités et en réalisme.").append(d);
   }
 
   // État des technologies maison (une phase non cochée dont le bloc a commencé = en cours)
