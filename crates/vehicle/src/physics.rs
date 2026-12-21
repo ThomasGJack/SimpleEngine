@@ -49,7 +49,39 @@ pub fn step(
         VehicleParams::Horse(p) => step_horse(p, state, input, ground, dt),
     };
     next.last_buttons = input.buttons;
+    if matches!(
+        params,
+        VehicleParams::Car(_) | VehicleParams::Moto(_) | VehicleParams::Horse(_)
+    ) {
+        hit_walls(params, &mut next, ground);
+    }
     next
+}
+
+/// Murs (phase 65) : le véhicule, vu comme deux disques (avant et arrière), est repoussé hors
+/// des obstacles de [`Ground::push_out`] et perd la vitesse qui l'y enfonçait.
+fn hit_walls(params: &VehicleParams, state: &mut VehicleState, ground: &dyn Ground) {
+    let radius = (params.width() * 0.5).max(0.3);
+    let reach = (params.length() * 0.5 - radius).max(0.0);
+    for side in [1.0, -1.0] {
+        let (fwd, _) = heading(state.yaw);
+        let disc = state.position + fwd * (reach * side);
+        let at = Vec2::new(disc.x, disc.z);
+        let push = ground.push_out(at, radius) - at;
+        if push == Vec2::ZERO {
+            continue;
+        }
+        state.position.x += push.x;
+        state.position.z += push.y;
+        let normal = push.normalize_or_zero();
+        let into = state.velocity.x * normal.x + state.velocity.z * normal.y;
+        if into < 0.0 {
+            state.velocity.x -= normal.x * into;
+            state.velocity.z -= normal.y * into;
+            // Cheval : vitesse au sol tenue à part.
+            state.speed = state.speed.min(state.ground_speed());
+        }
+    }
 }
 
 /// Rapproche `current` de `target` d'au plus `max_delta`.
@@ -711,6 +743,33 @@ mod tests {
 
     fn start(kind: VehicleKind, ground: &dyn Ground, at: Vec2) -> VehicleState {
         initial_state(&VehicleParams::default_for(kind), ground, at, None, 0.0)
+    }
+
+    /// Mur plein au nord de z = −20.
+    struct Wall;
+    impl Ground for Wall {
+        fn height(&self, _x: f32, _z: f32) -> f32 {
+            0.0
+        }
+        fn water_level(&self, _x: f32, _z: f32) -> Option<f32> {
+            None
+        }
+        fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {
+            Vec2::new(center.x, center.y.max(-20.0 + radius))
+        }
+    }
+
+    #[test]
+    fn a_wall_stops_a_car_at_full_throttle() {
+        let s0 = start(VehicleKind::Car, &Wall, Vec2::ZERO);
+        let s = run(VehicleKind::Car, &Wall, s0, drive_input(1, 0, 0), 200);
+        let half = VehicleParams::default_for(VehicleKind::Car).length() * 0.5;
+        assert!(
+            s.position.z >= -20.0 + half - 0.05,
+            "traverse le mur : {s:?}"
+        );
+        assert!(s.position.z < -10.0, "n'a pas atteint le mur : {s:?}");
+        assert!(s.ground_speed() < 1.0, "{s:?}");
     }
 
     #[test]

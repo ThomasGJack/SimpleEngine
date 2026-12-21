@@ -158,3 +158,41 @@ fn ai_places_maille_models_through_mcp() {
     let back = tree_pixels(&s.shot("5_annule").unwrap());
     assert!(back.abs_diff(trees) < trees / 20, "{back} ≠ {trees}");
 }
+
+/// Phase 73 : une forêt `ScatterField` en vraie géométrie (`maille: true`) avec le feuillu
+/// intégré, puis le même champ en imposteurs (phase 21) : les deux s'affichent.
+#[test]
+fn ai_plants_a_maille_forest_through_mcp() {
+    let mut s = Session::new();
+    s.create(json!({"Name": "soleil", "DirectionalLight": {}}));
+    s.create(json!({
+        "Name": "sol",
+        "Model3d": {"model": "@plan", "tint": [0.45, 0.38, 0.3, 1.0]},
+        "Transform3d": {"translation": [0, 0, 0], "scale": [2000, 1, 2000]}
+    }));
+    let forest = s.create(json!({
+        "Name": "forêt",
+        "Transform3d": {"translation": [0, 0, -1020]},
+        "ScatterField": {"model": "@feuillu", "count": 200000, "area": [2000, 2000],
+                         "maille": true}
+    }));
+    let maille = match s.shot("6_foret_maille") {
+        Ok(image) => image,
+        Err(err) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
+            eprintln!("test GPU ignoré : {err}");
+            return;
+        }
+        Err(err) => panic!("GPU requis (SE_REQUIRE_GPU=1) : {err}"),
+    };
+    let leaves = tree_pixels(&maille);
+    assert!(leaves > 480 * 270 / 10, "{leaves} pixels de feuillage");
+    // Même champ sans Maille : imposteurs de la phase 21, la forêt reste là.
+    s.call(
+        "set_component",
+        json!({"id": forest, "name": "ScatterField", "value": {"model": "@feuillu",
+               "count": 200000, "area": [2000, 2000], "maille": false}}),
+    )
+    .unwrap();
+    let classic = tree_pixels(&s.shot("7_foret_classique").unwrap());
+    assert!(classic > 480 * 270 / 10, "{classic} pixels de feuillage");
+}

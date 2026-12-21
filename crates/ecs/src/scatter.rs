@@ -36,6 +36,11 @@ pub struct ScatterField {
     /// Distance de passage aux imposteurs (absent : automatique).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impostor_distance: Option<f32>,
+    /// Phase 73 (Maille Sylve) : occurrences en vraie géométrie par Maille (LOD continu,
+    /// volume au loin, vent, ombres) au lieu des LOD et imposteurs de la phase 21, quand le
+    /// GPU le permet (sinon repli automatique sur la phase 21).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maille: bool,
 }
 
 impl ScatterField {
@@ -65,6 +70,7 @@ impl ScatterField {
             cell_size: Self::default_cell_size(),
             lod1_distance: None,
             impostor_distance: None,
+            maille: false,
         }
     }
 

@@ -706,11 +706,27 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Cache des assets préparés | Textures PNG décodées rangées en RGBA + zstd niveau 1 (`<empreinte>.seprep`, format interne binaire) dans `<cache du jeu>/prepared`, à côté des extractions `.sepak` (pas dedans : la purge des versions ne le vide pas) ; seulement au-delà de 16 Kio ; toute erreur du cache = décodage normal | Relire des pixels zstd est ~4× plus rapide que redécoder le PNG ; un asset modifié change d'empreinte |
 | Dépendances ajoutées hors liste | `rayon` 1 (réserve de fils) ; `stats_alloc` 0.1 (dev seulement) | Standard de fait en Rust ; aucun `unsafe` dans notre code |
 
-## Roadmap par système (phases 110 à 148) — 2026-12-21
+## Ville RP en ligne (phase 65)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Publication | Téléchargement sur se.simplegames.fr et serveur public, sans Steam (choix du mainteneur) | Une démo du moteur n'a pas besoin d'une page de boutique |
+| Décor | Les réglages `LivingCity` voyagent (message `extension` du serveur, `PROTOCOL_VERSION` 16), le client régénère bâtiments, forêt et avions | Des dizaines de milliers de pièces statiques sans un octet de réplication |
+| Murs | Une fonction pure partagée (`WalkRule`, `Ground::push_out`) rejouée par la prédiction, au lieu de corps `rapier3d` par bâtiment | Pas de correction le long des murs, coût constant grâce à une grille |
+| Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
+| Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
+
+## Roadmap par système (phases 110 à 170) — 2026-12-21
 
 | Sujet | Décision | Raison |
 |---|---|---|
 | Langage des briques | Tout en Rust ; une brique existante n'est reprise que si elle est en Rust, très bonne et modifiable pour SE | Choix du mainteneur |
+| Lumière, physique, ragdolls | Calcul fondé sur les lois physiques, comparé à une référence (phases 149 et 150), puis optimisé à fond sans changer le résultat au-delà du seuil d'écart | Exigence du mainteneur : rendu réaliste et cohérent, puis le plus rapide possible |
+| Données des matériaux | Une seule bibliothèque pour la lumière, la physique et le son (phases 152 et 153) ; valeurs mesurées, avec unité et source, tirées de données libres ; une valeur inconnue reste marquée inconnue | MatWeb interdit la redistribution, et les compilations du NIST sont sous droits |
+| Chaleur, électricité, pression | Simulées par zones, objets et réseaux avec les lois réelles (phases 154 à 156), décidées au serveur ; pas de simulation de fluide complète dans tout le monde | Trop coûteux en temps réel avec 1000 joueurs ; les résultats utiles au jeu restent justes |
+| Compatibilité | Un projet ancien doit s'ouvrir et se jouer avec une version plus récente (phase 157) | Des jeux seront vendus et doivent durer |
+| Véhicules | Un véhicule est un assemblage de pièces simulées, réglable d'« arcade » à « simulation » (phases 118 et 166 à 170) ; décidé au serveur, prédit chez le conducteur | Un seul système pour tout ce qui roule, flotte ou vole ; un débutant garde une conduite facile |
+| Données des joueurs | Rapports et statistiques envoyés seulement avec l'accord du joueur (phase 164) | Respect du RGPD |
 | Exceptions non Rust | Luau (C++) pour les scripts ; DLL Steam et Tracy en option ; pilotes et bibliothèques du système | Pas d'équivalent Rust éprouvé pour Luau ; Valve ne fournit que sa DLL |
 | Briques C à remplacer | `zstd`, `ring` / `aws-lc` : phase 148, seulement si l'équivalent Rust est aussi rapide et aussi sûr | La règle ne doit pas coûter en débit ni en sécurité |
 | Moteur physique | `rapier` gardé, modifié si besoin : réglages et points d'extension d'abord, copie modifiée ensuite, chaque changement noté ici | Rust, déterministe, multicœur depuis 0.35 ; une copie oblige à reporter les mises à jour |

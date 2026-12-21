@@ -818,6 +818,7 @@ dependencies = [
  "se_gameplay",
  "se_i18n",
  "se_input",
+ "se_living_city",
  "se_mcp",
  "se_mods",
  "se_nav",
@@ -5381,6 +5382,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_living_city"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_gameplay",
+ "se_nav",
+ "se_net",
+ "se_populate",
+ "se_vehicle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "se_lobby"
 version = "0.1.0"
 dependencies = [
@@ -6055,6 +6075,7 @@ dependencies = [
  "se_deploy",
  "se_ecs",
  "se_gameplay",
+ "se_living_city",
  "se_lobby",
  "se_mcp",
  "se_mods",

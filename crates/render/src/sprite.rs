@@ -426,6 +426,43 @@ impl SpriteRenderer {
         camera: &Camera2d,
         sprites: &[Sprite],
     ) -> Result<(), RenderError> {
+        let [r, g, b, a] = self.clear_color;
+        // Le fond passe par la même matrice que les sprites (mélange alpha linéaire :
+        // filtrer chaque sprite revient à filtrer l'image finale).
+        let [r, g, b] = apply_matrix_f64(&self.color_matrix, [r, g, b]);
+        let load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });
+        self.draw_with(gpu, encoder, target, target_size, camera, sprites, load)
+    }
+
+    /// Dessine `sprites` par-dessus l'image déjà présente dans `target` (interface au-dessus
+    /// d'une scène 3D, phase 65).
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownTexture`] si un sprite référence une texture non chargée.
+    pub fn draw_over(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+        camera: &Camera2d,
+        sprites: &[Sprite],
+    ) -> Result<(), RenderError> {
+        let load = wgpu::LoadOp::Load;
+        self.draw_with(gpu, encoder, target, target_size, camera, sprites, load)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_with(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+        camera: &Camera2d,
+        sprites: &[Sprite],
+        load: wgpu::LoadOp<wgpu::Color>,
+    ) -> Result<(), RenderError> {
         self.check_textures(sprites)?;
 
         let aspect = target_size.0.max(1) as f32 / target_size.1.max(1) as f32;
@@ -455,10 +492,6 @@ impl SpriteRenderer {
                 .write_buffer(&self.instances, 0, bytemuck::cast_slice(&instances));
         }
 
-        // Le fond passe par la même matrice que les sprites (mélange alpha linéaire :
-        // filtrer chaque sprite revient à filtrer l'image finale).
-        let [r, g, b, a] = self.clear_color;
-        let [r, g, b] = apply_matrix_f64(&self.color_matrix, [r, g, b]);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.sprite_pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -466,7 +499,7 @@ impl SpriteRenderer {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
             })],

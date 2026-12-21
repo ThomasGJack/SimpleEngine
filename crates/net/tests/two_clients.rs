@@ -269,7 +269,10 @@ fn wrong_protocol_version_gets_a_clear_message() {
         unreachable!()
     };
     println!("ancien client : {message}");
-    assert!(message.contains("Mets à jour via Steam"), "{message}");
+    assert!(
+        message.contains("Installe la dernière version"),
+        "{message}"
+    );
     assert!(
         message.contains(&format!("serveur {PROTOCOL_VERSION}")),
         "{message}"

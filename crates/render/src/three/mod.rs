@@ -79,7 +79,7 @@ pub use lueur::{
 pub use maille::{
     CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
     MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
-    projected_error, rock_mesh,
+    TreeSettings, projected_error, rock_mesh, tree_mesh,
 };
 pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,

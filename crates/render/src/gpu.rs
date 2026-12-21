@@ -119,11 +119,11 @@ impl GpuContext {
         let base_features =
             (adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC) | timestamps;
         let mut base_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
-        // Phase 72 : Maille lie jusqu'à 8 tampons de stockage par étape quand le GPU le permet.
+        // Phase 72 : Maille lie jusqu'à 9 tampons de stockage par étape quand le GPU le permet.
         base_limits.max_storage_buffers_per_shader_stage = adapter
             .limits()
             .max_storage_buffers_per_shader_stage
-            .clamp(base_limits.max_storage_buffers_per_shader_stage, 8);
+            .clamp(base_limits.max_storage_buffers_per_shader_stage, 10);
         wgpu::DeviceDescriptor {
             label: Some("se_render.device"),
             // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.

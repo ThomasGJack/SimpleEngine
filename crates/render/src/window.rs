@@ -40,6 +40,8 @@ pub struct WindowRenderer {
     requested_size: (u32, u32),
     /// Modes de présentation acceptés par la surface (phase 97).
     present_modes: Vec<wgpu::PresentMode>,
+    /// Interface dessinée par-dessus la prochaine image 3D (phase 65).
+    overlay: Option<(Camera2d, Vec<Sprite>)>,
 }
 
 impl WindowRenderer {
@@ -85,6 +87,7 @@ impl WindowRenderer {
             timer,
             requested_size: (size.width, size.height),
             present_modes,
+            overlay: None,
         })
     }
 
@@ -370,6 +373,12 @@ impl WindowRenderer {
         self.render_content(Content::Scene3d(frame))
     }
 
+    /// Interface (HUD, chat) à dessiner par-dessus la **prochaine** image 3D ; à redonner à
+    /// chaque image.
+    pub fn set_overlay(&mut self, camera: Camera2d, sprites: Vec<Sprite>) {
+        self.overlay = (!sprites.is_empty()).then_some((camera, sprites));
+    }
+
     /// Affiche ou masque le compteur de performances (FPS, ms par image, GPU, résolution,
     /// préréglage) en haut à gauche. Aussi activable sans code par `SE_FPS_OVERLAY`.
     pub fn set_perf_overlay(&mut self, enabled: bool) {
@@ -464,6 +473,16 @@ impl WindowRenderer {
                 if let Some(three) = self.three.as_mut() {
                     three.draw(&self.gpu, &mut encoder, &view, size, scene)?;
                     preset = three.last_post_settings().quality.name();
+                }
+                if let Some((camera, sprites)) = self.overlay.take() {
+                    self.sprites.draw_over(
+                        &self.gpu,
+                        &mut encoder,
+                        &view,
+                        size,
+                        &camera,
+                        &sprites,
+                    )?;
                 }
             }
             Content::Custom(draw) => draw(&self.gpu, &mut encoder, &view, size)?,

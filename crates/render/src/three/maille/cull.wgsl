@@ -20,7 +20,7 @@ struct Dir {
 @group(0) @binding(3) var<storage, read> instances: array<Instance>;
 @group(0) @binding(4) var<storage, read> queue_in: array<vec2<u32>>;
 @group(0) @binding(5) var<storage, read_write> queue_out: array<vec2<u32>>;
-@group(0) @binding(6) var<storage, read_write> counters: array<atomic<u32>, 20>;
+@group(0) @binding(6) var<storage, read_write> counters: array<atomic<u32>, 24>;
 @group(0) @binding(7) var<storage, read_write> visible: array<vec2<u32>>;
 @group(0) @binding(8) var<uniform> dir: Dir;
 // Arguments de dispatch indirect (0..3 : parcours, 4..7 : rastérisation logicielle), dans un
@@ -37,6 +37,56 @@ fn outside(center: vec3<f32>, radius: f32) -> bool {
     return false;
 }
 
+// Phase 73 : pyramide de profondeur de l'image précédente (texel = profondeur la plus
+// lointaine de la zone couverte).
+@group(1) @binding(0) var hzb: texture_2d<f32>;
+
+// Vrai si la sphère était entièrement cachée à l'image précédente : sa boîte, projetée avec la
+// vue de cette image, est plus loin que tout ce qui avait été dessiné devant. Prudent : une
+// boîte qui touche le plan proche ou sort de l'ancien écran est gardée.
+fn occluded(center: vec3<f32>, radius: f32) -> bool {
+    let mips = u32(params.occlusion.x);
+    if mips == 0u {
+        return false;
+    }
+    var lo = vec3<f32>(1e9);
+    var hi = vec3<f32>(-1e9);
+    for (var i = 0u; i < 8u; i++) {
+        let corner = center + radius * vec3<f32>(
+            select(-1.0, 1.0, (i & 1u) != 0u),
+            select(-1.0, 1.0, (i & 2u) != 0u),
+            select(-1.0, 1.0, (i & 4u) != 0u),
+        );
+        let clip = params.prev_view_proj * vec4<f32>(corner, 1.0);
+        if clip.w <= 1e-4 {
+            return false;
+        }
+        let ndc = clip.xyz / clip.w;
+        lo = min(lo, ndc);
+        hi = max(hi, ndc);
+    }
+    if lo.z <= 0.0 || lo.x < -1.0 || lo.y < -1.0 || hi.x > 1.0 || hi.y > 1.0 {
+        return false;
+    }
+    let uv_lo = vec2<f32>(lo.x * 0.5 + 0.5, 0.5 - hi.y * 0.5);
+    let uv_hi = vec2<f32>(hi.x * 0.5 + 0.5, 0.5 - lo.y * 0.5);
+    let base = textureDimensions(hzb, 0);
+    let extent = (uv_hi - uv_lo) * vec2<f32>(base);
+    let mip = min(u32(ceil(log2(max(max(extent.x, extent.y), 1.0)))), mips - 1u);
+    // Taille du niveau (règle de wgpu : moitié arrondie vers le bas, au moins 1).
+    let size = max(base >> vec2<u32>(mip), vec2<u32>(1u));
+    let fsize = vec2<f32>(size);
+    let a = min(vec2<u32>(uv_lo * fsize), size - 1u);
+    let b = min(vec2<u32>(uv_hi * fsize), size - 1u);
+    var far = 0.0;
+    for (var y = a.y; y <= min(b.y, a.y + 3u); y++) {
+        for (var x = a.x; x <= min(b.x, a.x + 3u); x++) {
+            far = max(far, textureLoad(hzb, vec2<u32>(x, y), mip).x);
+        }
+    }
+    return lo.z > far;
+}
+
 fn emit_clusters(inst: u32, node: Node, m: mat4x4<f32>, scale: f32) {
     let cap = params.info2.x;
     let near = params.lod.z;
@@ -47,7 +97,7 @@ fn emit_clusters(inst: u32, node: Node, m: mat4x4<f32>, scale: f32) {
         let c = clusters[ci];
         let center = (m * vec4<f32>(c.sphere.xyz, 1.0)).xyz;
         let radius = c.sphere.w * scale * sway;
-        if outside(center, radius) {
+        if outside(center, radius) || occluded(center, radius) {
             continue;
         }
         let d = distance(center, params.camera.xyz);
@@ -78,12 +128,14 @@ fn evaluate(inst: u32, node_id: u32) {
     let scale = inst_scale(m);
     let center = (m * vec4<f32>(node.sphere.xyz, 1.0)).xyz;
     let radius = node.sphere.w * scale * (1.0 + params.wind.x * 4.0);
-    if outside(center, radius) {
+    if outside(center, radius) || occluded(center, radius) {
         return;
     }
     let d = max(distance(center, params.camera.xyz) - radius, params.lod.z);
     let err = node.error * scale * params.camera.w / d;
-    if node.level <= params.info.z || err <= params.lod.x || node.child_count == 0u {
+    // Phase 73 : objet minuscule à l'écran → son volume (niveau du haut) suffit.
+    let tiny = node.level == u32(params.wind.w) && radius * params.camera.w / d < params.wind.z;
+    if node.level <= params.info.z || err <= params.lod.x || node.child_count == 0u || tiny {
         atomicAdd(&counters[C_NODES], 1u);
         emit_clusters(inst, node, m, scale);
         return;
@@ -110,6 +162,13 @@ fn init_main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgro
     let i = thread_index(gid, groups);
     let roots = params.info.x;
     if i >= roots * params.info.y {
+        return;
+    }
+    // Forêt hybride : au-delà, les imposteurs de la phase 21 prennent le relais (même critère,
+    // même position : aucun trou ni doublon à la frontière).
+    let max_distance = params.occlusion.y;
+    if max_distance > 0.0
+        && distance(instances[i / roots].m[3].xyz, params.camera.xyz) >= max_distance {
         return;
     }
     evaluate(i / roots, i % roots);
@@ -152,4 +211,8 @@ fn finalize_main() {
     atomicStore(&counters[C_SW], sw);
     atomicStore(&counters[C_HW], min(atomicLoad(&counters[C_HW]), cap));
     write_groups(4u, sw, 1u);
+    // Phase 73 : les clusters logiciels passent aussi en matériel dans les cartes d'ombre
+    // (premier « instance_index » = cap : début de la liste logicielle).
+    atomicStore(&counters[21u], sw);
+    atomicStore(&counters[23u], cap);
 }

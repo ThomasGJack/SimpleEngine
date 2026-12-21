@@ -21,6 +21,9 @@
 //!   --screenshot F.png    capture PNG (hors écran) en quittant
 //!   --view-height M       hauteur visible de la caméra (défaut 14 m)
 //!   --mods-url URL        mods du serveur à télécharger par hash avant de rejoindre (phase 88)
+//!   --quality Q           rendu 3D de la ville : auto, low, medium, high, ultra
+//!   --size LxH            taille de la fenêtre et des captures (défaut 960x540)
+//!   --fullscreen          plein écran sans bordure
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
 //!                         (défaut : .simpleengine/resource_cache/<nom>)
@@ -30,8 +33,12 @@
 //! client les exécute sur son monde miroir et les recharge à chaud (`restart <ressource>`
 //! côté serveur) sans se déconnecter.
 //!
+//! Phase 65 : si le serveur est une ville vivante (`se_living_city`), le client en calcule le
+//! décor lui-même (voir [`crate::city_view`]). `--quality` choisit le préréglage de rendu.
+//!
 //! Touches : ZQSD / WASD (position physique) ou flèches pour se déplacer, `E` prend l'objet
-//! tendu ou posé à portée (ou donne le sien à une main VR tendue), `Échap` quitte.
+//! tendu ou posé à portée (ou donne le sien à une main VR tendue ; dans une ville, `A` et `E`
+//! tournent la caméra), `Échap` quitte.
 //!
 //! Phase 84 : les options `--vr…` ([`crate::vr`]) jouent la même partie dans un casque.
 
@@ -62,6 +69,8 @@ use se_script::{ScriptHost, register_script_component};
 use crate::admin_panel::AdminPanel;
 use crate::capture::Capturer;
 use crate::chat_overlay::ChatOverlay;
+use crate::city_view::CityView;
+use crate::hud::Hud;
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
@@ -72,8 +81,9 @@ const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss,
                            --bot, --protocol-version, --token, --connect-token, --seconds, \
                            --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
-                           --view-height, --admin-token, --mods-url, --vr, --vr-simulated, \
-                           --no-vr, --vr-no-mirror, --vr-screenshot";
+                           --view-height, --admin-token, --mods-url, --quality, --size, \
+                           --fullscreen, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
+                           --vr-screenshot";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -138,6 +148,12 @@ pub struct NetOptions {
     pub resource_cache: Option<PathBuf>,
     /// Hauteur visible de la caméra (m).
     pub view_height: f32,
+    /// Préréglage de rendu d'une ville vivante (`None` : celui du moteur).
+    pub quality: Option<se_ecs::RenderQuality>,
+    /// Taille de la fenêtre et des captures (pixels).
+    pub size: (u32, u32),
+    /// Plein écran sans bordure.
+    pub fullscreen: bool,
     /// Jeton d'administrateur (panneau d'admin en jeu, F10) ; défaut : `SE_ADMIN_TOKEN`.
     pub admin_token: Option<String>,
     /// Phase 88 : URL des mods du serveur (`mods_url` du navigateur de serveurs) ; les mods
@@ -147,6 +163,85 @@ pub struct NetOptions {
     pub mods: Vec<se_net::HelloMod>,
     /// Phase 84 : jouer dans un casque VR (`--vr…`).
     pub vr: crate::vr::VrOptions,
+}
+
+/// Fichier posé à côté de l'exécutable d'un jeu en ligne distribué : lancé sans option, le
+/// client rejoint directement ce serveur (phase 65).
+pub const LAUNCH_FILE: &str = "multijoueur.toml";
+
+/// Contenu de [`LAUNCH_FILE`].
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LaunchFile {
+    /// Version du format (1).
+    version: u32,
+    /// Serveur (`nom.de.domaine:port`).
+    connect: String,
+    /// Nom du joueur (défaut : « Visiteur » et un numéro).
+    #[serde(default)]
+    name: Option<String>,
+    /// Préréglage de rendu.
+    #[serde(default)]
+    quality: Option<String>,
+    /// Taille de la fenêtre (`1280x720`).
+    #[serde(default)]
+    size: Option<String>,
+    /// Plein écran sans bordure.
+    #[serde(default)]
+    fullscreen: bool,
+}
+
+/// Options lues dans `dir/multijoueur.toml`, `None` si le fichier n'existe pas.
+///
+/// # Errors
+/// Fichier illisible ou d'une autre version.
+pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
+    let path = dir.join(LAUNCH_FILE);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("lecture de « {} » impossible", path.display()))?;
+    let file: LaunchFile =
+        toml::from_str(&text).with_context(|| format!("« {} » invalide", path.display()))?;
+    if file.version != 1 {
+        bail!(
+            "« {} » : version {} inconnue (attendu : 1)",
+            path.display(),
+            file.version
+        );
+    }
+    let name = file.name.unwrap_or_else(|| {
+        let number = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_micros() % 9000 + 1000);
+        format!("Visiteur {number}")
+    });
+    let mut args = vec![
+        "--connect".to_owned(),
+        file.connect,
+        "--name".to_owned(),
+        name,
+    ];
+    for (flag, value) in [("--quality", file.quality), ("--size", file.size)] {
+        if let Some(value) = value {
+            args.extend([flag.to_owned(), value]);
+        }
+    }
+    if file.fullscreen {
+        args.push("--fullscreen".to_owned());
+    }
+    Ok(Some(args))
+}
+
+/// Dossier d'assets par défaut : `assets/` à côté de l'exécutable (jeu distribué), sinon celui
+/// du dépôt.
+fn default_assets() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("assets")))
+        .filter(|dir| dir.is_dir())
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"))
 }
 
 fn value(flag: &str, v: Option<String>) -> Result<String> {
@@ -178,11 +273,14 @@ impl NetOptions {
             seconds: None,
             headless: false,
             screenshot: None,
-            assets: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"),
+            assets: default_assets(),
             filter: TextureFilter::Nearest,
             vsync: true,
             resource_cache: None,
             view_height: VIEW_HEIGHT,
+            quality: None,
+            size: (960, 540),
+            fullscreen: false,
             admin_token: std::env::var("SE_ADMIN_TOKEN").ok(),
             mods_url: None,
             mods: Vec::new(),
@@ -256,6 +354,25 @@ impl NetOptions {
                     options.resource_cache = Some(value("--resource-cache", args.next())?.into());
                 }
                 "--view-height" => options.view_height = number("--view-height", args.next())?,
+                "--size" => {
+                    let text = value("--size", args.next())?;
+                    options.size = text
+                        .split_once('x')
+                        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                        .filter(|(w, h)| (64..=16_384).contains(w) && (64..=16_384).contains(h))
+                        .with_context(|| format!("--size : « {text} » invalide (ex. 1920x1080)"))?;
+                }
+                "--fullscreen" => options.fullscreen = true,
+                "--quality" => {
+                    let text = value("--quality", args.next())?;
+                    options.quality =
+                        Some(se_ecs::RenderQuality::parse(&text).with_context(|| {
+                            format!(
+                                "--quality : « {text} » inconnu ; valeurs : {}",
+                                se_ecs::RenderQuality::NAMES
+                            )
+                        })?);
+                }
                 "--admin-token" => options.admin_token = Some(value("--admin-token", args.next())?),
                 "--mods-url" => options.mods_url = Some(value("--mods-url", args.next())?),
                 other => bail!(
@@ -387,6 +504,8 @@ pub struct NetSession {
     /// Véhicule conduit (phase 30) : prédiction et réconciliation lissée, habillage des
     /// véhicules distants.
     pub vehicles: se_vehicle::VehicleClient,
+    /// Ville vivante (phase 65) : décor, caméra, achats.
+    pub city: CityView,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -440,8 +559,10 @@ impl NetSession {
         });
         let scripts = NetScripts::new(cache, &engine)?;
         let chat = ChatOverlay::new(options.assets.clone());
+        let city = CityView::new(options.assets.clone(), options.quality);
         Ok(Self {
             chat,
+            city,
             net,
             engine,
             scripts,
@@ -460,8 +581,18 @@ impl NetSession {
             BotPattern::None => keys,
             bot => bot.input(self.started.elapsed().as_secs_f32()),
         };
+        let input = self.city.input(input);
+        self.advance(dt, input);
+    }
+
+    /// Une image avec une entrée déjà dans les axes du monde (casque VR : la direction vient
+    /// du regard, pas de la caméra de rue).
+    pub fn advance(&mut self, dt: Duration, input: MoveInput) {
         self.net.update(dt, input);
-        // Sol partagé avec le serveur (plat par défaut ; le terrain s'y branche).
+        if let Err(e) = self.city.receive(&mut self.net, &mut self.engine) {
+            eprintln!("ville : {e:#}");
+        }
+        // Sol partagé avec le serveur (plat par défaut ; la ville et le terrain s'y branchent).
         let ground = se_vehicle::world_ground(&self.engine.world);
         self.vehicles
             .update(&self.net, ground.0.as_ref(), dt.as_secs_f32());
@@ -556,16 +687,27 @@ impl NetSession {
         let Some(player) = self.player_position_3d() else {
             return;
         };
-        let target = player + Vec3::Y;
-        let transform = Transform3d::from_xyz(
-            player.x + FOLLOW_OFFSET.x,
-            player.y + FOLLOW_OFFSET.y,
-            player.z + FOLLOW_OFFSET.z,
-        );
-        let camera = Camera3d {
-            target: Some(target),
-            ..Camera3d::default()
-        };
+        let vehicle_yaw = self
+            .vehicles
+            .display_transform(&self.net)
+            .map(|t| t.rotation.y.to_radians());
+        let server_time = self
+            .net
+            .display_tick()
+            .map(|t| t / se_core::DEFAULT_TICK_RATE);
+        let in_city = self
+            .city
+            .update(&mut self.engine, dt, server_time, player, vehicle_yaw);
+        let (transform, camera) = in_city.unwrap_or_else(|| {
+            let eye = player + FOLLOW_OFFSET;
+            (
+                Transform3d::from_xyz(eye.x, eye.y, eye.z),
+                Camera3d {
+                    target: Some(player + Vec3::Y),
+                    ..Camera3d::default()
+                },
+            )
+        });
         let world = &mut self.engine.world;
         match self.camera3d.and_then(|e| world.get_entity_mut(e).ok()) {
             Some(mut entity) => {
@@ -646,8 +788,8 @@ impl NetSession {
             0.0,
         ));
         let request = ScreenshotRequest {
-            width: 960,
-            height: 540,
+            width: self.options.size.0,
+            height: self.options.size.1,
             center: self.player_position().map(|p| p.to_array()),
             view_height: Some(self.options.view_height),
             eye: None,
@@ -743,13 +885,34 @@ struct NetApp {
     xr_avatars: crate::vr::avatars::XrAvatars,
     use_seq: u32,
     admin_panel: AdminPanel,
+    hud: Hud,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
     last_frame: Instant,
     last_title: Instant,
     /// Rythme des images (phase 97).
     pacing: crate::pacing::Pacing,
+    /// Durées des images (s) quand la partie est bornée par `--seconds` : bilan en sortie.
+    frame_times: Vec<f32>,
     error: Option<anyhow::Error>,
+}
+
+/// Bilan de fluidité d'une partie `--seconds N` : moyenne et 1 % d'images les plus lentes,
+/// sans la première moitié (chargement de la ville et des shaders).
+fn frame_report(times: &[f32]) -> Option<String> {
+    let mut times = times[times.len() / 2..].to_vec();
+    if times.is_empty() {
+        return None;
+    }
+    let mean = times.iter().sum::<f32>() / times.len() as f32;
+    times.sort_by(f32::total_cmp);
+    let slow = times[(times.len() * 99 / 100).min(times.len() - 1)];
+    Some(format!(
+        "images : {} mesurées, {:.1} FPS en moyenne, 1 % les plus lentes à {:.1} ms",
+        times.len(),
+        1.0 / mean.max(1e-6),
+        slow * 1000.0
+    ))
 }
 
 impl NetApp {
@@ -794,7 +957,16 @@ impl NetApp {
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let attributes = Window::default_attributes()
             .with_title(format!("{ENGINE_NAME} — {}", self.session.status()))
-            .with_inner_size(PhysicalSize::new(960, 540));
+            .with_inner_size(PhysicalSize::new(
+                self.session.options.size.0,
+                self.session.options.size.1,
+            ))
+            .with_fullscreen(
+                self.session
+                    .options
+                    .fullscreen
+                    .then_some(winit::window::Fullscreen::Borderless(None)),
+            );
         let window = Arc::new(
             event_loop
                 .create_window(attributes)
@@ -820,6 +992,9 @@ impl NetApp {
         let now = Instant::now();
         let dt = (now - self.last_frame).min(Duration::from_millis(250));
         self.last_frame = now;
+        if self.session.options.seconds.is_some() {
+            self.frame_times.push(dt.as_secs_f32());
+        }
         let keys = if self.session.chat.typing() {
             MoveInput::default()
         } else {
@@ -833,11 +1008,37 @@ impl NetApp {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
+        let mut labels = self.session.city.labels(self.session.player_position_3d());
+        if self.session.net.state() != &ClientState::Connected {
+            // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
+            labels.push(se_ecs::UiLabel {
+                position: [40.0, 320.0],
+                role: "connexion".to_owned(),
+                ..se_ecs::UiLabel::new(self.session.status())
+            });
+        }
         if view3d::has_3d(&mut self.session.engine.world) {
             // Phase 84 : mains et casque des joueurs VR.
             self.models.overlay =
                 self.xr_avatars
                     .models(&mut self.session.engine.world, None, dt.as_secs_f32());
+            // Interface par-dessus la 3D : aide et commerces, chat, admin, mise à jour.
+            let camera = Camera2d::new(Vec2::ZERO, VIEW_HEIGHT);
+            let size = renderer.size();
+            let session = &mut self.session;
+            let mut sprites = self.hud.sprites(&labels, renderer, &camera, size)?;
+            sprites.extend(session.chat.sprites(renderer, &camera, size, &|_| None)?);
+            sprites.extend(
+                self.admin_panel
+                    .sprites(&session.net, renderer, &camera, size)?,
+            );
+            sprites.extend(self.update_screen.sprites(
+                session.net.update_notice(),
+                renderer,
+                &camera,
+                size,
+            )?);
+            renderer.set_overlay(camera, sprites);
             view3d::render_window(
                 renderer,
                 &mut self.session.engine.world,
@@ -862,6 +1063,7 @@ impl NetApp {
             &mut load,
         )?;
         let size = renderer.size();
+        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
         sprites.extend(self.admin_panel.sprites(
             &self.session.net,
             renderer,
@@ -971,10 +1173,21 @@ impl ApplicationHandler for NetApp {
                 ElementState::Pressed => {
                     if !self.admin_panel.key(code, &mut self.session.net)
                         && self.pressed.insert(code)
-                        && code == KeyCode::KeyE
                     {
-                        // Au volant, E est le palonnier ; à pied, il prend ou donne.
-                        self.use_object();
+                        let session = &mut self.session;
+                        match code {
+                            KeyCode::KeyQ => session.city.turn(1),
+                            KeyCode::KeyE if session.city.decor().is_some() => {
+                                session.city.turn(-1);
+                            }
+                            // Au volant, E est le palonnier ; à pied, il prend ou donne.
+                            KeyCode::KeyE => self.use_object(),
+                            KeyCode::KeyH => session.city.toggle_help(),
+                            KeyCode::Digit1 => session.city.buy(&mut session.net, 0),
+                            KeyCode::Digit2 => session.city.buy(&mut session.net, 1),
+                            KeyCode::Digit3 => session.city.buy(&mut session.net, 2),
+                            _ => {}
+                        }
                     }
                 }
                 ElementState::Released => {
@@ -1016,6 +1229,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         xr_avatars: crate::vr::avatars::XrAvatars::default(),
         use_seq: 0,
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
+        hud: Hud::new(assets.clone()),
         textures: SceneTextures::new(assets.clone()),
         models: SceneModels::new(assets),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
@@ -1023,11 +1237,17 @@ fn run_window(options: NetOptions) -> Result<()> {
         last_frame: now,
         last_title: now,
         pacing: crate::pacing::Pacing::new(crate::pacing::PacingOptions::default()),
+        frame_times: Vec::new(),
         error: None,
     };
     event_loop.run_app(&mut app)?;
     if let Some(err) = app.error.take() {
         return Err(err);
+    }
+    if app.session.options.seconds.is_some()
+        && let Some(report) = frame_report(&app.frame_times)
+    {
+        println!("{report}");
     }
     if let Some(path) = &screenshot {
         app.session.screenshot(path)?;
@@ -1049,6 +1269,34 @@ pub fn public_mods_url(url: &str, server: SocketAddr) -> String {
         }
     }
     url.to_owned()
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::{LAUNCH_FILE, NetOptions, launch_args};
+
+    #[test]
+    fn a_distributed_game_joins_its_server() {
+        let dir = std::env::temp_dir().join(format!("se_launch_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(launch_args(&dir).unwrap().is_none());
+        let write = |text: &str| std::fs::write(dir.join(LAUNCH_FILE), text).unwrap();
+        write(
+            "version = 1\nconnect = \"127.0.0.1:5000\"\nsize = \"1280x720\"\nquality = \"auto\"\n",
+        );
+        let options = NetOptions::parse(launch_args(&dir).unwrap().unwrap()).unwrap();
+        assert_eq!(options.server, "127.0.0.1:5000".parse().unwrap());
+        assert_eq!(options.size, (1280, 720));
+        assert!(options.name.starts_with("Visiteur "), "{}", options.name);
+        write("version = 2\nconnect = \"x\"\n");
+        assert!(
+            launch_args(&dir)
+                .unwrap_err()
+                .to_string()
+                .contains("version 2")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[cfg(test)]

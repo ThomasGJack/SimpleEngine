@@ -30,6 +30,14 @@ pub trait Ground: Send + Sync {
     /// Niveau de la surface de l'eau en (x, z), `None` s'il n'y a pas d'eau. L'eau est
     /// profonde de `niveau - height(x, z)` (rien si négatif).
     fn water_level(&self, x: f32, z: f32) -> Option<f32>;
+
+    /// Murs (phase 65) : centre corrigé d'un disque de `radius` m posé en `center` (x, z),
+    /// repoussé hors des obstacles verticaux. Par défaut : aucun obstacle. Comme la hauteur,
+    /// une fonction pure, rejouée par la prédiction du conducteur.
+    fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {
+        let _ = radius;
+        center
+    }
 }
 
 /// Lac rectangulaire (aligné sur les axes) : fond plat à `level - depth`.
