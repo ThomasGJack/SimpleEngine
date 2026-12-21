@@ -473,6 +473,7 @@ pub fn write_project(
         steam: None,
         pipeline: se_build::PipelineSettings::default(),
         resources: Vec::new(),
+        mods: se_build::ModsSettings::default(),
     };
     let seproj_text = seproj
         .to_toml()

@@ -529,6 +529,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Semis",
         mcp: tools(&["proc_graph_run"]),
     },
+    // Greffe — ce qui est moddable (phase 86)
+    EditorAction {
+        label: "Mods activés",
+        place: "Mods",
+        mcp: tools(&["mod_set_moddable"]),
+    },
+    EditorAction {
+        label: "Rendre moddable",
+        place: "Mods",
+        mcp: tools(&["mod_set_moddable"]),
+    },
+    EditorAction {
+        label: "Relire le projet",
+        place: "Mods",
+        mcp: tools(&["mod_moddable_list"]),
+    },
     // Instinct — mini vies livrées (phase 69)
     EditorAction {
         label: "Banc d'essai",
