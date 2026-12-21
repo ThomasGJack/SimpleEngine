@@ -243,6 +243,8 @@ pub struct MyriadeStats {
     pub shadow_rays: u32,
     /// Tirage au sort des lumières visées (sinon les plus fortes du pixel).
     pub stochastic: bool,
+    /// Rayons en demi-résolution (un pixel sur deux).
+    pub half_res: bool,
     /// Les rayons ont un champ de distance (Lueur active) ; sinon pas d'ombre par rayon.
     pub ray_field: bool,
     /// Grappes non vides.
@@ -266,6 +268,7 @@ impl MyriadeStats {
             "ray_shadowed": self.ray_shadowed,
             "shadow_rays": self.shadow_rays,
             "stochastic": self.stochastic,
+            "half_res": self.half_res,
             "ray_field": self.ray_field,
             "clusters": {
                 "grid": [CLUSTER_X, CLUSTER_Y, CLUSTER_Z],

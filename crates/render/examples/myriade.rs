@@ -9,11 +9,13 @@
 //! - `--lights N` (défaut 1000) ;
 //! - `--quality low|medium|high|ultra` (défaut `medium`) ;
 //! - `--rays N` : rayons d'ombre par pixel (0 à 4, surcharge du préréglage) ;
+//! - `--no-poles` : sans les poteaux des réverbères ;
 //! - `--off` : Myriade coupé (8 lumières comme la phase 20, référence « avant ») ;
 //! - `--seconds S` (défaut 10) : FPS moyen et pire image affichés à la fin (les 2 premières
 //!   secondes ne comptent pas) ;
 //! - `--no-vsync`, `--size LxH` (défaut 1920x1080), `--sky` (ciel de nuit de la phase 22) ;
 //! - `--fsr S` : rendu à l'échelle S (ex. 0.67) puis FSR 1 (phase 24) ;
+//! - `--still` (avec `--png`) : une image isolée, sans TAA (lumières visées = les plus fortes) ;
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre).
 
 use std::sync::Arc;
@@ -41,6 +43,8 @@ struct Options {
     sky: bool,
     png: Option<String>,
     fsr: Option<f32>,
+    poles: bool,
+    still: bool,
 }
 
 fn options() -> Result<Options> {
@@ -55,6 +59,8 @@ fn options() -> Result<Options> {
         sky: false,
         png: None,
         fsr: None,
+        poles: true,
+        still: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -71,6 +77,8 @@ fn options() -> Result<Options> {
             }
             "--rays" => o.rays = Some(args.next().context("--rays N")?.parse()?),
             "--off" => o.off = true,
+            "--no-poles" => o.poles = false,
+            "--still" => o.still = true,
             "--seconds" => o.seconds = args.next().context("--seconds S")?.parse()?,
             "--no-vsync" => o.vsync = false,
             "--sky" => o.sky = true,
@@ -83,7 +91,7 @@ fn options() -> Result<Options> {
             }
             other => bail!(
                 "option inconnue « {other} » ; options : --lights N, --quality Q, --rays N, \
-                 --off, --seconds S, --no-vsync, --sky, --size LxH, --fsr S, --png F"
+                 --off, --no-poles, --still, --seconds S, --no-vsync, --sky, --size LxH, --fsr S, --png F"
             ),
         }
     }
@@ -100,7 +108,7 @@ fn hash(i: u32) -> f32 {
 }
 
 /// Ville : sol, 10 × 10 immeubles, poteaux des réverbères.
-fn city(cube: ModelId) -> Vec<ModelInstance> {
+fn city(cube: ModelId, poles: bool) -> Vec<ModelInstance> {
     let block = |center: Vec3, size: Vec3, tint: [f32; 4]| ModelInstance {
         tint,
         ..ModelInstance::new(
@@ -125,7 +133,7 @@ fn city(cube: ModelId) -> Vec<ModelInstance> {
             ));
         }
     }
-    for p in lamp_posts() {
+    for p in lamp_posts().into_iter().filter(|_| poles) {
         v.push(block(
             Vec3::new(p.x, 2.0, p.z),
             Vec3::new(0.15, 4.0, 0.15),
@@ -154,7 +162,8 @@ fn lights(count: usize) -> Vec<PointLight> {
     let mut v: Vec<PointLight> = lamp_posts()
         .into_iter()
         .map(|p| PointLight {
-            position: Vec3::new(p.x, 4.3, p.z),
+            // Au bout d'une crosse de 60 cm (pas juste au-dessus du poteau).
+            position: Vec3::new(p.x + 0.6, 4.3, p.z),
             color: Vec3::new(1.0, 0.72, 0.4),
             intensity: 14.0,
             range: 9.0,
@@ -273,7 +282,7 @@ impl ApplicationHandler for App {
             renderer.set_vsync(self.o.vsync);
             println!("GPU : {}", renderer.gpu().adapter_summary());
             let cube = renderer.load_model(&ModelData::cube(1.0, [1.0; 4]))?;
-            self.instances = city(cube);
+            self.instances = city(cube, self.o.poles);
             self.window = Some(window);
             self.renderer = Some(renderer);
             Ok(())
@@ -361,9 +370,13 @@ fn main() -> Result<()> {
         let mut r = OffscreenRenderer::new(o.size.0, o.size.1)?;
         println!("GPU : {}", r.gpu().adapter_summary());
         let cube = r.load_model(&ModelData::cube(1.0, [1.0; 4]))?;
-        let instances = city(cube);
+        let instances = city(cube, o.poles);
         let lights = lights(o.lights);
-        let image = r.render_3d(&frame(&o, &instances, &lights, 0.0, false))?;
+        // 24 images continues (caméra fixe) : le TAA a le temps de débruiter.
+        let mut image = r.render_3d(&frame(&o, &instances, &lights, 0.0, !o.still))?;
+        for _ in 0..if o.still { 0 } else { 23 } {
+            image = r.render_3d(&frame(&o, &instances, &lights, 0.0, true))?;
+        }
         std::fs::write(png, image.to_png()?)?;
         if let Ok(three) = r.renderer_3d() {
             println!("{:?}", three.myriade_stats());

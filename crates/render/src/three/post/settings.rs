@@ -491,6 +491,11 @@ pub struct Myriade {
     pub ray_steps: u32,
     /// Lumières visées tirées au sort (débruitées par le TAA) ; sans TAA, les plus fortes.
     pub stochastic: bool,
+    /// Lumières les plus importantes ombrées par cubemap (0 à 16) ; les autres par rayons.
+    pub shadow_maps: u32,
+    /// Rayons en demi-résolution horizontale (un pixel sur deux trace, son voisin reprend
+    /// sa visibilité ; les bords d'objets tracent toujours).
+    pub half_res: bool,
 }
 
 impl Default for Myriade {
@@ -498,8 +503,10 @@ impl Default for Myriade {
         Self {
             enabled: true,
             shadow_rays: 0,
-            ray_steps: 24,
+            ray_steps: 16,
             stochastic: false,
+            shadow_maps: 4,
+            half_res: true,
         }
     }
 }
@@ -652,6 +659,7 @@ impl PostSettings {
             Quality::Medium => Self {
                 myriade: Myriade {
                     shadow_rays: 2,
+                    shadow_maps: 8,
                     ..base.myriade
                 },
                 lueur: Lueur {
@@ -685,8 +693,9 @@ impl PostSettings {
             Quality::High => Self {
                 myriade: Myriade {
                     shadow_rays: 2,
-                    ray_steps: 32,
+                    ray_steps: 24,
                     stochastic: true,
+                    shadow_maps: 12,
                     ..base.myriade
                 },
                 lueur: Lueur {
@@ -741,8 +750,10 @@ impl PostSettings {
             Quality::Ultra => Self {
                 myriade: Myriade {
                     shadow_rays: 4,
-                    ray_steps: 48,
+                    ray_steps: 32,
                     stochastic: true,
+                    shadow_maps: 16,
+                    half_res: false,
                     ..base.myriade
                 },
                 lueur: Lueur {
@@ -874,6 +885,7 @@ impl PostSettings {
         s.lueur.response = finite_or(s.lueur.response, 0.15).clamp(0.02, 5.0);
         s.myriade.shadow_rays = s.myriade.shadow_rays.min(4);
         s.myriade.ray_steps = s.myriade.ray_steps.clamp(8, 64);
+        s.myriade.shadow_maps = s.myriade.shadow_maps.min(16);
         s
     }
 }

@@ -945,7 +945,7 @@ struct LightingPlan {
     /// Remise à zéro des sondes avant la mise à jour.
     gi_reset: bool,
     env_faces: Vec<usize>,
-    /// Indices (dans les lumières valides) des lumières ombrées par cubemap.
+    /// Indices (dans `Frame3d::point_lights`) des lumières ombrées par cubemap.
     shadow_mapped: Vec<usize>,
 }
 
@@ -2486,17 +2486,18 @@ impl Renderer3d {
         (shadow_mapped, has_scene, taa): (&[usize], bool, bool),
     ) {
         let m = &settings.myriade;
-        let valid: Vec<&PointLight> = frame
+        let valid: Vec<(usize, &PointLight)> = frame
             .point_lights
             .iter()
-            .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+            .enumerate()
+            .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
             .collect();
         let active = m.enabled && has_scene;
         let ray_field = self.lueur.stats().active;
         let rays = if ray_field { m.shadow_rays } else { 0 };
         let mut lights: Vec<ClusterLight> = valid
             .iter()
-            .enumerate()
+            .copied()
             .filter(|(i, _)| !shadow_mapped.contains(i))
             .map(|(_, p)| ClusterLight {
                 position: p.position,
@@ -2517,7 +2518,11 @@ impl Renderer3d {
             myriade::Clusters::default()
         };
         let stochastic = m.stochastic && taa;
-        let flags = u32::from(active) | (u32::from(stochastic) << 1) | (u32::from(rays > 0) << 2);
+        let flags = u32::from(active)
+            | (u32::from(stochastic) << 1)
+            | (u32::from(rays > 0) << 2)
+            | (u32::from(!m.half_res) << 3)
+            | (u32::from(std::env::var("SE_MYRIADE_DEBUG").as_deref() == Ok("1")) << 4);
         let params = MyriadeParams {
             grid: [
                 myriade::CLUSTER_X,
@@ -2552,6 +2557,7 @@ impl Renderer3d {
             },
             shadow_rays: if active { rays } else { 0 },
             stochastic: active && stochastic && rays > 0,
+            half_res: active && rays > 0 && m.half_res,
             ray_field,
             clusters_used: clusters.used,
             max_per_cluster: clusters.max_per_cluster,
@@ -2601,23 +2607,47 @@ impl Renderer3d {
         }
 
         // Lumières ponctuelles : les premières avec `shadows` reçoivent une cubemap d'ombre.
-        let points: Vec<&PointLight> = frame
+        // Phase 71 : avec Myriade et beaucoup de lumières, les plus importantes vues de la
+        // caméra d'abord (cartes d'ombre pour les proches, rayons pour les autres).
+        let mut valid: Vec<(usize, &PointLight)> = frame
             .point_lights
             .iter()
-            .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
-            .take(MAX_POINT_LIGHTS)
+            .enumerate()
+            .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
             .collect();
+        if settings.myriade.enabled && valid.len() > MAX_POINT_LIGHTS {
+            let camera = frame.camera.position;
+            let key = |p: &PointLight| {
+                myriade::priority(
+                    &ClusterLight {
+                        position: p.position,
+                        range: p.range,
+                        color: p.color * p.intensity,
+                        ray_shadows: p.shadows,
+                    },
+                    camera,
+                )
+            };
+            valid.sort_by(|a, b| key(b.1).total_cmp(&key(a.1)));
+        }
+        let points: Vec<(usize, &PointLight)> = valid.into_iter().take(MAX_POINT_LIGHTS).collect();
+        let max_maps = if settings.myriade.enabled {
+            (settings.myriade.shadow_maps as usize).min(MAX_SHADOWED_POINT_LIGHTS)
+        } else {
+            4
+        };
         let point_shadows_on = sh.enabled && sh.point_shadows && !empty;
         let mut shadowed: Vec<usize> = Vec::new();
+        let mut shadow_mapped: Vec<usize> = Vec::new();
         let mut raw_points = [PointLightRaw::default(); MAX_POINT_LIGHTS];
-        for (i, p) in points.iter().enumerate() {
-            let slot =
-                if point_shadows_on && p.shadows && shadowed.len() < MAX_SHADOWED_POINT_LIGHTS {
-                    shadowed.push(i);
-                    (shadowed.len() - 1) as f32
-                } else {
-                    -1.0
-                };
+        for (i, (original, p)) in points.iter().enumerate() {
+            let slot = if point_shadows_on && p.shadows && shadowed.len() < max_maps {
+                shadowed.push(i);
+                shadow_mapped.push(*original);
+                (shadowed.len() - 1) as f32
+            } else {
+                -1.0
+            };
             raw_points[i] = PointLightRaw {
                 pos_range: p.position.extend(p.range).to_array(),
                 color_shadow: (p.color * p.intensity).extend(slot).to_array(),
@@ -2645,7 +2675,7 @@ impl Renderer3d {
             .collect();
         let mut point_passes = Vec::new();
         for (slot, &index) in shadowed.iter().enumerate() {
-            let p = points[index];
+            let p = points[index].1;
             for (face, vp) in lighting::point_faces(p.position, p.range)
                 .iter()
                 .enumerate()
@@ -2809,7 +2839,7 @@ impl Renderer3d {
             gi_blend,
             gi_reset,
             env_faces,
-            shadow_mapped: shadowed,
+            shadow_mapped,
         }
     }
 

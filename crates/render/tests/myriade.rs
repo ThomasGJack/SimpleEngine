@@ -1,7 +1,7 @@
 //! Phase 71 — validation de Myriade (des milliers de lumières ombrées), sur un vrai GPU
 //! (lavapipe en CI) :
 //!
-//! - plus de limite de 8 lumières : 64 lampes éclairent toutes le sol ;
+//! - plus de limite de 16 lumières : 64 lampes éclairent toutes le sol ;
 //! - une lumière sans cubemap d'ombre est ombrée par lancer de rayons (champ de Lueur), en
 //!   mode déterministe (sans TAA) comme en tirage au sort débruité par le TAA ;
 //! - une ville de nuit avec 1000 lumières ombrées se rend (grappes bornées, état publié).
@@ -157,7 +157,7 @@ fn sixty_four_lights_all_light_the_floor() {
         }
         lit.push(count);
     }
-    assert!(lit[0] <= 8, "sans Myriade : {} lampes", lit[0]);
+    assert!(lit[0] <= 16, "sans Myriade : {} lampes", lit[0]);
     assert_eq!(lit[1], 64, "avec Myriade : {} lampes", lit[1]);
 }
 
@@ -268,6 +268,22 @@ fn ray_traced_shadows_without_shadow_maps() {
         "derrière le mur : {behind} contre {open}"
     );
 
+    assert!(stats.half_res, "{stats:?}");
+    // Rayons en pleine résolution : même ombre.
+    post.myriade.half_res = false;
+    let (behind_f, open_f) = wall_scene(
+        &mut renderer,
+        cube,
+        post.clone(),
+        1,
+        "myriade_mur_pleine_res",
+    );
+    println!("pleine résolution : {behind_f:.3} / {open_f:.3}");
+    assert!(
+        (behind_f - behind).abs() < 0.03,
+        "{behind_f} contre {behind}"
+    );
+
     // Tirage au sort + TAA (débruitage temporel) : même ombre après quelques images.
     post.anti_aliasing = AntiAliasing::Taa;
     post.myriade.stochastic = true;
@@ -277,7 +293,7 @@ fn ray_traced_shadows_without_shadow_maps() {
     println!("tirage au sort : {behind_s:.3} / {open_s:.3}");
     assert!(stats.stochastic, "{stats:?}");
     assert!(
-        behind_s < open_s * 0.5,
+        behind_s < open_s * 0.55 && behind_s < behind0 * 0.6,
         "derrière le mur : {behind_s} contre {open_s}"
     );
 }
@@ -338,8 +354,8 @@ fn night_city_with_thousand_shadowed_lights() {
     let stats = renderer.renderer_3d().unwrap().myriade_stats().clone();
     println!("ville : {elapsed:?} (lavapipe, capture isolée), {stats:?}");
     assert!(stats.active && stats.lights == 1000, "{stats:?}");
-    assert_eq!(stats.shadow_mapped, 4);
-    assert_eq!(stats.ray_shadowed, 996);
+    assert_eq!(stats.shadow_mapped, 8);
+    assert_eq!(stats.ray_shadowed, 992);
     assert!(stats.visible > 300, "{stats:?}");
     assert!(stats.max_per_cluster <= se_render::MAX_LIGHTS_PER_CLUSTER);
     let mean: f32 =

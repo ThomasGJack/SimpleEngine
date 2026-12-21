@@ -143,7 +143,7 @@ fn myriade_lights_are_added_and_driven_by_mcp() {
     assert!(st["visible"].as_u64().unwrap() > 8, "{state}");
     assert_eq!(state["effective"]["shadow_rays"], 2, "{state}");
 
-    // Coupé par la scène : 8 lumières au plus, image différente ; puis annulé.
+    // Coupé par la scène : 16 lumières au plus, image différente ; puis annulé.
     s.ok(
         "set_render_effect",
         json!({"effect": "myriade", "settings": {"enabled": false}}),

@@ -336,6 +336,10 @@ overrides!(
         ray_steps: u32,
         /// Lumières visées tirées au sort (avec TAA).
         stochastic: bool,
+        /// Lumières les plus importantes ombrées par cubemap (0 à 16).
+        shadow_maps: u32,
+        /// Rayons en demi-résolution (un pixel sur deux).
+        half_res: bool,
     }
 );
 
