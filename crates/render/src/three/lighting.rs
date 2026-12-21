@@ -71,7 +71,8 @@ pub struct Cascade {
 /// et l'ombre en cache peut être réutilisée.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CascadeAnchors {
-    /// Centres retenus à l'image précédente, par cascade.
+    /// Derniers centres retenus, par cascade (information ; le calcul ne dépend pas de
+    /// l'historique, pour qu'une même caméra donne toujours la même matrice).
     pub centers: [Option<Vec3>; MAX_CASCADES],
     /// Première cascade stabilisée.
     pub from: usize,
@@ -177,20 +178,29 @@ pub fn cascades_anchored(
             };
             let res = resolution.max(1) as f32;
             let texel = radius * 2.0 / res;
-            let kept = anchors.centers[i]
-                .filter(|a| stable && a.distance(center) + needed <= radius * 0.999);
-            let center = if let Some(anchor) = kept {
-                anchor
+            // Cascades stabilisées : le centre est aligné sur une grille grossière (pas = marge
+            // libre, multiple d'un texel) au lieu de dépendre de l'historique. La matrice ne
+            // change que quand la caméra franchit une case, et une même position de caméra
+            // redonne toujours exactement la même matrice (retour arrière, undo, capture).
+            let step = if stable {
+                (((radius - needed) / texel).floor() * texel).max(texel)
             } else {
-                // Alignement du centre sur la grille des texels, dans le repère de la lumière
-                // (profondeur comprise : la matrice ne bouge que par pas entiers).
-                let light_view = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, dir, up);
-                let mut ls = light_view.transform_point3(center);
+                texel
+            };
+            // Alignement du centre sur la grille, dans le repère de la lumière (profondeur
+            // comprise : la matrice ne bouge que par pas entiers).
+            let light_view = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, dir, up);
+            let mut ls = light_view.transform_point3(center);
+            if stable {
+                ls.x = (ls.x / step).round() * step;
+                ls.y = (ls.y / step).round() * step;
+                ls.z = (ls.z / step).round() * step;
+            } else {
                 ls.x = (ls.x / texel).floor() * texel;
                 ls.y = (ls.y / texel).floor() * texel;
                 ls.z = (ls.z / texel).floor() * texel;
-                light_view.inverse().transform_point3(ls)
-            };
+            }
+            let center = light_view.inverse().transform_point3(ls);
             anchors.centers[i] = stable.then_some(center);
             // Recul vers le soleil arrondi au rayon : un objet qui bouge au bord de la scène
             // ne change pas la matrice à chaque image.
@@ -371,6 +381,11 @@ mod tests {
         // Grand déplacement : la cascade lointaine suit.
         let d = cascades_anchored(&at(40.0), 16.0 / 9.0, dir, params, 30.0, &mut anchors);
         assert_ne!(c[2].view_proj, d[2].view_proj);
+        // Retour à la position de départ après un détour : mêmes matrices qu'au début.
+        let e = cascades_anchored(&at(0.0), 16.0 / 9.0, dir, params, 30.0, &mut anchors);
+        for (x, y) in a.iter().zip(&e) {
+            assert_eq!(x.view_proj, y.view_proj);
+        }
     }
 
     #[test]
