@@ -545,6 +545,102 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Semis",
         mcp: tools(&["proc_graph_run"]),
     },
+    // Pantin (phase 80)
+    EditorAction {
+        label: "Nouveau clip",
+        place: "Pantin",
+        mcp: tools(&["pantin_create"]),
+    },
+    EditorAction {
+        label: "Depuis un texte",
+        place: "Pantin",
+        mcp: tools(&["pantin_from_text"]),
+    },
+    EditorAction {
+        label: "Importer un clip",
+        place: "Pantin",
+        mcp: tools(&["pantin_import"]),
+    },
+    EditorAction {
+        label: "(libellé calculé) Lire / Pause le clip",
+        place: "Pantin",
+        mcp: tools(&["pantin_inspect"]),
+    },
+    EditorAction {
+        label: "Revenir au début",
+        place: "Pantin",
+        mcp: tools(&["pantin_inspect"]),
+    },
+    EditorAction {
+        label: "Poser la clé",
+        place: "Pantin",
+        mcp: tools(&["pantin_set_key"]),
+    },
+    EditorAction {
+        label: "Supprimer la clé",
+        place: "Pantin",
+        mcp: tools(&["pantin_remove_key"]),
+    },
+    EditorAction {
+        label: "Cible = position actuelle",
+        place: "Pantin",
+        mcp: tools(&["pantin_inspect"]),
+    },
+    EditorAction {
+        label: "Clé IK",
+        place: "Pantin",
+        mcp: tools(&["pantin_set_ik"]),
+    },
+    EditorAction {
+        label: "Appliquer à la couche",
+        place: "Pantin",
+        mcp: tools(&["pantin_layer"]),
+    },
+    EditorAction {
+        label: "Supprimer la couche",
+        place: "Pantin",
+        mcp: tools(&["pantin_layer"]),
+    },
+    EditorAction {
+        label: "Miroir",
+        place: "Pantin",
+        mcp: tools(&["pantin_mirror"]),
+    },
+    EditorAction {
+        label: "Enregistrer la pose",
+        place: "Pantin",
+        mcp: tools(&["pantin_pose"]),
+    },
+    EditorAction {
+        label: "Appliquer la pose",
+        place: "Pantin",
+        mcp: tools(&["pantin_pose"]),
+    },
+    EditorAction {
+        label: "Retarget en un clic",
+        place: "Pantin",
+        mcp: tools(&["pantin_retarget"]),
+    },
+    EditorAction {
+        label: "Jouer en jeu",
+        place: "Pantin",
+        mcp: tools(&["pantin_play"]),
+    },
+    EditorAction {
+        label: "Placer dans la cinématique",
+        place: "Pantin",
+        mcp: tools(&["pantin_to_cine"]),
+    },
+    EditorAction {
+        label: "Exporter en .glb",
+        place: "Pantin",
+        mcp: tools(&["pantin_export"]),
+    },
+    EditorAction {
+        label: "(clic) clé ou tête de lecture de la timeline",
+        place: "Pantin",
+        mcp: tools(&["pantin_inspect"]),
+    },
     // Greffe — ce qui est moddable (phase 86)
     EditorAction {
         label: "Mods activés",
