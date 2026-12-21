@@ -582,7 +582,7 @@ Principes communs au bloc :
 - **Livrables :** tutoriel interactif dans l'éditeur (premier objet, premier script, premier build) ; tutoriels du wiki réécrits sans terminal, un par modèle de jeu ; page « Créer son jeu de zéro » ; page « Ça ne marche pas » (carte graphique non prise en charge, pilote, antivirus, SmartScreen) ; nouveaux exemples commentés (3D, multijoueur, véhicules ou survie).
 - **Validé si :** une personne qui n'a jamais codé termine le tutoriel et obtient un petit jeu compilé, sans aide extérieure.
 
-## Roadmap par système — phases 110 à 151
+## Roadmap par système — phases 110 à 153
 
 *(Ajoutée et validée par le mainteneur le 21 décembre 2026 : améliorer chaque système de base pour qu'il soit plus stable, plus optimisé, plus fonctionnel et plus réaliste. Constats et détails : <https://claude.ai/artifact/UWX6uC6XfQbPXEHrRycMi5>.)*
 
@@ -599,9 +599,9 @@ Principes communs au bloc :
 
 | Vague | Phases |
 |---|---|
-| 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150 |
+| 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150, 152 |
 | 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148 |
-| 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141 |
+| 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151 |
 
 ## Bloc AA — Cœur
@@ -644,8 +644,20 @@ Principes communs au bloc :
 
 ### [ ] Phase 150 — Physique de référence
 - **Vague :** 1 (après la phase 114)
-- **Livrables :** banc de scènes au résultat connu par la formule (chute libre, pendule, plan incliné, rebond, choc entre deux masses, pile de caisses, corps articulé), lancé par les tests et par MCP ; mesure de l'énergie, de la quantité de mouvement, de la pénétration et du tremblement ; masses, frottements et rebonds réels par matériau ; réglages du solveur choisis d'après ces mesures.
+- **Livrables :** banc de scènes au résultat connu par la formule (chute libre, pendule, plan incliné, rebond, choc entre deux masses, pile de caisses, corps articulé), lancé par les tests et par MCP ; mesure de l'énergie, de la quantité de mouvement, de la pénétration et du tremblement ; masses, frottements et rebonds tirés de la bibliothèque de matériaux (phase 152) ; réglages du solveur choisis d'après ces mesures.
 - **Validé si :** chute, pendule et rebond à 1 % près de la formule ; une caisse glisse à l'angle prévu à 1° près ; quantité de mouvement conservée à 0,1 % près dans un choc sans frottement ; une pile de 10 caisses reste immobile 60 s ; pénétration au repos sous 5 mm.
+
+### [ ] Phase 152 — Matériaux réels
+- **Vague :** 1 (sert aux phases 116, 119, 121, 130, 149 et 150)
+- **Livrables :** une seule bibliothèque de matériaux pour la lumière, la physique, le son et la destruction, à la place des réglages séparés d'aujourd'hui :
+  - **tableau périodique complet** : les 118 éléments, avec masse atomique, densité, état, points de fusion et d'ébullition, conductivités et indice optique quand ils ont été mesurés ;
+  - **matériaux courants** : métaux et alliages, pierres, bétons, bois, verres, céramiques, plastiques, caoutchoucs, tissus, papiers, cuirs, sols, glace et neige, tissus vivants ;
+  - **par matériau** : densité, rigidité (module de Young, coefficient de Poisson), limite élastique, résistance à la traction, à la compression et à la rupture, dureté avec son échelle, frottement par couple de matériaux, rebond, chaleur, absorption du son, indice optique complexe par couleur, transparence ;
+  - **par finition** (poli, brossé, brut, rouillé, mouillé) : rugosité et aspect, car ils dépendent de la surface et non de la matière ;
+  - chaque valeur porte son unité, sa température, sa source et sa marge ; une valeur jamais mesurée reste marquée « inconnue », jamais inventée ;
+  - fichiers texte lisibles, extensibles par un jeu ou un mod ; choix dans l'éditeur, par Luau et par MCP (« mets cette caisse en chêne »).
+- **Sources :** données libres seulement, par exemple [refractiveindex.info](https://refractiveindex.info/about) (CC0) pour l'optique et [mendeleev](https://pypi.org/project/mendeleev) (MIT) pour les éléments, recoupées avec des publications. Pas de copie de MatWeb (redistribution interdite) ni des compilations sous droits du NIST. Licence de chaque source vérifiée avant import.
+- **Validé si :** les 118 éléments et au moins 300 matériaux sont présents, chaque valeur avec unité et source (vérifié en CI) ; 50 valeurs tirées au hasard sont confirmées par une seconde source ; choisir « acier », « chêne » ou « verre » règle d'un coup le poids, le frottement, le rebond, le son et l'aspect ; l'or, le cuivre et l'aluminium ont leur vraie couleur, calculée depuis leur indice optique, sans couleur réglée à la main.
 
 ### [ ] Phase 115 — Personnage solide
 - **Vague :** 1
@@ -654,7 +666,7 @@ Principes communs au bloc :
 
 ### [ ] Phase 116 — Articulations, formes et contacts
 - **Vague :** 2
-- **Livrables :** charnières, glissières, ressorts, cordes ; formes convexes, maillages et formes composées ; matériaux (glace, bois, métal) ; détection continue en 3D ; événements de contact et de zone.
+- **Livrables :** charnières, glissières, ressorts, cordes ; formes convexes, maillages et formes composées ; frottement et rebond par couple de matériaux (phase 152) ; détection continue en 3D ; événements de contact et de zone.
 - **Validé si :** une porte, un pont de corde et une grue fonctionnent ; un projectile à 300 m/s ne traverse pas un mur de 10 cm.
 
 ### [ ] Phase 117 — Physique multicœur
@@ -669,8 +681,13 @@ Principes communs au bloc :
 
 ### [ ] Phase 119 — Destruction, corps mous et eau
 - **Vague :** 3
-- **Livrables :** murs et vitres cassables, objets déformables, flottaison pour tout objet, débris limités par un budget.
+- **Livrables :** murs et vitres cassables selon la résistance réelle du matériau (phase 152), objets déformables, flottaison pour tout objet, débris limités par un budget.
 - **Validé si :** un mur se brise en 200 morceaux sur 10 clients en restant sous 20 Ko/s par joueur.
+
+### [ ] Phase 153 — Liquides et gaz réels
+- **Vague :** 3 (après les phases 119, 121 et 152)
+- **Livrables :** au moins 60 liquides et 20 gaz dans la bibliothèque de la phase 152 (eau douce, eau de mer, huiles, essence, alcool, lait, sang, miel, mercure, lave…) : densité, viscosité, tension de surface, points de gel et d'ébullition, indice optique, absorption et diffusion par couleur ; reflet et réfraction calculés par les équations de Fresnel, couleur selon l'épaisseur traversée (loi de Beer-Lambert) ; flottaison, traînée et écoulement tirés de la densité et de la viscosité ; surfaces mouillées.
+- **Validé si :** le reflet de l'eau suit Fresnel à 1 % près à tous les angles ; la glace flotte avec environ 90 % de son volume sous l'eau et l'acier coule, sans réglage à la main ; l'huile reste au-dessus de l'eau ; le miel coule nettement moins vite que l'eau, dans le rapport de leurs viscosités ; l'eau profonde est bleutée et un verre d'eau reste clair avec les mêmes valeurs.
 
 ## Bloc AC — Rendu et lumière
 
@@ -884,4 +901,4 @@ Principes communs au bloc :
 | Jeux moddables | 90 | Les jeux SE accueillent des mods, en solo et en multijoueur |
 | Moteur affûté | 103 | Tout le moteur hors rendu mesuré et optimisé |
 | Version 0.2 | 109 | Un débutant crée son premier jeu sans terminal |
-| Socle solide | 110, 111, 114, 115, 120, 135, 149, 150 | Un monde physique commun, des objets attachés, des scripts qui réagissent, un moteur qui survit aux plantages |
+| Socle solide | 110, 111, 114, 115, 120, 135, 149, 150, 152 | Un monde physique commun, des objets attachés, des scripts qui réagissent, un moteur qui survit aux plantages |
