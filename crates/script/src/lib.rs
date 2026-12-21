@@ -51,6 +51,7 @@ pub use completion::{
     declared_names, modules,
 };
 pub use component::{Data, Script, register_script_component};
+pub use convert::{json_to_lua, lua_to_json};
 pub use debug::{DebugPause, StackFrame, breakable_lines};
 pub use error::ScriptError;
 pub use extension::{RESERVED_NAMESPACES, ScriptExtension, ScriptExtensions, ScriptFn};
@@ -59,7 +60,7 @@ pub use flow::{
     flow_path_for,
 };
 pub use game::{AUDIO_BUSES, AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
-pub use host::{DEFAULT_TICK_BUDGET, LoadFilter, ScriptHost, run_scripts};
+pub use host::{DEFAULT_TICK_BUDGET, EnvOverlay, LoadFilter, ScriptHost, run_scripts};
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
 pub use testing::{
     SyntaxError, TEST_SUFFIX, TestCase, TestReport, check_source, list_test_files, run_tests,
