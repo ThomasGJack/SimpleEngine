@@ -180,10 +180,56 @@ pub struct ServerConfig {
     /// `[brain_learning]`), désactivé par défaut.
     #[serde(default, skip_serializing_if = "BrainLearningConfig::is_default")]
     pub brain_learning: BrainLearningConfig,
+    /// Phase 88 : mods imposés par le serveur (section `[mods]`), aucun par défaut.
+    #[serde(default, skip_serializing_if = "ModsServerConfig::is_default")]
+    pub mods: ModsServerConfig,
     /// Phase 38 (Toile) : ports WebSocket et WebTransport pour les joueurs dans le
     /// navigateur (section `[web]`), fermés par défaut.
     #[serde(default, skip_serializing_if = "WebConfig::is_default")]
     pub web: WebConfig,
+}
+
+/// Phase 88 : section `[mods]` d'un `.seserver`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ModsServerConfig {
+    /// Dossier des mods du serveur (relatif au `.seserver`) ; vide = serveur vanilla.
+    pub dir: String,
+    /// Miroirs et CDN (URL de base servant les mêmes fichiers par hash), essayés après le
+    /// serveur d'assets.
+    pub mirrors: Vec<String>,
+    /// Mods client optionnels autorisés : `"auteur.mod@sha256:<hex>"`.
+    pub client_whitelist: Vec<String>,
+    /// Partie classée : aucun mod client accepté.
+    pub ranked: bool,
+    /// N'accepte que des mods signés et vérifiés (défaut : oui).
+    pub verified_only: bool,
+    /// Permissions accordées aux scripts serveur des mods (`entities`, `net_events`…).
+    pub permissions: Vec<String>,
+    /// Hooks ouverts aux mods.
+    pub hooks: Vec<String>,
+}
+
+impl Default for ModsServerConfig {
+    fn default() -> Self {
+        Self {
+            dir: String::new(),
+            mirrors: Vec::new(),
+            client_whitelist: Vec::new(),
+            ranked: false,
+            verified_only: true,
+            permissions: Vec::new(),
+            hooks: Vec::new(),
+        }
+    }
+}
+
+impl ModsServerConfig {
+    /// `true` si la section a ses valeurs par défaut.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Section `[brain_learning]` d'un `.seserver` (phase 69) : apprentissage borné des
@@ -253,6 +299,7 @@ impl Default for ServerConfig {
             backup_keep: Self::default_backup_keep(),
             secure: false,
             brain_learning: BrainLearningConfig::default(),
+            mods: ModsServerConfig::default(),
             web: WebConfig::default(),
         }
     }

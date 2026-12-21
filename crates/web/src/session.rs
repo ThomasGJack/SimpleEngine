@@ -156,6 +156,7 @@ impl WebSession {
                 session_token: None,
                 account: None,
                 password: None,
+                mods: Vec::new(),
             };
             self.client
                 .send_message(CHANNEL_RELIABLE, encode_json(&hello));

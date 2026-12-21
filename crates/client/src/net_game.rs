@@ -19,6 +19,7 @@
 //!   --headless            sans fenêtre
 //!   --screenshot F.png    capture PNG (hors écran) en quittant
 //!   --view-height M       hauteur visible de la caméra (défaut 14 m)
+//!   --mods-url URL        mods du serveur à télécharger par hash avant de rejoindre (phase 88)
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
 //!                         (défaut : .simpleengine/resource_cache/<nom>)
@@ -64,7 +65,7 @@ use crate::view3d::{self, SceneModels};
 const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss, --interp-ms, \
                            --bot, --protocol-version, --token, --seconds, --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
-                           --view-height, --admin-token";
+                           --view-height, --admin-token, --mods-url";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
 const VIEW_HEIGHT: f32 = 14.0;
@@ -129,6 +130,11 @@ pub struct NetOptions {
     pub view_height: f32,
     /// Jeton d'administrateur (panneau d'admin en jeu, F10) ; défaut : `SE_ADMIN_TOKEN`.
     pub admin_token: Option<String>,
+    /// Phase 88 : URL des mods du serveur (`mods_url` du navigateur de serveurs) ; les mods
+    /// sont téléchargés par hash avant de rejoindre.
+    pub mods_url: Option<String>,
+    /// Mods téléchargés, annoncés dans `hello`.
+    pub mods: Vec<se_net::HelloMod>,
 }
 
 fn value(flag: &str, v: Option<String>) -> Result<String> {
@@ -165,6 +171,8 @@ impl NetOptions {
             resource_cache: None,
             view_height: VIEW_HEIGHT,
             admin_token: std::env::var("SE_ADMIN_TOKEN").ok(),
+            mods_url: None,
+            mods: Vec::new(),
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -219,6 +227,7 @@ impl NetOptions {
                 }
                 "--view-height" => options.view_height = number("--view-height", args.next())?,
                 "--admin-token" => options.admin_token = Some(value("--admin-token", args.next())?),
+                "--mods-url" => options.mods_url = Some(value("--mods-url", args.next())?),
                 other => bail!(
                     "option « {other} » inconnue en mode multijoueur ; options : {NET_OPTIONS}"
                 ),
@@ -234,7 +243,43 @@ impl NetOptions {
         options.interpolation_delay = self.interpolation_delay;
         options.protocol_version = self.protocol_version;
         options.session_token = self.token.clone();
+        options.mods.clone_from(&self.mods);
         options
+    }
+
+    /// Phase 88 : télécharge les mods du serveur (`--mods-url`) dans `cache` et les
+    /// annonce au handshake. Renvoie les lignes à afficher.
+    ///
+    /// # Errors
+    /// Liste illisible, téléchargement impossible, empreinte ou signature fausse.
+    pub fn download_server_mods(&mut self, cache: &std::path::Path) -> Result<Vec<String>> {
+        let Some(url) = &self.mods_url else {
+            return Ok(Vec::new());
+        };
+        let url = &public_mods_url(url, self.server);
+        let list = se_mods::fetch_mod_list(url).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let summary = list.join_summary(&|m| se_mods::cached_archive(cache, m).is_file());
+        let got =
+            se_mods::download_mods(url, &list, cache, true).map_err(|e| anyhow::anyhow!("{e}"))?;
+        self.mods = got
+            .hello_mods()
+            .into_iter()
+            .map(|(id, version, hash)| se_net::HelloMod {
+                id,
+                version,
+                hash,
+                native: false,
+            })
+            .collect();
+        Ok(vec![
+            format!("serveur {summary}"),
+            format!(
+                "mods prêts : {} téléchargé(s) ({} Ko), {} déjà en cache",
+                list.mods.len() - got.reused,
+                got.downloaded_bytes / 1024,
+                got.reused
+            ),
+        ])
     }
 }
 
@@ -321,7 +366,12 @@ impl NetSession {
     ///
     /// # Errors
     /// Socket impossible à ouvrir.
-    pub fn new(options: NetOptions) -> Result<Self> {
+    pub fn new(mut options: NetOptions) -> Result<Self> {
+        for line in
+            options.download_server_mods(std::path::Path::new(".simpleengine/mods_cache"))?
+        {
+            println!("{line}");
+        }
         let net = NetClient::connect(options.client_options())?;
         println!(
             "{ENGINE_NAME} — connexion à {} en tant que « {} » (protocole {}{})",
@@ -897,4 +947,42 @@ fn run_window(options: NetOptions) -> Result<()> {
         app.session.screenshot(path)?;
     }
     app.session.exit_status()
+}
+
+/// Un serveur qui écoute sur toutes les interfaces annonce `http://0.0.0.0:port` (ou
+/// `[::]`) : on remplace alors l'hôte par l'adresse à laquelle le client se connecte.
+#[must_use]
+pub fn public_mods_url(url: &str, server: SocketAddr) -> String {
+    for any in ["0.0.0.0", "[::]"] {
+        if let Some(rest) = url.strip_prefix(&format!("http://{any}")) {
+            let host = match server.ip() {
+                std::net::IpAddr::V4(ip) => ip.to_string(),
+                std::net::IpAddr::V6(ip) => format!("[{ip}]"),
+            };
+            return format!("http://{host}{rest}");
+        }
+    }
+    url.to_owned()
+}
+
+#[cfg(test)]
+mod mods_url_tests {
+    use super::public_mods_url;
+
+    #[test]
+    fn unspecified_host_takes_the_server_address() {
+        let server = "217.182.175.155:5000".parse().unwrap();
+        assert_eq!(
+            public_mods_url("http://0.0.0.0:5000", server),
+            "http://217.182.175.155:5000"
+        );
+        assert_eq!(
+            public_mods_url("http://[::]:5000/x", server),
+            "http://217.182.175.155:5000/x"
+        );
+        assert_eq!(
+            public_mods_url("http://exemple.fr:5000", server),
+            "http://exemple.fr:5000"
+        );
+    }
 }

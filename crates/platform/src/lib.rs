@@ -6,7 +6,8 @@
 //!   toujours doublés d'une copie locale ;
 //! - état de l'overlay Steam ([`Platform::overlay_enabled`]) ;
 //! - phase 61 : appareil détecté et profil conseillé ([`device`], Steam Deck), présence
-//!   enrichie, statistiques, classements et amis ([`social`]).
+//!   enrichie, statistiques, classements et amis ([`social`]) ;
+//! - Steam Workshop : publier un mod, lister les abonnements ([`workshop`]).
 //!
 //! Sans la feature `steam`, ou si Steam n'est pas lancé, tout fonctionne en **mode local**
 //! (dossier utilisateur) : le jeu ne plante jamais parce que Steam manque.
@@ -14,6 +15,9 @@
 pub mod device;
 pub mod paths;
 pub mod social;
+pub mod workshop;
+
+pub use workshop::{LOCAL_WORKSHOP_DIR, WorkshopItem, WorkshopMeta, WorkshopVisibility};
 
 pub use device::{DeviceInfo, DeviceProbe, DeviceProfile, Os, STEAM_DECK_RESOLUTION};
 pub use social::{FriendInfo, LeaderboardEntry, ScoreSubmitted};

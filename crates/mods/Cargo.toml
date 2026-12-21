@@ -24,6 +24,8 @@ se_ecs.workspace = true
 bevy_ecs.workspace = true
 mlua.workspace = true
 se_core.workspace = true
+se_assets.workspace = true
+ureq.workspace = true
 
 [lints]
 workspace = true

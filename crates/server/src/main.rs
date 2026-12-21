@@ -66,7 +66,7 @@
 //! « redémarrage », arrêt et relance du binaire (éventuellement remplacé entre-temps) avec
 //! `--restore`. Les joueurs se reconnectent seuls avec leur jeton.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -110,6 +110,8 @@ struct Options {
     public_address: Option<String>,
     health_file: Option<PathBuf>,
     backup_every: Option<u32>,
+    /// Phase 88 : dossier des mods imposés (`[mods] dir` du `.seserver`).
+    mods_dir: Option<PathBuf>,
 }
 
 fn parse_value<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T> {
@@ -141,8 +143,8 @@ impl Options {
             .as_ref()
             .and_then(|p| p.parent().map(|d| d.join("admin.toml")))
             .unwrap_or_else(|| assets_root().join("admin.toml"));
-        let mut config = match config_path {
-            Some(path) => ServerConfig::load(&path)?,
+        let mut config = match &config_path {
+            Some(path) => ServerConfig::load(path)?,
             None if default_path.is_file() => ServerConfig::load(default_path)?,
             None => ServerConfig::default(),
         };
@@ -166,6 +168,7 @@ impl Options {
             update_exit: false,
             health_file: None,
             backup_every: None,
+            mods_dir: None,
             database: std::env::var(se_persist::DATABASE_URL_ENV)
                 .ok()
                 .filter(|v| !v.trim().is_empty()),
@@ -251,6 +254,13 @@ impl Options {
         }
         if options.master.is_none() {
             options.master.clone_from(&config.lobby.master);
+        }
+        if !config.mods.dir.is_empty() {
+            let base = config_path
+                .as_ref()
+                .and_then(|p| p.parent().map(Path::to_path_buf))
+                .unwrap_or_else(assets_root);
+            options.mods_dir = Some(base.join(&config.mods.dir));
         }
         options.config = config;
         options.admin.data_dir = Some(server::admin::default_data_dir(&options.save_dir));
@@ -568,6 +578,21 @@ fn main() -> Result<()> {
         );
     }
     game.mcp = start_mcp(&options)?;
+    if let Some(dir) = &options.mods_dir {
+        // Les mods sont servis sur le port TCP de même numéro que le port UDP du jeu.
+        let bind = std::net::SocketAddr::new(config.bind, config.port);
+        let work = options.save_dir.join("mods");
+        for line in server::mods::install_server_mods(
+            &mut game,
+            dir,
+            &work,
+            bind,
+            config.mods.permissions.clone(),
+            config.mods.hooks.clone(),
+        )? {
+            println!("{line}");
+        }
+    }
     game.social.load_files(&assets_root())?;
     if let Some(master) = &options.master {
         server::lobby::start_registration(&mut game, master, options.public_address.clone())?;
