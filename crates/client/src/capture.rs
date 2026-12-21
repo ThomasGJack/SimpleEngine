@@ -46,6 +46,14 @@ impl Capturer {
         }
     }
 
+    /// Temps GPU (ms) de la dernière capture, si l'adaptateur sait horodater (phase 63).
+    #[must_use]
+    pub fn gpu_frame_ms(&self) -> Option<f64> {
+        self.renderer
+            .as_ref()
+            .and_then(|(_, _, r)| r.gpu_frame_ms())
+    }
+
     /// Prend en compte une synchronisation du streaming d'assets (textures rechargées).
     ///
     /// # Errors

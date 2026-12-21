@@ -285,6 +285,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::populate::defs());
     // Phase 82 : Semis, génération procédurale par graphes.
     defs.extend(crate::proc::defs());
+    // Phase 77 : Figure, personnages réalistes.
+    defs.extend(crate::figure::defs());
     // Phase 22 : environnement (heure, météo, saison, vent).
     defs.extend(crate::environment::defs());
     // Phase 66 : mini IA locales (cerveaux).
@@ -295,6 +297,10 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::talk::defs());
     defs.extend(crate::materials::defs());
     defs.extend(crate::quality::defs());
+    // Phase 62 : boutique et actualités du launcher.
+    defs.extend(crate::community::defs());
+    // Phase 63 : debug et performance.
+    defs.extend(crate::debug::defs());
     // Phase 64 : traduction par l'IA, accessibilité.
     defs.extend(crate::locale::defs());
     // Phase 86 : Greffe, les mods.
