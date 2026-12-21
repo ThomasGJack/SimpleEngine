@@ -22,6 +22,7 @@ se_pixel.workspace = true
 se_character.workspace = true
 se_tilemap.workspace = true
 se_build.workspace = true
+se_render.workspace = true
 se_ui.workspace = true
 se_gameplay.workspace = true
 se_deploy.workspace = true
@@ -51,9 +52,6 @@ axum.workspace = true
 base64.workspace = true
 tokio-util.workspace = true
 image = { workspace = true, features = ["gif"] }
-
-[dev-dependencies]
-se_render.workspace = true
 
 [lints]
 workspace = true

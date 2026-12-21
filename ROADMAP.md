@@ -319,7 +319,9 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 - *Les mods sont sortis de cette phase : voir le bloc V (Greffe, phases 86 à 90).*
 ### [ ] Phase 62 — Boutique, launcher et outils communauté
 ### [ ] Phase 63 — Debug et performance (Tracy, GPU, crashs, golden images, régressions)
-### [ ] Phase 64 — 10 langues, traduction IA, accessibilité
+### [x] Phase 64 — 10 langues, traduction IA, accessibilité
+- **Livrables :** textes du moteur et du Pong en 10 langues (fr, en, es, de, it, pt-BR, ru, pl, ja, zh-CN), pluriels CLDR, nombres / pourcentages / dates selon la langue, détection de la langue du système, police de secours CJK ; traduction faite par l'IA connectée via MCP (`translation_coverage`, `list_missing_translations`, `set_translations`, `set_language`) ; accessibilité : taille du texte, contraste élevé, filtres daltonisme (correction et simulation, aussi sur `screenshot` avec `color_vision`), sous-titres et légendes des sons, mouvement réduit, menus entièrement au clavier et à la manette (`get_accessibility`, `set_accessibility`).
+- **Validé si :** les 10 langues sont traduites à 100 % (clés, arguments `{…}`, formes de pluriel) et chaque caractère a un glyphe ; l'écran Accessibilité se règle au clavier et à la manette, les réglages s'appliquent (UI, matrice de couleur) et sont enregistrés ; l'IA passe une langue de 0 à 100 % par MCP. Tests : `crates/client/tests/accessibility.rs`, `crates/client/tests/pong_menu.rs`, `se_i18n`, `se_mcp` (`locale`). Captures : menu en japonais, écran Accessibilité avec filtre deutéranopie et texte à 150 %.
 
 ## Bloc P — Premier jeu
 

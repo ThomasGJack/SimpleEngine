@@ -125,6 +125,8 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 # Phase 14 : pixel art (import Aseprite)
 asefile = "0.3"
 
+# Phase 64 : langue de l'interface du système (Windows, macOS ; Linux par variables d'environnement)
+sys-locale = "0.3"
 # Phase 35 (paquets réseau) et 60 (pipeline d'assets : KTX2, archives, PSD) : zstd
 zstd = { version = "0.14", default-features = false }
 psd = "0.3"
