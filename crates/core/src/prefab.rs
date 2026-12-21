@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! {
-//!   "version": 1,
+//!   "version": 2,
 //!   "base": "maisons/maison.seprefab",
 //!   "overrides": { "toit": { "Sprite": { "color": [0.8, 0.2, 0.1, 1.0] } } },
 //!   "entities": [
@@ -22,6 +22,10 @@
 //! - **Variante** : `base` reprend toutes les entités d'un autre prefab, puis `overrides`
 //!   modifie leurs composants par nom (fusion JSON : un objet fusionne, `null` retire le
 //!   composant ou le champ) et `entities` en ajoute.
+//! - **Attache** (phase 110) : `parent` donne le nom de l'entité à suivre dans ce prefab
+//!   (`corps`, `porte/poignee`) et `local` la place dans le repère du parent. Sans `local`,
+//!   l'entité est attachée là où son transform la place. Sur une entité `prefab`, le lien
+//!   s'applique à toutes les racines du prefab imbriqué.
 //! - Les cycles (`a` → `b` → `a`) sont détectés avec une erreur qui donne le chemin complet.
 //!
 //! [`resolve_prefab`] aplatit un prefab en une liste d'entités prêtes à créer (le moteur les
@@ -31,14 +35,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
-use se_ecs::{SerializedComponents, Transform, Transform3d};
+use se_ecs::{LocalTransform, SerializedComponents, Transform, Transform3d};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::CoreError;
 
 /// Version actuelle du format `.seprefab`.
-pub const PREFAB_VERSION: u32 = 1;
+///
+/// - 1 : entités, base, imbrications, modifications ;
+/// - 2 (phase 110) : champs `parent` et `local` (objets attachés).
+pub const PREFAB_VERSION: u32 = 2;
 /// Extension des prefabs (sans le point).
 pub const PREFAB_EXTENSION: &str = "seprefab";
 /// Profondeur maximale d'imbrication (garde-fou en plus de la détection de cycles).
@@ -76,6 +83,12 @@ pub struct PrefabEntity {
     /// Placement local du prefab imbriqué (`Transform` 2D ou `Transform3d`, JSON).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transform: Option<Value>,
+    /// Nom de l'entité du prefab à laquelle celle-ci est attachée (phase 110).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Placement dans le repère du parent ; absent = là où l'entité se trouve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<LocalTransform>,
     /// Modifications des entités du prefab imbriqué, par nom local.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub overrides: BTreeMap<String, Map<String, Value>>,
@@ -86,8 +99,12 @@ pub struct PrefabEntity {
 pub struct ResolvedEntity {
     /// Nom complet (`porte/poignee`).
     pub name: String,
-    /// Composants finaux (avec `Name`).
+    /// Composants finaux (avec `Name`, sans `Parent`).
     pub components: SerializedComponents,
+    /// Nom complet de l'entité parente, dans la même liste.
+    pub parent: Option<String>,
+    /// Placement dans le repère du parent.
+    pub local: Option<LocalTransform>,
 }
 
 impl PrefabFile {
@@ -122,6 +139,25 @@ impl PrefabFile {
                 return Err(prefab_err(
                     origin,
                     format!("nom d'entité « {} » en double", e.name),
+                ));
+            }
+            let hint = if e.components.contains_key(se_ecs::PARENT) {
+                Some(
+                    "composant « Parent » refusé dans un prefab : donner le nom du parent dans le champ « parent » de l'entité",
+                )
+            } else if e.parent.is_none() && e.local.is_some() {
+                Some("« local » sans « parent » : donner aussi le nom de l'entité parente")
+            } else if e.prefab.is_some() && e.local.is_some() {
+                Some(
+                    "« local » ne s'applique pas à un prefab imbriqué : le placer avec « transform »",
+                )
+            } else {
+                None
+            };
+            if let Some(hint) = hint {
+                return Err(prefab_err(
+                    origin,
+                    format!("entité « {} » : {hint}", e.name),
                 ));
             }
             seen.push(e.name.clone());
@@ -315,14 +351,50 @@ pub fn resolve_prefab_file(
 ) -> Result<Vec<ResolvedEntity>, CoreError> {
     let mut stack = vec![rel.to_owned()];
     let mut out = resolve_loaded(assets, rel, file, &mut stack)?;
+    check_parents(&out, rel)?;
     for e in &mut out {
         if !instance.is_empty() {
             e.name = format!("{instance}/{}", e.name);
+            e.parent = e.parent.take().map(|p| format!("{instance}/{p}"));
         }
         e.components
             .insert("Name".to_owned(), Value::String(e.name.clone()));
     }
     Ok(out)
+}
+
+/// Vérifie que chaque parent existe et qu'aucun lien ne forme une boucle.
+fn check_parents(entities: &[ResolvedEntity], origin: &str) -> Result<(), CoreError> {
+    let parents: BTreeMap<&str, Option<&str>> = entities
+        .iter()
+        .map(|e| (e.name.as_str(), e.parent.as_deref()))
+        .collect();
+    for e in entities {
+        let mut current = e.parent.as_deref();
+        let mut steps = 0;
+        while let Some(parent) = current {
+            let Some(next) = parents.get(parent) else {
+                let names: Vec<&str> = parents.keys().copied().collect();
+                return Err(prefab_err(
+                    origin,
+                    format!(
+                        "entité « {} » : parent « {parent} » introuvable ; entités disponibles : {}",
+                        e.name,
+                        names.join(", ")
+                    ),
+                ));
+            };
+            steps += 1;
+            if parent == e.name || steps > entities.len() {
+                return Err(prefab_err(
+                    origin,
+                    format!("entité « {} » : les parents forment une boucle", e.name),
+                ));
+            }
+            current = *next;
+        }
+    }
+    Ok(())
 }
 
 /// Lit un fichier prefab relatif au dossier des assets.
@@ -415,6 +487,10 @@ fn resolve_loaded(
                 let mut nested = resolve_inner(assets, child, stack)?;
                 for n in &mut nested {
                     n.name = format!("{}/{}", entity.name, n.name);
+                    n.parent = match n.parent.take() {
+                        Some(p) => Some(format!("{}/{p}", entity.name)),
+                        None => entity.parent.clone(),
+                    };
                 }
                 apply_overrides(&mut nested, &entity.overrides, &entity.name, rel)?;
                 if let Some(t) = &entity.transform {
@@ -431,6 +507,8 @@ fn resolve_loaded(
             None => out.push(ResolvedEntity {
                 name: entity.name.clone(),
                 components: entity.components.clone(),
+                parent: entity.parent.clone(),
+                local: entity.local,
             }),
         }
     }
@@ -536,6 +614,57 @@ mod tests {
             e.contains("prefabs existants") && e.contains("a.seprefab"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn attached_entities_keep_their_parent_name() {
+        let dir = tmp("attach");
+        write(
+            &dir,
+            "roue.seprefab",
+            &json!({"version": 2, "entities": [
+                {"name": "pneu", "components": {}},
+                {"name": "jante", "components": {}, "parent": "pneu", "local": {"translation": [0, 0, 0.1]}}
+            ]}),
+        );
+        write(
+            &dir,
+            "voiture.seprefab",
+            &json!({"version": 2, "entities": [
+                {"name": "corps", "components": {}},
+                {"name": "roue", "prefab": "roue.seprefab", "parent": "corps",
+                 "transform": {"translation": [1.0, 0.3, 2.0]}}
+            ]}),
+        );
+        let flat = resolve_prefab(&dir, "voiture.seprefab", "v1").unwrap();
+        let links: Vec<_> = flat
+            .iter()
+            .map(|e| (e.name.as_str(), e.parent.as_deref()))
+            .collect();
+        assert_eq!(
+            links,
+            [
+                ("v1/corps", None),
+                ("v1/roue/pneu", Some("v1/corps")),
+                ("v1/roue/jante", Some("v1/roue/pneu"))
+            ]
+        );
+        let fail = |entities: Value| {
+            write(
+                &dir,
+                "x.seprefab",
+                &json!({"version": 2, "entities": entities}),
+            );
+            resolve_prefab(&dir, "x.seprefab", "")
+                .unwrap_err()
+                .to_string()
+        };
+        let e = fail(json!([{"name": "a", "parent": "z"}, {"name": "b"}]));
+        assert!(e.contains("« z » introuvable") && e.contains("a, b"), "{e}");
+        let e = fail(json!([{"name": "a", "parent": "b"}, {"name": "b", "parent": "a"}]));
+        assert!(e.contains("boucle"), "{e}");
+        let e = fail(json!([{"name": "a", "components": {"Parent": {"id": 1}}}]));
+        assert!(e.contains("champ « parent »"), "{e}");
     }
 
     #[test]

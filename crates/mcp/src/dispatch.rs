@@ -3,10 +3,12 @@
 use std::path::{Component, Path, PathBuf};
 
 use se_command::{
-    Command, CommandHistory, CommandSource, EntityId, assign_ids, entity_by_id, existing_ids,
+    Command, CommandHistory, CommandSource, EntityId, IdAllocator, assign_ids, entity_by_id,
+    existing_ids,
 };
 use se_core::{Engine, SCENE_VERSION, SceneFile};
-use se_ecs::{Name, SerializedComponents};
+use se_ecs::bevy_ecs::{entity::Entity, world::World};
+use se_ecs::{Name, PARENT, Parent, SerializedComponents, children_of};
 use se_resources::{ResourceManager, ResourceManifest};
 use se_script::{ScriptError, ScriptHost};
 use serde_json::{Map, Value, json};
@@ -195,9 +197,126 @@ impl ToolContext<'_> {
                 "confirmation requise : supprimer l'entité {id} ? Rappelez delete_entity avec \"confirm\": true"
             ));
         }
-        let out = self.execute(client, "delete_entity", Command::DeleteEntity { id })?;
+        let command = if args.get("keep_children").and_then(Value::as_bool) == Some(true) {
+            let world = &mut self.engine.world;
+            let entity = entity_by_id(world, id).map_err(|e| e.to_string())?;
+            let mut commands: Vec<Command> = children_of(world, entity)
+                .into_iter()
+                .filter_map(|c| se_ecs::ensure_id(world, c))
+                .map(|id| Command::RemoveComponent {
+                    id,
+                    name: PARENT.to_owned(),
+                })
+                .collect();
+            commands.push(Command::DeleteEntity { id });
+            Command::Batch {
+                label: format!("supprimer l'entité {id} en gardant ses enfants"),
+                commands,
+            }
+        } else {
+            Command::DeleteEntity { id }
+        };
+        let out = self.execute(client, "delete_entity", command)?;
         let summary = out["summary"].as_str().unwrap_or_default().to_owned();
         Ok((vec![json_text(&out)], summary))
+    }
+
+    /// Attache une entité à une autre (phase 110). Le lien est le composant `Parent`.
+    fn attach_entity(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_id(args)?;
+        let parent = args
+            .get("parent")
+            .and_then(Value::as_u64)
+            .filter(|p| *p >= 1)
+            .ok_or("argument « parent » manquant ou invalide (ID de l'entité à suivre)")?;
+        let mut value = json!({ "id": parent });
+        if let Some(local) = args.get("local") {
+            value["local"] = local.clone();
+        }
+        let mut out = self.execute(
+            client,
+            "attach_entity",
+            Command::SetComponent {
+                id,
+                name: PARENT.to_owned(),
+                value,
+            },
+        )?;
+        let world = &mut self.engine.world;
+        let entity = entity_by_id(world, id).map_err(|e| e.to_string())?;
+        out["local"] = json!(world.get::<Parent>(entity).and_then(|p| p.local));
+        let summary = format!("entité {id} attachée à l'entité {parent}");
+        out["summary"] = json!(summary);
+        Ok((vec![json_text(&out)], summary))
+    }
+
+    fn detach_entity(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_id(args)?;
+        let world = &mut self.engine.world;
+        let entity = entity_by_id(world, id).map_err(|e| e.to_string())?;
+        if world.get::<Parent>(entity).is_none() {
+            return Err(format!(
+                "l'entité {id} n'est attachée à rien (get_hierarchy liste les liens)"
+            ));
+        }
+        let mut out = self.execute(
+            client,
+            "detach_entity",
+            Command::RemoveComponent {
+                id,
+                name: PARENT.to_owned(),
+            },
+        )?;
+        let summary = format!("entité {id} détachée, laissée en place");
+        out["summary"] = json!(summary);
+        Ok((vec![json_text(&out)], summary))
+    }
+
+    fn get_hierarchy(&mut self, args: &Map<String, Value>) -> Out {
+        fn node(world: &World, entity: Entity) -> Value {
+            let children: Vec<Value> = children_of(world, entity)
+                .into_iter()
+                .map(|c| node(world, c))
+                .collect();
+            let mut out = json!({
+                "id": world.get::<EntityId>(entity).map(|i| i.0),
+                "name": world.get::<Name>(entity).map(|n| n.0.clone()),
+                "children": children,
+            });
+            if let Some(parent) = world.get::<Parent>(entity) {
+                out["local"] = json!(parent.local);
+            }
+            out
+        }
+        const MAX_ROOTS: usize = 200;
+        assign_ids(&mut self.engine.world, &self.engine.registry);
+        let world = &mut self.engine.world;
+        se_ecs::propagate_attachments(world);
+        if args.contains_key("id") {
+            let id = arg_id(args)?;
+            let entity = entity_by_id(world, id).map_err(|e| e.to_string())?;
+            let count = se_ecs::descendants_of(world, entity).len();
+            let summary = format!("entité {id} : {count} entité(s) attachée(s)");
+            return Ok((vec![json_text(&node(world, entity))], summary));
+        }
+        let roots: Vec<Entity> = existing_ids(world)
+            .into_iter()
+            .filter_map(|id| entity_by_id(world, id).ok())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .filter(|e| se_ecs::parent_of(world, *e).is_none())
+            .filter(|e| !children_of(world, *e).is_empty())
+            .collect();
+        let shown: Vec<Value> = roots
+            .iter()
+            .take(MAX_ROOTS)
+            .map(|e| node(world, *e))
+            .collect();
+        let summary = format!("{} entité(s) avec des enfants", roots.len());
+        Ok((
+            vec![json_text(&json!({ "total": roots.len(), "roots": shown }))],
+            summary,
+        ))
     }
 
     fn set_component(&mut self, client: &str, args: &Map<String, Value>) -> Out {
@@ -315,11 +434,11 @@ impl ToolContext<'_> {
         let path = safe_path(self.assets_root, rel, "sescene")?;
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("scène « {rel} » illisible : {e}"))?;
-        let scene: SceneFile =
+        let mut scene: SceneFile =
             serde_json::from_str(&text).map_err(|e| format!("scène « {rel} » invalide : {e}"))?;
-        if scene.version != SCENE_VERSION {
+        if scene.version == 0 || scene.version > SCENE_VERSION {
             return Err(format!(
-                "scène « {rel} » : version {} non prise en charge (attendue : {SCENE_VERSION})",
+                "scène « {rel} » : version {} non prise en charge (versions lues : 1 à {SCENE_VERSION})",
                 scene.version
             ));
         }
@@ -329,12 +448,26 @@ impl ToolContext<'_> {
             .map(|id| Command::DeleteEntity { id })
             .collect();
         let count = scene.entities.len();
-        commands.extend(scene.entities.into_iter().enumerate().map(|(i, e)| {
-            Command::CreateEntity {
-                id: None,
-                components: e.components,
-                scene_order: Some(i as u64),
-            }
+        // Objets attachés : IDs réservés pour les parents, créés avant leurs enfants.
+        let mut alloc = self
+            .engine
+            .world
+            .get_resource::<IdAllocator>()
+            .copied()
+            .unwrap_or_default();
+        se_core::resolve_scene_ids(&mut scene.entities, &format!("« {rel} »"), || {
+            alloc.allocate().0
+        })
+        .map_err(|e| e.to_string())?;
+        self.engine.world.insert_resource(alloc);
+        let ordered = se_ecs::parents_first(
+            scene.entities.into_iter().enumerate().collect::<Vec<_>>(),
+            |(_, e)| (e.id, se_core::parent_id(&e.components)),
+        );
+        commands.extend(ordered.into_iter().map(|(i, e)| Command::CreateEntity {
+            id: e.id.map(EntityId),
+            components: e.components,
+            scene_order: Some(i as u64),
         }));
         self.execute(
             client,
@@ -826,6 +959,9 @@ impl ToolContext<'_> {
     fn call(&mut self, client: &str, tool: &str, args: &Map<String, Value>) -> Out {
         match tool {
             "create_entity" => self.create_entity(client, args),
+            "attach_entity" => self.attach_entity(client, args),
+            "detach_entity" => self.detach_entity(client, args),
+            "get_hierarchy" => self.get_hierarchy(args),
             "delete_entity" => self.delete_entity(client, args),
             "set_component" => self.set_component(client, args),
             "get_component" => self.get_component(args),

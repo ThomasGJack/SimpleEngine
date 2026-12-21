@@ -28,4 +28,24 @@ pub enum EcsError {
     /// Entité introuvable dans le monde.
     #[error("entité {0} introuvable")]
     EntityNotFound(String),
+
+    /// Le lien parent / enfant formerait une boucle.
+    #[error(
+        "impossible d'attacher l'entité {child} à l'entité {parent} : cela formerait une boucle ({parent} est {child} elle-même ou l'un de ses descendants)"
+    )]
+    AttachCycle {
+        /// Enfant demandé.
+        child: String,
+        /// Parent demandé.
+        parent: String,
+    },
+
+    /// Parent désigné par un ID qui n'existe pas.
+    #[error("parent {id} introuvable ; IDs existants : {existing}")]
+    ParentNotFound {
+        /// ID demandé.
+        id: u64,
+        /// IDs présents, ou « aucun ».
+        existing: String,
+    },
 }

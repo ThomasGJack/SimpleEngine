@@ -95,7 +95,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Un objet attachable à un autre, un serveur qui survit à un plantage, plusieurs cœurs, de très grands mondes.)*
 
-### [ ] Phase 110 — Objets attachés
+### [x] Phase 110 — Objets attachés
 - **Vague :** 1
 - **Livrables :** lien parent / enfant dans l'ECS, les scènes, les prefabs, l'éditeur, Luau, MCP et la réplication ; transform local et transform monde ; supprimer un parent traite ses enfants, annulable.
 - **Validé si :** une voiture avec 4 roues, 2 phares et un passager se déplace, se sauvegarde et se réplique d'un bloc.

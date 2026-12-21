@@ -257,6 +257,9 @@ impl Engine {
             }),
         }
         self.fixed.run(&mut self.world);
+        // Objets attachés (phase 110) : les enfants suivent leur parent avant l'affichage,
+        // la sauvegarde et l'envoi réseau.
+        se_ecs::propagate_attachments(&mut self.world);
         let end = Instant::now();
         if let Some(clock) = self.world.get_resource::<StageClock>() {
             self.stage_times.extend_from_slice(&clock.times);

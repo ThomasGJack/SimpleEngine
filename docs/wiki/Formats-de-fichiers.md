@@ -35,6 +35,17 @@ Assets standards : `.png` (images), `.ogg` (sons), `.glb` (modèles 3D).
 }
 ```
 
+## Objets attachés
+
+Depuis la version 2 des scènes, une entité peut en suivre une autre. Le parent porte un `id` propre au fichier, l'enfant le cite avec sa place par rapport à lui :
+
+```json
+{ "id": 1, "Name": "voiture", "Transform3d": { "translation": [10, 0, 0] } }
+{ "Name": "roue", "Parent": { "id": 1, "local": { "translation": [0.8, 0.3, 1.4] } } }
+```
+
+Déplacer la voiture déplace la roue ; la supprimer supprime la roue. Les scènes en version 1 s'ouvrent toujours.
+
 ## Conventions
 
 - **Y vers le haut**, **1 unité = 1 mètre**.

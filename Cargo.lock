@@ -4984,6 +4984,7 @@ dependencies = [
  "rmcp",
  "se_command",
  "se_core",
+ "se_ecs",
  "se_mcp",
  "se_render",
  "serde",

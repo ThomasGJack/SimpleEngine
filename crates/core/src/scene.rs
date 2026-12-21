@@ -2,11 +2,19 @@
 //!
 //! ```json
 //! {
-//!   "version": 1,
+//!   "version": 2,
 //!   "entities": [
 //!     { "components": { "Name": "arbre", "Transform": { "translation": [1.0, 2.0], "rotation": 0.0, "scale": [1.0, 1.0] } } }
 //!   ]
 //! }
+//! ```
+//!
+//! Objets attachés (phase 110) : une entité qui a des enfants porte un `id`, valable dans ce
+//! fichier seulement ; ses enfants le citent dans leur composant `Parent`.
+//!
+//! ```json
+//! { "id": 1, "components": { "Name": "voiture", "Transform3d": { "translation": [0, 0, 0] } } },
+//! { "components": { "Name": "roue", "Parent": { "id": 1, "local": { "translation": [0.8, 0.3, 1.2] } } } }
 //! ```
 //!
 //! La sortie est déterministe (entités dans l'ordre de la scène, composants et champs triés,
@@ -18,14 +26,20 @@ use std::path::Path;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use se_ecs::{ComponentRegistry, DecodedComponent, Name, SerializedComponents};
+use se_ecs::{
+    ComponentRegistry, DecodedComponent, EntityId, IdAllocator, Name, Parent, SerializedComponents,
+};
+pub use se_ecs::{parent_id, set_parent_id};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::CoreError;
 
 /// Version actuelle du format `.sescene`.
-pub const SCENE_VERSION: u32 = 1;
+///
+/// - 1 : liste d'entités et de composants ;
+/// - 2 (phase 110) : champ `id` des entités qui servent de parent (composant `Parent`).
+pub const SCENE_VERSION: u32 = 2;
 
 /// Extension des fichiers de scène (sans le point).
 pub const SCENE_EXTENSION: &str = "sescene";
@@ -45,6 +59,10 @@ pub struct SceneFile {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SceneEntity {
+    /// Identifiant de l'entité dans ce fichier, cité par le `Parent` de ses enfants. Écrit
+    /// seulement pour les parents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
     /// Composants par nom enregistré (voir `ComponentRegistry`).
     #[serde(default)]
     pub components: SerializedComponents,
@@ -79,11 +97,45 @@ pub fn world_to_scene(
     world: &mut World,
     registry: &ComponentRegistry,
 ) -> Result<SceneFile, CoreError> {
-    let entities = scene_entities(world, registry)
-        .into_iter()
+    let entities = scene_entities(world, registry);
+    scene_of_entities(world, registry, &entities)
+}
+
+/// Comme [`world_to_scene`], pour une partie des entités, dans l'ordre donné.
+///
+/// Les parents reçoivent un `id` propre au fichier (1, 2, 3… dans l'ordre). Le lien vers un
+/// parent absent de `entities` n'est pas écrit : l'enfant garde sa position dans le monde.
+///
+/// # Errors
+/// Voir [`world_to_scene`].
+pub fn scene_of_entities(
+    world: &World,
+    registry: &ComponentRegistry,
+    entities: &[Entity],
+) -> Result<SceneFile, CoreError> {
+    let mut parents = std::collections::HashSet::new();
+    for entity in entities {
+        if let Some(parent) = se_ecs::parent_of(world, *entity) {
+            parents.insert(parent);
+        }
+    }
+    let mut file_ids = std::collections::HashMap::new();
+    if !parents.is_empty() {
+        for entity in entities {
+            if parents.contains(entity) {
+                file_ids.insert(*entity, file_ids.len() as u64 + 1);
+            }
+        }
+    }
+    let entities = entities
+        .iter()
         .map(|entity| {
+            let mut components = registry.serialize_entity(world, *entity)?;
+            let parent = se_ecs::parent_of(world, *entity).and_then(|p| file_ids.get(&p));
+            set_parent_id(&mut components, parent.copied());
             Ok(SceneEntity {
-                components: registry.serialize_entity(world, entity)?,
+                id: file_ids.get(entity).copied(),
+                components,
             })
         })
         .collect::<Result<_, CoreError>>()?;
@@ -91,6 +143,84 @@ pub fn world_to_scene(
         version: SCENE_VERSION,
         entities,
     })
+}
+
+/// Remplace les `id` propres au fichier par des identifiants donnés par `allocate`, dans les
+/// entités et dans les liens `Parent` (avant de créer les entités dans un monde).
+///
+/// # Errors
+/// `id` en double, parent absent du fichier ou boucle, avec le n° de l'entité fautive.
+pub fn resolve_scene_ids(
+    entities: &mut [SceneEntity],
+    origin: &str,
+    mut allocate: impl FnMut() -> u64,
+) -> Result<(), CoreError> {
+    let links: Vec<_> = entities
+        .iter()
+        .map(|e| (e.id, parent_id(&e.components)))
+        .collect();
+    let ids = map_scene_ids(&links, origin, &mut allocate)?;
+    for entity in entities {
+        entity.id = entity.id.and_then(|id| ids.get(&id).copied());
+        if let Some(parent) = parent_id(&entity.components) {
+            set_parent_id(&mut entity.components, ids.get(&parent).copied());
+        }
+    }
+    Ok(())
+}
+
+/// Vérifie les liens `(id, parent)` d'un fichier et associe un nouvel ID à chaque `id`.
+fn map_scene_ids(
+    links: &[(Option<u64>, Option<u64>)],
+    origin: &str,
+    allocate: &mut impl FnMut() -> u64,
+) -> Result<std::collections::HashMap<u64, u64>, CoreError> {
+    let error = |index: usize, message: String| CoreError::SceneFormat {
+        origin: origin.to_owned(),
+        message: format!("entités[{index}] : {message}"),
+    };
+    let mut ids = std::collections::HashMap::new();
+    let mut parents = std::collections::HashMap::new();
+    for (index, (id, parent)) in links.iter().enumerate() {
+        let Some(id) = id else { continue };
+        if ids.insert(*id, allocate()).is_some() {
+            return Err(error(index, format!("« id » {id} utilisé deux fois")));
+        }
+        parents.insert(*id, *parent);
+    }
+    for (index, (id, parent)) in links.iter().enumerate() {
+        let Some(parent) = parent else { continue };
+        if !ids.contains_key(parent) {
+            let mut known: Vec<u64> = ids.keys().copied().collect();
+            known.sort_unstable();
+            let known: Vec<String> = known.iter().take(50).map(ToString::to_string).collect();
+            return Err(error(
+                index,
+                format!(
+                    "parent {parent} introuvable dans le fichier ; « id » présents : {}",
+                    if known.is_empty() {
+                        "aucun (ajouter \"id\" à l'entité parent)".to_owned()
+                    } else {
+                        known.join(", ")
+                    }
+                ),
+            ));
+        }
+        // Remonte la chaîne : plus de maillons que d'entités numérotées = boucle.
+        let mut current = id.is_some().then_some(*parent);
+        let mut steps = 0;
+        while let Some(p) = current {
+            if Some(p) == *id || steps > ids.len() {
+                return Err(error(
+                    index,
+                    format!("les parents forment une boucle (parent {parent})"),
+                ));
+            }
+            steps += 1;
+            current = parents.get(&p).copied().flatten();
+        }
+    }
+    Ok(ids)
 }
 
 /// Texte JSON (indenté, terminé par un saut de ligne) de la scène du monde.
@@ -248,23 +378,61 @@ pub fn load_scene_str(
         decode_entity(registry, entity.get(), index, origin)
     });
     let mut entities = Vec::with_capacity(decoded.len());
+    let mut links = Vec::with_capacity(decoded.len());
     for entity in decoded {
-        entities.push(entity?);
+        let entity = entity?;
+        links.push((entity.id, entity.parent.map(|p| p.id.0)));
+        entities.push(entity);
     }
+    // Les parents reçoivent un vrai ID du monde, et leurs enfants le citent.
+    let linked = links.iter().any(|(id, _)| id.is_some());
+    let ids = if linked || links.iter().any(|(_, parent)| parent.is_some()) {
+        let mut alloc = id_allocator(world);
+        let ids = map_scene_ids(&links, origin, &mut || alloc.allocate().0)?;
+        world.insert_resource(alloc);
+        ids
+    } else {
+        std::collections::HashMap::new()
+    };
 
     let previous = scene_entities(world, registry);
     let mut spawned = 0;
-    for (index, components) in entities.into_iter().enumerate() {
+    for (index, loaded) in entities.into_iter().enumerate() {
         let mut entity = world.spawn(SceneOrder(index as u64));
-        for component in components {
+        for component in loaded.components {
             component.insert_into(&mut entity);
+        }
+        if let Some(id) = loaded.id.and_then(|id| ids.get(&id)) {
+            entity.insert(EntityId(*id));
+        }
+        if let Some(mut parent) = loaded.parent
+            && let Some(id) = ids.get(&parent.id.0)
+        {
+            parent.id = EntityId(*id);
+            entity.insert(parent);
         }
         spawned += 1;
     }
     for entity in previous {
-        world.despawn(entity);
+        // Un enfant a pu partir avec son parent.
+        if let Ok(entity) = world.get_entity_mut(entity) {
+            entity.despawn();
+        }
+    }
+    if linked {
+        se_ecs::propagate_attachments(world);
     }
     Ok(spawned)
+}
+
+/// Allocateur d'IDs du monde (créé après le plus grand ID présent s'il n'y en a pas).
+fn id_allocator(world: &mut World) -> IdAllocator {
+    if let Some(alloc) = world.get_resource::<IdAllocator>() {
+        return *alloc;
+    }
+    let mut query = world.query::<&EntityId>();
+    let max = query.iter(world).map(|i| i.0).max().unwrap_or(0);
+    IdAllocator::starting_at(max.saturating_add(1))
 }
 
 /// Entités par morceau de décodage parallèle.
@@ -317,8 +485,17 @@ impl<'de> Deserialize<'de> for RawScene<'de> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEntity<'a> {
+    #[serde(default)]
+    id: Option<u64>,
     #[serde(default, borrow)]
     components: std::collections::BTreeMap<String, &'a serde_json::value::RawValue>,
+}
+
+/// Entité décodée, pas encore posée dans le monde.
+struct LoadedEntity {
+    id: Option<u64>,
+    parent: Option<Parent>,
+    components: Vec<DecodedComponent>,
 }
 
 fn decode_entity(
@@ -326,13 +503,22 @@ fn decode_entity(
     text: &str,
     index: usize,
     origin: &str,
-) -> Result<Vec<DecodedComponent>, CoreError> {
+) -> Result<LoadedEntity, CoreError> {
     let entity: RawEntity<'_> = serde_json::from_str(text).map_err(|e| CoreError::SceneFormat {
         origin: origin.to_owned(),
         message: format!("entités[{index}] : {e}"),
     })?;
     let mut out = Vec::with_capacity(entity.components.len());
+    let mut parent = None;
     for (component, raw) in &entity.components {
+        // Posé après coup, quand les IDs du fichier sont devenus des IDs du monde. Un lien
+        // illisible passe au registre, qui donne l'erreur.
+        if component == se_ecs::PARENT
+            && let Ok(link) = serde_json::from_str::<Parent>(raw.get())
+        {
+            parent = Some(link);
+            continue;
+        }
         match registry.decode(component, raw.get()) {
             Ok(decoded) => out.push(decoded),
             Err(source) => {
@@ -351,7 +537,11 @@ fn decode_entity(
             }
         }
     }
-    Ok(out)
+    Ok(LoadedEntity {
+        id: entity.id,
+        parent,
+        components: out,
+    })
 }
 
 #[cfg(test)]
@@ -395,7 +585,7 @@ mod tests {
         let second = scene_to_string(&mut reloaded, &registry).unwrap();
         assert!(first == second, "la scène resauvegardée diffère");
         assert!(
-            first.starts_with("{\n  \"version\": 1,\n"),
+            first.starts_with("{\n  \"version\": 2,\n"),
             "{}",
             &first[..40]
         );
@@ -445,12 +635,12 @@ mod tests {
     fn versions_are_checked() {
         let registry = ComponentRegistry::with_base_components();
         let mut world = World::new();
-        let err = load_scene_str(&mut world, &registry, r#"{"version":2}"#, "« s »")
+        let err = load_scene_str(&mut world, &registry, r#"{"version":3}"#, "« s »")
             .unwrap_err()
             .to_string();
         assert_eq!(
             err,
-            "scène « s » en version 2, non prise en charge : ce moteur lit les versions 1 à 1"
+            "scène « s » en version 3, non prise en charge : ce moteur lit les versions 1 à 2"
         );
         let err = load_scene_str(&mut world, &registry, r#"{"entities":[]}"#, "« s »")
             .unwrap_err()
@@ -480,6 +670,65 @@ mod tests {
                 .all(|c| err.contains(c)),
             "{err}"
         );
+    }
+
+    #[test]
+    fn attached_entities_survive_save_and_load() {
+        let registry = ComponentRegistry::with_base_components();
+        let mut world = World::new();
+        let mut at = |name: &str, x: f32| {
+            world
+                .spawn((Name::new(name), se_ecs::Transform3d::from_xyz(x, 0.0, 0.0)))
+                .id()
+        };
+        // Enfant créé avant son parent : l'ordre du fichier ne compte pas.
+        let (wheel, car, bolt) = (at("roue", 11.0), at("voiture", 10.0), at("écrou", 11.5));
+        world
+            .get_mut::<se_ecs::Transform3d>(car)
+            .unwrap()
+            .rotation
+            .y = 30.0;
+        se_ecs::attach(&mut world, wheel, car, None).unwrap();
+        se_ecs::attach(&mut world, bolt, wheel, None).unwrap();
+        let text = scene_to_string(&mut world, &registry).unwrap();
+
+        // Dans le même monde (IDs différents) comme dans un neuf : même fichier.
+        load_scene_str(&mut world, &registry, &text, "test").unwrap();
+        assert_eq!(scene_to_string(&mut world, &registry).unwrap(), text);
+        let mut fresh = World::new();
+        assert_eq!(
+            load_scene_str(&mut fresh, &registry, &text, "test").unwrap(),
+            3
+        );
+        assert_eq!(scene_to_string(&mut fresh, &registry).unwrap(), text);
+        let entities = scene_entities(&mut fresh, &registry);
+        assert_eq!(se_ecs::root_of(&fresh, entities[2]), entities[1]);
+    }
+
+    #[test]
+    fn broken_links_are_explained_and_change_nothing() {
+        let (mut world, registry) = sample_world(2);
+        let before = scene_to_string(&mut world, &registry).unwrap();
+        let mut fail = |entities: &str| {
+            let text = format!("{{\"version\":2,\"entities\":[{entities}]}}");
+            load_scene_str(&mut world, &registry, &text, "« s »")
+                .unwrap_err()
+                .to_string()
+        };
+        let err = fail(r#"{"id":4,"components":{}},{"components":{"Parent":{"id":9}}}"#);
+        assert!(
+            err.contains("entités[1]") && err.contains("parent 9") && err.contains("présents : 4"),
+            "{err}"
+        );
+        let err = fail(r#"{"id":4,"components":{}},{"id":4,"components":{}}"#);
+        assert!(err.contains("deux fois"), "{err}");
+        let err = fail(
+            r#"{"id":1,"components":{"Parent":{"id":2}}},{"id":2,"components":{"Parent":{"id":1}}}"#,
+        );
+        assert!(err.contains("boucle"), "{err}");
+        let err = fail(r#"{"id":1,"components":{"Parent":{"local":{}}}}"#);
+        assert!(err.contains("« Parent » invalide"), "{err}");
+        assert_eq!(scene_to_string(&mut world, &registry).unwrap(), before);
     }
 
     #[test]
