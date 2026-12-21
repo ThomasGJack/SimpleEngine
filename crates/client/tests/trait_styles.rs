@@ -158,14 +158,18 @@ fn busyness(image: &ImageData) -> f32 {
     (sum / n) as f32
 }
 
-/// Part des pixels d'une zone très sombres ou très claires (deux tons de l'encre).
+/// Part des pixels d'une zone en deux tons gris (papier ou encre) : très sombres
+/// ou très clairs, et sans couleur.
 fn two_tone(image: &ImageData, x: std::ops::Range<usize>, y: std::ops::Range<usize>) -> f32 {
     let w = image.width() as usize;
     let (mut hits, mut n) = (0usize, 0usize);
     for row in y {
         for col in x.clone() {
-            let l = luma(&image.rgba()[(row * w + col) * 4..]);
-            hits += usize::from(!(70.0..=185.0).contains(&l));
+            let p = &image.rgba()[(row * w + col) * 4..];
+            let chroma = p[..3].iter().max().copied().unwrap_or(0)
+                - p[..3].iter().min().copied().unwrap_or(0);
+            let l = luma(p);
+            hits += usize::from(chroma < 40 && !(70.0..=185.0).contains(&l));
             n += 1;
         }
     }
@@ -243,11 +247,20 @@ fn same_scene_in_four_styles_and_mixed_with_pbr_through_mcp() {
         busy("hatching") > busy("toon") * 1.5,
         "hachures trop lisses"
     );
-    // Encre : surtout deux tons (papier et encre) sur toute l'image.
+    // Encre : les objets et le sol sont en deux tons gris (papier et encre). On
+    // regarde la zone des objets, pas le ciel qui n'est pas stylisé.
     let ink = &shots[3].1;
-    let tt = two_tone(ink, 0..480, 0..270);
-    println!("encre : {:.0} % de pixels en deux tons", tt * 100.0);
-    assert!(tt > 0.6, "l'encre devrait être en deux tons : {tt}");
+    let tt = two_tone(ink, 140..340, 100..190);
+    let tt_pbr = two_tone(&pbr, 140..340, 100..190);
+    println!(
+        "encre : {:.0} % de pixels en deux tons (PBR : {:.0} %)",
+        tt * 100.0,
+        tt_pbr * 100.0
+    );
+    assert!(
+        tt > 0.85 && tt > tt_pbr + 0.3,
+        "l'encre devrait être en deux tons : {tt} (PBR : {tt_pbr})"
+    );
 
     // Scène mixte : tout en PBR sauf la caisse à l'encre et le tonneau en aquarelle.
     s.call(
