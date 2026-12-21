@@ -1,0 +1,685 @@
+//! Phase 94 — Tamis 4 : modèles en mémoire vidéo sous un budget.
+//!
+//! Chaque modèle chargé garde une copie en mémoire vive (maillages, matériaux et une
+//! pyramide de ses images, moitié de côté à chaque niveau). Le planificateur
+//! ([`ResidencyPlanner`]) décide à chaque image, d'après ce que les vues ont trié :
+//!
+//! - quels modèles envoyer (ou renvoyer) au GPU, à quel niveau de texture, en commençant
+//!   par les plus gros à l'écran, sans dépasser un débit d'envoi par image (pas de
+//!   saccade) ;
+//! - quels modèles décharger de la mémoire vidéo quand le budget serait dépassé : d'abord
+//!   ceux qui ne sont plus vus depuis `keep_seconds` (le plus ancien d'abord), puis les
+//!   textures plus fines que nécessaire, puis les autres modèles non vus, enfin les
+//!   textures des modèles vus les moins importants (niveau plus grossier, jamais de
+//!   géométrie qui disparaît à l'écran).
+//!
+//! « Niveau » = niveau de mip résident : 0 = image d'origine, 1 = moitié de côté, etc.
+//! Le module est indépendant du GPU (testé sans carte graphique).
+
+use serde::Serialize;
+
+use crate::ImageData;
+
+/// Côté minimal d'une image réduite (en dessous, on garde ce niveau).
+pub const MIN_STREAMED_SIDE: u32 = 32;
+
+/// Ce que les vues de l'image demandent pour un modèle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelNeed {
+    /// Vu par la caméra cette image.
+    pub visible: bool,
+    /// Demi-diamètre maximal à l'écran (pixels) parmi ses instances vues ou proches.
+    pub pixels: f32,
+}
+
+/// Action décidée par le planificateur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResidencyAction {
+    /// Envoyer le modèle (maillages et textures) au GPU au niveau donné, ou changer le
+    /// niveau de ses textures s'il est déjà résident.
+    Load {
+        /// Indice du modèle.
+        model: u32,
+        /// Niveau de mip des textures.
+        level: u8,
+    },
+    /// Libérer toute la mémoire vidéo du modèle (il reste en mémoire vive).
+    Evict {
+        /// Indice du modèle.
+        model: u32,
+    },
+}
+
+/// Un modèle suivi par le planificateur.
+#[derive(Debug, Clone, PartialEq)]
+struct Slot {
+    /// Jamais déchargé (maillage modifié hors du moteur de rendu, pas de copie CPU…).
+    pinned: bool,
+    /// Octets des maillages (sommets, indices, peau, blend shapes).
+    mesh_bytes: u64,
+    /// Octets de toutes les textures, par niveau (indice = niveau).
+    tex_bytes: Vec<u64>,
+    /// Plus grand côté de texture au niveau 0 (0 = pas de texture).
+    tex_side: u32,
+    /// Niveau résident ; `None` = déchargé.
+    resident: Option<u8>,
+    /// Dernière fois (s) où le modèle était vu ou proche.
+    last_seen: f64,
+    /// Besoin de l'image en cours.
+    need: Option<ModelNeed>,
+}
+
+impl Slot {
+    fn bytes_at(&self, level: Option<u8>) -> u64 {
+        level.map_or(0, |l| {
+            self.mesh_bytes + self.tex_bytes.get(l as usize).copied().unwrap_or(0)
+        })
+    }
+
+    fn max_level(&self) -> u8 {
+        self.tex_bytes.len().saturating_sub(1) as u8
+    }
+
+    /// Niveau de texture voulu pour `pixels` de demi-diamètre à l'écran : une texture
+    /// garde au moins deux texels par pixel couvert.
+    fn wanted_level(&self, pixels: f32) -> u8 {
+        if self.tex_side == 0 || self.tex_bytes.len() <= 1 {
+            return 0;
+        }
+        let needed = (pixels.max(1.0) * 4.0).max(MIN_STREAMED_SIDE as f32);
+        let ratio = self.tex_side as f32 / needed;
+        let level = if ratio > 1.0 {
+            ratio.log2().floor()
+        } else {
+            0.0
+        };
+        (level as u8).min(self.max_level())
+    }
+}
+
+/// Réglages du planificateur pour une image.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ResidencyLimits {
+    /// Budget de mémoire vidéo des modèles, en octets.
+    pub budget: u64,
+    /// Octets envoyés au GPU par image au plus (un envoi plus gros passe seul).
+    pub upload_per_frame: u64,
+    /// Un modèle non vu depuis moins longtemps n'est déchargé qu'en dernier recours.
+    pub keep_seconds: f64,
+}
+
+/// État du streaming après une image (profil, outil MCP `get_render_profile`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct StreamingStats {
+    /// Streaming actif.
+    pub enabled: bool,
+    /// Budget de mémoire vidéo des modèles, en Mo.
+    pub budget_mb: f32,
+    /// Mémoire vidéo occupée par les modèles, en Mo.
+    pub resident_mb: f32,
+    /// Plus haute occupation vue depuis le chargement, en Mo.
+    pub peak_mb: f32,
+    /// Ce qu'occuperaient tous les modèles à pleine résolution, en Mo.
+    pub full_mb: f32,
+    /// Modèles suivis.
+    pub models: u32,
+    /// Modèles en mémoire vidéo.
+    pub resident_models: u32,
+    /// Modèles déchargés (en mémoire vive seulement).
+    pub evicted_models: u32,
+    /// Modèles vus dont les textures sont plus grossières que voulu (budget serré).
+    pub degraded_models: u32,
+    /// Modèles vus ou proches pas encore en mémoire vidéo (envoi en attente).
+    pub pending_models: u32,
+    /// Octets envoyés cette image, en Mo.
+    pub uploaded_mb: f32,
+    /// Envois depuis le chargement.
+    pub loads_total: u64,
+    /// Déchargements depuis le chargement.
+    pub evictions_total: u64,
+    /// Le budget ne suffit même pas aux modèles vus (géométrie seule).
+    pub over_budget: bool,
+}
+
+/// Planificateur de la mémoire vidéo des modèles (voir le module).
+#[derive(Debug, Clone, Default)]
+pub struct ResidencyPlanner {
+    slots: Vec<Slot>,
+    peak: u64,
+    loads_total: u64,
+    evictions_total: u64,
+    last: StreamingStats,
+}
+
+const MB: f32 = 1024.0 * 1024.0;
+
+impl ResidencyPlanner {
+    /// Ajoute un modèle, résident au niveau 0 (juste envoyé) ou déchargé (`resident`
+    /// faux : sera envoyé quand une vue le demandera). Renvoie son indice.
+    /// `tex_bytes[l]` = octets de ses textures au niveau `l` (au moins un élément).
+    pub fn add(
+        &mut self,
+        (mesh_bytes, tex_bytes, tex_side): (u64, Vec<u64>, u32),
+        pinned: bool,
+        resident: bool,
+    ) -> u32 {
+        let tex_bytes = if tex_bytes.is_empty() {
+            vec![0]
+        } else {
+            tex_bytes
+        };
+        self.slots.push(Slot {
+            pinned,
+            mesh_bytes,
+            tex_bytes,
+            tex_side,
+            resident: (resident || pinned).then_some(0),
+            last_seen: f64::NEG_INFINITY,
+            need: None,
+        });
+        let index = self.slots.len() as u32 - 1;
+        self.peak = self.peak.max(self.resident_bytes());
+        index
+    }
+
+    /// Octets du modèle `model` à pleine résolution (maillages et textures).
+    #[must_use]
+    pub fn full_bytes(&self, model: u32) -> u64 {
+        self.slots
+            .get(model as usize)
+            .map_or(0, |s| s.bytes_at(Some(0)))
+    }
+
+    /// Empêche le déchargement d'un modèle (ex. sommets modifiés par une simulation GPU).
+    pub fn pin(&mut self, model: u32) {
+        if let Some(s) = self.slots.get_mut(model as usize) {
+            s.pinned = true;
+        }
+    }
+
+    /// Niveau résident d'un modèle (`None` = déchargé ou inconnu).
+    #[must_use]
+    pub fn resident(&self, model: u32) -> Option<u8> {
+        self.slots.get(model as usize).and_then(|s| s.resident)
+    }
+
+    /// Octets en mémoire vidéo.
+    #[must_use]
+    pub fn resident_bytes(&self) -> u64 {
+        self.slots.iter().map(|s| s.bytes_at(s.resident)).sum()
+    }
+
+    /// Note le besoin d'un modèle pour l'image en cours (garde le plus exigeant).
+    pub fn need(&mut self, model: u32, need: ModelNeed) {
+        if let Some(s) = self.slots.get_mut(model as usize) {
+            s.need = Some(match s.need {
+                Some(old) => ModelNeed {
+                    visible: old.visible || need.visible,
+                    pixels: old.pixels.max(need.pixels),
+                },
+                None => need,
+            });
+        }
+    }
+
+    /// Confirme qu'une action a été appliquée (l'appelant l'a faite sur le GPU).
+    pub fn applied(&mut self, action: ResidencyAction) {
+        match action {
+            ResidencyAction::Load { model, level } => {
+                if let Some(s) = self.slots.get_mut(model as usize) {
+                    s.resident = Some(level.min(s.max_level()));
+                    self.loads_total += 1;
+                }
+            }
+            ResidencyAction::Evict { model } => {
+                if let Some(s) = self.slots.get_mut(model as usize) {
+                    s.resident = None;
+                    self.evictions_total += 1;
+                }
+            }
+        }
+        self.peak = self.peak.max(self.resident_bytes());
+    }
+
+    /// Décide des envois et déchargements de l'image (à appliquer dans l'ordre, puis à
+    /// confirmer par [`Self::applied`]). Efface les besoins notés.
+    pub fn plan(&mut self, now: f64, limits: ResidencyLimits) -> Vec<ResidencyAction> {
+        for s in &mut self.slots {
+            if s.need.is_some() {
+                s.last_seen = now;
+            }
+        }
+        // Copie de travail des niveaux (les actions sont confirmées plus tard).
+        let mut level: Vec<Option<u8>> = self.slots.iter().map(|s| s.resident).collect();
+        let mut total: u64 = self.slots.iter().map(|s| s.bytes_at(s.resident)).sum();
+        let mut actions = Vec::new();
+        let mut uploaded = 0u64;
+        let mut over_budget = false;
+
+        // Demandes : modèles vus ou proches qui manquent ou ont des textures trop
+        // grossières. Les plus gros à l'écran d'abord (les vus avant les proches).
+        let mut wanted: Vec<(u32, u8, f32, bool)> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let need = s.need?;
+                let target = s.wanted_level(need.pixels);
+                let missing = match s.resident {
+                    None => true,
+                    Some(l) => l > target,
+                };
+                missing.then_some((i as u32, target, need.pixels, need.visible))
+            })
+            .collect();
+        wanted.sort_by(|a, b| b.3.cmp(&a.3).then(b.2.total_cmp(&a.2)));
+
+        for &(model, target, pixels, visible) in &wanted {
+            let i = model as usize;
+            if uploaded >= limits.upload_per_frame && uploaded > 0 {
+                break;
+            }
+            // Du niveau voulu au plus grossier : le premier qui tient dans le budget.
+            let slot = &self.slots[i];
+            let current = slot.bytes_at(level[i]);
+            let mut chosen = None;
+            for l in target..=slot.max_level() {
+                if level[i].is_some_and(|r| r <= l) {
+                    break; // déjà au moins aussi fin
+                }
+                let cost = slot.bytes_at(Some(l));
+                let free_needed = (total + cost)
+                    .saturating_sub(current)
+                    .saturating_sub(limits.budget);
+                if free_needed == 0
+                    || self.free(
+                        &mut level,
+                        &mut total,
+                        &mut actions,
+                        free_needed,
+                        (now, limits.keep_seconds),
+                        (model, pixels, visible),
+                    )
+                {
+                    chosen = Some(l);
+                    break;
+                }
+            }
+            let Some(l) = chosen else {
+                if level[i].is_none() {
+                    over_budget |= visible;
+                }
+                continue;
+            };
+            let cost = self.slots[i].bytes_at(Some(l));
+            let upload = match level[i] {
+                None => cost,
+                Some(_) => self.slots[i]
+                    .tex_bytes
+                    .get(l as usize)
+                    .copied()
+                    .unwrap_or(0),
+            };
+            if uploaded > 0 && uploaded + upload > limits.upload_per_frame {
+                // Attendra l'image suivante (les déchargements déjà décidés restent).
+                continue;
+            }
+            total = total + cost - self.slots[i].bytes_at(level[i]);
+            level[i] = Some(l);
+            uploaded += upload;
+            actions.push(ResidencyAction::Load { model, level: l });
+        }
+
+        // Budget baissé ou dépassé : libérer jusqu'à y revenir.
+        if total > limits.budget {
+            let excess = total - limits.budget;
+            if !self.free(
+                &mut level,
+                &mut total,
+                &mut actions,
+                excess,
+                (now, limits.keep_seconds),
+                (u32::MAX, f32::INFINITY, true),
+            ) {
+                over_budget = true;
+            }
+        }
+
+        // Statistiques.
+        let mut stats = StreamingStats {
+            enabled: true,
+            budget_mb: limits.budget as f32 / MB,
+            resident_mb: total as f32 / MB,
+            full_mb: self.slots.iter().map(|s| s.bytes_at(Some(0))).sum::<u64>() as f32 / MB,
+            models: self.slots.len() as u32,
+            uploaded_mb: uploaded as f32 / MB,
+            over_budget,
+            ..StreamingStats::default()
+        };
+        for (s, l) in self.slots.iter().zip(&level) {
+            match l {
+                Some(l) => {
+                    stats.resident_models += 1;
+                    if let Some(need) = s.need
+                        && *l > s.wanted_level(need.pixels)
+                    {
+                        stats.degraded_models += 1;
+                    }
+                }
+                None => {
+                    stats.evicted_models += 1;
+                    if s.need.is_some() {
+                        stats.pending_models += 1;
+                    }
+                }
+            }
+        }
+        for s in &mut self.slots {
+            s.need = None;
+        }
+        self.last = stats;
+        actions
+    }
+
+    /// Libère au moins `amount` octets (dans la copie de travail `level`), sans toucher au
+    /// modèle `for_model` ni aux modèles vus plus importants que lui. Renvoie `false`
+    /// (et ne change rien) si c'est impossible.
+    fn free(
+        &self,
+        level: &mut [Option<u8>],
+        total: &mut u64,
+        actions: &mut Vec<ResidencyAction>,
+        amount: u64,
+        (now, keep): (f64, f64),
+        (for_model, pixels, visible): (u32, f32, bool),
+    ) -> bool {
+        // Candidats : (rang, clé de tri, modèle, nouveau niveau).
+        let mut candidates: Vec<(u8, f64, u32, Option<u8>)> = Vec::new();
+        for (i, s) in self.slots.iter().enumerate() {
+            let Some(l) = level[i] else { continue };
+            if s.pinned || i as u32 == for_model {
+                continue;
+            }
+            match s.need {
+                None if now - s.last_seen >= keep => {
+                    candidates.push((0, s.last_seen, i as u32, None));
+                }
+                Some(need) => {
+                    let target = s.wanted_level(need.pixels);
+                    if l < target {
+                        // Plus fin que nécessaire : réduire sans perte visible.
+                        candidates.push((1, f64::from(need.pixels), i as u32, Some(target)));
+                    } else if l < s.max_level()
+                        && (!need.visible || visible)
+                        && ((!need.visible && visible) || need.pixels < pixels)
+                    {
+                        // Moins important que le demandeur : un niveau plus grossier.
+                        candidates.push((3, f64::from(need.pixels), i as u32, Some(l + 1)));
+                    }
+                }
+                None => candidates.push((2, s.last_seen, i as u32, None)),
+            }
+        }
+        candidates.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut freed = 0u64;
+        let mut picked: Vec<(u32, Option<u8>)> = Vec::new();
+        for &(_, _, model, new_level) in &candidates {
+            if freed >= amount {
+                break;
+            }
+            let s = &self.slots[model as usize];
+            let before = s.bytes_at(level[model as usize]);
+            let after = s.bytes_at(new_level);
+            if after < before {
+                freed += before - after;
+                picked.push((model, new_level));
+            }
+        }
+        if freed < amount {
+            return false;
+        }
+        for (model, new_level) in picked {
+            let s = &self.slots[model as usize];
+            *total = *total + s.bytes_at(new_level) - s.bytes_at(level[model as usize]);
+            level[model as usize] = new_level;
+            actions.push(match new_level {
+                None => ResidencyAction::Evict { model },
+                Some(level) => ResidencyAction::Load { model, level },
+            });
+        }
+        true
+    }
+
+    /// Tout remettre en mémoire vidéo à pleine résolution (streaming coupé).
+    #[must_use]
+    pub fn restore_all(&self) -> Vec<ResidencyAction> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.resident != Some(0))
+            .map(|(i, _)| ResidencyAction::Load {
+                model: i as u32,
+                level: 0,
+            })
+            .collect()
+    }
+
+    /// Statistiques de la dernière planification (occupation après les actions).
+    #[must_use]
+    pub fn stats(&self) -> StreamingStats {
+        StreamingStats {
+            peak_mb: self.peak as f32 / MB,
+            loads_total: self.loads_total,
+            evictions_total: self.evictions_total,
+            ..self.last.clone()
+        }
+    }
+}
+
+/// Image réduite de moitié (moyenne de 2×2 pixels, côtés impairs arrondis au-dessus).
+#[must_use]
+pub fn half_image(image: &ImageData) -> Option<ImageData> {
+    let (w, h) = (image.width(), image.height());
+    if w <= 1 && h <= 1 {
+        return None;
+    }
+    let (nw, nh) = (w.div_ceil(2).max(1), h.div_ceil(2).max(1));
+    let src = image.rgba();
+    let mut out = vec![0u8; (nw * nh * 4) as usize];
+    for y in 0..nh {
+        let y0 = (y * 2).min(h - 1);
+        let y1 = (y * 2 + 1).min(h - 1);
+        for x in 0..nw {
+            let x0 = (x * 2).min(w - 1);
+            let x1 = (x * 2 + 1).min(w - 1);
+            let at = |px: u32, py: u32| ((py * w + px) * 4) as usize;
+            let (a, b, c, d) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
+            let o = ((y * nw + x) * 4) as usize;
+            for k in 0..4 {
+                let sum = u32::from(src[a + k])
+                    + u32::from(src[b + k])
+                    + u32::from(src[c + k])
+                    + u32::from(src[d + k]);
+                out[o + k] = ((sum + 2) / 4) as u8;
+            }
+        }
+    }
+    ImageData::from_rgba(nw, nh, out).ok()
+}
+
+/// Pyramide d'une image : niveaux 1, 2… jusqu'à [`MIN_STREAMED_SIDE`] (le niveau 0 est
+/// l'image elle-même, non copiée).
+#[must_use]
+pub fn image_pyramid(image: &ImageData) -> Vec<ImageData> {
+    let mut levels: Vec<ImageData> = Vec::new();
+    loop {
+        let source = levels.last().unwrap_or(image);
+        if source.width().max(source.height()) <= MIN_STREAMED_SIDE {
+            break;
+        }
+        let Some(next) = half_image(source) else {
+            break;
+        };
+        levels.push(next);
+    }
+    levels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIMITS: ResidencyLimits = ResidencyLimits {
+        budget: 1000,
+        upload_per_frame: 10_000,
+        keep_seconds: 2.0,
+    };
+
+    fn visible(pixels: f32) -> ModelNeed {
+        ModelNeed {
+            visible: true,
+            pixels,
+        }
+    }
+
+    /// Modèle de 100 octets de maillage, textures 400 / 100 / 25 octets, côté 256.
+    fn planner(n: usize) -> ResidencyPlanner {
+        let mut p = ResidencyPlanner::default();
+        for _ in 0..n {
+            p.add((100, vec![400, 100, 25], 256), false, true);
+        }
+        p
+    }
+
+    fn apply(p: &mut ResidencyPlanner, actions: &[ResidencyAction]) {
+        for a in actions {
+            p.applied(*a);
+        }
+    }
+
+    #[test]
+    fn under_budget_nothing_changes() {
+        let mut p = planner(2);
+        p.need(0, visible(500.0));
+        let actions = p.plan(0.0, LIMITS);
+        assert!(actions.is_empty(), "{actions:?}");
+        assert_eq!(p.resident_bytes(), 1000);
+    }
+
+    #[test]
+    fn over_budget_evicts_least_recently_seen_first() {
+        let mut p = planner(3); // 1500 octets > 1000
+        p.need(0, visible(500.0));
+        p.need(1, visible(500.0));
+        let a = p.plan(0.0, LIMITS);
+        apply(&mut p, &a);
+        // Le 2 n'a jamais été vu : déchargé.
+        assert_eq!(p.resident(2), None, "{a:?}");
+        assert!(p.resident_bytes() <= LIMITS.budget);
+    }
+
+    #[test]
+    fn far_textures_are_reduced_before_evicting_visible_models() {
+        let mut p = planner(3);
+        // Tous vus, mais deux sont minuscules à l'écran : leurs textures descendent.
+        p.need(0, visible(500.0));
+        p.need(1, visible(4.0));
+        p.need(2, visible(4.0));
+        let a = p.plan(0.0, LIMITS);
+        apply(&mut p, &a);
+        assert_eq!(p.resident(0), Some(0));
+        assert!(p.resident(1).is_some_and(|l| l > 0), "{a:?}");
+        assert!(p.resident(2).is_some_and(|l| l > 0), "{a:?}");
+        assert!(p.resident_bytes() <= LIMITS.budget);
+    }
+
+    #[test]
+    fn evicted_model_comes_back_when_seen_and_respects_upload_rate() {
+        let mut p = planner(3);
+        p.need(0, visible(500.0));
+        p.need(1, visible(500.0));
+        let a = p.plan(0.0, LIMITS);
+        apply(&mut p, &a);
+        assert_eq!(p.resident(2), None);
+        // Plus tard, seul le 2 est vu : il revient, le plus ancien part.
+        let limits = ResidencyLimits {
+            upload_per_frame: 1,
+            ..LIMITS
+        };
+        p.need(2, visible(500.0));
+        let a = p.plan(10.0, limits);
+        apply(&mut p, &a);
+        assert_eq!(p.resident(2), Some(0), "{a:?}");
+        assert!(p.resident_bytes() <= LIMITS.budget);
+        // Un seul envoi par image avec un débit minuscule.
+        let loads = a
+            .iter()
+            .filter(|a| matches!(a, ResidencyAction::Load { .. }))
+            .count();
+        assert_eq!(loads, 1, "{a:?}");
+    }
+
+    #[test]
+    fn recently_seen_models_are_kept_while_older_ones_exist() {
+        let mut p = planner(4); // 2000 octets
+        p.need(0, visible(500.0));
+        let a = p.plan(
+            0.0,
+            ResidencyLimits {
+                budget: 10_000,
+                ..LIMITS
+            },
+        );
+        assert!(a.is_empty());
+        p.need(1, visible(500.0));
+        let _ = p.plan(
+            5.0,
+            ResidencyLimits {
+                budget: 10_000,
+                ..LIMITS
+            },
+        );
+        // Budget serré à 6 s : 0 (vu à 0 s, vieux) part avant 1 (vu à 5 s, récent).
+        p.need(3, visible(500.0));
+        let a = p.plan(6.0, LIMITS);
+        apply(&mut p, &a);
+        assert_eq!(p.resident(1), Some(0), "{a:?}");
+        assert!(p.resident_bytes() <= LIMITS.budget);
+    }
+
+    #[test]
+    fn pinned_models_stay_and_impossible_budget_is_reported() {
+        let mut p = planner(2);
+        p.pin(0);
+        p.pin(1);
+        let a = p.plan(
+            0.0,
+            ResidencyLimits {
+                budget: 100,
+                ..LIMITS
+            },
+        );
+        apply(&mut p, &a);
+        assert_eq!(p.resident(0), Some(0));
+        assert_eq!(p.resident(1), Some(0));
+        assert!(p.stats().over_budget);
+    }
+
+    #[test]
+    fn wanted_level_follows_screen_size() {
+        let p = planner(1);
+        let s = &p.slots[0];
+        assert_eq!(s.wanted_level(1000.0), 0);
+        assert_eq!(s.wanted_level(32.0), 1); // 256 / 128 = 2 → niveau 1
+        assert_eq!(s.wanted_level(1.0), 2); // plafonné au dernier niveau
+    }
+
+    #[test]
+    fn pyramid_halves_down_to_min_side() {
+        let img = ImageData::from_rgba(256, 128, vec![200; 256 * 128 * 4]).unwrap();
+        let levels = image_pyramid(&img);
+        let sides: Vec<(u32, u32)> = levels.iter().map(|l| (l.width(), l.height())).collect();
+        assert_eq!(sides, vec![(128, 64), (64, 32), (32, 16)]);
+        assert_eq!(levels[2].pixel(3, 3), Some([200; 4]));
+    }
+}

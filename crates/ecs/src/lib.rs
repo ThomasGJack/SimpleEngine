@@ -62,10 +62,10 @@ pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use registry::{ComponentRegistry, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride, CullingOverride,
-    DepthOfFieldOverride, ExposureOverride, GiOverride, LueurModeOption, LueurOverride,
-    MotionBlurOverride, ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings,
-    ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride,
-    TonemapMode, VignetteOverride,
+    DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride, LueurModeOption,
+    LueurOverride, MotionBlurOverride, ReflectionsOverride, RenderInfo, RenderQuality,
+    RenderSettings, ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride,
+    SsrOverride, StreamingOverride, TonemapMode, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;

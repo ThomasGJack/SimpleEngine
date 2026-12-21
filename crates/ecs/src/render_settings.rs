@@ -337,6 +337,37 @@ overrides!(
 );
 
 overrides!(
+    /// Tamis 4 (phase 94) : modèles en mémoire vidéo sous un budget.
+    StreamingOverride {
+        /// Actif (sinon tout reste en mémoire vidéo).
+        enabled: bool,
+        /// Budget de mémoire vidéo des modèles, en Mo.
+        budget_mb: u32,
+        /// Données envoyées au GPU par image au plus, en Mo.
+        upload_mb: f32,
+        /// Un modèle non vu depuis moins longtemps (s) n'est déchargé qu'en dernier recours.
+        keep_seconds: f32,
+        /// Distance (m) en deçà de laquelle un modèle hors champ est gardé ou préchargé.
+        prefetch_m: f32,
+    }
+);
+
+overrides!(
+    /// Tamis 4 (phase 94) : budget de temps par image et mises à jour lointaines espacées.
+    FrameBudgetOverride {
+        /// Baisse automatique de la qualité.
+        enabled: bool,
+        /// Temps d'image visé, en ms.
+        target_ms: f32,
+        /// Échelle de rendu minimale atteinte par les paliers.
+        min_render_scale: f32,
+        /// Distance (m) au-delà de laquelle animations et particules sont mises à jour
+        /// moins souvent (0 = jamais).
+        far_update_m: f32,
+    }
+);
+
+overrides!(
     /// Composant `RenderSettings` : préréglage + surcharges par effet (voir le module).
     #[derive(Component)]
     RenderSettings {
@@ -384,6 +415,10 @@ overrides!(
         lueur: LueurOverride,
         /// Objets écartés avant le dessin (phase 91).
         culling: CullingOverride,
+        /// Modèles en mémoire vidéo sous un budget (phase 94).
+        streaming: StreamingOverride,
+        /// Budget de temps par image (phase 94).
+        budget: FrameBudgetOverride,
     }
 );
 

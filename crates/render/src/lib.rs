@@ -67,6 +67,11 @@ pub use three::{
     impostor_fade, joint_names, quantize_time, select_level,
 };
 pub use three::{
+    BudgetController, BudgetStats, FrameBudget, MAX_BUDGET_LEVEL, MIN_STREAMED_SIDE, ModelNeed,
+    ResidencyAction, ResidencyLimits, ResidencyPlanner, Streaming, StreamingStats, apply_level,
+    far_update_period, half_image, image_pyramid,
+};
+pub use three::{
     CullGrid, Culling, Frustum, PassTime, RenderProfile, Side, SizeTest, Sphere, ViewCounts,
 };
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};

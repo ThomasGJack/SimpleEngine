@@ -1,0 +1,283 @@
+//! Phase 94 — Tamis 4 : budget de temps par image et qualité automatique.
+//!
+//! [`BudgetController`] lisse le temps d'image mesuré et choisit un palier de 0 (qualité
+//! demandée) à [`MAX_BUDGET_LEVEL`] ; [`apply_level`] retire au réglage, palier après
+//! palier, ce qui coûte le plus pour le moins de perte visible. Hystérésis : on descend
+//! vite (dépassement tenu une demi-seconde), on remonte lentement (deux secondes de
+//! marge), et on attend une seconde après chaque changement (les temps GPU arrivent avec
+//! deux images de retard).
+//!
+//! Le temps mesuré est le travail du rendu quand le GPU fournit des horodatages
+//! (max du GPU et du CPU de rendu) : un jeu lent pour une autre raison (physique,
+//! scripts) ne fait pas baisser la qualité pour rien. Sans horodatage, c'est le temps
+//! entre deux images.
+
+use serde::Serialize;
+
+use super::post::{AntiAliasing, FrameBudget, PostSettings};
+
+/// Dernier palier de qualité automatique.
+pub const MAX_BUDGET_LEVEL: u8 = 6;
+
+/// Dépassement tenu avant de descendre d'un palier, en secondes.
+const DOWN_AFTER: f32 = 0.5;
+/// Marge tenue avant de remonter d'un palier, en secondes.
+const UP_AFTER: f32 = 2.0;
+/// Attente après un changement de palier, en secondes.
+const COOLDOWN: f32 = 1.0;
+/// Au-dessus de `target × DOWN_RATIO` : trop lent.
+const DOWN_RATIO: f32 = 1.05;
+/// En dessous de `target × UP_RATIO` : assez de marge pour remonter.
+const UP_RATIO: f32 = 0.7;
+
+/// État du budget de temps (profil, outil MCP `get_render_profile`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct BudgetStats {
+    /// Baisse automatique active.
+    pub enabled: bool,
+    /// Temps visé, en ms.
+    pub target_ms: f32,
+    /// Temps lissé mesuré, en ms.
+    pub measured_ms: f32,
+    /// Palier actuel (0 = qualité demandée).
+    pub level: u8,
+    /// Ce que le palier a retiré, dans l'ordre.
+    pub reductions: Vec<&'static str>,
+    /// Changements de palier depuis le début.
+    pub changes: u32,
+}
+
+/// Contrôleur du budget de temps (voir le module).
+#[derive(Debug, Clone, Default)]
+pub struct BudgetController {
+    level: u8,
+    smoothed: f32,
+    over: f32,
+    under: f32,
+    cooldown: f32,
+    changes: u32,
+}
+
+impl BudgetController {
+    /// Palier actuel.
+    #[must_use]
+    pub fn level(&self) -> u8 {
+        self.level
+    }
+
+    /// Ajoute la mesure d'une image (`frame_ms`) arrivée `dt` secondes après la
+    /// précédente ; renvoie le palier à appliquer.
+    pub fn update(&mut self, settings: &FrameBudget, frame_ms: f32, dt: f32) -> u8 {
+        if !settings.enabled {
+            *self = Self {
+                changes: self.changes,
+                ..Self::default()
+            };
+            return 0;
+        }
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, 0.5)
+        } else {
+            0.0
+        };
+        if frame_ms.is_finite() && frame_ms > 0.0 {
+            // Moyenne glissante d'environ un quart de seconde.
+            let k = (dt / 0.25).clamp(0.05, 1.0);
+            self.smoothed = if self.smoothed > 0.0 {
+                self.smoothed + (frame_ms - self.smoothed) * k
+            } else {
+                frame_ms
+            };
+        }
+        if self.cooldown > 0.0 {
+            self.cooldown -= dt;
+            return self.level;
+        }
+        let target = settings.target_ms;
+        if self.smoothed > target * DOWN_RATIO {
+            self.over += dt;
+            self.under = 0.0;
+        } else if self.smoothed < target * UP_RATIO {
+            self.under += dt;
+            self.over = 0.0;
+        } else {
+            self.over = 0.0;
+            self.under = 0.0;
+        }
+        if self.over >= DOWN_AFTER && self.level < MAX_BUDGET_LEVEL {
+            self.level += 1;
+            self.changed();
+        } else if self.under >= UP_AFTER && self.level > 0 {
+            self.level -= 1;
+            self.changed();
+        }
+        self.level
+    }
+
+    fn changed(&mut self) {
+        self.over = 0.0;
+        self.under = 0.0;
+        self.cooldown = COOLDOWN;
+        self.changes += 1;
+    }
+
+    /// État pour le profil.
+    #[must_use]
+    pub fn stats(&self, settings: &FrameBudget) -> BudgetStats {
+        let mut probe = PostSettings::default();
+        BudgetStats {
+            enabled: settings.enabled,
+            target_ms: settings.target_ms,
+            measured_ms: self.smoothed,
+            level: self.level,
+            reductions: apply_level(&mut probe, self.level),
+            changes: self.changes,
+        }
+    }
+}
+
+/// Retire au réglage ce que coûte le palier `level` (cumulatif) ; renvoie la liste de ce
+/// qui a été retiré.
+pub fn apply_level(s: &mut PostSettings, level: u8) -> Vec<&'static str> {
+    let mut done = Vec::new();
+    let min_scale = s.budget.min_render_scale.clamp(0.25, 1.0);
+    let scale = |s: &mut PostSettings, factor: f32| {
+        s.render_scale = (s.render_scale * factor).max(min_scale.min(s.render_scale));
+    };
+    if level >= 1 {
+        // Effets chers et peu visibles en mouvement.
+        s.ssr.enabled = false;
+        s.motion_blur.enabled = false;
+        s.depth_of_field.enabled = false;
+        s.ssao.samples = (s.ssao.samples / 2).max(4);
+        done.push("reflets écran, flou, SSAO allégée");
+    }
+    if level >= 2 {
+        scale(s, 0.85);
+        s.shadows.resolution = (s.shadows.resolution / 2).max(512);
+        s.shadows.point_resolution = (s.shadows.point_resolution / 2).max(128);
+        s.contact_shadows.enabled = false;
+        done.push("échelle 85 %, ombres moitié");
+    }
+    if level >= 3 {
+        s.ssao.enabled = false;
+        s.reflections.enabled = false;
+        s.bloom.levels = s.bloom.levels.saturating_sub(2).max(2);
+        s.gi.probes_per_frame = 1;
+        s.lueur.rays_per_probe = 16;
+        s.lueur.reflections = false;
+        done.push("SSAO, sonde de reflets, bloom réduit, Lueur allégée");
+    }
+    if level >= 4 {
+        scale(s, 0.8);
+        s.shadows.cascades = s.shadows.cascades.min(2);
+        s.shadows.point_shadows = false;
+        s.culling.min_screen_px = (s.culling.min_screen_px * 2.0).max(3.0);
+        done.push("échelle -20 %, 2 cascades, petits objets écartés");
+    }
+    if level >= 5 {
+        scale(s, 0.8);
+        s.msaa = 1;
+        if s.anti_aliasing == AntiAliasing::Taa {
+            s.anti_aliasing = AntiAliasing::Smaa;
+        }
+        s.lueur.cascades = s.lueur.cascades.min(2);
+        s.shadows.distance = s.shadows.distance.min(40.0);
+        done.push("échelle -20 %, sans MSAA ni TAA, ombres à 40 m");
+    }
+    if level >= 6 {
+        s.render_scale = min_scale.min(s.render_scale);
+        s.lueur.enabled = false;
+        s.gi.enabled = false;
+        s.shadows.cascades = 1;
+        done.push("échelle minimale, sans GI");
+    }
+    done
+}
+
+/// Période de mise à jour (s) de ce qui est à `distance` m de la caméra : 0 = à chaque
+/// image, 1/15 s au-delà de `far`, 1/7,5 s au-delà de `2 × far`.
+#[must_use]
+pub fn far_update_period(distance: f32, far: f32) -> f32 {
+    if far <= 0.0 || !distance.is_finite() || distance < far {
+        0.0
+    } else if distance < far * 2.0 {
+        1.0 / 15.0
+    } else {
+        1.0 / 7.5
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn on() -> FrameBudget {
+        FrameBudget {
+            enabled: true,
+            ..FrameBudget::default()
+        }
+    }
+
+    #[test]
+    fn slow_frames_lower_quality_then_margin_raises_it_back() {
+        let mut c = BudgetController::default();
+        let b = on();
+        // 30 ms pendant 3 s à 60 images/s : plusieurs paliers.
+        for _ in 0..180 {
+            c.update(&b, 30.0, 1.0 / 60.0);
+        }
+        let low = c.level();
+        assert!(low >= 2, "palier {low}");
+        // 5 ms pendant 20 s : retour à 0.
+        for _ in 0..1200 {
+            c.update(&b, 5.0, 1.0 / 60.0);
+        }
+        assert_eq!(c.level(), 0);
+    }
+
+    #[test]
+    fn steady_frames_near_target_do_not_oscillate() {
+        let mut c = BudgetController::default();
+        let b = on();
+        for i in 0..2000u32 {
+            let ms = if i.is_multiple_of(2) { 15.0 } else { 17.0 };
+            c.update(&b, ms, 1.0 / 60.0);
+        }
+        assert_eq!(c.level(), 0);
+        assert_eq!(c.stats(&b).changes, 0);
+    }
+
+    #[test]
+    fn disabled_budget_keeps_requested_quality() {
+        let mut c = BudgetController::default();
+        for _ in 0..600 {
+            assert_eq!(c.update(&FrameBudget::default(), 100.0, 1.0 / 60.0), 0);
+        }
+    }
+
+    #[test]
+    fn levels_are_cumulative_and_respect_min_scale() {
+        let base = PostSettings::preset(super::super::post::Quality::Ultra);
+        let mut prev = base.render_scale;
+        for level in 0..=MAX_BUDGET_LEVEL {
+            let mut s = base.clone();
+            let list = apply_level(&mut s, level);
+            assert_eq!(list.len(), level as usize);
+            assert!(s.render_scale <= prev + 1e-6);
+            assert!(s.render_scale >= base.budget.min_render_scale - 1e-6);
+            prev = s.render_scale;
+        }
+        let mut s = base.clone();
+        apply_level(&mut s, MAX_BUDGET_LEVEL);
+        assert!(!s.ssr.enabled && !s.lueur.enabled && s.msaa == 1);
+    }
+
+    #[test]
+    fn far_updates_slow_down_with_distance() {
+        assert_eq!(far_update_period(10.0, 40.0), 0.0);
+        assert!((far_update_period(50.0, 40.0) - 1.0 / 15.0).abs() < 1e-6);
+        assert!((far_update_period(100.0, 40.0) - 1.0 / 7.5).abs() < 1e-6);
+        assert_eq!(far_update_period(1000.0, 0.0), 0.0);
+    }
+}

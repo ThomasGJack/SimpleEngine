@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use serde::Serialize;
 
+use super::budget::BudgetStats;
+use super::residency::StreamingStats;
+
 /// Marques par image au plus.
 const MAX_MARKS: u32 = 32;
 
@@ -59,6 +62,14 @@ pub struct RenderProfile {
     pub draw_calls: u32,
     /// Triangles de la passe principale (objets classiques).
     pub triangles: u64,
+    /// Phase 94 : modèles en mémoire vidéo (budget, occupation, envois, déchargements).
+    pub streaming: StreamingStats,
+    /// Phase 94 : budget de temps par image (palier de qualité automatique).
+    pub budget: BudgetStats,
+    /// Phase 94 : instances lointaines qui ont partagé une pose déjà calculée.
+    pub far_poses_shared: u32,
+    /// Phase 94 : simulations de particules lointaines sautées.
+    pub far_particles_skipped: u32,
 }
 
 impl RenderProfile {
@@ -91,6 +102,28 @@ impl RenderProfile {
             self.draw_calls,
             self.triangles,
         );
+        if self.streaming.enabled {
+            let st = &self.streaming;
+            s.push_str(&format!(
+                "\n Mémoire vidéo des modèles : {:.0} / {:.0} Mo (pic {:.0}, tout chargé {:.0}), {} résidents, {} déchargés, {} en attente, {} textures réduites, envoyé {:.1} Mo{}",
+                st.resident_mb,
+                st.budget_mb,
+                st.peak_mb,
+                st.full_mb,
+                st.resident_models,
+                st.evicted_models,
+                st.pending_models,
+                st.degraded_models,
+                st.uploaded_mb,
+                if st.over_budget { " — BUDGET INSUFFISANT" } else { "" }
+            ));
+        }
+        if self.budget.enabled {
+            s.push_str(&format!(
+                "\n Budget de temps : {:.2} / {:.2} ms, palier {}",
+                self.budget.measured_ms, self.budget.target_ms, self.budget.level
+            ));
+        }
         if !self.cpu_stages.is_empty() {
             s.push_str("\n CPU :");
         }

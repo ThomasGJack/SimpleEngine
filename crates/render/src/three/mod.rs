@@ -13,8 +13,11 @@
 //! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
 //! Phase 70 : Lueur, éclairage global dynamique ([`LueurStats`], réglages [`Lueur`]).
 //! Phase 91 : Tamis, objets écartés avant le dessin ([`Culling`], [`RenderProfile`]).
+//! Phase 94 : modèles en mémoire vidéo sous budget ([`Streaming`], [`StreamingStats`]),
+//! budget de temps par image ([`FrameBudget`], [`BudgetStats`]).
 
 mod animation;
+mod budget;
 mod builtin;
 mod camera;
 mod crowd;
@@ -33,11 +36,13 @@ mod post;
 mod profile;
 mod raytrace;
 mod renderer;
+mod residency;
 mod upscale;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
+pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
 pub use builtin::BUILTIN_MODELS;
 pub use camera::Camera3d;
 pub use crowd::{
@@ -73,12 +78,16 @@ pub use nature::{
 };
 pub use post::{
     AntiAliasing, Bloom, ColorGrading, ContactShadows, Culling, DepthOfField, EFFECT_NAMES,
-    Exposure, Gi, Lueur, LueurMode, MotionBlur, PostSettings, Quality, Reflections, ShadowFilter,
-    Shadows, SimpleEffect, Ssao, Ssr, Tonemap, Vignette,
+    Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, PostSettings, Quality, Reflections,
+    ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Streaming, Tonemap, Vignette,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use raytrace::PathTraceSettings;
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
+};
+pub use residency::{
+    MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,
+    StreamingStats, half_image, image_pyramid,
 };
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
