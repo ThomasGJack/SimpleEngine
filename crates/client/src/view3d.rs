@@ -192,6 +192,9 @@ pub fn sync_maille(
         .collect();
         let height = (mesh.bounds.0.y + mesh.bounds.1).max(0.5);
         let settings = se_render::MailleSettings {
+            max_distance: forest_maille_distance(&field),
+            // Feuillage : 2 px d'erreur ne se voient pas et divisent le coût.
+            threshold: 2.0,
             visible_capacity: 1 << 21,
             wind: 0.04,
             wind_height: height,
@@ -278,6 +281,13 @@ pub fn sync_maille(
     Ok(count)
 }
 
+/// Phase 73 : distance (mètres) jusqu'à laquelle une forêt `maille: true` est en vraie
+/// géométrie ; au-delà, imposteurs de la phase 21. `impostor_distance` du champ, sinon 60 m.
+#[must_use]
+pub fn forest_maille_distance(field: &ScatterField) -> f32 {
+    field.impostor_distance.unwrap_or(60.0)
+}
+
 /// Envoie au moteur 3D les `ScatterField` du monde : ajout des nouveaux, remplacement des
 /// modifiés (graine, nombre, position…), retrait des disparus. Renvoie le nombre de champs.
 ///
@@ -288,13 +298,13 @@ pub fn sync_fields(
     models: &mut SceneModels,
     host: &mut impl FieldHost,
 ) -> Result<usize> {
-    // Phase 73 : les champs `maille: true` passent par Maille quand le GPU le permet
-    // (`sync_maille`) ; sinon ils restent ici (LOD + imposteurs de la phase 21).
+    // Phase 73 : les champs `maille: true` sont hybrides quand le GPU le permet : Maille
+    // (`sync_maille`) en deçà de `forest_maille_distance`, imposteurs d'ici au-delà ; sinon
+    // tout reste ici (LOD + imposteurs de la phase 21).
     let to_maille = host.maille_supported();
     let mut current: Vec<(Entity, ScatterField, Vec3)> = world
         .query::<(Entity, &ScatterField, Option<&Transform3d>)>()
         .iter(world)
-        .filter(|(_, f, _)| !(f.maille && to_maille))
         .map(|(e, f, t)| (e, f.clone(), t.map_or(Vec3::ZERO, |t| t.translation)))
         .collect();
     current.sort_by_key(|(e, _, _)| *e);
@@ -312,8 +322,13 @@ pub fn sync_fields(
     }
     for (entity, field, center) in current {
         let key = format!(
-            "{}@{center}",
-            serde_json::to_string(&field).unwrap_or_default()
+            "{}@{center}{}",
+            serde_json::to_string(&field).unwrap_or_default(),
+            if field.maille && to_maille {
+                "+maille"
+            } else {
+                ""
+            }
         );
         if models.fields.get(&entity).is_some_and(|(k, _)| *k == key) {
             continue;
@@ -344,13 +359,18 @@ pub fn sync_fields(
             scale: (field.scale[0], field.scale[1]),
         }
         .generate();
-        let settings = FieldSettings {
+        let mut settings = FieldSettings {
             draw_distance: field.draw_distance,
             cell_size: field.cell_size,
             lod1_distance: field.lod1_distance,
             impostor_distance: field.impostor_distance,
             ..FieldSettings::default()
         };
+        if field.maille && to_maille {
+            let cutoff = forest_maille_distance(&field);
+            settings.impostor_distance = Some(cutoff);
+            settings.near_cutoff = cutoff;
+        }
         let id = host.add_field(&model, instances, settings)?;
         models.fields.insert(entity, (key, id));
     }

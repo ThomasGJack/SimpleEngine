@@ -75,6 +75,10 @@ pub struct MailleSettings {
     /// Phase 73 : nœuds et clusters cachés derrière la profondeur de l'image précédente
     /// éliminés (pyramide de profondeur).
     pub occlusion: bool,
+    /// Phase 73 : au-delà de cette distance (mètres, position de l'occurrence), l'occurrence
+    /// n'est pas dessinée (forêt hybride : imposteurs de la phase 21 plus loin, voir
+    /// `FieldSettings::near_cutoff`). 0 = sans limite.
+    pub max_distance: f32,
 }
 
 impl Default for MailleSettings {
@@ -90,6 +94,7 @@ impl Default for MailleSettings {
             shadows: true,
             volume_radius: 0.0,
             occlusion: true,
+            max_distance: 0.0,
         }
     }
 }
@@ -1016,7 +1021,7 @@ impl MailleRenderer {
                     } else {
                         0.0
                     },
-                    0.0,
+                    m.settings.max_distance.max(0.0),
                     0.0,
                     0.0,
                 ],

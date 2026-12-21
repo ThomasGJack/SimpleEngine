@@ -164,6 +164,13 @@ fn init_main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgro
     if i >= roots * params.info.y {
         return;
     }
+    // Forêt hybride : au-delà, les imposteurs de la phase 21 prennent le relais (même critère,
+    // même position : aucun trou ni doublon à la frontière).
+    let max_distance = params.occlusion.y;
+    if max_distance > 0.0
+        && distance(instances[i / roots].m[3].xyz, params.camera.xyz) >= max_distance {
+        return;
+    }
     evaluate(i / roots, i % roots);
 }
 

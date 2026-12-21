@@ -26,7 +26,8 @@ struct Params {
     flags: vec4<u32>,
     // Phase 73 : vue-projection de l'image qui a produit la pyramide de profondeur.
     prev_view_proj: mat4x4<f32>,
-    // x : niveaux de la pyramide (0 = pas d'élimination des objets cachés).
+    // x : niveaux de la pyramide (0 = pas d'élimination des objets cachés) ; y : distance max
+    // d'une occurrence (0 = sans limite).
     occlusion: vec4<f32>,
 };
 

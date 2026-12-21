@@ -1,15 +1,18 @@
 //! Démo / mesure phase 73 : Maille Sylve, forêt dense en vraie géométrie.
 //!
 //! Un million d'arbres feuillus (~23 000 triangles chacun : branches et feuilles) autour d'une
-//! clairière, vent dans toute la forêt, ombres du soleil, volume au loin.
+//! clairière, vent dans toute la forêt, ombres du soleil. Forêt hybride : vraie géométrie
+//! (Maille) jusqu'à 60 m, imposteurs de la phase 21 au-delà.
 //!
 //! `cargo run --release -p se_render --example sylve -- [options]`
 //! - `--trees N` (défaut 1000) : N × N arbres, un tous les 4 m ;
 //! - `--fly` : survol au-dessus des cimes (sinon promenade dans la clairière) ;
+//! - `--maille-distance M` (défaut 60) : vraie géométrie jusqu'à M mètres, imposteurs
+//!   au-delà ; 0 = tout en Maille ;
 //! - `--seconds S` (défaut 10) : FPS moyen et pire image affichés à la fin (les 2 premières
 //!   secondes ne comptent pas) ;
 //! - `--fsr ECHELLE` : rendu réduit puis agrandi par FSR 1 (ex. 0.67) ;
-//! - `--threshold PX` (défaut 1) : erreur tolérée ; `--volume PX` (défaut 4) : rayon à l'écran
+//! - `--threshold PX` (défaut 2) : erreur tolérée ; `--volume PX` (défaut 4) : rayon à l'écran
 //!   sous lequel un arbre devient un volume ; `--no-occlusion` : arbres cachés dessinés ;
 //! - `--no-vsync`, `--size LxH` (défaut 1920x1080) ;
 //! - `--png F` : une seule image hors écran écrite dans `F` (pas de fenêtre).
@@ -20,9 +23,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec2, Vec3};
 use se_render::{
-    Camera3d, Frame3d, FrameStatus, GpuContext, MailleInstance, MailleMesh, MailleSettings,
-    ModelData, ModelInstance, OffscreenRenderer, PostSettings, Quality, Renderer3d, Sky,
-    TreeSettings, Upscaling, WindowRenderer, tree_mesh,
+    Camera3d, FieldSettings, Frame3d, FrameStatus, GpuContext, LodMesh, MailleInstance, MailleMesh,
+    MailleSettings, ModelData, ModelInstance, OffscreenRenderer, PostSettings, Quality, Renderer3d,
+    ScatterInstance, Sky, Upscaling, WindowRenderer,
 };
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -32,6 +35,7 @@ use winit::window::{Window, WindowId};
 struct Options {
     trees: u32,
     fly: bool,
+    maille_distance: f32,
     seconds: f32,
     threshold: f32,
     volume: f32,
@@ -46,8 +50,9 @@ fn options() -> Result<Options> {
     let mut o = Options {
         trees: 1000,
         fly: false,
+        maille_distance: 60.0,
         seconds: 10.0,
-        threshold: 1.0,
+        threshold: 2.0,
         volume: 4.0,
         occlusion: true,
         vsync: true,
@@ -60,6 +65,9 @@ fn options() -> Result<Options> {
         match a.as_str() {
             "--trees" => o.trees = args.next().context("--trees N")?.parse()?,
             "--fly" => o.fly = true,
+            "--maille-distance" => {
+                o.maille_distance = args.next().context("--maille-distance M")?.parse()?;
+            }
             "--seconds" => o.seconds = args.next().context("--seconds S")?.parse()?,
             "--threshold" => o.threshold = args.next().context("--threshold PX")?.parse()?,
             "--volume" => o.volume = args.next().context("--volume PX")?.parse()?,
@@ -73,7 +81,7 @@ fn options() -> Result<Options> {
                 o.size = (w.parse()?, h.parse()?);
             }
             other => anyhow::bail!(
-                "option inconnue « {other} » ; options : --trees N, --fly, --seconds S, \
+                "option inconnue « {other} » ; options : --trees N, --fly, --maille-distance M, --seconds S, \
                  --threshold PX, --volume PX, --no-occlusion, --no-vsync, --size LxH, \
                  --png F, --fsr ECHELLE"
             ),
@@ -91,8 +99,9 @@ fn setup(o: &Options, gpu: &GpuContext, r3: &mut Renderer3d) -> Result<Vec<Model
         anyhow::bail!("Maille indisponible sur ce GPU (tampons de stockage insuffisants)");
     }
     let start = Instant::now();
+    let model = ModelData::detailed_tree();
     let mesh = Arc::new(
-        MailleMesh::from_lod_mesh_with_volume(&tree_mesh(&TreeSettings::default()), "feuillu")
+        MailleMesh::from_lod_mesh_with_volume(&LodMesh::from_model(&model), "feuillu")
             .context("arbre vide")?,
     );
     println!(
@@ -132,8 +141,29 @@ fn setup(o: &Options, gpu: &GpuContext, r3: &mut Renderer3d) -> Result<Vec<Model
         volume_radius: o.volume,
         double_sided: true,
         occlusion: o.occlusion,
+        max_distance: o.maille_distance,
         ..MailleSettings::default()
     };
+    if o.maille_distance > 0.0 {
+        let far: Vec<ScatterInstance> = instances
+            .iter()
+            .map(|i| {
+                let (scale, rotation, position) = i.transform.to_scale_rotation_translation();
+                ScatterInstance {
+                    position,
+                    yaw: rotation.to_euler(glam::EulerRot::YXZ).0,
+                    scale: scale.x,
+                }
+            })
+            .collect();
+        let field = FieldSettings {
+            draw_distance: 3000.0,
+            impostor_distance: Some(o.maille_distance),
+            near_cutoff: o.maille_distance,
+            ..FieldSettings::default()
+        };
+        r3.add_field(gpu, &model, far, field)?;
+    }
     r3.maille_mut().add_model(gpu, mesh, instances, settings)?;
     println!(
         "forêt : {count} arbres, {:.1} milliards de triangles",
