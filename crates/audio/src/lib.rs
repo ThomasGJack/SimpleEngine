@@ -35,7 +35,7 @@ pub use components::{
 };
 pub use engine::{AudioEngine, AudioOutput, Bus, VoiceId, volume_to_decibels};
 pub use error::AudioError;
-pub use info::{SoundInfo, sound_envelope, sound_info};
+pub use info::{SoundInfo, sound_envelope, sound_info, sound_samples};
 pub use map::{AudioMap, AudioMapOptions, MapPlane, render_audio_map};
 pub use music::{
     MUSIC_CONFIG_FILE, MUSIC_CONFIG_VERSION, MusicChange, MusicConfig, MusicDirector, MusicState,
