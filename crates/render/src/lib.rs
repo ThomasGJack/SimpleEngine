@@ -20,6 +20,7 @@
 //! Phase 22 : ciel physique, nuages volumétriques, brouillard, pluie / neige, eau, herbe dense,
 //! vent, neige accumulée, saisons : [`Frame3d::sky`], [`Frame3d::water`], [`Frame3d::grass`].
 
+mod cadence;
 mod camera;
 mod color_filter;
 mod error;
@@ -28,11 +29,13 @@ mod gpu;
 mod gpu_timer;
 pub mod ktx2;
 mod offscreen;
+mod perf_overlay;
 mod sprite;
 mod texture;
 mod three;
 mod window;
 
+pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
 pub use error::RenderError;
@@ -40,6 +43,10 @@ pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use gpu_timer::GpuTimer;
 pub use offscreen::OffscreenRenderer;
+pub use perf_overlay::{
+    ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
+    overlay_lines, preset_label, rasterize_lines,
+};
 pub use se_color::{
     ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
     apply_color_matrix,
@@ -72,9 +79,10 @@ pub use three::{
     build_clusters, cluster_index, depth_slice,
 };
 pub use three::{
-    CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
-    MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
-    projected_error, rock_mesh,
+    CLUSTER_TRIANGLES, Cadence, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster,
+    MailleInstance, MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer,
+    MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere,
+    ViewCounts, projected_error, rock_mesh,
 };
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use three::{

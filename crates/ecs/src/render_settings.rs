@@ -344,6 +344,28 @@ overrides!(
 );
 
 overrides!(
+    /// Tamis (phase 91) : objets écartés avant le dessin (hors champ, trop petits).
+    CullingOverride {
+        /// Actif (sinon tout est dessiné dans chaque vue, pour comparer).
+        enabled: bool,
+        /// Diamètre minimal à l'écran, en pixels (0 = aucun seuil).
+        min_screen_px: f32,
+        /// Diamètre minimal dans une carte d'ombre, en texels.
+        shadow_min_texels: f32,
+    }
+);
+
+overrides!(
+    /// Tamis (phase 97) : travail du GPU réparti dans le temps.
+    CadenceOverride {
+        /// Lueur et la TLAS soumis au GPU avant le tri des vues (calcul asynchrone portable).
+        early_submit: bool,
+        /// Cascades lointaines de Lueur mises à jour une image sur 2 ou 4 en régime calme.
+        spread_lueur: bool,
+    }
+);
+
+overrides!(
     /// Composant `RenderSettings` : préréglage + surcharges par effet (voir le module).
     #[derive(Component)]
     RenderSettings {
@@ -389,6 +411,10 @@ overrides!(
         reflections: ReflectionsOverride,
         /// Éclairage global dynamique (phase 70).
         lueur: LueurOverride,
+        /// Objets écartés avant le dessin (phase 91).
+        culling: CullingOverride,
+        /// Travail du GPU réparti dans le temps (phase 97).
+        cadence: CadenceOverride,
         /// Milliers de lumières ombrées (phase 71).
         myriade: MyriadeOverride,
     }
@@ -408,6 +434,12 @@ pub struct RenderInfo {
     pub error: Option<String>,
     /// État de Lueur après la dernière image (outil MCP `get_lueur`) ; `null` sans 3D.
     pub lueur: serde_json::Value,
+    /// Profil de la dernière image (phase 91, outil MCP `get_render_profile`) : temps CPU,
+    /// temps GPU par passe, objets dessinés et écartés ; `null` sans 3D.
+    pub profile: serde_json::Value,
+    /// Rythme des images à l'écran (phase 97) : temps entre deux images (médiane, 95ᵉ et
+    /// 99ᵉ centiles, saccades), mode de présentation, limite ; `null` hors fenêtre.
+    pub cadence: serde_json::Value,
     /// État de Myriade après la dernière image (outil MCP `get_myriade`) ; `null` sans 3D.
     pub myriade: serde_json::Value,
 }

@@ -298,10 +298,10 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 
 ## Bloc N — Éditeur pro
 
-### [ ] Phase 57 — Ergonomie de l'éditeur
+### [x] Phase 57 — Ergonomie de l'éditeur
 - **Validé si :** gizmos, navigateur d'assets, palette de commandes et multi-écrans utilisables sans souris pour les raccourcis courants.
 - **Fait :** palette de commandes (Ctrl+K), outils Q/W/E/R avec gizmos déplacer/tourner/échelle, flèches pour décaler la sélection (annulable), Ctrl+1…8 pour les panneaux, ouverture d'assets depuis la palette, F1 (liste des raccourcis).
-- **Reste :** vraies fenêtres sur plusieurs écrans (aujourd'hui, panneaux détachés flottants dans la fenêtre principale seulement).
+- **Multi-écrans :** chaque panneau détaché a sa vraie fenêtre (sur un autre écran s'il y en a un), Ctrl+Maj+D détache ou ramène le panneau actif, Ctrl+Maj+→ / ← change la fenêtre d'écran. Test `crates/editor/tests/multi_window.rs`.
 
 ### [x] Phase 58 — Code Luau et collaboration
 - **Livrables :** éditeur Luau intégré, auto-complétion, débogueur, tests Luau, Git intégré, édition à plusieurs (humains + IA).
@@ -449,7 +449,7 @@ Principes communs au bloc :
 - **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
 - **État :** partie 1 faite (crate `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau ; critère validé avec un casque simulé). Reste : runtime OpenXR et affichage dans un vrai casque, à tester sur matériel.
 
-### [ ] Phase 85 — Sillage (enregistrements de trajets)
+### [x] Phase 85 — Sillage (enregistrements de trajets)
 - **Livrables :** enregistrer et rejouer des trajets (position, rotation, vitesse, entrées) pour missions et poursuites, enregistrés dans l'éditeur ou générés par l'IA via MCP, relecture déterministe au serveur, mode mixte (suivre le trajet, éviter puis rejoindre), aussi pour PNJ, hélicoptères et caméras de cinématique.
 - **Validé si :** une poursuite enregistrée rejouée à l'identique sur deux clients, avec un obstacle évité puis le trajet rejoint.
 
@@ -461,7 +461,7 @@ Principes communs au bloc :
 - **Livrables :** section `[mods]` du `.seproj` (`enabled = false` par défaut, liste de ce qui est ouvert) ; case « moddable » dans l'éditeur sur composants, prefabs, tables de données, assets et hooks (aussi par MCP) ; **kit de mod** exporté au build à côté du `.sepak` (schémas, hooks, assets remplaçables, doc générée) et ouverture du jeu dans l'éditeur à travers ce kit ; format `.semod` (manifeste TOML `mod.toml` : id, auteurs, version semver, licence, tags, compatibilité jeu et moteur, dépendances, permissions, côté client/serveur, signature) installé dans `mods/` ; système de fichiers virtuel en couches (le `.sepak` reste intact, remplacement par chemin seulement pour les assets marqués remplaçables) ; patchs de données JSON Merge Patch (RFC 7386, tableaux fusionnés par `id`), JSON Patch (RFC 6902) en option, conflits détectés et nommés.
 - **Validé si :** une voiture ajoutée et une texture remplacée par un mod tournent dans le jeu de démo compilé sans toucher au `.sepak`, et un asset non moddable est refusé avec un message clair.
 
-### [ ] Phase 87 — Greffe 2 : API Luau des mods et sécurité
+### [x] Phase 87 — Greffe 2 : API Luau des mods et sécurité
 - **Livrables :** mods en Luau dans la sandbox des ressources ; hooks déclarés par le créateur, permissions par API demandées dans le manifeste ; composants et systèmes préfixés par l'id du mod ; écriture uniquement par `Command` ; exports façon FiveM et bus d'événements à espaces de noms ; API versionnée en semver avec avertissements de dépréciation ; kill switch, désactivation automatique après plantages, mode sans échec, bissection automatique du mod fautif ; erreurs qui nomment le mod, le fichier et la ligne ; conversions totales seulement si le créateur les autorise.
 - **Validé si :** 3 mods qui s'appellent entre eux tournent ; une permission refusée bloque le mod ; la bissection retrouve un mod qui plante.
 
@@ -476,6 +476,31 @@ Principes communs au bloc :
 ### [ ] Phase 90 — Greffe 5 : portail se.simplegames.fr et code natif
 - **Livrables :** portail de mods (profils de moddeurs, commentaires, notes, suivi des bugs, badges, game jams) avec modération (signalement, revue humaine, analyse IA du code, retrait sur plainte, classement par âge, filtre de contenu adulte, bannissement d'auteurs) ; aucune commission SE, mods payants seulement si le créateur du jeu l'autorise ; licence choisie par le moddeur (CC-BY 4.0 proposée) ; mods natifs (DLL) en option : installés à la main uniquement, jamais téléchargés par un serveur, refusés par les serveurs avec anti-triche, chargés par un crate isolé avec sa propre exception à `unsafe` (à inscrire dans `docs/decisions.md`).
 - **Validé si :** un mod publié sur le portail s'installe en jeu ; une DLL native ne se charge qu'après confirmation du joueur et un serveur avec anti-triche la refuse.
+
+## Bloc W — Tamis : performance des scènes chargées
+
+*(Ajouté le 21 décembre 2026 à la demande du mainteneur : le rendu de base s'effondrait dès qu'il y avait beaucoup d'objets. Chaque phase est mesurée sur deux machines : un portable Radeon 780M et un PC fixe RTX 5070 Ti.)*
+
+### [ ] Phase 91 — Tamis 1 : profil et tri des objets par vue
+- **Livrables :** profil de chaque image (`RenderProfile` : temps GPU par passe par horodatages, temps CPU par étape, objets dessinés et écartés par la caméra, les ombres et les sondes, appels, triangles), outil MCP `get_render_profile` ; tri des objets par vue (grille au sol, pyramide de la caméra, de chaque cascade d'ombre, de chaque face de lumière et de sonde), objets trop petits écartés (`culling` dans `RenderSettings`, effet MCP `culling`) ; opaques dessinés de l'avant vers l'arrière ; Lueur et sa TLAS limitées à la portée de ses volumes, TLAS gardée tant que la scène ne bouge pas ; banc `--example tamis` (scène dense, ville de 50 000 objets).
+- **Validé si :** la ville de 50 000 objets tourne au moins deux fois plus vite qu'avant sur les deux machines, le tri sans seuil de taille ne change aucun pixel, et le profil désigne la passe la plus lente.
+
+### [ ] Phase 92 — Tamis 2 : LOD automatiques et HLOD
+- **Livrables :** niveaux de détail générés à l'import (simplification par contraction d'arêtes), choix par taille à l'écran avec fondu, regroupement des objets lointains d'un quartier en un seul maillage (HLOD), ombres avec un LOD plus grossier.
+- **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe et 30 FPS sur le portable.
+
+### [ ] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
+- **Livrables :** tri des instances sur le GPU (compute), dessin indirect, occlusion par pyramide de profondeur (Hi-Z, en reprenant celle de Maille), objets cachés derrière les immeubles non dessinés.
+- **Validé si :** dans une rue, les objets cachés par les bâtiments ne coûtent plus rien (mesuré par le profil).
+
+### [ ] Phase 94 — Tamis 4 : déchargement hors caméra et budgets
+- **Livrables :** maillages et textures non vus depuis un moment déchargés de la mémoire vidéo puis rechargés en arrière-plan à l'approche (budget mémoire), mise à jour moins fréquente de ce qui est loin (animations, particules), budget de temps par image avec baisse automatique de la qualité.
+- **Validé si :** une scène qui dépasse la mémoire vidéo du portable tourne sans saccade et reste sous le budget fixé.
+
+### [x] Phase 97 — Tamis 7 : calcul asynchrone, travail réparti et rythme des images
+- **Livrables :** soumission anticipée de Lueur et de la TLAS dans leur propre lot de commandes, avant le tri des vues (wgpu n'expose qu'une file : forme portable du calcul asynchrone ; réglage `cadence.early_submit`) ; Lueur réparti sur plusieurs images en régime calme (cascade 1 une image sur 2, cascade 2 une sur 4, jamais ensemble ; tout est recalculé après un changement ou un glissement des volumes ; `cadence.spread_lueur`) ; rythme des images : limiteur de FPS à échéances fixes, mode de présentation (`vsync`, `fast`, `immediate`, avec repli), latence de la surface (1 à 3 images), statistiques de cadence (médiane, 95ᵉ et 99ᵉ centiles, écart type, saccades) ; options client `--fps-limit`, `--present`, `--latency` ; outil MCP `set_frame_pacing`, effet `cadence`, cadence dans `get_render_profile` ; banc `--example tamis` (`--no-early`, `--no-spread`, `--latency N`). La qualité automatique (budget de temps par image) est faite en phase 94.
+- **Validé si :** l'image convergée ne change pas (tests), le coût GPU de Lueur baisse en régime calme et le 99ᵉ centile du temps d'image reste sous 1,5 fois la médiane sur les deux PC de référence ; le limiteur tient sa cadence à ±1 ms.
+- **Validé par :** `crates/render/tests/cadence.rs` (image convergée identique, profil) et `crates/client/tests/cadence_mcp.rs` ; banc `--example tamis --scene dense --latency 2` : Lueur 3,6 → 2,4 ms GPU sur Radeon 780M, 0,36 → 0,26 ms sur RTX 5070 Ti ; 99ᵉ centile / médiane ≤ 1,13 (780M) et ≤ 1,26 (5070 Ti, 3 × 4 séries de 1000 images) ; avec attente du GPU à chaque image, 27,95 → 26,07 ms (780M) et 1,98 → 1,63 ms (5070 Ti) ; client `--fps-limit 60` : 60,0 FPS (5070 Ti), `--fps-limit 30` : 30,0 FPS (780M).
 
 ---
 

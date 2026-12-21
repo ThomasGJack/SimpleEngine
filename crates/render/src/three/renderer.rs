@@ -7,6 +7,7 @@ use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::crowd_gpu::CrowdRenderer;
+use super::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use super::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
 use super::lighting::{
     self, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
@@ -17,7 +18,7 @@ use super::lights_gpu::{
     MAIN_VIEW, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, VIEW_SLOTS,
     fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer, write_slots,
 };
-use super::lueur::{self, LueurBindings, LueurLight, LueurRenderer, LueurStats};
+use super::lueur::{self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats};
 use super::material::{MaterialOverride, OverrideGpu, ShaderId};
 use super::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
 
@@ -28,6 +29,7 @@ use super::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
     ShadowFilter, taa_jitter,
 };
+use super::profile::{CpuTimer, GpuTimer, PassTime, RenderProfile};
 use super::raytrace::{PathTraceSettings, PathTracer, RayTracer, TraceInstance, TraceView};
 use super::upscale::{UpscaleMode, Upscaler, Upscaling};
 use super::{
@@ -310,6 +312,21 @@ struct RtState {
     path: Option<PathTracer>,
 }
 
+/// Phase 97 : avec la soumission anticipée, l'écart entre le lot de Lueur et le lot
+/// principal est du temps où le GPU attend le CPU, pas du travail : il ne compte pas dans
+/// le temps GPU de l'image (il reste visible dans les passes).
+fn busy_gpu_ms(passes: &[PassTime], total: f32) -> f32 {
+    let idle: f32 = passes
+        .iter()
+        .filter(|p| p.name == EARLY_WAIT_PASS)
+        .map(|p| p.ms)
+        .sum();
+    (total - idle).max(0.0)
+}
+
+/// Nom de la marque qui suit le lot soumis en avance (attente du CPU).
+const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
+
 /// Rendu 3D : PBR étendu (phase 23), une lumière directionnelle avec ombre, pipeline HDR
 /// et post-traitement (phase 19).
 pub struct Renderer3d {
@@ -381,6 +398,8 @@ pub struct Renderer3d {
     rt: Option<RtState>,
     /// Ombres RT dans la dernière image.
     rt_used: bool,
+    /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
+    early_submitted: bool,
     massive: MassiveRenderer,
     /// Phase 72 : géométrie virtualisée.
     maille: MailleRenderer,
@@ -390,6 +409,184 @@ pub struct Renderer3d {
     /// Phase 71 : tampons de Myriade et état de la dernière image.
     myriade: MyriadeGpu,
     myriade_stats: MyriadeStats,
+    /// Phase 91 : horodatages GPU entre les passes.
+    timer: GpuTimer,
+    /// Phase 91 : profil de la dernière image.
+    profile: RenderProfile,
+    /// Phase 91 : grille de tri des instances (réutilisée d'une image à l'autre).
+    cull_grid: CullGrid,
+    /// Phase 91 : avertissement « tampon d'instances plein » déjà affiché.
+    warned_instances: bool,
+}
+
+/// Phase 91 — Tamis : groupes de dessin de chaque vue, après le tri.
+#[derive(Default)]
+struct CulledViews {
+    /// Caméra principale.
+    main: Vec<DrawGroup>,
+    /// Passes d'ombre, par emplacement (cascades puis faces des lumières ponctuelles).
+    shadows: HashMap<u32, Vec<DrawGroup>>,
+    /// Faces des sondes (GI et reflets), par emplacement de vue.
+    captures: HashMap<u32, Vec<DrawGroup>>,
+}
+
+impl CulledViews {
+    fn shadow(&self, slot: u32) -> &[DrawGroup] {
+        self.shadows.get(&slot).map_or(&[], Vec::as_slice)
+    }
+
+    fn capture(&self, slot: u32) -> &[DrawGroup] {
+        self.captures.get(&slot).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Une vue à trier : emplacement, pyramide, seuil de taille.
+struct CullView {
+    kind: ViewKind,
+    slot: u32,
+    frustum: Frustum,
+    size: SizeTest,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ViewKind {
+    Main,
+    Shadow,
+    Capture,
+}
+
+/// Clé de tri des instances : opaques puis transparentes, par shader, contour, modèle.
+fn draw_key(i: &ModelInstance) -> (bool, Option<ShaderId>, bool, ModelId) {
+    let m = i.material.as_ref();
+    (
+        m.is_some_and(MaterialOverride::is_transparent),
+        m.and_then(|m| m.shader),
+        m.is_some_and(|m| m.outline > 0.0),
+        i.model,
+    )
+}
+
+/// Phase 91 : clé compacte, sphère et boîte monde d'une instance.
+type Prepared = (u128, Sphere, Option<(Vec3, Vec3)>);
+
+/// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127 ; les 32 bits bas
+/// reçoivent l'indice de l'instance).
+fn pack_key(
+    (transparent, shader, outline, model): (bool, Option<ShaderId>, bool, ModelId),
+) -> u128 {
+    (u128::from(transparent) << 98)
+        | (shader.map_or(0, |s| u128::from(s.0) + 1) << 65)
+        | (u128::from(outline) << 64)
+        | (u128::from(model.0) << 32)
+}
+
+/// Phase 91 : la clé compacte (sans indice) désigne-t-elle un objet transparent ?
+fn key_transparent(key: u128) -> bool {
+    (key >> 66) & 1 == 1
+}
+
+/// Phase 91 : sphère englobante (tri des vues) et boîte monde exacte d'une instance.
+fn instance_bounds(i: &ModelInstance, model: &GpuModel) -> (Sphere, Option<(Vec3, Vec3)>) {
+    let (lo, hi) = model.bounds;
+    if !(lo.cmple(hi).all() && lo.is_finite() && hi.is_finite()) {
+        return (Sphere::unknown(), None);
+    }
+    // Os et blend shapes peuvent sortir de la boîte de repos.
+    let deformable = model.skeleton.is_some() || !model.morph_names.is_empty();
+    let sphere = Sphere::of_box(&i.transform, (lo, hi), if deformable { 1.5 } else { 1.0 });
+    // Boîte monde exacte : centre transformé, demi-taille par la matrice absolue.
+    let m = Mat3::from_mat4(i.transform);
+    let center = i.transform.transform_point3((lo + hi) * 0.5);
+    let half = (hi - lo) * 0.5;
+    let half = Vec3::new(
+        m.row(0).abs().dot(half),
+        m.row(1).abs().dot(half),
+        m.row(2).abs().dot(half),
+    );
+    (sphere, Some((center - half, center + half)))
+}
+
+/// Phase 91 : `f(0..n)` en parallèle par blocs (fils du système) au-delà de quelques
+/// dizaines de milliers d'éléments ; même résultat, dans le même ordre, qu'en séquentiel.
+fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
+    const MIN_PER_THREAD: usize = 8192;
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8)
+        .min(n / MIN_PER_THREAD)
+        .max(1);
+    if threads == 1 {
+        return (0..n).map(f).collect();
+    }
+    let chunk = n.div_ceil(threads);
+    let f = &f;
+    let parts: Vec<Vec<T>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                let range = (t * chunk).min(n)..((t + 1) * chunk).min(n);
+                scope.spawn(move || range.map(f).collect::<Vec<T>>())
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    let mut out = Vec::with_capacity(n);
+    for part in parts {
+        out.extend(part);
+    }
+    out
+}
+
+/// Phase 91 : dans chaque groupe de dessin de `list`, opaques de l'avant vers l'arrière
+/// (le test de profondeur rejette les pixels cachés avant l'éclairage), transparents de
+/// l'arrière vers l'avant.
+fn sort_by_depth(keys: &[u128], spheres: &[Sphere], eye: Vec3, list: &mut [u32]) {
+    let mut start = 0;
+    while start < list.len() {
+        let key = keys[list[start] as usize];
+        let mut end = start + 1;
+        while end < list.len() && keys[list[end] as usize] == key {
+            end += 1;
+        }
+        let run = &mut list[start..end];
+        let depth = |i: &u32| spheres[*i as usize].center.distance_squared(eye);
+        if key_transparent(key) {
+            run.sort_by(|a, b| depth(b).total_cmp(&depth(a)));
+        } else {
+            run.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
+        }
+        start = end;
+    }
+}
+
+/// Groupes consécutifs de `list` (indices triés dans `order`), placés à partir de `start`
+/// dans le tampon d'instances.
+fn groups_of(order: &[&ModelInstance], keys: &[u128], list: &[u32], start: u32) -> Vec<DrawGroup> {
+    let mut groups: Vec<DrawGroup> = Vec::new();
+    let mut last_key = None;
+    for (k, &i) in list.iter().enumerate() {
+        let index = start + k as u32;
+        let key = keys[i as usize];
+        match groups.last_mut() {
+            Some(g) if last_key == Some(key) && g.range.end == index => {
+                g.range.end = index + 1;
+            }
+            _ => {
+                let (transparent, shader, outline, model) = draw_key(order[i as usize]);
+                groups.push(DrawGroup {
+                    model,
+                    shader,
+                    transparent,
+                    outline,
+                    range: index..index + 1,
+                });
+                last_key = Some(key);
+            }
+        }
+    }
+    groups
 }
 
 fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
@@ -1469,10 +1666,15 @@ impl Renderer3d {
             crowd: None,
             rt,
             rt_used: false,
+            early_submitted: false,
             massive: MassiveRenderer::new(gpu),
             maille: MailleRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
             lueur,
+            timer: GpuTimer::new(&gpu.device, &gpu.queue),
+            profile: RenderProfile::default(),
+            cull_grid: CullGrid::default(),
+            warned_instances: false,
             myriade,
             myriade_stats: MyriadeStats::default(),
         })
@@ -2054,7 +2256,26 @@ impl Renderer3d {
     ) -> Result<(), RenderError> {
         self.check_models(frame.instances)?;
         self.check_shaders(frame.instances)?;
+        let cpu_start = std::time::Instant::now();
+        let mut cpu = CpuTimer::start();
+        self.timer.begin_frame(&gpu.device);
         let mut settings = frame.post.sanitized();
+        // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
+        // prêt, avant le tri des vues. Seulement en images continues (une capture isolée
+        // reste un seul lot, déterministe).
+        self.early_submitted = false;
+        let mut early = (settings.cadence.early_submit
+            && settings.lueur.enabled
+            && frame.continuous
+            && !frame.instances.is_empty())
+        .then(|| {
+            gpu.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("se_render.early"),
+                })
+        });
+        self.timer
+            .mark(early.as_mut().unwrap_or(&mut *encoder), "début");
         settings.msaa = self.post.msaa_for(settings.msaa);
         let msaa = settings.msaa;
         let out_size = (target_size.0.max(1), target_size.1.max(1));
@@ -2100,129 +2321,49 @@ impl Renderer3d {
             });
         }
 
+        cpu.mark("cibles et réglages");
         // Instances triées : opaques puis transparentes, par shader, contour, modèle.
-        let key = |i: &ModelInstance| {
-            let m = i.material.as_ref();
-            (
-                m.is_some_and(MaterialOverride::is_transparent),
-                m.and_then(|m| m.shader),
-                m.is_some_and(|m| m.outline > 0.0),
-                i.model,
-            )
-        };
-        let mut order: Vec<&ModelInstance> = frame.instances.iter().collect();
-        order.sort_by_key(|i| key(i));
-        // Poses des modèles animés : matrices d'os à la suite, l'instance garde son décalage.
-        let mut pose: Vec<Mat4> = vec![Mat4::IDENTITY];
-        let mut overrides: Vec<OverrideGpu> = vec![OverrideGpu::none()];
-        let mut raw: Vec<InstanceRaw> = Vec::with_capacity(order.len());
-        // Poids de blend shapes : un bloc de zéros (instances sans poids) puis ceux de l'image.
-        let mut weights: Vec<f32> = vec![0.0; MAX_MORPH_TARGETS];
-        weights.extend_from_slice(frame.morph_weights);
-        for instance in &order {
-            let mut r = InstanceRaw::from_instance(instance);
-            if let Some(material) = &instance.material {
-                r.joints[2] = overrides.len() as u32;
-                overrides.push(OverrideGpu::from(material));
-            }
-            let morph_count = self
-                .models
-                .get(instance.model.0 as usize)
-                .map_or(0, |m| m.morph_names.len());
-            if let Some([start, n]) = instance.morph_weights
-                && n as usize == morph_count
-                && (start + n) as usize <= frame.morph_weights.len()
-            {
-                r.joints[1] = MAX_MORPH_TARGETS as u32 + start;
-            }
-            if let Some(skeleton) = self
-                .models
-                .get(instance.model.0 as usize)
-                .and_then(|m| m.skeleton.as_ref())
-            {
-                r.joints[0] = pose.len() as u32;
-                if let Some(joints) = instance
-                    .joints
-                    .filter(|[_, n]| *n as usize == skeleton.joint_count())
-                    .and_then(|[start, n]| {
-                        frame
-                            .joint_palette
-                            .get(start as usize..(start as usize + n as usize))
-                    })
-                {
-                    pose.extend_from_slice(joints);
-                    raw.push(r);
-                    continue;
+        // Phase 91 : une seule passe (en parallèle sur les grosses scènes) calcule la clé
+        // compacte, la sphère et la boîte de chaque instance ; puis tri instable avec
+        // l'indice : même ordre qu'un tri stable, bien plus rapide.
+        let models = &self.models;
+        let prepared: Vec<Prepared> = par_map(frame.instances.len(), |index| {
+            let i = &frame.instances[index];
+            let key = pack_key(draw_key(i));
+            match models.get(i.model.0 as usize) {
+                Some(model) => {
+                    let (sphere, aabb) = instance_bounds(i, model);
+                    (key, sphere, aabb)
                 }
-                let p = instance.pose.unwrap_or(AnimationPose {
-                    clip: None,
-                    time: 0.0,
-                    looping: true,
-                });
-                skeleton.sample_pose(p.clip, p.time, p.looping, &mut pose);
+                None => (key, Sphere::unknown(), None),
             }
-            raw.push(r);
-        }
-        let mut regroup = false;
-        if pose.len() > self.joint_capacity {
-            self.joint_capacity = pose.len().next_power_of_two();
-            self.joints = joint_buffer(&gpu.device, self.joint_capacity);
-            regroup = true;
-        }
-        if overrides.len() > self.override_capacity {
-            self.override_capacity = overrides.len().next_power_of_two();
-            self.overrides = override_buffer(&gpu.device, self.override_capacity);
-            regroup = true;
-        }
-        if weights.len() > self.morph_weight_capacity {
-            self.morph_weight_capacity = weights.len().next_power_of_two();
-            self.morph_weights = weight_buffer(&gpu.device, self.morph_weight_capacity);
-            regroup = true;
-        }
-        if regroup {
-            self.groups_dirty = true;
-        }
-        gpu.queue
-            .write_buffer(&self.morph_weights, 0, bytemuck::cast_slice(&weights));
-        let pose_cols: Vec<[[f32; 4]; 4]> = pose.iter().map(Mat4::to_cols_array_2d).collect();
-        gpu.queue
-            .write_buffer(&self.joints, 0, bytemuck::cast_slice(&pose_cols));
-        gpu.queue
-            .write_buffer(&self.overrides, 0, bytemuck::cast_slice(&overrides));
-        let mut groups: Vec<DrawGroup> = Vec::new();
-        for (index, instance) in order.iter().enumerate() {
-            let index = index as u32;
-            let (transparent, shader, outline, model) = key(instance);
-            match groups.last_mut() {
-                Some(g)
-                    if g.model == model
-                        && g.shader == shader
-                        && g.transparent == transparent
-                        && g.outline == outline =>
-                {
-                    g.range.end = index + 1;
-                }
-                _ => groups.push(DrawGroup {
-                    model,
-                    shader,
-                    transparent,
-                    outline,
-                    range: index..index + 1,
-                }),
+        });
+        let mut keyed: Vec<(u128, u32)> = prepared
+            .iter()
+            .enumerate()
+            .map(|(index, p)| (p.0 | index as u128, index as u32))
+            .collect();
+        keyed.sort_unstable_by_key(|k| k.0);
+        let order: Vec<&ModelInstance> = keyed
+            .iter()
+            .map(|&(_, index)| &frame.instances[index as usize])
+            .collect();
+        let keys: Vec<u128> = keyed.iter().map(|k| k.0 >> 32).collect();
+        let spheres: Vec<Sphere> = keyed
+            .iter()
+            .map(|&(_, index)| prepared[index as usize].1)
+            .collect();
+        let mut bounds: Option<(Vec3, Vec3)> = None;
+        for (_, _, aabb) in &prepared {
+            if let Some((a, b)) = *aabb {
+                bounds = Some(bounds.map_or((a, b), |(lo, hi)| (lo.min(a), hi.max(b))));
             }
         }
-        if raw.len() > self.instance_capacity {
-            self.instance_capacity = raw.len().next_power_of_two();
-            self.instances = Self::create_instance_buffer(&gpu.device, self.instance_capacity);
-        }
-        if !raw.is_empty() {
-            gpu.queue
-                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&raw));
-        }
+        drop(prepared);
+        cpu.mark("tri des instances et bornes");
 
         let aspect = out_size.0 as f32 / out_size.1 as f32;
         let light = &frame.light;
-        let mut bounds = self.scene_bounds(frame.instances);
         let mut crowd_shadows = false;
         if let Some(crowd) = self.crowd.as_mut() {
             crowd.prepare(gpu, frame, aspect)?;
@@ -2236,7 +2377,8 @@ impl Renderer3d {
                 existing: "aucun modèle de foule (Renderer3d::load_crowd_model)".to_owned(),
             });
         }
-        let empty = raw.is_empty();
+        cpu.mark("foules");
+        let empty = order.is_empty();
         // Phase 70 : Lueur remplace les sondes de la phase 20 (qui restent le repli).
         let lueur_on = settings.lueur.enabled && !empty;
         if lueur_on {
@@ -2267,6 +2409,102 @@ impl Renderer3d {
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
+        // Phase 24 : TLAS de la scène pour les ombres ray tracées (et Lueur en RT matériel).
+        self.rt_used = false;
+        let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
+        let rt_shadows = frame.ray_traced_shadows && sun_shadows;
+        let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
+        // Phase 91 : pour Lueur seule, la TLAS ne garde que les objets à portée de ses
+        // volumes (les ombres RT gardent toute la scène).
+        let reach = (lueur_hw && !rt_shadows).then(|| {
+            LueurLayout::around(
+                frame.camera.position,
+                settings.lueur.voxel_size,
+                settings.lueur.cascades,
+            )
+            .reach()
+        });
+        let tlas_built = (rt_shadows || lueur_hw)
+            && self
+                .build_tlas(
+                    gpu,
+                    early.as_mut().unwrap_or(&mut *encoder),
+                    &order,
+                    &spheres,
+                    reach,
+                )
+                .is_some();
+        // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
+        if lueur_on {
+            let lueur_light = LueurLight {
+                sun_dir: light.direction,
+                sun_color: light.color * light.intensity.max(0.0),
+                sun_on: light.intensity > 0.0,
+                sky: Vec3::new(
+                    plan.uniform.sky[0],
+                    plan.uniform.sky[1],
+                    plan.uniform.sky[2],
+                ),
+                points: frame
+                    .point_lights
+                    .iter()
+                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+                    .take(MAX_POINT_LIGHTS)
+                    .map(|p| (p.position, p.range, p.color * p.intensity))
+                    .collect(),
+            };
+            let tlas = if lueur_hw && tlas_built {
+                self.rt.as_ref().and_then(|rt| rt.tracer.tlas())
+            } else {
+                None
+            };
+            if self.lueur.prepare(
+                gpu,
+                early.as_mut().unwrap_or(&mut *encoder),
+                &settings.lueur,
+                frame.camera.position,
+                &lueur_light,
+                (&order, &spheres),
+                (frame.dt, frame.continuous, settings.cadence.spread_lueur),
+                tlas,
+            ) {
+                self.groups_dirty = true;
+            }
+        } else {
+            let reason = if settings.lueur.enabled {
+                "scène vide"
+            } else {
+                "désactivé (réglage « lueur » ; repli : sondes « gi » de la phase 20)"
+            };
+            self.lueur.disable(&gpu.queue, reason);
+        }
+        if self.groups_dirty {
+            self.rebuild_groups(&gpu.device);
+        }
+        // Phase 71 : Myriade (grappes de lumières, ombres par rayon).
+        self.prepare_myriade(
+            gpu,
+            frame,
+            &settings,
+            (view, proj, size),
+            (&plan.shadow_mapped, !empty, taa),
+        );
+        if self.groups_dirty {
+            self.rebuild_groups(&gpu.device);
+        }
+        // Phase 97 : soumission anticipée. Le GPU calcule la TLAS et Lueur pendant que le
+        // CPU trie les vues et enregistre la scène (wgpu n'a qu'une file : c'est la forme
+        // portable du calcul asynchrone). Les écritures de tampons faites ensuite partent
+        // avec le lot principal, soumis après celui-ci.
+        if let Some(mut early) = early.take() {
+            self.timer.mark(&mut early, "Lueur (GI dynamique)");
+            gpu.queue.submit(std::iter::once(early.finish()));
+            self.early_submitted = true;
+            self.timer.mark(encoder, EARLY_WAIT_PASS);
+        } else {
+            self.timer.mark(encoder, "Lueur (GI dynamique)");
+        }
+        cpu.mark("Lueur et TLAS");
         let main_view = SceneUniform {
             view_proj: (jitter_ndc * proj * view).to_cols_array_2d(),
             light_view_proj: plan.last_cascade.to_cols_array_2d(),
@@ -2317,72 +2555,32 @@ impl Renderer3d {
         gpu.queue
             .write_buffer(&self.lights_buffer, 0, bytemuck::bytes_of(&plan.uniform));
 
-        self.shadow_passes(encoder, &groups, &plan, crowd_shadows);
-        self.gi_passes(gpu, encoder, frame, &groups, &plan);
-        self.env_passes(gpu, encoder, frame, &groups, &plan);
-
-        // Phase 24 : TLAS de la scène pour les ombres ray tracées (et Lueur en RT matériel).
-        self.rt_used = false;
-        let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
-        let rt_shadows = frame.ray_traced_shadows && sun_shadows;
-        let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
-        let tlas_built =
-            (rt_shadows || lueur_hw) && self.build_tlas(gpu, encoder, &order).is_some();
-        // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
-        if lueur_on {
-            let lueur_light = LueurLight {
-                sun_dir: light.direction,
-                sun_color: light.color * light.intensity.max(0.0),
-                sun_on: light.intensity > 0.0,
-                sky: Vec3::new(
-                    plan.uniform.sky[0],
-                    plan.uniform.sky[1],
-                    plan.uniform.sky[2],
-                ),
-                points: frame
-                    .point_lights
-                    .iter()
-                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
-                    .take(MAX_POINT_LIGHTS)
-                    .map(|p| (p.position, p.range, p.color * p.intensity))
-                    .collect(),
-            };
-            let tlas = if lueur_hw && tlas_built {
-                self.rt.as_ref().and_then(|rt| rt.tracer.tlas())
-            } else {
-                None
-            };
-            if self.lueur.prepare(
-                gpu,
-                encoder,
-                &settings.lueur,
-                frame.camera.position,
-                &lueur_light,
-                &order,
-                (frame.dt, frame.continuous),
-                tlas,
-            ) {
-                self.groups_dirty = true;
-            }
-        } else {
-            let reason = if settings.lueur.enabled {
-                "scène vide"
-            } else {
-                "désactivé (réglage « lueur » ; repli : sondes « gi » de la phase 20)"
-            };
-            self.lueur.disable(&gpu.queue, reason);
-        }
-        // Phase 71 : Myriade (grappes de lumières, ombres par rayon).
-        self.prepare_myriade(
+        cpu.mark("plan d'éclairage et vues");
+        // Phase 91 — Tamis : instances utiles à chaque vue, puis tampon d'instances.
+        // Seuil de taille en pixels de l'image de sortie (indépendant de l'échelle de rendu).
+        let focal = out_size.1 as f32 * 0.5 / (frame.camera.fov_y * 0.5).tan().max(1e-4);
+        let cull_views = self.cull_views(frame, &settings, &plan, &views, (proj * view, focal));
+        let culled = self.upload_instances(
             gpu,
             frame,
+            (&order, &keys, &spheres),
             &settings,
-            (view, proj, size),
-            (&plan.shadow_mapped, !empty, taa),
+            &cull_views,
         );
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
+        self.timer.mark(encoder, "préparation (CPU → GPU)");
+        cpu.mark("tri par vue, poses et envoi des instances");
+
+        self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
+        self.timer.mark(encoder, "ombres");
+        self.gi_passes(gpu, encoder, frame, &culled, &plan);
+        self.timer.mark(encoder, "sondes GI");
+        self.env_passes(gpu, encoder, frame, &culled, &plan);
+        self.timer.mark(encoder, "sonde de reflets");
+        cpu.mark("ombres et sondes (enregistrement)");
+
         let rt_group = if rt_shadows && tlas_built {
             self.rt_scene_group(gpu)
         } else {
@@ -2419,20 +2617,32 @@ impl Renderer3d {
         if fsr {
             self.upscaler.scene_target(gpu, size);
         }
-        let has_glass = groups.iter().any(|g| g.transparent);
+        self.timer
+            .mark(encoder, "préparation (massif, nature, effets)");
+        cpu.mark("massif, nature, effets");
+        let has_glass = culled.main.iter().any(|g| g.transparent);
         let late = self.effects.has_late_work() || has_glass;
         self.draw_scene(
             encoder,
             frame,
-            &groups,
+            &culled.main,
             empty,
             (msaa, late),
             rt_group.as_ref(),
         );
+        self.timer.mark(encoder, "scène (opaques, ciel, foules)");
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
         if late {
             self.post.copy_depth(&gpu.device, encoder);
-            self.draw_late(gpu, encoder, &groups, has_glass, (msaa, rt_group.as_ref()));
+            self.draw_late(
+                gpu,
+                encoder,
+                &culled.main,
+                has_glass,
+                (msaa, rt_group.as_ref()),
+            );
+            self.timer
+                .mark(encoder, "passe tardive (verre, décals, particules)");
         }
         // Brouillard et pluie relisent la profondeur de la scène (copiée en R32Float si MSAA).
         if frame.sky.is_some() {
@@ -2442,6 +2652,7 @@ impl Renderer3d {
             if let Some((depth, hdr)) = self.post.scene_views() {
                 self.nature.draw_post(gpu, encoder, hdr, depth);
             }
+            self.timer.mark(encoder, "brouillard et pluie");
         }
 
         let post_frame = PostFrame {
@@ -2499,6 +2710,16 @@ impl Renderer3d {
                 &frame.style,
             );
         }
+        self.timer.mark(encoder, "post-traitement et style");
+        self.timer.end_frame(encoder);
+        cpu.mark("scène et post-traitement (enregistrement)");
+        self.profile.cpu_stages = cpu.stages;
+        self.profile.cpu_ms = cpu_start.elapsed().as_secs_f32() * 1000.0;
+        self.profile.gpu_timing = self.timer.available();
+        self.profile.passes.clone_from(&self.timer.last);
+        self.profile.gpu_ms = busy_gpu_ms(&self.timer.last, self.timer.last_total);
+        self.profile.early_submit = self.early_submitted;
+        self.profile.lueur_cascades_updated = self.lueur.stats().cascades_updated;
         Ok(())
     }
 
@@ -2869,6 +3090,298 @@ impl Renderer3d {
         }
     }
 
+    /// Phase 91 — Tamis : vues de l'image (caméra, cascades, faces des lumières et des
+    /// sondes) avec leur pyramide et leur seuil de taille.
+    fn cull_views(
+        &self,
+        frame: &Frame3d<'_>,
+        settings: &PostSettings,
+        plan: &LightingPlan,
+        views: &[(u32, SceneUniform)],
+        (main_vp, focal): (Mat4, f32),
+    ) -> Vec<CullView> {
+        let c = &settings.culling;
+        let mut out = vec![CullView {
+            kind: ViewKind::Main,
+            slot: MAIN_VIEW,
+            frustum: Frustum::from_view_proj(main_vp),
+            size: if c.min_screen_px > 0.0 {
+                SizeTest::Perspective {
+                    eye: frame.camera.position,
+                    focal,
+                    min_pixels: c.min_screen_px,
+                }
+            } else {
+                SizeTest::None
+            },
+        }];
+        for (i, (slot, cols)) in plan.shadow_views.iter().enumerate() {
+            let size = if (i as u32) < plan.cascade_count && c.shadow_min_texels > 0.0 {
+                SizeTest::Ortho {
+                    min_size: plan.uniform.cascade_texel[i.min(3)] * c.shadow_min_texels,
+                }
+            } else {
+                SizeTest::None
+            };
+            out.push(CullView {
+                kind: ViewKind::Shadow,
+                slot: *slot,
+                frustum: Frustum::from_view_proj(Mat4::from_cols_array_2d(cols)),
+                size,
+            });
+        }
+        let env_size = self.env.as_ref().map_or(64, |e| e.size);
+        for (slot, uniform) in views.iter().filter(|(slot, _)| *slot != MAIN_VIEW) {
+            let res = if *slot >= ENV_VIEW_BASE {
+                env_size
+            } else {
+                GI_CAPTURE_SIZE
+            };
+            let [x, y, z, _] = uniform.camera_pos;
+            out.push(CullView {
+                kind: ViewKind::Capture,
+                slot: *slot,
+                frustum: Frustum::from_view_proj(Mat4::from_cols_array_2d(&uniform.view_proj)),
+                // Faces à 90° : tan(45°) = 1, demi-côté en pixels = focale.
+                size: SizeTest::Perspective {
+                    eye: Vec3::new(x, y, z),
+                    focal: res as f32 * 0.5,
+                    min_pixels: 1.0,
+                },
+            });
+        }
+        out
+    }
+
+    /// Phase 91 — Tamis : trie les instances pour chaque vue, prépare leurs données
+    /// (poses, matériaux, blend shapes) une seule fois, et écrit le tampon d'instances :
+    /// un segment par vue. Remplit les compteurs du profil.
+    fn upload_instances(
+        &mut self,
+        gpu: &GpuContext,
+        frame: &Frame3d<'_>,
+        (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
+        settings: &PostSettings,
+        views: &[CullView],
+    ) -> CulledViews {
+        let cull = settings.culling.enabled;
+        self.cull_grid.build(spheres);
+        let queries: Vec<(Frustum, SizeTest)> = views.iter().map(|v| (v.frustum, v.size)).collect();
+        let mut lists: Vec<(Vec<u32>, ViewCounts)> =
+            self.cull_grid.query_many(spheres, &queries, cull);
+        // Données d'instance des seules instances vues au moins une fois.
+        let mut slot_of = vec![u32::MAX; order.len()];
+        for (list, _) in &lists {
+            for &i in list {
+                slot_of[i as usize] = 0;
+            }
+        }
+        let mut pose: Vec<Mat4> = vec![Mat4::IDENTITY];
+        let mut overrides: Vec<OverrideGpu> = vec![OverrideGpu::none()];
+        let mut weights: Vec<f32> = vec![0.0; MAX_MORPH_TARGETS];
+        weights.extend_from_slice(frame.morph_weights);
+        // Matrices (dont la normale, inversée) en parallèle, puis os et matériaux dans
+        // l'ordre (leurs tampons se remplissent à la suite).
+        let needed: Vec<u32> = (0..order.len() as u32)
+            .filter(|&i| slot_of[i as usize] != u32::MAX)
+            .collect();
+        let mut base: Vec<InstanceRaw> = par_map(needed.len(), |k| {
+            InstanceRaw::from_instance(order[needed[k] as usize])
+        });
+        for (k, &index) in needed.iter().enumerate() {
+            slot_of[index as usize] = k as u32;
+            self.finish_instance_raw(
+                &mut base[k],
+                order[index as usize],
+                frame,
+                &mut pose,
+                &mut overrides,
+            );
+        }
+        let mut regroup = false;
+        if pose.len() > self.joint_capacity {
+            self.joint_capacity = pose.len().next_power_of_two();
+            self.joints = joint_buffer(&gpu.device, self.joint_capacity);
+            regroup = true;
+        }
+        if overrides.len() > self.override_capacity {
+            self.override_capacity = overrides.len().next_power_of_two();
+            self.overrides = override_buffer(&gpu.device, self.override_capacity);
+            regroup = true;
+        }
+        if weights.len() > self.morph_weight_capacity {
+            self.morph_weight_capacity = weights.len().next_power_of_two();
+            self.morph_weights = weight_buffer(&gpu.device, self.morph_weight_capacity);
+            regroup = true;
+        }
+        if regroup {
+            self.groups_dirty = true;
+        }
+        gpu.queue
+            .write_buffer(&self.morph_weights, 0, bytemuck::cast_slice(&weights));
+        let pose_cols: Vec<[[f32; 4]; 4]> = pose.iter().map(Mat4::to_cols_array_2d).collect();
+        gpu.queue
+            .write_buffer(&self.joints, 0, bytemuck::cast_slice(&pose_cols));
+        gpu.queue
+            .write_buffer(&self.overrides, 0, bytemuck::cast_slice(&overrides));
+
+        // Un segment par vue dans le tampon d'instances.
+        let total: usize = lists.iter().map(|(l, _)| l.len()).sum();
+        let mut raw: Vec<InstanceRaw> = Vec::with_capacity(total);
+        let mut culled = CulledViews::default();
+        let mut profile = RenderProfile {
+            instances: order.len() as u32,
+            ..RenderProfile::default()
+        };
+        // Taille maximale du tampon d'instances : au-delà, les vues secondaires (ombres,
+        // sondes) qui ne tiennent plus sont sautées plutôt que de planter.
+        let max_raw = (gpu.device.limits().max_buffer_size
+            / std::mem::size_of::<InstanceRaw>() as u64) as usize;
+        // Segments déjà écrits (vues secondaires de même contenu : un seul segment).
+        let mut written: Vec<(usize, u32)> = Vec::new();
+        for (index, v) in views.iter().enumerate() {
+            let (before, rest) = lists.split_at_mut(index);
+            let Some((list, counts)) = rest.first_mut() else {
+                break;
+            };
+            let counts = *counts;
+            if v.kind == ViewKind::Main {
+                sort_by_depth(keys, spheres, frame.camera.position, list);
+            }
+            let same = (v.kind != ViewKind::Main)
+                .then(|| {
+                    written
+                        .iter()
+                        .find(|(w, _)| views[*w].kind != ViewKind::Main && before[*w].0 == *list)
+                        .map(|&(_, start)| start)
+                })
+                .flatten();
+            let start = match same {
+                Some(start) => start,
+                None if raw.len() + list.len() > max_raw && v.kind != ViewKind::Main => {
+                    if !self.warned_instances {
+                        eprintln!(
+                            "[rendu] tampon d'instances plein ({} instances au plus) : des vues d'ombre ou de sonde sont sautées",
+                            max_raw
+                        );
+                        self.warned_instances = true;
+                    }
+                    continue;
+                }
+                None => {
+                    let start = raw.len() as u32;
+                    raw.extend(list.iter().map(|&i| base[slot_of[i as usize] as usize]));
+                    written.push((index, start));
+                    start
+                }
+            };
+            let groups = groups_of(order, keys, list, start);
+            match v.kind {
+                ViewKind::Main => {
+                    profile.main_drawn = counts.kept;
+                    profile.main_outside = counts.outside;
+                    profile.main_small = counts.small;
+                    for g in &groups {
+                        if let Some(model) = self.models.get(g.model.0 as usize) {
+                            let n = g.range.len() as u64;
+                            let calls = if g.outline && !g.transparent { 2 } else { 1 };
+                            profile.draw_calls += model.meshes.len() as u32 * calls;
+                            profile.triangles += model
+                                .meshes
+                                .iter()
+                                .map(|m| u64::from(m.index_count / 3) * n)
+                                .sum::<u64>();
+                        }
+                    }
+                    culled.main = groups;
+                }
+                ViewKind::Shadow => {
+                    profile.shadow_drawn += counts.kept;
+                    profile.shadow_culled += counts.outside + counts.small;
+                    culled.shadows.insert(v.slot, groups);
+                }
+                ViewKind::Capture => {
+                    profile.capture_drawn += counts.kept;
+                    profile.capture_culled += counts.outside + counts.small;
+                    culled.captures.insert(v.slot, groups);
+                }
+            }
+        }
+        profile.views = views.len() as u32;
+        if raw.len() > self.instance_capacity {
+            self.instance_capacity = raw.len().next_power_of_two();
+            self.instances = Self::create_instance_buffer(&gpu.device, self.instance_capacity);
+        }
+        if !raw.is_empty() {
+            gpu.queue
+                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&raw));
+        }
+        self.profile = profile;
+        culled
+    }
+
+    /// Complète les données GPU d'une instance : os (ajoutés à `pose`), matériau (ajouté à
+    /// `overrides`), blend shapes.
+    fn finish_instance_raw(
+        &self,
+        r: &mut InstanceRaw,
+        instance: &ModelInstance,
+        frame: &Frame3d<'_>,
+        pose: &mut Vec<Mat4>,
+        overrides: &mut Vec<OverrideGpu>,
+    ) {
+        if let Some(material) = &instance.material {
+            r.joints[2] = overrides.len() as u32;
+            overrides.push(OverrideGpu::from(material));
+        }
+        let model = self.models.get(instance.model.0 as usize);
+        let morph_count = model.map_or(0, |m| m.morph_names.len());
+        if let Some([start, n]) = instance.morph_weights
+            && n as usize == morph_count
+            && (start + n) as usize <= frame.morph_weights.len()
+        {
+            r.joints[1] = MAX_MORPH_TARGETS as u32 + start;
+        }
+        if let Some(skeleton) = model.and_then(|m| m.skeleton.as_ref()) {
+            r.joints[0] = pose.len() as u32;
+            if let Some(joints) = instance
+                .joints
+                .filter(|[_, n]| *n as usize == skeleton.joint_count())
+                .and_then(|[start, n]| {
+                    frame
+                        .joint_palette
+                        .get(start as usize..(start as usize + n as usize))
+                })
+            {
+                pose.extend_from_slice(joints);
+                return;
+            }
+            let p = instance.pose.unwrap_or(AnimationPose {
+                clip: None,
+                time: 0.0,
+                looping: true,
+            });
+            skeleton.sample_pose(p.clip, p.time, p.looping, pose);
+        }
+    }
+
+    /// Profil de la dernière image : temps CPU, temps GPU par passe (deux images de
+    /// retard, s'il y a des horodatages), objets dessinés et écartés par vue.
+    #[must_use]
+    pub fn profile(&self) -> &RenderProfile {
+        &self.profile
+    }
+
+    /// Attend les temps GPU de la dernière image soumise (bancs d'essai) et les range
+    /// dans [`Self::profile`].
+    pub fn collect_profile(&mut self, gpu: &GpuContext) -> &RenderProfile {
+        self.timer.collect_blocking(&gpu.device);
+        self.profile.gpu_timing = self.timer.available();
+        self.profile.passes.clone_from(&self.timer.last);
+        self.profile.gpu_ms = busy_gpu_ms(&self.timer.last, self.timer.last_total);
+        &self.profile
+    }
+
     /// Dessine les maillages des groupes (ombres : sans matériau ; captures : opaques).
     fn draw_models(
         &self,
@@ -2908,7 +3421,7 @@ impl Renderer3d {
     fn shadow_passes(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        groups: &[DrawGroup],
+        culled: &CulledViews,
         plan: &LightingPlan,
         crowd_shadows: bool,
     ) {
@@ -2937,7 +3450,7 @@ impl Renderer3d {
             pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
             self.draw_models(
                 &mut pass,
-                groups,
+                culled.shadow(slot),
                 [&self.shadow_pipeline, &self.skinned_shadow_pipeline],
                 false,
             );
@@ -3000,7 +3513,7 @@ impl Renderer3d {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
-        groups: &[DrawGroup],
+        culled: &CulledViews,
         plan: &LightingPlan,
     ) {
         let Some(capture) = self.gi_capture.as_ref().filter(|_| plan.gi_on) else {
@@ -3071,7 +3584,7 @@ impl Renderer3d {
                     self.capture_pass(
                         encoder,
                         frame,
-                        groups,
+                        culled.capture(gi_view_slot(probe, face)),
                         &CapturePass {
                             color,
                             depth: &capture.depth,
@@ -3116,7 +3629,7 @@ impl Renderer3d {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame3d<'_>,
-        groups: &[DrawGroup],
+        culled: &CulledViews,
         plan: &LightingPlan,
     ) {
         let Some(env) = self.env.as_ref() else {
@@ -3126,7 +3639,7 @@ impl Renderer3d {
             self.capture_pass(
                 encoder,
                 frame,
-                groups,
+                culled.capture(ENV_VIEW_BASE + face as u32),
                 &CapturePass {
                     color: &env.face_mips[face][0],
                     depth: &env.depth,
@@ -3313,11 +3826,19 @@ impl Renderer3d {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         instances: &[&ModelInstance],
+        spheres: &[Sphere],
+        reach: Option<(Vec3, Vec3)>,
     ) -> Option<()> {
         let rt = self.rt.as_mut()?;
         let models = &self.models;
         let mut list = Vec::with_capacity(instances.len());
-        for instance in instances {
+        for (k, instance) in instances.iter().enumerate() {
+            if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
+                && s.radius >= 0.0
+                && s.center.clamp(lo, hi).distance_squared(s.center) > s.radius * s.radius
+            {
+                continue;
+            }
             let Some(model) = models.get(instance.model.0 as usize) else {
                 continue;
             };
@@ -3392,7 +3913,7 @@ impl Renderer3d {
         }
         self.check_models(frame.instances)?;
         let order: Vec<&ModelInstance> = frame.instances.iter().collect();
-        self.build_tlas(gpu, encoder, &order);
+        self.build_tlas(gpu, encoder, &order, &[], None);
         let Some(rt) = self.rt.as_ref() else {
             return Ok(());
         };
