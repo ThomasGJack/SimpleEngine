@@ -381,6 +381,15 @@ impl CheatGuard {
         track.steps.clear();
     }
 
+    /// Le serveur a lui-même déplacé le joueur de `delta` (téléportation VR acceptée) : ce
+    /// bout de trajet n'est pas compté, le reste du suivi continue.
+    pub fn displace(&mut self, player: &str, delta: (f32, f32)) {
+        if let Some(last) = &mut self.track(player).last_pos {
+            last.0 += delta.0;
+            last.1 += delta.1;
+        }
+    }
+
     /// Composant `Data` du joueur (inventaire, stats), `t` = heure en secondes (f64).
     pub fn observe_data(
         &mut self,
@@ -615,6 +624,23 @@ mod tests {
                 g.observe_motion(t as i64, "a", (x, 0.0), 0.25, 4.0)
             })
             .collect()
+    }
+
+    #[test]
+    fn a_displacement_decided_by_the_server_is_not_a_cheat() {
+        let mut g = CheatGuard::new(GuardSettings::default());
+        assert!(
+            g.observe_motion(0, "vera", (0.0, 0.0), 0.25, 4.0)
+                .is_empty()
+        );
+        g.displace("vera", (10.0, 0.0));
+        assert!(
+            g.observe_motion(0, "vera", (10.5, 0.0), 0.25, 4.0)
+                .is_empty()
+        );
+        // Le même saut sans l'accord du serveur reste détecté.
+        let v = g.observe_motion(1, "vera", (20.5, 0.0), 0.25, 4.0);
+        assert_eq!(v[0].detection.kind, CheatKind::Teleport);
     }
 
     #[test]
