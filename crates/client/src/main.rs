@@ -17,6 +17,9 @@
 //!   --demo-spin       fait tourner la scène (montre l'interpolation)
 //!   --seconds N       ferme la fenêtre après N secondes
 //!   --filter nearest|linear, --no-vsync, --assets DOSSIER
+//!   --fps-limit N     limite d'images par seconde (0 = aucune ; phase 97)
+//!   --present MODE    vsync (défaut), fast (mailbox) ou immediate (phase 97)
+//!   --latency N       images en attente d'affichage au plus, 1 à 3 (défaut 2 ; phase 97)
 //!   --scripts DOSSIER scripts Luau (défaut : <assets>/scripts s'il existe), rechargés à chaud
 //!   --mcp             serveur MCP HTTP sur 127.0.0.1 (jeton dans la configuration)
 //!   --mcp-config F    configuration MCP (défaut : .simpleengine/mcp.toml, créée au besoin)
@@ -88,7 +91,8 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
-                            --project, --achievement, --ui, --mods, --no-mods";
+                            --project, --achievement, --ui, --mods, --no-mods, --fps-limit, \
+                            --present, --latency";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -115,6 +119,8 @@ struct Options {
     seconds: Option<f64>,
     filter: TextureFilter,
     vsync: bool,
+    /// Rythme des images (phase 97) : `--fps-limit`, `--present`, `--latency`.
+    pacing: client::pacing::PacingOptions,
     scripts: Option<PathBuf>,
     resources: Option<PathBuf>,
     mcp: bool,
@@ -165,6 +171,7 @@ impl Options {
             seconds: None,
             filter: TextureFilter::Nearest,
             vsync: true,
+            pacing: client::pacing::PacingOptions::default(),
             scripts: None,
             resources: None,
             mcp: false,
@@ -207,6 +214,13 @@ impl Options {
                     options.filter_explicit = true;
                 }
                 "--no-vsync" => options.vsync = false,
+                "--fps-limit" | "--present" | "--latency" => {
+                    let value = args.next();
+                    options
+                        .pacing
+                        .parse_flag(&arg, value.as_deref())
+                        .map_err(anyhow::Error::msg)?;
+                }
                 "--assets" => {
                     options.assets =
                         Some(args.next().context("--assets attend un dossier")?.into());
@@ -810,6 +824,8 @@ struct App {
     /// Phase 43 : textes `UiLabel` par-dessus la scène.
     hud: client::hud::Hud,
     last_frame: Instant,
+    /// Rythme des images (phase 97) : présentation, limiteur, statistiques de cadence.
+    pacing: client::pacing::Pacing,
     started: Instant,
     fps_window: Instant,
     fps_frames: u32,
@@ -888,6 +904,7 @@ impl App {
             streamer
         });
         let console = start_console(&options);
+        let pacing = options.pacing;
         Self {
             game_io,
             game_ui,
@@ -905,6 +922,7 @@ impl App {
             camera: Camera2d::default(),
             camera_fitted: false,
             last_frame: now,
+            pacing: client::pacing::Pacing::new(pacing),
             started: now,
             fps_window: now,
             fps_frames: 0,
@@ -1269,8 +1287,15 @@ impl App {
             self.render_sprites(alpha)?
         };
         drop(render_scope);
-        if let Some(renderer) = &self.renderer {
+        if let Some(renderer) = &mut self.renderer {
             profiler.record_gpu(renderer.gpu_frame_ms());
+            // Phase 97 : présentation, statistiques de cadence et limiteur de FPS.
+            self.pacing.after_frame(
+                renderer,
+                &mut self.engine.world,
+                status == FrameStatus::Presented,
+                self.options.vsync,
+            );
         }
         if status == FrameStatus::Presented {
             self.total_frames += 1;

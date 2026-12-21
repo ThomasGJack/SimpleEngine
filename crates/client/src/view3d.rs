@@ -1088,6 +1088,11 @@ fn prepare_post(
         error,
         lueur: three.lueur_stats().to_json(),
         profile: three.profile().to_json(),
+        // Phase 97 : la cadence est publiée par la boucle de la fenêtre, après la présentation.
+        cadence: world
+            .get_resource::<RenderInfo>()
+            .map(|i| i.cadence.clone())
+            .unwrap_or_default(),
         myriade: three.myriade_stats().to_json(),
     };
     if world.get_resource::<RenderInfo>() != Some(&info) {
