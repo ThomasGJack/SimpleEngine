@@ -325,6 +325,25 @@ overrides!(
 );
 
 overrides!(
+    /// Milliers de lumières ombrées Myriade (phase 71) : grappes de lumières, ombres par
+    /// lancer de rayons dans le champ de Lueur.
+    MyriadeOverride {
+        /// Actif (sinon 8 lumières comme la phase 20).
+        enabled: bool,
+        /// Rayons d'ombre par pixel (0 à 4).
+        shadow_rays: u32,
+        /// Pas de marche par rayon (8 à 64).
+        ray_steps: u32,
+        /// Lumières visées tirées au sort (avec TAA).
+        stochastic: bool,
+        /// Lumières les plus importantes ombrées par cubemap (0 à 16).
+        shadow_maps: u32,
+        /// Rayons en demi-résolution (un pixel sur deux).
+        half_res: bool,
+    }
+);
+
+overrides!(
     /// Tamis (phase 91) : objets écartés avant le dessin (hors champ, trop petits).
     CullingOverride {
         /// Actif (sinon tout est dessiné dans chaque vue, pour comparer).
@@ -396,6 +415,8 @@ overrides!(
         culling: CullingOverride,
         /// Travail du GPU réparti dans le temps (phase 97).
         cadence: CadenceOverride,
+        /// Milliers de lumières ombrées (phase 71).
+        myriade: MyriadeOverride,
     }
 );
 
@@ -419,6 +440,8 @@ pub struct RenderInfo {
     /// Rythme des images à l'écran (phase 97) : temps entre deux images (médiane, 95ᵉ et
     /// 99ᵉ centiles, saccades), mode de présentation, limite ; `null` hors fenêtre.
     pub cadence: serde_json::Value,
+    /// État de Myriade après la dernière image (outil MCP `get_myriade`) ; `null` sans 3D.
+    pub myriade: serde_json::Value,
 }
 
 #[cfg(test)]
