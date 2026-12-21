@@ -43,6 +43,8 @@ Côté IA : `set_raytracing` (`auto`, `off`, `shadows`, `full`, `path_tracing`),
 - Anticrénelage par défaut : FXAA en bas, SMAA en moyen, TAA en haut et ultra. Le VRS (ombrage à taux variable) n'est pas encore exposé par wgpu : il viendra quand wgpu le proposera.
 - **Niveaux de détail automatiques** : chaque modèle statique reçoit au chargement des versions simplifiées. Chaque vue prend la plus simple qui reste à moins d'un pixel d'écart (`lod_error_px`), les ombres tolèrent davantage (`shadow_lod_scale`). Rien à faire côté jeu.
 - **HLOD** : au-delà de `hlod_distance` (250 m en moyen), les objets immobiles d'un carré de 64 m sont fusionnés en un seul maillage. Un objet qui bouge fait repasser son carré en objets séparés. `hlod_distance = 0` coupe la fusion.
+- **Mémoire vidéo sous budget** (phase 94) : réglage `streaming` (`budget_mb`, `upload_mb` envoyés par image, `keep_seconds`, `prefetch_m`). Les modèles non vus sont déchargés quand le budget serait dépassé, puis renvoyés à l'approche ; les textures sont envoyées à la résolution utile selon la taille à l'écran. Une copie de chaque modèle reste en mémoire vive (compter environ 1,3 fois la taille des textures). Banc : `--example tamis -- --scene vram --budget 1024`.
+- **Budget de temps** (phase 94) : réglage `budget` (`enabled`, `target_ms`, `min_render_scale`) ; la qualité baisse d'un palier quand l'image dépasse le temps visé, et remonte quand il y a de la marge. Les animations et particules au-delà de `far_update_m` (40 m) sont mises à jour moins souvent.
 - Attention aux mesures : une capture isolée (`screenshot`) recalcule tout l'éclairage global à chaque fois, elle est bien plus lente qu'une image en jeu.
 
 ## Monde ouvert

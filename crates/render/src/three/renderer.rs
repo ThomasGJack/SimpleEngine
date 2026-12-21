@@ -6,6 +6,7 @@ use std::num::NonZeroU64;
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
+use super::budget::{BudgetController, apply_level, far_update_period};
 use super::crowd_gpu::CrowdRenderer;
 use super::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use super::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
@@ -35,6 +36,9 @@ use super::profile::{CpuTimer, GpuTimer, PassTime, RenderProfile};
 use super::raytrace::{
     GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, PathTraceSettings, PathTracer,
     RayTracer, RayTracingStats, RtFrame, TraceInstance, TraceView,
+};
+use super::residency::{
+    ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,
 };
 use super::upscale::{UpscaleMode, Upscaler, Upscaling};
 use super::{
@@ -262,7 +266,8 @@ struct GpuModel {
     materials: Vec<wgpu::BindGroup>,
     bounds: (Vec3, Vec3),
     skeleton: Option<Skeleton>,
-    _textures: Vec<wgpu::Texture>,
+    /// Textures du modèle (vides quand il est déchargé, phase 94).
+    textures: Vec<wgpu::Texture>,
 }
 
 /// Sorte de modèle envoyé au GPU.
@@ -486,11 +491,134 @@ pub struct Renderer3d {
     cull_grid: CullGrid,
     /// Phase 91 : avertissement « tampon d'instances plein » déjà affiché.
     warned_instances: bool,
+    /// Phase 94 : mémoire vidéo des modèles sous budget.
+    residency: ResidencyPlanner,
+    /// Phase 94 : copie en mémoire vive de chaque modèle (pour le renvoyer au GPU après
+    /// un déchargement) ; `None` = modèle chargé sans streaming (jamais déchargé).
+    sources: Vec<Option<ModelSource>>,
+    /// Phase 94 : streaming actif à la dernière image (garde les copies des modèles
+    /// chargés ensuite).
+    streaming_on: bool,
+    /// Phase 94 : horloge des images (somme des `dt`), en secondes.
+    clock: f64,
+    /// Phase 94 : budget de mémoire vidéo des modèles de la dernière image, en octets
+    /// (sert aux modèles chargés avant l'image suivante).
+    stream_budget: u64,
+    /// Phase 94 : qualité automatique selon le budget de temps.
+    budget: BudgetController,
+}
+
+/// Phase 94 : poses des instances lointaines, partagées dans une image.
+struct PoseCache {
+    eye: Vec3,
+    far: f32,
+    /// (modèle, clip, temps arrondi, boucle) → premier os dans le tampon des os.
+    shared: HashMap<(u32, u32, u32, bool), u32>,
+    hits: u32,
+}
+
+/// Phase 94 : copie CPU d'un modèle et pyramide de ses images (niveaux 1, 2…).
+struct ModelSource {
+    data: ModelData,
+    pyramids: Vec<Vec<ImageData>>,
+}
+
+impl ModelSource {
+    /// Image `index` au niveau `level` (le plus petit disponible au-delà).
+    fn image(&self, index: usize, level: u8) -> Option<&ImageData> {
+        let base = self.data.images.get(index)?;
+        if level == 0 {
+            return Some(base);
+        }
+        let pyramid = self.pyramids.get(index)?;
+        pyramid
+            .get(level as usize - 1)
+            .or_else(|| pyramid.last())
+            .or(Some(base))
+    }
+
+    /// Octets des textures par niveau (indice = niveau).
+    fn texture_bytes(&self) -> Vec<u64> {
+        let levels = 1 + self.pyramids.iter().map(Vec::len).max().unwrap_or(0);
+        (0..levels as u8)
+            .map(|l| {
+                (0..self.data.images.len())
+                    .filter_map(|i| self.image(i, l))
+                    .map(image_bytes)
+                    .sum()
+            })
+            .collect()
+    }
+}
+
+/// Phase 94 : vérifie un modèle sans l'envoyer (mêmes erreurs que l'envoi).
+fn validate_model(gpu: &GpuContext, model: &ModelData) -> Result<(), RenderError> {
+    let max = gpu.max_texture_size();
+    for image in &model.images {
+        if image.width() > max || image.height() > max {
+            return Err(RenderError::InvalidImageSize {
+                width: image.width(),
+                height: image.height(),
+                max,
+            });
+        }
+    }
+    for material in &model.materials {
+        if let Some(index) = material.base_color_texture
+            && index >= model.images.len()
+        {
+            return Err(RenderError::Model {
+                origin: model.origin.clone(),
+                message: format!(
+                    "le matériau « {} » utilise l'image n° {index} ; images présentes : {}",
+                    material.name,
+                    format_ids(0..model.images.len() as u32)
+                ),
+            });
+        }
+    }
+    for mesh in model.meshes.iter().filter(|m| !m.indices.is_empty()) {
+        if mesh.material >= model.materials.len() {
+            return Err(RenderError::Model {
+                origin: model.origin.clone(),
+                message: format!(
+                    "le maillage « {} » utilise le matériau n° {} ; matériaux : {}",
+                    mesh.name,
+                    mesh.material,
+                    format_ids(0..model.materials.len() as u32)
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Octets d'une texture RGBA8 sans mips.
+fn image_bytes(image: &ImageData) -> u64 {
+    u64::from(image.width()) * u64::from(image.height()) * 4
+}
+
+/// Octets des maillages d'un modèle en mémoire vidéo (sommets, indices, peau, blend shapes).
+fn mesh_bytes(model: &ModelData) -> u64 {
+    model
+        .meshes
+        .iter()
+        .filter(|m| !m.indices.is_empty())
+        .map(|m| {
+            let v = m.vertices.len() as u64;
+            v * std::mem::size_of::<Vertex3d>() as u64
+                + m.indices.len() as u64 * 4
+                + std::mem::size_of_val(m.skin.as_slice()) as u64
+                + m.morph_targets.len() as u64 * v * 32
+        })
+        .sum()
 }
 
 /// Phase 91 — Tamis : groupes de dessin de chaque vue, après le tri.
 #[derive(Default)]
 struct CulledViews {
+    /// Phase 94 : instances (indices dans l'ordre trié) vues par la caméra.
+    visible: Vec<u32>,
     /// Caméra principale.
     main: Vec<DrawGroup>,
     /// Passes d'ombre, par emplacement (cascades puis faces des lumières ponctuelles).
@@ -1890,6 +2018,12 @@ impl Renderer3d {
             profile: RenderProfile::default(),
             cull_grid: CullGrid::default(),
             warned_instances: false,
+            residency: ResidencyPlanner::default(),
+            sources: Vec::new(),
+            streaming_on: true,
+            clock: 0.0,
+            stream_budget: u64::from(super::post::Streaming::default().budget_mb) * 1024 * 1024,
+            budget: BudgetController::default(),
             myriade,
             myriade_stats: MyriadeStats::default(),
         })
@@ -2028,36 +2162,17 @@ impl Renderer3d {
         })
     }
 
-    /// Envoie un modèle au GPU et renvoie son identifiant.
-    ///
-    /// # Errors
-    /// [`RenderError::Model`] si un matériau référence une image absente,
-    /// [`RenderError::InvalidImageSize`] pour une texture trop grande.
-    pub fn load_model(
-        &mut self,
+    /// Envoie les textures (images `images`, une par image du modèle) et crée les groupes
+    /// de matériaux d'un modèle.
+    fn upload_materials(
+        &self,
         gpu: &GpuContext,
         model: &ModelData,
-    ) -> Result<ModelId, RenderError> {
-        self.upload_model(gpu, model, UploadKind::Normal)
-    }
-
-    /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
-    /// détail, ni structure de rayons, ni champ de Lueur, et peut réutiliser un emplacement.
-    fn upload_model(
-        &mut self,
-        gpu: &GpuContext,
-        model: &ModelData,
-        kind: UploadKind,
-    ) -> Result<ModelId, RenderError> {
-        let normal = kind == UploadKind::Normal;
+        images: &[&ImageData],
+    ) -> Result<(Vec<wgpu::Texture>, Vec<wgpu::BindGroup>), RenderError> {
         let device = &gpu.device;
-        let rt_usage = if self.rt.is_some() {
-            wgpu::BufferUsages::BLAS_INPUT
-        } else {
-            wgpu::BufferUsages::empty()
-        };
-        let mut textures = Vec::with_capacity(model.images.len());
-        for (i, image) in model.images.iter().enumerate() {
+        let mut textures = Vec::with_capacity(images.len());
+        for (i, image) in images.iter().enumerate() {
             textures.push(upload_rgba(
                 gpu,
                 &format!("se_render.model_texture_{i}"),
@@ -2124,16 +2239,23 @@ impl Renderer3d {
                 ],
             }));
         }
-        let morph_names = model.morph_names();
-        if morph_names.len() > MAX_MORPH_TARGETS {
-            return Err(RenderError::Model {
-                origin: model.origin.clone(),
-                message: format!(
-                    "{} blend shapes ; {MAX_MORPH_TARGETS} au plus par modèle",
-                    morph_names.len()
-                ),
-            });
-        }
+        Ok((textures, materials))
+    }
+
+    /// Envoie les maillages d'un modèle (sommets, indices, peau, blend shapes).
+    fn upload_meshes(
+        &self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        morph_names: &[String],
+        material_count: usize,
+    ) -> Result<Vec<GpuMesh>, RenderError> {
+        let device = &gpu.device;
+        let rt_usage = if self.rt.is_some() {
+            wgpu::BufferUsages::BLAS_INPUT
+        } else {
+            wgpu::BufferUsages::empty()
+        };
         let mut meshes = Vec::with_capacity(model.meshes.len());
         for mesh in &model.meshes {
             if mesh.indices.is_empty() {
@@ -2187,14 +2309,14 @@ impl Renderer3d {
                     ],
                 })
             });
-            if mesh.material >= materials.len() {
+            if mesh.material >= material_count {
                 return Err(RenderError::Model {
                     origin: model.origin.clone(),
                     message: format!(
                         "le maillage « {} » utilise le matériau n° {} ; matériaux : {}",
                         mesh.name,
                         mesh.material,
-                        format_ids(0..materials.len() as u32)
+                        format_ids(0..material_count as u32)
                     ),
                 });
             }
@@ -2231,6 +2353,61 @@ impl Renderer3d {
                     .map_or([0.8; 4], |m| m.base_color),
             });
         }
+        Ok(meshes)
+    }
+
+    /// Envoie un modèle au GPU et renvoie son identifiant.
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] si un matériau référence une image absente,
+    /// [`RenderError::InvalidImageSize`] pour une texture trop grande.
+    ///
+    /// Phase 94 : avec le streaming actif (réglage `streaming`, actif par défaut), une copie
+    /// du modèle reste en mémoire vive pour le renvoyer au GPU après un déchargement.
+    pub fn load_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Normal)
+    }
+
+    /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
+    /// détail, ni structure de rayons, ni champ de Lueur, et peut réutiliser un emplacement ;
+    /// il reste toujours en mémoire vidéo (phase 94).
+    fn upload_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        kind: UploadKind,
+    ) -> Result<ModelId, RenderError> {
+        let normal = kind == UploadKind::Normal;
+        let device = &gpu.device;
+        let morph_names = model.morph_names();
+        if morph_names.len() > MAX_MORPH_TARGETS {
+            return Err(RenderError::Model {
+                origin: model.origin.clone(),
+                message: format!(
+                    "{} blend shapes ; {MAX_MORPH_TARGETS} au plus par modèle",
+                    morph_names.len()
+                ),
+            });
+        }
+        // Phase 94 : avec le streaming, un modèle qui ferait dépasser le budget n'est pas
+        // envoyé tout de suite : il le sera quand une vue le demandera.
+        let full = mesh_bytes(model) + model.images.iter().map(image_bytes).sum::<u64>();
+        let deferred = normal
+            && self.streaming_on
+            && self.residency.resident_bytes() + full > self.stream_budget;
+        let (textures, materials, meshes) = if deferred {
+            validate_model(gpu, model)?;
+            (Vec::new(), Vec::new(), Vec::new())
+        } else {
+            let images: Vec<&ImageData> = model.images.iter().collect();
+            let (textures, materials) = self.upload_materials(gpu, model, &images)?;
+            let meshes = self.upload_meshes(gpu, model, &morph_names, materials.len())?;
+            (textures, materials, meshes)
+        };
         let id = match kind {
             UploadKind::Hlod(Some(slot)) if (slot.0 as usize) < self.models.len() => slot,
             _ => ModelId(self.models.len() as u32),
@@ -2241,7 +2418,7 @@ impl Renderer3d {
                 if mesh.skin.is_empty() && mesh.morph_targets.is_empty() && !mesh.indices.is_empty()
                 {
                     rt.tracer.add_mesh(
-                        device,
+                        &gpu.device,
                         (id.0, index),
                         mesh.vertices.len() as u32,
                         mesh.indices.len() as u32,
@@ -2303,13 +2480,152 @@ impl Renderer3d {
             materials,
             bounds,
             skeleton: model.is_skinned().then(|| model.skeleton.clone()),
-            _textures: textures,
+            textures,
         };
         match self.models.get_mut(id.0 as usize) {
             Some(slot) => *slot = gpu_model,
-            None => self.models.push(gpu_model),
+            None => {
+                self.models.push(gpu_model);
+                // Phase 94 : un modèle fusionné (HLOD) est suivi mais épinglé.
+                if normal {
+                    self.track_model(model, !deferred);
+                } else {
+                    self.track_pinned(model);
+                }
+            }
         }
         Ok(id)
+    }
+
+    /// Phase 94 : suit un modèle juste chargé (résident au niveau 0) et garde sa copie CPU
+    /// si le streaming est actif.
+    fn track_model(&mut self, model: &ModelData, resident: bool) {
+        let source = self.streaming_on.then(|| ModelSource {
+            pyramids: model.images.iter().map(image_pyramid).collect(),
+            data: model.clone(),
+        });
+        let side = model
+            .images
+            .iter()
+            .map(|i| i.width().max(i.height()))
+            .max()
+            .unwrap_or(0);
+        let tex = match &source {
+            Some(src) => src.texture_bytes(),
+            None => vec![model.images.iter().map(image_bytes).sum()],
+        };
+        let pinned = source.is_none();
+        self.residency
+            .add((mesh_bytes(model), tex, side), pinned, resident);
+        self.sources.push(source);
+    }
+
+    /// Phase 94 : suit un modèle toujours résident (HLOD), sans copie CPU.
+    fn track_pinned(&mut self, model: &ModelData) {
+        let tex = vec![model.images.iter().map(image_bytes).sum()];
+        self.residency.add((mesh_bytes(model), tex, 0), true, true);
+        self.sources.push(None);
+    }
+
+    /// Phase 94 : note ce que l'image demande à chaque modèle (vus par la caméra, proches),
+    /// planifie et applique les envois et déchargements sous le budget.
+    fn stream_models(
+        &mut self,
+        gpu: &GpuContext,
+        frame: &Frame3d<'_>,
+        settings: &PostSettings,
+        (order, spheres, visible): (&[&ModelInstance], &[Sphere], &[u32]),
+        focal: f32,
+    ) {
+        let st = &settings.streaming;
+        let eye = frame.camera.position;
+        let pixels = |s: &Sphere| {
+            let d = (s.center.distance(eye) - s.radius).max(0.05);
+            focal * s.radius.max(0.0) / d
+        };
+        for &i in visible {
+            let (Some(instance), Some(sphere)) = (order.get(i as usize), spheres.get(i as usize))
+            else {
+                continue;
+            };
+            self.residency.need(
+                instance.model.0,
+                ModelNeed {
+                    visible: true,
+                    pixels: pixels(sphere),
+                },
+            );
+        }
+        // Proches mais hors champ : gardés ou préchargés (demi-tour, approche).
+        let near = st.prefetch_m;
+        if near > 0.0 {
+            for (instance, sphere) in order.iter().zip(spheres) {
+                if sphere.radius >= 0.0 && sphere.center.distance(eye) - sphere.radius < near {
+                    self.residency.need(
+                        instance.model.0,
+                        ModelNeed {
+                            visible: false,
+                            pixels: pixels(sphere),
+                        },
+                    );
+                }
+            }
+        }
+        let limits = ResidencyLimits {
+            budget: u64::from(st.budget_mb) * 1024 * 1024,
+            upload_per_frame: (st.upload_mb * 1024.0 * 1024.0) as u64,
+            keep_seconds: f64::from(st.keep_seconds),
+        };
+        for action in self.residency.plan(self.clock, limits) {
+            match self.apply_residency(gpu, action) {
+                Ok(()) => self.residency.applied(action),
+                Err(e) => eprintln!("[rendu] streaming du modèle impossible : {e}"),
+            }
+        }
+    }
+
+    /// Phase 94 : applique une action du planificateur sur le GPU.
+    fn apply_residency(
+        &mut self,
+        gpu: &GpuContext,
+        action: ResidencyAction,
+    ) -> Result<(), RenderError> {
+        match action {
+            ResidencyAction::Evict { model } => {
+                if let Some(m) = self.models.get_mut(model as usize) {
+                    m.meshes.clear();
+                    m.materials.clear();
+                    m.textures.clear();
+                }
+                Ok(())
+            }
+            ResidencyAction::Load { model, level } => {
+                let Some(Some(source)) = self.sources.get(model as usize) else {
+                    return Ok(());
+                };
+                let images: Vec<&ImageData> = (0..source.data.images.len())
+                    .filter_map(|i| source.image(i, level))
+                    .collect();
+                let (textures, materials) = self.upload_materials(gpu, &source.data, &images)?;
+                let meshes = match self.models.get(model as usize) {
+                    Some(m) if m.meshes.is_empty() => Some(self.upload_meshes(
+                        gpu,
+                        &source.data,
+                        &m.morph_names,
+                        materials.len(),
+                    )?),
+                    _ => None,
+                };
+                if let Some(m) = self.models.get_mut(model as usize) {
+                    m.textures = textures;
+                    m.materials = materials;
+                    if let Some(meshes) = meshes {
+                        m.meshes = meshes;
+                    }
+                }
+                Ok(())
+            }
+        }
     }
 
     /// Charge un personnage de foule (phase 33) : `lods[0]` complet (équipements fusionnés
@@ -2353,7 +2669,9 @@ impl Renderer3d {
     /// Tampon de sommets ([`Vertex3d`], usages `VERTEX | STORAGE | COPY_DST`) du maillage
     /// `mesh` du modèle `id` : un shader de calcul peut y écrire directement (tissu simulé).
     #[must_use]
-    pub fn mesh_vertex_buffer(&self, id: ModelId, mesh: usize) -> Option<&wgpu::Buffer> {
+    pub fn mesh_vertex_buffer(&mut self, id: ModelId, mesh: usize) -> Option<&wgpu::Buffer> {
+        // Phase 94 : tampon écrit hors du moteur de rendu : le modèle n'est plus déchargé.
+        self.residency.pin(id.0);
         Some(&self.models.get(id.0 as usize)?.meshes.get(mesh)?.vertices)
     }
 
@@ -2363,7 +2681,7 @@ impl Renderer3d {
     /// [`RenderError::Model`] si le modèle ou le maillage n'existe pas ou si le nombre de
     /// sommets diffère.
     pub fn update_mesh_vertices(
-        &self,
+        &mut self,
         gpu: &GpuContext,
         id: ModelId,
         mesh: usize,
@@ -2373,6 +2691,8 @@ impl Renderer3d {
             origin: format!("modèle {}", id.0),
             message,
         };
+        // Phase 94 : sommets modifiés hors du moteur de rendu : plus de déchargement.
+        self.residency.pin(id.0);
         let model = self.models.get(id.0 as usize).ok_or_else(|| {
             fail(format!(
                 "introuvable ; modèles chargés : {}",
@@ -2540,6 +2860,30 @@ impl Renderer3d {
         let mut cpu = CpuTimer::start();
         self.timer.begin_frame(&gpu.device);
         let mut settings = frame.post.sanitized();
+        // Phase 24 : l'agrandissement (FSR 1 ou bilinéaire) fixe l'échelle de rendu.
+        if frame.upscaling.is_active() {
+            settings.render_scale = frame.upscaling.scale;
+        }
+        // Phase 94 : budget de temps. Mesure = temps GPU (deux images de retard) s'il y a
+        // des horodatages : les paliers allègent surtout le GPU, une image limitée par le
+        // CPU ne doit pas faire baisser la qualité pour rien. Sinon : temps entre deux images.
+        let dt = if frame.dt.is_finite() {
+            frame.dt.max(0.0)
+        } else {
+            0.0
+        };
+        self.clock += f64::from(dt);
+        let measured = if self.profile.gpu_timing {
+            self.profile.gpu_ms
+        } else {
+            dt * 1000.0
+        };
+        let budget_level = if frame.continuous {
+            self.budget.update(&settings.budget, measured, dt)
+        } else {
+            self.budget.level()
+        };
+        apply_level(&mut settings, budget_level);
         // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
         // prêt, avant le tri des vues. Seulement en images continues (une capture isolée
         // reste un seul lot, déterministe).
@@ -2559,10 +2903,6 @@ impl Renderer3d {
         settings.msaa = self.post.msaa_for(settings.msaa);
         let msaa = settings.msaa;
         let out_size = (target_size.0.max(1), target_size.1.max(1));
-        // Phase 24 : l'agrandissement (FSR 1 ou bilinéaire) fixe l'échelle de rendu.
-        if frame.upscaling.is_active() {
-            settings.render_scale = frame.upscaling.scale;
-        }
         let fsr = frame.upscaling.is_active() && frame.upscaling.mode == UpscaleMode::Fsr1;
         // Phase 96 : l'upscaling temporel passe par la TAA, qui sort à la taille de l'écran.
         if frame.upscaling.is_active() && frame.upscaling.mode == UpscaleMode::Temporal {
@@ -2905,6 +3245,30 @@ impl Renderer3d {
             &settings,
             &cull_views,
         );
+        // Phase 94 : modèles en mémoire vidéo sous budget (avant les passes de dessin).
+        if settings.streaming.enabled {
+            self.stream_models(
+                gpu,
+                frame,
+                &settings,
+                (&order, &spheres, &culled.visible),
+                focal,
+            );
+        } else if self.streaming_on {
+            for action in self.residency.restore_all() {
+                if self.apply_residency(gpu, action).is_ok() {
+                    self.residency.applied(action);
+                }
+            }
+        }
+        self.streaming_on = settings.streaming.enabled;
+        self.stream_budget = u64::from(settings.streaming.budget_mb) * 1024 * 1024;
+        self.profile.streaming = if self.streaming_on {
+            self.residency.stats()
+        } else {
+            StreamingStats::default()
+        };
+        self.profile.budget = self.budget.stats(&settings.budget);
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
@@ -2943,6 +3307,7 @@ impl Renderer3d {
             self.nature
                 .prepare(gpu, sky, &frame.camera, aspect, frame.water, frame.grass);
         }
+        self.effects.set_far_update(settings.budget.far_update_m);
         self.effects.prepare(
             gpu,
             encoder,
@@ -3101,6 +3466,7 @@ impl Renderer3d {
         self.profile.gpu_ms = busy_gpu_ms(&self.timer.last, self.timer.last_total);
         self.profile.early_submit = self.early_submitted;
         self.profile.lueur_cascades_updated = self.lueur.stats().cascades_updated;
+        self.profile.far_particles_skipped = self.effects.far_skipped();
         Ok(())
     }
 
@@ -3599,16 +3965,24 @@ impl Renderer3d {
         let mut base: Vec<InstanceRaw> = par_map(needed.len(), |k| {
             InstanceRaw::from_instance(order[needed[k] as usize])
         });
+        // Phase 94 : poses lointaines quantifiées et partagées.
+        let mut poses = PoseCache {
+            eye: frame.camera.position,
+            far: settings.budget.far_update_m,
+            shared: HashMap::new(),
+            hits: 0,
+        };
         for (k, &index) in needed.iter().enumerate() {
             slot_of[index as usize] = k as u32;
             self.finish_instance_raw(
                 &mut base[k],
                 order[index as usize],
                 frame,
-                &mut pose,
+                (&mut pose, &mut poses),
                 &mut overrides,
             );
         }
+        let poses_shared = poses.hits;
         let mut regroup = false;
         if pose.len() > self.joint_capacity {
             self.joint_capacity = pose.len().next_power_of_two();
@@ -3642,6 +4016,7 @@ impl Renderer3d {
         let mut culled = CulledViews::default();
         let mut profile = RenderProfile {
             instances: order.len() as u32,
+            far_poses_shared: poses_shared,
             hlod_cells: self.hlod_stats.0,
             hlod_merged: self.hlod_stats.1,
             ..RenderProfile::default()
@@ -3720,6 +4095,7 @@ impl Renderer3d {
                         }
                     }
                     culled.main = groups;
+                    culled.visible.clone_from(list);
                 }
                 ViewKind::Shadow => {
                     profile.shadow_drawn += counts.kept;
@@ -4065,7 +4441,7 @@ impl Renderer3d {
         r: &mut InstanceRaw,
         instance: &ModelInstance,
         frame: &Frame3d<'_>,
-        pose: &mut Vec<Mat4>,
+        (pose, poses): (&mut Vec<Mat4>, &mut PoseCache),
         overrides: &mut Vec<OverrideGpu>,
     ) {
         if let Some(material) = &instance.material {
@@ -4099,6 +4475,27 @@ impl Renderer3d {
                 time: 0.0,
                 looping: true,
             });
+            // Phase 94 : au loin, temps arrondi à 15 puis 7,5 Hz et pose partagée entre les
+            // instances du même clip au même instant.
+            let distance = instance.transform.w_axis.truncate().distance(poses.eye);
+            let period = far_update_period(distance, poses.far);
+            if period > 0.0 && p.time.is_finite() {
+                let time = (p.time / period).floor() * period;
+                let key = (
+                    instance.model.0,
+                    p.clip.map_or(u32::MAX, |c| c as u32),
+                    time.to_bits(),
+                    p.looping,
+                );
+                if let Some(&start) = poses.shared.get(&key) {
+                    r.joints[0] = start;
+                    poses.hits += 1;
+                    return;
+                }
+                poses.shared.insert(key, r.joints[0]);
+                skeleton.sample_pose(p.clip, time, p.looping, pose);
+                return;
+            }
             skeleton.sample_pose(p.clip, p.time, p.looping, pose);
         }
     }

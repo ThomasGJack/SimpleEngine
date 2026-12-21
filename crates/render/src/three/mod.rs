@@ -14,10 +14,13 @@
 //! Phase 71 : Myriade, milliers de lumières ombrées ([`MyriadeStats`], réglages [`Myriade`]).
 //! Phase 70 : Lueur, éclairage global dynamique ([`LueurStats`], réglages [`Lueur`]).
 //! Phase 91 : Tamis, objets écartés avant le dessin ([`Culling`], [`RenderProfile`]).
+//! Phase 94 : modèles en mémoire vidéo sous budget ([`Streaming`], [`StreamingStats`]),
+//! budget de temps par image ([`FrameBudget`], [`BudgetStats`]).
 //! Phase 92 : niveaux de détail générés au chargement ([`build_lods`], [`simplify_mesh`]).
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
+mod budget;
 mod builtin;
 mod camera;
 mod crowd;
@@ -39,12 +42,14 @@ mod post;
 mod profile;
 mod raytrace;
 mod renderer;
+mod residency;
 mod simplify;
 mod upscale;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
+pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
 pub use builtin::BUILTIN_MODELS;
 pub use camera::Camera3d;
 pub use crowd::{
@@ -91,14 +96,18 @@ pub use nature::{
 };
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
-    EFFECT_NAMES, Exposure, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings, Quality,
-    RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr, Tonemap,
-    Vignette,
+    EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
+    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
+    Streaming, Tonemap, Vignette,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use raytrace::{PathTraceSettings, RayTracingStats};
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
+};
+pub use residency::{
+    MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,
+    StreamingStats, half_image, image_pyramid,
 };
 pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
