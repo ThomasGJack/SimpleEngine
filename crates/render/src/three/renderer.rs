@@ -2870,15 +2870,18 @@ impl Renderer3d {
 
         // Soleil : cascades.
         let sun_on = sh.enabled && light.shadows && !empty && light.intensity > 0.0;
-        // Phase 95 : cascades lointaines stabilisées (agrandies de 20 %, centre gardé tant
-        // que la vue y tient) pour que leur carte puisse rester en cache.
+        // Phase 95 : cascades stabilisées (agrandies de 20 %, centre gardé tant que la vue
+        // y tient) pour que leur carte puisse rester en cache ; les lointaines peuvent en
+        // plus attendre quelques images (`far_cascade_interval`).
         let far_from = match sh.cascades {
             0 | 1 => MAX_CASCADES,
             2 => 1,
             _ => 2,
         };
         if sh.cache {
-            self.cascade_anchors.from = far_from;
+            // Seule la première cascade suit la caméra au texel près : les autres sont
+            // stabilisées (une caméra qui marche ne redessine que la plus proche).
+            self.cascade_anchors.from = far_from.min(1);
             self.cascade_anchors.margin = 1.2;
         } else {
             self.cascade_anchors = CascadeAnchors::default();
