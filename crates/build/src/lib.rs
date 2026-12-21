@@ -10,12 +10,17 @@
 
 pub mod dist;
 mod error;
+pub mod mods;
 pub mod pak;
 pub mod project;
 pub mod resources;
 
 pub use dist::{BuildOptions, BuildReport, DIST_PAK_NAME, build, default_workspace};
 pub use error::BuildError;
+pub use mods::{
+    MODKIT_DIR, MODKIT_FILE, MODKIT_VERSION, ModKitManifest, ModKitReport, ModdableKind,
+    ModsSettings, engine_version, export_modkit, matches_any, matches_pattern,
+};
 pub use pak::{MountedPak, PakCompression, PakReport, mount_pak, write_pak, write_pak_with};
 pub use project::{
     PROJECT_EXTENSION, PROJECT_VERSION, PipelineSettings, ProjectFile, SteamSettings,
