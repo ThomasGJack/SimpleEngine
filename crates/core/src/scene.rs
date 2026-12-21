@@ -74,7 +74,7 @@ pub fn scene_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<En
 /// Construit le contenu de scène correspondant au monde.
 ///
 /// # Errors
-/// [`CoreError::Ecs`] si un composant n'est pas sérialisable (ex. flottant NaN).
+/// [`CoreError::Ecs`] si un composant n'est pas sérialisable.
 pub fn world_to_scene(
     world: &mut World,
     registry: &ComponentRegistry,

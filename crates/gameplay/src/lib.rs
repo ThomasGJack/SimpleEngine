@@ -41,8 +41,8 @@ pub use dialogue::{
     Action, ChoiceDef, Condition, DialogueDef, DialogueState, NodeDef, view as dialogue_view,
 };
 pub use economy::{
-    AuditReport, EconomyLedger, Holder, Shop, ShopEntry, Wallet, add_coins, audit, exchange,
-    holders, note_created, note_destroyed,
+    AuditReport, EconomyLedger, Holder, MAX_COINS, Shop, ShopEntry, Wallet, add_coins, audit,
+    exchange, holders, note_created, note_destroyed, reward_coins,
 };
 pub use error::{GameResult, GameplayError};
 pub use events::{EVENT_CAPACITY, GameEvent, GameEvents};

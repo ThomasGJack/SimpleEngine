@@ -1,0 +1,61 @@
+# Fuzzing (phase 107) : hors du workspace, car libFuzzer demande Rust nightly. Outil de test
+# seulement : rien de ce dossier n'entre dans le moteur. Mode d'emploi : docs/fuzzing.md.
+[package]
+name = "se_fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+zip = { version = "9", default-features = false }
+bevy_ecs = { version = "0.20", default-features = false, features = ["std"] }
+toml = "1"
+se_net = { path = "../crates/net", default-features = false }
+se_voice = { path = "../crates/voice" }
+se_vehicle = { path = "../crates/vehicle" }
+se_ecs = { path = "../crates/ecs" }
+se_core = { path = "../crates/core" }
+se_gameplay = { path = "../crates/gameplay" }
+se_physics = { path = "../crates/physics" }
+se_mods = { path = "../crates/mods" }
+
+[[bin]]
+name = "net_server"
+path = "fuzz_targets/net_server.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "net_client"
+path = "fuzz_targets/net_client.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sescene"
+path = "fuzz_targets/sescene.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "semod"
+path = "fuzz_targets/semod.rs"
+test = false
+doc = false
+bench = false
+
+# Dépassements d'entier et `debug_assert` actifs, comme dans les tests.
+[profile.release]
+debug = "line-tables-only"
+overflow-checks = true
+debug-assertions = true

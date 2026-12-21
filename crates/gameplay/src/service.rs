@@ -235,7 +235,11 @@ impl Args<'_> {
             None => Ok(default),
             Some(Value::Number(n)) => n
                 .as_i64()
-                .or_else(|| n.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
+                .or_else(|| {
+                    n.as_f64()
+                        .filter(|f| f.fract() == 0.0 && f.abs() < i64::MAX as f64)
+                        .map(|f| f as i64)
+                })
                 .ok_or_else(|| GameplayError::arg(name, "entier")),
             Some(_) => Err(GameplayError::arg(name, "entier")),
         }
@@ -305,7 +309,7 @@ fn as_u64(v: &Value) -> Option<u64> {
     match v {
         Value::Number(n) => n.as_u64().or_else(|| {
             n.as_f64()
-                .filter(|f| *f >= 0.0 && f.fract() == 0.0)
+                .filter(|f| (0.0..u64::MAX as f64).contains(f) && f.fract() == 0.0)
                 .map(|f| f as u64)
         }),
         _ => None,
