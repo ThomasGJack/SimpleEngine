@@ -53,6 +53,11 @@ struct Splat {
 
 //#lueur_trace
 
+// Phase 97 : période de mise à jour de la cascade `c` (0 = sautée cette image).
+fn cascade_period(c: i32) -> u32 {
+    return u32(max(lueur.bases[c].w, 0));
+}
+
 fn cascade_dirty(c: u32) -> bool {
     return (lueur.frame.w & (1u << c)) != 0u;
 }
@@ -163,11 +168,16 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     if c >= lueur_cascade_count() {
         return;
     }
+    let period = cascade_period(c);
+    if period == 0u {
+        return;
+    }
     let v = vec3<i32>(i32(id.x), i32(id.y) % FIELD_Y, i32(id.z));
     // Mise à jour partielle (drapeau 64) : un bloc de 4³ voxels sur quatre par image, en
     // damier (des groupes entiers sautent : pas de fils inactifs dans un groupe actif).
+    // Le damier avance d'une case à chaque mise à jour de la cascade (phase 97).
     let g = id / 4u;
-    if (lueur.frame.y & 64u) != 0u && ((g.x + 2u * g.y + 3u * g.z + lueur.frame.x) & 3u) != 0u {
+    if (lueur.frame.y & 64u) != 0u && ((g.x + 2u * g.y + 3u * g.z + lueur.frame.x / period) & 3u) != 0u {
         return;
     }
     let voxel = lueur_voxel(c);
@@ -236,7 +246,7 @@ fn local_probe(l: i32) -> vec3<i32> {
 fn relocate(@builtin(global_invocation_id) id: vec3<u32>) {
     let idx = i32(id.x);
     let c = idx / PROBES_PER_CASCADE;
-    if c >= lueur_cascade_count() {
+    if c >= lueur_cascade_count() || cascade_period(c) == 0u {
         return;
     }
     let i = local_probe(idx % PROBES_PER_CASCADE);
@@ -324,7 +334,7 @@ fn trace(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
     let idx = i32(wg.x);
     let c = idx / PROBES_PER_CASCADE;
     let rays = u32(lueur.settings.y);
-    if c >= lueur_cascade_count() {
+    if c >= lueur_cascade_count() || cascade_period(c) == 0u {
         return;
     }
     let i = local_probe(idx % PROBES_PER_CASCADE);
@@ -379,7 +389,8 @@ fn border_source(t: vec2<i32>) -> vec2<i32> {
 fn blend(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
     let idx = i32(wg.x);
     let c = idx / PROBES_PER_CASCADE;
-    if c >= lueur_cascade_count() {
+    // Cascade sautée : l'atlas de sortie garde la valeur de l'image précédente (copiée).
+    if c >= lueur_cascade_count() || cascade_period(c) == 0u {
         return;
     }
     let i = local_probe(idx % PROBES_PER_CASCADE);
@@ -425,7 +436,8 @@ fn blend(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid
     if mom_w > 1e-5 {
         new_mom = mom / mom_w;
     }
-    var k = lueur.settings.z;
+    // Une cascade mise à jour toutes les `période` images rattrape le même chemin.
+    var k = 1.0 - pow(1.0 - lueur.settings.z, f32(cascade_period(c)));
     if state.coord.w == 1 {
         k = 1.0;
     }

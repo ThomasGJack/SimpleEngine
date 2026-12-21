@@ -381,6 +381,8 @@ pub struct Renderer3d {
     rt: Option<RtState>,
     /// Ombres RT dans la dernière image.
     rt_used: bool,
+    /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
+    early_submitted: bool,
     massive: MassiveRenderer,
     nature: NatureRenderer,
     /// Phase 70 : éclairage global dynamique.
@@ -1632,6 +1634,7 @@ impl Renderer3d {
             crowd: None,
             rt,
             rt_used: false,
+            early_submitted: false,
             massive: MassiveRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
             lueur,
@@ -2202,8 +2205,23 @@ impl Renderer3d {
         let cpu_start = std::time::Instant::now();
         let mut cpu = CpuTimer::start();
         self.timer.begin_frame(&gpu.device);
-        self.timer.mark(encoder, "début");
         let mut settings = frame.post.sanitized();
+        // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
+        // prêt, avant le tri des vues. Seulement en images continues (une capture isolée
+        // reste un seul lot, déterministe).
+        self.early_submitted = false;
+        let mut early = (settings.cadence.early_submit
+            && settings.lueur.enabled
+            && frame.continuous
+            && !frame.instances.is_empty())
+        .then(|| {
+            gpu.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("se_render.early"),
+                })
+        });
+        self.timer
+            .mark(early.as_mut().unwrap_or(&mut *encoder), "début");
         settings.msaa = self.post.msaa_for(settings.msaa);
         let msaa = settings.msaa;
         let out_size = (target_size.0.max(1), target_size.1.max(1));
@@ -2337,6 +2355,92 @@ impl Renderer3d {
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
+        // Phase 24 : TLAS de la scène pour les ombres ray tracées (et Lueur en RT matériel).
+        self.rt_used = false;
+        let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
+        let rt_shadows = frame.ray_traced_shadows && sun_shadows;
+        let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
+        // Phase 91 : pour Lueur seule, la TLAS ne garde que les objets à portée de ses
+        // volumes (les ombres RT gardent toute la scène).
+        let reach = (lueur_hw && !rt_shadows).then(|| {
+            LueurLayout::around(
+                frame.camera.position,
+                settings.lueur.voxel_size,
+                settings.lueur.cascades,
+            )
+            .reach()
+        });
+        let tlas_built = (rt_shadows || lueur_hw)
+            && self
+                .build_tlas(
+                    gpu,
+                    early.as_mut().unwrap_or(&mut *encoder),
+                    &order,
+                    &spheres,
+                    reach,
+                )
+                .is_some();
+        // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
+        if lueur_on {
+            let lueur_light = LueurLight {
+                sun_dir: light.direction,
+                sun_color: light.color * light.intensity.max(0.0),
+                sun_on: light.intensity > 0.0,
+                sky: Vec3::new(
+                    plan.uniform.sky[0],
+                    plan.uniform.sky[1],
+                    plan.uniform.sky[2],
+                ),
+                points: frame
+                    .point_lights
+                    .iter()
+                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+                    .take(MAX_POINT_LIGHTS)
+                    .map(|p| (p.position, p.range, p.color * p.intensity))
+                    .collect(),
+            };
+            let tlas = if lueur_hw && tlas_built {
+                self.rt.as_ref().and_then(|rt| rt.tracer.tlas())
+            } else {
+                None
+            };
+            if self.lueur.prepare(
+                gpu,
+                early.as_mut().unwrap_or(&mut *encoder),
+                &settings.lueur,
+                frame.camera.position,
+                &lueur_light,
+                (&order, &spheres),
+                (frame.dt, frame.continuous, settings.cadence.spread_lueur),
+                tlas,
+            ) {
+                self.groups_dirty = true;
+            }
+        } else {
+            let reason = if settings.lueur.enabled {
+                "scène vide"
+            } else {
+                "désactivé (réglage « lueur » ; repli : sondes « gi » de la phase 20)"
+            };
+            self.lueur.disable(&gpu.queue, reason);
+        }
+        if self.groups_dirty {
+            self.rebuild_groups(&gpu.device);
+        }
+        // Phase 97 : soumission anticipée. Le GPU calcule la TLAS et Lueur pendant que le
+        // CPU trie les vues et enregistre la scène (wgpu n'a qu'une file : c'est la forme
+        // portable du calcul asynchrone). Les écritures de tampons faites ensuite partent
+        // avec le lot principal, soumis après celui-ci.
+        if let Some(mut early) = early.take() {
+            self.timer.mark(&mut early, "Lueur (GI dynamique)");
+            gpu.queue.submit(std::iter::once(early.finish()));
+            self.early_submitted = true;
+            self.timer
+                .mark(encoder, "attente du CPU (Lueur soumis en avance)");
+        } else {
+            self.timer.mark(encoder, "Lueur (GI dynamique)");
+        }
+        cpu.mark("Lueur et TLAS");
         let main_view = SceneUniform {
             view_proj: (jitter_ndc * proj * view).to_cols_array_2d(),
             light_view_proj: plan.last_cascade.to_cols_array_2d(),
@@ -2413,74 +2517,6 @@ impl Renderer3d {
         self.timer.mark(encoder, "sonde de reflets");
         cpu.mark("ombres et sondes (enregistrement)");
 
-        // Phase 24 : TLAS de la scène pour les ombres ray tracées (et Lueur en RT matériel).
-        self.rt_used = false;
-        let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
-        let rt_shadows = frame.ray_traced_shadows && sun_shadows;
-        let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
-        // Phase 91 : pour Lueur seule, la TLAS ne garde que les objets à portée de ses
-        // volumes (les ombres RT gardent toute la scène).
-        let reach = (lueur_hw && !rt_shadows).then(|| {
-            LueurLayout::around(
-                frame.camera.position,
-                settings.lueur.voxel_size,
-                settings.lueur.cascades,
-            )
-            .reach()
-        });
-        let tlas_built = (rt_shadows || lueur_hw)
-            && self
-                .build_tlas(gpu, encoder, &order, &spheres, reach)
-                .is_some();
-        // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
-        if lueur_on {
-            let lueur_light = LueurLight {
-                sun_dir: light.direction,
-                sun_color: light.color * light.intensity.max(0.0),
-                sun_on: light.intensity > 0.0,
-                sky: Vec3::new(
-                    plan.uniform.sky[0],
-                    plan.uniform.sky[1],
-                    plan.uniform.sky[2],
-                ),
-                points: frame
-                    .point_lights
-                    .iter()
-                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
-                    .take(MAX_POINT_LIGHTS)
-                    .map(|p| (p.position, p.range, p.color * p.intensity))
-                    .collect(),
-            };
-            let tlas = if lueur_hw && tlas_built {
-                self.rt.as_ref().and_then(|rt| rt.tracer.tlas())
-            } else {
-                None
-            };
-            if self.lueur.prepare(
-                gpu,
-                encoder,
-                &settings.lueur,
-                frame.camera.position,
-                &lueur_light,
-                (&order, &spheres),
-                (frame.dt, frame.continuous),
-                tlas,
-            ) {
-                self.groups_dirty = true;
-            }
-        } else {
-            let reason = if settings.lueur.enabled {
-                "scène vide"
-            } else {
-                "désactivé (réglage « lueur » ; repli : sondes « gi » de la phase 20)"
-            };
-            self.lueur.disable(&gpu.queue, reason);
-        }
-        if self.groups_dirty {
-            self.rebuild_groups(&gpu.device);
-        }
-        self.timer.mark(encoder, "Lueur (GI dynamique)");
-        cpu.mark("Lueur et TLAS");
         let rt_group = if rt_shadows && tlas_built {
             self.rt_scene_group(gpu)
         } else {
@@ -2608,6 +2644,8 @@ impl Renderer3d {
         self.profile.gpu_timing = self.timer.available();
         self.profile.passes.clone_from(&self.timer.last);
         self.profile.gpu_ms = self.timer.last_total;
+        self.profile.early_submit = self.early_submitted;
+        self.profile.lueur_cascades_updated = self.lueur.stats().cascades_updated;
         Ok(())
     }
 

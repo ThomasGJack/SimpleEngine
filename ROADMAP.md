@@ -491,6 +491,10 @@ Principes communs au bloc :
 - **Livrables :** maillages et textures non vus depuis un moment déchargés de la mémoire vidéo puis rechargés en arrière-plan à l'approche (budget mémoire), mise à jour moins fréquente de ce qui est loin (animations, particules), budget de temps par image avec baisse automatique de la qualité.
 - **Validé si :** une scène qui dépasse la mémoire vidéo du portable tourne sans saccade et reste sous le budget fixé.
 
+### [ ] Phase 97 — Tamis 7 : calcul asynchrone, travail réparti et rythme des images
+- **Livrables :** soumission anticipée de Lueur et de la TLAS dans leur propre lot de commandes, avant le tri des vues (wgpu n'expose qu'une file : forme portable du calcul asynchrone ; réglage `cadence.early_submit`) ; Lueur réparti sur plusieurs images en régime calme (cascade 1 une image sur 2, cascade 2 une sur 4, jamais ensemble ; tout est recalculé après un changement ou un glissement des volumes ; `cadence.spread_lueur`) ; rythme des images : limiteur de FPS à échéances fixes, mode de présentation (`vsync`, `fast`, `immediate`, avec repli), latence de la surface (1 à 3 images), statistiques de cadence (médiane, 95ᵉ et 99ᵉ centiles, écart type, saccades) ; options client `--fps-limit`, `--present`, `--latency` ; outil MCP `set_frame_pacing`, effet `cadence`, cadence dans `get_render_profile` ; banc `--example tamis` (`--no-early`, `--no-spread`, `--latency N`). La qualité automatique (budget de temps par image) est faite en phase 94.
+- **Validé si :** l'image convergée ne change pas (tests), le coût GPU de Lueur baisse en régime calme et le 99ᵉ centile du temps d'image reste sous 1,5 fois la médiane sur les deux PC de référence ; le limiteur tient sa cadence à ±1 ms.
+
 ---
 
 ## Jalons
