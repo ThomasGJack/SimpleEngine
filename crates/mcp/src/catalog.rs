@@ -52,7 +52,15 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "exécution",
-        &["run", "pause", "step", "stop", "screenshot", "get_logs"],
+        &[
+            "run",
+            "pause",
+            "step",
+            "stop",
+            "screenshot",
+            "get_logs",
+            "get_tick_profile",
+        ],
     ),
     (
         "scripts",

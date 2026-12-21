@@ -8,7 +8,9 @@ mod engine;
 mod error;
 mod headless;
 mod interpolation;
+mod par;
 mod prefab;
+mod profile;
 mod scene;
 mod time;
 
@@ -20,10 +22,12 @@ pub use interpolation::{
     PreviousTransform, PreviousTransform3d, interpolated_transform, interpolated_transform3d,
     snapshot_previous_transforms,
 };
+pub use par::{par_for_each_mut, par_map, set_worker_threads, worker_threads};
 pub use prefab::{
     PREFAB_EXTENSION, PREFAB_VERSION, Placement, PrefabEntity, PrefabFile, ResolvedEntity,
     load_prefab, merge_patch, place, resolve_prefab, resolve_prefab_file,
 };
+pub use profile::{PROFILE_WINDOW, StageStats, TickProfile, TickProfileReport, short_system_name};
 pub use scene::{
     SCENE_EXTENSION, SCENE_VERSION, SceneEntity, SceneFile, SceneOrder, load_scene, load_scene_str,
     save_scene, scene_entities, scene_to_string, world_to_scene,

@@ -1,0 +1,232 @@
+//! Profil CPU du tick logique (phase 98, Élan 1).
+//!
+//! Chaque appel à [`crate::Engine::add_fixed_systems`] forme une **étape** chronométrée à part
+//! (nom = systèmes qu'elle contient). Le tick ajoute ses propres étapes internes
+//! (`snapshot_previous_transforms`, `advance_environment`). La ressource [`TickProfile`] garde
+//! le dernier tick et une fenêtre glissante de [`PROFILE_WINDOW`] ticks : moyenne, p95, max.
+//!
+//! Le profil ne change rien à la logique (même ordre, même résultat) ; mesurer coûte deux
+//! lectures d'horloge par étape.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use bevy_ecs::resource::Resource;
+use serde::Serialize;
+
+/// Nombre de ticks gardés pour les moyennes et centiles (5 s à 20 Hz).
+pub const PROFILE_WINDOW: usize = 100;
+
+/// Mesures d'une étape du tick.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct StageStats {
+    /// Nom lisible de l'étape (systèmes qu'elle contient, séparés par « + »).
+    pub name: String,
+    /// Durée au dernier tick, en millisecondes.
+    pub last_ms: f64,
+    /// Moyenne sur la fenêtre, en millisecondes.
+    pub mean_ms: f64,
+    /// 95e centile sur la fenêtre, en millisecondes.
+    pub p95_ms: f64,
+    /// Maximum sur la fenêtre, en millisecondes.
+    pub max_ms: f64,
+    /// Part du tick moyen (0..=1).
+    pub share: f64,
+}
+
+/// Résumé du profil, prêt à sérialiser (MCP `get_tick_profile`, bancs).
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct TickProfileReport {
+    /// Ticks mesurés depuis le début.
+    pub ticks: u64,
+    /// Ticks dans la fenêtre glissante.
+    pub window: usize,
+    /// Budget d'un tick (durée du pas fixe), en millisecondes.
+    pub budget_ms: f64,
+    /// Tick complet : dernier, moyenne, p95, max (millisecondes).
+    pub total: StageStats,
+    /// Étapes dans l'ordre d'exécution.
+    pub stages: Vec<StageStats>,
+}
+
+/// Profil CPU du tick (ressource ECS tenue à jour par [`crate::Engine::tick`]).
+#[derive(Resource, Debug, Clone, Default)]
+pub struct TickProfile {
+    names: Vec<String>,
+    /// Une fenêtre par étape (microsecondes), même ordre que `names`.
+    samples: Vec<VecDeque<u32>>,
+    totals: VecDeque<u32>,
+    ticks: u64,
+    budget: Duration,
+}
+
+fn micros(d: Duration) -> u32 {
+    u32::try_from(d.as_micros()).unwrap_or(u32::MAX)
+}
+
+fn push(window: &mut VecDeque<u32>, value: u32) {
+    if window.len() == PROFILE_WINDOW {
+        window.pop_front();
+    }
+    window.push_back(value);
+}
+
+fn stats(name: &str, window: &VecDeque<u32>, mean_total: f64) -> StageStats {
+    if window.is_empty() {
+        return StageStats {
+            name: name.to_owned(),
+            ..StageStats::default()
+        };
+    }
+    let mut sorted: Vec<u32> = window.iter().copied().collect();
+    sorted.sort_unstable();
+    let ms = |us: u32| f64::from(us) / 1000.0;
+    let mean = sorted.iter().map(|&v| f64::from(v)).sum::<f64>() / sorted.len() as f64 / 1000.0;
+    let p95_index = ((sorted.len() as f64) * 0.95).ceil() as usize;
+    StageStats {
+        name: name.to_owned(),
+        last_ms: window.back().map_or(0.0, |&v| ms(v)),
+        mean_ms: mean,
+        p95_ms: ms(sorted[p95_index.clamp(1, sorted.len()) - 1]),
+        max_ms: sorted.last().map_or(0.0, |&v| ms(v)),
+        share: if mean_total > 0.0 {
+            (mean / mean_total).min(1.0)
+        } else {
+            0.0
+        },
+    }
+}
+
+impl TickProfile {
+    /// Profil vide pour un pas fixe de `budget`.
+    #[must_use]
+    pub fn new(budget: Duration) -> Self {
+        Self {
+            budget,
+            ..Self::default()
+        }
+    }
+
+    /// Enregistre un tick : durée de chaque étape (`names` et `durations` dans le même ordre)
+    /// et durée totale. Les étapes apparues depuis le tick précédent sont ajoutées.
+    pub fn record(&mut self, names: &[String], durations: &[Duration], total: Duration) {
+        if self.names.as_slice() != names {
+            // Étapes ajoutées en cours de route (installations tardives) : on repart à zéro
+            // pour ne pas mélanger des fenêtres d'étapes différentes.
+            self.names = names.to_vec();
+            self.samples = vec![VecDeque::with_capacity(PROFILE_WINDOW); names.len()];
+            self.totals.clear();
+        }
+        for (window, d) in self.samples.iter_mut().zip(durations) {
+            push(window, micros(*d));
+        }
+        push(&mut self.totals, micros(total));
+        self.ticks += 1;
+    }
+
+    /// Ticks mesurés depuis le début.
+    #[must_use]
+    pub fn ticks(&self) -> u64 {
+        self.ticks
+    }
+
+    /// Résumé : tick complet et étapes (dans l'ordre d'exécution).
+    #[must_use]
+    pub fn report(&self) -> TickProfileReport {
+        let total = stats("tick", &self.totals, 0.0);
+        let mean_total = total.mean_ms;
+        let total = StageStats {
+            share: if self.totals.is_empty() { 0.0 } else { 1.0 },
+            ..total
+        };
+        TickProfileReport {
+            ticks: self.ticks,
+            window: self.totals.len(),
+            budget_ms: self.budget.as_secs_f64() * 1000.0,
+            stages: self
+                .names
+                .iter()
+                .zip(&self.samples)
+                .map(|(name, window)| stats(name, window, mean_total))
+                .collect(),
+            total,
+        }
+    }
+
+    /// Étapes triées de la plus chère à la moins chère (moyenne), au plus `limit`.
+    #[must_use]
+    pub fn hottest(&self, limit: usize) -> Vec<StageStats> {
+        let mut stages = self.report().stages;
+        stages.sort_by(|a, b| b.mean_ms.total_cmp(&a.mean_ms));
+        stages.truncate(limit);
+        stages
+    }
+}
+
+/// Nom court d'un système : `se_nav::agent::nav_step_agents` → `nav_step_agents`.
+#[must_use]
+pub fn short_system_name(full: &str) -> String {
+    // Les génériques (`foo<bar::Baz>`) gardent leur contenu : on coupe avant le premier `<`.
+    let head = full.split('<').next().unwrap_or(full);
+    let short = head.rsplit("::").next().unwrap_or(head);
+    if head.len() == full.len() {
+        short.to_owned()
+    } else {
+        format!("{short}<…>")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_mean_p95_and_share() {
+        let mut p = TickProfile::new(Duration::from_millis(50));
+        let names = vec!["a".to_owned(), "b".to_owned()];
+        for i in 0..200u64 {
+            let a = Duration::from_micros(1000 + i % 10);
+            let b = Duration::from_micros(3000);
+            p.record(&names, &[a, b], a + b);
+        }
+        let r = p.report();
+        assert_eq!(r.ticks, 200);
+        assert_eq!(r.window, PROFILE_WINDOW);
+        assert!((r.budget_ms - 50.0).abs() < 1e-9);
+        assert!((r.stages[1].mean_ms - 3.0).abs() < 1e-9);
+        assert!(
+            (r.stages[0].p95_ms - 1.009).abs() < 1e-3,
+            "{:?}",
+            r.stages[0]
+        );
+        assert!((r.stages[1].share - 0.75).abs() < 0.01, "{:?}", r.stages[1]);
+        assert_eq!(p.hottest(1)[0].name, "b");
+    }
+
+    #[test]
+    fn new_stage_resets_windows() {
+        let mut p = TickProfile::default();
+        let one = vec!["a".to_owned()];
+        p.record(&one, &[Duration::from_millis(1)], Duration::from_millis(1));
+        let two = vec!["a".to_owned(), "b".to_owned()];
+        p.record(
+            &two,
+            &[Duration::from_millis(1), Duration::from_millis(2)],
+            Duration::from_millis(3),
+        );
+        let r = p.report();
+        assert_eq!(r.window, 1);
+        assert_eq!(r.stages.len(), 2);
+        assert_eq!(r.ticks, 2);
+    }
+
+    #[test]
+    fn short_names() {
+        assert_eq!(
+            short_system_name("se_nav::agent::nav_step_agents"),
+            "nav_step_agents"
+        );
+        assert_eq!(short_system_name("run_scripts"), "run_scripts");
+        assert_eq!(short_system_name("a::f<b::C>"), "f<…>");
+    }
+}
