@@ -8,6 +8,7 @@
 use std::path::Path;
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
@@ -47,7 +48,7 @@ pub fn install(engine: &mut Engine, assets: &Path) -> Result<(), EcsError> {
     // un véhicule, et n'enregistrer que leurs composants empêcherait leur installation.
     se_vehicle::install(engine)?;
     register_trail_components(&mut engine.registry)?;
-    engine.add_fixed_systems_before(trail_system, "vehicle_step_system");
+    engine.add_fixed_systems(trail_system.before(se_vehicle::vehicle_step_system));
     Ok(())
 }
 

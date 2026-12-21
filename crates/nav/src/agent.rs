@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use bevy_ecs::prelude::{Component, Entity, Resource, World};
 use bevy_ecs::query::{Changed, Or, With};
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
@@ -316,9 +317,7 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
     register_nav_components(&mut engine.registry)?;
     if engine.world.get_resource::<NavInstalled>().is_none() {
         engine.world.insert_resource(NavInstalled);
-        // Deux étapes (dans cet ordre) : chacune a sa ligne dans le profil du tick.
-        engine.add_fixed_systems(nav_sync_obstacles);
-        engine.add_fixed_systems(nav_step_agents);
+        engine.add_fixed_systems((nav_sync_obstacles, nav_step_agents).chain());
     }
     Ok(())
 }

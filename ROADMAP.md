@@ -212,6 +212,7 @@ Phases 19 à 65 tirées du grand questionnaire (décembre 2026). Les décisions 
 ### [ ] Phase 38 — Toile (client navigateur et builds WebGPU)
 - **Livrables :** client WebGPU + WebTransport (et WebSocket de secours) ; export d'un jeu en build WebGPU en un clic depuis l'éditeur. *(Accord du mainteneur donné le 20 décembre 2026.)*
 - **Validé si :** un joueur navigateur et un joueur PC se voient sur le même serveur.
+- **Partie 1 faite :** `[web]` du `.seserver` (WebTransport + WebSocket), client `se_web` (WebGPU, WebGL2 de secours), `sebuild --web` / bouton « Build web » / `build_game` `platform: "web"`. Validation `crates/web/tests/browser.mjs` (Chromium : WebSocket + WebGL2 puis WebTransport + WebGPU, avec un joueur PC qui voit le joueur navigateur) et `crates/web/tests/session.rs`. Reste avant de cocher : vrai rendu des sprites et des modèles 3D de la scène dans le navigateur, puis mode `secure` côté web.
 
 ## Bloc K — Exploitation et sécurité
 
@@ -495,6 +496,11 @@ Principes communs au bloc :
 ### [ ] Phase 94 — Tamis 4 : déchargement hors caméra et budgets
 - **Livrables :** maillages et textures non vus depuis un moment déchargés de la mémoire vidéo puis rechargés en arrière-plan à l'approche (budget mémoire), mise à jour moins fréquente de ce qui est loin (animations, particules), budget de temps par image avec baisse automatique de la qualité.
 - **Validé si :** une scène qui dépasse la mémoire vidéo du portable tourne sans saccade et reste sous le budget fixé.
+
+### [x] Phase 97 — Tamis 7 : calcul asynchrone, travail réparti et rythme des images
+- **Livrables :** soumission anticipée de Lueur et de la TLAS dans leur propre lot de commandes, avant le tri des vues (wgpu n'expose qu'une file : forme portable du calcul asynchrone ; réglage `cadence.early_submit`) ; Lueur réparti sur plusieurs images en régime calme (cascade 1 une image sur 2, cascade 2 une sur 4, jamais ensemble ; tout est recalculé après un changement ou un glissement des volumes ; `cadence.spread_lueur`) ; rythme des images : limiteur de FPS à échéances fixes, mode de présentation (`vsync`, `fast`, `immediate`, avec repli), latence de la surface (1 à 3 images), statistiques de cadence (médiane, 95ᵉ et 99ᵉ centiles, écart type, saccades) ; options client `--fps-limit`, `--present`, `--latency` ; outil MCP `set_frame_pacing`, effet `cadence`, cadence dans `get_render_profile` ; banc `--example tamis` (`--no-early`, `--no-spread`, `--latency N`). La qualité automatique (budget de temps par image) est faite en phase 94.
+- **Validé si :** l'image convergée ne change pas (tests), le coût GPU de Lueur baisse en régime calme et le 99ᵉ centile du temps d'image reste sous 1,5 fois la médiane sur les deux PC de référence ; le limiteur tient sa cadence à ±1 ms.
+- **Validé par :** `crates/render/tests/cadence.rs` (image convergée identique, profil) et `crates/client/tests/cadence_mcp.rs` ; banc `--example tamis --scene dense --latency 2` : Lueur 3,6 → 2,4 ms GPU sur Radeon 780M, 0,36 → 0,26 ms sur RTX 5070 Ti ; 99ᵉ centile / médiane ≤ 1,13 (780M) et ≤ 1,26 (5070 Ti, 3 × 4 séries de 1000 images) ; avec attente du GPU à chaque image, 27,95 → 26,07 ms (780M) et 1,98 → 1,63 ms (5070 Ti) ; client `--fps-limit 60` : 60,0 FPS (5070 Ti), `--fps-limit 30` : 30,0 FPS (780M).
 
 ## Bloc X — Élan : optimiser tout le moteur hors rendu
 
