@@ -105,6 +105,24 @@ pub struct SurfaceLayer {
     pub softness: f32,
 }
 
+/// Style non photoréaliste d'un objet (phase 76, Trait), mélangeable avec le PBR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum NprStyle {
+    /// Aucun (PBR ou toon selon `toon`).
+    #[default]
+    None,
+    /// Hachures au crayon.
+    Hatching,
+    /// Aquarelle.
+    Watercolor,
+    /// Encre noir et blanc.
+    Ink,
+    /// Rétro 32 bits (couleurs réduites, tramage).
+    Ps1,
+    /// Touches de peinture.
+    Painted,
+}
+
 /// Matériau qui remplace ceux du modèle pour une instance.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MaterialOverride {
@@ -142,6 +160,16 @@ pub struct MaterialOverride {
     pub outline_color: [f32; 3],
     /// Shader personnalisé.
     pub shader: Option<ShaderId>,
+    /// Style non photoréaliste (phase 76).
+    pub npr: NprStyle,
+    /// Couleur de l'encre / des hachures (phase 76).
+    pub npr_color: [f32; 3],
+    /// Finesse des traits et du grain (phase 76).
+    pub npr_scale: f32,
+    /// Part du style mélangée au PBR (phase 76).
+    pub npr_amount: f32,
+    /// Garde couleur, métal et rugosité du modèle (phase 76).
+    pub keep_model_color: bool,
     /// Couches empilées de bas en haut (phase 74) ; `None` = emplacement vide.
     pub layers: [Option<SurfaceLayer>; MAX_SURFACE_LAYERS],
 }
@@ -166,6 +194,11 @@ impl Default for MaterialOverride {
             outline: 0.0,
             outline_color: [0.0; 3],
             shader: None,
+            npr: NprStyle::None,
+            npr_color: [0.03, 0.03, 0.05],
+            npr_scale: 1.0,
+            npr_amount: 1.0,
+            keep_model_color: false,
             layers: [None; MAX_SURFACE_LAYERS],
         }
     }
@@ -194,6 +227,9 @@ pub(crate) struct OverrideGpu {
     layers: [[f32; 4]; 2 * MAX_SURFACE_LAYERS],
     // Phase 74 : x = bas, y = haut du modèle (repère du modèle) pour les masques bas / haut.
     extent: [f32; 4],
+    // Phase 76 : rgb = encre, w = finesse ; npr.x = style, npr.y = part du style.
+    ink: [f32; 4],
+    npr: [f32; 4],
 }
 
 impl From<&MaterialOverride> for OverrideGpu {
@@ -248,7 +284,30 @@ impl From<&MaterialOverride> for OverrideGpu {
             outline: [or, og, ob, count as f32],
             layers,
             extent: [0.0, 1.0, 0.0, 0.0],
+            ink: [
+                m.npr_color[0],
+                m.npr_color[1],
+                m.npr_color[2],
+                m.npr_scale.clamp(0.1, 10.0),
+            ],
+            npr: [
+                npr_code(m.npr),
+                m.npr_amount.clamp(0.0, 1.0),
+                if m.keep_model_color { 1.0 } else { 0.0 },
+                0.0,
+            ],
         }
+    }
+}
+
+fn npr_code(style: NprStyle) -> f32 {
+    match style {
+        NprStyle::None => 0.0,
+        NprStyle::Hatching => 1.0,
+        NprStyle::Watercolor => 2.0,
+        NprStyle::Ink => 3.0,
+        NprStyle::Ps1 => 4.0,
+        NprStyle::Painted => 5.0,
     }
 }
 

@@ -14,9 +14,10 @@ use se_ecs::{
     Style,
 };
 use se_render::{
-    DecalInstance, DecalKind, EmitterKind, MAX_SURFACE_LAYERS, MaterialOverride, OffscreenRenderer,
-    ParticleParams, ParticleSystem, RenderError, ShaderId, ShadingModel, StyleMode, StyleSettings,
-    SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, WindowRenderer,
+    DecalInstance, DecalKind, EmitterKind, MAX_SURFACE_LAYERS, MaterialOverride, NprStyle,
+    OffscreenRenderer, ParticleParams, ParticleSystem, RenderError, ShaderId, ShadingModel,
+    StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
+    WindowRenderer,
 };
 
 /// Matériau du moteur de rendu (sans shader personnalisé : voir [`ShaderCache`]).
@@ -53,6 +54,18 @@ pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
         pattern_scale: m.pattern_scale.clamp(1e-3, 1000.0),
         pattern_amount: m.pattern_amount.clamp(0.0, 1.0),
         toon: m.style == MaterialStyle::Toon,
+        npr: match m.style {
+            MaterialStyle::Pbr | MaterialStyle::Toon => NprStyle::None,
+            MaterialStyle::Hatching => NprStyle::Hatching,
+            MaterialStyle::Watercolor => NprStyle::Watercolor,
+            MaterialStyle::Ink => NprStyle::Ink,
+            MaterialStyle::Ps1 => NprStyle::Ps1,
+            MaterialStyle::Painted => NprStyle::Painted,
+        },
+        npr_color: m.style_color,
+        npr_scale: m.style_scale.clamp(0.1, 10.0),
+        npr_amount: m.style_amount.clamp(0.0, 1.0),
+        keep_model_color: m.keep_model_color,
         outline: m.outline.clamp(0.0, 1.0),
         outline_color: m.outline_color,
         shader: None,

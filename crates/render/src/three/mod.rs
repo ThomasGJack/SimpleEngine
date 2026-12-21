@@ -63,8 +63,8 @@ pub use massive::{
     ScatterInstance, ScatterSettings,
 };
 pub use material::{
-    MAX_SURFACE_LAYERS, MaterialOverride, ShaderId, ShadingModel, SurfaceLayer, SurfaceLayerKind,
-    SurfaceLayerMask, SurfacePattern,
+    MAX_SURFACE_LAYERS, MaterialOverride, NprStyle, ShaderId, ShadingModel, SurfaceLayer,
+    SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
 };
 pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use nature::{

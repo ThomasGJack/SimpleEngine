@@ -7,15 +7,17 @@
 //!   (`Command::WriteFile`, annulable) et relu à chaud par le rendu ;
 //! - `set_render_style` : style global (réaliste, cartoon, PS1, peint) ;
 //! - phase 74 (Alliage) : `layered_material_from_text` (« voiture rouge vernie, rouillée
-//!   sur le bas ») et `set_material_layers` (pile de couches d'une entité).
+//!   sur le bas ») et `set_material_layers` (pile de couches d'une entité) ;
+//! - phase 76 (Trait) : `set_object_style` (hachures, aquarelle, encre, cel, PS1, peinture
+//!   par objet ou pour toute la scène, mélangeables avec le PBR).
 //!
 //! Toute modification passe par `Command` (annulable, notée au journal IA).
 
 use se_command::entity_by_id;
 use se_command::{Command, EntityId, assign_ids, id_of};
 use se_ecs::{
-    LayerKind, LayerMask, Material3d, MaterialLayer, RenderStyle, Style, effect_from_text,
-    layered_material_from_text, material_from_text,
+    LayerKind, LayerMask, Material3d, MaterialLayer, MaterialStyle, RenderStyle, Style,
+    effect_from_text, layered_material_from_text, material_from_text,
 };
 use serde_json::{Map, Value, json};
 
@@ -32,13 +34,33 @@ pub(crate) const TOOLS: &[&str] = &[
     "set_render_style",
     "layered_material_from_text",
     "set_material_layers",
+    "set_object_style",
 ];
 
 pub(crate) fn defs() -> Vec<ToolDef> {
     let styles: Vec<&str> = Style::ALL.iter().map(|s| s.name()).collect();
     let kinds: Vec<&str> = LayerKind::ALL.iter().map(|s| s.name()).collect();
+    let object_styles: Vec<&str> = MaterialStyle::ALL.iter().map(|s| s.name()).collect();
     let masks: Vec<&str> = LayerMask::ALL.iter().map(|s| s.name()).collect();
     vec![
+        ToolDef {
+            name: "set_object_style",
+            description: "Style de rendu PAR OBJET (Trait) : pbr, toon (cel-shading), hatching (hachures), watercolor (aquarelle), ink (encre), ps1 (rétro), painted (peinture). Sur l'entité `id`, ou sur tous les objets 3D avec `all: true` (même scène en plusieurs styles). Mélangeable avec le PBR : objets stylisés et réalistes dans une même scène, et `amount` 0-1 dose le style. Options : `color` (encre / hachures, RGB linéaire), `scale` (finesse des traits 0,1-10), `outline` (contour en mètres, 0 = aucun), `outline_color`. Garde le reste du Material3d ; s'il manque, en crée un qui garde les couleurs du modèle (`keep_model_color`). Un seul undo. Décrire un style en texte : material_from_text (« aquarelle », « encre », « hachures fines »…).",
+            schema: object(
+                json!({
+                    "style": { "type": "string", "enum": object_styles },
+                    "id": { "type": "integer" },
+                    "all": { "type": "boolean" },
+                    "amount": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "scale": { "type": "number", "minimum": 0.1, "maximum": 10 },
+                    "color": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                    "outline": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "outline_color": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+                }),
+                &["style"],
+            ),
+            permission: Permission::Scenes,
+        },
         ToolDef {
             name: "layered_material_from_text",
             description: "Crée un matériau EN COUCHES à partir d'une description libre (FR ou EN), une couche par segment séparé par une virgule : « voiture rouge vernie, rouillée sur le bas, couverte de poussière », « métal, peinture verte écaillée sur les bords », « pierre, neige sur le dessus ». Couches : vernis, rouille, poussière, neige, peinture écaillée, mouillé, boue ; masques : sur le bas, sur le dessus, sur le haut, sur les bords, par taches, couvert de ; quantités : un peu, très. Avec `id`, pose le Material3d sur l'entité (annulable). Vérifiez ensuite avec `screenshot`.",
@@ -134,6 +156,15 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             permission: Permission::Scenes,
         },
     ]
+}
+
+/// Matériau qui n'ajoute qu'un style : couleurs, métal et rugosité du modèle gardés.
+fn style_only() -> Material3d {
+    Material3d {
+        base_color: [1.0; 4],
+        keep_model_color: true,
+        ..Material3d::default()
+    }
 }
 
 fn words_report(recognized: &[String], ignored: &[String]) -> String {
@@ -258,6 +289,98 @@ impl ToolContext<'_> {
         Ok((
             vec![json_text(&json!({ "id": id, "material": value }))],
             format!("{count} couche(s) posée(s) sur l'entité {id}"),
+        ))
+    }
+
+    fn set_object_style(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let style = MaterialStyle::parse(arg_str(args, "style")?)?;
+        let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
+        let id = args.get("id").and_then(Value::as_u64);
+        let num = |key: &str| args.get(key).and_then(Value::as_f64).map(|v| v as f32);
+        let rgb = |key: &str| -> Result<Option<[f32; 3]>, String> {
+            args.get(key)
+                .filter(|v| !v.is_null())
+                .map(|v| {
+                    serde_json::from_value::<[f32; 3]>(v.clone())
+                        .map_err(|e| format!("« {key} » doit être [r, g, b] : {e}"))
+                })
+                .transpose()
+        };
+        let (color, outline_color) = (rgb("color")?, rgb("outline_color")?);
+        assign_ids(&mut self.engine.world, &self.engine.registry);
+        let world = &mut self.engine.world;
+        let targets: Vec<(EntityId, Material3d)> = if all {
+            let mut query = world.query::<(
+                bevy_ecs::entity::Entity,
+                &se_ecs::Model3d,
+                Option<&Material3d>,
+            )>();
+            let found: Vec<_> = query.iter(world).map(|(e, _, m)| (e, m.cloned())).collect();
+            found
+                .into_iter()
+                .filter_map(|(e, m)| {
+                    let id = id_of(world, e)?;
+                    Some((id, m.unwrap_or_else(style_only)))
+                })
+                .collect()
+        } else {
+            let id =
+                id.ok_or("indiquez « id » (une entité) ou « all »: true (tous les objets 3D)")?;
+            let entity = entity_by_id(world, EntityId(id)).map_err(|e| e.to_string())?;
+            let tint = world
+                .get::<se_ecs::Model3d>(entity)
+                .map_or([1.0; 4], |m| m.tint);
+            let m = world
+                .get::<Material3d>(entity)
+                .cloned()
+                .unwrap_or(Material3d {
+                    base_color: tint,
+                    ..Material3d::default()
+                });
+            vec![(EntityId(id), m)]
+        };
+        if targets.is_empty() {
+            return Err("aucun objet 3D (Model3d) dans la scène".into());
+        }
+        let mut commands = Vec::with_capacity(targets.len());
+        let mut ids = Vec::with_capacity(targets.len());
+        for (id, mut m) in targets {
+            m.style = style;
+            if let Some(a) = num("amount") {
+                m.style_amount = a;
+            }
+            if let Some(s) = num("scale") {
+                m.style_scale = s;
+            }
+            if let Some(c) = color {
+                m.style_color = c;
+            }
+            if let Some(o) = num("outline") {
+                m.outline = o;
+            }
+            if let Some(c) = outline_color {
+                m.outline_color = c;
+            }
+            m.validate().map_err(|e| format!("entité {} : {e}", id.0))?;
+            commands.push(Command::SetComponent {
+                id,
+                name: "Material3d".into(),
+                value: serde_json::to_value(&m).map_err(|e| e.to_string())?,
+            });
+            ids.push(id.0);
+        }
+        let label = format!("style {} sur {} objet(s)", style.name(), ids.len());
+        self.execute(
+            client,
+            "set_object_style",
+            Command::Batch {
+                label: label.clone(),
+                commands,
+            },
+        )?;
+        Ok((
+            vec![json_text(&json!({ "style": style.name(), "ids": ids }))],
+            label,
         ))
     }
 
@@ -414,6 +537,7 @@ impl ToolContext<'_> {
             "set_render_style" => self.set_render_style(client, args),
             "layered_material_from_text" => self.layered_material_from_text(client, args),
             "set_material_layers" => self.set_material_layers(client, args),
+            "set_object_style" => self.set_object_style(client, args),
             _ => return None,
         })
     }

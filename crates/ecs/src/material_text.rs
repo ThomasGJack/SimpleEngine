@@ -202,8 +202,40 @@ pub fn material_from_text(text: &str) -> Parsed<Material3d> {
                     glow = true;
                     true
                 }
-                "cartoon" | "toon" | "cel" => {
+                "cartoon" | "toon" | "cel" | "manga" | "anime" => {
                     m.style = MaterialStyle::Toon;
+                    true
+                }
+                "hachure" | "hachures" | "hachee" | "hachees" | "crayon" | "croquis"
+                | "hatching" | "hatched" | "pencil" | "sketch" => {
+                    m.style = MaterialStyle::Hatching;
+                    true
+                }
+                "aquarelle" | "lavis" | "watercolor" | "watercolour" => {
+                    m.style = MaterialStyle::Watercolor;
+                    true
+                }
+                "encre" | "ink" | "inked" | "bd" | "comics" => {
+                    m.style = MaterialStyle::Ink;
+                    if m.outline == 0.0 {
+                        m.outline = 0.02;
+                    }
+                    true
+                }
+                "ps1" | "retro" | "psx" | "32bits" => {
+                    m.style = MaterialStyle::Ps1;
+                    true
+                }
+                "peint" | "peinte" | "peinture" | "painted" | "painterly" | "huile" | "oil" => {
+                    m.style = MaterialStyle::Painted;
+                    true
+                }
+                "fin" | "fine" | "fins" | "fines" | "serre" | "serrees" | "dense" => {
+                    m.style_scale = 2.0;
+                    true
+                }
+                "epais" | "epaisse" | "large" | "larges" | "gros" | "bold" | "thick" => {
+                    m.style_scale = 0.5;
                     true
                 }
                 "contour" | "outline" | "outlined" => {

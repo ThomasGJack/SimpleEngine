@@ -41,6 +41,11 @@ struct Override {
     layers: array<vec4<f32>, 8>,
     // x : bas, y : haut du modèle (repère du modèle), pour les masques bas / haut.
     extent: vec4<f32>,
+    // Phase 76 (Trait) — rgb : encre / hachures, w : finesse des traits.
+    ink: vec4<f32>,
+    // x : style (0 aucun, 1 hachures, 2 aquarelle, 3 encre, 4 PS1, 5 peinture),
+    // y : part du style mélangée au PBR, z : 1 = couleur, métal, rugosité du modèle gardés.
+    npr: vec4<f32>,
 };
 
 struct PointLightRaw {
@@ -640,6 +645,85 @@ fn apply_layers(s: ptr<function, Surface>, o: Override, p: vec3<f32>, n: vec3<f3
     return clamp(coat, 0.0, 1.0);
 }
 
+// Phase 76 (Trait) : rendu stylisé par objet, appliqué à la couleur éclairée. `lit` :
+// couleur PBR, `base` : couleur de base, `px` : pixel, `n_dot_v` : bords (silhouettes).
+// Le résultat reste dans l'échelle HDR de la scène (un objet bien éclairé ≈ base × 1,5).
+fn trait_bayer(px: vec2<u32>) -> f32 {
+    let x = px.x & 3u;
+    let y = px.y & 3u;
+    let m = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+    return (m[y * 4u + x] + 0.5) / 16.0;
+}
+
+fn trait_style(lit: vec3<f32>, base: vec3<f32>, o: Override, px: vec2<f32>, p: vec3<f32>, n_dot_v: f32) -> vec3<f32> {
+    let kind = u32(o.npr.x + 0.5);
+    if kind == 0u {
+        return lit;
+    }
+    let scale = max(o.ink.w, 0.1);
+    let ink = o.ink.rgb;
+    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+    // Éclairement relatif (0 = ombre, 1 = plein soleil).
+    let light = clamp(dot(lit, luma) / max(dot(base, luma), 0.02) / 1.5, 0.0, 1.0);
+    let paper = vec3<f32>(0.96, 0.94, 0.88);
+    var styled = lit;
+    switch kind {
+        // Hachures : traits diagonaux, puis croisés, puis serrés quand l'ombre s'épaissit.
+        case 1u: {
+            let period = 7.0 / scale;
+            let wobble = se_noise(vec3<f32>(px * 0.05, 0.0)) * 1.5;
+            let d1 = fract((px.x + px.y + wobble) / period);
+            let d2 = fract((px.x - px.y + wobble) / period);
+            let d3 = fract((px.x + wobble) / (period * 0.5));
+            var h = 0.0;
+            if light < 0.8 {
+                h = max(h, 1.0 - smoothstep(0.0, 0.22, abs(d1 - 0.5) - 0.28));
+            }
+            if light < 0.5 {
+                h = max(h, 1.0 - smoothstep(0.0, 0.22, abs(d2 - 0.5) - 0.28));
+            }
+            if light < 0.25 {
+                h = max(h, 1.0 - smoothstep(0.0, 0.22, abs(d3 - 0.5) - 0.3));
+            }
+            let tinted = mix(paper, base, 0.35);
+            styled = mix(tinted, ink, h * 0.9) * 1.5;
+        }
+        // Aquarelle : lavis clair en quelques valeurs, grain du papier, pigment qui
+        // s'accumule sur les bords.
+        case 2u: {
+            let grain = se_fbm(p * 6.0 * scale) - 0.5;
+            let tone = floor((light + grain * 0.15) * 4.0 + 0.5) / 4.0;
+            var wash = mix(paper, base, 0.55 + 0.35 * (1.0 - tone));
+            wash *= 0.85 + 0.25 * tone + grain * 0.12;
+            let edge = pow(1.0 - n_dot_v, 3.0);
+            wash = mix(wash, base * 0.55, edge * 0.6);
+            styled = wash * 1.5;
+        }
+        // Encre : noir et blanc tranché, ombres en aplat (silhouettes : contour de l'objet).
+        case 3u: {
+            let jitter = (se_noise(vec3<f32>(px * 0.15 * scale, 0.0)) - 0.5) * 0.12;
+            let dark = 1.0 - step(0.42, light + jitter);
+            styled = mix(paper, ink, dark) * 1.5;
+        }
+        // PS1 : couleurs ramenées à quelques niveaux avec un tramage ordonné.
+        case 4u: {
+            let levels = 6.0 * scale;
+            let c = lit / 1.5;
+            let q = floor(c * levels + trait_bayer(vec2<u32>(px))) / levels;
+            styled = max(q, vec3<f32>(0.0)) * 1.5;
+        }
+        // Peinture : touches allongées, couleurs regroupées.
+        case 5u: {
+            let stroke = se_noise(vec3<f32>(px.x * 0.03 * scale, px.y * 0.12 * scale, p.y));
+            let c = lit / 1.5;
+            let q = floor(c * 5.0 + stroke * 0.8) / 5.0;
+            styled = mix(c, q, 0.7) * (0.85 + 0.3 * stroke) * 1.5;
+        }
+        default: {}
+    }
+    return mix(lit, styled, clamp(o.npr.y, 0.0, 1.0));
+}
+
 @fragment
 fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
     return shade(in, front);
@@ -760,6 +844,13 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         s.emissive = o.emissive.rgb;
         s.metallic = o.params.x;
         s.roughness = o.params.y;
+        if o.npr.z > 0.5 {
+            // Phase 76 : couleur, métal et rugosité du modèle gardés (style seul).
+            s.base_color = color * material.base_color;
+            s.emissive = material.emissive.rgb;
+            s.metallic = clamp(material.params.x, 0.0, 1.0);
+            s.roughness = material.params.y;
+        }
         s.opacity = o.params.z;
         ior = o.params.w;
         shading = u32(o.emissive.w + 0.5);
@@ -775,7 +866,11 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     n = normalize(s.normal);
     base = s.base_color;
     if shading == 5u {
-        return scene_out(base.rgb + s.emissive, base.a, n, roughness);
+        var flat_color = base.rgb + s.emissive;
+        if in.material_index > 0u {
+            flat_color = trait_style(flat_color * 1.5, base.rgb, overrides[in.material_index], in.clip.xy, in.local_pos, 1.0) / 1.5;
+        }
+        return scene_out(flat_color, base.a, n, roughness);
     }
 
     // Neige accumulée (phase 22) : les surfaces tournées vers le ciel blanchissent.
@@ -938,6 +1033,9 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
             * 0.04 / (4.0 * n_dot_v * n_dot_l_coat + 1e-4);
         color = color * (1.0 - fc) + coat_env * fc
             + vec3<f32>(coat_spec * coat) * n_dot_l_coat * shadow * scene.light_color.rgb;
+    }
+    if in.material_index > 0u {
+        color = trait_style(color, base.rgb, overrides[in.material_index], in.clip.xy, in.local_pos, n_dot_v);
     }
     return scene_out(color, base.a, n, roughness);
 }

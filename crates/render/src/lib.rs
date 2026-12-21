@@ -50,7 +50,7 @@ pub use three::{
     FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
     MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
     MAX_SURFACE_LAYERS, MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData,
-    ModelData, ModelId, ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData,
+    ModelData, ModelId, ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, NprStyle,
     ParticleParams, ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality, ReflectionProbe,
     Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId,
     ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao,
