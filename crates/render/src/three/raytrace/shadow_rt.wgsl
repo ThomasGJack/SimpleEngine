@@ -1,14 +1,44 @@
 // Phase 24 : ombre du soleil par requête de rayon (TLAS de la scène, groupe 0, liaison 12).
+// Phase 104 : ombres douces — rayons tirés dans le cône du disque solaire (liaison 30 :
+// x = tangente du demi-angle, y = rayons par pixel, z = numéro d'image), le TAA et le
+// temps lissent la pénombre.
 @group(0) @binding(12) var tlas: acceleration_structure;
+@group(0) @binding(30) var<uniform> rt_shadow_params: vec4<f32>;
 
-fn rt_shadow(p: vec3<f32>, n_dot_l: f32) -> f32 {
-    let dir = -normalize(scene.light_dir.xyz);
-    // Départ décollé de la surface (plus sur les faces rasantes) : pas d'auto-ombrage.
-    let origin = p + dir * (0.02 + 0.08 * (1.0 - clamp(n_dot_l, 0.0, 1.0)));
+// Un rayon d'ombre : 1 si la lumière passe (fonction à part : la requête de rayon reste
+// hors de la boucle, ce que certains pilotes exigent).
+fn rt_shadow_ray(origin: vec3<f32>, d: vec3<f32>) -> f32 {
     var rq: ray_query;
     // 4 = s'arrêter au premier obstacle trouvé.
-    rayQueryInitialize(&rq, tlas, RayDesc(4u, 0xFFu, 0.001, 2000.0, origin, dir));
+    rayQueryInitialize(&rq, tlas, RayDesc(4u, 0xFFu, 0.001, 2000.0, origin, d));
     rayQueryProceed(&rq);
     let hit = rayQueryGetCommittedIntersection(&rq);
     return select(1.0, 0.0, hit.kind != RAY_QUERY_INTERSECTION_NONE);
+}
+
+fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> f32 {
+    let dir = -normalize(scene.light_dir.xyz);
+    // Départ décollé de la surface (plus sur les faces rasantes) : pas d'auto-ombrage.
+    let origin = p + dir * (0.02 + 0.08 * (1.0 - clamp(n_dot_l, 0.0, 1.0)));
+    let cone = rt_shadow_params.x;
+    let count = max(u32(rt_shadow_params.y), 1u);
+    let t = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(dir.x) > 0.9);
+    let b1 = normalize(cross(dir, t));
+    let b2 = cross(dir, b1);
+    // Bruit entrelacé par pixel, tourné à chaque image (golden ratio).
+    let noise = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    let spin = fract(noise + rt_shadow_params.z * 0.618034);
+    var lit = 0.0;
+    for (var i = 0u; i < count; i++) {
+        var d = dir;
+        if cone > 0.0 {
+            // Disque de Vogel : échantillons bien répartis dans le cône.
+            let k = (f32(i) + 0.5) / f32(count);
+            let r = sqrt(fract(k + noise * 0.37)) * cone;
+            let a = 6.2831853 * fract(f32(i) * 0.618034 + spin);
+            d = normalize(dir + (b1 * cos(a) + b2 * sin(a)) * r);
+        }
+        lit += rt_shadow_ray(origin, d);
+    }
+    return lit / f32(count);
 }

@@ -61,8 +61,7 @@ fn apply_lut(c: vec3<f32>) -> vec3<f32> {
     return mix(c0, c1, b - b0);
 }
 
-@fragment
-fn fs_composite(in: FsIn) -> @location(0) vec4<f32> {
+fn composite(in: FsIn) -> vec4<f32> {
     var color: vec3<f32>;
     let ca = post.fx.w;
     if ca > 0.0 {
@@ -115,4 +114,15 @@ fn fs_composite(in: FsIn) -> @location(0) vec4<f32> {
         alpha = textureSampleLevel(src_tex, point_sampler, in.uv, 0.0).a;
     }
     return vec4<f32>(clamp(g, vec3<f32>(0.0), vec3<f32>(1.0)), alpha);
+}
+
+@fragment
+fn fs_composite(in: FsIn) -> @location(0) vec4<f32> {
+    return composite(in);
+}
+
+// Phase 96 : même passe, écrite directement dans la cible (passe finale fusionnée).
+@fragment
+fn fs_composite_out(in: FsIn) -> @location(0) vec4<f32> {
+    return encode_out(composite(in));
 }

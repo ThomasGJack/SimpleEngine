@@ -11,6 +11,7 @@
 //! Phase 33 : foules ([`CrowdSettings`], [`CrowdPriority`], [`CrowdOutfit`], [`CrowdStats`]).
 //! Phase 21 : [`ScatterField`] (champ d'occurrences massif : forêt d'un million d'arbres
 //! en un seul composant).
+//! Phase 72 : [`Maille`] (modèle à géométrie virtualisée, LOD continu).
 //! Phase 25 : composants 2D avancés ([`Light2d`], [`Occluder2d`], [`Tilemap`],
 //! [`ParallaxLayer`], [`Weather2d`], [`PixelStyle`], [`Billboard`]…).
 //!
@@ -32,6 +33,7 @@ mod environment;
 mod error;
 mod layers;
 mod lights;
+mod maille;
 mod material;
 mod material_text;
 mod registry;
@@ -48,8 +50,8 @@ pub use components2d::{
 };
 pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, Transform3d};
 pub use crowd::{
-    CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdOutfit, CrowdPriority, CrowdPriorityLevel,
-    CrowdSettings, CrowdStats,
+    CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
+    CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
 };
 pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
@@ -57,18 +59,20 @@ pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
 pub use lights::{PointLight, ReflectionProbe};
+pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d,
-    MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, RayTracing,
-    RenderStyle, Shading, Style, Upscaler,
+    MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, PresentMode,
+    RayTracing, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
-pub use registry::{ComponentRegistry, SerializedComponents};
+pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
-    AntiAliasingMode, BloomOverride, ColorGradingOverride, ContactShadowsOverride,
-    DepthOfFieldOverride, ExposureOverride, GiOverride, LueurModeOption, LueurOverride,
-    MotionBlurOverride, ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings,
-    ShadowFilterMode, ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride,
+    AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
+    CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
+    LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride,
+    ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode,
+    ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride, StreamingOverride,
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;

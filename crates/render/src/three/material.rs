@@ -210,6 +210,15 @@ impl MaterialOverride {
     pub fn is_transparent(&self) -> bool {
         self.shading == ShadingModel::Glass || self.base_color[3] < 0.999
     }
+
+    /// Couches (phase 74) ou style par objet (phase 76) : l'aspect ne tient pas dans une
+    /// seule couleur, l'objet n'est donc jamais fusionné dans un HLOD (phase 92).
+    #[must_use]
+    pub fn has_layers_or_style(&self) -> bool {
+        self.keep_model_color
+            || self.npr != NprStyle::None
+            || self.layers.iter().any(Option::is_some)
+    }
 }
 
 /// Matériau d'instance tel que lu par `pbr.wgsl` (`Override`).

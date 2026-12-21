@@ -79,9 +79,9 @@ pub fn save_brain(root: &Path, rel: &str, spec: &mut BrainSpec, net: &Network) -
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
     }
-    std::fs::write(&path, text).map_err(|e| io(&path, e))?;
+    se_core::write_atomic(&path, text).map_err(|e| io(&path, e))?;
     let wpath = path.with_file_name(&spec.weights);
-    std::fs::write(&wpath, bytes).map_err(|e| io(&wpath, e))
+    se_core::write_atomic(&wpath, bytes).map_err(|e| io(&wpath, e))
 }
 
 /// Charge `root/rel` : description, poids, empreinte et forme vérifiées.

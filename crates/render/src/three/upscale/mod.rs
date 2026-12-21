@@ -19,6 +19,10 @@ pub enum UpscaleMode {
     /// AMD FidelityFX Super Resolution 1 : EASU (agrandissement attentif aux contours) puis
     /// RCAS (affûtage adaptatif au contraste).
     Fsr1,
+    /// Phase 96 : upscaling temporel maison (TAAU) : la TAA accumule les images décalées
+    /// d'une scène rendue plus petite et sort directement à la taille de l'écran. Active la
+    /// TAA ; plus fidèle que FSR 1 au même rapport, surtout de 50 à 67 %.
+    Temporal,
 }
 
 /// Réglage de l'agrandissement pour une image.
@@ -44,6 +48,16 @@ impl Default for Upscaling {
 impl Upscaling {
     /// Échelle minimale acceptée.
     pub const MIN_SCALE: f32 = 0.25;
+
+    /// Upscaling temporel (TAAU) à l'échelle donnée (phase 96).
+    #[must_use]
+    pub fn temporal(scale: f32) -> Self {
+        Self {
+            mode: UpscaleMode::Temporal,
+            scale,
+            ..Self::default()
+        }
+    }
 
     /// FSR 1 à l'échelle donnée.
     #[must_use]

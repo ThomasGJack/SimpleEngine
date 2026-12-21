@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use glam::{Mat4, Vec3};
 
+use super::budget::far_update_period;
 use super::camera::Camera3d;
 use super::post::{HDR_FORMAT, NORMAL_FORMAT};
 use crate::GpuContext;
@@ -274,6 +275,10 @@ pub struct EffectsRenderer {
     style_pipeline: wgpu::RenderPipeline,
     style_layout: wgpu::BindGroupLayout,
     style_buffer: wgpu::Buffer,
+    /// Phase 94 : distance au-delà de laquelle les émetteurs sont simulés moins souvent.
+    far_update: f32,
+    /// Phase 94 : simulations d'émetteurs sautées à la dernière image (trop loin).
+    far_skipped: u32,
 }
 
 fn layout_entry(
@@ -619,6 +624,8 @@ impl EffectsRenderer {
             camera_group,
             emitters: HashMap::new(),
             order: Vec::new(),
+            far_update: 0.0,
+            far_skipped: 0,
             decal_layout,
             decal_scene,
             decal_buffer,
@@ -719,6 +726,21 @@ impl EffectsRenderer {
         }
     }
 
+    /// Phase 94 : émetteurs au-delà de `distance` m simulés moins souvent (0 = jamais).
+    pub fn set_far_update(&mut self, distance: f32) {
+        self.far_update = if distance.is_finite() {
+            distance.max(0.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// Phase 94 : simulations d'émetteurs lointains sautées à la dernière image.
+    #[must_use]
+    pub fn far_skipped(&self) -> u32 {
+        self.far_skipped
+    }
+
     /// Simule les particules jusqu'à `time` (secondes) et prépare les décals.
     pub fn prepare(
         &mut self,
@@ -747,6 +769,7 @@ impl EffectsRenderer {
         self.emitters
             .retain(|key, _| particles.iter().any(|p| p.key == *key));
         self.order.clear();
+        self.far_skipped = 0;
         for system in particles {
             let recreate = self.emitters.get(&system.key).is_none_or(|e| {
                 e.params.max_particles != system.params.max_particles || time < e.last_time
@@ -761,6 +784,17 @@ impl EffectsRenderer {
             let Some(emitter) = self.emitters.get_mut(&system.key) else {
                 continue;
             };
+            // Phase 94 : émetteur lointain simulé à 15 Hz puis 7,5 Hz (pas de temps cumulé).
+            if !recreate && self.far_update > 0.0 {
+                let distance = camera.position.distance(system.transform.w_axis.truncate());
+                let period = far_update_period(distance, self.far_update);
+                if period > 0.0 && time >= emitter.last_time && time - emitter.last_time < period {
+                    emitter.params = system.params;
+                    self.far_skipped += 1;
+                    self.order.push(system.key);
+                    continue;
+                }
+            }
             emitter.params = system.params;
             let dt = (time - emitter.last_time).clamp(0.0, 0.25);
             emitter.last_time = time;

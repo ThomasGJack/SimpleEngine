@@ -11,44 +11,63 @@
 //!
 //! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
 //! contact, GI temps réel par sondes, sonde de réflexion et cycle jour / nuit.
+//! Phase 71 : Myriade, milliers de lumières ombrées ([`MyriadeStats`], réglages [`Myriade`]).
 //! Phase 70 : Lueur, éclairage global dynamique ([`LueurStats`], réglages [`Lueur`]).
+//! Phase 91 : Tamis, objets écartés avant le dessin ([`Culling`], [`RenderProfile`]).
+//! Phase 94 : modèles en mémoire vidéo sous budget ([`Streaming`], [`StreamingStats`]),
+//! budget de temps par image ([`FrameBudget`], [`BudgetStats`]).
+//! Phase 92 : niveaux de détail générés au chargement ([`build_lods`], [`simplify_mesh`]).
+//! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
+mod budget;
 mod builtin;
 mod camera;
 mod crowd;
 mod crowd_gpu;
+mod cull;
 mod effects;
+mod hlod;
 mod light;
 mod lighting;
 mod lights_gpu;
 mod lueur;
+mod maille;
 mod massive;
 mod material;
 mod model;
+mod myriade;
 mod nature;
+mod occlusion;
 mod post;
+mod profile;
 mod raytrace;
 mod renderer;
+mod residency;
+mod shadow_cache;
+mod simplify;
 mod upscale;
 mod vitrail;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
+pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
 pub use builtin::BUILTIN_MODELS;
 pub use camera::Camera3d;
 pub use crowd::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
     CrowdModelId, CrowdPlanner, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, PlannedInstance, impostor_fade, joint_names,
-    quantize_time, select_level,
+    look_slot_of, pack_look_color, quantize_time, select_level,
 };
 pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
+pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 pub use effects::{
     DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
     StyleMode, StyleSettings,
 };
+pub use hlod::{HLOD_CELL, hlod_cell};
 pub use light::DirectionalLight;
 pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
@@ -57,6 +76,11 @@ pub use lighting::{
 pub use lueur::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, LueurCascade, LueurLayout, LueurStats, MeshField,
+};
+pub use maille::{
+    CLUSTER_TRIANGLES, MAX_LEVELS, MailleCluster, MailleInstance, MailleLevel, MailleMesh,
+    MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
+    projected_error, rock_mesh,
 };
 pub use massive::{
     FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
@@ -67,18 +91,30 @@ pub use material::{
     SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
 };
 pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
+pub use myriade::{
+    CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
+    MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, MyriadeStats, build_clusters,
+    cluster_index, depth_slice,
+};
 pub use nature::{
     FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
     sun_transmittance,
 };
 pub use post::{
-    AntiAliasing, Bloom, ColorGrading, ContactShadows, DepthOfField, EFFECT_NAMES, Exposure, Gi,
-    Lueur, LueurMode, MotionBlur, PostSettings, Quality, Reflections, ShadowFilter, Shadows,
-    SimpleEffect, Ssao, Ssr, Tonemap, Transparency, TransparencyMode, Vignette,
+    AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
+    EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
+    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
+    Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
-pub use raytrace::PathTraceSettings;
+pub use profile::{PassTime, RenderProfile};
+pub use raytrace::{PathTraceSettings, RayTracingStats};
 pub use renderer::{
     AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
 };
+pub use residency::{
+    MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,
+    StreamingStats, half_image, image_pyramid,
+};
+pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
 pub use vitrail::VitrailStats;

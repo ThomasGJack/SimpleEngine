@@ -173,6 +173,7 @@ pub fn upscaling(
         se_ecs::Upscaler::Off => se_render::UpscaleMode::Off,
         se_ecs::Upscaler::Bilinear => se_render::UpscaleMode::Bilinear,
         se_ecs::Upscaler::Fsr => se_render::UpscaleMode::Fsr1,
+        se_ecs::Upscaler::Temporal => se_render::UpscaleMode::Temporal,
     };
     se_render::Upscaling {
         mode,

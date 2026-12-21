@@ -17,6 +17,9 @@
 //!   --demo-spin       fait tourner la scène (montre l'interpolation)
 //!   --seconds N       ferme la fenêtre après N secondes
 //!   --filter nearest|linear, --no-vsync, --assets DOSSIER
+//!   --fps-limit N     limite d'images par seconde (0 = aucune ; phase 97)
+//!   --present MODE    vsync (défaut), fast (mailbox) ou immediate (phase 97)
+//!   --latency N       images en attente d'affichage au plus, 1 à 3 (défaut 2 ; phase 97)
 //!   --scripts DOSSIER scripts Luau (défaut : <assets>/scripts s'il existe), rechargés à chaud
 //!   --mcp             serveur MCP HTTP sur 127.0.0.1 (jeton dans la configuration)
 //!   --mcp-config F    configuration MCP (défaut : .simpleengine/mcp.toml, créée au besoin)
@@ -36,6 +39,8 @@
 //!   --pak FICHIER     lance le jeu d'une archive .sepak (défaut : data.sepak à côté de l'exe)
 //!   --project F       lance le jeu d'un fichier .seproj (développement)
 //!   --achievement ID  débloque un succès au lancement (test de l'intégration Steam)
+//!   --deck            simule un Steam Deck : profil 1280×800, manette d'abord (sur un vrai
+//!                     Deck, détecté tout seul, la fenêtre passe en plein écran)
 //! ```
 //!
 //! Sans scène ni option, un `data.sepak` placé à côté de l'exécutable est lancé : c'est la
@@ -54,6 +59,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+#[cfg(feature = "mcp")]
 use client::capture::Capturer;
 use client::console::Console;
 use client::demo::spin_scene;
@@ -65,10 +71,11 @@ use glam::Vec2;
 use se_assets::{AssetEvent, AssetServer, AssetStreamer, StreamerConfig, SyncReport, ZoneSet};
 use se_command::{CommandHistory, CommandSource, assign_ids};
 use se_core::{DEFAULT_TICK_RATE, ENGINE_NAME, Engine, HeadlessOptions, run_headless};
-use se_mcp::{McpConfig, McpLog, McpServer, RunState, client_config_snippet};
+#[cfg(feature = "mcp")]
+use se_mcp::{McpConfig, McpLog, McpServer, RunState, TOKEN_PLACEHOLDER, client_config_hint};
 use se_physics::{PhysicsConfig, add_physics_systems, register_physics_components};
 use se_pixel::{AnimLibrary, animate_sprites, register_pixel_components};
-use se_platform::{Platform, Startup};
+use se_platform::{DeviceProfile, Platform, PlatformConfig, Startup};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
 use se_resources::{ResourceManager, Side};
 use se_script::{ScriptHost, register_script_component, run_scripts};
@@ -77,7 +84,7 @@ use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
-use winit::window::{Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowId};
 
 /// Intervalle de vérification des images modifiées sur le disque.
 const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
@@ -86,7 +93,8 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
-                            --project, --achievement, --ui";
+                            --project, --achievement, --ui, --mods, --no-mods, --fps-limit, \
+                            --present, --latency, --profile, --depot, --modpack, --mods-update, --portal, --install, --workshop-publish";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -113,6 +121,8 @@ struct Options {
     seconds: Option<f64>,
     filter: TextureFilter,
     vsync: bool,
+    /// Rythme des images (phase 97) : `--fps-limit`, `--present`, `--latency`.
+    pacing: client::pacing::PacingOptions,
     scripts: Option<PathBuf>,
     resources: Option<PathBuf>,
     mcp: bool,
@@ -128,7 +138,23 @@ struct Options {
     scene_explicit: bool,
     pak: Option<PathBuf>,
     project: Option<PathBuf>,
+    /// Phase 86 : dossier des mods (défaut : `mods/` à côté de l'exe).
+    mods: Option<PathBuf>,
+    /// Lance le jeu sans aucun mod.
+    no_mods: bool,
+    /// Phase 89 : profil de mods, dépôt, modpack (code court) et mise à jour.
+    profile: Option<String>,
+    depot: Option<PathBuf>,
+    modpack: Option<String>,
+    mods_update: bool,
+    /// Phase 90 : portail de mods et mod à installer depuis lui.
+    portal: Option<String>,
+    install: Option<String>,
+    /// Greffe : archive `.semod` à publier sur le Steam Workshop (puis quitter).
+    workshop_publish: Option<PathBuf>,
     achievement: Option<String>,
+    /// Phase 61 : simule un Steam Deck (`--deck`).
+    deck: bool,
     /// Écran d'UI en jeu ouvert au démarrage (`assets/ui/<nom>.seui`).
     ui: Option<String>,
     /// Jeu résolu (archive ou projet) : titre, Steam, réglages du joueur.
@@ -157,6 +183,7 @@ impl Options {
             seconds: None,
             filter: TextureFilter::Nearest,
             vsync: true,
+            pacing: client::pacing::PacingOptions::default(),
             scripts: None,
             resources: None,
             mcp: false,
@@ -172,7 +199,17 @@ impl Options {
             scene_explicit: false,
             pak: None,
             project: None,
+            mods: None,
+            no_mods: false,
+            profile: None,
+            depot: None,
+            modpack: None,
+            mods_update: false,
+            portal: None,
+            install: None,
+            workshop_publish: None,
             achievement: None,
+            deck: false,
             ui: None,
             game: None,
         };
@@ -196,6 +233,13 @@ impl Options {
                     options.filter_explicit = true;
                 }
                 "--no-vsync" => options.vsync = false,
+                "--fps-limit" | "--present" | "--latency" => {
+                    let value = args.next();
+                    options
+                        .pacing
+                        .parse_flag(&arg, value.as_deref())
+                        .map_err(anyhow::Error::msg)?;
+                }
                 "--assets" => {
                     options.assets =
                         Some(args.next().context("--assets attend un dossier")?.into());
@@ -257,10 +301,38 @@ impl Options {
                 "--pak" => {
                     options.pak = Some(args.next().context("--pak attend un fichier")?.into());
                 }
+                "--mods" => {
+                    options.mods = Some(args.next().context("--mods attend un dossier")?.into());
+                }
+                "--no-mods" => options.no_mods = true,
+                "--profile" => {
+                    options.profile = Some(args.next().context("--profile attend un nom")?);
+                }
+                "--depot" => {
+                    options.depot = Some(args.next().context("--depot attend un dossier")?.into());
+                }
+                "--modpack" => {
+                    options.modpack = Some(args.next().context("--modpack attend un code court")?);
+                }
+                "--mods-update" => options.mods_update = true,
+                "--portal" => {
+                    options.portal = Some(args.next().context("--portal attend une URL")?);
+                }
+                "--install" => {
+                    options.install = Some(args.next().context("--install attend un id de mod")?);
+                }
+                "--workshop-publish" => {
+                    options.workshop_publish = Some(
+                        args.next()
+                            .context("--workshop-publish attend une archive .semod")?
+                            .into(),
+                    );
+                }
                 "--project" => {
                     options.project =
                         Some(args.next().context("--project attend un fichier")?.into());
                 }
+                "--deck" => options.deck = true,
                 "--achievement" => {
                     options.achievement =
                         Some(args.next().context("--achievement attend un identifiant")?);
@@ -294,7 +366,32 @@ impl Options {
         } else {
             None
         };
-        if let Some(game) = game {
+        if let Some(mut game) = game {
+            // Phase 86 : mods posés sur le jeu (le .sepak reste intact).
+            if !self.no_mods {
+                // Phase 89 : un profil (ou un modpack, une mise à jour) choisit le dossier.
+                if self.mods.is_none()
+                    && (self.profile.is_some()
+                        || self.modpack.is_some()
+                        || self.mods_update
+                        || self.install.is_some())
+                {
+                    let (dir, lines) = game.prepare_profile(
+                        self.profile.as_deref(),
+                        self.depot.as_deref(),
+                        self.modpack.as_deref(),
+                        self.mods_update,
+                        self.portal.as_deref().zip(self.install.as_deref()),
+                    )?;
+                    for line in lines {
+                        say!("{line}");
+                    }
+                    self.mods = Some(dir);
+                }
+                for line in game.apply_mods(self.mods.as_deref())? {
+                    say!("{line}");
+                }
+            }
             if !self.scene_explicit {
                 self.scene.clone_from(&game.scene);
             }
@@ -320,16 +417,43 @@ impl Options {
     }
 }
 
-/// Services de plateforme (Steam ou local) du jeu lancé ; `None` sans projet.
+/// Services de plateforme (Steam ou local) : ceux du jeu lancé, ou un mode local de
+/// développement sans projet. Ressource du monde (scripts, MCP).
 /// Renvoie `Err(())` si Steam relance le jeu (quitter tout de suite).
-fn start_platform(options: &mut Options) -> Result<Option<Platform>, ()> {
-    let Some(game) = &options.game else {
-        return Ok(None);
-    };
-    let (mut platform, startup) = Platform::init(&game.platform_config());
+fn start_platform(options: &mut Options) -> Result<Platform, ()> {
+    let config = options.game.as_ref().map_or_else(
+        || PlatformConfig {
+            game: "developpement".to_owned(),
+            steam_app_id: None,
+            require_steam: false,
+            local_dir: None,
+        },
+        GameSource::platform_config,
+    );
+    let (mut platform, startup) = Platform::init(&config);
     say!("plateforme : {}", platform.status());
     if startup == Startup::RestartingThroughSteam {
         return Err(());
+    }
+    if options.deck && !platform.device().steam_deck {
+        let mut device = platform.device().clone();
+        device.steam_deck = true;
+        device.reason = "option --deck (simulation)".to_owned();
+        platform.set_device(device);
+    }
+    let profile = platform.profile();
+    say!(
+        "appareil : {} ({}) ; profil {} {}×{}, texte ≥ {}×, rendu « {} »",
+        platform.device().os.name(),
+        platform.device().reason,
+        profile.name,
+        profile.width,
+        profile.height,
+        profile.min_text_scale,
+        profile.render_preset
+    );
+    if options.game.is_none() {
+        return Ok(platform);
     }
     match platform.read_settings(SETTINGS_FILE) {
         Ok(Some(data)) => match PlayerSettings::from_bytes(&data) {
@@ -347,6 +471,19 @@ fn start_platform(options: &mut Options) -> Result<Option<Platform>, ()> {
         Ok(None) => {}
         Err(e) => say!("réglages illisibles : {e}"),
     }
+    // Greffe : objets du Steam Workshop (ou du Workshop local) installés dans le profil actif.
+    if let Some(game) = &options.game
+        && game.project.mods.enabled
+    {
+        sync_workshop(&platform, &game.project.executable_name());
+    }
+    if let Some(archive) = &options.workshop_publish {
+        match publish_workshop(&platform, archive) {
+            Ok(line) => say!("{line}"),
+            Err(e) => say!("Workshop : {e:#}"),
+        }
+        return Err(());
+    }
     if let Some(id) = &options.achievement {
         match platform.unlock_achievement(id) {
             Ok(true) => say!("succès « {id} » débloqué"),
@@ -354,12 +491,81 @@ fn start_platform(options: &mut Options) -> Result<Option<Platform>, ()> {
             Err(e) => say!("succès « {id} » : {e}"),
         }
     }
-    Ok(Some(platform))
+    Ok(platform)
+}
+
+/// Greffe : installe dans le profil actif les mods signés du Steam Workshop (Workshop local
+/// sans Steam). Les mods se chargent au démarrage : un nouveau mod compte au lancement suivant.
+fn sync_workshop(platform: &Platform, exe: &str) {
+    let items: Vec<(u64, PathBuf)> = platform
+        .workshop_items()
+        .into_iter()
+        .map(|i| (i.id, i.folder))
+        .collect();
+    if items.is_empty() {
+        return;
+    }
+    let profiles = se_mods::Profiles::new(&se_platform::paths::user_data_dir(exe));
+    match profiles.active() {
+        Ok(profile) => {
+            let journal = profile.sync_workshop(&items);
+            for line in &journal {
+                say!("{line}");
+            }
+            if journal.iter().any(|l| l.ends_with("installé")) {
+                say!("Workshop : nouveaux mods pris en compte au prochain lancement");
+            }
+        }
+        Err(e) => say!("Workshop : profil de mods illisible : {e}"),
+    }
+}
+
+/// Greffe : publie une archive `.semod` signée sur le Workshop (titre, description et tags
+/// lus dans son manifeste).
+fn publish_workshop(platform: &Platform, archive: &Path) -> Result<String> {
+    let staging = std::env::temp_dir().join(format!("se_workshop_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&staging);
+    let pkg = se_mods::ModPackage::open(archive, &staging.join("cache"))?;
+    if !matches!(pkg.signature, se_mods::SignatureState::Signed(_)) {
+        anyhow::bail!(
+            "{} n'est pas signé : signer le mod (mod_publish ou sign_mod) avant de le publier",
+            archive.display()
+        );
+    }
+    let content = staging.join("contenu");
+    std::fs::create_dir_all(&content)?;
+    let name = archive.file_name().context("archive sans nom de fichier")?;
+    std::fs::copy(archive, content.join(name))?;
+    let m = &pkg.manifest;
+    let meta = se_platform::WorkshopMeta {
+        title: m.name.clone(),
+        description: m.description.clone(),
+        tags: m.tags.clone(),
+        change_note: format!("{} {}", m.id, m.mod_version),
+        ..se_platform::WorkshopMeta::default()
+    };
+    let id = platform.workshop_publish(&content, &meta, None)?;
+    let _ = std::fs::remove_dir_all(&staging);
+    Ok(format!(
+        "Workshop{} : {} {} publié (objet {id})",
+        if platform.workshop_is_steam() {
+            ""
+        } else {
+            " local"
+        },
+        m.id,
+        m.mod_version
+    ))
 }
 
 /// Sauvegarde les réglages du joueur (Steam Cloud si actif).
-fn save_player_settings(platform: Option<&Platform>, filter: TextureFilter, vsync: bool) {
-    let Some(platform) = platform else {
+fn save_player_settings(
+    platform: Option<&Platform>,
+    has_game: bool,
+    filter: TextureFilter,
+    vsync: bool,
+) {
+    let Some(platform) = platform.filter(|_| has_game) else {
         return;
     };
     let settings = PlayerSettings {
@@ -403,7 +609,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .insert_non_send(client::cloth_view::ClothSystem::new(asset_root(options)));
     se_audio::register_audio_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
-    se_mcp::install_populate(&mut engine)?;
+    se_nav::install_nav(&mut engine)?;
+    se_populate::register_populate_components(&mut engine.registry)?;
     // Phase 69 : mini IA (cerveaux, mini vies, dialogues) avant l'hôte de scripts. Les
     // cerveaux sont relatifs aux ressources, les modèles de dialogue aux assets.
     let brain_root = options
@@ -417,6 +624,10 @@ fn build_engine(options: &Options) -> Result<Engine> {
     engine
         .world
         .insert_resource(AnimLibrary::new(asset_root(options)));
+    // Phase 63 : profileur (outils MCP profile_start, get_profile, gpu_timings…).
+    engine
+        .world
+        .insert_resource(se_debug::ProfilerHandle::default());
     engine.add_fixed_systems(animate_sprites);
     // Gameplay prêt à l'emploi (phases 48+) : définitions lues dans les ressources.
     let data_root = options
@@ -462,6 +673,12 @@ fn build_engine(options: &Options) -> Result<Engine> {
             );
             engine.world.insert_non_send(host);
             engine.add_fixed_systems(run_scripts);
+        }
+    }
+    // Phase 87 : scripts Luau des mods, après ceux du jeu.
+    if let Some(game) = &options.game {
+        for line in game.start_mod_scripts(&mut engine)? {
+            say!("{line}");
         }
     }
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
@@ -550,11 +767,24 @@ fn start_mcp(
     if !options.mcp && options.mcp_stdio.is_none() {
         return Ok(None);
     }
-    if cfg!(not(feature = "mcp")) {
+    #[cfg(not(feature = "mcp"))]
+    {
+        let _ = (with_capture, asset_server);
         bail!(
             "ce runtime est compilé sans MCP (build de distribution) ; utiliser `cargo run -p client`"
         );
     }
+    #[cfg(feature = "mcp")]
+    start_mcp_server(options, with_capture, asset_server)
+}
+
+/// Démarre vraiment le serveur MCP (build de développement).
+#[cfg(feature = "mcp")]
+fn start_mcp_server(
+    options: &Options,
+    with_capture: bool,
+    asset_server: &mut Option<AssetServer>,
+) -> Result<Option<McpRuntime>> {
     let mut config = McpConfig::load_or_create(&options.mcp_config)?;
     if let Some(port) = options.mcp_port {
         config.port = port;
@@ -570,9 +800,12 @@ fn start_mcp(
             options.mcp_config.display()
         );
         if let Some(client) = config.clients.first() {
+            // Jamais le jeton en clair : la console peut finir dans des journaux.
             say!(
-                "MCP : pour Claude Code → {}",
-                client_config_snippet("claude-code", &url, &client.token).trim()
+                "MCP : pour Claude Code → {} ({TOKEN_PLACEHOLDER} : jeton du client « {} » dans « {} »)",
+                client_config_hint("claude-code", &url).trim(),
+                client.name,
+                options.mcp_config.display()
             );
         }
     } else {
@@ -691,11 +924,12 @@ fn run_headless_mcp(
 }
 
 fn run_without_window(options: &mut Options) -> Result<()> {
-    let Ok(_platform) = start_platform(options) else {
+    let Ok(platform) = start_platform(options) else {
         return Ok(());
     };
     let options = &*options;
     let mut engine = build_engine(options)?;
+    engine.world.insert_resource(platform);
     let mut asset_server = start_asset_server(options)?;
     let streamer = start_streamer(options)?;
     if let Some(mut mcp) = start_mcp(options, true, &mut asset_server)? {
@@ -742,6 +976,8 @@ struct App {
     /// Phase 43 : textes `UiLabel` par-dessus la scène.
     hud: client::hud::Hud,
     last_frame: Instant,
+    /// Rythme des images (phase 97) : présentation, limiteur, statistiques de cadence.
+    pacing: client::pacing::Pacing,
     started: Instant,
     fps_window: Instant,
     fps_frames: u32,
@@ -760,11 +996,12 @@ struct App {
     paused: bool,
     last_reload_check: Instant,
     modifiers: ModifiersState,
-    platform: Option<Platform>,
     /// Actions, audio et traductions des scripts (phase 7).
     game_io: client::game_io::GameIo,
     /// UI en jeu (écrans `.seui`, phase 56).
     game_ui: Option<client::game_ui::GameUi>,
+    /// Greffe : navigateur de mods en jeu (ouvert par l'action « mods »).
+    mod_browser: Option<client::mod_browser::ModBrowser>,
     cursor: Option<Vec2>,
     cursor_moved: bool,
     click: bool,
@@ -793,7 +1030,6 @@ impl App {
         mcp: Option<McpRuntime>,
         streamer: Option<(AssetStreamer, SyncReport)>,
         asset_server: Option<AssetServer>,
-        platform: Option<Platform>,
     ) -> Self {
         let paused = options.paused;
         let asset_root = options
@@ -822,6 +1058,7 @@ impl App {
             streamer
         });
         let console = start_console(&options);
+        let pacing = options.pacing;
         Self {
             game_io,
             game_ui,
@@ -839,6 +1076,7 @@ impl App {
             camera: Camera2d::default(),
             camera_fitted: false,
             last_frame: now,
+            pacing: client::pacing::Pacing::new(pacing),
             started: now,
             fps_window: now,
             fps_frames: 0,
@@ -854,8 +1092,8 @@ impl App {
             _asset_server: asset_server,
             local_history: CommandHistory::default(),
             modifiers: ModifiersState::default(),
-            platform,
             error: None,
+            mod_browser: None,
         }
     }
 
@@ -864,9 +1102,21 @@ impl App {
             || format!("{ENGINE_NAME} — client"),
             |g| g.project.name.clone(),
         );
-        let attributes = Window::default_attributes()
+        // Phase 61 : taille du profil de l'appareil (1280×800 sur Steam Deck, plein écran sur
+        // un vrai Deck ; `--deck` simule le profil dans une fenêtre).
+        let (profile, real_deck) = self
+            .engine
+            .world
+            .get_resource::<Platform>()
+            .map_or((DeviceProfile::desktop(), false), |p| {
+                (p.profile(), p.device().steam_deck && !self.options.deck)
+            });
+        let mut attributes = Window::default_attributes()
             .with_title(title)
-            .with_inner_size(PhysicalSize::new(1280, 720));
+            .with_inner_size(PhysicalSize::new(profile.width, profile.height));
+        if real_deck && profile.fullscreen {
+            attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None)));
+        }
         let window = Arc::new(
             event_loop
                 .create_window(attributes)
@@ -1122,21 +1372,95 @@ impl App {
         {
             event_loop.exit();
         }
+        for e in &events {
+            if let se_ui::FlowEvent::Action { action, .. } = e
+                && let Err(err) = self.mod_browser_action(action)
+            {
+                say!("navigateur de mods : {err:#}");
+            }
+        }
+    }
+
+    /// Greffe : l'action « mods » ouvre le navigateur, les actions « mods.* » le pilotent.
+    fn mod_browser_action(&mut self, action: &str) -> Result<()> {
+        use client::mod_browser::{BrowserSource, ModBrowser, OPEN_ACTION};
+        if action == OPEN_ACTION {
+            let game = self
+                .options
+                .game
+                .as_ref()
+                .context("pas de jeu chargé (--project ou --pak)")?;
+            if !game.project.mods.enabled {
+                anyhow::bail!("ce jeu n'accepte pas de mods ([mods] enabled = false)");
+            }
+            let source = match (&self.options.portal, &self.options.depot) {
+                (Some(url), _) => BrowserSource::Portal(url.clone()),
+                (None, Some(dir)) => BrowserSource::Depot(dir.clone()),
+                (None, None) => {
+                    anyhow::bail!(
+                        "aucune source de mods : lancer avec --portal URL ou --depot DOSSIER"
+                    )
+                }
+            };
+            let profiles = se_mods::Profiles::new(&se_platform::paths::user_data_dir(
+                &game.project.executable_name(),
+            ));
+            let game_id = game.project.mods.game_id.clone().unwrap_or_default();
+            let browser = ModBrowser::new(source, profiles.active()?, &game_id)?;
+            if let Some(mut flow) = self.engine.world.get_non_send_mut::<se_ui::UiFlow>() {
+                browser.open(&mut flow)?;
+            }
+            self.mod_browser = Some(browser);
+        } else if let Some(browser) = &mut self.mod_browser
+            && let Some(mut flow) = self.engine.world.get_non_send_mut::<se_ui::UiFlow>()
+            && browser.apply(&mut flow, action)?
+            && !browser.status.is_empty()
+        {
+            say!("mods : {}", browser.status);
+        }
+        Ok(())
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
+        // GPU perdu (pilote réinitialisé, carte débranchée) : arrêt propre avec un message
+        // clair plutôt qu'un plantage au prochain appel wgpu.
+        if let Some(reason) = self.renderer.as_ref().and_then(|r| r.gpu().health.lost()) {
+            return Err(anyhow::anyhow!("{reason} ; relancez le jeu"));
+        }
         let now = Instant::now();
         // Une image très longue (fenêtre déplacée…) ne doit pas déclencher un rattrapage énorme.
         let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
         self.last_frame = now;
+        let profiler = self
+            .engine
+            .world
+            .get_resource_or_insert_with(se_debug::ProfilerHandle::default)
+            .clone();
+        profiler.begin_frame();
+        let result = self.redraw_frame(event_loop, elapsed, &profiler);
+        profiler.end_frame();
+        result
+    }
+
+    fn redraw_frame(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        elapsed: Duration,
+        profiler: &se_debug::ProfilerHandle,
+    ) -> Result<()> {
         if let Some(mcp) = &mut self.mcp {
+            let _s = profiler.scope("mcp");
             mcp.pump(&mut self.engine);
             self.paused = mcp.run.paused;
         }
-        if let Some(platform) = &self.platform {
+        if let Some(platform) = self.engine.world.get_resource::<Platform>() {
             platform.run_callbacks();
+            for event in platform.steam_events() {
+                say!("Steam : {event}");
+            }
         }
         if !self.paused {
+            let _s = profiler.scope("logique");
             self.game_io.before_ticks(&mut self.engine.world);
             self.engine.advance(elapsed);
             self.game_io.after_ticks(&mut self.engine.world);
@@ -1152,6 +1476,7 @@ impl App {
             return Ok(());
         };
         let alpha = self.engine.alpha();
+        let render_scope = profiler.scope("rendu");
         let status = if view3d::has_3d(&mut self.engine.world) {
             let (status, count) = view3d::render_window(
                 renderer,
@@ -1168,6 +1493,17 @@ impl App {
         } else {
             self.render_sprites(alpha)?
         };
+        drop(render_scope);
+        if let Some(renderer) = &mut self.renderer {
+            profiler.record_gpu(renderer.gpu_frame_ms());
+            // Phase 97 : présentation, statistiques de cadence et limiteur de FPS.
+            self.pacing.after_frame(
+                renderer,
+                &mut self.engine.world,
+                status == FrameStatus::Presented,
+                self.options.vsync,
+            );
+        }
         if status == FrameStatus::Presented {
             self.total_frames += 1;
             self.fps_frames += 1;
@@ -1289,13 +1625,14 @@ fn run_with_window(mut options: Options) -> Result<()> {
     let Ok(platform) = start_platform(&mut options) else {
         return Ok(());
     };
-    let engine = build_engine(&options)?;
+    let mut engine = build_engine(&options)?;
+    engine.world.insert_resource(platform);
     let mut asset_server = start_asset_server(&options)?;
     let streamer = start_streamer(&options)?;
     let mcp = start_mcp(&options, true, &mut asset_server)?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut app = App::new(options, engine, mcp, streamer, asset_server, platform);
+    let mut app = App::new(options, engine, mcp, streamer, asset_server);
     event_loop.run_app(&mut app)?;
     if let Some(err) = app.error.take() {
         return Err(err);
@@ -1306,7 +1643,12 @@ fn run_with_window(mut options: Options) -> Result<()> {
         .renderer
         .as_ref()
         .map_or(app.options.filter, |r| r.sprites().default_filter());
-    save_player_settings(app.platform.as_ref(), filter, app.options.vsync);
+    save_player_settings(
+        app.engine.world.get_resource::<Platform>(),
+        app.options.game.is_some(),
+        filter,
+        app.options.vsync,
+    );
     let seconds = app.started.elapsed().as_secs_f64();
     say!(
         "bilan : {} images en {seconds:.1} s, moyenne {:.1} FPS, {} ticks, {} {}, {} textures, {} modèles 3D",
@@ -1326,12 +1668,21 @@ fn run_with_window(mut options: Options) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // Phase 63 : toute panique laisse un rapport .secrash (outils MCP list_crashes/read_crash).
+    se_debug::crash::install(
+        "client",
+        se_core::ENGINE_VERSION,
+        &se_debug::crash::default_dir("client"),
+    );
     // Mode multijoueur (phase 8) : options et boucle propres, voir `client::net_game`.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--connect") {
         return client::net_game::run(args);
     }
     let result = run_local();
+    if result.is_ok() {
+        client::game::finish_mods();
+    }
     if let Err(err) = &result {
         // Sans console (version distribuée), l'erreur reste lisible dans un fichier.
         let exe = std::env::current_exe()

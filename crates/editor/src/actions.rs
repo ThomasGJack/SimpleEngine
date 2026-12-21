@@ -49,6 +49,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Fichier",
         mcp: tools(&["save_scene"]),
     },
+    // Fenêtres « Modifications non enregistrées » et « Sauvegarde automatique trouvée »
+    EditorAction {
+        label: "Ne pas enregistrer",
+        place: "Fenêtre Modifications non enregistrées",
+        mcp: tools(&["new_scene", "load_scene", "discard_autosave"]),
+    },
+    EditorAction {
+        label: "Restaurer",
+        place: "Fenêtre Sauvegarde automatique trouvée",
+        mcp: tools(&["restore_autosave"]),
+    },
+    EditorAction {
+        label: "Ignorer et supprimer",
+        place: "Fenêtre Sauvegarde automatique trouvée",
+        mcp: tools(&["discard_autosave"]),
+    },
     // Menu Édition + barre d'outils
     EditorAction {
         label: "Annuler",
@@ -139,6 +155,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(libellé calculé) Build / Build…",
         place: "barre d'outils",
         mcp: tools(&["build_game", "build_status"]),
+    },
+    EditorAction {
+        label: "Build web",
+        place: "Barre d'outils (phase 38, version navigateur)",
+        mcp: tools(&["build_game"]),
     },
     EditorAction {
         label: "(libellé calculé) Déployer / Déployer…",
@@ -239,6 +260,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(menu Fenêtre) afficher ou détacher un panneau",
         place: "Fenêtre (Ctrl+1 … Ctrl+7)",
         mcp: Mcp::UiOnly("disposition personnelle des panneaux"),
+    },
+    EditorAction {
+        label: "Ramener dans l'éditeur",
+        place: "Fenêtre d'un panneau détaché (Ctrl+Maj+D ; Ctrl+Maj+→ / ← : écran)",
+        mcp: Mcp::UiOnly("disposition personnelle des fenêtres sur les écrans"),
     },
     // Éditeur d'UI (phase 56)
     EditorAction {
@@ -344,6 +370,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(glisser) durée d'une frame",
         place: "Pixel art",
         mcp: tools(&["anim_set_timing"]),
+    },
+    // Panneau Profileur (phase 63)
+    EditorAction {
+        label: "Démarrer la mesure",
+        place: "Profileur",
+        mcp: tools(&["profile_start"]),
+    },
+    EditorAction {
+        label: "Arrêter la mesure",
+        place: "Profileur",
+        mcp: tools(&["profile_stop", "get_profile"]),
+    },
+    EditorAction {
+        label: "Exporter la trace",
+        place: "Profileur",
+        mcp: tools(&["export_profile"]),
     },
     // Cinématique (phase 59)
     EditorAction {
@@ -549,6 +591,118 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Exécuter",
         place: "Semis",
         mcp: tools(&["proc_graph_run"]),
+    },
+    // Pantin (phase 80)
+    EditorAction {
+        label: "Nouveau clip",
+        place: "Pantin",
+        mcp: tools(&["pantin_create"]),
+    },
+    EditorAction {
+        label: "Depuis un texte",
+        place: "Pantin",
+        mcp: tools(&["pantin_from_text"]),
+    },
+    EditorAction {
+        label: "Importer un clip",
+        place: "Pantin",
+        mcp: tools(&["pantin_import"]),
+    },
+    EditorAction {
+        label: "(libellé calculé) Lire / Pause le clip",
+        place: "Pantin",
+        mcp: tools(&["pantin_inspect"]),
+    },
+    EditorAction {
+        label: "Revenir au début",
+        place: "Pantin",
+        mcp: tools(&["pantin_inspect"]),
+    },
+    EditorAction {
+        label: "Poser la clé",
+        place: "Pantin",
+        mcp: tools(&["pantin_set_key"]),
+    },
+    EditorAction {
+        label: "Supprimer la clé",
+        place: "Pantin",
+        mcp: tools(&["pantin_remove_key"]),
+    },
+    EditorAction {
+        label: "Cible = position actuelle",
+        place: "Pantin",
+        mcp: tools(&["pantin_inspect"]),
+    },
+    EditorAction {
+        label: "Clé IK",
+        place: "Pantin",
+        mcp: tools(&["pantin_set_ik"]),
+    },
+    EditorAction {
+        label: "Appliquer à la couche",
+        place: "Pantin",
+        mcp: tools(&["pantin_layer"]),
+    },
+    EditorAction {
+        label: "Supprimer la couche",
+        place: "Pantin",
+        mcp: tools(&["pantin_layer"]),
+    },
+    EditorAction {
+        label: "Miroir",
+        place: "Pantin",
+        mcp: tools(&["pantin_mirror"]),
+    },
+    EditorAction {
+        label: "Enregistrer la pose",
+        place: "Pantin",
+        mcp: tools(&["pantin_pose"]),
+    },
+    EditorAction {
+        label: "Appliquer la pose",
+        place: "Pantin",
+        mcp: tools(&["pantin_pose"]),
+    },
+    EditorAction {
+        label: "Retarget en un clic",
+        place: "Pantin",
+        mcp: tools(&["pantin_retarget"]),
+    },
+    EditorAction {
+        label: "Jouer en jeu",
+        place: "Pantin",
+        mcp: tools(&["pantin_play"]),
+    },
+    EditorAction {
+        label: "Placer dans la cinématique",
+        place: "Pantin",
+        mcp: tools(&["pantin_to_cine"]),
+    },
+    EditorAction {
+        label: "Exporter en .glb",
+        place: "Pantin",
+        mcp: tools(&["pantin_export"]),
+    },
+    EditorAction {
+        label: "(clic) clé ou tête de lecture de la timeline",
+        place: "Pantin",
+        mcp: tools(&["pantin_inspect"]),
+    },
+    // Greffe — ce qui est moddable (phase 86)
+    EditorAction {
+        label: "Mods activés",
+        place: "Mods",
+        mcp: tools(&["mod_set_moddable"]),
+    },
+    EditorAction {
+        label: "Rendre moddable",
+        place: "Mods",
+        mcp: tools(&["mod_set_moddable"]),
+    },
+    EditorAction {
+        label: "Relire le projet",
+        place: "Mods",
+        mcp: tools(&["mod_moddable_list"]),
     },
     // Instinct — mini vies livrées (phase 69)
     EditorAction {

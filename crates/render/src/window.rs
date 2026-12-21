@@ -5,8 +5,8 @@ use std::sync::Arc;
 use winit::window::Window;
 
 use crate::{
-    Camera2d, Frame3d, GpuContext, ModelData, ModelId, RenderError, Renderer3d, Sprite,
-    SpriteRenderer,
+    Camera2d, Frame3d, GpuContext, GpuTimer, ModelData, ModelId, PerfOverlay, RenderError,
+    Renderer3d, Sprite, SpriteRenderer,
 };
 
 /// Contenu d'une image : sprites 2D, scène 3D ou dessin fourni par un autre crate.
@@ -33,8 +33,13 @@ pub struct WindowRenderer {
     gpu: GpuContext,
     sprites: SpriteRenderer,
     three: Option<Renderer3d>,
+    /// Compteur FPS en surimpression (variable `SE_FPS_OVERLAY` ou [`Self::set_perf_overlay`]).
+    perf: Option<PerfOverlay>,
+    timer: Option<GpuTimer>,
     /// Taille demandée par la fenêtre (peut être 0 × 0 si minimisée).
     requested_size: (u32, u32),
+    /// Modes de présentation acceptés par la surface (phase 97).
+    present_modes: Vec<wgpu::PresentMode>,
 }
 
 impl WindowRenderer {
@@ -64,9 +69,11 @@ impl WindowRenderer {
             config.format = srgb;
         }
         config.present_mode = wgpu::PresentMode::AutoVsync;
+        let present_modes = caps.present_modes.clone();
         surface.configure(&gpu.device, &config);
 
         let sprites = SpriteRenderer::new(&gpu, config.format);
+        let timer = GpuTimer::new(&gpu);
         Ok(Self {
             window,
             surface,
@@ -74,8 +81,23 @@ impl WindowRenderer {
             gpu,
             sprites,
             three: None,
+            perf: PerfOverlay::from_env(),
+            timer,
             requested_size: (size.width, size.height),
+            present_modes,
         })
+    }
+
+    /// Temps GPU (ms) d'une image récente, si l'adaptateur sait horodater (phase 63).
+    #[must_use]
+    pub fn gpu_frame_ms(&self) -> Option<f64> {
+        self.timer.as_ref().and_then(GpuTimer::last_ms)
+    }
+
+    /// `true` si les temps GPU sont mesurables sur cet adaptateur.
+    #[must_use]
+    pub fn gpu_timing_supported(&self) -> bool {
+        self.timer.is_some()
     }
 
     /// Contexte GPU.
@@ -156,6 +178,43 @@ impl WindowRenderer {
             wgpu::PresentMode::AutoNoVsync
         };
         self.reconfigure();
+    }
+
+    /// Phase 97 : mode de présentation (synchro verticale, synchro rapide, immédiat),
+    /// avec repli sur ce que la surface accepte. Renvoie le mode wgpu appliqué.
+    pub fn set_present(&mut self, choice: crate::PresentChoice) -> wgpu::PresentMode {
+        let mode = choice.resolve(&self.present_modes);
+        if self.config.present_mode != mode {
+            self.config.present_mode = mode;
+            self.reconfigure();
+        }
+        mode
+    }
+
+    /// Phase 97 : nombre maximal d'images en attente d'affichage (1 à 3). 1 = latence la
+    /// plus faible (le CPU attend le GPU), 2 = défaut (CPU et GPU travaillent en même
+    /// temps), 3 = débit maximal, plus de latence.
+    pub fn set_frame_latency(&mut self, frames: u32) {
+        let frames = frames.clamp(1, 3);
+        if self.config.desired_maximum_frame_latency != frames {
+            self.config.desired_maximum_frame_latency = frames;
+            self.reconfigure();
+        }
+    }
+
+    /// Mode de présentation actuel et latence maximale demandée (phase 97).
+    #[must_use]
+    pub fn pacing(&self) -> (wgpu::PresentMode, u32) {
+        (
+            self.config.present_mode,
+            self.config.desired_maximum_frame_latency,
+        )
+    }
+
+    /// Modes de présentation acceptés par la surface (phase 97).
+    #[must_use]
+    pub fn present_modes(&self) -> &[wgpu::PresentMode] {
+        &self.present_modes
     }
 
     /// À appeler sur `WindowEvent::Resized`. Une taille nulle (fenêtre minimisée) est ignorée
@@ -311,6 +370,21 @@ impl WindowRenderer {
         self.render_content(Content::Scene3d(frame))
     }
 
+    /// Affiche ou masque le compteur de performances (FPS, ms par image, GPU, résolution,
+    /// préréglage) en haut à gauche. Aussi activable sans code par `SE_FPS_OVERLAY`.
+    pub fn set_perf_overlay(&mut self, enabled: bool) {
+        match (enabled, self.perf.is_some()) {
+            (true, false) => self.perf = Some(PerfOverlay::new()),
+            (false, true) => self.perf = None,
+            _ => {}
+        }
+    }
+
+    /// Compteur de performances, s'il est affiché (titre, préréglage, lignes libres).
+    pub fn perf_overlay_mut(&mut self) -> Option<&mut PerfOverlay> {
+        self.perf.as_mut()
+    }
+
     /// Format de la surface (pour créer un pipeline externe, ex. `se_render2d`).
     #[must_use]
     pub fn format(&self) -> wgpu::TextureFormat {
@@ -374,7 +448,13 @@ impl WindowRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("se_render.frame_encoder"),
             });
+        if let Some(timer) = self.timer.as_mut() {
+            // Résultat de l'image précédente, sans attendre le GPU.
+            timer.poll(&self.gpu, false);
+            timer.begin(&mut encoder);
+        }
         let size = (self.config.width, self.config.height);
+        let mut preset = "2D";
         match content {
             Content::Sprites(camera, sprites) => {
                 self.sprites
@@ -383,11 +463,31 @@ impl WindowRenderer {
             Content::Scene3d(scene) => {
                 if let Some(three) = self.three.as_mut() {
                     three.draw(&self.gpu, &mut encoder, &view, size, scene)?;
+                    preset = three.last_post_settings().quality.name();
                 }
             }
             Content::Custom(draw) => draw(&self.gpu, &mut encoder, &view, size)?,
         }
+        if let Some(timer) = self.timer.as_mut() {
+            timer.end(&mut encoder);
+        }
+        // Après la mesure GPU : le compteur ne compte pas dans le temps qu'il affiche.
+        if let Some(perf) = self.perf.as_mut() {
+            let gpu_ms = self.timer.as_ref().and_then(GpuTimer::last_ms);
+            perf.draw(
+                &self.gpu,
+                &mut encoder,
+                &view,
+                self.config.format,
+                size,
+                preset,
+                gpu_ms,
+            )?;
+        }
         self.gpu.queue.submit([encoder.finish()]);
+        if let Some(timer) = self.timer.as_mut() {
+            timer.after_submit();
+        }
         self.window.pre_present_notify();
         self.gpu.queue.present(frame);
         Ok(FrameStatus::Presented)

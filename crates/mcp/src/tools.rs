@@ -156,6 +156,44 @@ pub fn tool_defs() -> Vec<ToolDef> {
             permission: Read,
         },
         ToolDef {
+            name: "get_tick_profile",
+            description: "Profil CPU du tick logique (phase 98) : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick. `top` : ne garder que les N étapes les plus chères. Lecture seule ; pour trouver ce qui ralentit la logique avant d'optimiser.",
+            schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "sim_lod_config",
+            description: "LOD de simulation (phase 99) : lit ou change les réglages (sans argument : lecture). Les entités qui portent le composant {\"SimLod\": {}} sont simulées selon leur distance au joueur le plus proche (composant SimViewer, ajouté aux joueurs réseau) : 20 Hz en deçà de `near` m, 10 Hz en deçà de `mid`, 5 Hz en deçà de `far`, 1 Hz en deçà de `freeze`, gelées au-delà ; elles rattrapent le temps écoulé à chaque passage (navigation, animation, véhicules, mini vies). `enabled: false` : tout à pleine fréquence. Renvoie les réglages et la répartition du dernier tick.",
+            schema: object(
+                json!({
+                    "enabled": { "type": "boolean" },
+                    "near": { "type": "number", "minimum": 0 },
+                    "mid": { "type": "number", "minimum": 0 },
+                    "far": { "type": "number", "minimum": 0 },
+                    "freeze": { "type": "number", "minimum": 0 },
+                    "slow_period": { "type": "integer", "minimum": 1 },
+                    "reassign_every": { "type": "integer", "minimum": 1 },
+                    "max_catch_up": { "type": "integer", "minimum": 1 },
+                    "freeze_without_viewers": { "type": "boolean" },
+                    "cell": { "type": "number", "minimum": 1 }
+                }),
+                &[],
+            ),
+            permission: Run,
+        },
+        ToolDef {
+            name: "get_memory_report",
+            description: "Mémoire de l'ECS (phase 101) : octets occupés par chaque type de composant (entités × taille), du plus gros au plus petit, nombre d'entités, d'archétypes et de ressources ; plus les allocations du dernier tick quand un allocateur compteur est branché. `top` : ne garder que les N composants les plus gourmands. Lecture seule ; pour voir ce qui remplit la mémoire avant d'optimiser.",
+            schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "script_budget",
+            description: "Phase 102 : temps des scripts Luau — par fichier : appels au dernier tick, µs du dernier tick, moyenne, pire appel, ticks au-dessus du budget (2 ms par fichier, 5 ms pour tous par défaut) ; compilation native active ou non ; compteurs du cache de bytecode.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
             name: "write_script",
             description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` ; API : entity.get/set/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action) (actions d'input.toml, clavier + manette) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
             schema: object(
@@ -188,12 +226,14 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "build_game",
-            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; remplacer un build existant demande `confirm: true`.",
+            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; `platform` (phase 61) : windows, linux, macos (paquet .app) ou steamdeck (binaire Linux + profil Deck), défaut la machine actuelle, chaque plateforme a son dépôt Steam ; Phase 38 : `platform: \"web\"` construit la version navigateur (WebGPU, WebGL2 en secours) dans dist/web (index.html + client wasm) ; `server` met un serveur par défaut dans la page (ex. \"ws=ws://1.2.3.4:5001&ws_socket=1\", donné par le serveur au démarrage quand sa section [web] est ouverte) ; remplacer un build existant demande `confirm: true`.",
             schema: object(
                 json!({
                     "project": { "type": "string" },
                     "out": { "type": "string" },
+                    "server": { "type": "string" },
                     "steam": { "type": "boolean" },
+                    "platform": { "type": "string", "enum": ["windows", "linux", "macos", "steamdeck", "web", "pc"] },
                     "optimize": { "type": "boolean" },
                     "confirm": { "type": "boolean" }
                 }),
@@ -254,6 +294,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::ui::defs());
     defs.extend(crate::render::render_tool_defs());
     defs.extend(crate::crowd::defs());
+    defs.extend(crate::pantin::defs());
     defs.extend(crate::character::defs());
     defs.extend(crate::anim::anim_tool_defs());
     // Phase 25 : 2D avancée.
@@ -267,6 +308,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::terrain::terrain_tool_defs());
     defs.extend(crate::building::defs());
     defs.extend(crate::vehicle::vehicle_tool_defs());
+    defs.extend(crate::trail::trail_tool_defs());
     // Phase 42 : édition manquante + catalogue.
     defs.extend(crate::editing::defs());
     // Phases 48+ : gameplay prêt à l'emploi (inventaire, économie, fabrication…).
@@ -284,6 +326,10 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::populate::defs());
     // Phase 82 : Semis, génération procédurale par graphes.
     defs.extend(crate::proc::defs());
+    // Phase 77 : Figure, personnages réalistes.
+    defs.extend(crate::figure::defs());
+    // Phase 78 : Miroir, capture faciale locale.
+    defs.extend(crate::mirror::defs());
     // Phase 22 : environnement (heure, météo, saison, vent).
     defs.extend(crate::environment::defs());
     // Phase 66 : mini IA locales (cerveaux).
@@ -293,8 +339,19 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 68 : dialogues IA maison.
     defs.extend(crate::talk::defs());
     defs.extend(crate::materials::defs());
+    // Phase 42 : lumières et réglage fin des matériaux.
+    defs.extend(crate::lights::defs());
     defs.extend(crate::quality::defs());
+    // Phase 62 : boutique et actualités du launcher.
+    defs.extend(crate::community::defs());
+    // Phase 63 : debug et performance.
+    defs.extend(crate::debug::defs());
     // Phase 64 : traduction par l'IA, accessibilité.
     defs.extend(crate::locale::defs());
+    // Phase 61 : plateformes, Steam Deck, fonctions Steam.
+    defs.extend(crate::platform::defs());
+    // Phase 86 : Greffe, les mods.
+    defs.extend(crate::mods::defs());
+    defs.extend(crate::mod_tools::defs());
     defs
 }

@@ -195,6 +195,7 @@ fn new_lua() -> Result<(Lua, Table), ScriptError> {
     let libs = StdLib::MATH | StdLib::STRING | StdLib::TABLE | StdLib::UTF8 | StdLib::BIT;
     let lua = Lua::new_with(libs, LuaOptions::default())?;
     lua.sandbox(true)?;
+    lua.set_memory_limit(crate::host::memory_limit_from_env())?;
     let api = lua.create_table()?;
     let meta = lua.create_table()?;
     meta.set("__index", lua.globals())?;

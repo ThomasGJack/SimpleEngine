@@ -4,17 +4,22 @@
 //!   chargement du modèle ;
 //! - une TLAS (scène) reconstruite à chaque image avec les instances visibles ;
 //! - ombres du soleil par requête de rayon dans le shader PBR (`shadow_rt.wgsl`) ;
-//! - path tracing des captures ([`PathTracer`], `path_trace.wgsl`).
+//! - path tracing des captures ([`PathTracer`], `path_trace.wgsl`) ;
+//! - phase 104 (« Rayons ») : ombres douces, reflets, occlusion ambiante, path tracing temps
+//!   réel et débruitage (`hybrid.rs`).
 //!
 //! Sur un GPU sans ray tracing, rien de ce module n'est créé : le rendu garde la carte
 //! d'ombre et la capture classique (voir [`crate::GpuContext::ray_tracing`]).
 
+mod hybrid;
 mod path;
 
 use std::collections::HashMap;
 
 use glam::Mat4;
 
+pub use hybrid::RayTracingStats;
+pub(crate) use hybrid::{GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RtFrame};
 pub(crate) use path::TraceView;
 pub use path::{PathTraceSettings, PathTracer};
 
@@ -44,6 +49,31 @@ pub(crate) struct RayTracer {
     pub colors: Vec<[f32; 4]>,
     /// Nombre d'instances de la dernière TLAS.
     pub instance_count: u32,
+    /// Phase 91 : empreinte des instances de la dernière TLAS (reconstruite seulement si
+    /// elle change).
+    last_hash: Option<u64>,
+    /// Phase 91 : reconstructions de la TLAS depuis le début.
+    pub rebuilds: u64,
+}
+
+/// Empreinte rapide d'une liste d'instances (FNV-1a sur les bits).
+fn instances_hash(instances: &[TraceInstance]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |v: u32| {
+        h ^= u64::from(v);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    };
+    for i in instances {
+        mix(i.model);
+        mix(i.mesh as u32);
+        for v in i.transform.to_cols_array() {
+            mix(v.to_bits());
+        }
+        for v in i.color {
+            mix(v.to_bits());
+        }
+    }
+    h
 }
 
 /// Matrice 3×4 en lignes, format attendu par la TLAS.
@@ -64,6 +94,8 @@ impl RayTracer {
             tlas: None,
             colors: Vec::new(),
             instance_count: 0,
+            last_hash: None,
+            rebuilds: 0,
         }
     }
 
@@ -126,6 +158,16 @@ impl RayTracer {
         buffers: impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
         stride: u64,
     ) {
+        // Phase 91 : mêmes instances et toutes les BLAS prêtes : la TLAS reste valable.
+        let hash = instances_hash(instances);
+        if self.last_hash == Some(hash)
+            && self.tlas.is_some()
+            && self.blas.values().all(|b| b.built)
+        {
+            return;
+        }
+        self.last_hash = Some(hash);
+        self.rebuilds += 1;
         let count = instances
             .iter()
             .filter(|i| self.blas.contains_key(&(i.model, i.mesh)))
@@ -207,6 +249,12 @@ impl RayTracer {
                 mesh.built = true;
             }
         }
+    }
+
+    /// Empreinte des instances de la dernière construction (phase 104 : relance du path
+    /// tracing quand la scène change).
+    pub fn scene_key(&self) -> u64 {
+        self.last_hash.unwrap_or(0)
     }
 
     /// TLAS de la dernière construction.

@@ -8,10 +8,10 @@ use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
-use se_core::{interpolated_transform3d, scene_entities};
+use se_core::interpolated_transform3d;
 use se_ecs::{
-    Animator, Billboard, BillboardMode, ComponentRegistry, Model3d, RenderInfo, RenderQuality,
-    RenderSettings, ScatterField, Transform3d,
+    Animator, Billboard, BillboardMode, ComponentRegistry, Maille, Model3d, RenderInfo,
+    RenderQuality, RenderSettings, ScatterField, Transform3d,
 };
 use se_render::{
     AnimationPose, Camera3d, DirectionalLight, FieldId, FieldSettings, FrameStatus, GpuContext,
@@ -31,10 +31,40 @@ pub struct SceneModels {
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
     fields: HashMap<Entity, (String, FieldId)>,
+    /// Phase 72 : modèles découpés pour Maille, par chemin.
+    maille_meshes: HashMap<String, std::sync::Arc<se_render::MailleMesh>>,
+    /// Phase 72 : lots Maille envoyés au moteur 3D : (modèle, seuil, logiciel) → (lot,
+    /// occurrences envoyées).
+    maille: HashMap<String, (se_render::MailleModelId, Vec<glam::Mat4>)>,
+    /// Phase 72 : Maille indisponible sur ce GPU (prévenu une fois).
+    maille_warned: bool,
     /// Shaders de matériaux (phase 23), relus à chaud.
     shaders: crate::effects3d::ShaderCache,
     /// Résolution dynamique (phase 24) et instant de la dernière image à l'écran.
     dynamic: Option<(se_render::DynamicResolution, std::time::Instant)>,
+    /// Nombre d'entités `Model3d` vues au dernier préchargement (phase 101) : on ne
+    /// réexamine la scène que s'il change.
+    preload_seen: Option<usize>,
+}
+
+/// Bilan d'un préchargement des modèles d'une scène (phase 101).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PreloadReport {
+    /// Modèles décodés puis envoyés au GPU.
+    pub loaded: usize,
+    /// Modèles en échec (laissés au chargement à la demande, qui donnera l'erreur détaillée).
+    pub failed: usize,
+    /// Temps de décodage sur les fils de travail, en millisecondes.
+    pub decode_ms: f64,
+    /// Temps d'envoi au GPU, en millisecondes.
+    pub upload_ms: f64,
+}
+
+/// Décode en parallèle (fils de [`se_core::par_map`]) les modèles `paths`, dans l'ordre.
+/// Les textures passent par le cache des assets préparés s'il est actif.
+#[must_use]
+pub fn decode_models_parallel(paths: &[PathBuf]) -> Vec<Result<ModelData, se_render::RenderError>> {
+    se_core::par_map(paths, 1, |_, path| load_model_data(path))
 }
 
 /// Moteur de rendu qui accepte des champs d'occurrences (fenêtre ou hors écran).
@@ -74,6 +104,117 @@ macro_rules! field_host {
 }
 field_host!(WindowRenderer);
 field_host!(OffscreenRenderer);
+
+/// Phase 72 : envoie à Maille les entités `Maille` du monde, regroupées par (modèle, seuil,
+/// logiciel) : un lot par groupe, une occurrence par `Transform3d`. Les `.glb` sont découpés
+/// en clusters au premier usage (import automatique). Renvoie le nombre d'occurrences.
+///
+/// # Errors
+/// Réglages invalides ([`Maille::validate`]) ou modèle introuvable.
+pub fn sync_maille(
+    world: &mut World,
+    models: &mut SceneModels,
+    gpu: &GpuContext,
+    three: &mut Renderer3d,
+) -> Result<usize> {
+    let mut groups: std::collections::BTreeMap<String, (Maille, Vec<glam::Mat4>)> =
+        std::collections::BTreeMap::new();
+    let mut entities: Vec<(Entity, Maille, glam::Mat4)> = world
+        .query::<(Entity, &Maille, Option<&Transform3d>)>()
+        .iter(world)
+        .map(|(e, m, t)| {
+            (
+                e,
+                m.clone(),
+                t.map_or(glam::Mat4::IDENTITY, Transform3d::matrix),
+            )
+        })
+        .collect();
+    entities.sort_by_key(|(e, _, _)| *e);
+    let count = entities.len();
+    for (entity, maille, matrix) in entities {
+        maille
+            .validate()
+            .map_err(|e| anyhow::anyhow!("entité {entity} : {e}"))?;
+        let key = format!("{}|{}|{}", maille.model, maille.threshold, maille.software);
+        groups
+            .entry(key)
+            .or_insert_with(|| (maille, Vec::new()))
+            .1
+            .push(matrix);
+    }
+    let gone: Vec<String> = models
+        .maille
+        .keys()
+        .filter(|k| !groups.contains_key(*k))
+        .cloned()
+        .collect();
+    for key in gone {
+        if let Some((id, _)) = models.maille.remove(&key) {
+            three.maille_mut().remove_model(id);
+        }
+    }
+    if groups.is_empty() {
+        return Ok(0);
+    }
+    if !three.maille().is_supported() {
+        if !models.maille_warned {
+            eprintln!(
+                "[rendu] Maille indisponible sur ce GPU (tampons de stockage insuffisants) : \
+                 {count} entité(s) Maille non dessinée(s) ; utilisez Model3d à la place"
+            );
+            models.maille_warned = true;
+        }
+        return Ok(0);
+    }
+    for (key, (maille, matrices)) in groups {
+        let instances: Vec<se_render::MailleInstance> = matrices
+            .iter()
+            .map(|m| se_render::MailleInstance { transform: *m })
+            .collect();
+        if let Some((id, sent)) = models.maille.get_mut(&key) {
+            if *sent != matrices {
+                three.maille_mut().set_instances(gpu, *id, instances)?;
+                *sent = matrices;
+            }
+            continue;
+        }
+        let mesh = match models.maille_meshes.get(&maille.model) {
+            Some(mesh) => mesh.clone(),
+            None => {
+                let path = if maille.model.starts_with('@') {
+                    PathBuf::from(&maille.model)
+                } else {
+                    models.asset_root.join(&maille.model)
+                };
+                let data = load_model_data(&path).with_context(|| {
+                    format!(
+                        "Maille : modèle « {} » (dossier d'assets : « {} »)",
+                        maille.model,
+                        models.asset_root.display()
+                    )
+                })?;
+                let mesh = std::sync::Arc::new(se_render::MailleMesh::build(&data).with_context(
+                    || format!("Maille : modèle « {} » sans triangle", maille.model),
+                )?);
+                models
+                    .maille_meshes
+                    .insert(maille.model.clone(), mesh.clone());
+                mesh
+            }
+        };
+        let settings = se_render::MailleSettings {
+            threshold: maille.threshold,
+            software_radius: if maille.software { 10.0 } else { 0.0 },
+            ..se_render::MailleSettings::default()
+        };
+        let id = three
+            .maille_mut()
+            .add_model(gpu, mesh, instances, settings)?;
+        models.maille.insert(key, (id, matrices));
+    }
+    Ok(count)
+}
 
 /// Envoie au moteur 3D les `ScatterField` du monde : ajout des nouveaux, remplacement des
 /// modifiés (graine, nombre, position…), retrait des disparus. Renvoie le nombre de champs.
@@ -162,8 +303,79 @@ impl SceneModels {
             by_path: HashMap::new(),
             catalog: None,
             fields: HashMap::new(),
+            maille_meshes: HashMap::new(),
+            maille: HashMap::new(),
+            maille_warned: false,
             dynamic: None,
+            preload_seen: None,
         }
+    }
+
+    /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
+    /// nombre d'entités `Model3d` n'a pas changé depuis le dernier appel : rien à faire).
+    pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
+        let mut query = world.query::<&Model3d>();
+        let count = query.iter(world).len();
+        if self.preload_seen == Some(count) {
+            return None;
+        }
+        self.preload_seen = Some(count);
+        let mut missing: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for model in query.iter(world) {
+            let path = model.model.as_str();
+            if !self.by_path.contains_key(path) && seen.insert(path) {
+                missing.push(path.to_owned());
+            }
+        }
+        missing.sort_unstable();
+        Some(missing)
+    }
+
+    /// Précharge les modèles de la scène (phase 101) : tous les `.glb` manquants sont décodés
+    /// en même temps sur plusieurs fils, puis envoyés au GPU avec `upload`. Sans effet si la
+    /// scène n'a pas gagné ou perdu de `Model3d` depuis l'appel précédent. Les échecs sont
+    /// laissés au chargement à la demande (message d'erreur complet au moment du dessin).
+    pub fn preload<E>(
+        &mut self,
+        world: &mut World,
+        mut upload: impl FnMut(&ModelData) -> Result<ModelId, E>,
+    ) -> PreloadReport {
+        let Some(missing) = self.missing_models(world) else {
+            return PreloadReport::default();
+        };
+        if missing.is_empty() {
+            return PreloadReport::default();
+        }
+        let full: Vec<PathBuf> = missing
+            .iter()
+            .map(|p| {
+                if p.starts_with('@') {
+                    PathBuf::from(p)
+                } else {
+                    self.asset_root.join(p)
+                }
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let decoded = decode_models_parallel(&full);
+        let decode_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = std::time::Instant::now();
+        let mut report = PreloadReport {
+            decode_ms,
+            ..PreloadReport::default()
+        };
+        for (path, model) in missing.into_iter().zip(decoded) {
+            match model.ok().map(|m| upload(&m)) {
+                Some(Ok(id)) => {
+                    self.by_path.insert(path, id);
+                    report.loaded += 1;
+                }
+                _ => report.failed += 1,
+            }
+        }
+        report.upload_ms = started.elapsed().as_secs_f64() * 1000.0;
+        report
     }
 
     /// Agrandissement de l'image suivante à l'écran : échelle fixe, ou ajustée au temps des
@@ -515,6 +727,7 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::Camera3d>,
             bevy_ecs::query::With<se_character::Character>,
             bevy_ecs::query::With<ScatterField>,
+            bevy_ecs::query::With<Maille>,
             bevy_ecs::query::With<Billboard>,
             bevy_ecs::query::With<se_ecs::Environment>,
             bevy_ecs::query::With<se_ecs::Water>,
@@ -574,55 +787,118 @@ where
         .map_or(0.05, |s| s.0);
     scene.time = time;
     let mut light_found = false;
-    for entity in scene_entities(world, registry) {
+    // Chemin rapide (phase 65) : les `Model3d` sont lus par une requête typée, sans chercher
+    // une vingtaine de composants rares sur chaque entité (≈ 450 ns par entité : 23 ms par
+    // image pour une ville de 50 000 pièces). Même ordre qu'avant : celui de la scène.
+    let advanced = se_anim::advanced_anim_entities(world);
+    // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
+    // animations, rares dans une grande scène, sont rangés à part.
+    let mut order: Vec<((u64, u32), u32)> = Vec::new();
+    let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32)> = Vec::new();
+    let mut extras: Vec<ModelExtras> = Vec::new();
+    {
+        let mut q = world.query::<(
+            Entity,
+            Option<&se_core::SceneOrder>,
+            &Model3d,
+            Option<&Transform3d>,
+            Option<&se_core::PreviousTransform3d>,
+            Option<&se_ecs::Material3d>,
+            Option<&Animator>,
+        )>();
+        let count = q.iter(world).len();
+        order.reserve(count);
+        rows.reserve(count);
+        // Cache local chemin → modèle au hachage rapide (FNV).
+        let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
+            HashMap::default();
+        for (entity, scene_order, model, current, previous, material, animator) in q.iter(world) {
+            let transform = match (current, previous) {
+                (Some(c), Some(p)) => p.0.lerp(c, alpha.clamp(0.0, 1.0)),
+                (Some(c), None) => *c,
+                _ => Transform3d::default(),
+            };
+            let id = match ids.get(model.model.as_str()) {
+                Some(id) => *id,
+                None => {
+                    let id = models.get_or_load(&model.model, load)?;
+                    ids.insert(model.model.as_str(), id);
+                    id
+                }
+            };
+            let extra = if material.is_some() || animator.is_some() {
+                extras.push(ModelExtras {
+                    material: material
+                        .map(|m| (crate::effects3d::material_override(m), m.shader.clone())),
+                    animator: animator.map(|a| (a.clip.clone(), a.time, a.speed, a.looping)),
+                });
+                (extras.len() - 1) as u32
+            } else {
+                u32::MAX
+            };
+            order.push((
+                (scene_order.map_or(u64::MAX, |o| o.0), entity.index_u32()),
+                rows.len() as u32,
+            ));
+            rows.push((entity, id, transform, model.tint, extra));
+        }
+    }
+    order.sort_unstable_by_key(|o| o.0);
+    let extra_time = alpha.clamp(0.0, 1.0) * step;
+    scene.instances.reserve(order.len());
+    scene.entities.reserve(order.len());
+    for (_, row) in order {
+        let (entity, id, transform, tint, extra) = rows[row as usize];
+        let mut extra = extras.get_mut(extra as usize).map(std::mem::take);
+        let matrix = transform.matrix();
+        // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
+        let joints = if advanced.contains(&entity) {
+            se_anim::entity_palette(world, entity, extra_time, Some(matrix))
+                .filter(|p| !p.is_empty())
+                .and_then(|p| {
+                    let start = u32::try_from(scene.joint_palette.len()).ok()?;
+                    let count = u32::try_from(p.len()).ok()?;
+                    scene.joint_palette.extend(p);
+                    Some([start, count])
+                })
+        } else {
+            None
+        };
+        let (material, shader) = match extra.as_mut().and_then(|e| e.material.take()) {
+            Some((m, shader)) => (Some(m), shader),
+            None => (None, None),
+        };
+        if let Some(path) = shader {
+            scene.shader_requests.push((scene.instances.len(), path));
+        }
+        scene.instances.push(ModelInstance {
+            model: id,
+            transform: matrix,
+            tint,
+            pose: None,
+            joints,
+            material,
+            morph_weights: None,
+        });
+        scene.entities.push(entity);
+        // Sans palette CPU, le GPU échantillonne l'`Animator`.
+        if joints.is_none()
+            && let Some((clip, time, speed, looping)) = extra.and_then(|e| e.animator)
+        {
+            // Temps interpolé entre deux ticks, comme les positions.
+            let time = time + extra_time * speed;
+            scene
+                .animations
+                .push((scene.instances.len() - 1, clip, time, looping));
+        }
+    }
+    // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
+    let rare = rare_entities(world, registry);
+    for entity in rare {
         let Ok(entity_ref) = world.get_entity(entity) else {
             continue;
         };
         let transform = interpolated_transform3d(&entity_ref, alpha).unwrap_or_default();
-        if let Some(model) = entity_ref.get::<Model3d>() {
-            let id = models.get_or_load(&model.model, load)?;
-            let extra = alpha.clamp(0.0, 1.0) * step;
-            // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
-            let joints = if se_anim::has_advanced_anim(&entity_ref) {
-                se_anim::entity_palette(world, entity, extra, Some(transform.matrix()))
-                    .filter(|p| !p.is_empty())
-                    .and_then(|p| {
-                        let start = u32::try_from(scene.joint_palette.len()).ok()?;
-                        let count = u32::try_from(p.len()).ok()?;
-                        scene.joint_palette.extend(p);
-                        Some([start, count])
-                    })
-            } else {
-                None
-            };
-            let material = entity_ref.get::<se_ecs::Material3d>();
-            if let Some(path) = material.and_then(|m| m.shader.clone()) {
-                scene.shader_requests.push((scene.instances.len(), path));
-            }
-            scene.instances.push(ModelInstance {
-                model: id,
-                transform: transform.matrix(),
-                tint: model.tint,
-                pose: None,
-                joints,
-                material: material.map(crate::effects3d::material_override),
-                morph_weights: None,
-            });
-            scene.entities.push(entity);
-            // Sans palette CPU, le GPU échantillonne l'`Animator`.
-            if joints.is_none()
-                && let Some(animator) = entity_ref.get::<Animator>()
-            {
-                // Temps interpolé entre deux ticks, comme les positions.
-                let time = animator.time + alpha.clamp(0.0, 1.0) * step * animator.speed;
-                scene.animations.push((
-                    scene.instances.len() - 1,
-                    animator.clip.clone(),
-                    time,
-                    animator.looping,
-                ));
-            }
-        }
         if let Some(character) = entity_ref.get::<se_character::Character>() {
             let catalog = models.catalog()?.clone();
             let mut load_part = |path: &str| models.get_or_load(path, load);
@@ -746,6 +1022,65 @@ where
     Ok(scene)
 }
 
+/// Matériau et animation d'un `Model3d` (rares : rangés à part pendant la collecte).
+#[derive(Default)]
+struct ModelExtras {
+    material: Option<(se_render::MaterialOverride, Option<String>)>,
+    animator: Option<(String, f32, f32, bool)>,
+}
+
+/// Hachage FNV-1a (chemins de modèles : courts, nombreux, sans risque d'attaque).
+#[derive(Default)]
+struct Fnv(u64);
+
+impl std::hash::Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = if self.0 == 0 {
+            0xcbf2_9ce4_8422_2325
+        } else {
+            self.0
+        };
+        for b in bytes {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        self.0 = h;
+    }
+}
+
+/// Entités de la scène portant un composant de rendu autre que `Model3d`, dans l'ordre de
+/// la scène (comme [`se_core::scene_entities`]).
+fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity> {
+    use bevy_ecs::query::{Or, With};
+    let mut q = world.query_filtered::<(Entity, Option<&se_core::SceneOrder>), Or<(
+        With<se_character::Character>,
+        With<Billboard>,
+        With<se_ecs::Camera3d>,
+        With<RenderSettings>,
+        With<se_ecs::ParticleEmitter>,
+        With<se_ecs::Decal3d>,
+        With<se_ecs::RenderStyle>,
+        With<se_ecs::AdvancedRendering>,
+        With<se_ecs::Environment>,
+        With<se_ecs::Water>,
+        With<se_ecs::GrassField>,
+        With<se_ecs::PointLight>,
+        With<se_ecs::ReflectionProbe>,
+        With<se_ecs::DirectionalLight>,
+    )>>();
+    let mut list: Vec<(u64, u32, Entity)> = q
+        .iter(world)
+        .map(|(e, o)| (o.map_or(u64::MAX, |o| o.0), e.index_u32(), e))
+        .collect();
+    list.retain(|(_, _, e)| registry.has_any(world, *e));
+    list.sort_unstable();
+    list.into_iter().map(|(_, _, e)| e).collect()
+}
+
 fn to_render_camera(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Camera3d {
     let target = camera
         .target
@@ -812,7 +1147,7 @@ fn prepare_post(
     gpu: &GpuContext,
     three: &mut Renderer3d,
     asset_root: &Path,
-    settings: Option<&RenderSettings>,
+    (settings, quality): (Option<&RenderSettings>, Option<&se_ecs::AdvancedRendering>),
 ) -> PostSettings {
     let detected = three.detected_quality();
     let mut error = None;
@@ -820,6 +1155,7 @@ fn prepare_post(
         error = Some(e);
         PostSettings::preset(detected)
     });
+    apply_ray_tracing_mode(&mut post, quality);
     let wanted = post.color_grading.lut.clone();
     if wanted.as_deref() != three.lut_key() {
         let result = match &wanted {
@@ -843,6 +1179,14 @@ fn prepare_post(
         effective: serde_json::to_value(post.sanitized()).unwrap_or_default(),
         error,
         lueur: three.lueur_stats().to_json(),
+        ray_tracing: three.ray_tracing_stats().to_json(),
+        profile: three.profile().to_json(),
+        // Phase 97 : la cadence est publiée par la boucle de la fenêtre, après la présentation.
+        cadence: world
+            .get_resource::<RenderInfo>()
+            .map(|i| i.cadence.clone())
+            .unwrap_or_default(),
+        myriade: three.myriade_stats().to_json(),
     };
     if world.get_resource::<RenderInfo>() != Some(&info) {
         world.insert_resource(info);
@@ -850,13 +1194,54 @@ fn prepare_post(
     post
 }
 
-/// Met à jour l'état de Lueur dans [`RenderInfo`] après l'image (outil MCP `get_lueur`).
+/// Met à jour l'état de Lueur, de Myriade et du ray tracing (outils MCP `get_lueur`,
+/// `get_myriade`, `get_ray_tracing`) et le profil de l'image (phase 91, `get_render_profile`)
+/// dans [`RenderInfo`] après l'image.
 fn publish_lueur(world: &mut World, three: &Renderer3d) {
     let state = three.lueur_stats().to_json();
+    let lights = three.myriade_stats().to_json();
+    let rt = three.ray_tracing_stats().to_json();
+    let profile = three.profile().to_json();
     if let Some(mut info) = world.get_resource_mut::<RenderInfo>()
-        && info.lueur != state
+        && (info.lueur != state
+            || info.myriade != lights
+            || info.ray_tracing != rt
+            || info.profile != profile)
     {
         info.lueur = state;
+        info.myriade = lights;
+        // Phase 104 : état du ray tracing (outil MCP `get_ray_tracing`).
+        info.ray_tracing = rt;
+        info.profile = profile;
+    }
+}
+
+/// Phase 104 : le mode de ray tracing d'`AdvancedRendering` (outil `set_raytracing`) passe
+/// devant le préréglage ; `auto` (défaut) laisse le préréglage et les surcharges décider.
+fn apply_ray_tracing_mode(post: &mut PostSettings, quality: Option<&se_ecs::AdvancedRendering>) {
+    use se_ecs::RayTracing;
+    let rt = &mut post.ray_tracing;
+    match quality.map_or(RayTracing::Auto, |q| q.raytracing) {
+        RayTracing::Auto => {}
+        RayTracing::Off => rt.enabled = false,
+        RayTracing::Shadows => {
+            rt.enabled = true;
+            rt.shadows = true;
+            rt.reflections = false;
+            rt.ao = false;
+            rt.path_tracing = false;
+        }
+        RayTracing::Full => {
+            rt.enabled = true;
+            rt.shadows = true;
+            rt.reflections = true;
+            rt.ao = true;
+            rt.path_tracing = false;
+        }
+        RayTracing::PathTracing => {
+            rt.enabled = true;
+            rt.path_tracing = true;
+        }
     }
 }
 
@@ -882,6 +1267,11 @@ pub fn render_window(
     dt: f32,
 ) -> Result<(FrameStatus, usize)> {
     sync_fields(world, models, renderer)?;
+    models.preload(world, |model| renderer.load_model(model));
+    {
+        let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+        sync_maille(world, models, gpu, three)?;
+    }
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
@@ -903,7 +1293,7 @@ pub fn render_window(
         gpu,
         three,
         &models.asset_root,
-        scene.settings.as_ref(),
+        (scene.settings.as_ref(), scene.quality.as_ref()),
     );
     let instances = scene.all_instances(camera.position);
     let frame = se_render::Frame3d {
@@ -924,7 +1314,6 @@ pub fn render_window(
         decals: &scene.decals,
         style: scene.style,
         upscaling: models.upscaling_for(scene.quality.as_ref()),
-        ray_traced_shadows: ray_traced(scene.quality.as_ref()),
         ..se_render::Frame3d::new(camera, &instances)
     };
     let status = renderer.render_3d(&frame)?;
@@ -934,11 +1323,6 @@ pub fn render_window(
         world.insert_resource(stats);
     }
     Ok((status, instances.len() + agents.len()))
-}
-
-/// Ombres ray tracées demandées par `AdvancedRendering` (ignoré par un GPU qui ne les a pas).
-fn ray_traced(quality: Option<&se_ecs::AdvancedRendering>) -> bool {
-    quality.is_some_and(|q| q.raytracing == se_ecs::RayTracing::Shadows)
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).
@@ -1004,6 +1388,11 @@ fn offscreen_frame<T>(
 ) -> Result<T> {
     let alpha = engine.alpha();
     sync_fields(&mut engine.world, models, renderer)?;
+    models.preload(&mut engine.world, |model| renderer.load_model(model));
+    {
+        let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+        sync_maille(&mut engine.world, models, gpu, three)?;
+    }
     let mut load =
         |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
     let mut scene = collect_3d(
@@ -1031,7 +1420,7 @@ fn offscreen_frame<T>(
         gpu,
         three,
         &models.asset_root,
-        scene.settings.as_ref(),
+        (scene.settings.as_ref(), scene.quality.as_ref()),
     );
     let mut camera = scene.camera_or_framing(three, aspect);
     if let Some(eye) = eye {
@@ -1069,7 +1458,6 @@ fn offscreen_frame<T>(
             .map_or_else(se_render::Upscaling::default, |q| {
                 crate::effects3d::upscaling(q, None)
             }),
-        ray_traced_shadows: ray_traced(scene.quality.as_ref()),
         ..se_render::Frame3d::new(camera, &instances)
     };
     let image = render(renderer, &frame)?;

@@ -8,13 +8,15 @@
 //! Les rotations de `Transform3d` sont en degrés (Euler Y, X, Z) ; la physique travaille en
 //! quaternions et réécrit des degrés.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With};
+use bevy_ecs::lifecycle::RemovedComponents;
+use bevy_ecs::query::{Changed, Or, QueryState, With};
 use bevy_ecs::resource::Resource;
-use bevy_ecs::world::{Mut, World};
+use bevy_ecs::system::SystemState;
+use bevy_ecs::world::{Mut, World, WorldId};
 use glam::{EulerRot, Quat, Vec3};
 use rapier3d::prelude as rp;
 use se_command::EntityId;
@@ -178,18 +180,108 @@ impl Collider3d {
 }
 
 /// Réglages globaux de la physique 3D (ressource ECS).
+///
+/// Phase 99 : sommeil et îlots réglables, synchronisation incrémentale.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct Physics3dConfig {
     /// Gravité en m/s².
     pub gravity: Vec3,
+    /// Synchronisation ECS → `rapier3d` limitée aux entités modifiées depuis le tick
+    /// précédent (détection de changement). `false` : tout relire à chaque tick (référence
+    /// des tests ; même résultat, au bit près).
+    pub incremental_sync: bool,
+    /// Les corps immobiles s'endorment (îlots de `rapier3d`) : ni simulés ni relus tant que
+    /// rien ne les touche.
+    pub sleep: bool,
+    /// Seuil de vitesse linéaire (normalisé, m/s pour une unité de 1 m) sous lequel un corps
+    /// peut s'endormir.
+    pub sleep_linear_threshold: f32,
+    /// Seuil de vitesse angulaire (rad/s) sous lequel un corps peut s'endormir.
+    pub sleep_angular_threshold: f32,
+    /// Temps (s) passé sous les seuils avant de s'endormir.
+    pub time_until_sleep: f32,
+    /// Itérations du solveur par pas (précision des piles contre coût).
+    pub solver_iterations: usize,
 }
 
 impl Default for Physics3dConfig {
     fn default() -> Self {
         Self {
             gravity: DEFAULT_GRAVITY_3D,
+            incremental_sync: true,
+            sleep: true,
+            sleep_linear_threshold: rp::RigidBodyActivation::default_normalized_linear_threshold(),
+            sleep_angular_threshold: rp::RigidBodyActivation::default_angular_threshold(),
+            time_until_sleep: rp::RigidBodyActivation::default_time_until_sleep(),
+            solver_iterations: 4,
         }
     }
+}
+
+impl Physics3dConfig {
+    fn same_activation(&self, other: &Self) -> bool {
+        self.sleep == other.sleep
+            && self.sleep_linear_threshold == other.sleep_linear_threshold
+            && self.sleep_angular_threshold == other.sleep_angular_threshold
+            && self.time_until_sleep == other.time_until_sleep
+    }
+
+    fn apply_activation(&self, rb: &mut rp::RigidBody) {
+        let a = rb.activation_mut();
+        if self.sleep {
+            a.normalized_linear_threshold = self.sleep_linear_threshold;
+            a.angular_threshold = self.sleep_angular_threshold;
+            a.time_until_sleep = self.time_until_sleep;
+        } else {
+            a.normalized_linear_threshold = -1.0;
+            a.angular_threshold = -1.0;
+        }
+    }
+}
+
+/// Compteurs du dernier pas (ressource lisible par les bancs et `get_tick_profile`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Physics3dStats {
+    /// Corps rigides.
+    pub bodies: usize,
+    /// Corps éveillés après le pas.
+    pub active_bodies: usize,
+    /// Entités relues (modifiées) ce tick.
+    pub synced: usize,
+    /// Corps réécrits dans l'ECS.
+    pub written_back: usize,
+    /// Corps retirés ce tick (entité détruite ou composant retiré).
+    pub removed: usize,
+    /// Temps de la synchronisation ECS → `rapier3d` (ms).
+    pub sync_ms: f32,
+    /// Temps du pas `rapier3d` (ms).
+    pub step_ms: f32,
+    /// Temps de la réécriture `rapier3d` → ECS (ms).
+    pub write_back_ms: f32,
+}
+
+/// Rayon pour [`Physics3d::cast_rays`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RayQuery3d {
+    /// Origine.
+    pub origin: Vec3,
+    /// Direction (normalisée par le moteur).
+    pub dir: Vec3,
+    /// Distance maximale (m).
+    pub max_distance: f32,
+}
+
+/// Impact d'un rayon.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RayHit3d {
+    /// Entité touchée.
+    pub entity: Entity,
+    /// Distance depuis l'origine (m).
+    pub distance: f32,
+    /// Point d'impact.
+    pub point: Vec3,
+    /// Normale de la surface au point d'impact.
+    pub normal: Vec3,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -205,9 +297,18 @@ struct Link {
     angular_velocity: Vec3,
 }
 
+type SortKey = (u8, u64);
+
+type RemovedReaders = (
+    RemovedComponents<'static, 'static, Transform3d>,
+    RemovedComponents<'static, 'static, RigidBody3d>,
+    RemovedComponents<'static, 'static, Collider3d>,
+);
+
 struct Entry {
     entity: Entity,
-    label: String,
+    /// `EntityId` s'il y en a un (le libellé d'erreur n'est construit qu'en cas d'erreur).
+    id: Option<u64>,
     transform: Transform3d,
     body: Option<RigidBody3d>,
     collider: Option<Collider3d>,
@@ -218,7 +319,47 @@ struct Entry {
 pub struct Physics3d {
     world: rp::PhysicsWorld,
     links: HashMap<Entity, Link>,
+    /// Entités vues (liées ou ignorées) : sert à repérer les disparitions sans tout relire.
+    known: HashSet<Entity>,
+    /// Entités ignorées, avec la raison (gardées tant qu'elles ne changent pas).
+    skipped: HashMap<Entity, (SortKey, PhysicsError)>,
     warnings: Vec<PhysicsError>,
+    warnings_dirty: bool,
+    /// Tick ECS de la dernière synchronisation (détection de changement).
+    since: Option<bevy_ecs::change_detection::Tick>,
+    /// Réglages appliqués aux corps existants.
+    applied: Option<Physics3dConfig>,
+    /// Lecteurs des composants retirés (créés au premier pas).
+    removed: Option<SystemState<RemovedReaders>>,
+    stats: Physics3dStats,
+    // Tampons réutilisés d'un tick à l'autre (aucune allocation une fois chaud).
+    entries: Vec<(SortKey, Entry)>,
+    handles: Vec<rp::RigidBodyHandle>,
+    gone: Vec<Entity>,
+    /// Requêtes gardées d'un tick à l'autre (recréées si le monde ECS est remplacé).
+    queries: Option<Queries3d>,
+}
+
+/// Requêtes ECS de la synchronisation, mises en cache (phase 101 : pas d'allocation par
+/// tick une fois chaud).
+struct Queries3d {
+    world: WorldId,
+    full: QueryState<BodyQuery, BodyFilter>,
+    changed: QueryState<BodyQuery, ChangedFilter>,
+}
+
+impl Queries3d {
+    fn get(slot: &mut Option<Self>, world: &mut World) -> Self {
+        let id = world.id();
+        match slot.take() {
+            Some(q) if q.world == id => q,
+            _ => Self {
+                world: id,
+                full: world.query_filtered(),
+                changed: world.query_filtered(),
+            },
+        }
+    }
 }
 
 fn v(x: Vec3) -> rp::Vector {
@@ -243,6 +384,31 @@ fn degrees(q: Quat) -> Vec3 {
     Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees())
 }
 
+fn sort_key(entity: Entity, id: Option<&EntityId>) -> SortKey {
+    match id {
+        Some(id) => (0, id.0),
+        None => (1, entity.to_bits()),
+    }
+}
+
+type BodyQuery = (
+    Entity,
+    &'static Transform3d,
+    Option<&'static RigidBody3d>,
+    Option<&'static Collider3d>,
+    Option<&'static EntityId>,
+);
+type BodyFilter = Or<(With<RigidBody3d>, With<Collider3d>)>;
+type ChangedFilter = (
+    BodyFilter,
+    Or<(
+        Changed<Transform3d>,
+        Changed<RigidBody3d>,
+        Changed<Collider3d>,
+        Changed<EntityId>,
+    )>,
+);
+
 impl Physics3d {
     /// Nombre de corps rigides simulés.
     #[must_use]
@@ -250,10 +416,22 @@ impl Physics3d {
         self.world.bodies.len()
     }
 
-    /// Entités ignorées au dernier tick, avec la raison.
+    /// Nombre de corps éveillés (les autres dorment : ni simulés ni relus).
+    #[must_use]
+    pub fn active_body_count(&self) -> usize {
+        self.world.islands.active_bodies().count()
+    }
+
+    /// Entités ignorées (corps sans collider, valeurs invalides…), avec la raison.
     #[must_use]
     pub fn warnings(&self) -> &[PhysicsError] {
         &self.warnings
+    }
+
+    /// Compteurs et temps du dernier pas.
+    #[must_use]
+    pub fn stats(&self) -> Physics3dStats {
+        self.stats
     }
 
     /// Monde `rapier3d` (requêtes avancées : rayons, formes…).
@@ -262,40 +440,276 @@ impl Physics3d {
         &self.world
     }
 
-    /// Calcule un tick : ECS → `rapier3d`, un pas de `dt` secondes, `rapier3d` → ECS.
+    /// Entité d'un collider `rapier3d` (résultat d'une requête avancée).
+    #[must_use]
+    pub fn entity_of_collider(&self, handle: rp::ColliderHandle) -> Option<Entity> {
+        self.world
+            .colliders
+            .get(handle)
+            .map(|c| Entity::from_bits(c.user_data as u64))
+    }
+
+    /// Requêtes spatiales groupées : lance tous les rayons d'un coup, en parallèle sur les
+    /// cœurs (le monde physique est en lecture seule). Résultats dans l'ordre des rayons ;
+    /// les capteurs sont ignorés.
+    #[must_use]
+    pub fn cast_rays(&self, rays: &[RayQuery3d]) -> Vec<Option<RayHit3d>> {
+        let world = &self.world;
+        se_core::par_map(rays, 64, |_, q| {
+            let dir = q.dir.normalize_or_zero();
+            if dir == Vec3::ZERO || q.max_distance.is_nan() || q.max_distance <= 0.0 {
+                return None;
+            }
+            let ray = rp::Ray::new(v(q.origin), v(dir));
+            let filter = rp::QueryFilter::default().exclude_sensors();
+            let (handle, hit) =
+                world.cast_ray_and_get_normal(&ray, q.max_distance, true, filter)?;
+            let collider = world.colliders.get(handle)?;
+            Some(RayHit3d {
+                entity: Entity::from_bits(collider.user_data as u64),
+                distance: hit.time_of_impact,
+                point: q.origin + dir * hit.time_of_impact,
+                normal: from_v(hit.normal),
+            })
+        })
+    }
+
+    /// Calcule un tick : ECS → `rapier3d` (entités modifiées seulement), un pas de `dt`
+    /// secondes, `rapier3d` → ECS (corps éveillés seulement).
     pub fn step(&mut self, world: &mut World, dt: f32, config: Physics3dConfig) {
-        self.warnings.clear();
-        let entries = collect_entries(world);
-        let present: std::collections::HashSet<Entity> = entries.iter().map(|e| e.entity).collect();
-        let mut gone: Vec<Entity> = self
-            .links
-            .keys()
-            .filter(|e| !present.contains(e))
-            .copied()
-            .collect();
-        gone.sort();
-        for entity in gone {
-            self.unlink(entity);
+        let started = std::time::Instant::now();
+        let since = if config.incremental_sync {
+            self.since
+        } else {
+            None
+        };
+        self.collect_entries(world, since);
+        // Composants retirés et entités détruites (la détection de changement ne les voit pas).
+        let state = self.removed.get_or_insert_with(|| SystemState::new(world));
+        self.gone.clear();
+        if let Ok((mut transforms, mut bodies, mut colliders)) = state.get_mut(world) {
+            let known = &self.known;
+            self.gone.extend(
+                transforms
+                    .read()
+                    .chain(bodies.read())
+                    .chain(colliders.read())
+                    .filter(|e| known.contains(e)),
+            );
         }
-        let mut simulated = Vec::with_capacity(entries.len());
-        for entry in &entries {
-            match self.sync_entry(entry) {
-                Ok(()) => simulated.push(entry.entity),
-                Err(reason) => {
-                    self.unlink(entry.entity);
-                    self.warnings.push(PhysicsError::EntitySkipped {
-                        entity: entry.label.clone(),
-                        reason,
-                    });
+        let bodies_before = self.links.len();
+        if since.is_some() {
+            self.handle_removals(world);
+        } else {
+            // Relecture complète : le nombre d'entités présentes dit s'il en manque.
+            let present = world
+                .query_filtered::<BodyQuery, BodyFilter>()
+                .iter(world)
+                .len();
+            if present != self.known.len() + self.unknown_entries() {
+                self.remove_gone(world);
+            }
+        }
+        let removed = bodies_before - self.links.len();
+        if self.applied.is_none_or(|a| !a.same_activation(&config)) {
+            let handles: Vec<rp::RigidBodyHandle> =
+                self.world.bodies.iter().map(|(h, _)| h).collect();
+            for h in handles {
+                if let Some(rb) = self.world.bodies.get_mut(h)
+                    && rb.is_dynamic()
+                {
+                    config.apply_activation(rb);
                 }
             }
         }
+        self.applied = Some(config);
+        let entries = std::mem::take(&mut self.entries);
+        for (key, entry) in &entries {
+            self.known.insert(entry.entity);
+            match self.sync_entry(entry, &config) {
+                Ok(()) => {
+                    if self.skipped.remove(&entry.entity).is_some() {
+                        self.warnings_dirty = true;
+                    }
+                }
+                Err(reason) => {
+                    self.unlink(entry.entity);
+                    let error = PhysicsError::EntitySkipped {
+                        entity: match entry.id {
+                            Some(id) => id.to_string(),
+                            None => format!("{} (sans ID)", entry.entity),
+                        },
+                        reason,
+                    };
+                    self.skipped.insert(entry.entity, (*key, error));
+                    self.warnings_dirty = true;
+                }
+            }
+        }
+        let synced = entries.len();
+        self.entries = entries;
+        self.entries.clear();
+        if self.warnings_dirty {
+            let mut list: Vec<&(SortKey, PhysicsError)> = self.skipped.values().collect();
+            list.sort_by_key(|(k, _)| *k);
+            self.warnings = list.into_iter().map(|(_, e)| e.clone()).collect();
+            self.warnings_dirty = false;
+        }
+        let synced_at = std::time::Instant::now();
+        // Corps éveillés avant le pas (ceux qui s'endorment pendant le pas sont relus une
+        // dernière fois) puis après (ceux que le pas a réveillés).
+        self.handles.clear();
+        self.handles.extend(self.world.islands.active_bodies());
         self.world.gravity = v(config.gravity);
         self.world.integration_parameters.dt = dt;
+        self.world.integration_parameters.num_solver_iterations = config.solver_iterations.max(1);
         self.world.step();
-        for entity in simulated {
-            self.write_back(world, entity);
+        let stepped = std::time::Instant::now();
+        self.handles.extend(self.world.islands.active_bodies());
+        self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
+        self.handles.dedup();
+        let handles = std::mem::take(&mut self.handles);
+        let mut written = 0;
+        for &h in &handles {
+            written += usize::from(self.write_back(world, h));
         }
+        self.handles = handles;
+        // Les réécritures ci-dessus ne compteront pas comme des changements au prochain tick.
+        self.since = Some(world.increment_change_tick());
+        let done = std::time::Instant::now();
+        self.stats = Physics3dStats {
+            bodies: self.world.bodies.len(),
+            active_bodies: self.world.islands.active_bodies().count(),
+            synced,
+            written_back: written,
+            removed,
+            sync_ms: (synced_at - started).as_secs_f32() * 1000.0,
+            step_ms: (stepped - synced_at).as_secs_f32() * 1000.0,
+            write_back_ms: (done - stepped).as_secs_f32() * 1000.0,
+        };
+    }
+
+    /// Entités physiques modifiées depuis `since` (toutes si `None`), triées par
+    /// `EntityId` : même ordre de création des corps que la relecture complète.
+    fn collect_entries(
+        &mut self,
+        world: &mut World,
+        since: Option<bevy_ecs::change_detection::Tick>,
+    ) {
+        let mut entries = std::mem::take(&mut self.entries);
+        entries.clear();
+        let push = |entries: &mut Vec<(SortKey, Entry)>,
+                    (entity, transform, body, collider, id): (
+            Entity,
+            &Transform3d,
+            Option<&RigidBody3d>,
+            Option<&Collider3d>,
+            Option<&EntityId>,
+        )| {
+            entries.push((
+                sort_key(entity, id),
+                Entry {
+                    entity,
+                    id: id.map(|id| id.0),
+                    transform: *transform,
+                    body: body.copied(),
+                    collider: collider.copied(),
+                },
+            ));
+        };
+        let mut queries = Queries3d::get(&mut self.queries, world);
+        match since {
+            Some(tick) => world.last_change_tick_scope(tick, |world| {
+                for item in queries.changed.iter(world) {
+                    push(&mut entries, item);
+                }
+            }),
+            None => {
+                for item in queries.full.iter(world) {
+                    push(&mut entries, item);
+                }
+            }
+        }
+        self.queries = Some(queries);
+        entries.sort_unstable_by_key(|(key, e)| (*key, e.entity.to_bits()));
+        self.entries = entries;
+    }
+
+    fn unknown_entries(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|(_, e)| !self.known.contains(&e.entity))
+            .count()
+    }
+
+    /// Synchronisation incrémentale : les entités de `self.gone` (composant retiré ou
+    /// entité détruite) encore physiques sont relues, les autres perdent leur corps.
+    fn handle_removals(&mut self, world: &mut World) {
+        if self.gone.is_empty() {
+            return;
+        }
+        self.gone.sort_unstable();
+        self.gone.dedup();
+        let mut gone = std::mem::take(&mut self.gone);
+        let mut queries = Queries3d::get(&mut self.queries, world);
+        let query = &mut queries.full;
+        let mut added = false;
+        gone.retain(|&entity| {
+            let Ok((entity, transform, body, collider, id)) = query.get(world, entity) else {
+                return true;
+            };
+            if !self.entries.iter().any(|(_, e)| e.entity == entity) {
+                self.entries.push((
+                    sort_key(entity, id),
+                    Entry {
+                        entity,
+                        id: id.map(|id| id.0),
+                        transform: *transform,
+                        body: body.copied(),
+                        collider: collider.copied(),
+                    },
+                ));
+                added = true;
+            }
+            false
+        });
+        self.queries = Some(queries);
+        if added {
+            self.entries
+                .sort_unstable_by_key(|(key, e)| (*key, e.entity.to_bits()));
+        }
+        for &entity in &gone {
+            self.unlink(entity);
+            self.known.remove(&entity);
+            if self.skipped.remove(&entity).is_some() {
+                self.warnings_dirty = true;
+            }
+        }
+        gone.clear();
+        self.gone = gone;
+    }
+
+    /// Retire, dans l'ordre des entités, les corps dont l'entité a disparu ou a perdu ses
+    /// composants physiques.
+    fn remove_gone(&mut self, world: &mut World) {
+        let present: HashSet<Entity> = world
+            .query_filtered::<BodyQuery, BodyFilter>()
+            .iter(world)
+            .map(|(e, ..)| e)
+            .collect();
+        self.gone.clear();
+        self.gone
+            .extend(self.known.iter().filter(|e| !present.contains(e)).copied());
+        self.gone.sort_unstable();
+        let gone = std::mem::take(&mut self.gone);
+        for &entity in &gone {
+            self.unlink(entity);
+            self.known.remove(&entity);
+            if self.skipped.remove(&entity).is_some() {
+                self.warnings_dirty = true;
+            }
+        }
+        self.gone = gone;
     }
 
     fn unlink(&mut self, entity: Entity) {
@@ -312,7 +726,7 @@ impl Physics3d {
         }
     }
 
-    fn sync_entry(&mut self, entry: &Entry) -> Result<(), String> {
+    fn sync_entry(&mut self, entry: &Entry, config: &Physics3dConfig) -> Result<(), String> {
         let Some(collider) = entry.collider else {
             return Err(
                 "RigidBody3d sans Collider3d (ajouter un composant « Collider3d »)".to_owned(),
@@ -346,7 +760,7 @@ impl Physics3d {
         };
         if rebuild {
             self.unlink(entry.entity);
-            self.create(entry, collider, scale);
+            self.create(entry, collider, scale, config);
             return Ok(());
         }
         let Some(link) = self.links.get_mut(&entry.entity) else {
@@ -389,7 +803,13 @@ impl Physics3d {
         Ok(())
     }
 
-    fn create(&mut self, entry: &Entry, collider: Collider3d, scale: Vec3) {
+    fn create(
+        &mut self,
+        entry: &Entry,
+        collider: Collider3d,
+        scale: Vec3,
+        config: &Physics3dConfig,
+    ) {
         let t = &entry.transform;
         let shape = match collider.shape {
             ColliderShape3d::Box { half_extents } => {
@@ -409,7 +829,8 @@ impl Physics3d {
         .friction(collider.friction)
         .restitution(collider.restitution)
         .density(collider.density)
-        .sensor(collider.sensor);
+        .sensor(collider.sensor)
+        .user_data(u128::from(entry.entity.to_bits()));
         let (body_handle, collider_handle) = match entry.body {
             Some(body) => {
                 let builder = match body.kind {
@@ -423,11 +844,17 @@ impl Physics3d {
                     .angvel(v(body.angular_velocity))
                     .gravity_scale(body.gravity_scale)
                     .linear_damping(body.linear_damping)
-                    .angular_damping(body.angular_damping);
+                    .angular_damping(body.angular_damping)
+                    .user_data(u128::from(entry.entity.to_bits()));
                 if body.lock_rotation {
                     builder = builder.lock_rotations();
                 }
                 let (b, c) = self.world.insert(builder, shape);
+                if body.kind == BodyKind::Dynamic
+                    && let Some(rb) = self.world.bodies.get_mut(b)
+                {
+                    config.apply_activation(rb);
+                }
                 (Some(b), c)
             }
             None => (
@@ -451,19 +878,21 @@ impl Physics3d {
         );
     }
 
-    fn write_back(&mut self, world: &mut World, entity: Entity) {
-        let Some(link) = self.links.get_mut(&entity) else {
-            return;
-        };
-        let Some(handle) = link.body else {
-            return;
-        };
+    /// Réécrit un corps dynamique dans l'ECS ; `true` s'il a été relu.
+    fn write_back(&mut self, world: &mut World, handle: rp::RigidBodyHandle) -> bool {
         let Some(rb) = self.world.bodies.get(handle) else {
-            return;
+            return false;
         };
         if rb.is_fixed() || rb.is_kinematic() {
             // Piloté par son Transform3d : rien à réécrire.
-            return;
+            return false;
+        }
+        let entity = Entity::from_bits(rb.user_data as u64);
+        let Some(link) = self.links.get_mut(&entity) else {
+            return false;
+        };
+        if link.body != Some(handle) {
+            return false;
         }
         let p = rb.position();
         let translation = from_v(p.translation);
@@ -472,7 +901,7 @@ impl Physics3d {
         let velocity = from_v(rb.linvel());
         let angular_velocity = from_v(rb.angvel());
         let Ok(mut e) = world.get_entity_mut(entity) else {
-            return;
+            return false;
         };
         if let Some(mut t) = e.get_mut::<Transform3d>()
             && (t.translation != translation || t.rotation != rotation)
@@ -490,38 +919,8 @@ impl Physics3d {
         link.rotation = rotation;
         link.velocity = velocity;
         link.angular_velocity = angular_velocity;
+        true
     }
-}
-
-fn collect_entries(world: &mut World) -> Vec<Entry> {
-    let mut query = world.query_filtered::<(
-        Entity,
-        &Transform3d,
-        Option<&RigidBody3d>,
-        Option<&Collider3d>,
-        Option<&EntityId>,
-    ), Or<(With<RigidBody3d>, With<Collider3d>)>>();
-    let mut entries: Vec<((u8, u64), Entry)> = query
-        .iter(world)
-        .map(|(entity, transform, body, collider, id)| {
-            let (key, label) = match id {
-                Some(id) => ((0, id.0), id.0.to_string()),
-                None => ((1, entity.to_bits()), format!("{entity} (sans ID)")),
-            };
-            (
-                key,
-                Entry {
-                    entity,
-                    label,
-                    transform: *transform,
-                    body: body.copied(),
-                    collider: collider.copied(),
-                },
-            )
-        })
-        .collect();
-    entries.sort_by_key(|(key, _)| *key);
-    entries.into_iter().map(|(_, e)| e).collect()
 }
 
 /// Système exclusif : un pas de physique 3D par tick.
@@ -676,6 +1075,180 @@ mod tests {
         );
         let rb = physics.rapier().bodies.iter().next().unwrap().1;
         assert!((rb.translation().x - 3.0).abs() < 1e-5);
+    }
+
+    /// Scénario chargé : chute, poussées, disparitions, ajouts, changements de forme.
+    fn scripted_run(config: Physics3dConfig) -> (Vec<(u64, [u32; 9])>, Vec<Physics3dStats>) {
+        let mut engine = Engine::new(20.0).unwrap();
+        install_physics3d(&mut engine, config).unwrap();
+        ground(&mut engine);
+        let mut boxes = Vec::new();
+        for i in 0..60u64 {
+            let e = engine
+                .world
+                .spawn((
+                    EntityId(10 + i),
+                    Transform3d {
+                        translation: Vec3::new(
+                            (i % 6) as f32 * 1.1,
+                            1.0 + (i / 6) as f32 * 1.2,
+                            (i % 4) as f32 * 0.4,
+                        ),
+                        rotation: Vec3::new(0.0, i as f32 * 11.0, 0.0),
+                        scale: Vec3::ONE,
+                    },
+                    RigidBody3d::new(BodyKind::Dynamic),
+                    Collider3d::new(ColliderShape3d::Box {
+                        half_extents: Vec3::splat(0.5),
+                    }),
+                ))
+                .id();
+            boxes.push(e);
+        }
+        let mut stats = Vec::new();
+        for tick in 0..240u64 {
+            match tick {
+                60 => {
+                    engine
+                        .world
+                        .get_mut::<RigidBody3d>(boxes[3])
+                        .unwrap()
+                        .velocity = Vec3::new(4.0, 2.0, 0.0);
+                }
+                80 => {
+                    engine.world.despawn(boxes[7]);
+                    engine.world.entity_mut(boxes[8]).remove::<Collider3d>();
+                }
+                100 => {
+                    engine.world.spawn((
+                        EntityId(500),
+                        Transform3d::from_xyz(2.0, 6.0, 0.5),
+                        RigidBody3d::new(BodyKind::Dynamic),
+                        Collider3d::new(ColliderShape3d::Sphere { radius: 0.4 }),
+                    ));
+                    engine.world.get_mut::<Collider3d>(boxes[9]).unwrap().shape =
+                        ColliderShape3d::Sphere { radius: 0.5 };
+                }
+                130 => {
+                    engine
+                        .world
+                        .get_mut::<Transform3d>(boxes[12])
+                        .unwrap()
+                        .translation
+                        .y = 8.0;
+                }
+                _ => {}
+            }
+            engine.tick();
+            stats.push(engine.world.resource::<Physics3d>().stats());
+        }
+        let mut q = engine
+            .world
+            .query::<(&EntityId, &Transform3d, Option<&RigidBody3d>)>();
+        let mut out: Vec<(u64, [u32; 9])> = q
+            .iter(&engine.world)
+            .map(|(id, t, b)| {
+                let a = t.translation.to_array();
+                let r = t.rotation.to_array();
+                let vel = b.map_or([0.0; 3], |b| b.velocity.to_array());
+                (
+                    id.0,
+                    [a[0], a[1], a[2], r[0], r[1], r[2], vel[0], vel[1], vel[2]].map(f32::to_bits),
+                )
+            })
+            .collect();
+        out.sort_unstable();
+        (out, stats)
+    }
+
+    #[test]
+    fn incremental_sync_matches_full_sync_bit_for_bit() {
+        let (full, _) = scripted_run(Physics3dConfig {
+            incremental_sync: false,
+            ..Physics3dConfig::default()
+        });
+        let (incremental, stats) = scripted_run(Physics3dConfig::default());
+        assert_eq!(full, incremental);
+        // Une fois la pile endormie, plus rien n'est relu ni réécrit.
+        let last = stats.last().unwrap();
+        assert_eq!(last.active_bodies, 0, "{last:?}");
+        assert_eq!((last.synced, last.written_back), (0, 0), "{last:?}");
+        assert_eq!((stats[80].removed, stats[200].removed), (1, 0));
+    }
+
+    #[test]
+    fn sleep_can_be_disabled_and_tuned() {
+        let (_, stats) = scripted_run(Physics3dConfig {
+            sleep: false,
+            ..Physics3dConfig::default()
+        });
+        assert!(stats.last().unwrap().active_bodies > 50);
+        // Réglage du délai : une caisse posée au sol (aucune pile chaotique, donc le même
+        // résultat sur toutes les plateformes) s'endort au bout de 0,1 s, de 0,5 s par
+        // défaut, de 5 s si on l'allonge, et jamais sans sommeil.
+        let resting = |config: Physics3dConfig, ticks: u64| {
+            let mut engine = Engine::new(20.0).unwrap();
+            install_physics3d(&mut engine, config).unwrap();
+            ground(&mut engine);
+            engine.world.spawn((
+                EntityId(2),
+                Transform3d::from_xyz(0.0, 0.5, 0.0),
+                RigidBody3d::new(BodyKind::Dynamic),
+                Collider3d::new(ColliderShape3d::Box {
+                    half_extents: Vec3::splat(0.5),
+                }),
+            ));
+            engine.run_ticks(ticks);
+            engine.world.resource::<Physics3d>().stats().active_bodies
+        };
+        let quick = Physics3dConfig {
+            time_until_sleep: 0.1,
+            ..Physics3dConfig::default()
+        };
+        let slow = Physics3dConfig {
+            time_until_sleep: 5.0,
+            ..Physics3dConfig::default()
+        };
+        assert_eq!(resting(quick, 6), 0);
+        assert_eq!(resting(Physics3dConfig::default(), 6), 1);
+        assert_eq!(resting(Physics3dConfig::default(), 60), 0);
+        assert_eq!(resting(slow, 60), 1);
+        let awake = Physics3dConfig {
+            sleep: false,
+            ..Physics3dConfig::default()
+        };
+        assert_eq!(resting(awake, 120), 1);
+    }
+
+    #[test]
+    fn grouped_rays_hit_in_order() {
+        let mut engine = engine();
+        ground(&mut engine);
+        let ball = engine
+            .world
+            .spawn((
+                EntityId(2),
+                Transform3d::from_xyz(3.0, 1.0, 0.0),
+                RigidBody3d::new(BodyKind::Fixed),
+                Collider3d::new(ColliderShape3d::Sphere { radius: 0.5 }),
+            ))
+            .id();
+        engine.run_ticks(1);
+        let rays: Vec<RayQuery3d> = (0..200)
+            .map(|i| RayQuery3d {
+                origin: Vec3::new(if i % 2 == 0 { 3.0 } else { -3.0 }, 10.0, 0.0),
+                dir: Vec3::NEG_Y,
+                max_distance: if i == 199 { 1.0 } else { 100.0 },
+            })
+            .collect();
+        let physics = engine.world.resource::<Physics3d>();
+        let hits = physics.cast_rays(&rays);
+        let first = hits[0].unwrap();
+        assert_eq!(first.entity, ball);
+        assert!((first.distance - 8.5).abs() < 1e-3 && (first.normal.y - 1.0).abs() < 1e-3);
+        let second = hits[1].unwrap();
+        assert!((second.point.y).abs() < 1e-3, "{second:?}");
+        assert!(hits[199].is_none());
     }
 
     #[test]

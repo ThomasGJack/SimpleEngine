@@ -2,8 +2,10 @@
 //! croisent (verre, eau, fumée, feuillage), hors écran.
 //!
 //! `cargo run --release -p se_render --example vitrail -- [--weighted] [--low|--high]
-//! [--size 1920x1080] [--fsr 0.67] [--opaque] [--no-lueur] [--no-shadows] [--png image.png]`
+//! [--size 1920x1080] [--fsr 0.67] [--opaque] [--no-lueur] [--no-shadows] [--capture] [--png image.png]`
 //!
+//! Par défaut, images continues comme en jeu ; `--capture` : images isolées, comme une
+//! capture d'écran (Lueur et les ombres recalculées en entier à chaque image).
 //! `--opaque` : mêmes objets opaques (comparaison du coût de la transparence).
 
 use std::time::Instant;
@@ -101,16 +103,20 @@ fn main() -> Result<()> {
     let upscaling = value("--fsr")
         .and_then(|s| s.parse::<f32>().ok())
         .map_or(Upscaling::default(), Upscaling::fsr);
-    let frame = Frame3d {
+    let continuous = !has("--capture");
+    let mut frame = Frame3d {
         post,
         upscaling,
+        dt: 1.0 / 60.0,
         ..Frame3d::new(camera, &instances)
     };
-    for _ in 0..3 {
+    // Chauffe : pipelines créés, Lueur convergée en continu.
+    for i in 0..if continuous { 60 } else { 3 } {
+        frame.continuous = continuous && i > 0;
         renderer.draw_3d(&frame)?;
         renderer.gpu().wait_idle()?;
     }
-    let n = 30;
+    let n = if continuous { 240 } else { 30 };
     let begin = Instant::now();
     for _ in 0..n {
         renderer.draw_3d(&frame)?;
@@ -118,8 +124,9 @@ fn main() -> Result<()> {
     }
     let ms = begin.elapsed().as_secs_f64() * 1000.0 / f64::from(n);
     println!(
-        "{} — {w}x{h}, préréglage {quality:?}, {upscaling:?}, 1000 {}, {:?} : {ms:.2} ms par image ({:.0} FPS)",
+        "{} — {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, 1000 {}, {:?} : {ms:.2} ms par image ({:.0} FPS)",
         renderer.gpu().adapter_summary(),
+        if continuous { "continu" } else { "capture" },
         if opaque { "opaques" } else { "transparents" },
         frame.post.transparency.mode,
         1000.0 / ms
@@ -127,6 +134,7 @@ fn main() -> Result<()> {
     let lueur = renderer.renderer_3d()?.lueur_stats().to_json();
     println!("Lueur : {lueur}");
     if let Some(path) = value("--png") {
+        frame.continuous = false;
         std::fs::write(&path, renderer.render_3d(&frame)?.to_png()?)?;
         println!("image : {path}");
     }

@@ -3,7 +3,7 @@
 use glam::{Vec2, Vec3};
 use se_assets::SyncReport;
 use se_core::Engine;
-use se_mcp::ScreenshotRequest;
+use se_render::ScreenshotRequest;
 use se_render::{Camera2d, OffscreenRenderer, TextureFilter};
 
 use crate::view::{SceneTextures, collect_sprites, load_image, sprite_bounds};
@@ -44,6 +44,14 @@ impl Capturer {
             filter,
             last_sync: None,
         }
+    }
+
+    /// Temps GPU (ms) de la dernière capture, si l'adaptateur sait horodater (phase 63).
+    #[must_use]
+    pub fn gpu_frame_ms(&self) -> Option<f64> {
+        self.renderer
+            .as_ref()
+            .and_then(|(_, _, r)| r.gpu_frame_ms())
     }
 
     /// Prend en compte une synchronisation du streaming d'assets (textures rechargées).

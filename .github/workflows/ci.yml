@@ -1,13 +1,33 @@
 # Intégration continue : chaque pull request vers main doit passer ces vérifications
 # (elles sont « requises » dans la protection de la branche main, voir docs/depot.md).
+#
+# Une PR en brouillon ne lance AUCUN job : on travaille dans une PR d'intégration en brouillon,
+# on compile et teste en local, puis on la marque « prête » (ou « Run workflow ») pour la CI
+# complète, une seule fois avant la fusion. Voir docs/ci.md, « Flux de travail ».
+#
+# Phase 103 (Élan 6) : voir docs/ci.md.
+# - Les tests passent par cargo-nextest : tous les tests de tous les binaires en parallèle,
+#   au lieu d'un binaire de test après l'autre avec `cargo test` (24 min sur 30 avant).
+# - Runner interne : si la variable de dépôt `SE_RUNNER` contient un label (ex. `se-interne`),
+#   le job « Clippy et tests » tourne sur nos machines (PC fixe de Thomas), avec un dossier
+#   target qui reste d'une fois sur l'autre. `SE_RUNNER` vaut pour les pushs sur main ;
+#   `SE_RUNNER_PR` pour les PR ouvertes depuis CE dépôt (jamais les forks : dépôt public).
+#   Variable vide = machines GitHub (gratuites, toutes les PR en parallèle, mais 4 cœurs et
+#   sans cache chaud). Essai ponctuel : « Run workflow » avec le champ runner.
 name: CI
 
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Label du runner pour « Clippy et tests » (ex. se-interne) ; vide = règle habituelle"
+        required: false
+        default: ""
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -22,29 +42,84 @@ env:
 
 jobs:
   fmt:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Format
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: cargo fmt --all -- --check
 
-  check:
-    name: Clippy et tests
+  audit:
+    # Failles connues (RustSec) dans les dépendances du Cargo.lock. Les avertissements
+    # « non maintenu » ou « non sûr » sont affichés sans bloquer ; une faille bloque.
+    name: Audit des dépendances
     runs-on: ubuntu-latest
-    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - name: Libérer de l'espace disque
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-      - name: Dépendances système
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0 mesa-vulkan-drivers
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+  web:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: Client navigateur (wasm32)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ci-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: ci-${{ runner.os }}-
+          key: web-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: web-${{ runner.os }}-
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo clippy -p se_web --target wasm32-unknown-unknown --locked -- -D warnings
+
+  check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: Clippy et tests
+    runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Libérer de l'espace disque (en tâche de fond)
+        if: runner.environment == 'github-hosted'
+        run: sudo nohup rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL >/dev/null 2>&1 &
+      - uses: actions/checkout@v4
+      - name: Dossier target persistant (runner interne)
+        if: runner.environment == 'self-hosted'
+        # À côté du dépôt : le checkout nettoie le dépôt, pas ce dossier. Un dossier par
+        # instance de runner, pour que deux jobs simultanés ne se bloquent pas.
+        run: echo 'CARGO_TARGET_DIR=${{ runner.workspace }}/se-target' >> "$GITHUB_ENV"
+      - name: Dépendances système
+        if: runner.environment == 'github-hosted'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0 mesa-vulkan-drivers
+      - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+        with:
+          shared-key: ci
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@v2
+        if: runner.environment == 'github-hosted'
+        with:
+          tool: cargo-nextest
+      - name: cargo-nextest présent (runner interne)
+        if: runner.environment == 'self-hosted'
+        # nextest installé dans un dossier propre à chaque instance de runner, ajouté au PATH :
+        # deux runners qui l'installaient en même temps dans ~/.cargo/bin se gênaient
+        # (« no such command: nextest » vu une fois sur le PC fixe).
+        run: |
+          tools='${{ runner.workspace }}/se-tools'
+          echo "$tools/bin" >> "$GITHUB_PATH"
+          export PATH="$(cygpath -u "$tools" 2>/dev/null || echo "$tools")/bin:$PATH"
+          cargo nextest --version || cargo install cargo-nextest --locked --root "$tools"
+          cargo nextest --version
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo nextest run --workspace --locked --profile ci
+      - name: Tests de documentation
+        run: cargo test --workspace --locked --doc

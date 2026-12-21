@@ -2,7 +2,7 @@
 
 Ce fichier s'adresse aux assistants IA (Claude Code, Codex, etc.) qui contribuent à **SimpleEngine**. Les contributeurs humains trouveront la même chose, en plus détaillé, dans [`CONTRIBUTING.md`](CONTRIBUTING.md) et le [wiki](https://github.com/ThomasGJack/SimpleEngine/wiki).
 
-SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust, piloté par l'IA via MCP, pensé pour des jeux **multijoueur massifs** à rythme lent (MMO, survie, RP, simulation de vie ; cible 1000 joueurs par serveur).
+SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust, piloté par l'IA via MCP. Son objectif premier est de **permettre à tout le monde de créer un jeu vidéo**. Il est optimisé pour les sujets techniques pointus (multijoueur massif avec 1000 joueurs par serveur, mobile, 2D et 3D, rendu) afin qu'un débutant puisse réaliser un jeu ambitieux.
 
 **Langue :** réponses, messages de commit, documentation et commentaires en **français**. Le code (identifiants, noms de fonctions, de types) reste en **anglais**.
 
@@ -21,7 +21,8 @@ SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust,
 - **`INDEX.md` est mis à jour dans le même commit** dès qu'un module ou une fonction publique est ajouté ou déplacé.
 - Une phase n'est terminée que si son **critère de validation** (`ROADMAP.md`) est rempli et testé ; on coche alors la phase.
 - La section « Non publié » de [`CHANGELOG.md`](CHANGELOG.md) décrit le changement.
-- Branche nommée d'après le sujet (`phase-68-dialogue`, `fix-installeur-raccourcis`…), une pull request par sujet vers `main`, en suivant `.github/pull_request_template.md`.
+- Branche nommée d'après le sujet (`phase-68-dialogue`, `fix/installeur-raccourcis`…). Le travail rejoint la **PR d'intégration** en cours (branche `chore/integration-lot-<N>`, en brouillon vers `main`, qui suit `.github/pull_request_template.md`) au lieu d'ouvrir une PR par sujet.
+- **Pas de CI GitHub à chaque push** : une PR en brouillon ne lance aucun job. On compile et on teste en local (PC fixe pour les grosses compilations) ; la CI complète ne part qu'une fois, quand la PR d'intégration est terminée et sans bug connu, puis on fusionne. Détails : [`docs/ci.md`](docs/ci.md), « Flux de travail ».
 
 ---
 
@@ -88,7 +89,14 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.sedemo` | Démonstrations enregistrées pour l'imitation d'une mini IA | JSON |
 | `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin` : tokeniseur et poids) | TOML |
 | `.seflow` | Déroulé expliqué d'un script, à côté du `.luau` | JSON |
+| `.setrail` | Trajet enregistré ou généré Sillage (un échantillon par tick : position, rotation, vitesse, entrées) | JSON |
 | `.seproc` | Graphe de génération procédurale Semis (nœuds, graine) | JSON |
+| `.seface` | Clip de capture faciale Miroir (canaux du visage par image) | JSON |
+| `.sefigure` | Personnage réaliste Figure (corps, visage, peau, cheveux, yeux, dents, tenue) | JSON |
+| `.seclip` | Clip d'animation créé dans l'éditeur Pantin (clés sur les os, courbes, couches, IK, poses) | JSON |
+| `.semodpack` | Modpack : liste de mods épinglés par version et empreinte, partageable par fichier ou code court | TOML |
+| `.semod` | Mod d'un jeu : dossier ou archive avec manifeste `mod.toml` (id, semver, compatibilité, dépendances, permissions, signature), `assets/`, `patches/` | Zip + TOML |
+| `.serelief` | Terrain volumique Relief (région, sol de base, sculptures) | JSON |
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 

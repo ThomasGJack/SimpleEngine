@@ -77,8 +77,14 @@ pub enum PaletteAction {
     ResetLayout,
     /// Afficher un panneau.
     Focus(Tab),
-    /// Détacher un panneau dans une fenêtre flottante.
+    /// Détacher un panneau dans sa propre fenêtre du système (déplaçable sur un autre écran).
     Detach(Tab),
+    /// Ramener un panneau détaché dans la fenêtre principale.
+    Attach(Tab),
+    /// Détacher le panneau actif (Ctrl+Maj+D), ou le ramener depuis sa fenêtre.
+    DetachActive,
+    /// Envoyer la fenêtre active sur l'écran suivant (+1) ou précédent (-1).
+    MoveScreen(i32),
     /// Lecture.
     Play,
     /// Pause.
@@ -150,6 +156,16 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("F7", "Step (un tick)", "Lecture"),
     ("Maj+F5", "Stop", "Lecture"),
     ("Ctrl+1 … Ctrl+8", "Afficher un panneau", "Fenêtre"),
+    (
+        "Ctrl+Maj+D",
+        "Détacher le panneau actif dans sa fenêtre (ou le ramener)",
+        "Fenêtre",
+    ),
+    (
+        "Ctrl+Maj+→ / ←",
+        "Envoyer la fenêtre sur l'écran suivant / précédent",
+        "Fenêtre",
+    ),
 ];
 
 /// Panneaux dans l'ordre de Ctrl+1 … Ctrl+8.
@@ -165,13 +181,15 @@ pub const TABS: [Tab; 8] = [
 ];
 
 /// Autres panneaux, sans raccourci (ouvrables depuis la palette).
-pub const EXTRA_TABS: [Tab; 6] = [
+pub const EXTRA_TABS: [Tab; 8] = [
     Tab::Cinematic,
     Tab::Reflection,
     Tab::Particles,
     Tab::Layers,
     Tab::Brains,
     Tab::Semis,
+    Tab::Pantin,
+    Tab::Mods,
 ];
 
 fn shortcut_of(label: &str) -> &'static str {
@@ -212,7 +230,18 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Paramètres", "Général", A::Settings),
         entry("Liste des raccourcis", "Général", A::Shortcuts),
         entry("Réinitialiser la disposition", "Fenêtre", A::ResetLayout),
+        entry("Détacher le panneau actif", "Fenêtre", A::DetachActive),
+        entry("Écran suivant", "Fenêtre", A::MoveScreen(1)),
+        entry("Écran précédent", "Fenêtre", A::MoveScreen(-1)),
     ];
+    for e in &mut v {
+        match e.action {
+            A::DetachActive => e.shortcut = "Ctrl+Maj+D",
+            A::MoveScreen(1) => e.shortcut = "Ctrl+Maj+→",
+            A::MoveScreen(-1) => e.shortcut = "Ctrl+Maj+←",
+            _ => {}
+        }
+    }
     for tool in GizmoTool::ALL {
         let mut e = entry(
             &format!("Outil {}", tool.label()),

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::BuildError;
+pub use crate::mods::ModsSettings;
 
 /// Version actuelle du format `.seproj`.
 pub const PROJECT_VERSION: u32 = 1;
@@ -44,6 +45,10 @@ pub struct ProjectFile {
     /// ressources officielles absentes du projet sont ajoutées au build.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<String>,
+    /// Phase 86 (Greffe) : ce que le créateur ouvre aux mods, section `[mods]`. Désactivé
+    /// par défaut.
+    #[serde(default, skip_serializing_if = "ModsSettings::is_default")]
+    pub mods: ModsSettings,
 }
 
 /// Section `[pipeline]` d'un `.seproj` (phase 60). Tout est activé par défaut.
@@ -93,6 +98,12 @@ pub struct SteamSettings {
     /// ID du dépôt Windows (par convention App ID + 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depot_id: Option<u32>,
+    /// Phase 61 : ID du dépôt Linux et Steam Deck (par défaut App ID + 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux_depot_id: Option<u32>,
+    /// Phase 61 : ID du dépôt macOS (par défaut App ID + 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub macos_depot_id: Option<u32>,
     /// Relance le jeu via Steam s'il est ouvert hors de Steam (recommandé pour la version
     /// publiée, désactivé par défaut pour les tests).
     #[serde(default)]
@@ -104,6 +115,18 @@ impl SteamSettings {
     #[must_use]
     pub fn depot(&self) -> u32 {
         self.depot_id.unwrap_or(self.app_id.saturating_add(1))
+    }
+
+    /// ID du dépôt Linux (et Steam Deck) : celui du fichier, sinon App ID + 2.
+    #[must_use]
+    pub fn linux_depot(&self) -> u32 {
+        self.linux_depot_id.unwrap_or(self.app_id.saturating_add(2))
+    }
+
+    /// ID du dépôt macOS : celui du fichier, sinon App ID + 3.
+    #[must_use]
+    pub fn macos_depot(&self) -> u32 {
+        self.macos_depot_id.unwrap_or(self.app_id.saturating_add(3))
     }
 }
 
@@ -209,6 +232,9 @@ impl ProjectFile {
                 "pipeline.keep : « {bad} » doit être relatif au dossier des assets, sans « .. »"
             ));
         }
+        if let Err(reason) = self.mods.validate() {
+            return fail(reason);
+        }
         if self.steam.is_some_and(|s| s.app_id == 0) {
             return fail(
                 "steam.app_id ne peut pas valoir 0 (480 = application de test)".to_owned(),
@@ -223,6 +249,16 @@ impl ProjectFile {
         self.executable
             .clone()
             .unwrap_or_else(|| sanitize_file_name(&self.name))
+    }
+
+    /// Identifiant du jeu pour les mods (`[mods] game_id`, sinon dérivé du nom).
+    #[must_use]
+    pub fn game_id(&self) -> String {
+        self.mods.game_id.clone().unwrap_or_else(|| {
+            sanitize_file_name(&self.name)
+                .to_lowercase()
+                .replace([' ', '_'], "-")
+        })
     }
 
     /// Dossier des assets, pour un `.seproj` situé dans `project_dir`.

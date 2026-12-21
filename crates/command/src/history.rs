@@ -29,6 +29,11 @@ pub struct CommandHistory {
     /// diffuser aux autres éditeurs (édition à plusieurs).
     record_applied: bool,
     applied: Vec<Command>,
+    /// Compteur de modifications du monde (exécution, annulation, rétablissement réussis,
+    /// hors écriture de fichiers seule) :
+    /// l'éditeur le compare à celui de la dernière sauvegarde pour savoir s'il reste des
+    /// modifications non enregistrées.
+    revision: u64,
 }
 
 impl Default for CommandHistory {
@@ -48,6 +53,7 @@ impl CommandHistory {
             journal: Journal::default(),
             record_applied: false,
             applied: Vec::new(),
+            revision: 0,
         }
     }
 
@@ -66,6 +72,7 @@ impl CommandHistory {
         if self.record_applied {
             crate::command::resolve_ids(&mut command, world);
         }
+        let touches_world = touches_world(&command);
         match command.clone().apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
@@ -86,6 +93,7 @@ impl CommandHistory {
                     source,
                 });
                 self.redo.clear();
+                self.revision += u64::from(touches_world);
                 Ok(output)
             }
             Err(e) => {
@@ -122,6 +130,7 @@ impl CommandHistory {
                     done.command.clone(),
                     Ok(output.summary.clone()),
                 );
+                self.revision += u64::from(touches_world(&done.command));
                 self.redo.push(Done { inverse, ..done });
                 Ok(output)
             }
@@ -163,6 +172,7 @@ impl CommandHistory {
                     done.command.clone(),
                     Ok(output.summary.clone()),
                 );
+                self.revision += u64::from(touches_world(&done.command));
                 self.undo.push_back(Done { inverse, ..done });
                 Ok(output)
             }
@@ -211,9 +221,22 @@ impl CommandHistory {
         self.undo.back().map(|d| &d.source)
     }
 
+    /// Nombre de modifications réussies depuis la création (jamais remis à zéro, même par
+    /// [`Self::clear`]) : deux valeurs différentes = le monde a changé entre les deux.
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// Oublie l'historique (ex. après un chargement de scène). Le journal est gardé.
     pub fn clear(&mut self) {
         self.undo.clear();
         self.redo.clear();
     }
+}
+
+/// `false` pour une commande qui n'écrit qu'un fichier (script, donnée) : elle ne rend pas
+/// la scène « non enregistrée ».
+fn touches_world(command: &Command) -> bool {
+    !matches!(command, Command::WriteFile { .. })
 }

@@ -10,9 +10,9 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Nom | SimpleEngine, par SimpleGames |
 | Extensions | Préfixe `.se` |
 | Licence | Logiciel libre, modèle Blender (2026-12-20) : GNU GPL v3 ou ultérieure (`LICENSE`) + exception « Jeux libres » 1.0 (`EXCEPTION-JEUX.md`). Jeux et contenus créés : à leurs auteurs, vendables sans redevance, Steam/consoles autorisés ; modifications du moteur distribuées : publiées sous la même licence. Forks permis mais attribution « Basé sur SimpleEngine » obligatoire et nom/logo réservés (`TRADEMARK.md`). Thomas garde le droit de relicencier (voir `CONTRIBUTING.md`) |
-| Vision | Moteur assisté par IA pour créer facilement des jeux multijoueur massifs, 2D et 3D, optimisés et jolis |
+| Vision | Objectif premier (2026-12-21) : **permettre à tout le monde de créer un jeu vidéo**. L'IA prend en charge la technique ; le moteur est optimisé pour les sujets pointus (multijoueur massif, mobile, 2D et 3D, rendu, réseau…) afin qu'un débutant réalise un jeu ambitieux qui demanderait sinon des semaines de développement |
 | Cible | 1000 joueurs par serveur |
-| Genres | Rythme lent : MMO, survie, RP, Life, type Sims |
+| Genres | Tous genres ; optimisations poussées pour le rythme lent en ligne : MMO, survie, RP, Life, type Sims |
 | Plateforme | Windows (client), cible Steam ; serveur Windows + Linux |
 | Distribution du moteur | Installeur maison **SimpleEngine Setup** (Rust, made by SimpleGames, écrans Braise + Atelier + Hub retenus le 2026-12-20) ; releases GitHub par tag `vX.Y.Z` avec installeur, version portable, zip des sources et `SHA256SUMS.txt` |
 | Dépôt | `main` protégée, fusion par pull request uniquement, seuls le mainteneur et son assistant IA fusionnent, via le contournement administrateur ; les autres PR exigent son approbation (2026-12-20) |
@@ -582,3 +582,110 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Daltonisme | Matrice 3×3 dans le shader des sprites (fond inclus) : identique à un post-traitement car le mélange alpha est linéaire ; correction (daltonisation) pour les joueurs, simulation (Machado 2009) pour les créateurs et `screenshot` + `color_vision` | Aucun passage de rendu en plus ; l'IA vérifie la lisibilité d'un jeu sur une capture |
 | Dépendance ajoutée hors liste | `sys-locale` 0.3 (langue de l'interface Windows / macOS, sans `unsafe` dans notre code) | Windows n'expose pas la langue par variables d'environnement ; le workspace interdit `unsafe` |
 | Limites | Filtre de couleur sur l'image 2D et l'UI (pas encore sur le rendu 3D) ; pas de lecteur d'écran ; pas d'écriture de droite à gauche (aucune langue livrée n'en a besoin) | Hors des 10 langues et du rendu 2D actuel |
+
+## Phase 85 — Sillage (enregistrements de trajets)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Crate | `se_trail` (dépend de `se_vehicle`) | Les trajets pilotent surtout des véhicules ; PNJ, hélicoptères et caméras n'ont besoin que de `Transform3d` |
+| Format | `.setrail` JSON, un échantillon par tick du pas fixe (`p`, `r`, `v`, `i`), une ligne par échantillon | Lisible et diffable ; relecture exacte sans rééchantillonnage |
+| Relecture | Au serveur seulement ; les clients reçoivent les positions par la réplication habituelle | Serveur autoritaire : tous les clients voient la même poursuite, sans nouveau message réseau |
+| Modes | `exact` (pose), `inputs` (état de départ + entrées dans la physique déterministe), `mixed` (suivi cinématique + écart latéral borné, côté opposé à l'obstacle, puis retour) | `inputs` garde les réactions physiques ; `mixed` sert aux poursuites qui doivent contourner ce que les joueurs mettent sur la route |
+| Véhicule piloté | Marqueur `se_vehicle::ScriptedMotion` : le pas des véhicules ignore l'entité | Évite que la physique et le trajet se disputent la position |
+| Ordre | Système Sillage avant `vehicle_step_system` | Les entrées rejouées servent au même tick : l'enregistrement et la relecture tombent juste au tick près |
+
+## Greffe 1 : kit de mod et format .semod (phase 86)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Ouverture | Section `[mods]` du `.seproj`, `enabled = false` par défaut ; listes `components`, `prefabs`, `data`, `replaceable` (motifs `*`, `**`, dossier), `hooks`, `total_conversion = false` | Le créateur du jeu garde la main et voit exactement ce qu'il ouvre (plan Greffe validé le 2026-12-21) |
+| Mod et ressource | Un mod est chargé au démarrage ; seule une ressource se recharge à chaud | Définition de Thomas (questionnaire mods, VIS-04) |
+| Format | `.semod` = dossier ou zip déterministe : `mod.toml` (TOML, `version = 1`), `assets/`, `patches/`, puis `server/`, `client/`, `shared/` (phase 87) ; id `auteur.nom` | Même forme qu'une ressource, lisible |
+| Signature | ed25519 sur `id`, `mod_version` et l'empreinte SHA-256 des fichiers ; clé `ed25519:<base64>` dans le manifeste ; non signé = accepté en solo (`LoadPolicy::allow_unsigned`) | Hash + signature d'auteur demandés ; le multijoueur exigera des mods vérifiés (phase 88) |
+| Assets | Couches : le `.sepak` extrait reste intact, chaque mod se pose dans l'ordre des dépendances ; la vue finale est écrite une fois dans le cache (liens physiques vers la base) et réutilisée | Aucun changement dans le chargement des assets du moteur ; rien n'est réécrit dans le jeu |
+| Remplacement | Un asset de base n'est remplacé que s'il est marqué remplaçable ; un fichier ajouté par un autre mod seulement si on en dépend ; sinon le mod est refusé (les autres continuent) | Règle du créateur, message clair |
+| Patchs | `patches/<fichier>.patch` = JSON Merge Patch (RFC 7386) avec une extension : tableaux d'objets tous munis d'un `id` fusionnés par `id` (`_remove: true` retire) ; `patches/<fichier>.jsonpatch` = JSON Patch (RFC 6902) ; TOML converti par le même arbre JSON | Un patch ressemble au fichier qu'il modifie (débutants) ; JSON Patch pour insérer dans une liste sans `id` (entités d'une scène) |
+| Composants | Dans une scène ou un prefab, les composants ajoutés ou modifiés doivent être dans `components` | La case « moddable » vaut aussi pour les composants |
+| Conflits | Deux mods sans lien de dépendance qui modifient la même clé (pointeurs JSON qui se recouvrent) = erreur nommée, lancement bloqué (`--no-mods` pour jouer sans) | Plan validé : bloqué sauf patch de compatibilité (un mod qui dépend des deux) |
+| Pipeline | Si des assets sont remplaçables, le build n'en fait ni atlas ni KTX2 et garde données et assets ouverts même inutilisés | Un mod remplace un fichier par son chemin d'origine |
+| Kit de mod | `game/modkit/` : `modkit.toml`, `assets/` (seulement ce qui est ouvert), `schemas/components.json` (champs observés), `hooks.md`, `README.md` ; `editor --modkit` l'ouvre comme un projet | Le jeu est livré compilé ; l'éditeur ne voit que ce que le créateur a ouvert |
+| Dépendances ajoutées hors liste | `ed25519-dalek` 2 (signature), `semver` 1 et `getrandom` 0.2 (déjà dans l'arbre) | Signature d'auteur sans `unsafe` dans notre code ; plages de versions standard |
+
+## Greffe 2 : API Luau des mods et sécurité (phase 87)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Hôte | Un `ScriptHost` à part pour les mods (sandbox identique), scripts copiés sous `<id>/server|client|shared/` ; `shared/` chargé avant le côté | Les erreurs nomment le mod et le fichier ; un mod ne touche pas aux variables des scripts du jeu |
+| Permissions | Accordées par le créateur (`[mods] permissions`) et demandées par le mod (`[permissions] requests`) ; une demande non accordée refuse le mod au chargement ; une table de l'API non demandée lève une erreur qui coupe le mod tout de suite. Tables : `entity`/`world` = `entities`, `ui`, `audio`, `input`, `render`, `net` = `net_events`, `db`, `hooks`, `exports` ; services de gameplay = `entities` | Le moddeur dit ce qu'il veut, le créateur ce qu'il permet, le joueur le voit avant d'installer |
+| Couche d'API | `ScriptHost::set_env_overlay` : une table par script entre l'environnement et l'API (aucune copie de l'API) | Mécanisme générique, rien de spécifique aux mods dans `se_script` |
+| Entre mods | `export(nom, fn)` à l'exécution du fichier, `exports["id"].nom()` ; bus `events.on("id:nom")` / `events.emit` limité à son propre id ; chaque appel d'un autre mod protégé (`pcall`) et attribué au mod appelé | Façon FiveM ; une panne chez un mod ne fait pas planter l'appelant |
+| État | Registres de fonctions seulement côté Luau ; données des mods dans l'ECS, composant `Data`, clés `<id>:Nom` | Règle « l'état vit dans l'ECS », espace de noms par mod sans nouveau composant |
+| Plantages | Toutes les erreurs d'exécution comptées (`take_tick_errors`, même répétées) ; 3 = désactivé ; témoin de lancement : un lancement interrompu donne un mode sans échec au suivant ; `bisect` coupe en deux en gardant les dépendances | Spécification de la phase ; la bissection retrouve un fautif en ⌈log₂ n⌉ + 1 lancements |
+| Versions | `MOD_API_VERSION` = 1.0.0, `[compat] api` (semver) ; table `DEPRECATED` (`events.send` → `events.emit`, retrait prévu en 2.0.0) avec un avertissement par mod | Avertir avant tout retrait |
+| Conversions totales | `total_conversion = true` dans `mod.toml` : passe outre les listes, refusé si `[mods] total_conversion = false` (défaut) | Choix validé : le créateur décide |
+
+## Phase 84 — Immersion (VR), partie 1
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Crate | `se_xr`, indépendant du rendu | Poses, stéréo, confort et réseau se testent sans casque ni GPU ; le runtime OpenXR viendra derrière l'interface `XrDevice` |
+| Casque simulé | `SimulatedHeadset` (poses et manettes réglées par le code) | Tests, IA et essais sans matériel ; même chemin de code qu'un vrai casque |
+| Manettes | Présentées à `se_input` comme une manette classique (sticks, A/B/X/Y, gâchettes, poignées) | Les actions d'`input.toml` marchent en VR sans nouveau type de liaison |
+| Réseau | Nouveau message générique `ClientMessage::Extension { kind, payload }` (protocole 13, 4 Ko au plus), lu par le module concerné | Les poses VR et le « use » passent sans que `se_net` connaisse la VR ; le serveur valide tout (autorité) |
+| Poses | Envoyées relatives à l'avatar, refusées au-delà de 2,5 m ou si non finies ; `XrRig` répliqué | Pas de téléportation par la tête ; les autres voient la tête et les mains |
+| Saisie | Sur le front montant de la poignée, objet le plus proche à portée ; « use » PC = prendre, ou donner à une main VR serrée à moins d'1 m | Échange naturel entre joueurs VR et PC, décidé au serveur |
+| OpenXR | Pas encore branché (partie 2) | Demande l'interop Vulkan avec wgpu (`unsafe` local, autorisé pour le FFI par la règle des lints) et un vrai casque pour valider |
+
+## Greffe 3 : mods en multijoueur (phase 88)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Distribution | Le serveur écrit `mods.json` (id, version, empreinte des fichiers, SHA-256 et taille de l'archive, côté, clé) et les archives `.semod` dans un dossier servi par le serveur d'assets de la phase 12, sur le port TCP de même numéro que le port UDP du jeu ; le client télécharge par hash (`/files/<sha256>`), miroirs et CDN d'abord | Réutilise le streaming d'assets (niveau 2) ; une adresse par contenu se met en cache partout |
+| Vérification | Côté client : SHA-256 de l'archive, empreinte des fichiers et clé de l'auteur comparées à la liste ; côté serveur : `hello.mods` (id, version, empreinte) comparé au handshake par `ModPolicy` ; refus `Mods { detail }` qui nomme le mod | Le serveur reste autoritaire ; le joueur sait quel mod supprimer |
+| Par défaut | `verified_only = true` : un serveur n'impose que des mods signés ; mods client optionnels refusés sauf liste blanche `auteur.mod@sha256:…` ; aucun en partie classée (`ranked`) | Choix validé : en multijoueur, seuls les mods vérifiés sont acceptés par défaut |
+| Protocole | `PROTOCOL_VERSION` 14 → 15 (la phase 100 a pris 14) : `hello.mods` (omis s'il est vide), refus `mods` | Un ancien client reçoit « mets à jour » comme avant |
+| Liste de serveurs | `ServerInfo` gagne `mods`, `mods_bytes`, `mods_url` ; étiquette « moddé » / « vanilla » | Le joueur voit la taille à télécharger avant de rejoindre |
+| Mise à jour d'un mod | Annonce de niveau 3 (`announce_update` : sauvegarde, écran, reconnexion par jeton) | Choix validé : un mod n'est pas rechargé à chaud, seules les ressources le sont |
+| Données | Composants des mods dans `Data` sous `<id>:Nom` (persistés avec le reste en PostgreSQL) ; `cleanup_mod_data` au retrait, `migrate_mod_data` pour renommer une clé | Espace de noms sans schéma de base à part |
+| Kill switch | `ServerModsHost::kill` : le mod est refusé aux nouveaux clients et ses scripts serveur s'arrêtent | Couper une faille sans redémarrer |
+
+## Greffe 4 : dépôt, profils, modpacks et outils IA (phase 89)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Dépôt | Dossier lisible : `depot.json` (fiches, versions, journal, notes, téléchargements, mis en avant, collections, modpacks) + `objets/<sha256>.semod` adressés par contenu | Même modèle que le streaming d'assets ; le portail de la phase 90 servira ce contenu en HTTP sans changer le client |
+| Publication | Mod signé obligatoire ; nouvelles versions signées par la même clé et de version semver plus grande | Personne ne peut publier une « mise à jour » du mod d'un autre |
+| Clé de l'auteur | Créée par `mod_publish` dans `<projet>/.simpleengine/cle_mods.txt`, jamais dans le mod ni le dépôt | La signature reste chez l'auteur |
+| Profils | `profils/<nom>/mods/` dans les données du joueur, profil actif dans `actif.txt` | Plusieurs jeux de mods sans mélanger les versions |
+| Modpacks | `.semodpack` TOML, mods épinglés par version **et** empreinte ; code court de 8 caractères Crockford tiré du SHA-256 du contenu (40 bits) ; saisie tolérante (tirets, minuscules, O/I/L) | Se dicte à l'oral ; un code ne peut pas désigner un autre contenu |
+| Outils IA | `mod_create`, `mod_check`, `mod_test` (scripts serveur sans fenêtre, ms par pas), `mod_translate` (deux temps, l'IA connectée traduit comme en phase 64), `mod_publish` | Une conversation suffit, sans service payant |
+| Écritures MCP | Les outils de mods écrivent les fichiers du mod directement, comme `mod_set_moddable` (phase 86) | Ce sont des fichiers hors scène ; l'historique Git du projet sert d'annulation |
+| Navigateur en jeu (ajouté après la phase 90) | Écran `mods.browser` généré en Rust à chaque changement (pas de fichier `.seui` : la liste dépend des données), actions de boutons `mods.*` ; source = `--depot` ou `--portal` ; installer ou désinstaller prend effet au lancement suivant | Les mods se chargent au démarrage (décision Greffe 1) ; même UI maison que le reste du jeu, pilotable par l'IA |
+| Steam Workshop (ajouté après la phase 90) | `se_platform::workshop` : publication (`create_item` + `submit`) et abonnements (`subscribed_items` + `item_install_info`) ; seuls les mods **signés** et non natifs s'installent ; un Workshop local (dossier) remplace Steam quand il est absent, ce qui teste tout sans client Steam ; App 480 pour les essais | Le Workshop ne fait que transporter les fichiers, la confiance vient de la signature ; un objet téléchargé pendant le jeu compte au lancement suivant |
+
+## Greffe 5 : portail et code natif (phase 90)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Portail | Crate `se_portal` (axum, comme le serveur maître) posé sur un dépôt `ModRegistry` + `portail.json` lisible ; binaire `se_portal` derrière un proxy HTTPS (dédié OVH de Thomas, à voir avec la piste du site) | Même format que les dépôts locaux : le client installe pareil depuis un dossier ou depuis le portail |
+| Publication | Moddeur inscrit (jeton, seul son SHA-256 est gardé) ; archive signée ; un id appartient à son premier auteur ; analyse automatique puis **revue humaine** avant toute mise en ligne, y compris pour chaque nouvelle version | Rien n'apparaît sans qu'un humain l'ait vu |
+| Analyse « IA » | Règles déterministes et expliquées : exécutable hors `[native]` = refus ; code natif, `getfenv`/`setfenv`/`loadstring`/`debug.`/`os.`/`io.`, lignes obscurcies = avertissements pour la revue | Explicable au moddeur, sans service payant ; un modèle pourra s'y ajouter plus tard |
+| Modération | Signalements distincts : au 3e (`report_threshold`), le mod repart en revue (retrait sur plainte) ; actions approve, remove, ban_author (tous ses mods retirés, publication refusée), feature | Réaction rapide sans attendre un modérateur |
+| Âge et adulte | Âge 3, 7, 12, 16 ou 18 ; contenu adulte = 18 et caché tant que `adult=1` n'est pas demandé ; filtre `max_age` | Classement simple, filtre par défaut prudent |
+| Argent | `COMMISSION_PERCENT` = 0 ; prix accepté seulement si le jeu l'autorise (`GamePolicy::paid_mods`, `jeux.toml`) ; paiement non branché | Choix de Thomas : zéro commission, le créateur décide |
+| Licence | Choisie par le moddeur dans `mod.toml`, CC-BY-4.0 proposée par défaut (déjà en phase 86) | Questionnaire mods |
+| Code natif | Section `[native] libraries` (`<os>-<arch>` → fichier) ; jamais installé en un clic (dépôt, portail), jamais imposé ni téléchargé par un serveur ; chargé par `se_native_mods` après l'accord du joueur, gardé par empreinte des fichiers (un mod modifié redemande) ; ABI C versionnée | Recommandation validée par Thomas le 2026-12-21 |
+| Anti-triche | `HelloMod.native` (absent = faux, protocole 15 inchangé) ; un serveur dont `[anticheat] enabled` est vrai refuse tout mod natif annoncé, message qui le nomme | Un serveur compétitif ne laisse pas entrer de code hors sandbox ; un client menteur relève de l'anti-triche lui-même |
+| Exception à `unsafe` | `#![allow(unsafe_code)]` dans `se_native_mods` seulement (charger une bibliothèque et lire ses symboles via `libloading`, chaque bloc commenté `SAFETY`) et dans la bibliothèque de test `se_native_fixture` (`#[unsafe(no_mangle)]`) ; le reste du workspace garde `unsafe_code = "deny"` | Exception demandée par le plan Greffe, isolée dans un crate que seul le chargement natif utilise |
+| Dépendance ajoutée | `libloading` 0.8 (déjà dans l'arbre via d'autres crates) | Chargement portable des DLL / .so / .dylib |
+
+## Élan 4 : mémoire et chargement (phase 101)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Fils de travail | `se_core::par_*` découpe toujours en un morceau par fil (`worker_threads`) mais exécute les morceaux sur la réserve persistante de `rayon` (`rayon::join`, tâches sur la pile) ; `par_fill` écrit dans un tampon gardé par l'appelant | Lancer des fils scopés à chaque tick allouait et coûtait ~50 µs par fil ; un pool persistant sans `unsafe` de notre côté n'existe pas en `std` |
+| Allocations mesurées | Pas d'allocateur maison dans le moteur (il faudrait `unsafe`) : un binaire, banc ou test branche une sonde (`set_alloc_probe`) sur un allocateur compteur (`stats_alloc`, dépendance de développement) ; `TickProfile` note alors les allocations de chaque étape | Mesure exacte quand on en a besoin, zéro coût sinon |
+| Tick chaud | Requêtes `QueryState` et tampons gardés dans des ressources internes (snapshot des transforms, navigation, obstacles, physique) ; restent hors de notre code : les points d'un chemin A* nouvellement calculé (événement) et quelques petits tableaux par pas dans rapier3d | « Zéro allocation » vérifié par `crates/server/tests/tick_sans_allocation.rs` pour tout le code du moteur |
+| Scènes | Lecture en une passe : entités gardées en texte brut (`RawValue`, feature `raw_value` de `serde_json`), composants décodés en parallèle par le registre (`decode`, sans le monde), puis posés dans l'ordre du fichier ; format `.sescene` inchangé | ×5 sur la ville de la démo ; même résultat, même tout-ou-rien, mêmes messages d'erreur |
+| Cache des assets préparés | Textures PNG décodées rangées en RGBA + zstd niveau 1 (`<empreinte>.seprep`, format interne binaire) dans `<cache du jeu>/prepared`, à côté des extractions `.sepak` (pas dedans : la purge des versions ne le vide pas) ; seulement au-delà de 16 Kio ; toute erreur du cache = décodage normal | Relire des pixels zstd est ~4× plus rapide que redécoder le PNG ; un asset modifié change d'empreinte |
+| Dépendances ajoutées hors liste | `rayon` 1 (réserve de fils) ; `stats_alloc` 0.1 (dev seulement) | Standard de fait en Rust ; aucun `unsafe` dans notre code |

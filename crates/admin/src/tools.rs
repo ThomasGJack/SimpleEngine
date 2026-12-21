@@ -102,6 +102,19 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Read,
         },
         ToolDef {
+            name: "admin_connect_token",
+            description: "Mode sécurisé (`secure = true`) : émet un jeton de connexion signé par la clé du serveur, valable 5 min, pour UN joueur. `transport` : `webtransport` (défaut) ou `websocket` pour un joueur navigateur (Toile), `udp` pour un client PC. `address` (« ip:port ») : l'adresse que joindra le joueur, si le serveur en a plusieurs. Renvoie `token` (hexadécimal) et, pour le navigateur, `page_query` (`wt_token=…&cert=…` ou `ws_token=…`) à ajouter à l'adresse de la page. Appelé par le service de connexion du jeu (rôle `login`) après avoir identifié le joueur.",
+            schema: object(
+                json!({
+                    "transport": { "type": "string", "enum": ["webtransport", "websocket", "udp"] },
+                    "address": { "type": "string" },
+                    "client_id": { "type": "integer", "minimum": 1 }
+                }),
+                &[],
+            ),
+            permission: Permission::Run,
+        },
+        ToolDef {
             name: "admin_announce",
             description: "Annonce à tous les joueurs connectés (bandeau à l'écran).",
             schema: object(
@@ -210,6 +223,7 @@ pub fn permission_of(tool: &str) -> Option<AdminPermission> {
         "anticheat_reports" | "moderation_queue" | "list_reports" => AdminPermission::View,
         "moderation_decide" | "resolve_report" => AdminPermission::Mute,
         "gdpr_export_player" | "gdpr_delete_player" => AdminPermission::Privacy,
+        "admin_connect_token" => AdminPermission::Connect,
         _ => return None,
     })
 }

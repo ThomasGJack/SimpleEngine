@@ -1,0 +1,346 @@
+//! Partie navigateur (wasm32) : transport, rendu WebGPU, clavier, boucle d'images.
+//!
+//! La page passe le serveur dans son adresse :
+//! `index.html?wt=https://IP:PORT&wt_socket=N&cert=HEX&ws=ws://IP:PORT&ws_socket=M&name=Léa`
+//! (le serveur l'affiche au démarrage, voir `NetServer::web_access`). WebTransport est pris
+//! s'il est disponible, sinon WebSocket. L'état est publié dans `window.__toile` (JSON) pour
+//! les tests et la console. `&backend=webgl` force WebGL2 (sinon WebGPU d'abord),
+//! `&assets=URL` change le dossier des images et modèles (`assets/` à côté de la page).
+//!
+//! Serveur en mode sécurisé : `wt_token=HEX&cert=HEX` (WebTransport) ou `ws_token=HEX`
+//! (WebSocket), jeton émis pour ce joueur par l'outil d'admin `admin_connect_token` ; le
+//! jeton porte l'adresse du serveur, `wt` / `ws` ne sont alors plus utiles.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::time::Duration;
+
+use renet2_netcode::{
+    ClientAuthentication, ConnectToken, NetcodeClientTransport, ServerCertHash,
+    WebServerDestination, WebSocketClient, WebSocketClientConfig, WebTransportClient,
+    WebTransportClientConfig, webtransport_is_available,
+};
+use se_net::{MoveInput, NETCODE_PROTOCOL_ID};
+use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::*;
+
+use crate::canvas::Renderer;
+use crate::session::WebSession;
+
+fn now() -> Duration {
+    Duration::from_secs_f64(js_sys::Date::now() / 1000.0)
+}
+
+pub(crate) fn log(text: &str) {
+    web_sys::console::log_1(&JsValue::from_str(text));
+}
+
+/// Point d'entrée appelé par `se_web.js` au chargement de la page.
+#[wasm_bindgen(start)]
+pub fn start() {
+    // Une panique Rust s'affiche dans la console et dans `__toile` (sinon la page se fige
+    // sans rien dire).
+    std::panic::set_hook(Box::new(|info| {
+        let text = format!("panique : {info}");
+        log(&format!("Toile : {text}"));
+        set_hud(&format!("Erreur : {text}"));
+        publish(&serde_json::json!({ "state": "error", "reason": text }).to_string());
+    }));
+    wasm_bindgen_futures::spawn_local(async {
+        if let Err(e) = run().await {
+            let text = e.as_string().unwrap_or_else(|| format!("{e:?}"));
+            log(&format!("Toile : {text}"));
+            set_hud(&format!("Erreur : {text}"));
+            publish(&serde_json::json!({ "state": "error", "reason": text }).to_string());
+        }
+    });
+}
+
+fn param(params: &web_sys::UrlSearchParams, name: &str) -> Option<String> {
+    params.get(name).filter(|v| !v.is_empty())
+}
+
+fn set_hud(text: &str) {
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("hud"))
+    {
+        el.set_text_content(Some(text));
+    }
+}
+
+fn publish(json: &str) {
+    if let Some(window) = web_sys::window() {
+        let _ = js_sys::Reflect::set(&window, &"__toile".into(), &JsValue::from_str(json));
+    }
+}
+
+fn hex_bytes(hex: &str) -> Option<Vec<u8>> {
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| {
+            hex.get(i..i + 2)
+                .and_then(|b| u8::from_str_radix(b, 16).ok())
+        })
+        .collect()
+}
+
+fn hex_hash(hex: &str) -> Option<ServerCertHash> {
+    ServerCertHash::try_from(hex_bytes(hex)?).ok()
+}
+
+/// Ouvre WebTransport si possible, sinon WebSocket, et le transport `netcode` par-dessus.
+/// Renvoie le transport, l'adresse `netcode` du serveur et le nom du transport.
+fn open_transport(
+    params: &web_sys::UrlSearchParams,
+) -> Result<(NetcodeClientTransport, std::net::SocketAddr, &'static str), JsValue> {
+    let socket_of =
+        |key: &str| -> u8 { param(params, key).and_then(|v| v.parse().ok()).unwrap_or(0) };
+    let auth = |socket_id: u8, server_addr: std::net::SocketAddr| ClientAuthentication::Unsecure {
+        socket_id,
+        server_addr,
+        client_id: (js_sys::Math::random() * 9.0e15) as u64 + 1,
+        user_data: None,
+        protocol_id: NETCODE_PROTOCOL_ID,
+    };
+    let fail = |e: renet2_netcode::NetcodeError| JsValue::from_str(&format!("transport : {e:?}"));
+    // Mode sécurisé : le jeton désigne la socket et l'adresse du serveur.
+    for (key, via) in [("wt_token", "WebTransport"), ("ws_token", "WebSocket")] {
+        let Some(hex) = param(params, key) else {
+            continue;
+        };
+        let bytes = hex_bytes(&hex).ok_or_else(|| format!("{key} : hexadécimal invalide"))?;
+        let token = ConnectToken::read(&mut bytes.as_slice())
+            .map_err(|e| format!("{key} : jeton illisible ({e:?}) ; en redemander un"))?;
+        let addr = token
+            .server_addresses
+            .iter()
+            .flatten()
+            .next()
+            .copied()
+            .ok_or_else(|| format!("{key} : le jeton ne contient aucune adresse"))?;
+        let auth = ClientAuthentication::Secure {
+            connect_token: token,
+        };
+        let transport = if via == "WebTransport" {
+            if !webtransport_is_available() {
+                return Err("ce navigateur n'a pas WebTransport : demander un jeton « websocket » (ws_token)".into());
+            }
+            let hashes: Vec<ServerCertHash> = param(params, "cert")
+                .and_then(|h| hex_hash(&h))
+                .into_iter()
+                .collect();
+            let config =
+                WebTransportClientConfig::new_with_certs(WebServerDestination::from(addr), hashes);
+            NetcodeClientTransport::new(now(), auth, WebTransportClient::new(config))
+                .map_err(fail)?
+        } else {
+            let server_url = url::Url::parse(&format!("ws://{addr}"))
+                .map_err(|e| format!("adresse WebSocket {addr} : {e}"))?;
+            let client = WebSocketClient::new(WebSocketClientConfig { server_url })
+                .map_err(|e| format!("WebSocket : {e}"))?;
+            NetcodeClientTransport::new(now(), auth, client).map_err(fail)?
+        };
+        return Ok((transport, addr, via));
+    }
+    if let Some(url) = param(params, "wt")
+        && webtransport_is_available()
+    {
+        let url =
+            url::Url::parse(&url).map_err(|e| format!("adresse WebTransport « {url} » : {e}"))?;
+        let destination = WebServerDestination::from(url);
+        let hashes: Vec<ServerCertHash> = param(params, "cert")
+            .and_then(|h| hex_hash(&h))
+            .into_iter()
+            .collect();
+        let config = WebTransportClientConfig::new_with_certs(destination, hashes);
+        let client = WebTransportClient::new(config);
+        let addr = client.server_address();
+        let transport =
+            NetcodeClientTransport::new(now(), auth(socket_of("wt_socket"), addr), client)
+                .map_err(fail)?;
+        return Ok((transport, addr, "WebTransport"));
+    }
+    if let Some(url) = param(params, "ws") {
+        let server_url =
+            url::Url::parse(&url).map_err(|e| format!("adresse WebSocket « {url} » : {e}"))?;
+        let client = WebSocketClient::new(WebSocketClientConfig { server_url })
+            .map_err(|e| format!("WebSocket : {e}"))?;
+        let addr = client.server_address();
+        let transport =
+            NetcodeClientTransport::new(now(), auth(socket_of("ws_socket"), addr), client)
+                .map_err(fail)?;
+        return Ok((transport, addr, "WebSocket"));
+    }
+    Err("aucun serveur dans l'adresse de la page : ajouter ?ws=ws://IP:PORT (ou wt=…&cert=…), affiché par le serveur au démarrage".into())
+}
+
+/// Sans image depuis ce délai (ms), le minuteur de secours fait tourner le réseau.
+const KEEP_ALIVE_AFTER_MS: f64 = 150.0;
+/// Période du minuteur de secours (ms) ; le navigateur la ralentit à 1 s dans un onglet caché.
+const KEEP_ALIVE_EVERY_MS: i32 = 50;
+
+/// Rappel `requestAnimationFrame`.
+type FrameCallback = Closure<dyn FnMut(f64)>;
+
+struct App {
+    session: WebSession,
+    transport: NetcodeClientTransport,
+    renderer: Renderer,
+    keys: Rc<RefCell<HashSet<String>>>,
+    last: f64,
+    via: &'static str,
+    frames: u32,
+}
+
+impl App {
+    fn input(&self) -> MoveInput {
+        let keys = self.keys.borrow();
+        let held = |codes: &[&str]| codes.iter().any(|c| keys.contains(*c));
+        let x = i8::from(held(&["ArrowRight", "KeyD"])) - i8::from(held(&["ArrowLeft", "KeyA"]));
+        let y = i8::from(held(&["ArrowUp", "KeyW"])) - i8::from(held(&["ArrowDown", "KeyS"]));
+        MoveInput { x, y, buttons: 0 }
+    }
+
+    /// Réseau et partie, sans dessin : appelé à chaque image, et par le minuteur de secours
+    /// quand l'onglet ne dessine plus (onglet caché, image très lente). Renvoie le pas écoulé.
+    fn step(&mut self, time: f64) -> Duration {
+        let dt = Duration::from_secs_f64(((time - self.last) / 1000.0).clamp(0.0, 0.25));
+        self.last = time;
+        if let Err(e) = self.transport.update(dt, &mut self.session.client) {
+            self.session.lost(format!("{e:?}"));
+        }
+        let input = self.input();
+        self.session.update(dt, input);
+        if self.transport.is_disconnected() {
+            // La raison du canal (renet) d'abord : c'est elle qui dit pourquoi le client
+            // a fermé la connexion (mémoire d'un canal pleine, message invalide…).
+            let reason = match (
+                self.session.client.disconnect_reason(),
+                self.transport.disconnect_reason(),
+            ) {
+                (Some(r), _) => format!("{r:?}"),
+                (None, Some(r)) => format!("{r:?}"),
+                (None, None) => "connexion fermée".to_owned(),
+            };
+            self.session.lost(reason);
+        }
+        if let Err(e) = self.transport.send_packets(&mut self.session.client) {
+            self.session.lost(format!("{e:?}"));
+        }
+        dt
+    }
+
+    fn frame(&mut self, time: f64) {
+        let dt = self.step(time);
+        let scene = self.session.scene();
+        self.renderer.draw(&scene, dt.as_secs_f32());
+        self.frames += 1;
+        if self.frames % 10 == 1 {
+            let status = self.session.status();
+            let mut json = serde_json::to_value(&status).unwrap_or_default();
+            json["transport"] = self.via.into();
+            json["backend"] = self.renderer.backend.clone().into();
+            json["render"] = serde_json::to_value(&self.renderer.report).unwrap_or_default();
+            json["frames"] = self.frames.into();
+            publish(&json.to_string());
+            let state = match self.session.state() {
+                crate::SessionState::Connecting => "connexion…".to_owned(),
+                crate::SessionState::Connected => {
+                    format!("{} entité(s) visibles", scene.entities.len())
+                }
+                crate::SessionState::Rejected(r) => format!("refusé : {r}"),
+                crate::SessionState::Disconnected(r) => format!("déconnecté : {r}"),
+            };
+            set_hud(&format!(
+                "SimpleEngine · Toile · {} · {} · {state} · flèches / ZQSD pour bouger",
+                self.via, self.renderer.backend
+            ));
+        }
+    }
+}
+
+async fn run() -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or("pas de fenêtre")?;
+    let document = window.document().ok_or("pas de document")?;
+    let params = web_sys::UrlSearchParams::new_with_str(&window.location().search()?)?;
+    let canvas: web_sys::HtmlCanvasElement = document
+        .get_element_by_id("toile")
+        .ok_or("élément <canvas id=\"toile\"> introuvable")?
+        .dyn_into()?;
+    let webgl = param(&params, "backend").is_some_and(|b| b == "webgl");
+    let assets = param(&params, "assets").unwrap_or_else(|| "assets/".to_owned());
+    let renderer = Renderer::new(canvas, webgl, assets).await?;
+    let (transport, server_addr, via) = open_transport(&params)?;
+    let name = param(&params, "name").unwrap_or_else(|| "Navigateur".to_owned());
+    log(&format!(
+        "Toile : {via} vers {server_addr}, rendu {}",
+        renderer.backend
+    ));
+
+    let keys = Rc::new(RefCell::new(HashSet::new()));
+    for (event, down) in [("keydown", true), ("keyup", false)] {
+        let keys = keys.clone();
+        let closure =
+            Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
+                let code = e.code();
+                if code.starts_with("Arrow") {
+                    e.prevent_default();
+                }
+                if down {
+                    keys.borrow_mut().insert(code);
+                } else {
+                    keys.borrow_mut().remove(&code);
+                }
+            });
+        window.add_event_listener_with_callback(event, closure.as_ref().unchecked_ref())?;
+        closure.forget();
+    }
+
+    let app = Rc::new(RefCell::new(App {
+        session: WebSession::new(name, via == "WebSocket"),
+        transport,
+        renderer,
+        keys,
+        last: window.performance().map_or(0.0, |p| p.now()),
+        via,
+        frames: 0,
+    }));
+    let app_net = app.clone();
+    // Boucle `requestAnimationFrame` : la fermeture se replanifie elle-même.
+    let tick: Rc<RefCell<Option<FrameCallback>>> = Rc::new(RefCell::new(None));
+    let again = tick.clone();
+    *tick.borrow_mut() = Some(Closure::new(move |time: f64| {
+        app.borrow_mut().frame(time);
+        if let (Some(w), Some(cb)) = (web_sys::window(), again.borrow().as_ref()) {
+            let _ = w.request_animation_frame(cb.as_ref().unchecked_ref());
+        }
+    }));
+    if let Some(cb) = tick.borrow().as_ref() {
+        window.request_animation_frame(cb.as_ref().unchecked_ref())?;
+    }
+    // Secours : le navigateur suspend `requestAnimationFrame` dans un onglet caché (et une
+    // image peut être très lente). Sans paquets, le serveur coupe la connexion au bout de
+    // quelques secondes ; ce minuteur fait tourner le réseau quand plus aucune image ne passe.
+    let keep_alive = Closure::<dyn FnMut()>::new(move || {
+        let Some(now) = web_sys::window()
+            .and_then(|w| w.performance())
+            .map(|p| p.now())
+        else {
+            return;
+        };
+        let Ok(mut app) = app_net.try_borrow_mut() else {
+            return; // une image est en cours
+        };
+        if now - app.last > KEEP_ALIVE_AFTER_MS {
+            app.step(now);
+        }
+    });
+    window.set_interval_with_callback_and_timeout_and_arguments_0(
+        keep_alive.as_ref().unchecked_ref(),
+        KEEP_ALIVE_EVERY_MS,
+    )?;
+    keep_alive.forget();
+    Ok(())
+}
