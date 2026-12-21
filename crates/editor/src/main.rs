@@ -4,6 +4,7 @@
 //! cargo run -p editor [-- --project DOSSIER] [--scene FICHIER.sescene] [--seconds N]
 //! ```
 //!
+//! `--modkit DOSSIER` : ouvre un jeu compilé à travers son kit de mod (`game/modkit`).
 //! `--project` : dossier du projet (ses assets sont dans `DOSSIER/assets`, sinon `DOSSIER`).
 //! La configuration MCP est dans `DOSSIER/.simpleengine/mcp.toml` (créée au besoin, jeton
 //! aléatoire) ; le serveur démarre si elle l'active.
@@ -42,6 +43,19 @@ impl Options {
                 "--project" => {
                     options.project = args.next().context("--project attend un dossier")?.into()
                 }
+                // Phase 86 : ouvre le jeu à travers son kit de mod (seulement ce qui est ouvert).
+                "--modkit" => {
+                    let kit: PathBuf = args
+                        .next()
+                        .context("--modkit attend le dossier du kit")?
+                        .into();
+                    let manifest = se_build::ModKitManifest::load(&kit)?;
+                    println!(
+                        "kit de mod de « {} » {} (jeu « {} ») : seuls les éléments ouverts aux mods sont visibles",
+                        manifest.game, manifest.game_version, manifest.game_id
+                    );
+                    options.project = kit;
+                }
                 "--scene" => {
                     options.scene = Some(args.next().context("--scene attend un fichier")?.into())
                 }
@@ -53,7 +67,9 @@ impl Options {
                     );
                 }
                 other => {
-                    bail!("option « {other} » inconnue ; options : --project, --scene, --seconds")
+                    bail!(
+                        "option « {other} » inconnue ; options : --project, --modkit, --scene, --seconds"
+                    )
                 }
             }
         }
@@ -119,22 +135,33 @@ impl App {
         let now = Instant::now();
         let elapsed = (now - self.last).min(Duration::from_millis(250));
         self.last = now;
+        let profiler = self.state.profiler.clone();
+        profiler.begin_frame();
         self.state.update(elapsed);
-        if let Err(e) = viewport.render(
-            &gfx.gpu,
-            &mut gfx.renderer,
-            &mut self.state.engine,
-            self.ui.viewport_pixels,
-        ) {
+        let rendered = {
+            let _s = profiler.scope("rendu");
+            viewport.render(
+                &gfx.gpu,
+                &mut gfx.renderer,
+                &mut self.state.engine,
+                self.ui.viewport_pixels,
+            )
+        };
+        if let Err(e) = rendered {
             self.state.say(editor::state::Severity::Error, e);
         }
-        let input = gfx.egui_state.take_egui_input(&gfx.window);
-        let ui_state = &mut self.ui;
-        let state = &mut self.state;
-        let output = gfx
-            .egui
-            .run_ui(input, |ui| ui_state.show(ui, state, viewport));
-        gfx.paint(output);
+        profiler.record_gpu(viewport.gpu_frame_ms());
+        {
+            let _s = profiler.scope("interface");
+            let input = gfx.egui_state.take_egui_input(&gfx.window);
+            let ui_state = &mut self.ui;
+            let state = &mut self.state;
+            let output = gfx
+                .egui
+                .run_ui(input, |ui| ui_state.show(ui, state, viewport));
+            gfx.paint(output);
+        }
+        profiler.end_frame();
         if self
             .options
             .seconds
@@ -206,6 +233,11 @@ impl ApplicationHandler for App {
 }
 
 fn main() -> Result<()> {
+    se_debug::crash::install(
+        "editor",
+        se_core::ENGINE_VERSION,
+        &se_debug::crash::default_dir("editor"),
+    );
     let options = Options::parse()?;
     let assets_root = options.assets_root();
     let config_path = options.project.join(".simpleengine/mcp.toml");

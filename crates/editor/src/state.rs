@@ -93,6 +93,8 @@ pub struct EditorState {
     deploy_seen: u64,
     /// Actions (`input.toml`), audio et traductions des scripts (phase 7).
     pub game_io: client::game_io::GameIo,
+    /// Profileur CPU/GPU (phase 63), aussi ressource du monde pour les outils MCP.
+    pub profiler: se_debug::ProfilerHandle,
     /// Phase 58 : session d'édition à plusieurs (voir [`crate::collab`]).
     pub collab: Option<se_collab::CollabSession>,
     /// Jeton de la session hébergée (à donner aux invités).
@@ -124,6 +126,8 @@ impl EditorState {
         engine
             .world
             .insert_resource(se_pixel::AnimLibrary::new(assets_root.clone()));
+        let profiler = se_debug::ProfilerHandle::default();
+        engine.world.insert_resource(profiler.clone());
         engine.add_fixed_systems(se_pixel::animate_sprites);
         // Gameplay prêt à l'emploi (phases 48+) : définitions de <assets>/resources.
         let _ = se_gameplay::install(
@@ -153,6 +157,7 @@ impl EditorState {
             .insert_resource(se_mcp::AppTools(crate::mcp_tools::editor_tool_defs()));
         let mut state = Self {
             game_io,
+            profiler,
             engine,
             history: CommandHistory::default(),
             run: RunState { paused: true },
@@ -186,13 +191,13 @@ impl EditorState {
 
     /// Ajoute une ligne à la console.
     pub fn say(&mut self, severity: Severity, text: impl Into<String>) {
+        let text = text.into();
+        // Les derniers messages accompagnent un éventuel rapport de crash.
+        se_debug::crash::note(format!("{severity:?} : {text}"));
         if self.console.len() == CONSOLE_LIMIT {
             self.console.pop_front();
         }
-        self.console.push_back(ConsoleLine {
-            severity,
-            text: text.into(),
-        });
+        self.console.push_back(ConsoleLine { severity, text });
     }
 
     /// Mode actuel.
@@ -330,6 +335,35 @@ impl EditorState {
 
     // ----- Scènes -----
 
+    /// Écrit la trace Chrome du profileur dans `<projet>/profiles/editeur.json` (annulable).
+    pub fn export_profile(&mut self) {
+        let trace = self.profiler.lock().chrome_trace();
+        let root = self
+            .assets_root
+            .parent()
+            .unwrap_or(Path::new("."))
+            .to_path_buf();
+        let path = root.join("profiles/editeur.json");
+        let Ok(text) = serde_json::to_string(&trace) else {
+            return;
+        };
+        if self
+            .execute(Command::WriteFile {
+                path: path.display().to_string(),
+                contents: Some(text.into_bytes()),
+            })
+            .is_some()
+        {
+            self.say(
+                Severity::Info,
+                format!(
+                    "trace du profileur écrite dans « {} » (ouvrir dans https://ui.perfetto.dev)",
+                    path.display()
+                ),
+            );
+        }
+    }
+
     /// Ouvre une scène (remplace le monde, vide l'historique).
     pub fn open_scene(&mut self, path: &Path) {
         self.stop();
@@ -339,6 +373,7 @@ impl EditorState {
                 self.history.clear();
                 self.selected = None;
                 self.scene_path = Some(path.to_path_buf());
+                se_debug::crash::set_scene(Some(&path.display().to_string()));
                 self.say(
                     Severity::Info,
                     format!("scène « {} » ouverte : {count} entités", path.display()),
@@ -463,7 +498,12 @@ impl EditorState {
         // Collaboration : envoie les modifications locales de l'image précédente, applique
         // celles des autres, puis rouvre la plage d'IDs de cet éditeur (UI + MCP).
         self.collab_frame();
-        self.pump_mcp();
+        let profiler = self.profiler.clone();
+        {
+            let _s = profiler.scope("mcp");
+            self.pump_mcp();
+        }
+        let _s = profiler.scope("logique");
         if !self.run.paused {
             if self.snapshot.is_none() {
                 // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.

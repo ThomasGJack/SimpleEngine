@@ -5,6 +5,10 @@
 //!
 //! Clip `chemin.glb#nom` : clip d'un autre modèle (ex. export Mixamo), reciblé
 //! automatiquement sur le squelette de l'entité (noms d'os Mixamo reconnus).
+//!
+//! Clip `anim/x.seclip` (phase 80, Pantin) : clip créé dans l'éditeur, pré-calculé pour le
+//! squelette de l'entité (reciblé si le clip a été écrit pour un autre modèle) et relu à
+//! chaud quand le fichier change.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,6 +19,7 @@ use bevy_ecs::resource::Resource;
 
 use crate::AnimError;
 use crate::graph::AnimGraphAsset;
+use crate::pantin::{AuthoredClip, bake};
 use crate::retarget::{BoneMap, retarget_clip};
 use crate::skeleton::{AnimationClip, Skeleton, load_skeleton_glb};
 
@@ -28,6 +33,7 @@ pub struct AnimAssets {
     skeletons: RwLock<HashMap<String, Result<Arc<Skeleton>, AnimError>>>,
     clips: RwLock<ClipCache>,
     graphs: RwLock<HashMap<String, GraphEntry>>,
+    authored: RwLock<HashMap<String, Option<SystemTime>>>,
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -106,6 +112,9 @@ impl AnimAssets {
 
     fn resolve_clip(&self, model: &str, name: &str) -> Result<Arc<AnimationClip>, AnimError> {
         let target = self.skeleton(model)?;
+        if crate::eval::is_authored_clip(name) {
+            return self.authored_clip(model, &target, name);
+        }
         if let Some((source_path, clip_name)) = name.split_once('#') {
             let source = self.skeleton(source_path)?;
             let index = source
@@ -139,6 +148,34 @@ impl AnimAssets {
             })
     }
 
+    fn authored_clip(
+        &self,
+        model: &str,
+        target: &Skeleton,
+        path: &str,
+    ) -> Result<Arc<AnimationClip>, AnimError> {
+        let full = self.root.join(path);
+        if let Ok(mut stamps) = self.authored.write() {
+            stamps.insert(path.to_owned(), modified(&full));
+        }
+        let fail = |reason: String| AnimError::Graph {
+            path: path.to_owned(),
+            reason,
+        };
+        let text =
+            std::fs::read_to_string(&full).map_err(|e| fail(format!("fichier illisible ({e})")))?;
+        let clip = AuthoredClip::from_json(&text, path).map_err(fail)?;
+        let mut baked = if clip.model == model || clip.model.is_empty() {
+            bake(&clip, target).map_err(fail)?
+        } else {
+            let source = self.skeleton(&clip.model)?;
+            let (moved, _) = clip.retargeted(&source, target, model).map_err(fail)?;
+            bake(&moved, target).map_err(fail)?
+        };
+        path.clone_into(&mut baked.name);
+        Ok(Arc::new(baked))
+    }
+
     /// Graphe `.seanimgraph` (relu si le fichier a changé depuis [`AnimAssets::refresh`]).
     ///
     /// # Errors
@@ -165,6 +202,7 @@ impl AnimAssets {
 
     /// Oublie les graphes modifiés sur le disque (rechargement à chaud, appelé à chaque tick).
     pub fn refresh(&self) {
+        self.refresh_authored();
         let Ok(mut map) = self.graphs.write() else {
             return;
         };
@@ -176,6 +214,28 @@ impl AnimAssets {
         });
     }
 
+    fn refresh_authored(&self) {
+        let changed: Vec<String> = match self.authored.read() {
+            Ok(stamps) => stamps
+                .iter()
+                .filter(|(path, stamp)| modified(&self.root.join(path)) != **stamp)
+                .map(|(path, _)| path.clone())
+                .collect(),
+            Err(_) => return,
+        };
+        if changed.is_empty() {
+            return;
+        }
+        if let Ok(mut clips) = self.clips.write() {
+            clips.retain(|(_, name), _| !changed.contains(name));
+        }
+        if let Ok(mut stamps) = self.authored.write() {
+            for path in &changed {
+                stamps.remove(path);
+            }
+        }
+    }
+
     /// Oublie tout (ex. modèle réexporté).
     pub fn clear(&self) {
         if let Ok(mut m) = self.skeletons.write() {
@@ -185,6 +245,9 @@ impl AnimAssets {
             m.clear();
         }
         if let Ok(mut m) = self.graphs.write() {
+            m.clear();
+        }
+        if let Ok(mut m) = self.authored.write() {
             m.clear();
         }
     }
