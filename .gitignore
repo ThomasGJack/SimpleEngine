@@ -17,4 +17,7 @@ Thumbs.db
 
 # Builds de distribution (sebuild)
 /dist/
+
+# Références de performance propres à chaque machine (scripts/perf-check)
+/perf/
 __pycache__/
