@@ -8,7 +8,7 @@
 //! Les rotations de `Transform3d` sont en degrés (Euler Y, X, Z) ; la physique travaille en
 //! quaternions et réécrit des degrés.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
@@ -24,6 +24,7 @@ use se_core::{Engine, FixedStep};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use serde::{Deserialize, Serialize};
 
+use crate::layers::{CollisionLayer, CollisionMask};
 use crate::{BodyKind, PhysicsError};
 
 /// Gravité 3D par défaut (m/s²), Y vers le haut.
@@ -107,6 +108,23 @@ pub enum ColliderShape3d {
     },
 }
 
+impl ColliderShape3d {
+    /// Forme `rapier3d`, à l'échelle `scale` (positive).
+    pub(crate) fn shared(&self, scale: Vec3) -> rp::SharedShape {
+        match *self {
+            Self::Box { half_extents } => {
+                let h = half_extents * scale;
+                rp::SharedShape::cuboid(h.x, h.y, h.z)
+            }
+            Self::Sphere { radius } => rp::SharedShape::ball(radius * scale.max_element()),
+            Self::Capsule {
+                half_height,
+                radius,
+            } => rp::SharedShape::capsule_y(half_height * scale.y, radius * scale.x.max(scale.z)),
+        }
+    }
+}
+
 /// Forme de collision 3D et matériau.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,6 +143,23 @@ pub struct Collider3d {
     /// Capteur : détecte sans bloquer.
     #[serde(default)]
     pub sensor: bool,
+    /// Couche de collision (`object` par défaut).
+    #[serde(default, skip_serializing_if = "is_default_layer")]
+    pub layer: CollisionLayer,
+    /// Couches touchées : `"all"` (défaut) ou une liste (`["terrain", "building"]`).
+    #[serde(default, skip_serializing_if = "CollisionMask::is_all")]
+    pub collides_with: CollisionMask,
+    /// Centre de la forme dans le repère de l'entité (m), avant l'échelle.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: Vec3,
+}
+
+fn is_default_layer(layer: &CollisionLayer) -> bool {
+    *layer == CollisionLayer::default()
+}
+
+fn is_zero(v: &Vec3) -> bool {
+    *v == Vec3::ZERO
 }
 
 impl Collider3d {
@@ -144,7 +179,24 @@ impl Collider3d {
             restitution: 0.0,
             density: Self::default_density(),
             sensor: false,
+            layer: CollisionLayer::Object,
+            collides_with: CollisionMask::ALL,
+            offset: Vec3::ZERO,
         }
+    }
+
+    /// Le même collider dans la couche `layer`.
+    #[must_use]
+    pub fn in_layer(mut self, layer: CollisionLayer) -> Self {
+        self.layer = layer;
+        self
+    }
+
+    /// Le même collider, centré sur `offset` dans le repère de l'entité.
+    #[must_use]
+    pub fn at_offset(mut self, offset: Vec3) -> Self {
+        self.offset = offset;
+        self
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -171,6 +223,9 @@ impl Collider3d {
                     return Err(format!("half_height = {half_height} (doit être ≥ 0)"));
                 }
             }
+        }
+        if !self.offset.is_finite() {
+            return Err(format!("offset = {} (valeur non finie)", self.offset));
         }
         if !(self.friction.is_finite() && self.friction >= 0.0) {
             return Err(format!("friction = {} (doit être ≥ 0)", self.friction));
@@ -200,8 +255,11 @@ pub struct Physics3dConfig {
     pub sleep_angular_threshold: f32,
     /// Temps (s) passé sous les seuils avant de s'endormir.
     pub time_until_sleep: f32,
-    /// Itérations du solveur par pas (précision des piles contre coût).
+    /// Itérations du solveur par sous-pas (précision des piles contre coût).
     pub solver_iterations: usize,
+    /// Fréquence minimale des sous-pas (Hz) : un tick de 50 ms à 60 Hz fait trois pas de
+    /// physique. Un pilote actif (ragdoll) peut demander plus.
+    pub substep_rate: f32,
 }
 
 impl Default for Physics3dConfig {
@@ -214,6 +272,7 @@ impl Default for Physics3dConfig {
             sleep_angular_threshold: rp::RigidBodyActivation::default_angular_threshold(),
             time_until_sleep: rp::RigidBodyActivation::default_time_until_sleep(),
             solver_iterations: 4,
+            substep_rate: 60.0,
         }
     }
 }
@@ -252,6 +311,10 @@ pub struct Physics3dStats {
     pub written_back: usize,
     /// Corps retirés ce tick (entité détruite ou composant retiré).
     pub removed: usize,
+    /// Sous-pas du dernier tick.
+    pub substeps: usize,
+    /// Morceaux de décor fixe (terrain, bâtiments générés).
+    pub statics: usize,
     /// Temps de la synchronisation ECS → `rapier3d` (ms).
     pub sync_ms: f32,
     /// Temps du pas `rapier3d` (ms).
@@ -260,28 +323,37 @@ pub struct Physics3dStats {
     pub write_back_ms: f32,
 }
 
-/// Rayon pour [`Physics3d::cast_rays`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RayQuery3d {
-    /// Origine.
-    pub origin: Vec3,
-    /// Direction (normalisée par le moteur).
-    pub dir: Vec3,
-    /// Distance maximale (m).
-    pub max_distance: f32,
+/// Corps piloté pendant les sous-pas (muscles d'un ragdoll…) : appelé avant chaque sous-pas.
+pub trait PhysicsDriver: Send + Sync {
+    /// Fréquence de sous-pas demandée (Hz).
+    fn rate(&self) -> f32;
+
+    /// Agit sur le monde commun avant un sous-pas de `h` secondes.
+    fn before_substep(&mut self, world: &mut rp::PhysicsWorld, h: f32);
 }
 
-/// Impact d'un rayon.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RayHit3d {
-    /// Entité touchée.
-    pub entity: Entity,
-    /// Distance depuis l'origine (m).
-    pub distance: f32,
-    /// Point d'impact.
-    pub point: Vec3,
-    /// Normale de la surface au point d'impact.
-    pub normal: Vec3,
+/// Au-delà de cette vitesse (m/s), un corps cinématique est téléporté : il ne balaie pas ce
+/// qui se trouve sur son trajet.
+const TELEPORT_SPEED: f32 = 250.0;
+
+/// Les colliders d'une même entité ne se touchent pas (membres d'un ragdoll entre eux, ou
+/// avec la capsule de leur personnage).
+struct SameOwner;
+
+impl rp::PhysicsHooks for SameOwner {
+    fn filter_contact_pair(&self, context: &rp::PairFilterContext) -> Option<rp::SolverFlags> {
+        let owner = |h| context.colliders.get(h).map(|c| c.user_data);
+        (owner(context.collider1) != owner(context.collider2))
+            .then_some(rp::SolverFlags::COMPUTE_RIGID_IMPULSES)
+    }
+}
+
+/// Déplacement d'un corps cinématique pendant un tick, réparti sur les sous-pas.
+#[derive(Debug, Clone, Copy)]
+struct KinematicMove {
+    body: rp::RigidBodyHandle,
+    from: rp::Pose,
+    to: rp::Pose,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -338,6 +410,17 @@ pub struct Physics3d {
     gone: Vec<Entity>,
     /// Requêtes gardées d'un tick à l'autre (recréées si le monde ECS est remplacé).
     queries: Option<Queries3d>,
+    /// Décor fixe, par entité propriétaire (voir [`crate::statics`]).
+    pub(crate) statics: BTreeMap<Entity, BTreeMap<u64, rp::ColliderHandle>>,
+    /// Pilotes des sous-pas, dans l'ordre des entités.
+    drivers: BTreeMap<Entity, Box<dyn PhysicsDriver>>,
+    kinematic_moves: Vec<KinematicMove>,
+    /// Durée du tick en cours (s).
+    tick_dt: f32,
+    /// Colliders des véhicules cinématiques, qui encaissent les chocs.
+    pushers: BTreeMap<Entity, rp::ColliderHandle>,
+    /// Impulsions reçues au dernier pas par ces véhicules (N·s).
+    reactions: BTreeMap<Entity, Vec3>,
 }
 
 /// Requêtes ECS de la synchronisation, mises en cache (phase 101 : pas d'allocation par
@@ -362,20 +445,26 @@ impl Queries3d {
     }
 }
 
-fn v(x: Vec3) -> rp::Vector {
+pub(crate) fn v(x: Vec3) -> rp::Vector {
     rp::Vector::new(x.x, x.y, x.z)
 }
 
-fn from_v(x: rp::Vector) -> Vec3 {
+pub(crate) fn from_v(x: rp::Vector) -> Vec3 {
     Vec3::new(x.x, x.y, x.z)
 }
 
+pub(crate) fn pose_of(translation: Vec3, q: Quat) -> rp::Pose {
+    rp::Pose::from_parts(v(translation), rp::Rotation::from_xyzw(q.x, q.y, q.z, q.w))
+}
+
 fn pose(t: &Transform3d) -> rp::Pose {
+    pose_of(t.translation, t.quat())
+}
+
+/// Pose d'un collider sans corps, décalé de `offset` dans le repère de l'entité.
+fn collider_pose(t: &Transform3d, offset: Vec3) -> rp::Pose {
     let q = t.quat();
-    rp::Pose::from_parts(
-        v(t.translation),
-        rp::Rotation::from_xyzw(q.x, q.y, q.z, q.w),
-    )
+    pose_of(t.translation + q * (offset * t.scale), q)
 }
 
 /// Quaternion → degrés (Euler Y, X, Z), convention de `Transform3d`.
@@ -440,6 +529,28 @@ impl Physics3d {
         &self.world
     }
 
+    /// Monde `rapier3d`, pour les corps qui ne sont pas des entités simples (ragdolls).
+    /// Leurs colliders portent l'entité propriétaire dans `user_data`.
+    pub fn rapier_mut(&mut self) -> &mut rp::PhysicsWorld {
+        &mut self.world
+    }
+
+    /// Branche le pilote de `entity` (remplace le précédent) : appelé avant chaque sous-pas.
+    pub fn set_driver(&mut self, entity: Entity, driver: Box<dyn PhysicsDriver>) {
+        self.drivers.insert(entity, driver);
+    }
+
+    /// Débranche le pilote de `entity`.
+    pub fn remove_driver(&mut self, entity: Entity) {
+        self.drivers.remove(&entity);
+    }
+
+    /// Impulsion (N·s) que les corps dynamiques ont renvoyée au véhicule `entity` pendant le
+    /// dernier pas. Lue une seule fois : la lecture la remet à zéro.
+    pub fn take_reaction(&mut self, entity: Entity) -> Vec3 {
+        self.reactions.remove(&entity).unwrap_or(Vec3::ZERO)
+    }
+
     /// Entité d'un collider `rapier3d` (résultat d'une requête avancée).
     #[must_use]
     pub fn entity_of_collider(&self, handle: rp::ColliderHandle) -> Option<Entity> {
@@ -449,35 +560,13 @@ impl Physics3d {
             .map(|c| Entity::from_bits(c.user_data as u64))
     }
 
-    /// Requêtes spatiales groupées : lance tous les rayons d'un coup, en parallèle sur les
-    /// cœurs (le monde physique est en lecture seule). Résultats dans l'ordre des rayons ;
-    /// les capteurs sont ignorés.
-    #[must_use]
-    pub fn cast_rays(&self, rays: &[RayQuery3d]) -> Vec<Option<RayHit3d>> {
-        let world = &self.world;
-        se_core::par_map(rays, 64, |_, q| {
-            let dir = q.dir.normalize_or_zero();
-            if dir == Vec3::ZERO || q.max_distance.is_nan() || q.max_distance <= 0.0 {
-                return None;
-            }
-            let ray = rp::Ray::new(v(q.origin), v(dir));
-            let filter = rp::QueryFilter::default().exclude_sensors();
-            let (handle, hit) =
-                world.cast_ray_and_get_normal(&ray, q.max_distance, true, filter)?;
-            let collider = world.colliders.get(handle)?;
-            Some(RayHit3d {
-                entity: Entity::from_bits(collider.user_data as u64),
-                distance: hit.time_of_impact,
-                point: q.origin + dir * hit.time_of_impact,
-                normal: from_v(hit.normal),
-            })
-        })
-    }
-
     /// Calcule un tick : ECS → `rapier3d` (entités modifiées seulement), un pas de `dt`
     /// secondes, `rapier3d` → ECS (corps éveillés seulement).
     pub fn step(&mut self, world: &mut World, dt: f32, config: Physics3dConfig) {
         let started = std::time::Instant::now();
+        self.kinematic_moves.clear();
+        self.tick_dt = dt;
+        self.drop_orphan_statics(world);
         let since = if config.incremental_sync {
             self.since
         } else {
@@ -561,9 +650,8 @@ impl Physics3d {
         self.handles.clear();
         self.handles.extend(self.world.islands.active_bodies());
         self.world.gravity = v(config.gravity);
-        self.world.integration_parameters.dt = dt;
         self.world.integration_parameters.num_solver_iterations = config.solver_iterations.max(1);
-        self.world.step();
+        let substeps = self.substeps(dt, &config);
         let stepped = std::time::Instant::now();
         self.handles.extend(self.world.islands.active_bodies());
         self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
@@ -583,10 +671,78 @@ impl Physics3d {
             synced,
             written_back: written,
             removed,
+            substeps,
+            statics: self.static_count(),
             sync_ms: (synced_at - started).as_secs_f32() * 1000.0,
             step_ms: (stepped - synced_at).as_secs_f32() * 1000.0,
             write_back_ms: (done - stepped).as_secs_f32() * 1000.0,
         };
+    }
+
+    /// Avance d'un tick de `dt` secondes en sous-pas égaux. Renvoie leur nombre.
+    fn substeps(&mut self, dt: f32, config: &Physics3dConfig) -> usize {
+        let rate = self
+            .drivers
+            .values()
+            .map(|d| d.rate())
+            .fold(config.substep_rate, f32::max);
+        // 50 ms à 60 Hz tombe juste : l'arrondi ne doit pas ajouter un sous-pas.
+        let count = ((dt * rate - 1e-3).ceil() as usize).clamp(1, 64);
+        let h = dt / count as f32;
+        self.world.integration_parameters.dt = h;
+        self.reactions.clear();
+        let mut drivers = std::mem::take(&mut self.drivers);
+        for i in 1..=count {
+            let t = i as f32 / count as f32;
+            for m in &self.kinematic_moves {
+                if let Some(rb) = self.world.bodies.get_mut(m.body) {
+                    let next = if i == count {
+                        m.to
+                    } else {
+                        rp::Pose::from_parts(
+                            m.from.translation.lerp(m.to.translation, t),
+                            m.from.rotation.slerp(m.to.rotation, t),
+                        )
+                    };
+                    rb.set_next_kinematic_position(next);
+                }
+            }
+            for driver in drivers.values_mut() {
+                driver.before_substep(&mut self.world, h);
+            }
+            self.world.step_with_events(&SameOwner, &());
+            self.collect_reactions();
+        }
+        self.drivers = drivers;
+        count
+    }
+
+    /// Ajoute les impulsions de contact des corps dynamiques sur les véhicules cinématiques :
+    /// `rapier3d` leur donne une masse infinie, le véhicule perd ici l'élan qu'il a cédé.
+    fn collect_reactions(&mut self) {
+        for (entity, handle) in &self.pushers {
+            let mut sum = Vec3::ZERO;
+            for pair in self.world.contact_pairs_with(*handle) {
+                let (other, sign) = if pair.collider1 == *handle {
+                    (pair.collider2, -1.0)
+                } else {
+                    (pair.collider1, 1.0)
+                };
+                let dynamic = self
+                    .world
+                    .colliders
+                    .get(other)
+                    .and_then(rp::Collider::parent)
+                    .and_then(|b| self.world.bodies.get(b))
+                    .is_some_and(rp::RigidBody::is_dynamic);
+                if dynamic {
+                    sum += from_v(pair.total_impulse()) * sign;
+                }
+            }
+            if sum != Vec3::ZERO {
+                *self.reactions.entry(*entity).or_default() += sum;
+            }
+        }
     }
 
     /// Entités physiques modifiées depuis `since` (toutes si `None`), triées par
@@ -716,6 +872,7 @@ impl Physics3d {
         let Some(link) = self.links.remove(&entity) else {
             return;
         };
+        self.pushers.remove(&entity);
         match link.body {
             Some(body) => {
                 self.world.remove_body(body);
@@ -774,7 +931,17 @@ impl Physics3d {
                 };
                 if body.kind == BodyKind::Kinematic {
                     if moved {
-                        rb.set_next_kinematic_position(pose(t));
+                        let (from, to) = (*rb.position(), pose(t));
+                        let jump = from_v(from.translation).distance(t.translation);
+                        if jump > TELEPORT_SPEED * self.tick_dt {
+                            rb.set_position(to, true);
+                        } else {
+                            self.kinematic_moves.push(KinematicMove {
+                                body: handle,
+                                from,
+                                to,
+                            });
+                        }
                     }
                 } else if moved {
                     rb.set_position(pose(t), true);
@@ -790,7 +957,7 @@ impl Physics3d {
             }
             _ => {
                 if moved && let Some(c) = self.world.colliders.get_mut(link.collider) {
-                    c.set_position(pose(t));
+                    c.set_position(collider_pose(t, collider.offset));
                 }
             }
         }
@@ -811,26 +978,13 @@ impl Physics3d {
         config: &Physics3dConfig,
     ) {
         let t = &entry.transform;
-        let shape = match collider.shape {
-            ColliderShape3d::Box { half_extents } => {
-                let h = half_extents * scale;
-                rp::ColliderBuilder::cuboid(h.x, h.y, h.z)
-            }
-            ColliderShape3d::Sphere { radius } => {
-                rp::ColliderBuilder::ball(radius * scale.max_element())
-            }
-            ColliderShape3d::Capsule {
-                half_height,
-                radius,
-            } => {
-                rp::ColliderBuilder::capsule_y(half_height * scale.y, radius * scale.x.max(scale.z))
-            }
-        }
-        .friction(collider.friction)
-        .restitution(collider.restitution)
-        .density(collider.density)
-        .sensor(collider.sensor)
-        .user_data(u128::from(entry.entity.to_bits()));
+        let shape = rp::ColliderBuilder::new(collider.shape.shared(scale))
+            .friction(collider.friction)
+            .restitution(collider.restitution)
+            .density(collider.density)
+            .sensor(collider.sensor)
+            .collision_groups(collider.collides_with.groups(collider.layer))
+            .user_data(u128::from(entry.entity.to_bits()));
         let (body_handle, collider_handle) = match entry.body {
             Some(body) => {
                 let builder = match body.kind {
@@ -849,6 +1003,7 @@ impl Physics3d {
                 if body.lock_rotation {
                     builder = builder.lock_rotations();
                 }
+                let shape = shape.translation(v(collider.offset * t.scale));
                 let (b, c) = self.world.insert(builder, shape);
                 if body.kind == BodyKind::Dynamic
                     && let Some(rb) = self.world.bodies.get_mut(b)
@@ -859,9 +1014,15 @@ impl Physics3d {
             }
             None => (
                 None,
-                self.world.insert_collider(shape.position(pose(t)), None),
+                self.world
+                    .insert_collider(shape.position(collider_pose(t, collider.offset)), None),
             ),
         };
+        if collider.layer == CollisionLayer::Vehicle
+            && entry.body.is_some_and(|b| b.kind == BodyKind::Kinematic)
+        {
+            self.pushers.insert(entry.entity, collider_handle);
+        }
         self.links.insert(
             entry.entity,
             Link {
@@ -954,9 +1115,13 @@ pub fn install_physics3d(engine: &mut Engine, config: Physics3dConfig) -> Result
     Ok(())
 }
 
-/// Ajoute les ressources et le système [`physics3d_step`] (après les scripts).
+/// Ajoute les ressources et le système [`physics3d_step`] (après les scripts). Déjà
+/// installés : seuls les réglages changent (il n'y a qu'un monde physique par moteur).
 pub fn add_physics3d_systems(engine: &mut Engine, config: Physics3dConfig) {
     engine.world.insert_resource(config);
+    if engine.world.contains_resource::<Physics3d>() {
+        return;
+    }
     engine.world.insert_resource(Physics3d::default());
     engine.add_fixed_systems(physics3d_step);
 }
@@ -964,6 +1129,7 @@ pub fn add_physics3d_systems(engine: &mut Engine, config: Physics3dConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RayQuery3d;
 
     fn engine() -> Engine {
         let mut engine = Engine::new(20.0).unwrap();

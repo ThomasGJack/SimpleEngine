@@ -1,0 +1,298 @@
+//! Requêtes spatiales du monde physique unique (phase 114) : rayons, balayages,
+//! chevauchements et dégagement. Une seule API pour tout le moteur (tirs, caméra, sol des
+//! personnages et des véhicules, IA, scripts, MCP).
+//!
+//! Lecture seule. Les résultats reflètent la fin du dernier pas ; après avoir posé ou retiré
+//! des colliders entre deux pas, appeler [`Physics3d::refresh_queries`].
+
+use bevy_ecs::entity::Entity;
+use glam::{Quat, Vec3};
+use rapier3d::parry::query::{ShapeCastOptions, contact};
+use rapier3d::prelude as rp;
+
+use crate::layers::{CollisionLayer, CollisionMask, layer_of};
+use crate::physics3d::{ColliderShape3d, Physics3d, from_v, pose_of, v};
+
+/// Rayon pour [`Physics3d::cast_ray`] et [`Physics3d::cast_rays`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RayQuery3d {
+    /// Origine.
+    pub origin: Vec3,
+    /// Direction (normalisée par le moteur).
+    pub dir: Vec3,
+    /// Distance maximale (m).
+    pub max_distance: f32,
+}
+
+/// Impact d'un rayon.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RayHit3d {
+    /// Entité touchée.
+    pub entity: Entity,
+    /// Distance depuis l'origine (m).
+    pub distance: f32,
+    /// Point d'impact.
+    pub point: Vec3,
+    /// Normale de la surface au point d'impact.
+    pub normal: Vec3,
+    /// Couche du collider touché.
+    pub layer: CollisionLayer,
+}
+
+/// Impact d'un balayage de forme.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SweepHit3d {
+    /// Entité touchée.
+    pub entity: Entity,
+    /// Part du déplacement parcourue avant le contact (0 à 1).
+    pub fraction: f32,
+    /// Point de contact.
+    pub point: Vec3,
+    /// Normale de la surface touchée.
+    pub normal: Vec3,
+    /// Couche du collider touché.
+    pub layer: CollisionLayer,
+}
+
+/// Ce qu'une requête a le droit de toucher. Les capteurs sont toujours ignorés.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct QueryFilter3d {
+    /// Couches testées (toutes par défaut).
+    pub layers: CollisionMask,
+    /// Seulement ce qui ne bouge pas (terrain, bâtiments, corps `fixed`).
+    pub fixed_only: bool,
+    /// Entité ignorée (celui qui tire, qui marche…), avec tous ses colliders.
+    pub exclude: Option<Entity>,
+}
+
+impl QueryFilter3d {
+    /// Décor immobile seulement.
+    #[must_use]
+    pub fn fixed() -> Self {
+        Self {
+            fixed_only: true,
+            ..Self::default()
+        }
+    }
+
+    /// Sol et murs : tout sauf les personnages et leurs membres.
+    #[must_use]
+    pub fn solid_ground() -> Self {
+        Self {
+            layers: CollisionMask::ALL
+                .without(CollisionLayer::Character)
+                .without(CollisionLayer::Ragdoll)
+                .without(CollisionLayer::Projectile),
+            ..Self::default()
+        }
+    }
+
+    /// Le même filtre, qui ignore aussi `entity`.
+    #[must_use]
+    pub fn excluding(mut self, entity: Entity) -> Self {
+        self.exclude = Some(entity);
+        self
+    }
+
+    /// Le même filtre, limité aux couches `layers`.
+    #[must_use]
+    pub fn layers(mut self, layers: CollisionMask) -> Self {
+        self.layers = layers;
+        self
+    }
+
+    fn accepts(&self, collider: &rp::Collider) -> bool {
+        self.layers.contains(layer_of(collider))
+            && self
+                .exclude
+                .is_none_or(|e| u128::from(e.to_bits()) != collider.user_data)
+    }
+
+    /// Exécute `run` avec le filtre `rapier3d` équivalent.
+    pub(crate) fn with<R>(&self, run: impl FnOnce(rp::QueryFilter<'_>) -> R) -> R {
+        let predicate = |_: rp::ColliderHandle, c: &rp::Collider| self.accepts(c);
+        let base = if self.fixed_only {
+            rp::QueryFilter::only_fixed()
+        } else {
+            rp::QueryFilter::default()
+        };
+        run(base.exclude_sensors().predicate(&predicate))
+    }
+}
+
+/// Entité propriétaire d'un collider du monde commun.
+pub(crate) fn owner(collider: &rp::Collider) -> Entity {
+    Entity::from_bits(collider.user_data as u64)
+}
+
+/// Rayon dans un monde `rapier3d` (utilisable pendant un pas, par un pilote).
+#[must_use]
+pub fn ray_in(
+    world: &rp::PhysicsWorld,
+    query: &RayQuery3d,
+    filter: &QueryFilter3d,
+) -> Option<RayHit3d> {
+    let dir = query.dir.normalize_or_zero();
+    if dir == Vec3::ZERO || query.max_distance.is_nan() || query.max_distance <= 0.0 {
+        return None;
+    }
+    let ray = rp::Ray::new(v(query.origin), v(dir));
+    let (handle, hit) =
+        filter.with(|f| world.cast_ray_and_get_normal(&ray, query.max_distance, true, f))?;
+    let collider = world.colliders.get(handle)?;
+    Some(RayHit3d {
+        entity: owner(collider),
+        distance: hit.time_of_impact,
+        point: query.origin + dir * hit.time_of_impact,
+        normal: from_v(hit.normal),
+        layer: layer_of(collider),
+    })
+}
+
+impl Physics3d {
+    /// Premier impact d'un rayon.
+    #[must_use]
+    pub fn cast_ray(&self, query: &RayQuery3d, filter: &QueryFilter3d) -> Option<RayHit3d> {
+        ray_in(self.rapier(), query, filter)
+    }
+
+    /// Requêtes spatiales groupées : lance tous les rayons d'un coup, en parallèle sur les
+    /// cœurs (le monde physique est en lecture seule). Résultats dans l'ordre des rayons ;
+    /// les capteurs sont ignorés.
+    #[must_use]
+    pub fn cast_rays(&self, rays: &[RayQuery3d]) -> Vec<Option<RayHit3d>> {
+        self.cast_rays_filtered(rays, &QueryFilter3d::default())
+    }
+
+    /// Comme [`Physics3d::cast_rays`], avec un filtre.
+    #[must_use]
+    pub fn cast_rays_filtered(
+        &self,
+        rays: &[RayQuery3d],
+        filter: &QueryFilter3d,
+    ) -> Vec<Option<RayHit3d>> {
+        se_core::par_map(rays, 64, |_, q| self.cast_ray(q, filter))
+    }
+
+    /// Sol sous `from` (rayon vers le bas, sur `depth` mètres).
+    #[must_use]
+    pub fn ground_below(&self, from: Vec3, depth: f32, filter: &QueryFilter3d) -> Option<RayHit3d> {
+        self.cast_ray(
+            &RayQuery3d {
+                origin: from,
+                dir: Vec3::NEG_Y,
+                max_distance: depth,
+            },
+            filter,
+        )
+    }
+
+    /// Déplace `shape` de `from` à `from + delta` et renvoie le premier contact.
+    #[must_use]
+    pub fn sweep(
+        &self,
+        shape: &ColliderShape3d,
+        from: Vec3,
+        rotation: Quat,
+        delta: Vec3,
+        filter: &QueryFilter3d,
+    ) -> Option<SweepHit3d> {
+        if delta.length_squared() < 1e-12 || !delta.is_finite() {
+            return None;
+        }
+        let options = ShapeCastOptions {
+            max_time_of_impact: 1.0,
+            // Une forme déjà au contact peut s'en éloigner ou glisser le long.
+            stop_at_penetration: false,
+            ..ShapeCastOptions::default()
+        };
+        let shape = shape.shared(Vec3::ONE);
+        let start = pose_of(from, rotation);
+        let (handle, hit) = filter.with(|f| {
+            self.rapier()
+                .cast_shape(&start, v(delta), &*shape, options, f)
+        })?;
+        let collider = self.rapier().colliders.get(handle)?;
+        Some(SweepHit3d {
+            entity: owner(collider),
+            fraction: hit.time_of_impact.clamp(0.0, 1.0),
+            point: from_v(hit.witness1),
+            normal: from_v(hit.normal1),
+            layer: layer_of(collider),
+        })
+    }
+
+    /// Entités dont un collider chevauche `shape`, sans doublon, dans un ordre fixe.
+    #[must_use]
+    pub fn overlap(
+        &self,
+        shape: &ColliderShape3d,
+        at: Vec3,
+        rotation: Quat,
+        filter: &QueryFilter3d,
+    ) -> Vec<Entity> {
+        let shape = shape.shared(Vec3::ONE);
+        let mut found: Vec<Entity> = filter.with(|f| {
+            self.rapier()
+                .intersect_shape(pose_of(at, rotation), &*shape, f)
+                .map(|(_, c)| owner(c))
+                .collect()
+        });
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+
+    /// Position corrigée de `shape` posée en `at`, sortie des murs à l'horizontale. Une
+    /// surface dont la normale monte à plus de `walkable_y` est un sol, pas un mur.
+    #[must_use]
+    pub fn push_out(
+        &self,
+        shape: &ColliderShape3d,
+        at: Vec3,
+        rotation: Quat,
+        walkable_y: f32,
+        filter: &QueryFilter3d,
+    ) -> Vec3 {
+        let shape = shape.shared(Vec3::ONE);
+        let mut p = at;
+        // Un coin entre deux murs demande quelques passes.
+        for _ in 0..6 {
+            let here = pose_of(p, rotation);
+            let mut deepest = Vec3::ZERO;
+            filter.with(|f| {
+                for (_, c) in self.rapier().intersect_shape(here, &*shape, f) {
+                    let Ok(Some(hit)) = contact(c.position(), c.shape(), &here, &*shape, 0.0)
+                    else {
+                        continue;
+                    };
+                    let n = from_v(hit.normal1);
+                    if hit.dist >= -1e-4 || n.y.abs() > walkable_y {
+                        continue;
+                    }
+                    let flat = Vec3::new(n.x, 0.0, n.z);
+                    let along = flat.length();
+                    if along < 1e-3 {
+                        continue;
+                    }
+                    // Distance à parcourir à plat pour sortir d'une paroi inclinée.
+                    let push = flat / along * (-hit.dist / along);
+                    if push.length_squared() > deepest.length_squared() {
+                        deepest = push;
+                    }
+                }
+            });
+            if deepest == Vec3::ZERO {
+                break;
+            }
+            p += deepest;
+        }
+        p
+    }
+
+    /// Met les requêtes à jour sans avancer la simulation (après avoir posé, déplacé ou
+    /// retiré des colliders entre deux pas ; monde miroir d'un client).
+    pub fn refresh_queries(&mut self) {
+        self.rapier_mut().detect_collisions(&(), &());
+    }
+}
