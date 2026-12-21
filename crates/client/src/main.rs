@@ -86,7 +86,7 @@ const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --
                             --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
-                            --project, --achievement, --ui";
+                            --project, --achievement, --ui, --mods, --no-mods";
 
 /// En mode MCP stdio, la sortie standard est réservée au protocole : messages sur stderr.
 static STDOUT_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -128,6 +128,10 @@ struct Options {
     scene_explicit: bool,
     pak: Option<PathBuf>,
     project: Option<PathBuf>,
+    /// Phase 86 : dossier des mods (défaut : `mods/` à côté de l'exe).
+    mods: Option<PathBuf>,
+    /// Lance le jeu sans aucun mod.
+    no_mods: bool,
     achievement: Option<String>,
     /// Écran d'UI en jeu ouvert au démarrage (`assets/ui/<nom>.seui`).
     ui: Option<String>,
@@ -172,6 +176,8 @@ impl Options {
             scene_explicit: false,
             pak: None,
             project: None,
+            mods: None,
+            no_mods: false,
             achievement: None,
             ui: None,
             game: None,
@@ -257,6 +263,10 @@ impl Options {
                 "--pak" => {
                     options.pak = Some(args.next().context("--pak attend un fichier")?.into());
                 }
+                "--mods" => {
+                    options.mods = Some(args.next().context("--mods attend un dossier")?.into());
+                }
+                "--no-mods" => options.no_mods = true,
                 "--project" => {
                     options.project =
                         Some(args.next().context("--project attend un fichier")?.into());
@@ -294,7 +304,13 @@ impl Options {
         } else {
             None
         };
-        if let Some(game) = game {
+        if let Some(mut game) = game {
+            // Phase 86 : mods posés sur le jeu (le .sepak reste intact).
+            if !self.no_mods {
+                for line in game.apply_mods(self.mods.as_deref())? {
+                    say!("{line}");
+                }
+            }
             if !self.scene_explicit {
                 self.scene.clone_from(&game.scene);
             }

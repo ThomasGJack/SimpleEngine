@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/web", "crates/xr"]
+members = ["crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/web", "crates/xr", "crates/mods"]
 
 [workspace.package]
 version = "0.1.0"
@@ -58,6 +58,7 @@ se_xr = { path = "crates/xr" }
 se_shader = { path = "crates/shader" }
 se_vcs = { path = "crates/vcs" }
 se_collab = { path = "crates/collab" }
+se_mods = { path = "crates/mods" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -131,6 +132,11 @@ sys-locale = "0.3"
 # Phase 35 (paquets réseau) et 60 (pipeline d'assets : KTX2, archives, PSD) : zstd
 zstd = { version = "0.14", default-features = false }
 psd = "0.3"
+# Phase 86 (Greffe) : versions des mods (déjà dans l'arbre), signature ed25519 des auteurs,
+# aléa du système pour leurs clés (déjà dans l'arbre).
+semver = "1"
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+getrandom = "0.2"
 # Phase 26 : le terrain (bruit, érosion, maillage de 1001×1001 points) est optimisé même en
 # debug, sinon les tests et l'outil MCP mettent des dizaines de secondes.
 [profile.dev.package.se_proc]
