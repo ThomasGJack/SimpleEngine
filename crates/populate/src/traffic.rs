@@ -804,13 +804,16 @@ impl PedestrianGrid {
     }
 }
 
+/// Piétons vus par la circulation (agents de navigation qui ne sont ni voiture ni avion).
+type WalkerFilter = (With<NavAgent>, Without<TrafficCar>, Without<Aircraft>);
+
 /// Système à pas fixe : avance [`TrafficSim`] d'un tick et recopie les poses dans les
 /// `Transform3d` des [`TrafficCar`] et [`Aircraft`]. Les voitures freinent devant les
 /// agents de navigation (`NavAgent`, les piétons).
 pub fn traffic_step(
     mut sim: Option<ResMut<TrafficSim>>,
     step: Option<Res<FixedStep>>,
-    walkers: Query<&Transform3d, (With<NavAgent>, Without<TrafficCar>, Without<Aircraft>)>,
+    walkers: Query<&Transform3d, WalkerFilter>,
     mut cars: Query<(&TrafficCar, &mut Transform3d), Without<Aircraft>>,
     mut planes: Query<(&Aircraft, &mut Transform3d), Without<TrafficCar>>,
 ) {
