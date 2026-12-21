@@ -452,7 +452,7 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Opt
                         path.display()
                     ));
                 }
-                std::fs::write(path, filter.to_json())
+                se_core::write_atomic(path, filter.to_json())
                     .map_err(|e| format!("écriture de « {} » impossible : {e}", path.display()))?;
                 saved = Some(path.display().to_string());
             }

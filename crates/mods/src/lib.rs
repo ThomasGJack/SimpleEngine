@@ -53,8 +53,8 @@ pub use pack::{
     MODPACK_EXTENSION, MODPACK_VERSION, ModPack, PackEntry, SHORT_CODE_LEN, normalize_code,
 };
 pub use package::{
-    ModPackage, SignatureState, files_hash, generate_key, list_mod_files, sign_mod, verify,
-    write_semod,
+    ExtractLimits, ModPackage, SignatureState, files_hash, generate_key, list_mod_files, sign_mod,
+    verify, write_semod,
 };
 pub use patch::{diff_paths, json_patch, merge_patch};
 pub use portal::{portal_install, portal_search};

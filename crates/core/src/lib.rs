@@ -6,6 +6,7 @@
 mod animation;
 mod engine;
 mod error;
+pub mod fs;
 mod headless;
 mod interpolation;
 mod memory;
@@ -19,6 +20,7 @@ mod time;
 pub use animation::advance_animators;
 pub use engine::{DEFAULT_TICK_RATE, Engine, FixedStep, PressedKeys, Tick, advance_environment};
 pub use error::CoreError;
+pub use fs::write_atomic;
 pub use headless::{HeadlessOptions, HeadlessReport, run_headless};
 pub use interpolation::{
     PreviousTransform, PreviousTransform3d, interpolated_transform, interpolated_transform3d,

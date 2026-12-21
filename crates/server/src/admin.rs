@@ -655,7 +655,7 @@ fn gdpr_export(game: &mut GameServer, player: &str, now: i64) -> Out {
             let path = dir.join(format!("{safe}-{now}.json"));
             std::fs::create_dir_all(&dir)
                 .and_then(|()| {
-                    std::fs::write(
+                    se_core::write_atomic(
                         &path,
                         serde_json::to_vec_pretty(&export).unwrap_or_default(),
                     )

@@ -91,6 +91,8 @@ impl LuauReward {
         let libs = StdLib::MATH | StdLib::STRING | StdLib::TABLE;
         let lua = Lua::new_with(libs, LuaOptions::default()).map_err(|e| e.to_string())?;
         lua.sandbox(true).map_err(|e| e.to_string())?;
+        lua.set_memory_limit(se_script::memory_limit_from_env())
+            .map_err(|e| e.to_string())?;
         lua.load(source)
             .set_name(format!("@{name}"))
             .exec()

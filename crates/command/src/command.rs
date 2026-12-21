@@ -302,7 +302,7 @@ fn write_file(
                     CommandError::Io(format!("dossier « {} » : {e}", dir.display()))
                 })?;
             }
-            std::fs::write(file, bytes)
+            se_core::write_atomic(file, bytes)
                 .map_err(|e| CommandError::Io(format!("écriture de « {path} » : {e}")))?;
             format!("fichier « {path} » écrit ({} octets)", bytes.len())
         }

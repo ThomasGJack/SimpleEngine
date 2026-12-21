@@ -315,6 +315,18 @@ impl App {
         if let Err(e) = rendered {
             self.state.say(editor::state::Severity::Error, e);
         }
+        // GPU perdu (pilote réinitialisé, carte débranchée…) : plus aucun rendu possible.
+        // La scène part dans la sauvegarde automatique, proposée au prochain lancement.
+        if let Some(reason) = gfx.gpu.health.lost() {
+            if self.state.has_unsaved_changes() {
+                self.state.autosave_now();
+            }
+            eprintln!(
+                "{reason} ; modifications gardées dans la sauvegarde automatique, relancez l'éditeur"
+            );
+            event_loop.exit();
+            return;
+        }
         profiler.record_gpu(viewport.gpu_frame_ms());
         {
             let _s = profiler.scope("interface");
@@ -331,6 +343,9 @@ impl App {
             self.handle_window_requests();
         }
         profiler.end_frame();
+        if self.ui.exit_requested {
+            event_loop.exit();
+        }
         if self
             .options
             .seconds
@@ -443,7 +458,16 @@ impl ApplicationHandler for App {
         let repaint = response.repaint;
         let wants_keyboard = main.egui.egui_wants_keyboard_input();
         match &event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                // Modifications non enregistrées : l'éditeur demande avant de quitter.
+                self.ui
+                    .request_discard(editor::panels::DiscardAction::Quit, &mut self.state);
+                if self.ui.exit_requested {
+                    event_loop.exit();
+                } else {
+                    main.window.request_redraw();
+                }
+            }
             WindowEvent::Resized(size) => gfx.main.resize(&gfx.gpu, size.width, size.height),
             WindowEvent::RedrawRequested => self.frame(event_loop),
             WindowEvent::KeyboardInput { event: key, .. } => self.key_event(key, wants_keyboard),

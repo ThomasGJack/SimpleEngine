@@ -49,6 +49,17 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo fmt --all -- --check
 
+  audit:
+    # Failles connues (RustSec) dans les dépendances du Cargo.lock. Les avertissements
+    # « non maintenu » ou « non sûr » sont affichés sans bloquer ; une faille bloque.
+    name: Audit des dépendances
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
   web:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Client navigateur (wasm32)

@@ -647,7 +647,13 @@ fn main() -> Result<()> {
     )?;
     let started = Instant::now();
     let mut report = Instant::now();
+    // Ctrl+C, `docker stop`, `systemctl stop` : sortie de boucle puis sauvegarde complète.
+    let stop = server::shutdown::StopSignal::install();
     loop {
+        if stop.requested() {
+            println!("arrêt demandé par le système : sauvegarde puis arrêt");
+            break;
+        }
         while let Ok(line) = console.try_recv() {
             match UpdatePlan::parse(&line) {
                 Some(Ok(plan)) => {
@@ -799,6 +805,21 @@ fn main() -> Result<()> {
         }
         Ok(_) => {}
         Err(e) => eprintln!("sauvegarde du monde modifiable impossible : {e:#}"),
+    }
+    // Instantané relu par `--restore` (Docker le passe toujours) : sans lui, un redémarrage
+    // repartirait de la dernière sauvegarde planifiée.
+    if stop.requested() || options.restore {
+        match save_world_snapshot(
+            &mut game.engine.world,
+            &game.engine.registry,
+            &options.save_dir,
+        ) {
+            Ok(n) => println!(
+                "instantané du monde écrit ({n} entités) dans « {} »",
+                options.save_dir.display()
+            ),
+            Err(e) => eprintln!("instantané du monde impossible : {e:#}"),
+        }
     }
     game.net.shutdown();
     println!("arrêt du serveur après {} ticks", game.ticks.total());

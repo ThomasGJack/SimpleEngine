@@ -1926,7 +1926,7 @@ impl WorldStreamer {
                 if let Some(parent) = path.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                std::fs::write(&path, crate::format::tile_scene_text(&scene)).map_err(
+                se_core::write_atomic(&path, crate::format::tile_scene_text(&scene)).map_err(
                     |source| WorldError::Io {
                         action: "d'écrire",
                         path: path.clone(),
@@ -1965,7 +1965,7 @@ impl WorldStreamer {
                     }
                 }
             }
-            std::fs::write(&info.path, wf.to_json()).map_err(|source| WorldError::Io {
+            se_core::write_atomic(&info.path, wf.to_json()).map_err(|source| WorldError::Io {
                 action: "d'écrire",
                 path: info.path.clone(),
                 source,

@@ -39,6 +39,8 @@ se_voice.workspace = true
 glam.workspace = true
 se_mods.workspace = true
 se_assets.workspace = true
+# Arrêt propre sur Ctrl+C / SIGTERM (fil « signaux », voir src/shutdown.rs).
+tokio.workspace = true
 
 [dev-dependencies]
 # Phase 98 : banc CPU (ville procédurale de la démo RP, sans GPU).
