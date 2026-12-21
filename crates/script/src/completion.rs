@@ -695,7 +695,7 @@ mod tests {
         assert_eq!(labels(&c), vec!["get"]);
         assert!(c[0].detail.contains("composant"));
         let all = complete("entity.", 1, 8, &[]);
-        assert_eq!(all.len(), 6);
+        assert_eq!(all.len(), 10);
     }
 
     #[test]
