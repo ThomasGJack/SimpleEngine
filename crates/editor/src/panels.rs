@@ -22,6 +22,7 @@ mod collab;
 mod deploy;
 mod particles;
 mod pixel;
+mod profiler;
 mod talk;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
@@ -35,8 +36,12 @@ pub use pixel::PixelPanel;
 pub use reflection::{ReflectionPanel, load_flow};
 mod ui_editor;
 pub use ui_editor::UiEditorPanel;
+mod pantin;
 mod semis;
+pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
+mod mods;
+pub use mods::ModsPanel;
 
 /// Panneaux ancrables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +60,8 @@ pub enum Tab {
     Assets,
     /// Éditeur pixel art (`.sesprite`).
     PixelArt,
+    /// Temps des images, portées, GPU (phase 63).
+    Profiler,
     /// Cinématiques, mode photo, replays (`.secine`, `.sereplay`).
     Cinematic,
     /// Phase 44 : déroulé des scripts écrits par l'IA.
@@ -71,6 +78,10 @@ pub enum Tab {
     UiEditor,
     /// Phase 82 : graphes de génération procédurale (Semis).
     Semis,
+    /// Phase 80 : animer un personnage (clips `.seclip`, Pantin).
+    Pantin,
+    /// Phase 86 : ce qui est moddable (Greffe).
+    Mods,
 }
 
 impl Tab {
@@ -83,6 +94,7 @@ impl Tab {
             Self::Journal => "Journal IA",
             Self::Assets => "Assets",
             Self::PixelArt => "Pixel art",
+            Self::Profiler => "Profileur",
             Self::Cinematic => "Cinématique",
             Self::Reflection => "Réflexion IA",
             Self::Particles => "Particules",
@@ -91,6 +103,8 @@ impl Tab {
             Self::Git => "Git",
             Self::UiEditor => "Éditeur d'UI",
             Self::Semis => "Semis",
+            Self::Pantin => "Pantin",
+            Self::Mods => "Mods",
         }
     }
 }
@@ -109,6 +123,8 @@ pub fn default_layout() -> DockState<Tab> {
         Tab::Code,
         Tab::UiEditor,
         Tab::Semis,
+        Tab::Pantin,
+        Tab::Mods,
     ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
@@ -116,7 +132,13 @@ pub fn default_layout() -> DockState<Tab> {
     surface.split_below(
         center,
         0.7,
-        vec![Tab::Console, Tab::Journal, Tab::Assets, Tab::Git],
+        vec![
+            Tab::Console,
+            Tab::Journal,
+            Tab::Assets,
+            Tab::Git,
+            Tab::Profiler,
+        ],
     );
     dock
 }
@@ -221,6 +243,10 @@ pub struct EditorUi {
     pub ui_editor: UiEditorPanel,
     /// Panneau « Semis » (phase 82).
     pub semis: SemisPanel,
+    /// Panneau « Pantin » (phase 80).
+    pub pantin: PantinPanel,
+    /// Panneau « Mods » (phase 86).
+    pub mods: ModsPanel,
     /// Palette de commandes (Ctrl+K).
     pub palette: CommandPalette,
     /// Outil de transformation du viewport (Q / W / E / R).
@@ -276,6 +302,8 @@ impl Default for EditorUi {
             brain_dialogue: false,
             ui_editor: UiEditorPanel::default(),
             semis: SemisPanel::default(),
+            pantin: PantinPanel::default(),
+            mods: ModsPanel::default(),
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
@@ -1122,6 +1150,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Journal => self.journal_ui(ui),
             Tab::Assets => self.assets_ui(ui),
             Tab::PixelArt => self.pixel_ui(ui),
+            Tab::Profiler => self.profiler_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
@@ -1129,6 +1158,8 @@ impl TabViewer for Viewer<'_> {
             Tab::Git => self.git_ui(ui),
             Tab::UiEditor => self.ui_editor_ui(ui),
             Tab::Semis => self.semis_ui(ui),
+            Tab::Pantin => self.pantin_ui(ui),
+            Tab::Mods => self.mods_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
                     if ui

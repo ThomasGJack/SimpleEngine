@@ -1,0 +1,35 @@
+//! **Greffe** : les mods des jeux SimpleEngine.
+//!
+//! Phase 86 (Greffe 1) : un mod est un dossier ou une archive `.semod` avec un manifeste
+//! `mod.toml` ([`ModManifest`] : id, auteurs, semver, licence, compatibilité, dépendances,
+//! permissions, côté, signature ed25519). Il s'installe dans `mods/` et se pose sur le jeu
+//! compilé par un système de fichiers en couches ([`activate`]) : le `.sepak` reste intact,
+//! seuls les assets marqués remplaçables peuvent être remplacés, et les données moddables
+//! se modifient par patchs ([`merge_patch`] RFC 7386 avec fusion des tableaux par `id`,
+//! [`json_patch`] RFC 6902). Les conflits entre mods sans lien de dépendance sont nommés.
+//!
+//! Ce qui est moddable est décidé par le créateur du jeu dans la section `[mods]` du
+//! `.seproj` ([`se_build::ModsSettings`]), désactivée par défaut.
+
+mod error;
+pub mod manifest;
+pub mod order;
+pub mod package;
+pub mod patch;
+pub mod vfs;
+
+pub use error::ModError;
+pub use manifest::{
+    KNOWN_PERMISSIONS, MOD_EXTENSION, MOD_FORMAT_VERSION, MOD_MANIFEST, ModCompat, ModManifest,
+    ModPermissions, ModSide, ModSideSection, ModSignature, is_valid_id, lenient_version,
+};
+pub use order::{LoadOrder, load_order};
+pub use package::{
+    ModPackage, SignatureState, files_hash, generate_key, list_mod_files, sign_mod, verify,
+    write_semod,
+};
+pub use patch::{diff_paths, json_patch, merge_patch};
+pub use vfs::{
+    GameInfo, JSON_PATCH_SUFFIX, LoadPolicy, MERGE_PATCH_SUFFIX, ModLayer, ModsActivation,
+    RefusedMod, activate, find_mods,
+};

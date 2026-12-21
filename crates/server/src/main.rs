@@ -516,6 +516,11 @@ fn run_cluster(options: &Options, map: &std::path::Path) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    se_debug::crash::install(
+        "server",
+        se_core::ENGINE_VERSION,
+        &se_debug::crash::default_dir("server"),
+    );
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--check-health") {
         let file = args

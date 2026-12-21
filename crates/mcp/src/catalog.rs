@@ -181,6 +181,27 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("catalogue", &["find_tools", "tool_coverage"]),
     (
+        "boutique",
+        &["store_list_items", "store_add_item", "store_purchase"],
+    ),
+    ("communauté", &["post_news"]),
+    (
+        "debug et performance",
+        &[
+            "profile_start",
+            "profile_stop",
+            "get_profile",
+            "export_profile",
+            "gpu_timings",
+            "list_crashes",
+            "read_crash",
+            "golden_capture",
+            "golden_check",
+            "perf_baseline",
+            "perf_check",
+        ],
+    ),
+    (
         "langues et accessibilité",
         &[
             "translation_coverage",
@@ -224,6 +245,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "allure_database",
         ],
     ),
+    ("animation (Pantin)", crate::pantin::TOOLS),
     (
         "personnages",
         &[
@@ -238,10 +260,13 @@ const GROUPS: &[(&str, &[&str])] = &[
             "lipsync_say",
         ],
     ),
+    ("personnages réalistes", crate::figure::TOOLS),
     ("environnement", crate::environment::TOOLS),
     ("génération procédurale", crate::proc::TOOLS),
     ("matériaux et effets", crate::materials::TOOLS),
+    ("lumières", crate::lights::TOOLS),
     ("qualité du rendu", crate::quality::TOOLS),
+    ("Greffe (mods)", crate::mods::TOOLS),
 ];
 
 /// Mots du nom → groupe, pour les outils absents de la table.
@@ -289,6 +314,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("light", "rendu"),
     ("render", "rendu"),
     ("lueur", "rendu"),
+    ("myriade", "rendu"),
     ("camera", "rendu"),
     ("terrain", "monde"),
     ("vegetation", "monde"),

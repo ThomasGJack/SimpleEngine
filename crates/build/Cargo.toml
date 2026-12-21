@@ -18,10 +18,10 @@ toml.workspace = true
 zip.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 se_render.workspace = true
-serde_json.workspace = true
 
 [lints]
 workspace = true
