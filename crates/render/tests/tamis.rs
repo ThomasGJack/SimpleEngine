@@ -267,6 +267,8 @@ fn lods_and_hlod_keep_the_image_and_lighten_the_scene() {
             image = Some(
                 r.render_3d(&Frame3d {
                     post: post.clone(),
+                    // Une image isolée ne fusionne rien (phase 105) : HLOD = images continues.
+                    continuous: post.culling.hlod_distance > 0.0,
                     ..Frame3d::new(camera, &instances)
                 })
                 .unwrap(),
@@ -314,6 +316,7 @@ fn lods_and_hlod_keep_the_image_and_lighten_the_scene() {
     moved[far].transform.w_axis.y += 1.0;
     r.render_3d(&Frame3d {
         post: hlod.clone(),
+        continuous: true,
         ..Frame3d::new(camera, &moved)
     })
     .unwrap();

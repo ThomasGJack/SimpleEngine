@@ -521,8 +521,11 @@ pub struct Renderer3d {
     point_slots: [Option<(Vec3, f32)>; MAX_SHADOWED_POINT_LIGHTS],
     /// Phase 93 : occlusion Hi-Z et dessin indirect (GPU avec calcul et dessin indirect).
     occlusion: Option<Occlusion>,
-    /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais).
-    occluder_pipeline: wgpu::RenderPipeline,
+    /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
+    /// d'échantillons MSAA.
+    occluder_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    shadow_shader: wgpu::ShaderModule,
+    shadow_pipeline_layout: wgpu::PipelineLayout,
     /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
     occlusion_pause: u32,
     /// Phase 94 : mémoire vidéo des modèles sous budget.
@@ -673,6 +676,8 @@ struct MainOcclusion {
     first_entry: Vec<Option<(u32, u32)>>,
     candidates: Vec<Candidate>,
     group_starts: Vec<u32>,
+    /// Premier candidat de chaque groupe testé.
+    group_first: Vec<u32>,
     /// Par groupe testé : (instances, triangles par instance).
     group_sizes: Vec<(u32, u64)>,
     entries: Vec<ArgEntry>,
@@ -1914,17 +1919,6 @@ impl Renderer3d {
             None,
             (shadow_bias, true, None),
         );
-        // Phase 93 : même shader que les ombres, vu de la caméra, sans biais.
-        let occluder_pipeline = make_pipeline(
-            device,
-            "se_render.occluder_pipeline",
-            &shadow_pipeline_layout,
-            (&shadow_shader, "vs_shadow"),
-            (false, 1),
-            None,
-            (wgpu::DepthBiasState::default(), true, None),
-        );
-
         // Hystérésis : nouvelle valeur × (1 − h) + ancienne × h, h = constante de mélange.
         let hysteresis = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::OneMinusConstant,
@@ -2188,7 +2182,9 @@ impl Renderer3d {
             cascade_anchors: CascadeAnchors::default(),
             point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
             occlusion: occlusion::supported(&gpu.adapter).then(|| Occlusion::new(device)),
-            occluder_pipeline,
+            occluder_pipelines: Vec::new(),
+            shadow_shader,
+            shadow_pipeline_layout,
             occlusion_pause: 0,
             myriade,
             myriade_stats: MyriadeStats::default(),
@@ -2310,6 +2306,20 @@ impl Renderer3d {
             let layouts = (&rt.layouts.0, &rt.layouts.1);
             let set = pbr_set(device, layouts, &rt.module, samples);
             rt.pipelines.push((samples, set));
+        }
+        if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
+            // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache
+            // un objet encore visible dans une partie du pixel.
+            let pipeline = make_pipeline(
+                device,
+                "se_render.occluder_pipeline",
+                &self.shadow_pipeline_layout,
+                (&self.shadow_shader, "vs_occluder"),
+                (false, samples),
+                None,
+                (wgpu::DepthBiasState::default(), true, None),
+            );
+            self.occluder_pipelines.push((samples, pipeline));
         }
         self.effects.ensure_samples(device, samples);
         self.massive.ensure_samples(device, samples);
@@ -2751,15 +2761,27 @@ impl Renderer3d {
     /// Phase 94 : planifie et applique les envois et déchargements sous le budget ;
     /// streaming coupé : tout revient. Un modèle renvoyé après le tri a plus de maillages
     /// que d'entrées indirectes (phase 93) : celles qui manquent sont sautées au dessin.
-    fn apply_streaming(&mut self, gpu: &GpuContext, settings: &PostSettings) {
+    ///
+    /// Image isolée (`continuous` faux) : pas d'image suivante pour affiner, donc tout ce qui
+    /// tient dans le budget est envoyé tout de suite, en pleine résolution.
+    fn apply_streaming(&mut self, gpu: &GpuContext, settings: &PostSettings, continuous: bool) {
         let st = &settings.streaming;
         let actions = if st.enabled {
+            let budget = u64::from(st.budget_mb) * 1024 * 1024;
             let limits = ResidencyLimits {
-                budget: u64::from(st.budget_mb) * 1024 * 1024,
-                upload_per_frame: (st.upload_mb * 1024.0 * 1024.0) as u64,
+                budget,
+                upload_per_frame: if continuous {
+                    (st.upload_mb * 1024.0 * 1024.0) as u64
+                } else {
+                    u64::MAX
+                },
                 keep_seconds: f64::from(st.keep_seconds),
             };
-            self.residency.plan(self.clock, limits)
+            let mut actions = self.residency.plan(self.clock, limits);
+            if !continuous && self.residency.total_full_bytes() <= budget {
+                actions = self.residency.restore_all();
+            }
+            actions
         } else if self.streaming_on {
             self.residency.restore_all()
         } else {
@@ -3074,12 +3096,13 @@ impl Renderer3d {
         // sinon le bruit qui en dépend (ombres douces, Myriade, gigue) change d'une capture à
         // l'autre selon le nombre d'images rendues avant (~520 px d'écart en 480×270 sur RTX).
         if !frame.continuous {
-            self.post.reset_frame_index();
+            self.forget_history();
         }
+        // Une capture montre les réglages demandés, sans la baisse de qualité automatique.
         let budget_level = if frame.continuous {
             self.budget.update(&settings.budget, measured, dt)
         } else {
-            self.budget.level()
+            0
         };
         apply_level(&mut settings, budget_level);
         // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
@@ -3478,7 +3501,7 @@ impl Renderer3d {
         if settings.streaming.enabled {
             self.note_model_needs(frame, &settings, (&order, &spheres, &culled.visible), focal);
         }
-        self.apply_streaming(gpu, &settings);
+        self.apply_streaming(gpu, &settings, frame.continuous);
         self.streaming_on = settings.streaming.enabled;
         self.stream_budget = u64::from(settings.streaming.budget_mb) * 1024 * 1024;
         self.profile.streaming = if self.streaming_on {
@@ -3527,8 +3550,14 @@ impl Renderer3d {
             None
         };
         self.rt_used = rt_group.is_some();
-        self.massive
-            .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
+        self.massive.prepare(
+            gpu,
+            encoder,
+            (&frame.camera, aspect),
+            &frame.light,
+            foliage,
+            frame.continuous,
+        );
         if let Some(sky) = &frame.sky {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
@@ -3552,7 +3581,7 @@ impl Renderer3d {
         cpu.mark("massif, nature, effets");
         // Phase 93 : pré-passe des occulteurs, pyramide Hi-Z, tri sur le GPU.
         if culled.occlusion.is_some() {
-            self.record_occlusion(gpu, encoder, &culled, main_view_proj, size);
+            self.record_occlusion(gpu, encoder, &culled, main_view_proj, (size, msaa));
             self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
         }
         let has_glass = culled.main.iter().any(|g| g.transparent);
@@ -3711,6 +3740,26 @@ impl Renderer3d {
         self.profile.lueur_cascades_updated = self.lueur.stats().cascades_updated;
         self.profile.far_particles_skipped = self.effects.far_skipped();
         Ok(())
+    }
+
+    /// Phase 105 : une image isolée (capture) ne garde rien des images précédentes. Deux
+    /// captures de la même scène sont identiques, quoi qu'on ait rendu entre les deux.
+    fn forget_history(&mut self) {
+        // Le bruit (ombres douces, Myriade, gigue, rayons) dépend du numéro d'image.
+        self.post.reset_frame_index();
+        self.lueur.forget();
+        self.maille.forget_history();
+        self.shadow_cache.clear();
+        self.cascade_anchors = CascadeAnchors::default();
+        self.point_slots = [None; MAX_SHADOWED_POINT_LIGHTS];
+        self.gi_grid = None;
+        self.env_position = None;
+        if let Some(rt) = self.rt.as_mut() {
+            rt.hybrid.forget();
+        }
+        if let Some(crowd) = self.crowd.as_mut() {
+            crowd.forget_levels();
+        }
     }
 
     /// Phase 71 : range les lumières dans les grappes de la caméra et envoie le tout au GPU.
@@ -4570,9 +4619,10 @@ impl Renderer3d {
         let mut first_entry = Vec::with_capacity(groups.len());
         let mut candidates = Vec::with_capacity(list.len());
         let mut group_starts = Vec::new();
+        let mut group_first = Vec::new();
         let mut group_sizes = Vec::new();
         let mut entries = Vec::new();
-        let mut occluders: Vec<(f32, u32)> = Vec::new();
+        let mut occluders: Vec<(f32, u32, u8)> = Vec::new();
         for g in groups {
             let Some(model) = self
                 .models
@@ -4584,6 +4634,7 @@ impl Renderer3d {
             };
             let gpu_group = group_starts.len() as u32;
             group_starts.push(g.range.start);
+            group_first.push(candidates.len() as u32);
             // Phase 92 : les appels indirects dessinent le niveau de détail du groupe.
             let meshes = model.level(g.lod);
             group_sizes.push((
@@ -4602,6 +4653,7 @@ impl Renderer3d {
             // pour les os et blend shapes) sinon ; lo > hi : bornes inconnues, gardé.
             let deformable = model.skeleton.is_some() || !model.morph_names.is_empty();
             let (lo, hi) = model.bounds;
+            // Coque de contour : elle dépasse de la boîte du modèle, donc jamais écartée.
             let exact = !deformable && lo.cmple(hi).all() && lo.is_finite() && hi.is_finite();
             // Un occulteur doit cacher exactement sa forme : ni os, ni blend shapes, ni
             // shader de matériau (qui pourrait jeter des pixels).
@@ -4611,7 +4663,9 @@ impl Renderer3d {
                     continue;
                 };
                 let sphere = spheres[i as usize];
-                let (lo, hi) = if exact {
+                let (lo, hi) = if g.outline {
+                    (Vec3::ONE, Vec3::ZERO)
+                } else if exact {
                     world_box(&order[i as usize].transform, model.bounds)
                 } else if sphere.radius >= 0.0 {
                     (
@@ -4631,7 +4685,7 @@ impl Renderer3d {
                     let distance = sphere.center.distance(eye).max(sphere.radius);
                     let pixels = 2.0 * sphere.radius * focal / distance;
                     if pixels >= OCCLUDER_MIN_PX {
-                        occluders.push((pixels, i));
+                        occluders.push((pixels, i, g.lod));
                     }
                 }
             }
@@ -4640,11 +4694,14 @@ impl Renderer3d {
             occluders.select_nth_unstable_by(MAX_OCCLUDERS - 1, |a, b| b.0.total_cmp(&a.0));
             occluders.truncate(MAX_OCCLUDERS);
         }
-        let mut occluder_list: Vec<u32> = occluders.iter().map(|o| o.1).collect();
+        // Même niveau de détail que la passe principale : le modèle complet peut dépasser du
+        // modèle simplifié et cacher un objet que l'image montre.
+        let mut occluder_list: Vec<(u32, u8)> = occluders.iter().map(|o| (o.1, o.2)).collect();
         if raw.len() + occluder_list.len() > max_raw {
             occluder_list.clear();
         }
-        occluder_list.sort_unstable_by_key(|&i| (keys[i as usize], i));
+        occluder_list.sort_unstable_by_key(|&(i, lod)| (keys[i as usize], lod, i));
+        let (occluder_list, occluder_lods): (Vec<u32>, Vec<u8>) = occluder_list.into_iter().unzip();
         let start = raw.len() as u32;
         raw.extend(
             occluder_list
@@ -4655,9 +4712,10 @@ impl Renderer3d {
             first_entry,
             candidates,
             group_starts,
+            group_first,
             group_sizes,
             entries,
-            occluders: groups_of(order, keys, (&occluder_list, &[]), start),
+            occluders: groups_of(order, keys, (&occluder_list, &occluder_lods), start),
             main_len: list.len() as u32,
         }
     }
@@ -4669,13 +4727,13 @@ impl Renderer3d {
         encoder: &mut wgpu::CommandEncoder,
         culled: &CulledViews,
         view_proj: Mat4,
-        size: (u32, u32),
+        (size, samples): ((u32, u32), u32),
     ) {
         let (Some(mut occlusion), Some(work)) = (self.occlusion.take(), culled.occlusion.as_ref())
         else {
             return;
         };
-        occlusion.ensure_targets(&gpu.device, size);
+        occlusion.ensure_targets(&gpu.device, size, samples);
         gpu.queue.write_buffer(
             &self.shadow_buffer,
             u64::from(OCCLUDER_SLOT) * SLOT_STRIDE,
@@ -4686,6 +4744,7 @@ impl Renderer3d {
             &OcclusionInput {
                 candidates: &work.candidates,
                 group_starts: &work.group_starts,
+                group_first: &work.group_first,
                 group_sizes: &work.group_sizes,
                 entries: &work.entries,
                 view_proj,
@@ -4693,7 +4752,9 @@ impl Renderer3d {
             },
             work.main_len,
         );
-        if let Some(depth) = occlusion.depth_view() {
+        if let Some(depth) = occlusion.depth_view()
+            && let Some(pipeline) = for_samples(&self.occluder_pipelines, samples)
+        {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("se_render.occluder_prepass"),
                 color_attachments: &[],
@@ -4710,12 +4771,7 @@ impl Renderer3d {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(OCCLUDER_SLOT)]);
-            self.draw_models(
-                &mut pass,
-                &work.occluders,
-                [&self.occluder_pipeline, &self.occluder_pipeline],
-                false,
-            );
+            self.draw_models(&mut pass, &work.occluders, [pipeline, pipeline], false);
         }
         occlusion.record(&gpu.device, encoder, &self.instances, work.main_len);
         self.occlusion = Some(occlusion);
@@ -4762,6 +4818,11 @@ impl Renderer3d {
     ) -> Result<(Option<Vec<u32>>, Vec<ModelInstance>), RenderError> {
         let distance = settings.culling.hlod_distance;
         self.hlod_stats = (0, 0);
+        // Image isolée : objets d'origine. Les carrés fusionnés dépendent des images d'avant
+        // (stabilité, distance de fusion) ; la capture en dépendrait aussi.
+        if !frame.continuous {
+            return Ok((None, Vec::new()));
+        }
         if !settings.culling.enabled || distance <= 0.0 {
             let HlodCache { cells, free } = &mut self.hlod;
             free.extend(
