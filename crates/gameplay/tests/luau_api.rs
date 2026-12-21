@@ -90,7 +90,14 @@ fn un_script_luau_fabrique_et_echange() {
 
     engine.run_ticks(40);
     let host = engine.world.non_send::<ScriptHost>();
-    let errors: Vec<String> = host.logs.entries().map(|l| l.message.clone()).collect();
+    // « script lent » est un avertissement de budget (2 ms par tick) : en debug sur une
+    // machine de CI chargée, un tick dépasse parfois ce budget sans que le script soit faux.
+    let errors: Vec<String> = host
+        .logs
+        .entries()
+        .map(|l| l.message.clone())
+        .filter(|m| !m.starts_with("script lent"))
+        .collect();
     assert!(errors.is_empty(), "messages des scripts : {errors:?}");
 
     let e = find_entity(&mut engine.world, bucheron).unwrap();
