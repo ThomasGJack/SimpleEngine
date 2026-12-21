@@ -219,6 +219,173 @@ pub struct CrowdOutfit {
     pub parts: Vec<String>,
 }
 
+/// Pièces recolorables d'un personnage de foule (phase 81, Cohue) : la couleur de chaque
+/// matériau est choisie d'après son nom (`se_render::look_slot_of`).
+pub const LOOK_SLOTS: [&str; 4] = ["peau", "haut", "bas", "cheveux"];
+
+/// Composant (phase 81, Cohue) : apparence propre d'un personnage de foule. Couleurs sRGB
+/// 0..1 des pièces (absentes = couleur du modèle), taille et carrure (échelles autour de 1).
+/// Rendu sur le GPU sans maillage supplémentaire : 1000 personnages tous différents restent
+/// dans quelques appels de dessin.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrowdLook {
+    /// Peau.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<[f32; 3]>,
+    /// Haut (chemise, veste…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<[f32; 3]>,
+    /// Bas (pantalon, jupe…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<[f32; 3]>,
+    /// Cheveux et chapeau.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hair: Option<[f32; 3]>,
+    /// Échelle verticale (0,8 à 1,2).
+    #[serde(default = "one")]
+    pub height: f32,
+    /// Échelle horizontale (0,8 à 1,3).
+    #[serde(default = "one")]
+    pub build: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+impl Default for CrowdLook {
+    fn default() -> Self {
+        Self {
+            skin: None,
+            top: None,
+            bottom: None,
+            hair: None,
+            height: 1.0,
+            build: 1.0,
+        }
+    }
+}
+
+/// Teintes de peau réalistes (sRGB), de très claire à très foncée.
+const SKIN_TONES: [[f32; 3]; 10] = [
+    [0.98, 0.86, 0.78],
+    [0.95, 0.80, 0.69],
+    [0.91, 0.74, 0.62],
+    [0.87, 0.68, 0.53],
+    [0.80, 0.60, 0.45],
+    [0.72, 0.52, 0.38],
+    [0.62, 0.43, 0.30],
+    [0.52, 0.35, 0.24],
+    [0.42, 0.28, 0.19],
+    [0.32, 0.21, 0.15],
+];
+
+/// Cheveux : noir, bruns, châtains, blonds, roux, gris, blanc.
+const HAIR: [[f32; 3]; 10] = [
+    [0.06, 0.05, 0.05],
+    [0.14, 0.10, 0.07],
+    [0.25, 0.16, 0.10],
+    [0.36, 0.24, 0.15],
+    [0.55, 0.40, 0.24],
+    [0.80, 0.66, 0.42],
+    [0.92, 0.82, 0.58],
+    [0.55, 0.22, 0.10],
+    [0.55, 0.55, 0.55],
+    [0.85, 0.85, 0.83],
+];
+
+/// Petit générateur déterministe (SplitMix64).
+fn mix(state: &mut u64) -> f32 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 40) as f32 / (1u64 << 24) as f32
+}
+
+fn hsv(h: f32, s: f32, v: f32) -> [f32; 3] {
+    let h = (h.fract() + 1.0).fract() * 6.0;
+    let c = v * s;
+    let x = c * (1.0 - ((h % 2.0) - 1.0).abs());
+    let (r, g, b) = match h as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = v - c;
+    [r + m, g + m, b + m]
+}
+
+impl CrowdLook {
+    /// Apparence réaliste tirée de `seed` (déterministe) : teinte de peau, cheveux, vêtements
+    /// aux couleurs portables (neutres, sombres, quelques couleurs vives), taille et carrure.
+    #[must_use]
+    pub fn generate(seed: u64) -> Self {
+        let mut state = seed ^ 0xC0E5_A11E_u64;
+        let mut r = || mix(&mut state);
+        let skin = SKIN_TONES[((r() * SKIN_TONES.len() as f32) as usize).min(SKIN_TONES.len() - 1)];
+        let hair = HAIR[((r() * HAIR.len() as f32) as usize).min(HAIR.len() - 1)];
+        let cloth = |r: &mut dyn FnMut() -> f32| {
+            let kind = r();
+            if kind < 0.35 {
+                // Neutres : gris, beige, blanc cassé, noir.
+                let v = 0.12 + r() * 0.8;
+                hsv(0.08 + r() * 0.05, r() * 0.18, v)
+            } else if kind < 0.7 {
+                // Sombres : marine, bordeaux, vert forêt, brun.
+                hsv(r(), 0.35 + r() * 0.4, 0.15 + r() * 0.3)
+            } else {
+                // Vives.
+                hsv(r(), 0.45 + r() * 0.45, 0.45 + r() * 0.5)
+            }
+        };
+        let top = cloth(&mut r);
+        let bottom = cloth(&mut r);
+        let height = 0.9 + (r() + r()) * 0.1;
+        let build = 0.88 + (r() + r()) * 0.15;
+        Self {
+            skin: Some(skin),
+            top: Some(top),
+            bottom: Some(bottom),
+            hair: Some(hair),
+            height: (height * 1000.0).round() / 1000.0,
+            build: (build * 1000.0).round() / 1000.0,
+        }
+    }
+
+    /// Couleurs des emplacements 1 à 4 (peau, haut, bas, cheveux), sRGB 0..1.
+    #[must_use]
+    pub fn slots(&self) -> [Option<[f32; 3]>; 4] {
+        [self.skin, self.top, self.bottom, self.hair]
+    }
+
+    /// Vérifie les bornes.
+    ///
+    /// # Errors
+    /// Couleur hors de 0..1, taille ou carrure hors bornes.
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, color) in LOOK_SLOTS.iter().zip(self.slots()) {
+            if let Some(c) = color
+                && c.iter().any(|v| !(0.0..=1.0).contains(v))
+            {
+                return Err(format!("couleur « {name} » {c:?} hors de 0..1"));
+            }
+        }
+        if !(0.6..=1.5).contains(&self.height) || !(0.6..=1.6).contains(&self.build) {
+            return Err(format!(
+                "taille {} (0,6 à 1,5) ou carrure {} (0,6 à 1,6) hors bornes",
+                self.height, self.build
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Statistiques de la dernière image du chemin foule (lues par `crowd_stats`).
 #[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct CrowdStats {
@@ -245,6 +412,24 @@ pub struct CrowdStats {
     pub gpu_ms: Option<f32>,
     /// Modèles de foule chargés, par chemin (avec leurs pièces).
     pub models: BTreeMap<String, u32>,
+}
+
+#[cfg(test)]
+mod look_tests {
+    use super::*;
+
+    #[test]
+    fn looks_are_varied_and_valid() {
+        let looks: Vec<CrowdLook> = (0..1000).map(CrowdLook::generate).collect();
+        for l in &looks {
+            l.validate().unwrap();
+        }
+        let mut keys: Vec<String> = looks.iter().map(|l| format!("{l:?}")).collect();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), 1000);
+        assert_eq!(CrowdLook::generate(7), CrowdLook::generate(7));
+    }
 }
 
 #[cfg(test)]

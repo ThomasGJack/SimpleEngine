@@ -11,6 +11,8 @@ struct CrowdModel {
     dims: vec4<u32>,
     // x : demi-largeur du billboard, y : bas, z : haut (mètres, repère du modèle).
     billboard: vec4<f32>,
+    // Phase 81 : luminance d'origine des emplacements peau, haut, bas, cheveux.
+    slot_luma: vec4<f32>,
 };
 
 struct CrowdMaterial {
@@ -27,6 +29,7 @@ struct CrowdMaterial {
 @group(1) @binding(3) var material_textures: texture_2d_array<f32>;
 @group(1) @binding(4) var crowd_sampler: sampler;
 @group(1) @binding(5) var impostor_atlas: texture_2d<f32>;
+@group(1) @binding(6) var impostor_mask: texture_2d<f32>;
 
 struct CrowdInstance {
     @location(3) model_0: vec4<f32>,
@@ -39,7 +42,26 @@ struct CrowdInstance {
     // x : ligne de l'image A, y : ligne de l'image B (texture d'animation),
     // z : ligne de l'atlas d'imposteurs.
     @location(9) frames: vec4<u32>,
+    // Phase 81 : couleurs RGBA8 (sRGB) des emplacements peau, haut, bas, cheveux ; 0 = modèle.
+    @location(13) colors: vec4<u32>,
 };
+
+// Couleur d'un emplacement (1 à 4) en linéaire ; w = 0 si l'emplacement garde sa couleur.
+fn look_color(colors: vec4<u32>, slot: u32) -> vec4<f32> {
+    if slot == 0u || slot > 4u {
+        return vec4<f32>(0.0);
+    }
+    let packed = colors[slot - 1u];
+    if (packed >> 24u) == 0u {
+        return vec4<f32>(0.0);
+    }
+    let srgb = vec3<f32>(
+        f32(packed & 255u),
+        f32((packed >> 8u) & 255u),
+        f32((packed >> 16u) & 255u),
+    ) / 255.0;
+    return vec4<f32>(pow(srgb, vec3<f32>(2.2)), 1.0);
+}
 
 struct CrowdVertexIn {
     @location(0) position: vec3<f32>,
