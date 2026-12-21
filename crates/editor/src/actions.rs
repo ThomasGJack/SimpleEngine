@@ -345,6 +345,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Pixel art",
         mcp: tools(&["anim_set_timing"]),
     },
+    // Panneau Profileur (phase 63)
+    EditorAction {
+        label: "Démarrer la mesure",
+        place: "Profileur",
+        mcp: tools(&["profile_start"]),
+    },
+    EditorAction {
+        label: "Arrêter la mesure",
+        place: "Profileur",
+        mcp: tools(&["profile_stop", "get_profile"]),
+    },
+    EditorAction {
+        label: "Exporter la trace",
+        place: "Profileur",
+        mcp: tools(&["export_profile"]),
+    },
     // Cinématique (phase 59)
     EditorAction {
         label: "Nouvelle (30 s)",

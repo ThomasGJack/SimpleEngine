@@ -23,6 +23,7 @@ mod deploy;
 mod layers;
 mod particles;
 mod pixel;
+mod profiler;
 mod talk;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
@@ -61,6 +62,8 @@ pub enum Tab {
     Assets,
     /// Éditeur pixel art (`.sesprite`).
     PixelArt,
+    /// Temps des images, portées, GPU (phase 63).
+    Profiler,
     /// Cinématiques, mode photo, replays (`.secine`, `.sereplay`).
     Cinematic,
     /// Phase 44 : déroulé des scripts écrits par l'IA.
@@ -95,6 +98,7 @@ impl Tab {
             Self::Journal => "Journal IA",
             Self::Assets => "Assets",
             Self::PixelArt => "Pixel art",
+            Self::Profiler => "Profileur",
             Self::Cinematic => "Cinématique",
             Self::Reflection => "Réflexion IA",
             Self::Particles => "Particules",
@@ -134,7 +138,13 @@ pub fn default_layout() -> DockState<Tab> {
     surface.split_below(
         center,
         0.7,
-        vec![Tab::Console, Tab::Journal, Tab::Assets, Tab::Git],
+        vec![
+            Tab::Console,
+            Tab::Journal,
+            Tab::Assets,
+            Tab::Git,
+            Tab::Profiler,
+        ],
     );
     dock
 }
@@ -1137,6 +1147,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Journal => self.journal_ui(ui),
             Tab::Assets => self.assets_ui(ui),
             Tab::PixelArt => self.pixel_ui(ui),
+            Tab::Profiler => self.profiler_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
