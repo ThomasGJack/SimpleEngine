@@ -13,6 +13,7 @@ fichiers existants sont gardés (le site affiche la dernière valeur connue).
 Usage :
   se_sync.py <dossier_data>                       # tout, depuis GitHub
   se_sync.py <dossier_data> --roadmap-file F      # feuille de route depuis un fichier local
+  se_sync.py <dossier_data> --roadmap-file F --archive-file A   # + phases terminées archivées
 """
 from __future__ import annotations
 
@@ -22,11 +23,14 @@ import re
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 DEPOT = "ThomasGJack/SimpleEngine"
 API = f"https://api.github.com/repos/{DEPOT}"
 RAW_ROADMAP = f"https://raw.githubusercontent.com/{DEPOT}/main/ROADMAP.md"
+# Phases terminées, sorties de ROADMAP.md depuis le 21 décembre 2026 (absent avant : ancien format).
+RAW_ARCHIVE = f"https://raw.githubusercontent.com/{DEPOT}/main/docs/roadmap-archive.md"
 UA = "se-site-sync (+https://se.simplegames.fr)"
 
 
@@ -126,6 +130,35 @@ def roadmap(md: str) -> dict:
     return {"total": total, "faites": faites, "blocs": blocs}
 
 
+def cle_phase(p: dict) -> tuple:
+    m = re.match(r"(\d+)\s*(bis)?", p["numero"])
+    return (int(m.group(1)), 1 if m.group(2) else 0) if m else (10**9, 0)
+
+
+def fusionner(actuelle: dict, archive: dict | None) -> dict:
+    """Réunit ROADMAP.md (phases à faire) et l'archive (phases terminées).
+
+    Les blocs de ROADMAP.md viennent d'abord, dans leur ordre ; un bloc présent
+    dans les deux fichiers (même lettre) réunit ses phases, triées par numéro.
+    Les blocs seulement archivés suivent. Sans archive : ancien format, inchangé.
+    """
+    if not archive or not archive["blocs"]:
+        return actuelle
+    par_lettre = {b["lettre"]: b for b in archive["blocs"]}
+    blocs = []
+    for b in actuelle["blocs"]:
+        ancien = par_lettre.pop(b["lettre"], None)
+        if ancien:
+            vus = {p["numero"] for p in b["phases"]}
+            phases = b["phases"] + [p for p in ancien["phases"] if p["numero"] not in vus]
+            b = {**b, "phases": sorted(phases, key=cle_phase)}
+        blocs.append(b)
+    blocs.extend(par_lettre.values())
+    total = sum(len(b["phases"]) for b in blocs)
+    faites = sum(1 for b in blocs for p in b["phases"] if p["fait"])
+    return {"total": total, "faites": faites, "blocs": blocs}
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print(__doc__, file=sys.stderr)
@@ -134,17 +167,29 @@ def main() -> int:
     fichier_roadmap = None
     if "--roadmap-file" in sys.argv:
         fichier_roadmap = sys.argv[sys.argv.index("--roadmap-file") + 1]
+    fichier_archive = None
+    if "--archive-file" in sys.argv:
+        fichier_archive = sys.argv[sys.argv.index("--archive-file") + 1]
 
     erreurs = 0
     maintenant = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     try:
+        archive_md = None
         if fichier_roadmap:
             with open(fichier_roadmap, encoding="utf-8") as f:
                 md = f.read()
+            if fichier_archive:
+                with open(fichier_archive, encoding="utf-8") as f:
+                    archive_md = f.read()
         else:
             md = lire(RAW_ROADMAP, accept="text/plain").decode("utf-8")
-        r = roadmap(md)
+            try:
+                archive_md = lire(RAW_ARCHIVE, accept="text/plain").decode("utf-8")
+            except urllib.error.HTTPError as e:
+                if e.code != 404:  # 404 : ancien format, tout est dans ROADMAP.md
+                    raise
+        r = fusionner(roadmap(md), roadmap(archive_md) if archive_md else None)
         if r["total"] < 10:
             raise ValueError(f"feuille de route suspecte ({r['total']} phases lues)")
         r["lu_le"] = maintenant
