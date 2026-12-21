@@ -700,7 +700,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
-## Roadmap par système (phases 110 à 170) — 2026-12-21
+## Roadmap par système (phases 110 à 171) — 2026-12-21
 
 | Sujet | Décision | Raison |
 |---|---|---|
@@ -711,6 +711,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Compatibilité | Un projet ancien doit s'ouvrir et se jouer avec une version plus récente (phase 157) | Des jeux seront vendus et doivent durer |
 | Véhicules | Un véhicule est un assemblage de pièces simulées, réglable d'« arcade » à « simulation » (phases 118 et 166 à 170) ; décidé au serveur, prédit chez le conducteur | Un seul système pour tout ce qui roule, flotte ou vole ; un débutant garde une conduite facile |
 | Données des joueurs | Rapports et statistiques envoyés seulement avec l'accord du joueur (phase 164) | Respect du RGPD |
+| Création par MCP | Chaque nouveauté des phases 110 et suivantes est utilisable par MCP dès sa sortie, et son critère est rejoué par l'IA | Un débutant crée son jeu en le décrivant |
 | Exceptions non Rust | Luau (C++) pour les scripts ; DLL Steam et Tracy en option ; pilotes et bibliothèques du système | Pas d'équivalent Rust éprouvé pour Luau ; Valve ne fournit que sa DLL |
 | Briques C à remplacer | `zstd`, `ring` / `aws-lc` : phase 148, seulement si l'équivalent Rust est aussi rapide et aussi sûr | La règle ne doit pas coûter en débit ni en sécurité |
 | Moteur physique | `rapier` gardé, modifié si besoin : réglages et points d'extension d'abord, copie modifiée ensuite, chaque changement noté ici | Rust, déterministe, multicœur depuis 0.35 ; une copie oblige à reporter les mises à jour |
