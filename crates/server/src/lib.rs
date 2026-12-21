@@ -271,17 +271,30 @@ impl GameServer {
     /// frontières et fantômes envoyés aux shards voisins.
     pub fn tick_simulate(&mut self) {
         let begin = Instant::now();
+        // Phase 63 : chaque tick est une « image » du profileur (outils MCP profile_*).
+        let profiler = self
+            .engine
+            .world
+            .get_resource_or_insert_with(se_debug::ProfilerHandle::default)
+            .clone();
+        profiler.begin_frame();
         let step = self.engine.step().as_secs_f32();
-        self.net.apply_inputs(&mut self.engine.world, step);
-        self.xr.tick(&mut self.net, &mut self.engine.world);
-        for event in self.xr.drain_events() {
-            if let se_xr::XrEvent::Rejected { player, reason } = event {
-                eprintln!("VR : joueur {player} : {reason}");
+        {
+            let _s = profiler.scope("entrées");
+            self.net.apply_inputs(&mut self.engine.world, step);
+            self.xr.tick(&mut self.net, &mut self.engine.world);
+            for event in self.xr.drain_events() {
+                if let se_xr::XrEvent::Rejected { player, reason } = event {
+                    eprintln!("VR : joueur {player} : {reason}");
+                }
             }
+            equip_3d_avatars(&mut self.engine.world);
         }
-        equip_3d_avatars(&mut self.engine.world);
-        self.building.act(&mut self.engine);
-        self.engine.tick();
+        {
+            let _s = profiler.scope("logique");
+            self.building.act(&mut self.engine);
+            self.engine.tick();
+        }
         building::mark_replicated(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
         if let Some(shard) = self.shard.as_mut() {
@@ -294,6 +307,12 @@ impl GameServer {
     /// Mesuré (les deux moitiés, sans l'attente entre elles).
     pub fn tick_replicate(&mut self) {
         let begin = Instant::now();
+        let profiler = self
+            .engine
+            .world
+            .get_resource_or_insert_with(se_debug::ProfilerHandle::default)
+            .clone();
+        let scope = profiler.scope("réplication");
         if let Some(shard) = self.shard.as_mut() {
             shard.incoming(&mut self.net, &mut self.engine.world, &self.engine.registry);
         }
@@ -306,6 +325,8 @@ impl GameServer {
         // Positions du tick qui vient de partir : base de la compensation de lag.
         self.combat.record(self.net.tick(), &mut self.engine.world);
         lobby::refresh_registration(self);
+        drop(scope);
+        profiler.end_frame();
         let work = std::mem::take(&mut self.tick_work) + begin.elapsed();
         self.ticks.record(work);
         if let Some(shard) = self.shard.as_mut() {

@@ -4,13 +4,13 @@
 //! `assets/accessibility.toml` pour les valeurs par défaut d'un projet). Il règle :
 //! - la taille des textes ([`crate::Ui::set_text_scale`]) ;
 //! - le thème contraste élevé ([`crate::Ui::set_high_contrast`]) ;
-//! - le filtre daltonisme appliqué à toute l'image ([`se_render::SpriteRenderer::color_matrix`]) ;
+//! - le filtre daltonisme appliqué à toute l'image (`se_render::SpriteRenderer::color_matrix`) ;
 //! - les sous-titres et les légendes des sons ([`Subtitles`]) ;
 //! - le mouvement réduit (le jeu coupe secousses, clignotements, défilements automatiques).
 
 use std::path::Path;
 
-use se_render::{ColorFilter, ColorFilterMode, ColorMatrix};
+use se_color::{ColorFilter, ColorFilterMode, ColorMatrix};
 use serde::{Deserialize, Serialize};
 
 use crate::tree::TEXT_SCALE_RANGE;
@@ -148,7 +148,7 @@ impl AccessibilitySettings {
         std::fs::write(path, self.to_toml()?).map_err(io)
     }
 
-    /// Matrice de couleur à donner au rendu ([`se_render::SpriteRenderer::color_matrix`]).
+    /// Matrice de couleur à donner au rendu (`se_render::SpriteRenderer::color_matrix`).
     #[must_use]
     pub fn color_matrix(&self) -> ColorMatrix {
         self.color_filter
