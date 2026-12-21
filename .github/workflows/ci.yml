@@ -6,10 +6,10 @@
 #   au lieu d'un binaire de test après l'autre avec `cargo test` (24 min sur 30 avant).
 # - Runner interne : si la variable de dépôt `SE_RUNNER` contient un label (ex. `se-interne`),
 #   le job « Clippy et tests » tourne sur nos machines (PC fixe de Thomas), avec un dossier
-#   target qui reste d'une fois sur l'autre. Seuls les pushs sur main y vont : les PR tournent
-#   chez GitHub, gratuitement et toutes en parallèle (avec 20 PR ouvertes, deux runners
-#   internes faisaient la queue). Une PR peut être essayée sur le runner interne par
-#   « Run workflow » avec le champ runner. Variable vide = machines GitHub pour main aussi.
+#   target qui reste d'une fois sur l'autre. `SE_RUNNER` vaut pour les pushs sur main ;
+#   `SE_RUNNER_PR` pour les PR ouvertes depuis CE dépôt (jamais les forks : dépôt public).
+#   Variable vide = machines GitHub (gratuites, toutes les PR en parallèle, mais 4 cœurs et
+#   sans cache chaud). Essai ponctuel : « Run workflow » avec le champ runner.
 name: CI
 
 on:
@@ -45,7 +45,7 @@ jobs:
 
   check:
     name: Clippy et tests
-    runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.runner != '' && inputs.runner || (vars.SE_RUNNER != '' && github.event_name == 'push' && vars.SE_RUNNER) || (vars.SE_RUNNER_PR != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.SE_RUNNER_PR) || 'ubuntu-latest' }}
     timeout-minutes: 90
     defaults:
       run:

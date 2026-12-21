@@ -44,11 +44,12 @@ Le job « Clippy et tests » peut tourner sur nos propres machines : plus de cœ
 et un dossier `target` qui reste d'un job à l'autre (pas de cache à télécharger, compilation
 incrémentale).
 
-- **Choix du runner** : variable de dépôt Actions `SE_RUNNER` (Settings → Secrets and variables
+- **Choix du runner** : variables de dépôt Actions `SE_RUNNER` (main) et `SE_RUNNER_PR` (PR) (Settings → Secrets and variables
   → Actions → Variables). Valeur `se-interne` = nos runners ; vide ou absente = machines GitHub.
-- **Qui y va** : seuls les pushs sur `main`. Les PR tournent chez GitHub, gratuitement et
-  toutes en parallèle : avec une vingtaine de PR ouvertes, deux runners internes faisaient la
-  queue. Une PR venant d'un fork ne touche donc jamais nos machines (dépôt public).
+- **Qui y va** : `SE_RUNNER` pour les pushs sur `main`, `SE_RUNNER_PR` pour les PR ouvertes
+  depuis ce dépôt. Une PR venant d'un fork tourne toujours chez GitHub (dépôt public). Choix :
+  runners internes = 7 à 15 min par job mais deux à la fois ; GitHub = environ 25 min par job
+  mais toutes les PR en parallèle.
 - **Essai sans changer la variable** : Actions → CI → Run workflow, champ « runner » =
   `se-interne` (ou `gh workflow run CI --ref <branche> -f runner=se-interne`).
 - **PC éteint** : les jobs attendent qu'un runner revienne. Vider `SE_RUNNER` renvoie tout chez
