@@ -5,8 +5,8 @@ use std::sync::Arc;
 use winit::window::Window;
 
 use crate::{
-    Camera2d, Frame3d, GpuContext, ModelData, ModelId, PerfOverlay, RenderError, Renderer3d,
-    Sprite, SpriteRenderer,
+    Camera2d, Frame3d, GpuContext, GpuTimer, ModelData, ModelId, PerfOverlay, RenderError,
+    Renderer3d, Sprite, SpriteRenderer,
 };
 
 /// Contenu d'une image : sprites 2D, scène 3D ou dessin fourni par un autre crate.
@@ -35,6 +35,7 @@ pub struct WindowRenderer {
     three: Option<Renderer3d>,
     /// Compteur FPS en surimpression (variable `SE_FPS_OVERLAY` ou [`Self::set_perf_overlay`]).
     perf: Option<PerfOverlay>,
+    timer: Option<GpuTimer>,
     /// Taille demandée par la fenêtre (peut être 0 × 0 si minimisée).
     requested_size: (u32, u32),
 }
@@ -69,6 +70,7 @@ impl WindowRenderer {
         surface.configure(&gpu.device, &config);
 
         let sprites = SpriteRenderer::new(&gpu, config.format);
+        let timer = GpuTimer::new(&gpu);
         Ok(Self {
             window,
             surface,
@@ -77,8 +79,21 @@ impl WindowRenderer {
             sprites,
             three: None,
             perf: PerfOverlay::from_env(),
+            timer,
             requested_size: (size.width, size.height),
         })
+    }
+
+    /// Temps GPU (ms) d'une image récente, si l'adaptateur sait horodater (phase 63).
+    #[must_use]
+    pub fn gpu_frame_ms(&self) -> Option<f64> {
+        self.timer.as_ref().and_then(GpuTimer::last_ms)
+    }
+
+    /// `true` si les temps GPU sont mesurables sur cet adaptateur.
+    #[must_use]
+    pub fn gpu_timing_supported(&self) -> bool {
+        self.timer.is_some()
     }
 
     /// Contexte GPU.
@@ -392,6 +407,11 @@ impl WindowRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("se_render.frame_encoder"),
             });
+        if let Some(timer) = self.timer.as_mut() {
+            // Résultat de l'image précédente, sans attendre le GPU.
+            timer.poll(&self.gpu, false);
+            timer.begin(&mut encoder);
+        }
         let size = (self.config.width, self.config.height);
         let mut preset = "2D";
         match content {
@@ -407,7 +427,12 @@ impl WindowRenderer {
             }
             Content::Custom(draw) => draw(&self.gpu, &mut encoder, &view, size)?,
         }
+        if let Some(timer) = self.timer.as_mut() {
+            timer.end(&mut encoder);
+        }
+        // Après la mesure GPU : le compteur ne compte pas dans le temps qu'il affiche.
         if let Some(perf) = self.perf.as_mut() {
+            let gpu_ms = self.timer.as_ref().and_then(GpuTimer::last_ms);
             perf.draw(
                 &self.gpu,
                 &mut encoder,
@@ -415,9 +440,13 @@ impl WindowRenderer {
                 self.config.format,
                 size,
                 preset,
+                gpu_ms,
             )?;
         }
         self.gpu.queue.submit([encoder.finish()]);
+        if let Some(timer) = self.timer.as_mut() {
+            timer.after_submit();
+        }
         self.window.pre_present_notify();
         self.gpu.queue.present(frame);
         Ok(FrameStatus::Presented)

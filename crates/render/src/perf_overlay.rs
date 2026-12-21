@@ -110,6 +110,7 @@ pub fn preset_label(name: &str) -> String {
 pub fn overlay_lines(
     title: Option<&str>,
     sample: Option<PerfSample>,
+    gpu_ms: Option<f64>,
     gpu: &str,
     size: (u32, u32),
     preset: &str,
@@ -126,7 +127,10 @@ pub fn overlay_lines(
         ),
         None => "… FPS  ·  mesure en cours".to_owned(),
     });
-    lines.push(format!("GPU : {gpu}"));
+    lines.push(match gpu_ms {
+        Some(ms) => format!("GPU : {gpu}  ·  {ms:.2} ms GPU"),
+        None => format!("GPU : {gpu}"),
+    });
     lines.push(format!("{} × {}  ·  préréglage : {preset}", size.0, size.1));
     lines.extend(extra.iter().filter(|l| !l.is_empty()).cloned());
     lines
@@ -492,7 +496,8 @@ impl PerfOverlay {
 
     /// Note une image et dessine le compteur dans `target` (après la scène, même encodeur).
     ///
-    /// `auto_preset` est le préréglage de la scène (nom anglais `low`…`ultra`, ou « 2D »).
+    /// `auto_preset` est le préréglage de la scène (nom anglais `low`…`ultra`, ou « 2D ») ;
+    /// `gpu_ms` le temps GPU mesuré par [`crate::GpuTimer`] (phase 63) s'il est disponible.
     ///
     /// # Errors
     /// [`RenderError::Readback`] si la police intégrée est illisible.
@@ -505,6 +510,7 @@ impl PerfOverlay {
         format: wgpu::TextureFormat,
         size: (u32, u32),
         auto_preset: &str,
+        gpu_ms: Option<f64>,
     ) -> Result<(), RenderError> {
         let now = Instant::now();
         let fresh = self.clock.tick(now);
@@ -528,6 +534,7 @@ impl PerfOverlay {
             let lines = overlay_lines(
                 self.title.as_deref(),
                 self.clock.sample(),
+                gpu_ms,
                 &gpu_name,
                 size,
                 &preset,
@@ -629,6 +636,7 @@ mod tests {
         let lines = overlay_lines(
             Some("Forêt"),
             Some(sample),
+            Some(1.84),
             "NVIDIA GeForce RTX 5070 Ti (Vulkan)",
             (1920, 1080),
             &preset_label("high"),
@@ -638,9 +646,10 @@ mod tests {
         assert!(lines[1].starts_with("143 FPS"), "{}", lines[1]);
         assert!(lines[1].contains("6.97 ms"));
         assert!(lines[2].contains("RTX 5070 Ti"));
+        assert!(lines[2].ends_with("1.84 ms GPU"), "{}", lines[2]);
         assert_eq!(lines[3], "1920 × 1080  ·  préréglage : Élevé");
         assert_eq!(lines[4], "1 000 000 arbres");
-        let waiting = overlay_lines(None, None, "gpu", (1280, 720), "2D", &[]);
+        let waiting = overlay_lines(None, None, None, "gpu", (1280, 720), "2D", &[]);
         assert_eq!(waiting.len(), 3);
     }
 

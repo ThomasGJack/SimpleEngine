@@ -325,6 +325,75 @@ impl Cinematic {
         Ok(())
     }
 
+    /// Timeline unifiée (phase 80, Pantin) : place le clip d'animation `clip` (`.seclip`
+    /// créé dans l'éditeur ou clip du `.glb`) sur `target` à partir de `start` secondes, joué
+    /// à la vitesse `speed`. Écrit les pistes `Animator.clip` (coupe franche), `Animator.time`
+    /// (linéaire) et `Animator.speed` (0 : la cinématique pilote le temps).
+    ///
+    /// # Errors
+    /// Instant hors de la cinématique, vitesse invalide, clip vide.
+    pub fn add_anim_clip(
+        &mut self,
+        target: Target,
+        clip: &str,
+        start: f64,
+        speed: f64,
+    ) -> Result<(), CineError> {
+        self.check_time(start)?;
+        if clip.trim().is_empty() {
+            return Err(CineError::Invalid(
+                "clip vide : donnez un .seclip ou le nom d'un clip du modèle".into(),
+            ));
+        }
+        if !(speed.is_finite() && speed > 0.0 && speed <= 10.0) {
+            return Err(CineError::Invalid(format!(
+                "vitesse {speed} invalide : entre 0 (exclu) et 10"
+            )));
+        }
+        let key = |t: f64, value: Value, ease: Ease| Key { t, value, ease };
+        // Un clip déjà placé plus tôt garde son temps jusqu'au début du nouveau.
+        let before = self
+            .tracks
+            .iter()
+            .find(|tr| tr.target == target && tr.component == "Animator" && tr.field == "time")
+            .and_then(|tr| sample(&tr.keys, start).map(|v| (tr.keys[0].t, v)));
+        if let Some((first, value)) = before
+            && start - 1e-3 > first
+        {
+            self.add_key(
+                target.clone(),
+                "Animator",
+                "time",
+                key(start - 1e-3, value, Ease::Linear),
+            )?;
+        }
+        self.add_key(
+            target.clone(),
+            "Animator",
+            "clip",
+            key(start, Value::from(clip), Ease::Constant),
+        )?;
+        self.add_key(
+            target.clone(),
+            "Animator",
+            "speed",
+            key(start, Value::from(0.0), Ease::Constant),
+        )?;
+        self.add_key(
+            target.clone(),
+            "Animator",
+            "time",
+            key(start, Value::from(0.0), Ease::Linear),
+        )?;
+        let end = self.duration;
+        self.add_key(
+            target,
+            "Animator",
+            "time",
+            key(end, Value::from((end - start) * speed), Ease::Linear),
+        )
+    }
+
     /// Ajoute une clé à la caméra de capture.
     ///
     /// # Errors
@@ -651,6 +720,29 @@ mod tests {
 
     fn key(t: f64, value: Value, ease: Ease) -> Key {
         Key { t, value, ease }
+    }
+
+    #[test]
+    fn anim_clips_share_the_timeline() {
+        let mut cine = Cinematic::new("c", 10.0, 24).unwrap();
+        let hero = Target::Name("heros".into());
+        cine.add_anim_clip(hero.clone(), "anim/salut.seclip", 1.0, 1.0)
+            .unwrap();
+        cine.add_anim_clip(hero.clone(), "anim/danse.seclip", 6.0, 2.0)
+            .unwrap();
+        let at = |t: f64, field: &str| {
+            cine.sample_tracks(t)
+                .into_iter()
+                .find(|(tr, _)| tr.field == field)
+                .map(|(_, v)| v)
+                .unwrap()
+        };
+        assert_eq!(at(3.0, "clip"), json!("anim/salut.seclip"));
+        assert!((at(3.0, "time").as_f64().unwrap() - 2.0).abs() < 1e-3);
+        assert!((at(5.9, "time").as_f64().unwrap() - 4.9).abs() < 1e-2);
+        assert_eq!(at(7.0, "clip"), json!("anim/danse.seclip"));
+        assert!((at(7.0, "time").as_f64().unwrap() - 2.0).abs() < 1e-3);
+        assert!(cine.add_anim_clip(hero, "x", 11.0, 1.0).is_err());
     }
 
     #[test]
