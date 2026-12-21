@@ -23,9 +23,11 @@ fn main() -> Result<(), String> {
         ..BenchOptions::default()
     })?;
     println!(
-        "machine : {} cœurs, {:?} Mo{}",
+        "machine : {} cœurs, {}{}",
         r.machine.cores,
-        r.machine.memory_mb,
+        r.machine
+            .memory_mb
+            .map_or_else(|| "mémoire inconnue".to_owned(), |mb| format!("{mb} Mo")),
         if r.weak { " (faible)" } else { "" }
     );
     println!(
@@ -36,10 +38,15 @@ fn main() -> Result<(), String> {
         println!("- {a}");
     }
     println!(
-        "dialogues : petit {:?} mots/s, micro {:?} mots/s → {}",
-        r.petit_words_per_s,
-        r.micro_words_per_s,
+        "dialogues : petit {}, micro {} → {}",
+        words(r.petit_words_per_s),
+        words(r.micro_words_per_s),
         r.tier.as_str()
     );
     Ok(())
+}
+
+/// Débit lisible (« 2220 mots/s », ou « absent » si le modèle n'a pas été mesuré).
+fn words(rate: Option<f32>) -> String {
+    rate.map_or_else(|| "absent".to_owned(), |w| format!("{w:.0} mots/s"))
 }

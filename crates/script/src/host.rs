@@ -173,11 +173,17 @@ impl ScriptHost {
         let epoch = Instant::now();
         let deadline = Arc::new(AtomicU64::new(0));
         let watch_deadline = Arc::clone(&deadline);
+        // Phase 102 : l'horloge n'est lue qu'une interruption sur 64 (boucles serrées :
+        // quelques microsecondes de retard au pire pour couper une boucle infinie).
+        let ticks = std::sync::atomic::AtomicU32::new(0);
         lua.set_interrupt(move |_| {
             let limit = watch_deadline.load(Ordering::Relaxed);
+            if limit == 0 || !ticks.fetch_add(1, Ordering::Relaxed).is_multiple_of(64) {
+                return Ok(VmState::Continue);
+            }
             #[allow(clippy::cast_possible_truncation)]
             let now = epoch.elapsed().as_nanos() as u64;
-            if limit != 0 && now > limit {
+            if now > limit {
                 return Err(mlua::Error::runtime(
                     "script interrompu : temps maximal dépassé (boucle infinie ?)",
                 ));

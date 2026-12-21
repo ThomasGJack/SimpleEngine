@@ -142,17 +142,20 @@ pub(crate) fn with_api<R>(
     ctx: &ApiContext<'_>,
     f: impl FnOnce() -> R,
 ) -> mlua::Result<R> {
+    let fast_keys = crate::fast::FastKeys::new(lua)?;
+    let fast_keys = &fast_keys;
     lua.scope(|scope| {
         let entity = lua.create_table()?;
         entity.set(
             "get",
-            scope.create_function(|lua, (id, name): (LuaValue, String)| {
+            scope.create_function(|lua, (id, name): (LuaValue, mlua::LuaString)| {
                 let id = to_id(&id)?;
+                let name = name.to_str()?;
                 let mut world = ctx.world.borrow_mut();
                 let e = entity_by_id(&mut world, id).map_err(runtime)?;
                 // Phase 102 : chemin direct pour les composants les plus lus.
                 if ctx.registry.contains(&name)
-                    && let Some(fast) = crate::fast::get_fast(lua, &world, e, &name)
+                    && let Some(fast) = crate::fast::get_fast(lua, fast_keys, &world, e, &name)
                 {
                     return fast;
                 }
@@ -164,18 +167,33 @@ pub(crate) fn with_api<R>(
         )?;
         entity.set(
             "set",
-            scope.create_function(|_, (id, name, value): (LuaValue, String, LuaValue)| {
-                let value = lua_to_json(&value, 0)?;
-                apply(
-                    ctx,
-                    Command::SetComponent {
-                        id: to_id(&id)?,
-                        name,
-                        value,
-                    },
-                )?;
-                Ok(())
-            })?,
+            scope.create_function(
+                |_, (id, name, value): (LuaValue, mlua::LuaString, LuaValue)| {
+                    let id = to_id(&id)?;
+                    let name = name.to_str()?;
+                    // Phase 102 : écriture directe des transformations, même résultat que la
+                    // commande `SetComponent` (appliquée sans inverse, comme `apply`).
+                    if ctx.registry.contains(&name) {
+                        let mut world = ctx.world.borrow_mut();
+                        if let Ok(e) = entity_by_id(&mut world, id)
+                            && crate::fast::set_fast(fast_keys, &mut world, e, &name, &value)
+                                .is_some()
+                        {
+                            return Ok(());
+                        }
+                    }
+                    let value = lua_to_json(&value, 0)?;
+                    apply(
+                        ctx,
+                        Command::SetComponent {
+                            id,
+                            name: name.to_owned(),
+                            value,
+                        },
+                    )?;
+                    Ok(())
+                },
+            )?,
         )?;
         entity.set(
             "remove",
