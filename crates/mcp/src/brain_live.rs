@@ -20,7 +20,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "npcs": { "type": "integer", "minimum": 1, "maximum": 5000 },
                     "ticks": { "type": "integer", "minimum": 1, "maximum": 2000 },
                     "threads": { "type": "integer", "minimum": 1, "maximum": 64 },
-                    "batch": { "type": "integer", "minimum": 1, "maximum": 1024, "description": "PNJ calculés ensemble (inférence groupée, défaut 32)" },
+                    "batch": { "type": "integer", "minimum": 1, "maximum": 1024, "description": "PNJ calculés ensemble (inférence groupée, défaut 1 ; utile pour les gros réseaux)" },
                     "brain": { "type": "string" },
                     "petit_model": { "type": "string" },
                     "micro_model": { "type": "string" }
@@ -78,7 +78,7 @@ impl ToolContext<'_> {
             npcs: usize_arg(args, "npcs", 200),
             ticks: usize_arg(args, "ticks", 200) as u64,
             threads: usize_arg(args, "threads", 1),
-            batch: usize_arg(args, "batch", 32),
+            batch: usize_arg(args, "batch", 1),
             root: self.assets_root.to_path_buf(),
             brain: str_arg(args, "brain"),
             petit_model: str_arg(args, "petit_model"),

@@ -16,7 +16,7 @@ fn main() -> Result<(), String> {
     let r = run_bench(&BenchOptions {
         npcs: env("NPCS", 200),
         threads: env("THREADS", 1),
-        batch: env("BATCH", 32),
+        batch: env("BATCH", 1),
         root: "assets".into(),
         petit_model: "talk/base.setalk".into(),
         micro_model: "talk/micro.setalk".into(),

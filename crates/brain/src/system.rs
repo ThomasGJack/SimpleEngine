@@ -46,7 +46,8 @@ pub struct BrainSettings {
     /// En dessous de ce nombre de décisions dans un tick, on reste sur un seul fil.
     pub parallel_min: usize,
     /// Phase 102 : PNJ d'un même cerveau calculés ensemble (inférence groupée, résultat
-    /// identique) ; 1 = un par un.
+    /// identique) ; 1 = un par un (défaut : sur les petits réseaux, le regroupement
+    /// coûte plus qu'il ne rapporte, mesuré sur le portable).
     pub batch: usize,
     /// Phase 102 : niveau de détail par défaut des cerveaux sans `[lod]` : au-delà de
     /// cette distance (m) de tout joueur (`BrainFocus`), ils décident à `far_rate_hz`.
@@ -61,7 +62,7 @@ impl Default for BrainSettings {
         Self {
             threads: 1,
             parallel_min: 256,
-            batch: 32,
+            batch: 1,
             far_distance: 0.0,
             far_rate_hz: 2.0,
         }
