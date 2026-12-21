@@ -20,6 +20,7 @@
 //! Phase 22 : ciel physique, nuages volumétriques, brouillard, pluie / neige, eau, herbe dense,
 //! vent, neige accumulée, saisons : [`Frame3d::sky`], [`Frame3d::water`], [`Frame3d::grass`].
 
+mod cadence;
 mod camera;
 mod color_filter;
 mod error;
@@ -35,6 +36,7 @@ mod texture;
 mod three;
 mod window;
 
+pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
 pub use error::RenderError;
@@ -82,10 +84,10 @@ pub use three::{
     build_clusters, cluster_index, depth_slice,
 };
 pub use three::{
-    CLUSTER_TRIANGLES, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster, MailleInstance,
-    MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer, MailleSettings,
-    MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere, ViewCounts,
-    projected_error, rock_mesh,
+    CLUSTER_TRIANGLES, Cadence, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster,
+    MailleInstance, MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer,
+    MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere,
+    ViewCounts, projected_error, rock_mesh,
 };
 pub use three::{DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling};
 pub use three::{

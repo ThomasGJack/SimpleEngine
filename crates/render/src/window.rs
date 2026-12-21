@@ -38,6 +38,8 @@ pub struct WindowRenderer {
     timer: Option<GpuTimer>,
     /// Taille demandée par la fenêtre (peut être 0 × 0 si minimisée).
     requested_size: (u32, u32),
+    /// Modes de présentation acceptés par la surface (phase 97).
+    present_modes: Vec<wgpu::PresentMode>,
 }
 
 impl WindowRenderer {
@@ -67,6 +69,7 @@ impl WindowRenderer {
             config.format = srgb;
         }
         config.present_mode = wgpu::PresentMode::AutoVsync;
+        let present_modes = caps.present_modes.clone();
         surface.configure(&gpu.device, &config);
 
         let sprites = SpriteRenderer::new(&gpu, config.format);
@@ -81,6 +84,7 @@ impl WindowRenderer {
             perf: PerfOverlay::from_env(),
             timer,
             requested_size: (size.width, size.height),
+            present_modes,
         })
     }
 
@@ -174,6 +178,43 @@ impl WindowRenderer {
             wgpu::PresentMode::AutoNoVsync
         };
         self.reconfigure();
+    }
+
+    /// Phase 97 : mode de présentation (synchro verticale, synchro rapide, immédiat),
+    /// avec repli sur ce que la surface accepte. Renvoie le mode wgpu appliqué.
+    pub fn set_present(&mut self, choice: crate::PresentChoice) -> wgpu::PresentMode {
+        let mode = choice.resolve(&self.present_modes);
+        if self.config.present_mode != mode {
+            self.config.present_mode = mode;
+            self.reconfigure();
+        }
+        mode
+    }
+
+    /// Phase 97 : nombre maximal d'images en attente d'affichage (1 à 3). 1 = latence la
+    /// plus faible (le CPU attend le GPU), 2 = défaut (CPU et GPU travaillent en même
+    /// temps), 3 = débit maximal, plus de latence.
+    pub fn set_frame_latency(&mut self, frames: u32) {
+        let frames = frames.clamp(1, 3);
+        if self.config.desired_maximum_frame_latency != frames {
+            self.config.desired_maximum_frame_latency = frames;
+            self.reconfigure();
+        }
+    }
+
+    /// Mode de présentation actuel et latence maximale demandée (phase 97).
+    #[must_use]
+    pub fn pacing(&self) -> (wgpu::PresentMode, u32) {
+        (
+            self.config.present_mode,
+            self.config.desired_maximum_frame_latency,
+        )
+    }
+
+    /// Modes de présentation acceptés par la surface (phase 97).
+    #[must_use]
+    pub fn present_modes(&self) -> &[wgpu::PresentMode] {
+        &self.present_modes
     }
 
     /// À appeler sur `WindowEvent::Resized`. Une taille nulle (fenêtre minimisée) est ignorée

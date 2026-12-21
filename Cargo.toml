@@ -153,12 +153,26 @@ psd = "0.3"
 semver = "1"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
 getrandom = "0.2"
+# Phase 103 (Élan 6) : les dépendances (rapier, wgpu, naga, image, Luau…) sont optimisées
+# même en debug. Compilées une seule fois puis mises en cache, elles ne ralentissent pas la
+# compilation incrémentale, mais l'éditeur en debug et les tests tournent bien plus vite.
+[profile.dev.package."*"]
+opt-level = 2
+
 # Phase 26 : le terrain (bruit, érosion, maillage de 1001×1001 points) est optimisé même en
 # debug, sinon les tests et l'outil MCP mettent des dizaines de secondes.
 [profile.dev.package.se_proc]
 opt-level = 2
 
 [profile.dev.package.se_terrain]
+opt-level = 2
+
+# Phase 103 : calcul pur (tissu NeDO, entraînement des mini IA) ; sans optimisation, leurs tests
+# prenaient plus de 6 minutes. Petits crates : la compilation reste rapide.
+[profile.dev.package.se_cloth]
+opt-level = 2
+
+[profile.dev.package.se_brain]
 opt-level = 2
 
 [workspace.lints.rust]
