@@ -22,6 +22,7 @@
 
 mod cadence;
 mod camera;
+mod clock;
 mod color_filter;
 mod error;
 mod filter;
