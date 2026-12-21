@@ -2382,6 +2382,16 @@ impl Renderer3d {
         let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.massive
             .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
+        self.maille.prepare(
+            gpu,
+            encoder,
+            &MailleView {
+                camera: &frame.camera,
+                size,
+                light: &frame.light,
+                wind: foliage.map_or((glam::Vec2::ZERO, frame.time), |f| (f.wind, f.time)),
+            },
+        );
         if let Some(sky) = &frame.sky {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
