@@ -123,7 +123,7 @@ fn main() -> Result<()> {
         let tick_ms = fast_us * (20_000.0 / 60.0 / 20.0) / 1e3;
         out.push(format!(
             "{{\"charge\":\"{name}\",\"chemins\":{},\"trouves\":{fast_ok},\
-             \"astar_complet_us\":{direct_us:.1},\"astar_complet_trouves\":{direct_ok}/{},\
+             \"astar_complet_us\":{direct_us:.1},\"astar_complet_trouves\":\"{direct_ok}/{}\",\
              \"hpa_cache_us\":{fast_us:.1},\"acceleration\":{:.1},\
              \"chemins_par_seconde\":{:.0},\"ms_par_tick_pour_20000_par_minute\":{tick_ms:.3},\
              \"cache\":{}}}",
