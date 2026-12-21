@@ -616,8 +616,16 @@ fn instance_bounds(i: &ModelInstance, model: &GpuModel) -> (Sphere, Option<(Vec3
     (sphere, Some((center - half, center + half)))
 }
 
+/// Navigateur (phase 38) : pas de fils en wasm32, et les objets `wgpu` WebGPU ne sont pas
+/// `Sync` ; même résultat, en séquentiel.
+#[cfg(target_arch = "wasm32")]
+fn par_map<T, F: Fn(usize) -> T>(n: usize, f: F) -> Vec<T> {
+    (0..n).map(f).collect()
+}
+
 /// Phase 91 : `f(0..n)` en parallèle par blocs (fils du système) au-delà de quelques
 /// dizaines de milliers d'éléments ; même résultat, dans le même ordre, qu'en séquentiel.
+#[cfg(not(target_arch = "wasm32"))]
 fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
     const MIN_PER_THREAD: usize = 8192;
     let threads = std::thread::available_parallelism()
@@ -649,8 +657,22 @@ fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
     out
 }
 
+/// Navigateur (phase 38) : comme [`par_fill`] natif, en séquentiel.
+#[cfg(target_arch = "wasm32")]
+fn par_fill<T: Copy + Default, F: Fn(usize) -> T>(out: &mut Vec<T>, n: usize, f: F) {
+    out.clear();
+    out.extend((0..n).map(f));
+}
+
+/// Navigateur (phase 38) : comme [`par_chunks`] natif, en un seul bloc.
+#[cfg(target_arch = "wasm32")]
+fn par_chunks<T, R, F: Fn(&[T], usize) -> R>(items: &[T], f: F) -> Vec<R> {
+    vec![f(items, 0)]
+}
+
 /// Phase 92 : comme [`par_map`], mais écrit dans `out` (sa mémoire est gardée d'une
 /// image à l'autre : pas de nouvelles pages à chaque image sur de grosses scènes).
+#[cfg(not(target_arch = "wasm32"))]
 fn par_fill<T: Copy + Send + Default, F: Fn(usize) -> T + Sync>(out: &mut Vec<T>, n: usize, f: F) {
     out.clear();
     out.resize(n, T::default());
@@ -681,6 +703,7 @@ fn par_fill<T: Copy + Send + Default, F: Fn(usize) -> T + Sync>(out: &mut Vec<T>
 
 /// Phase 92 : `f(bloc, début du bloc)` sur des blocs de `items` répartis entre les fils
 /// (comme [`par_map`]) ; résultats dans l'ordre des blocs.
+#[cfg(not(target_arch = "wasm32"))]
 fn par_chunks<T: Sync, R: Send, F: Fn(&[T], usize) -> R + Sync>(items: &[T], f: F) -> Vec<R> {
     const MIN_PER_THREAD: usize = 8192;
     let threads = std::thread::available_parallelism()
@@ -2513,7 +2536,7 @@ impl Renderer3d {
     ) -> Result<(), RenderError> {
         self.check_models(frame.instances)?;
         self.check_shaders(frame.instances)?;
-        let cpu_start = std::time::Instant::now();
+        let cpu_start = crate::clock::Instant::now();
         let mut cpu = CpuTimer::start();
         self.timer.begin_frame(&gpu.device);
         let mut settings = frame.post.sanitized();
