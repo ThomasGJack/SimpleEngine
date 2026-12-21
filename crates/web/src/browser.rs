@@ -207,10 +207,16 @@ impl App {
         let input = self.input();
         self.session.update(dt, input);
         if self.transport.is_disconnected() {
-            let reason = self
-                .transport
-                .disconnect_reason()
-                .map_or_else(|| "connexion fermée".to_owned(), |r| format!("{r:?}"));
+            // La raison du canal (renet) d'abord : c'est elle qui dit pourquoi le client
+            // a fermé la connexion (mémoire d'un canal pleine, message invalide…).
+            let reason = match (
+                self.session.client.disconnect_reason(),
+                self.transport.disconnect_reason(),
+            ) {
+                (Some(r), _) => format!("{r:?}"),
+                (None, Some(r)) => format!("{r:?}"),
+                (None, None) => "connexion fermée".to_owned(),
+            };
             self.session.lost(reason);
         }
         if let Err(e) = self.transport.send_packets(&mut self.session.client) {
@@ -225,6 +231,7 @@ impl App {
             json["transport"] = self.via.into();
             json["backend"] = self.renderer.backend.clone().into();
             json["render"] = serde_json::to_value(&self.renderer.report).unwrap_or_default();
+            json["frames"] = self.frames.into();
             publish(&json.to_string());
             let state = match self.session.state() {
                 crate::SessionState::Connecting => "connexion…".to_owned(),

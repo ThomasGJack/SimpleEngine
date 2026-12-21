@@ -122,8 +122,8 @@ impl WebSockets {
         extra_public: &[IpAddr],
     ) -> Result<(Self, ExtraSockets), NetError> {
         use renet2_netcode::{
-            WebServerDestination, WebSocketServer, WebSocketServerConfig, WebTransportServer,
-            WebTransportServerConfig,
+            WebServerDestination, WebSocketAcceptor, WebSocketServer, WebSocketServerConfig,
+            WebTransportServer, WebTransportServerConfig,
         };
 
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -179,14 +179,17 @@ impl WebSockets {
         }
         if config.web.websocket_port != 0 {
             let listen = SocketAddr::new(config.bind, config.web.websocket_port);
-            let server = WebSocketServer::new(
-                WebSocketServerConfig::new(listen, max_clients),
-                runtime.handle().clone(),
-            )
-            .map_err(|e| NetError::Bind {
-                addr: listen,
-                reason: format!("WebSocket : {e}"),
-            })?;
+            let mut ws_config = WebSocketServerConfig::new(listen, max_clients);
+            ws_config.acceptor = WebSocketAcceptor::Plain {
+                has_tls_proxy: config.web.websocket_tls_proxy,
+            };
+            let server =
+                WebSocketServer::new(ws_config, runtime.handle().clone()).map_err(|e| {
+                    NetError::Bind {
+                        addr: listen,
+                        reason: format!("WebSocket : {e}"),
+                    }
+                })?;
             let public = addresses(config.web.websocket_port);
             let index = first_index + sockets.len();
             access.websocket = Some((format!("ws://{}", public[0]), socket_id(index)?));

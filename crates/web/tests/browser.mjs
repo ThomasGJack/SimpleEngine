@@ -186,6 +186,7 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
     const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
     const logs = [];
     page.on("console", (m) => logs.push(m.text()));
+    page.on("pageerror", (e) => logs.push(`erreur de la page : ${e.message}\n${e.stack ?? ""}`));
     if (process.env.SE_DEBUG_GPU) await page.addInitScript(() => {
       const d = GPUDevice.prototype.destroy;
       GPUDevice.prototype.destroy = function () { console.log("GPUDevice.destroy " + new Error().stack); return d.call(this); };
@@ -216,8 +217,8 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
         if (moved >= 0.5 && advanced >= 1 && Date.now() - start >= 1500) break;
       }
       await page.keyboard.up("ArrowRight");
-      if (moved < 0.5) throw new Error(`${transport} : le joueur PC ne bouge pas dans le navigateur`);
-      if (advanced < 1) throw new Error(`${transport} : le joueur navigateur n'avance pas`);
+      if (moved < 0.5) throw new Error(`${transport} : le joueur PC ne bouge pas dans le navigateur ` + JSON.stringify({...after, entities: undefined}));
+      if (advanced < 1) throw new Error(`${transport} : le joueur navigateur n'avance pas ` + JSON.stringify({...after, entities: undefined}));
       // Rendu : les vrais sprites / modèles, une fois les fichiers téléchargés.
       const drawn = await waitFor(`${label}/${transport} : rendu des assets du jeu`, async () => {
         const s = await status(page);
@@ -247,6 +248,7 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
       await waitFor("le joueur PC voit le joueur navigateur", () => counts().length > 0, 8000);
     } catch (e) {
       console.error(`console de la page :\n${logs.join("\n")}`);
+      console.error(`dernier état : ${JSON.stringify({ ...(await status(page).catch(() => null)), entities: undefined })}`);
       throw e;
     }
     await page.close();

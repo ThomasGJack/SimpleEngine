@@ -16,6 +16,7 @@ fn server(secure: bool, websocket_port: u16) -> NetServer {
         web: WebConfig {
             websocket_port,
             webtransport_port: 0,
+            ..WebConfig::default()
         },
         ..ServerConfig::default()
     };
