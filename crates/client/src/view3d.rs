@@ -843,6 +843,7 @@ fn prepare_post(
         effective: serde_json::to_value(post.sanitized()).unwrap_or_default(),
         error,
         lueur: three.lueur_stats().to_json(),
+        profile: three.profile().to_json(),
     };
     if world.get_resource::<RenderInfo>() != Some(&info) {
         world.insert_resource(info);
@@ -850,13 +851,18 @@ fn prepare_post(
     post
 }
 
-/// Met à jour l'état de Lueur dans [`RenderInfo`] après l'image (outil MCP `get_lueur`).
+/// Met à jour l'état de Lueur (outil MCP `get_lueur`) et le profil de l'image (phase 91,
+/// `get_render_profile`) dans [`RenderInfo`] après l'image.
 fn publish_lueur(world: &mut World, three: &Renderer3d) {
     let state = three.lueur_stats().to_json();
-    if let Some(mut info) = world.get_resource_mut::<RenderInfo>()
-        && info.lueur != state
-    {
-        info.lueur = state;
+    let profile = three.profile().to_json();
+    if let Some(mut info) = world.get_resource_mut::<RenderInfo>() {
+        if info.lueur != state {
+            info.lueur = state;
+        }
+        if info.profile != profile {
+            info.profile = profile;
+        }
     }
 }
 

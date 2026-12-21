@@ -325,6 +325,18 @@ overrides!(
 );
 
 overrides!(
+    /// Tamis (phase 91) : objets écartés avant le dessin (hors champ, trop petits).
+    CullingOverride {
+        /// Actif (sinon tout est dessiné dans chaque vue, pour comparer).
+        enabled: bool,
+        /// Diamètre minimal à l'écran, en pixels (0 = aucun seuil).
+        min_screen_px: f32,
+        /// Diamètre minimal dans une carte d'ombre, en texels.
+        shadow_min_texels: f32,
+    }
+);
+
+overrides!(
     /// Composant `RenderSettings` : préréglage + surcharges par effet (voir le module).
     #[derive(Component)]
     RenderSettings {
@@ -370,6 +382,8 @@ overrides!(
         reflections: ReflectionsOverride,
         /// Éclairage global dynamique (phase 70).
         lueur: LueurOverride,
+        /// Objets écartés avant le dessin (phase 91).
+        culling: CullingOverride,
     }
 );
 
@@ -387,6 +401,9 @@ pub struct RenderInfo {
     pub error: Option<String>,
     /// État de Lueur après la dernière image (outil MCP `get_lueur`) ; `null` sans 3D.
     pub lueur: serde_json::Value,
+    /// Profil de la dernière image (phase 91, outil MCP `get_render_profile`) : temps CPU,
+    /// temps GPU par passe, objets dessinés et écartés ; `null` sans 3D.
+    pub profile: serde_json::Value,
 }
 
 #[cfg(test)]

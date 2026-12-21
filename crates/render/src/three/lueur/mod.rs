@@ -119,6 +119,24 @@ pub struct LueurLayout {
 }
 
 impl LueurLayout {
+    /// Phase 91 : boîte couverte par tous les volumes, marge des champs comprise. Un objet
+    /// hors de cette boîte n'est vu par aucun rayon de Lueur.
+    #[must_use]
+    pub fn reach(&self) -> (Vec3, Vec3) {
+        let mut reach = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        for cascade in &self.cascades {
+            let extent = Vec3::new(
+                LUEUR_FIELD_DIMS[0] as f32,
+                LUEUR_FIELD_DIMS[1] as f32,
+                LUEUR_FIELD_DIMS[2] as f32,
+            ) * cascade.voxel;
+            let margin = Vec3::splat(MARGIN * cascade.voxel);
+            reach.0 = reach.0.min(cascade.origin - margin);
+            reach.1 = reach.1.max(cascade.origin + extent + margin);
+        }
+        reach
+    }
+
     /// Volumes centrés sur `eye` (un peu plus de place au-dessus qu'en dessous), calés sur
     /// la grille des sondes : ils ne bougent que d'une sonde entière à la fois.
     #[must_use]
@@ -979,17 +997,7 @@ impl LueurRenderer {
 
         // Phase 91 : boîte couverte par les volumes (plus une marge) ; les instances hors
         // de cette boîte n'entrent dans aucun volume et sont écartées avant le hachage.
-        let mut reach = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-        for cascade in &layout.cascades {
-            let extent = Vec3::new(
-                LUEUR_FIELD_DIMS[0] as f32,
-                LUEUR_FIELD_DIMS[1] as f32,
-                LUEUR_FIELD_DIMS[2] as f32,
-            ) * cascade.voxel;
-            let margin = Vec3::splat(MARGIN * cascade.voxel);
-            reach.0 = reach.0.min(cascade.origin - margin);
-            reach.1 = reach.1.max(cascade.origin + extent + margin);
-        }
+        let reach = layout.reach();
         // Instances assemblées : opaques, non animées, avec un champ.
         let mut hasher = DefaultHasher::new();
         let mut included: Vec<(&ModelInstance, &FieldSlot)> = Vec::new();

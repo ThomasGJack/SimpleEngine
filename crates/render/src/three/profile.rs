@@ -32,8 +32,11 @@ pub struct RenderProfile {
     pub gpu_ms: f32,
     /// Temps GPU par passe, dans l'ordre de l'image.
     pub passes: Vec<PassTime>,
-    /// Temps CPU de préparation de l'image (tri, poses, tri des vues, envois), en ms.
+    /// Temps CPU de l'image dans le moteur de rendu (tri, poses, tri des vues, envois,
+    /// enregistrement des passes), en ms.
     pub cpu_ms: f32,
+    /// Temps CPU par étape, dans l'ordre de l'image.
+    pub cpu_stages: Vec<PassTime>,
     /// Instances reçues.
     pub instances: u32,
     /// Instances dessinées par la caméra.
@@ -88,10 +91,44 @@ impl RenderProfile {
             self.draw_calls,
             self.triangles,
         );
+        if !self.cpu_stages.is_empty() {
+            s.push_str("\n CPU :");
+        }
+        for p in &self.cpu_stages {
+            s.push_str(&format!("\n  {:<36} {:>8.3} ms", p.name, p.ms));
+        }
+        if !self.passes.is_empty() {
+            s.push_str("\n GPU :");
+        }
         for p in &self.passes {
-            s.push_str(&format!("\n  {:<28} {:>8.3} ms", p.name, p.ms));
+            s.push_str(&format!("\n  {:<36} {:>8.3} ms", p.name, p.ms));
         }
         s
+    }
+}
+
+/// Temps CPU par étape d'une image.
+pub(crate) struct CpuTimer {
+    last: std::time::Instant,
+    pub stages: Vec<PassTime>,
+}
+
+impl CpuTimer {
+    pub fn start() -> Self {
+        Self {
+            last: std::time::Instant::now(),
+            stages: Vec::new(),
+        }
+    }
+
+    /// Fin de l'étape `label` (temps depuis la marque précédente).
+    pub fn mark(&mut self, label: &str) {
+        let now = std::time::Instant::now();
+        self.stages.push(PassTime {
+            name: label.to_owned(),
+            ms: (now - self.last).as_secs_f32() * 1000.0,
+        });
+        self.last = now;
     }
 }
 

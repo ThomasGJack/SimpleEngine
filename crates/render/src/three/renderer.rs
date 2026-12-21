@@ -18,7 +18,7 @@ use super::lights_gpu::{
     MAIN_VIEW, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, VIEW_SLOTS,
     fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer, write_slots,
 };
-use super::lueur::{self, LueurBindings, LueurLight, LueurRenderer, LueurStats};
+use super::lueur::{self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats};
 use super::material::{MaterialOverride, OverrideGpu, ShaderId};
 
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
@@ -27,7 +27,7 @@ use super::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
     ShadowFilter, taa_jitter,
 };
-use super::profile::{GpuTimer, RenderProfile};
+use super::profile::{CpuTimer, GpuTimer, RenderProfile};
 use super::raytrace::{PathTraceSettings, PathTracer, RayTracer, TraceInstance, TraceView};
 use super::upscale::{UpscaleMode, Upscaler, Upscaling};
 use super::{
@@ -2125,6 +2125,7 @@ impl Renderer3d {
         self.check_models(frame.instances)?;
         self.check_shaders(frame.instances)?;
         let cpu_start = std::time::Instant::now();
+        let mut cpu = CpuTimer::start();
         self.timer.begin_frame(&gpu.device);
         self.timer.mark(encoder, "début");
         let mut settings = frame.post.sanitized();
@@ -2173,9 +2174,29 @@ impl Renderer3d {
             });
         }
 
+        cpu.mark("cibles et réglages");
         // Instances triées : opaques puis transparentes, par shader, contour, modèle.
-        let mut order: Vec<&ModelInstance> = frame.instances.iter().collect();
-        order.sort_by_key(|i| draw_key(i));
+        // Phase 91 : clé compacte (u128) puis tri instable avec l'indice : même ordre qu'un
+        // tri stable, bien plus rapide sur des dizaines de milliers d'instances.
+        let mut keyed: Vec<(u128, u32)> = frame
+            .instances
+            .iter()
+            .enumerate()
+            .map(|(index, i)| {
+                let (transparent, shader, outline, model) = draw_key(i);
+                let key = (u128::from(transparent) << 98)
+                    | (shader.map_or(0, |s| u128::from(s.0) + 1) << 65)
+                    | (u128::from(outline) << 64)
+                    | (u128::from(model.0) << 32)
+                    | index as u128;
+                (key, index as u32)
+            })
+            .collect();
+        keyed.sort_unstable_by_key(|k| k.0);
+        let order: Vec<&ModelInstance> = keyed
+            .iter()
+            .map(|&(_, index)| &frame.instances[index as usize])
+            .collect();
         // Phase 91 : sphère englobante de chaque instance (tri des vues) et boîte de la scène.
         let mut spheres: Vec<Sphere> = Vec::with_capacity(order.len());
         let mut bounds: Option<(Vec3, Vec3)> = None;
@@ -2208,6 +2229,7 @@ impl Renderer3d {
             let (a, b) = (center - half, center + half);
             bounds = Some(bounds.map_or((a, b), |(lo, hi)| (lo.min(a), hi.max(b))));
         }
+        cpu.mark("tri des instances et bornes");
 
         let aspect = out_size.0 as f32 / out_size.1 as f32;
         let light = &frame.light;
@@ -2224,6 +2246,7 @@ impl Renderer3d {
                 existing: "aucun modèle de foule (Renderer3d::load_crowd_model)".to_owned(),
             });
         }
+        cpu.mark("foules");
         let empty = order.is_empty();
         // Phase 70 : Lueur remplace les sondes de la phase 20 (qui restent le repli).
         let lueur_on = settings.lueur.enabled && !empty;
@@ -2305,6 +2328,7 @@ impl Renderer3d {
         gpu.queue
             .write_buffer(&self.lights_buffer, 0, bytemuck::bytes_of(&plan.uniform));
 
+        cpu.mark("plan d'éclairage et vues");
         // Phase 91 — Tamis : instances utiles à chaque vue, puis tampon d'instances.
         // Seuil de taille en pixels de l'image de sortie (indépendant de l'échelle de rendu).
         let focal = out_size.1 as f32 * 0.5 / (frame.camera.fov_y * 0.5).tan().max(1e-4);
@@ -2314,6 +2338,7 @@ impl Renderer3d {
             self.rebuild_groups(&gpu.device);
         }
         self.timer.mark(encoder, "préparation (CPU → GPU)");
+        cpu.mark("tri par vue, poses et envoi des instances");
 
         self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
         self.timer.mark(encoder, "ombres");
@@ -2321,14 +2346,27 @@ impl Renderer3d {
         self.timer.mark(encoder, "sondes GI");
         self.env_passes(gpu, encoder, frame, &culled, &plan);
         self.timer.mark(encoder, "sonde de reflets");
+        cpu.mark("ombres et sondes (enregistrement)");
 
         // Phase 24 : TLAS de la scène pour les ombres ray tracées (et Lueur en RT matériel).
         self.rt_used = false;
         let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
         let rt_shadows = frame.ray_traced_shadows && sun_shadows;
         let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
-        let tlas_built =
-            (rt_shadows || lueur_hw) && self.build_tlas(gpu, encoder, &order).is_some();
+        // Phase 91 : pour Lueur seule, la TLAS ne garde que les objets à portée de ses
+        // volumes (les ombres RT gardent toute la scène).
+        let reach = (lueur_hw && !rt_shadows).then(|| {
+            LueurLayout::around(
+                frame.camera.position,
+                settings.lueur.voxel_size,
+                settings.lueur.cascades,
+            )
+            .reach()
+        });
+        let tlas_built = (rt_shadows || lueur_hw)
+            && self
+                .build_tlas(gpu, encoder, &order, &spheres, reach)
+                .is_some();
         // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
         if lueur_on {
             let lueur_light = LueurLight {
@@ -2377,6 +2415,7 @@ impl Renderer3d {
             self.rebuild_groups(&gpu.device);
         }
         self.timer.mark(encoder, "Lueur (GI dynamique)");
+        cpu.mark("Lueur et TLAS");
         let rt_group = if rt_shadows && tlas_built {
             self.rt_scene_group(gpu)
         } else {
@@ -2405,6 +2444,7 @@ impl Renderer3d {
         }
         self.timer
             .mark(encoder, "préparation (massif, nature, effets)");
+        cpu.mark("massif, nature, effets");
         let has_glass = culled.main.iter().any(|g| g.transparent);
         let late = self.effects.has_late_work() || has_glass;
         self.draw_scene(
@@ -2497,6 +2537,8 @@ impl Renderer3d {
         }
         self.timer.mark(encoder, "post-traitement et style");
         self.timer.end_frame(encoder);
+        cpu.mark("scène et post-traitement (enregistrement)");
+        self.profile.cpu_stages = cpu.stages;
         self.profile.cpu_ms = cpu_start.elapsed().as_secs_f32() * 1000.0;
         self.profile.gpu_timing = self.timer.available();
         self.profile.passes.clone_from(&self.timer.last);
@@ -3453,11 +3495,19 @@ impl Renderer3d {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         instances: &[&ModelInstance],
+        spheres: &[Sphere],
+        reach: Option<(Vec3, Vec3)>,
     ) -> Option<()> {
         let rt = self.rt.as_mut()?;
         let models = &self.models;
         let mut list = Vec::with_capacity(instances.len());
-        for instance in instances {
+        for (k, instance) in instances.iter().enumerate() {
+            if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
+                && s.radius >= 0.0
+                && s.center.clamp(lo, hi).distance_squared(s.center) > s.radius * s.radius
+            {
+                continue;
+            }
             let Some(model) = models.get(instance.model.0 as usize) else {
                 continue;
             };
@@ -3532,7 +3582,7 @@ impl Renderer3d {
         }
         self.check_models(frame.instances)?;
         let order: Vec<&ModelInstance> = frame.instances.iter().collect();
-        self.build_tlas(gpu, encoder, &order);
+        self.build_tlas(gpu, encoder, &order, &[], None);
         let Some(rt) = self.rt.as_ref() else {
             return Ok(());
         };
