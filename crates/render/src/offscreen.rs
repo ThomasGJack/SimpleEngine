@@ -273,7 +273,13 @@ impl OffscreenRenderer {
                 frame,
             )?;
         }
-        self.read_back(encoder)
+        let image = self.read_back(encoder)?;
+        // Phase 91 : la relecture a déjà attendu le GPU ; les temps de cette capture sont
+        // prêts, on les range tout de suite dans le profil (sinon deux images de retard).
+        if let Some(three) = self.three.as_mut() {
+            three.collect_profile(&self.gpu);
+        }
+        Ok(image)
     }
 
     /// Phase 24 : rend une image 3D en path tracing (GPU à ray tracing matériel seulement).
