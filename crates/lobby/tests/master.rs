@@ -24,6 +24,9 @@ fn info(name: &str, port: u16, players: u32, max: u32, tags: &[&str]) -> ServerI
         password: false,
         region: "eu".into(),
         whitelist: false,
+        mods: 0,
+        mods_bytes: 0,
+        mods_url: None,
     }
 }
 

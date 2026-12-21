@@ -348,6 +348,15 @@ pub struct Shadows {
     pub point_shadows: bool,
     /// Côté d'une face de carte d'ombre ponctuelle (128 à 1024).
     pub point_resolution: u32,
+    /// Phase 95 — ombres en cache : une carte dont la matrice et le contenu n'ont pas
+    /// changé n'est pas redessinée (faux = tout redessiner à chaque image, pour comparer).
+    pub cache: bool,
+    /// Les cascades lointaines qui changent ne sont redessinées qu'une image sur N
+    /// (1 à 8 ; 1 = à chaque image).
+    pub far_cascade_interval: u32,
+    /// Faces d'ombre de lumières ponctuelles redessinées au plus par image, les plus
+    /// proches d'abord (0 = sans limite, 24 au plus).
+    pub point_faces_per_frame: u32,
 }
 
 impl Default for Shadows {
@@ -361,6 +370,9 @@ impl Default for Shadows {
             softness: 0.3,
             point_shadows: true,
             point_resolution: 256,
+            cache: true,
+            far_cascade_interval: 2,
+            point_faces_per_frame: 12,
         }
     }
 }
@@ -530,6 +542,9 @@ pub struct Culling {
     /// Phase 92 : au-delà de cette distance (mètres), les objets immobiles d'un carré de
     /// 64 m sont fusionnés en un seul maillage (HLOD ; 0 = jamais).
     pub hlod_distance: f32,
+    /// Phase 93 : occlusion Hi-Z sur le GPU (objets cachés derrière les gros objets non
+    /// dessinés par la caméra), si le GPU sait faire le calcul et le dessin indirect.
+    pub occlusion: bool,
 }
 
 impl Default for Culling {
@@ -541,6 +556,7 @@ impl Default for Culling {
             lod_error_px: 1.0,
             shadow_lod_scale: 2.0,
             hlod_distance: 250.0,
+            occlusion: true,
         }
     }
 }
@@ -950,6 +966,7 @@ impl PostSettings {
                     distance: 80.0,
                     filter: ShadowFilter::Pcss,
                     point_resolution: 512,
+                    point_faces_per_frame: 24,
                     ..base.shadows
                 },
                 contact_shadows: ContactShadows {
@@ -1032,6 +1049,8 @@ impl PostSettings {
                     distance: 120.0,
                     filter: ShadowFilter::Pcss,
                     point_resolution: 1024,
+                    far_cascade_interval: 1,
+                    point_faces_per_frame: 0,
                     ..base.shadows
                 },
                 contact_shadows: ContactShadows {
@@ -1143,6 +1162,8 @@ impl PostSettings {
             .point_resolution
             .clamp(128, 1024)
             .next_power_of_two();
+        s.shadows.far_cascade_interval = s.shadows.far_cascade_interval.clamp(1, 8);
+        s.shadows.point_faces_per_frame = s.shadows.point_faces_per_frame.min(24);
         s.contact_shadows.length = finite_or(s.contact_shadows.length, 0.5).clamp(0.05, 5.0);
         s.contact_shadows.intensity = finite_or(s.contact_shadows.intensity, 0.6).clamp(0.0, 1.0);
         s.gi.intensity = finite_or(s.gi.intensity, 1.0).clamp(0.0, 8.0);

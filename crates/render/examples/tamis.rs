@@ -6,7 +6,8 @@
 //! [--capture] [--no-lueur] [--no-shadows] [--lights N] [--frames N] [--png image.png]
 //! [--models N] [--tex 2048] [--budget 1024] [--no-stream] [--auto-quality 16.7]
 //! [--ultra] [--taau 0.67] [--aa none|fxaa|smaa|taa] [--full-res-effects] [--unfused]
-//! [--detail] [--no-lod] [--no-hlod] [--no-early] [--no-spread] [--latency N]`
+//! [--detail] [--no-lod] [--no-hlod] [--no-early] [--no-spread] [--latency N]
+//! [--no-shadow-cache] [--walk] [--movers N] [--no-occlusion]`
 //!
 //! Phase 96 : `--taau` rend la scène plus petite et l'agrandit par la TAA (upscaling
 //! temporel) ; `--full-res-effects` remet SSAO et SSR en pleine résolution et `--unfused`
@@ -29,10 +30,14 @@
 //!   et bornes lisses de 2 000 à 4 600 triangles) au lieu de cubes.
 //! - `--no-lod` : toujours le modèle complet (référence « avant » de la phase 92).
 //! - `--no-hlod` : pas de fusion des carrés lointains (HLOD).
+//! - `--no-occlusion` : pas d'occlusion Hi-Z sur le GPU (référence « avant » de la phase 93).
 //! - Phase 97 : `--no-early` coupe la soumission anticipée de Lueur, `--no-spread` met à
 //!   jour toutes les cascades de Lueur à chaque image ; `--latency N` garde N images en
 //!   vol comme un jeu (sans : attente du GPU après chaque image, temps de bout en bout).
 //!   Le temps de chaque image donne la médiane, le 99ᵉ centile et les saccades.
+//! - Phase 95 : `--no-shadow-cache` redessine toutes les cartes d'ombre à chaque image
+//!   (référence « avant ») ; `--walk` fait marcher la caméra (1,5 m/s à 60 images/s, en
+//!   tournant lentement) ; `--movers N` fait bouger N petits objets à chaque image.
 
 use std::time::Instant;
 
@@ -349,8 +354,14 @@ fn main() -> Result<()> {
         post.budget.enabled = true;
         post.budget.target_ms = ms;
     }
+    if has("--no-shadow-cache") {
+        post.shadows.cache = false;
+    }
     if has("--no-lod") {
         post.culling.lod_error_px = 0.0;
+    }
+    if has("--no-occlusion") {
+        post.culling.occlusion = false;
     }
     if has("--no-hlod") {
         post.culling.hlod_distance = 0.0;
@@ -426,6 +437,12 @@ fn main() -> Result<()> {
         (None, Some(s)) => Upscaling::temporal(s.parse().context("--taau attend une échelle")?),
         (None, None) => Upscaling::default(),
     };
+    let walk = has("--walk");
+    let movers: usize = value("--movers")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+        .min(instances.len().saturating_sub(1));
+    let mut moving = instances.clone();
     let mut frame = Frame3d {
         post,
         upscaling,
@@ -467,8 +484,25 @@ fn main() -> Result<()> {
     let mut in_flight = std::collections::VecDeque::new();
     let begin = Instant::now();
     let mut last = begin;
-    for _ in 0..frames {
-        renderer.draw_3d(&frame)?;
+    for step in 0..frames {
+        let t = step as f32 / 60.0;
+        let mut cam = camera;
+        if walk {
+            let yaw = Quat::from_rotation_y(t * 0.15);
+            let forward = yaw * (camera.target - camera.position);
+            cam.position = camera.position + forward.normalize_or_zero() * (1.5 * t);
+            cam.target = cam.position + forward;
+        }
+        for (k, m) in moving.iter_mut().enumerate().skip(1).take(movers) {
+            let dx = (t * 2.0 + k as f32).sin() * 0.05;
+            m.transform = Mat4::from_translation(Vec3::new(dx, 0.0, 0.0)) * m.transform;
+        }
+        let f = Frame3d {
+            camera: cam,
+            instances: if movers > 0 { &moving } else { &instances },
+            ..frame.clone()
+        };
+        renderer.draw_3d(&f)?;
         if latency == 0 {
             renderer.gpu().wait_idle()?;
         } else {
@@ -494,7 +528,7 @@ fn main() -> Result<()> {
     let (gpu, r3d) = renderer.gpu_and_renderer_3d()?;
     let profile = r3d.collect_profile(gpu).clone();
     println!(
-        "{summary} — scène {scene}, {} objets, {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, culling {} : {ms:.2} ms par image ({:.1} FPS)",
+        "{summary} — scène {scene}, {} objets, {w}x{h}, préréglage {quality:?}, {upscaling:?}, {}, culling {}, cache d'ombres {}{}{} : {ms:.2} ms par image ({:.1} FPS)",
         instances.len(),
         if continuous {
             "images continues"
@@ -505,6 +539,17 @@ fn main() -> Result<()> {
             "actif"
         } else {
             "coupé"
+        },
+        if frame.post.shadows.cache {
+            "actif"
+        } else {
+            "coupé"
+        },
+        if walk { ", caméra qui marche" } else { "" },
+        if movers > 0 {
+            format!(", {movers} objets qui bougent")
+        } else {
+            String::new()
         },
         1000.0 / ms
     );
