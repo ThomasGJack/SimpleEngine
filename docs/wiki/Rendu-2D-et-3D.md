@@ -25,6 +25,8 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 - Chaque vue ne dessine que ce qu'elle voit : la caméra, chaque cascade d'ombre, chaque face de lumière et de sonde trient les objets (grille au sol, pyramide de vue). Les objets plus petits qu'un pixel sont écartés. Réglage `culling` (`enabled`, `min_screen_px`, `shadow_min_texels`) dans `RenderSettings`, ou par MCP : `set_render_effect {"effect": "culling", ...}`.
 - **Profil de l'image** : temps GPU de chaque passe, temps CPU par étape, objets dessinés et écartés. L'IA le lit avec `get_render_profile` après un `screenshot` pour savoir ce qui coûte dans une scène lente.
 - Banc d'essai : `cargo run --release -p se_render --example tamis -- --scene ville` (50 000 objets ; `--no-cull` pour comparer, `--capture` pour mesurer des captures isolées).
+- **Niveaux de détail automatiques** : chaque modèle statique reçoit au chargement des versions simplifiées. Chaque vue prend la plus simple qui reste à moins d'un pixel d'écart (`lod_error_px`), les ombres tolèrent davantage (`shadow_lod_scale`). Rien à faire côté jeu.
+- **HLOD** : au-delà de `hlod_distance` (250 m en moyen), les objets immobiles d'un carré de 64 m sont fusionnés en un seul maillage. Un objet qui bouge fait repasser son carré en objets séparés. `hlod_distance = 0` coupe la fusion.
 - Attention aux mesures : une capture isolée (`screenshot`) recalcule tout l'éclairage global à chaque fois, elle est bien plus lente qu'une image en jeu.
 
 ## Monde ouvert
