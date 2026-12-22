@@ -428,6 +428,7 @@ pub fn simplify_mesh(mesh: &MeshData, target: usize, max_error: f32) -> (MeshDat
         material: mesh.material,
         skin: Vec::new(),
         morph_targets: Vec::new(),
+        detail: Vec::new(),
     };
     for (ti, t) in tris.iter().enumerate() {
         if !alive[ti] {
@@ -438,6 +439,9 @@ pub fn simplify_mesh(mesh: &MeshData, target: usize, max_error: f32) -> (MeshDat
             if *r == u32::MAX {
                 *r = out.vertices.len() as u32;
                 out.vertices.push(mesh.vertices[i as usize]);
+                if let Some(d) = mesh.detail.get(i as usize) {
+                    out.detail.push(*d);
+                }
             }
             out.indices.push(*r);
         }
@@ -490,6 +494,7 @@ mod tests {
             material: 0,
             skin: Vec::new(),
             morph_targets: Vec::new(),
+            detail: Vec::new(),
         }
     }
 

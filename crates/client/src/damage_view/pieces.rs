@@ -5,8 +5,8 @@
 
 use std::collections::HashMap;
 
-use glam::{Vec2, Vec3};
-use se_render::{MaterialData, MeshData, ModelData, Skeleton, Vertex3d};
+use glam::{Quat, Vec2, Vec3};
+use se_render::{DetailVertex, MaterialData, MeshData, ModelData, Skeleton, Vertex3d};
 use se_vehicle::damage::parts::{Named, Place, hinge, named};
 use se_vehicle::damage::{Dent, Layout, Parts, Role, bent, bent_normal};
 
@@ -132,6 +132,7 @@ fn split(mesh: &MeshData, which: impl Fn(Vec3) -> Role) -> Vec<(Role, MeshData)>
                 indices: Vec::new(),
                 skin: Vec::new(),
                 morph_targets: Vec::new(),
+                detail: Vec::new(),
                 name: mesh.name.clone(),
                 material: mesh.material,
             };
@@ -142,6 +143,7 @@ fn split(mesh: &MeshData, which: impl Fn(Vec3) -> Role) -> Vec<(Role, MeshData)>
         for i in t {
             let new = *seen.entry(*i).or_insert_with(|| {
                 out.vertices.push(mesh.vertices[*i as usize]);
+                out.detail.extend(mesh.detail.get(*i as usize));
                 out.vertices.len() as u32 - 1
             });
             out.indices.push(new);
@@ -313,6 +315,7 @@ impl CarModel {
             let mut mesh = fold(p, wreck);
             if p.role.is_light() && wreck.broken.has(p.role) {
                 mesh.material = self.dark;
+                mesh.detail.clear();
             }
             add(&mut out, slot, mesh);
         }
@@ -323,11 +326,12 @@ impl CarModel {
             }
         }
         out.into_iter()
-            .map(|(slot, meshes)| (slot, self.model(meshes, false)))
+            .map(|(slot, meshes)| (slot, self.model(meshes)))
             .collect()
     }
 
-    /// Voiture intacte : caisse, verre, roues, étriers. La première forme porte les images.
+    /// Voiture intacte : caisse, verre, roues, étriers. Seules les images de la première forme
+    /// sont envoyées ; les autres donnent leur moyenne aux reflets.
     pub(super) fn whole(&self) -> Vec<(Slot, ModelData)> {
         let wreck = Wreck::default();
         let mut out: Vec<(Slot, Vec<MeshData>)> = vec![(Slot::Body, Vec::new())];
@@ -336,9 +340,8 @@ impl CarModel {
                 add(&mut out, slot, p.mesh.clone());
             }
         }
-        (0..)
-            .zip(out)
-            .map(|(i, (slot, meshes))| (slot, self.model(meshes, i == 0)))
+        out.into_iter()
+            .map(|(slot, meshes)| (slot, self.model(meshes)))
             .collect()
     }
 
@@ -361,19 +364,16 @@ impl CarModel {
             add(&mut meshes, Slot::Body, mesh);
         }
         let meshes = meshes.pop().map_or_else(Vec::new, |(_, m)| m);
-        self.model(meshes, false)
+        self.model(meshes)
     }
 
-    fn model(&self, meshes: Vec<MeshData>, images: bool) -> ModelData {
+    fn model(&self, meshes: Vec<MeshData>) -> ModelData {
         ModelData {
             origin: self.data.origin.clone(),
             meshes,
             materials: self.data.materials.clone(),
-            images: if images {
-                self.data.images.clone()
-            } else {
-                Vec::new()
-            },
+            images: self.data.images.clone(),
+            notes: Vec::new(),
             skeleton: Skeleton::default(),
         }
     }
@@ -387,6 +387,7 @@ impl CarModel {
             indices: Vec::new(),
             material: self.crack,
             skin: Vec::new(),
+            detail: Vec::new(),
             morph_targets: Vec::new(),
         };
         let mut glass: Vec<[Vec3; 3]> = Vec::new();
@@ -497,10 +498,14 @@ fn add(list: &mut Vec<(Slot, Vec<MeshData>)>, slot: Slot, mesh: MeshData) {
     match list.iter_mut().find(|(s, _)| *s == slot) {
         Some((_, meshes)) => {
             // Un maillage par matériau : autant d'appels de dessin en moins.
-            match meshes.iter_mut().find(|m| m.material == mesh.material) {
+            let alike = |m: &&mut MeshData| {
+                m.material == mesh.material && m.detail.is_empty() == mesh.detail.is_empty()
+            };
+            match meshes.iter_mut().find(alike) {
                 Some(m) => {
                     let first = m.vertices.len() as u32;
                     m.vertices.extend(mesh.vertices);
+                    m.detail.extend(mesh.detail);
                     m.indices.extend(mesh.indices.iter().map(|i| i + first));
                 }
                 None => meshes.push(mesh),
@@ -527,12 +532,19 @@ fn fold(piece: &Piece, wreck: &Wreck) -> MeshData {
             break;
         }
     }
-    for v in &mut mesh.vertices {
+    for (i, v) in mesh.vertices.iter_mut().enumerate() {
         let (p, n) = (Vec3::from(v.position), Vec3::from(v.normal));
         let at = bent(p, &wreck.dents, wreck.center);
         if at != p {
+            let turned = bent_normal(p, at, n, &wreck.dents, wreck.center);
             v.position = at.to_array();
-            v.normal = bent_normal(p, at, n, &wreck.dents, wreck.center).to_array();
+            v.normal = turned.to_array();
+            // Le relief de la peinture tourne avec la tôle.
+            if let Some(d) = mesh.detail.get_mut(i) {
+                let (t, sign) = d.tangent();
+                let turn = Quat::from_rotation_arc(n.normalize_or(Vec3::Y), turned);
+                *d = DetailVertex::new(turn * t, sign, d.color(), d.uv);
+            }
         }
     }
     mesh
@@ -545,7 +557,7 @@ fn cut(mesh: &mut MeshData, bends: &impl Fn(Vec3) -> bool) -> bool {
     let mut any = false;
     for t in mesh.indices.as_chunks::<3>().0 {
         let t = [t[0], t[1], t[2]];
-        let vertices = &mut mesh.vertices;
+        let (vertices, detail) = (&mut mesh.vertices, &mut mesh.detail);
         let mid: [Option<u32>; 3] = std::array::from_fn(|k| {
             let (a, b) = (t[k], t[(k + 1) % 3]);
             *middles.entry((a.min(b), a.max(b))).or_insert_with(|| {
@@ -561,6 +573,9 @@ fn cut(mesh: &mut MeshData, bends: &impl Fn(Vec3) -> bool) -> bool {
                     normal: n.normalize_or(Vec3::Y).to_array(),
                     uv: std::array::from_fn(|i| (x.uv[i] + y.uv[i]) * 0.5),
                 });
+                if let (Some(x), Some(y)) = (detail.get(a as usize), detail.get(b as usize)) {
+                    detail.push(between(x, y));
+                }
                 Some(vertices.len() as u32 - 1)
             })
         });
@@ -581,6 +596,17 @@ fn cut(mesh: &mut MeshData, bends: &impl Fn(Vec3) -> bool) -> bool {
     }
     mesh.indices = indices;
     any
+}
+
+/// Données de cartes au milieu d'une arête.
+fn between(a: &DetailVertex, b: &DetailVertex) -> DetailVertex {
+    let ((t, sign), (u, _), c, d) = (a.tangent(), b.tangent(), a.color(), b.color());
+    DetailVertex::new(
+        (t + u).normalize_or(t),
+        sign,
+        std::array::from_fn(|i| (c[i] + d[i]) * 0.5),
+        std::array::from_fn(|i| (a.uv[i] + b.uv[i]) * 0.5),
+    )
 }
 
 #[cfg(test)]
@@ -683,6 +709,35 @@ mod tests {
         let slots: Vec<Slot> = car.whole().into_iter().map(|(s, _)| s).collect();
         assert_eq!(slots.len(), 6, "{slots:?}");
         assert!(slots.contains(&Slot::Glass));
+    }
+
+    /// Relief et couleurs de sommets suivent chaque pièce, découpée ou regroupée.
+    #[test]
+    fn every_piece_keeps_its_map_data() {
+        let mut car = car();
+        for p in &mut car.pieces {
+            let at = p.mesh.vertices.iter().map(|v| {
+                let [x, y, _] = v.position;
+                se_render::DetailVertex::new(Vec3::X, 1.0, [1.0; 4], [x, y])
+            });
+            p.mesh.detail = at.collect();
+            p.mesh = split(&p.mesh, |_| p.role).remove(0).1;
+        }
+        let wrecked = car.wrecked(&hit());
+        assert!(!wrecked.is_empty());
+        for (_, model) in &wrecked {
+            for m in &model.meshes {
+                assert_eq!(m.detail.len(), m.vertices.len());
+            }
+        }
+        for (_, model) in car.whole() {
+            for m in &model.meshes {
+                assert_eq!(m.detail.len(), m.vertices.len());
+                for (d, v) in m.detail.iter().zip(&m.vertices) {
+                    assert_eq!(d.uv, [v.position[0], v.position[1]]);
+                }
+            }
+        }
     }
 
     #[test]

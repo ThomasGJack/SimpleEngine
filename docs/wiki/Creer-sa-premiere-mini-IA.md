@@ -1,102 +1,103 @@
-# Créer sa première mini IA en 10 minutes
+# Créer sa première mini IA
 
-**Instinct** est le nom de la technologie de mini IA de SimpleEngine (crate `se_brain`, outils MCP `brain_*` et `talk_*`).
+En une dizaine de minutes, tu fais tourner un village de 200 habitants, tu entraînes le cerveau qui les dirige et tu le remplaces pendant que le jeu tourne.
 
-Une **mini IA** est un tout petit cerveau (quelques centaines de paramètres) qui décide
-à la place d'un PNJ. Elle tourne sur le PC du joueur ou sur le serveur, sans Internet ni
-carte graphique, et apprend ce que tu veux améliorer : un comportement, une routine, une
-façon de se déplacer, une façon de parler.
+Une **mini IA** est un petit réseau de neurones : un calcul qui reçoit ce que le personnage perçoit et rend ce qu'il décide. Elle compte quelques centaines de nombres, apprend dans l'éditeur ou par une commande, puis tourne sur le PC du joueur ou sur le serveur, sans Internet ni carte graphique. Dans SimpleEngine, cette technologie s'appelle **Instinct** et ses fichiers finissent par `.sebrain`.
 
-Dans ce guide, tu fais un village de 200 habitants qui vivent seuls : ils ont faim, sommeil,
-envie de voir du monde, et ils ont **appris** où aller pour aller bien.
+Il faut un moteur [compilé depuis les sources](Compiler-depuis-les-sources). La première compilation est la partie longue.
 
-## 1. Lancer le village de démo (1 minute)
+## 1. Lancer le village
 
 ```
 cargo run -p se_build --bin sebuild -- examples/mini-vie/mini-vie.seproj
 dist/MiniVie/game/MiniVie
 ```
 
-Le build embarque la ressource officielle `mini-vie`, son cerveau et les modèles de dialogue
-dans `data.sepak` (ligne `resources = ["mini-vie"]` du `.seproj`). Tu vois 200 points de
-couleur faire la navette entre la cantine (orange), les maisons (bleu) et la place (jaune).
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/mini-vie-village.jpg" alt="Le village vu de dessus : des points de couleur circulent entre trois carrés orange, bleu et jaune" width="760"></p>
 
-## 2. Comprendre ce qui se passe (2 minutes)
+*Chaque point est un habitant. Il va à la cantine (orange), à la maison (bleu) ou sur la place (jaune).*
 
-Chaque habitant a un composant `Living` : trois besoins de 0 à 100 qui baissent avec le temps,
-chacun à son rythme. Les lieux ont un composant `LivingPlace` qui dit quel besoin ils comblent.
+## 2. Comprendre le cerveau
 
-Le cerveau `assets/resources/mini-vie/data/villageois.sebrain` (un fichier texte lisible) dit :
+Chaque habitant a un composant `Living` : trois besoins de 0 à 100 (`faim`, `energie`, `social`) qui baissent avec le temps. Les lieux disent quel besoin ils comblent.
 
-- ce qu'il **perçoit** : `besoin_faim`, `besoin_energie`, `besoin_social` (0 = comblé,
-  100 = urgent) et `ici_Cantine`, `ici_Maisons`, `ici_Place` (1 s'il y est) ;
-- ce qu'il **fait** : `move_to` vers l'un des trois lieux.
+Le cerveau est un fichier texte, `assets/resources/mini-vie/data/villageois.sebrain`, accompagné de ses poids appris (`.sebrain.bin`). Il décrit :
 
-Tout l'état vit dans le moteur (ECS) : le script `server/main.luau` ne garde rien. On peut le
-recharger, changer de cerveau ou redémarrer la ressource sans que personne n'oublie sa faim.
+- ce qu'il **perçoit** : `besoin_faim`, `besoin_energie`, `besoin_social` (0 pour comblé, 100 pour urgent) et `ici_Cantine`, `ici_Maisons`, `ici_Place` (1 s'il s'y trouve) ;
+- ce qu'il **fait** : aller vers l'un des trois lieux (`move_to`).
 
-## 3. Lui faire apprendre sa routine (2 minutes)
+Les besoins et les positions vivent dans le moteur, pas dans le script. On peut changer de cerveau sans que personne n'oublie sa faim.
+
+## 3. L'entraîner
 
 ```
 cargo run --release -p se_brain --example mini_vie_train
 ```
 
-En une trentaine de secondes, le cerveau imite d'abord une règle simple (« va combler le
-besoin le plus urgent et reste jusqu'à être comblé »), puis la dépasse par essais et
-récompenses : la satisfaction du village passe d'environ 0,79 à 0,87. Tu peux aussi le faire
-depuis ton IA, par les outils MCP `brain_*`, ou dans l'éditeur (onglet **Instinct**).
+Le cerveau imite d'abord une règle simple, « va combler le besoin le plus urgent », puis cherche mieux par essais et récompenses. La satisfaction du village est passée de 0,79 à 0,87 (sur 1) lors de nos essais.
 
-## 4. Le pousser dans une partie en cours (1 minute)
+## 4. Le remplacer pendant la partie
 
-Dans la console du serveur (ou par l'outil MCP `restart_resource`) :
+Si le village tourne sur un serveur, écris dans sa console :
 
 ```
 restart mini-vie
 ```
 
-Le `on_start()` de la ressource appelle `brain.reload({ prefix = "mini-vie/" })` : le nouveau
-cerveau remplace l'ancien **sans déconnecter personne**, et les habitants gardent leur place
-et leurs besoins. Les fichiers changés partent vers les joueurs par le manifeste d'assets.
+Le nouveau cerveau remplace l'ancien sans déconnecter personne. Une IA fait la même chose avec `restart_resource`.
 
-## 5. Les faire parler (2 minutes)
+## 5. Créer le tien
 
-Chaque habitant porte un composant `TalkNpc` (nom, métier, caractère). Un script lui parle :
+Décris le comportement voulu à ton IA :
+
+> Crée une mini IA pour des piétons : ils voient les voitures et le passage piéton, et doivent traverser sans se faire renverser. Entraîne-la, montre-moi la courbe, puis donne-la aux passants.
+
+Elle suit ces étapes, que tu retrouves dans l'onglet **Instinct** de l'éditeur :
+
+| Étape | Outil de l'IA | Dans l'onglet Instinct |
+|---|---|---|
+| Choisir les sens et les actions | `brain_create` | |
+| Dire ce qui est récompensé | `brain_set_reward` | |
+| Entraîner | `brain_train` | **Entraîner** |
+| Suivre la courbe | `brain_train_status` | affichée |
+| Mesurer sur des cartes jamais vues | `brain_eval`, `brain_compare` | **Comparer avant / après**, **Voir un essai** |
+| Garder le résultat | `brain_freeze` | **Geler** |
+| Le donner aux PNJ | `brain_attach` | |
+
+Tant que tu n'as pas gelé, le jeu garde l'ancien cerveau. Tu peux aussi apprendre par l'exemple : `brain_record_demo` enregistre un personnage que tu pilotes et le cerveau l'imite.
+
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/ia_pietons.jpg" alt="Une rue vue de dessus : des piétons prudents attendent au passage, d'autres traversent entre les voitures" width="760"></p>
+
+*Un seul cerveau entraîné dirige tous ces piétons, du plus prudent au plus casse-cou.*
+
+Un script lit la décision d'un cerveau et choisit quoi en faire :
 
 ```lua
-local r = talk.ask({ npc = pnj, player = joueur, text = "Bonjour, tu fais quoi ?" })
-log.info(r.text)
+local decision = brain.decide(self)
+for choix, valeur in decision.choices do
+    log.info(choix, valeur)
+end
 ```
 
-Le moteur choisit seul le bon modèle pour la machine : **petit** (le plus riche), **micro**
-(petites machines) ou les **répliques écrites** de `TalkNpc.written` si le PC est trop lent.
-`r.tier` dit lequel a servi. Pour savoir ce que tient un PC :
+## 6. Laisser apprendre pendant la partie
 
-```
-cargo run --release -p se_brain --example brain_bench
-```
-
-(ou l'outil MCP `brain_bench`, ou le bouton **Banc d'essai** de l'éditeur).
-
-## 6. Laisser apprendre pendant la partie (facultatif, 2 minutes)
-
-Dans le `.seserver` :
+C'est facultatif et coupé par défaut. Dans le fichier `.seserver` :
 
 ```toml
 [brain_learning]
 enabled = true
 brains = ["mini-vie/data/villageois.sebrain"]
-cpu_budget_ms = 0.5   # au-delà, l'apprentissage se met en pause tout seul
+cpu_budget_ms = 0.5   # au-delà, l'apprentissage se met en pause
 max_change = 0.15     # jamais plus de 15 % d'écart avec le cerveau gelé
-window_s = 30         # durée d'un essai
+window_s = 30         # durée d'un essai, en secondes
 ```
 
-Les habitants essaient de petites variantes et gardent ce qui les rend plus heureux. Le
-fichier `.sebrain` n'est jamais modifié. Si quelque chose te déplaît : bouton **Revenir au
-cerveau gelé** (outil MCP `brain_learning_reset`). Si la satisfaction baisse trois essais de
-suite, le moteur revient tout seul au cerveau gelé.
+Les habitants essaient de petites variantes et gardent ce qui les satisfait. Le fichier `.sebrain` n'est jamais modifié. Si la satisfaction baisse trois essais de suite, le moteur revient au cerveau gelé ; le bouton **Revenir au cerveau gelé** le fait à ta demande.
 
-## Et ensuite ?
+## Limites
 
-- Ajoute un besoin (`living.spawn({ ..., needs = { fun = 50 } })`) et un lieu qui le comble.
-- Crée ton propre cerveau avec `brain_create` (MCP) et entraîne-le (`brain_train`).
-- Affine un modèle de dialogue sur ton lore (`talk_train`).
+- Une mini IA apprend un comportement étroit. Pour une histoire ou des règles précises, un script reste plus simple et plus prévisible.
+- Changer les sens ou les actions d'un cerveau efface ce qu'il a appris.
+- Pour savoir combien de PNJ tient une machine, lance `cargo run --release -p se_brain --example brain_bench`, ou clique sur **Banc d'essai**.
+
+Suite : [PNJ et foules](PNJ-et-foules) · [Systèmes de jeu](Systemes-de-jeu) · [Connecter une IA](Connecter-une-IA)
