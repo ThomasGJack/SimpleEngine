@@ -17,6 +17,8 @@ Cette page explique comment obtenir un décor sans tout poser à la main : terra
 
 Une **graine** est un nombre de départ. La même graine redonne toujours le même monde, ce qui permet de le partager ou d'y revenir.
 
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/ile-generee.webp" alt="Une île générée, avec sa montagne, sa forêt, ses chemins et un labyrinthe" width="560"></p>
+
 ## Terrain
 
 Décris le paysage à l'IA avec ses dimensions. `terrain_create` écrit un fichier `.seterrain` et rend une vue de dessus ; `terrain_bake` le place ensuite dans la scène.
