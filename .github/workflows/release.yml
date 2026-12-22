@@ -36,6 +36,19 @@ jobs:
           tag="${{ github.event.inputs.tag || github.ref_name }}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.v.outputs.tag }}
+      # Phase 157 : une version publiée laisse ses témoins de compatibilité (les préversions
+      # ne comptent pas). Voir docs/compatibilite.md.
+      - name: Version figée
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          case "$v" in *-*) exit 0 ;; esac
+          if [ ! -f "crates/compat/api/$v.json" ] || [ ! -d "tests/temoins/$v" ]; then
+            echo "::error::version $v non figée : lancer scripts/figer-version.sh et commiter avant de poser le tag"
+            exit 1
+          fi
 
   sources:
     needs: meta

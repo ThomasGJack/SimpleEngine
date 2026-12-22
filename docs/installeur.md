@@ -12,7 +12,7 @@ Design retenu le 2026-12-20 : écrans **B + C + D** (Braise, Atelier, Hub).
 | **Atelier** | Pendant la copie ou un téléchargement | Rendus du moteur en diaporama, pourcentage, temps restant, progression par composant, journal des fichiers vérifiés |
 | **Hub** | Après l'installation, ou en relançant « SimpleEngine Setup » | Mise à jour vers la dernière release, **Lancer**, **Réparer**, **Désinstaller**, canal Stable / Préversion, installer une autre version côte à côte, zip des sources de chaque version |
 
-Captures : `simpleengine-setup --screenshot <braise|options|atelier|hub|confirm|erreur> capture.png`.
+Captures : `simpleengine-setup --screenshot <braise|options|atelier|hub|projets|confirm|erreur> capture.png`.
 
 L'interface est dessinée en **rendu logiciel** (`tiny-skia` + `softbuffer`) : aucun GPU, pilote Vulkan ou DirectX n'est nécessaire pour installer. Polices : Manrope et JetBrains Mono (OFL), embarquées.
 
@@ -32,6 +32,8 @@ SimpleEngine/
 ```
 
 Intégration Windows : raccourcis bureau et menu Démarrer, entrée dans **Paramètres → Applications** (avec Modifier et Désinstaller), double-clic sur un `.seproj` = ouvrir le projet dans l'éditeur. Linux : fichiers `.desktop`.
+
+Plusieurs versions vivent côte à côte dans `versions/`. Un double-clic sur un `.seproj` ouvre celle qui a enregistré le projet (clé `engine`) si elle est installée, sinon une plus récente.
 
 Tes projets ne sont jamais dans ce dossier : désinstaller ne les touche pas.
 

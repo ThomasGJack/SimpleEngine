@@ -14,6 +14,7 @@
 //! Installation : `se_gameplay::install(&mut engine, GameplayConfig::new("assets/resources"))?`
 //! avant de créer l'hôte de scripts.
 
+mod api_docs;
 mod craft;
 mod data;
 mod data_services;
@@ -172,8 +173,10 @@ pub fn install(
     config: GameplayConfig,
 ) -> Result<Vec<GameplayError>, EcsError> {
     register_gameplay_components(&mut engine.registry)?;
+    se_senses::register_senses_components(&mut engine.registry)?;
     let mut data = GameData::new(config.data_root);
-    let errors = data.load_all();
+    let mut errors: Vec<GameplayError> = data.merge_builtin().err().into_iter().collect();
+    errors.extend(data.load_all());
     engine.world.insert_resource(data);
     engine.world.init_resource::<GameEvents>();
     engine

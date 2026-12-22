@@ -22,10 +22,13 @@ Relance **SimpleEngine Setup** depuis le menu Démarrer : il devient un gestionn
 |---|---|
 | **Mettre à jour** | Télécharge la dernière version depuis GitHub, la vérifie et l'installe |
 | **Lancer** | Ouvre l'éditeur |
+| **Projets** | Crée un projet à partir d'un modèle, ouvre un projet récent ou un exemple |
 | **Réparer** | Revérifie chaque fichier et remplace ceux qui sont abîmés |
 | **Installer à côté** | Garde plusieurs versions installées en même temps (pratique pour un vieux projet) |
 | **Stable / Préversion** | Choisis de voir aussi les versions de test |
 | **Désinstaller** | Retire tout proprement (tes projets ne sont jamais touchés) |
+
+Un fichier `.seproj` s'ouvre dans l'éditeur d'un double-clic.
 
 On peut aussi désinstaller depuis **Paramètres → Applications → SimpleEngine**.
 

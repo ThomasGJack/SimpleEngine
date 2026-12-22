@@ -7,10 +7,13 @@ Oui, totalement, et libre (GPL v3). Pas d'abonnement, pas de redevance, même si
 Oui, sur toutes les plateformes. Voir [Publier et vendre son jeu](Publier-et-vendre-son-jeu).
 
 **Dois-je savoir programmer ?**
-Non. Tu peux décrire ton jeu à une IA qui utilise le moteur pour toi ([Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA)). Savoir lire un peu de Luau aide à aller plus loin.
+Non. Le tutoriel intégré ([Premiers pas](Premiers-pas)) t'apprend le nécessaire en 15 minutes. Tu peux aussi décrire ton jeu à une IA qui utilise le moteur pour toi ([Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA)).
 
 **Quelle IA utiliser ?**
 N'importe quel assistant compatible MCP (par exemple Claude Code ou Claude Desktop). Le moteur lui-même n'envoie rien sur Internet : le serveur MCP n'écoute que sur ta machine.
+
+**Quelque chose ne marche pas.**
+Les causes courantes et leurs solutions sont sur la page [Ça ne marche pas](Ca-ne-marche-pas).
 
 **Faut-il une grosse carte graphique ?**
 Non. Un GPU intégré récent compatible Vulkan ou DirectX 12 suffit pour la 2D et une bonne partie de la 3D.

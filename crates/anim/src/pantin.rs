@@ -39,6 +39,7 @@ use std::collections::BTreeMap;
 use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
+use crate::action::{ClipEvent, RootKey, RootMotion};
 use crate::ik::two_bone_ik;
 use crate::pose::{BoneMask, LocalPose};
 use crate::retarget::{BoneMap, retarget_clip, standard_name};
@@ -93,7 +94,7 @@ impl Curve {
         }
     }
 
-    fn is_linear(&self) -> bool {
+    pub(crate) fn is_linear(&self) -> bool {
         *self == Self::Linear
     }
 }
@@ -277,6 +278,12 @@ pub struct AuthoredClip {
     /// Couches, de la plus basse à la plus haute.
     #[serde(default)]
     pub layers: Vec<Layer>,
+    /// Événements de la timeline, triés par instant (phase 125).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<ClipEvent>,
+    /// Déplacement porté par le clip (phase 125).
+    #[serde(default, skip_serializing_if = "RootMotion::is_empty")]
+    pub root: RootMotion,
     /// Poses enregistrées.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub poses: BTreeMap<String, SavedPose>,
@@ -428,6 +435,8 @@ impl AuthoredClip {
             duration,
             looping: false,
             layers: vec![Layer::new("base", LayerMode::Override)],
+            events: Vec::new(),
+            root: RootMotion::default(),
             poses: BTreeMap::new(),
         };
         clip.check()?;
@@ -453,6 +462,8 @@ impl AuthoredClip {
         let mut clip: Self =
             serde_json::from_value(value).map_err(|e| format!("« {file} » : {e}"))?;
         clip.check().map_err(|e| format!("« {file} » : {e}"))?;
+        clip.events.sort_by(|a, b| a.t.total_cmp(&b.t));
+        clip.root.keys.sort_by(|a, b| a.t.total_cmp(&b.t));
         for layer in &mut clip.layers {
             for track in &mut layer.tracks {
                 track.keys.sort_by(|a, b| a.t.total_cmp(&b.t));
@@ -504,6 +515,54 @@ impl AuthoredClip {
                 self.check_time(t)?;
             }
         }
+        for event in &self.events {
+            self.check_time(event.t)?;
+            if event.name.trim().is_empty() {
+                return Err(format!("événement à {} s sans nom", event.t));
+            }
+        }
+        for key in &self.root.keys {
+            self.check_time(key.t)?;
+            if !key.is_finite() {
+                return Err(format!("déplacement à {} s : nombre invalide", key.t));
+            }
+        }
+        Ok(())
+    }
+
+    /// Pose l'événement `name` à l'instant `t` (remplace le même événement au même instant).
+    ///
+    /// # Errors
+    /// Instant hors du clip, nom vide.
+    pub fn set_event(&mut self, event: ClipEvent) -> Result<(), String> {
+        self.check_time(event.t)?;
+        if event.name.trim().is_empty() {
+            return Err("événement sans nom".to_owned());
+        }
+        self.remove_event(&event.name, Some(event.t));
+        self.events.push(event);
+        self.events.sort_by(|a, b| a.t.total_cmp(&b.t));
+        Ok(())
+    }
+
+    /// Retire les événements `name` (à l'instant `t`, ou tous). Renvoie leur nombre.
+    pub fn remove_event(&mut self, name: &str, t: Option<f32>) -> usize {
+        let before = self.events.len();
+        self.events
+            .retain(|e| e.name != name || t.is_some_and(|t| (e.t - t).abs() >= SAME_TIME));
+        before - self.events.len()
+    }
+
+    /// Pose une clé de déplacement (remplace une clé au même instant).
+    ///
+    /// # Errors
+    /// Instant hors du clip, nombre invalide.
+    pub fn set_root_key(&mut self, key: RootKey) -> Result<(), String> {
+        self.check_time(key.t)?;
+        if !key.is_finite() {
+            return Err(format!("déplacement à {} s : nombre invalide", key.t));
+        }
+        insert_sorted(&mut self.root.keys, key, |k| k.t);
         Ok(())
     }
 
@@ -536,6 +595,11 @@ impl AuthoredClip {
             for track in &layer.ik {
                 ik_chain(skeleton, &track.end, &self.model)?;
             }
+        }
+        if let Some(bone) = &self.root.from_bone
+            && skeleton.node_index(bone).is_none()
+        {
+            return Err(unknown_bone(bone, &self.model, skeleton));
         }
         Ok(())
     }
@@ -758,6 +822,13 @@ impl AuthoredClip {
                 }
             }
         }
+        if let Some(bone) = &mut out.root.from_bone {
+            *bone = mirror_name(bone);
+        }
+        for key in &mut out.root.keys {
+            key.right = -key.right;
+            key.turn = -key.turn;
+        }
         for pose in out.poses.values_mut() {
             *pose = pose
                 .iter()
@@ -866,6 +937,8 @@ impl AuthoredClip {
             duration: (duration * 1000.0).round() / 1000.0,
             looping: false,
             layers: vec![layer],
+            events: clip.events.clone(),
+            root: clip.root.clone().unwrap_or_default(),
             poses: BTreeMap::new(),
         }
     }
@@ -930,6 +1003,14 @@ fn current_pole(skeleton: &Skeleton, pose: &LocalPose, chain: [usize; 3]) -> Vec
 /// Os inconnu.
 pub fn bake(clip: &AuthoredClip, skeleton: &Skeleton) -> Result<AnimationClip, String> {
     clip.validate_bones(skeleton)?;
+    // Os dont le trajet au sol devient le déplacement du personnage.
+    let mover = clip
+        .root
+        .from_bone
+        .as_ref()
+        .and_then(|b| skeleton.node_index(b));
+    let mut start: Option<Vec3> = None;
+    let mut travel: Vec<RootKey> = Vec::new();
     let mut touched = vec![false; skeleton.nodes.len()];
     for layer in clip.layers.iter().filter(|l| !l.muted) {
         for track in &layer.tracks {
@@ -943,6 +1024,9 @@ pub fn bake(clip: &AuthoredClip, skeleton: &Skeleton) -> Result<AnimationClip, S
             }
         }
     }
+    if let Some(i) = mover {
+        touched[i] = true;
+    }
     let frames = ((clip.duration * PANTIN_FPS).ceil() as usize).max(1);
     let times: Vec<f32> = (0..=frames)
         .map(|f| (f as f32 / PANTIN_FPS).min(clip.duration))
@@ -951,7 +1035,17 @@ pub fn bake(clip: &AuthoredClip, skeleton: &Skeleton) -> Result<AnimationClip, S
     let mut rotations: Vec<Vec<Vec4>> = vec![Vec::with_capacity(times.len()); nodes.len()];
     let mut translations: Vec<Vec<Vec4>> = vec![Vec::with_capacity(times.len()); nodes.len()];
     for &t in &times {
-        let pose = clip.pose_at(skeleton, t)?;
+        let mut pose = clip.pose_at(skeleton, t)?;
+        if let Some(node) = mover {
+            let moved = take_ground_motion(skeleton, &mut pose, node, &mut start);
+            let mut place = clip.root.sample(t);
+            // Le trajet de l'os est mesuré dans le repère que les clés font tourner.
+            place.offset += Quat::from_rotation_y(place.yaw.to_radians()) * moved;
+            travel.push(RootKey {
+                turn: place.yaw,
+                ..RootKey::from_offset(t, place.offset)
+            });
+        }
         for (slot, &node) in nodes.iter().enumerate() {
             let (rotation, translation) = pose
                 .nodes
@@ -980,11 +1074,47 @@ pub fn bake(clip: &AuthoredClip, skeleton: &Skeleton) -> Result<AnimationClip, S
             values: std::mem::take(&mut translations[slot]),
         });
     }
+    let root = if mover.is_some() {
+        RootMotion {
+            from_bone: None,
+            keys: travel,
+        }
+    } else {
+        clip.root.clone()
+    };
     Ok(AnimationClip {
         name: clip.name.clone(),
         duration: clip.duration,
         channels,
+        events: clip.events.clone(),
+        root: (!root.is_empty()).then_some(root),
     })
+}
+
+/// Retire de la pose le déplacement au sol de l'os `node` depuis `start` et le renvoie
+/// (repère du modèle) : la hauteur reste dans la pose.
+fn take_ground_motion(
+    skeleton: &Skeleton,
+    pose: &mut LocalPose,
+    node: usize,
+    start: &mut Option<Vec3>,
+) -> Vec3 {
+    let globals = pose.globals(skeleton, Mat4::IDENTITY);
+    let Some(at) = globals.get(node).map(|m| m.w_axis.truncate()) else {
+        return Vec3::ZERO;
+    };
+    let moved = (at - *start.get_or_insert(at)) * Vec3::new(1.0, 0.0, 1.0);
+    let parent = skeleton
+        .nodes
+        .get(node)
+        .and_then(|n| n.parent)
+        .and_then(|p| globals.get(p))
+        .copied()
+        .unwrap_or(Mat4::IDENTITY);
+    if let Some(slot) = pose.nodes.get_mut(node) {
+        slot.translation = parent.inverse().transform_point3(at - moved);
+    }
+    moved
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1167,6 +1297,8 @@ pub fn export_glb(
 // ---------------------------------------------------------------------------------------
 
 /// Gestes reconnus par [`from_text`] : (nom, mots-clés).
+///
+/// `coup_epee` agit : il avance d'un pas et porte l'événement `hit` à l'image de l'impact.
 pub const TEXT_GESTURES: &[(&str, &[&str])] = &[
     (
         "salut",
@@ -1217,10 +1349,46 @@ pub const TEXT_GESTURES: &[(&str, &[&str])] = &[
     ),
     ("danse", &["danse", "dance"]),
     (
+        STRIKE,
+        &[
+            "coup d'épée",
+            "coup d'epee",
+            "coup d’épée",
+            "coups d'épée",
+            "donne un coup",
+            "frappe",
+            "attaque",
+            "sword",
+            "slash",
+        ],
+    ),
+    (
         "etire",
         &["s'étire", "s'etire", "étire", "etire", "stretch"],
     ),
 ];
+
+/// Geste d'attaque : le seul qui blesse et avance.
+const STRIKE: &str = "coup_epee";
+/// Longueur du pas d'un coup d'épée (m).
+const STRIKE_STEP: f32 = 0.9;
+/// Fraction du geste où la lame touche.
+const STRIKE_HIT: f32 = 0.5;
+
+/// Avancée du corps pendant un coup d'épée, à la fraction `f` du geste (0 → 1).
+fn strike_advance(f: f32) -> f32 {
+    // Fente jusqu'à l'impact, puis le corps finit de passer au-dessus du pied avant.
+    let ramp = |a: f32, b: f32| Curve::Smooth.apply(((f - a) / (b - a)).clamp(0.0, 1.0));
+    0.65 * ramp(0.24, STRIKE_HIT) + 0.35 * ramp(0.6, 0.92)
+}
+
+/// Pas d'un coup d'épée entre les fractions `from` et `to` du geste : avancée du pied dans
+/// le monde (0 → 1) et hauteur levée (m).
+fn strike_foot(f: f32, from: f32, to: f32) -> (f32, f32) {
+    let x = ((f - from) / (to - from)).clamp(0.0, 1.0);
+    let lift = 0.09 * (std::f32::consts::PI * x).sin();
+    (Curve::Smooth.apply(x), lift)
+}
 
 /// Repère des os standard d'un squelette (noms du moteur ou Mixamo).
 struct Rig<'a> {
@@ -1317,6 +1485,10 @@ impl Writer<'_, '_> {
 
     /// Cibles IK de l'extrémité standard : (fraction, cible, poids).
     fn reach(&mut self, standard: &str, keys: &[(f32, Vec3, f32)]) {
+        self.reach_curve(standard, keys, Curve::Smooth);
+    }
+
+    fn reach_curve(&mut self, standard: &str, keys: &[(f32, Vec3, f32)], curve: Curve) {
         if let Some(bone) = self.rig.bone(standard) {
             for &(f, target, weight) in keys {
                 let t = self.at(f);
@@ -1328,7 +1500,7 @@ impl Writer<'_, '_> {
                         target: target.to_array(),
                         pole: None,
                         weight,
-                        curve: Curve::Smooth,
+                        curve,
                     },
                 );
             }
@@ -1573,24 +1745,87 @@ fn gesture(w: &mut Writer<'_, '_>, name: &str) {
                 &[(0.0, 0.0), (0.35, 10.0), (0.75, 10.0), (1.0, 0.0)],
             );
         }
+        STRIKE => strike(w, hand_r, shoulder_r, out_r),
         _ => {}
     }
 }
 
-/// Crée un clip depuis un texte (« salue de la main puis fait une révérence ») : les gestes
-/// reconnus ([`TEXT_GESTURES`]) sont enchaînés dans l'ordre du texte et se partagent la
-/// durée. Les gestes sont calculés depuis la géométrie du squelette (repère du modèle, IK
-/// pour les mains et les pieds) : ils marchent sur n'importe quel personnage humanoïde.
-///
-/// # Errors
-/// Aucun geste reconnu (avec la liste des gestes), durée invalide.
-pub fn from_text(
-    text: &str,
-    skeleton: &Skeleton,
-    model: &str,
-    name: &str,
-    duration: f32,
-) -> Result<(AuthoredClip, Vec<&'static str>), String> {
+/// Coup d'épée : armer derrière l'épaule, fente avant, coupe en diagonale, retour. Le
+/// personnage avance vraiment ([`STRIKE_STEP`]) : chaque pied posé reste à sa place dans le
+/// monde, le corps passe au-dessus.
+fn strike(w: &mut Writer<'_, '_>, hand: Vec3, shoulder: Vec3, out: Vec3) {
+    let rig = w.rig;
+    let forward = Vec3::NEG_Z;
+    let start = w.clip.root.sample(w.start).offset;
+    let foot_r = rig.pos("pied.D").unwrap_or(Vec3::new(0.1, 0.1, 0.0));
+    let foot_l = rig.pos("pied.G").unwrap_or(Vec3::new(-0.1, 0.1, 0.0));
+    // Une clé tous les quarantièmes du geste : le pied posé suit le corps.
+    let steps = 40;
+    let (mut keys_l, mut keys_r) = (Vec::new(), Vec::new());
+    for i in 0..=steps {
+        let f = i as f32 / steps as f32;
+        let body = strike_advance(f);
+        let weight = (f / 0.1).min((1.0 - f) / 0.04).clamp(0.0, 1.0);
+        for (keys, rest, (moved, lift)) in [
+            (&mut keys_l, foot_l, strike_foot(f, 0.22, 0.46)),
+            (&mut keys_r, foot_r, strike_foot(f, 0.62, 0.92)),
+        ] {
+            let target = rest + forward * (STRIKE_STEP * (moved - body)) + Vec3::Y * lift;
+            keys.push((f, target, weight));
+        }
+        let key = RootKey::from_offset(w.at(f), start + forward * (STRIKE_STEP * body));
+        let _ = w.clip.set_root_key(key);
+    }
+    w.reach_curve("pied.G", &keys_l, Curve::Linear);
+    w.reach_curve("pied.D", &keys_r, Curve::Linear);
+    let down = |y: f32| Vec3::Y * y;
+    w.translate(
+        "bassin",
+        &[
+            (0.0, Vec3::ZERO),
+            (0.22, down(-0.04)),
+            (STRIKE_HIT, down(-0.14)),
+            (0.62, down(-0.13)),
+            (0.92, down(-0.02)),
+            (1.0, Vec3::ZERO),
+        ],
+    );
+    let side = out.x.signum();
+    w.rotate(
+        "torse",
+        Vec3::Y,
+        &[
+            (0.0, 0.0),
+            (0.24, -32.0 * side),
+            (STRIKE_HIT, 18.0 * side),
+            (0.6, 32.0 * side),
+            (1.0, 0.0),
+        ],
+    );
+    let raised = shoulder + out * 0.16 + Vec3::Y * 0.3 - forward * 0.12;
+    let hit = shoulder - out * 0.06 + Vec3::Y * -0.12 + forward * 0.52;
+    let low = shoulder - out * 0.42 + Vec3::Y * -0.5 + forward * 0.3;
+    w.reach(
+        "main.D",
+        &[
+            (0.0, hand, 0.0),
+            (0.24, raised, 1.0),
+            (0.36, raised, 1.0),
+            (STRIKE_HIT, hit, 1.0),
+            (0.6, low, 1.0),
+            (0.72, low, 1.0),
+            (1.0, hand, 0.0),
+        ],
+    );
+    let _ = w.clip.set_event(ClipEvent {
+        t: w.at(STRIKE_HIT),
+        name: "hit".to_owned(),
+        data: serde_json::json!({ "damage": 25, "reach": 1.6, "arc": 100 }),
+    });
+}
+
+/// Gestes reconnus dans un texte, dans l'ordre du texte.
+fn gestures_in(text: &str) -> Vec<&'static str> {
     let lower = text.to_lowercase();
     let mut found: Vec<(usize, &'static str)> = Vec::new();
     let mut taken: Vec<(usize, usize)> = Vec::new();
@@ -1610,7 +1845,35 @@ pub fn from_text(
         }
     }
     found.sort_by_key(|(at, _)| *at);
-    let gestures: Vec<&'static str> = found.into_iter().map(|(_, g)| g).collect();
+    found.into_iter().map(|(_, g)| g).collect()
+}
+
+/// Durée naturelle d'un texte (s) : une seconde par coup s'il n'y a que des coups, sinon 10.
+#[must_use]
+pub fn text_duration(text: &str) -> f32 {
+    let gestures = gestures_in(text);
+    if !gestures.is_empty() && gestures.iter().all(|g| *g == STRIKE) {
+        gestures.len() as f32
+    } else {
+        10.0
+    }
+}
+
+/// Crée un clip depuis un texte (« salue de la main puis fait une révérence ») : les gestes
+/// reconnus ([`TEXT_GESTURES`]) sont enchaînés dans l'ordre du texte et se partagent la
+/// durée. Les gestes sont calculés depuis la géométrie du squelette (repère du modèle, IK
+/// pour les mains et les pieds) : ils marchent sur n'importe quel personnage humanoïde.
+///
+/// # Errors
+/// Aucun geste reconnu (avec la liste des gestes), durée invalide.
+pub fn from_text(
+    text: &str,
+    skeleton: &Skeleton,
+    model: &str,
+    name: &str,
+    duration: f32,
+) -> Result<(AuthoredClip, Vec<&'static str>), String> {
+    let gestures = gestures_in(text);
     if gestures.is_empty() {
         return Err(format!(
             "aucun geste reconnu dans « {text} » ; gestes : {}",

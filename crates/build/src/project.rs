@@ -19,8 +19,15 @@ pub const PROJECT_EXTENSION: &str = "seproj";
 pub struct ProjectFile {
     /// Version du format (toujours [`PROJECT_VERSION`] pour l'instant).
     pub version: u32,
+    /// Phase 157 : version du moteur avec laquelle le projet a été enregistré (« 0.2.0 »).
+    /// Absente : projet d'avant la 0.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
     /// Nom affiché du jeu (titre de la fenêtre).
     pub name: String,
+    /// Phase 108 : ce que contient le projet, en une phrase (liste des exemples).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
     /// Version du jeu (libre, ex. « 0.1.0 »).
     #[serde(default = "default_game_version")]
     pub game_version: String,
@@ -53,6 +60,25 @@ pub struct ProjectFile {
     /// par défaut.
     #[serde(default, skip_serializing_if = "ModsSettings::is_default")]
     pub mods: ModsSettings,
+    /// Phase 108 : jeu en ligne, section `[multiplayer]` (absente : jeu solo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiplayer: Option<MultiplayerSettings>,
+}
+
+/// Section `[multiplayer]` d'un `.seproj` : le serveur lancé par « Jouer à plusieurs » et
+/// rejoint par le jeu compilé (phase 108).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MultiplayerSettings {
+    /// Configuration `.seserver`, relative au dossier des assets.
+    pub server: String,
+    /// Adresse que rejoint le jeu compilé (`IP:PORT` ou `nom.de.domaine:port`).
+    #[serde(default = "default_address")]
+    pub address: String,
+}
+
+fn default_address() -> String {
+    "127.0.0.1:5000".to_owned()
 }
 
 /// Section `[pipeline]` d'un `.seproj` (phase 60). Tout est activé par défaut.
@@ -152,12 +178,32 @@ impl ProjectFile {
     /// # Errors
     /// TOML invalide, version inconnue ou champ invalide.
     pub fn from_toml(text: &str, origin: &str) -> Result<Self, BuildError> {
-        let project: Self = toml::from_str(text).map_err(|e| BuildError::Project {
-            path: origin.to_owned(),
-            reason: e.to_string(),
-        })?;
-        project.validate(origin)?;
-        Ok(project)
+        // Un projet d'une version plus récente peut contenir des clés inconnues ici : dire
+        // laquelle installer vaut mieux que « unknown field ».
+        let newer = || {
+            let table: toml::Table = toml::from_str(text).ok()?;
+            let engine = table.get("engine")?.as_str()?;
+            match se_compat::relation(Some(engine), se_compat::engine_version()) {
+                se_compat::Relation::Newer(v) => Some(format!(
+                    " ; ce projet vient de SimpleEngine {v}, ce moteur est en {} : installer la version {v} (elles s'installent côte à côte)",
+                    se_compat::ENGINE_VERSION
+                )),
+                _ => None,
+            }
+        };
+        let project = toml::from_str::<Self>(text)
+            .map_err(|e| BuildError::Project {
+                path: origin.to_owned(),
+                reason: e.to_string(),
+            })
+            .and_then(|p| p.validate(origin).map(|()| p));
+        project.map_err(|e| match (e, newer()) {
+            (BuildError::Project { path, reason }, Some(hint)) => BuildError::Project {
+                path,
+                reason: reason.trim_end().to_owned() + &hint,
+            },
+            (e, _) => e,
+        })
     }
 
     /// Lit et valide le fichier `path`.
@@ -192,6 +238,9 @@ impl ProjectFile {
                 "version {} inconnue ; versions prises en charge : {PROJECT_VERSION}",
                 self.version
             ));
+        }
+        if let Some(Err(reason)) = self.engine.as_deref().map(str::parse::<se_compat::Version>) {
+            return fail(format!("engine : {reason}"));
         }
         if self.name.trim().is_empty() {
             return fail("« name » est vide".to_owned());
@@ -238,6 +287,25 @@ impl ProjectFile {
         }
         if let Err(reason) = self.mods.validate() {
             return fail(reason);
+        }
+        if let Some(multiplayer) = &self.multiplayer {
+            if !is_safe_relative(&multiplayer.server) {
+                return fail(format!(
+                    "multiplayer.server = « {} » doit être un fichier .seserver relatif au \
+                     dossier des assets, sans « .. »",
+                    multiplayer.server
+                ));
+            }
+            if !multiplayer
+                .address
+                .rsplit_once(':')
+                .is_some_and(|(host, port)| !host.is_empty() && port.parse::<u16>().is_ok())
+            {
+                return fail(format!(
+                    "multiplayer.address = « {} » ; attendu : adresse:port, ex. 127.0.0.1:5000",
+                    multiplayer.address
+                ));
+            }
         }
         if self.steam.is_some_and(|s| s.app_id == 0) {
             return fail(
@@ -328,6 +396,19 @@ mod tests {
     }
 
     #[test]
+    fn multiplayer_section_is_checked() {
+        let read = |section: &str| {
+            ProjectFile::from_toml(&format!("{MINIMAL}[multiplayer]\n{section}"), "test")
+        };
+        let ok = read("server = \"serveur.seserver\"\n").unwrap();
+        assert_eq!(ok.multiplayer.unwrap().address, "127.0.0.1:5000");
+        let err = read("server = \"../x.seserver\"\n").unwrap_err();
+        assert!(err.to_string().contains("multiplayer.server"), "{err}");
+        let err = read("server = \"a.seserver\"\naddress = \"localhost\"\n").unwrap_err();
+        assert!(err.to_string().contains("adresse:port"), "{err}");
+    }
+
+    #[test]
     fn steam_depot_defaults_to_app_plus_one() {
         let text = format!("{MINIMAL}[steam]\napp_id = 480\n");
         let p = ProjectFile::from_toml(&text, "test").unwrap();
@@ -349,6 +430,17 @@ mod tests {
         assert!(err.contains("nearest, linear"), "{err}");
 
         let bad = MINIMAL.replace("scenes/a.sescene", "../secret.sescene");
+        assert!(ProjectFile::from_toml(&bad, "x").is_err());
+    }
+
+    #[test]
+    fn a_project_from_a_newer_engine_says_which_version_to_install() {
+        let text = format!("{MINIMAL}engine = \"99.1.0\"\n");
+        assert!(ProjectFile::from_toml(&text, "x").is_ok());
+        let text = format!("{text}nouveau = true\n");
+        let err = ProjectFile::from_toml(&text, "x").unwrap_err().to_string();
+        assert!(err.contains("installer la version 99.1.0"), "{err}");
+        let bad = format!("{MINIMAL}engine = \"demain\"\n");
         assert!(ProjectFile::from_toml(&bad, "x").is_err());
     }
 

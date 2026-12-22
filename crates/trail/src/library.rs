@@ -68,7 +68,7 @@ impl TrailLibrary {
                 "chemin de trajet « {rel} » refusé (relatif aux assets, sans « .. »)"
             )));
         }
-        let loaded = LoadedTrail::new(TrailFile::load(&self.root.join(rel))?);
+        let loaded = LoadedTrail::new(TrailFile::load(&se_core::asset_path(&self.root, rel))?);
         self.cache.insert(rel.to_owned(), loaded.clone());
         Ok(loaded)
     }

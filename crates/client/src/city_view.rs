@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use glam::{Vec2, Vec3};
 use se_core::Engine;
 use se_ecs::{Camera3d, RenderQuality, RenderSettings, Transform3d, UiLabel};
-use se_living_city::{BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, Decor, LivingCity, PARKED_MESSAGE_KIND};
+use se_living_city::{BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, Decor, LivingCity};
 use se_net::{MoveInput, NetClient};
 
 /// Durée d'affichage de l'aide au début (s) ; `H` la remontre.
@@ -90,12 +90,6 @@ impl CityView {
     /// # Errors
     /// Réglages illisibles, modèles impossibles à écrire.
     pub fn receive(&mut self, net: &mut NetClient, engine: &mut Engine) -> Result<()> {
-        self.receive_city(net, engine)?;
-        self.receive_parked_cars(net);
-        Ok(())
-    }
-
-    fn receive_city(&mut self, net: &mut NetClient, engine: &mut Engine) -> Result<()> {
         let Some(payload) = net.drain_extensions_of(CITY_MESSAGE_KIND).pop() else {
             return Ok(());
         };
@@ -115,7 +109,6 @@ impl CityView {
             decor.plan.shops.len(),
             decor.objects()
         );
-        net.set_walk_rule(Some(decor.ground.walk_rule()));
         if let Some(quality) = self.quality {
             engine.world.spawn(RenderSettings {
                 quality: Some(quality),
@@ -125,21 +118,6 @@ impl CityView {
         self.settings = Some(settings);
         self.decor = Some(decor);
         Ok(())
-    }
-
-    /// Voitures garées et vides annoncées par le serveur : la prédiction du joueur s'arrête
-    /// devant, comme lui.
-    fn receive_parked_cars(&self, net: &mut NetClient) {
-        let (Some(message), Some(decor)) = (
-            net.drain_extensions_of(PARKED_MESSAGE_KIND).pop(),
-            &self.decor,
-        ) else {
-            return;
-        };
-        match serde_json::from_value(message) {
-            Ok(cars) => decor.ground.set_parked_cars(cars),
-            Err(e) => eprintln!("ville : voitures garées illisibles : {e}"),
-        }
     }
 
     /// Entrée du joueur dans le repère de la caméra (à pied ; au volant, elle est déjà

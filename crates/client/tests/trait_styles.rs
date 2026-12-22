@@ -188,6 +188,9 @@ fn diff(a: &ImageData, b: &ImageData) -> f32 {
 #[test]
 fn same_scene_in_four_styles_and_mixed_with_pbr_through_mcp() {
     let mut s = session();
+    // Préréglage fixe : celui par défaut dépend de la carte graphique.
+    s.call("set_render_quality", json!({ "quality": "low" }))
+        .unwrap();
     stage(&mut s);
     let car = s.create(json!({
         "Name": "voiture",

@@ -1671,7 +1671,15 @@ impl LueurRenderer {
         out
     }
 
-    /// Envoie les champs des modèles au GPU (après un chargement).
+    /// Phase 105 : oublie les images précédentes (image isolée : volumes, champ et sondes
+    /// refaits de zéro).
+    pub fn forget(&mut self) {
+        self.layout = None;
+        self.ground = None;
+        self.frame = 0;
+        self.fast_time = 0.0;
+    }
+
     /// Bas de ce qui est sous l'œil (boîtes des instances qui couvrent sa position en x, z),
     /// recalculé quand la scène change ou que l'œil change de case de 4 m.
     fn ground_under(
@@ -1703,6 +1711,7 @@ impl LueurRenderer {
         ground
     }
 
+    /// Envoie les champs des modèles au GPU (après un chargement).
     fn upload_fields(&mut self, gpu: &GpuContext) {
         if !self.fields_dirty {
             return;

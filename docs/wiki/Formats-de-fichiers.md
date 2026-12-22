@@ -4,11 +4,12 @@ Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML 
 
 | Extension | Contenu | Format |
 |---|---|---|
-| `.seproj` | Projet de jeu : nom, version, filtre 2D, ressources activées | TOML |
+| `.seproj` | Projet de jeu : nom, version, description, filtre 2D, ressources activées, serveur (`[multiplayer]`) | TOML |
 | `.sescene` | Scène ou carte : entités et composants | JSON |
 | `.seprefab` | Modèle d'entité réutilisable (imbricable, avec variantes) | JSON |
 | `.seres` | Manifeste d'une ressource | TOML |
 | `.seserver` | Configuration serveur : port, places, tick, `respawn_mode` | TOML |
+| `.semeta` | Fiche d'un asset, à côté de lui : identifiant stable, anciens chemins, réglages d'import | TOML |
 | `.semanifest` | Liste des assets et de leurs empreintes, pour le streaming | JSON |
 | `.sepak` | Archive d'assets pour distribuer un jeu | Zip |
 | `.sesprite` | Sprite pixel art éditable : calques, images, palette | JSON |
@@ -25,6 +26,23 @@ Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML 
 | `.luau` | Script | Luau |
 
 Assets standards : `.png` (images), `.ogg` (sons), `.glb` (modèles 3D).
+
+## Déplacer ses fichiers sans rien casser
+
+Chaque asset a une fiche `.semeta` à côté de lui. Elle porte un identifiant qui ne change jamais. Rangez, renommez, déplacez vos fichiers comme vous voulez : l'éditeur retrouve l'asset et réécrit les scènes, les prefabs et les scripts qui le désignent. Gardez les fiches avec votre projet (dans Git aussi) ; elles ne partent pas dans le jeu distribué.
+
+```toml
+version = 1
+id = "a593ce4f792402b3"
+path = "2d/ciel.png"
+
+[import]
+compress = "png"     # auto, bc7 ou png
+max_size = 1024      # plus grand côté, en pixels
+filter = "nearest"   # nearest ou linear
+```
+
+Sans l'éditeur : `sebuild <projet>.seproj --sync-assets` répare les liens et liste ceux qui restent cassés. Une IA utilise `asset_sync` et `asset_move`.
 
 ## Exemple : une entité dans une scène
 
@@ -52,3 +70,15 @@ Déplacer la voiture déplace la roue ; la supprimer supprime la roue. Les scèn
 
 - **Y vers le haut**, **1 unité = 1 mètre**.
 - Filtrage 2D : `filter = "nearest"` (pixel art net) ou `"linear"` (HD lissé) dans le `.seproj`, surchargeable par asset.
+
+## Projet en ligne
+
+La section `[multiplayer]` du `.seproj` indique au bouton **Build** que le jeu se joue en ligne :
+
+```toml
+[multiplayer]
+server = "serveur.seserver"     # réglages du serveur, dans assets/
+address = "127.0.0.1:5000"      # adresse que le jeu rejoint au lancement
+```
+
+Le build contient alors le fichier `multijoueur.toml`, où changer l'adresse sans recompiler, et le dossier `serveur/`.

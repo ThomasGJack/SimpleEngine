@@ -26,7 +26,6 @@ use serde_json::{Value, json};
 use crate::ground::SharedGround;
 use crate::{
     BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, CityGround, LivingCity, LivingCityError, LivingPlan,
-    PARKED_MESSAGE_KIND,
 };
 
 /// Modèle des piétons (LOD `_lod1` / `_lod2` trouvés seuls par le rendu de foule).
@@ -86,9 +85,6 @@ pub struct CityServer {
     pub ground: Arc<CityGround>,
     payload: Value,
     shops: Vec<Entity>,
-    /// Joueurs (client, avatar), et voitures garées qui leur ont été annoncées.
-    clients: Vec<(u64, u32)>,
-    announced: Vec<[f32; 4]>,
     /// Piétons créés.
     pub walkers: usize,
     /// Voitures de la circulation créées.
@@ -111,7 +107,7 @@ pub fn install_server(engine: &mut Engine) -> Result<(), LivingCityError> {
     Ok(())
 }
 
-/// Système exclusif : hauteur des joueurs à pied, obstacles vus par la circulation, retour
+/// Système exclusif : obstacles vus par la circulation, retour
 /// des voitures abandonnées, réapprovisionnement.
 fn city_step(world: &mut World) {
     let Some(CityGroundResource(ground)) = world.get_resource::<CityGroundResource>().cloned()
@@ -119,13 +115,6 @@ fn city_step(world: &mut World) {
         return;
     };
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
-    let mut players = world.query_filtered::<&mut Transform3d, (With<Player>, Without<Seated>)>();
-    for mut transform in players.iter_mut(world) {
-        let y = ground.height(transform.translation.x, transform.translation.z);
-        if transform.translation.y != y {
-            transform.translation.y = y;
-        }
-    }
     let new: Vec<Entity> = world
         .query_filtered::<Entity, (With<Player>, Without<Pedestrian>)>()
         .iter(world)
@@ -325,7 +314,6 @@ fn step_parked_cars(world: &mut World, ground: &CityGround, dt: f32) {
     let mut mark = Vec::new();
     let mut unmark = Vec::new();
     let mut back = Vec::new();
-    let mut parked = Vec::new();
     let mut cars = world.query::<(
         Entity,
         &mut ParkedCar,
@@ -335,10 +323,6 @@ fn step_parked_cars(world: &mut World, ground: &CityGround, dt: f32) {
     )>();
     for (entity, mut car, state, seats, seen) in cars.iter_mut(world) {
         let occupied = seats.is_some_and(|s| s.count() > 0);
-        if !occupied {
-            let (sin, cos) = state.yaw.sin_cos();
-            parked.push([state.position.x, state.position.z, -sin, -cos]);
-        }
         // Sur la chaussée, la circulation s'arrête derrière elle ; garée, elle l'ignore.
         let on_road = ground.height(state.position.x, state.position.z) == 0.0;
         match (occupied || on_road, seen.is_some()) {
@@ -359,7 +343,6 @@ fn step_parked_cars(world: &mut World, ground: &CityGround, dt: f32) {
             back.push((entity, car.home));
         }
     }
-    ground.set_parked_cars(parked);
     for entity in mark {
         world.entity_mut(entity).insert(Pedestrian);
     }
@@ -402,12 +385,12 @@ fn restock(world: &mut World, dt: f32) {
 /// # Errors
 /// Réglages hors limites, navmesh impossible.
 pub fn populate_from_scene(engine: &mut Engine) -> Result<Option<CityServer>, LivingCityError> {
-    let Some(settings) = engine
+    let Some((root, settings)) = engine
         .world
-        .query::<&LivingCity>()
+        .query::<(Entity, &LivingCity)>()
         .iter(&engine.world)
         .next()
-        .cloned()
+        .map(|(e, c)| (e, c.clone()))
     else {
         return Ok(None);
     };
@@ -421,6 +404,7 @@ pub fn populate_from_scene(engine: &mut Engine) -> Result<Option<CityServer>, Li
     for entity in old {
         world.despawn(entity);
     }
+    ground.make_solid(world, root)?;
     world.insert_resource(CityGroundResource(ground.clone()));
     let shared = Arc::new(SharedGround(ground.clone()));
     world.insert_resource(GroundResource(shared.clone()));
@@ -479,8 +463,6 @@ pub fn populate_from_scene(engine: &mut Engine) -> Result<Option<CityServer>, Li
         ground,
         payload,
         shops,
-        clients: Vec::new(),
-        announced: Vec::new(),
         walkers,
         cars,
     }))
@@ -635,13 +617,8 @@ impl CityServer {
         }
     }
 
-    /// Branche les murs sur le déplacement des joueurs.
-    pub fn attach(&self, net: &mut NetServer) {
-        net.set_walk_rule(Some(self.ground.walk_rule()));
-    }
-
     /// Arrivées : réglages du décor pour le client, porte-monnaie et sac pour l'avatar.
-    pub fn on_events(&mut self, net: &mut NetServer, world: &mut World, events: &[ServerEvent]) {
+    pub fn on_events(&self, net: &mut NetServer, world: &mut World, events: &[ServerEvent]) {
         for event in events {
             let ServerEvent::PlayerJoined {
                 client_id, net_id, ..
@@ -650,9 +627,6 @@ impl CityServer {
                 continue;
             };
             net.send_extension(*client_id, CITY_MESSAGE_KIND, self.payload.clone());
-            net.send_extension(*client_id, PARKED_MESSAGE_KIND, json!(self.announced));
-            self.clients.retain(|(_, id)| id != net_id);
-            self.clients.push((*client_id, *net_id));
             let Some(entity) = net.entity_of(*net_id) else {
                 continue;
             };
@@ -669,17 +643,9 @@ impl CityServer {
         }
     }
 
-    /// Voitures garées annoncées aux joueurs, et achats qu'ils demandent : le serveur décide (distance, stock, argent) et
+    /// Achats demandés par les joueurs : le serveur décide (distance, stock, argent) et
     /// répond par une notification.
-    pub fn pump(&mut self, net: &mut NetServer, engine: &mut Engine) {
-        let parked = self.ground.parked_cars();
-        if parked != self.announced {
-            self.announced = parked;
-            self.clients.retain(|(_, id)| net.entity_of(*id).is_some());
-            for (client, _) in &self.clients {
-                net.send_extension(*client, PARKED_MESSAGE_KIND, json!(self.announced));
-            }
-        }
+    pub fn pump(&self, net: &mut NetServer, engine: &mut Engine) {
         for message in net.drain_extensions_of(BUY_MESSAGE_KIND) {
             let slot = message.payload.get("slot").and_then(Value::as_u64);
             let Some(entity) = net.entity_of(message.net_id) else {

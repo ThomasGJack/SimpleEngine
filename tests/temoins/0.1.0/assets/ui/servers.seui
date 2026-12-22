@@ -1,0 +1,367 @@
+{
+  "version": 1,
+  "name": "servers",
+  "focus": "servers.row.0",
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "center",
+    "background": "#0c0d10@0.55",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "padding": 28,
+        "gap": 16,
+        "width": 900,
+        "children": [
+          {
+            "type": "panel",
+            "direction": "row",
+            "justify": "between",
+            "align": "center",
+            "children": [
+              {
+                "type": "text",
+                "text": "Multijoueur",
+                "size": 28
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "gap": 6,
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "servers.tab.all",
+                    "text": "Tous",
+                    "variant": "tab",
+                    "active": true
+                  },
+                  {
+                    "type": "button",
+                    "id": "servers.tab.fav",
+                    "text": "Favoris",
+                    "variant": "tab"
+                  },
+                  {
+                    "type": "button",
+                    "id": "servers.tab.recent",
+                    "text": "Récents",
+                    "variant": "tab"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "gap": 16,
+            "children": [
+              {
+                "type": "setting",
+                "text": "Recherche",
+                "control": {
+                  "type": "choice",
+                  "id": "servers.filter",
+                  "options": [
+                    "Tous les genres",
+                    "RP",
+                    "Survie",
+                    "Life"
+                  ],
+                  "value": "Tous les genres"
+                },
+                "width": 120
+              },
+              {
+                "type": "setting",
+                "text": "Places libres",
+                "control": {
+                  "type": "toggle",
+                  "id": "servers.free",
+                  "value": true
+                },
+                "width": 130
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "gap": 18,
+            "padding": [
+              0,
+              0,
+              0,
+              14
+            ],
+            "children": [
+              {
+                "type": "text",
+                "text": "SERVEUR",
+                "size": 12,
+                "color": "text_muted",
+                "width": 330
+              },
+              {
+                "type": "text",
+                "text": "JOUEURS",
+                "size": 12,
+                "color": "text_muted",
+                "width": 110
+              },
+              {
+                "type": "text",
+                "text": "PING",
+                "size": 12,
+                "color": "text_muted",
+                "width": 70
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "gap": 8,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 18,
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "servers.row.0",
+                    "text": "Forge FR #1 · RP",
+                    "action": "join",
+                    "hint": "RP · Vie",
+                    "width": 330
+                  },
+                  {
+                    "type": "text",
+                    "text": "812 / 1000",
+                    "size": 14,
+                    "color": "ok",
+                    "width": 110
+                  },
+                  {
+                    "type": "text",
+                    "text": "24 ms",
+                    "size": 14,
+                    "color": "text_muted",
+                    "width": 70
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 18,
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "servers.row.1",
+                    "text": "Village Paisible",
+                    "action": "join",
+                    "hint": "Life · Calme",
+                    "width": 330
+                  },
+                  {
+                    "type": "text",
+                    "text": "431 / 1000",
+                    "size": 14,
+                    "color": "ok",
+                    "width": 110
+                  },
+                  {
+                    "type": "text",
+                    "text": "31 ms",
+                    "size": 14,
+                    "color": "text_muted",
+                    "width": 70
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 18,
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "servers.row.2",
+                    "text": "Survie Hardcore EU",
+                    "action": "join",
+                    "hint": "Survie · PvP",
+                    "width": 330
+                  },
+                  {
+                    "type": "text",
+                    "text": "998 / 1000",
+                    "size": 14,
+                    "color": "warn",
+                    "width": 110
+                  },
+                  {
+                    "type": "text",
+                    "text": "42 ms",
+                    "size": 14,
+                    "color": "text_muted",
+                    "width": 70
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 18,
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "servers.row.3",
+                    "text": "Port des Pêcheurs",
+                    "action": "join",
+                    "hint": "RP · Pêche",
+                    "width": 330
+                  },
+                  {
+                    "type": "text",
+                    "text": "122 / 500",
+                    "size": 14,
+                    "color": "ok",
+                    "width": 110
+                  },
+                  {
+                    "type": "text",
+                    "text": "18 ms",
+                    "size": 14,
+                    "color": "text_muted",
+                    "width": 70
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 18,
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "servers.row.4",
+                    "text": "Nouveaux joueurs",
+                    "action": "join",
+                    "hint": "Tutoriel",
+                    "width": 330
+                  },
+                  {
+                    "type": "text",
+                    "text": "57 / 300",
+                    "size": 14,
+                    "color": "ok",
+                    "width": 110
+                  },
+                  {
+                    "type": "text",
+                    "text": "27 ms",
+                    "size": 14,
+                    "color": "text_muted",
+                    "width": 70
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 18,
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "servers.row.5",
+                    "text": "Mods & Tests",
+                    "action": "join",
+                    "hint": "Dev",
+                    "width": 330
+                  },
+                  {
+                    "type": "text",
+                    "text": "12 / 64",
+                    "size": 14,
+                    "color": "text_muted",
+                    "width": 110
+                  },
+                  {
+                    "type": "text",
+                    "text": "88 ms",
+                    "size": 14,
+                    "color": "text_muted",
+                    "width": 70
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "gap": 10,
+            "justify": "end",
+            "children": [
+              {
+                "type": "button",
+                "id": "servers.direct",
+                "text": "Connexion directe…",
+                "action": "open:servers.direct"
+              },
+              {
+                "type": "button",
+                "id": "servers.refresh",
+                "text": "Actualiser",
+                "action": "refresh"
+              },
+              {
+                "type": "button",
+                "id": "servers.join",
+                "text": "Rejoindre",
+                "action": "join",
+                "variant": "primary"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Rejoindre"
+          ],
+          [
+            "X",
+            "Favori"
+          ],
+          [
+            "Y",
+            "Actualiser"
+          ],
+          [
+            "B",
+            "Retour"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

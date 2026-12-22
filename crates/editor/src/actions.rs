@@ -38,16 +38,151 @@ const fn tools(names: &'static [&'static str]) -> Mcp {
 
 /// Toutes les actions de l'éditeur.
 pub const EDITOR_ACTIONS: &[EditorAction] = &[
+    // Écran d'accueil (phase 108)
+    EditorAction {
+        label: "Nouveau projet ou ouvrir…",
+        place: "Fichier",
+        mcp: tools(&["list_project_templates", "list_projects", "list_examples"]),
+    },
+    EditorAction {
+        label: "Créer le projet",
+        place: "Écran d'accueil",
+        mcp: tools(&["create_project"]),
+    },
+    EditorAction {
+        label: "Parcourir…",
+        place: "Écran d'accueil (dossier du nouveau projet)",
+        mcp: tools(&["create_project"]),
+    },
+    EditorAction {
+        label: "Ouvrir un projet…",
+        place: "Écran d'accueil",
+        mcp: tools(&["open_project"]),
+    },
+    EditorAction {
+        label: "(clic) ouvrir un projet récent",
+        place: "Écran d'accueil",
+        mcp: tools(&["list_projects", "open_project"]),
+    },
+    EditorAction {
+        label: "(clic) ouvrir un exemple",
+        place: "Écran d'accueil",
+        mcp: tools(&["list_examples", "open_example"]),
+    },
+    EditorAction {
+        label: "Revenir au projet",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("disposition : ferme l'écran d'accueil, le projet ouvert ne change pas"),
+    },
+    // Tutoriel (phase 109)
+    EditorAction {
+        label: "Commencer le tutoriel",
+        place: "Écran d'accueil, Aide",
+        mcp: tools(&["tutorial_start"]),
+    },
+    EditorAction {
+        label: "Reprendre le tutoriel",
+        place: "Écran d'accueil, Aide",
+        mcp: tools(&["tutorial_start"]),
+    },
+    EditorAction {
+        label: "Passer cette étape",
+        place: "Tutoriel",
+        mcp: tools(&["tutorial_skip"]),
+    },
+    EditorAction {
+        label: "Quitter le tutoriel",
+        place: "Tutoriel",
+        mcp: tools(&["tutorial_stop"]),
+    },
+    EditorAction {
+        label: "Lancer le jeu compilé",
+        place: "Fin du tutoriel",
+        mcp: tools(&["run_built_game"]),
+    },
+    EditorAction {
+        label: "Ajouter un script",
+        place: "Inspecteur",
+        mcp: tools(&["add_script"]),
+    },
+    // Partie à plusieurs (phase 108)
+    EditorAction {
+        label: "Jouer à plusieurs",
+        place: "barre d'outils",
+        mcp: tools(&["play_multiplayer", "read_console"]),
+    },
+    EditorAction {
+        label: "Arrêter la partie",
+        place: "barre d'outils",
+        mcp: tools(&["stop_multiplayer"]),
+    },
+    // Hiérarchie > Autre (phase 108)
+    EditorAction {
+        label: "Carré 2D",
+        place: "Hiérarchie > Autre",
+        mcp: tools(&["create_entity"]),
+    },
+    EditorAction {
+        label: "Cube 3D",
+        place: "Hiérarchie > Autre",
+        mcp: tools(&["create_entity"]),
+    },
+    EditorAction {
+        label: "Texte à l'écran",
+        place: "Hiérarchie > Autre",
+        mcp: tools(&["create_entity"]),
+    },
+    EditorAction {
+        label: "Lumière",
+        place: "Hiérarchie > Autre",
+        mcp: tools(&["create_entity"]),
+    },
     // Menu Fichier
     EditorAction {
-        label: "Nouvelle scène",
+        label: "Nouvelle scène…",
         place: "Fichier",
-        mcp: tools(&["new_scene"]),
+        mcp: tools(&["create_scene", "new_scene"]),
+    },
+    EditorAction {
+        label: "Créer la scène",
+        place: "Fenêtre Nouvelle scène",
+        mcp: tools(&["create_scene"]),
+    },
+    EditorAction {
+        label: "Définir comme scène de départ",
+        place: "Fichier",
+        mcp: tools(&["set_start_scene"]),
+    },
+    EditorAction {
+        label: "Ouvrir le dossier du jeu",
+        place: "Fichier, fin du tutoriel",
+        mcp: tools(&["build_status"]),
     },
     EditorAction {
         label: "Enregistrer",
         place: "Fichier",
         mcp: tools(&["save_scene"]),
+    },
+    // Compatibilité entre versions (phase 157)
+    EditorAction {
+        label: "Mettre à jour le projet…",
+        place: "Fichier",
+        mcp: tools(&["project_compat"]),
+    },
+    EditorAction {
+        label: "Actualiser",
+        place: "Fenêtre Mettre à jour le projet",
+        mcp: tools(&["project_compat"]),
+    },
+    EditorAction {
+        label: "Mettre à jour",
+        place: "Fenêtre Mettre à jour le projet",
+        mcp: tools(&["upgrade_project"]),
+    },
+    EditorAction {
+        label: "Annuler la mise à jour",
+        place: "Fenêtre Mettre à jour le projet",
+        mcp: tools(&["rollback_project"]),
     },
     // Fenêtres « Modifications non enregistrées » et « Sauvegarde automatique trouvée »
     EditorAction {
@@ -311,7 +446,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     EditorAction {
         label: "(lecture) console et journal IA",
         place: "Console, Journal IA",
-        mcp: tools(&["get_logs"]),
+        mcp: tools(&["get_logs", "read_console"]),
     },
     // Assets
     EditorAction {
@@ -462,7 +597,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     EditorAction {
         label: "(Ctrl+Espace, « . ») auto-complétion",
         place: "Code",
-        mcp: tools(&["complete_script"]),
+        mcp: tools(&["complete_script", "script_api"]),
     },
     EditorAction {
         label: "(en direct) vérification de syntaxe",
@@ -608,6 +743,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["proc_graph_run"]),
     },
     // Pantin (phase 80)
+    EditorAction {
+        label: "Poser ici",
+        place: "Pantin",
+        mcp: tools(&["pantin_event"]),
+    },
+    EditorAction {
+        label: "Sans déplacement",
+        place: "Pantin",
+        mcp: tools(&["pantin_root_motion"]),
+    },
     EditorAction {
         label: "Nouveau clip",
         place: "Pantin",

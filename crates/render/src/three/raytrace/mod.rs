@@ -261,8 +261,14 @@ impl RayTracer {
             }
             self.colors.truncate(first as usize);
             let count = sides.iter().filter(|s| **s == moving).count().max(1) as u32;
-            if part.tlas.as_ref().is_none_or(|(_, cap)| *cap < count) {
-                let capacity = count.next_power_of_two();
+            // Refaite aussi quand elle est devenue bien trop grande (décor lointain fusionné) :
+            // wgpu parcourt tous ses emplacements à chaque construction.
+            let capacity = count.next_power_of_two();
+            if part
+                .tlas
+                .as_ref()
+                .is_none_or(|(_, cap)| *cap < count || *cap / 4 >= capacity)
+            {
                 part.tlas = Some((
                     device.create_tlas(&wgpu::CreateTlasDescriptor {
                         label: Some("se_render.tlas"),

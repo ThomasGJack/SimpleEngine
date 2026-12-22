@@ -485,6 +485,12 @@ impl ResidencyPlanner {
             .collect()
     }
 
+    /// Mémoire de tous les modèles en pleine résolution, en octets.
+    #[must_use]
+    pub fn total_full_bytes(&self) -> u64 {
+        self.slots.iter().map(|s| s.bytes_at(Some(0))).sum()
+    }
+
     /// Statistiques de la dernière planification (occupation après les actions).
     #[must_use]
     pub fn stats(&self) -> StreamingStats {

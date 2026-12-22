@@ -62,6 +62,10 @@ fn project(name: &str) -> PathBuf {
     dir
 }
 
+fn engine_step() -> std::time::Duration {
+    std::time::Duration::from_millis(50)
+}
+
 fn data(engine: &mut Engine, id: EntityId) -> serde_json::Map<String, serde_json::Value> {
     let e = entity_by_id(&mut engine.world, id).unwrap();
     engine.world.get::<Data>(e).unwrap().0.clone()
@@ -86,7 +90,7 @@ fn scripts_read_actions_play_sounds_and_translate() {
     io.set_audio(AudioEngine::new_silent().unwrap());
 
     let frame = |engine: &mut Engine, io: &mut client::game_io::GameIo| {
-        io.before_ticks(&mut engine.world);
+        io.before_ticks(&mut engine.world, engine_step());
         engine.tick();
         io.after_ticks(&mut engine.world);
     };
@@ -219,7 +223,7 @@ end
 
     let mut music = Vec::new();
     for _ in 0..4 {
-        io.before_ticks(&mut engine.world);
+        io.before_ticks(&mut engine.world, engine_step());
         engine.tick();
         io.after_ticks(&mut engine.world);
         let current = io.audio().unwrap().current_music().map(Path::to_path_buf);
@@ -243,5 +247,84 @@ end
         "{:?}",
         io.messages
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Phase 128 : un script met le jeu en pause et utilise un bus du projet ; la console est
+/// relue quand l'IA la modifie.
+#[test]
+fn script_changes_the_mix_and_uses_a_project_bus() {
+    let dir = std::env::temp_dir().join(format!("se_client_mix_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("audio")).unwrap();
+    std::fs::create_dir_all(dir.join("scripts")).unwrap();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/audio");
+    std::fs::copy(repo.join("bounce.ogg"), dir.join("audio/bounce.ogg")).unwrap();
+    std::fs::write(
+        dir.join("audio/mixer.toml"),
+        "version = 1\n[[buses]]\nname = \"footsteps\"\nparent = \"effects\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("scripts/mix.luau"),
+        r#"
+function on_tick(self: number, dt: number)
+    local d = entity.get(self, "Data")
+    d.t += 1
+    if d.t == 1 then
+        audio.play("footsteps", "audio/bounce.ogg")
+        d.buses = #audio.buses()
+        local ok, err = pcall(function() audio.set_mix("boss") end)
+        d.err = tostring(err)
+        audio.set_mix("pause", 0.1)
+        d.mix = audio.mix()
+    elseif d.t == 2 then
+        audio.set_mix(nil)
+    end
+    entity.set(self, "Data", d)
+end
+"#,
+    )
+    .unwrap();
+    let mut engine = Engine::new(20.0).unwrap();
+    register_script_component(&mut engine.registry).unwrap();
+    let host = ScriptHost::new(dir.join("scripts"), engine.registry.clone()).unwrap();
+    engine.world.insert_non_send(host);
+    engine.add_fixed_systems(run_scripts);
+    let mut start = serde_json::Map::new();
+    start.insert("t".into(), 0.into());
+    let entity = engine
+        .world
+        .spawn((Script::new("mix.luau"), Data(start)))
+        .id();
+    let mut io = client::game_io::GameIo::load(&mut engine.world, &dir);
+    io.set_audio(AudioEngine::new_silent().unwrap());
+
+    let mut mixes = Vec::new();
+    for _ in 0..2 {
+        io.before_ticks(&mut engine.world, engine_step());
+        engine.tick();
+        io.after_ticks(&mut engine.world);
+        mixes.push(io.audio().unwrap().mix().to_owned());
+    }
+    assert_eq!(mixes, ["pause", "game"], "{:?}", io.messages);
+    let data = &engine.world.get::<Data>(entity).unwrap().0;
+    assert_eq!(data["buses"], 7.0);
+    assert_eq!(data["mix"], "pause");
+    let err = data["err"].as_str().unwrap();
+    assert!(err.contains("game, menu, pause, cinematic"), "{err}");
+    let audio = io.audio().unwrap();
+    assert_eq!(audio.played_count(audio.bus("footsteps").unwrap()), 1);
+    assert!(engine.world.contains_resource::<se_audio::AudioMonitor>());
+
+    // L'IA ajoute un bus pendant le jeu : pris en compte sans redémarrer.
+    std::fs::write(
+        dir.join("audio/mixer.toml"),
+        "version = 1\n[[buses]]\nname = \"rain\"\nparent = \"ambience\"\n",
+    )
+    .unwrap();
+    io.reload(&mut engine.world);
+    io.after_ticks(&mut engine.world);
+    assert!(io.audio().unwrap().bus("rain").is_ok());
     std::fs::remove_dir_all(dir).unwrap();
 }

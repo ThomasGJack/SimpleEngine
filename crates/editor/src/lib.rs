@@ -6,11 +6,17 @@
 //! historique de commandes.
 
 pub mod actions;
+pub mod asset_watch;
 pub mod collab;
 pub mod gfx;
 pub mod mcp_tools;
+pub mod multiplayer;
+pub mod orbit;
 pub mod palette;
 pub mod panels;
+pub mod project;
+pub mod scenes;
 pub mod state;
 pub mod theme;
+pub mod tutorial;
 pub mod viewport;

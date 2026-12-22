@@ -4,9 +4,16 @@
 
 #![allow(clippy::unwrap_used)]
 
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::{Mut, World};
 use glam::{Mat4, Vec3};
 use se_anim::active_ragdoll::step;
-use se_anim::{ActiveRagdoll, FlatGround, GroundQuery, LocalPose, RagdollState, load_skeleton_glb};
+use se_anim::{ActiveRagdoll, LocalPose, RagdollState, load_skeleton_glb};
+use se_ecs::Transform3d;
+use se_physics::{
+    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, Physics3d, Physics3dConfig,
+    QueryFilter3d, RigidBody3d, physics3d_step,
+};
 
 fn model() -> se_anim::Skeleton {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -14,15 +21,73 @@ fn model() -> se_anim::Skeleton {
     load_skeleton_glb(&path).unwrap()
 }
 
-/// Escalier qui descend vers −Z (devant le personnage, qui regarde vers −Z) : marches de
-/// 15 cm tous les 30 cm à partir de z = −0.5.
-struct Stairs;
-impl GroundQuery for Stairs {
-    fn ground_height(&self, _x: f32, z: f32, from_y: f32) -> Option<f32> {
-        let steps = ((-z - 0.5) / 0.3).floor().clamp(0.0, 10.0);
-        let h = -0.15 * steps;
-        (h <= from_y).then_some(h)
+/// Sol d'une scène d'essai, solide dans le monde physique commun.
+#[derive(Clone, Copy)]
+enum Scene {
+    /// Aucun collider : le personnage a son plancher à hauteur des pieds.
+    Empty,
+    /// Escalier qui descend vers −Z (devant le personnage, qui regarde vers −Z) : marches de
+    /// 15 cm tous les 30 cm à partir de z = −0.5.
+    Stairs,
+    /// Sol plat et mur de 3 m de haut à 80 cm devant le personnage.
+    Wall,
+}
+
+const WALL_Z: f32 = -0.8;
+
+fn solid(world: &mut World, center: Vec3, half: Vec3, layer: CollisionLayer) -> Entity {
+    world
+        .spawn((
+            Transform3d::from_xyz(center.x, center.y, center.z),
+            Collider3d::new(ColliderShape3d::Box { half_extents: half }).in_layer(layer),
+        ))
+        .id()
+}
+
+fn physical_world(scene: Scene) -> World {
+    let mut world = World::new();
+    world.insert_resource(Physics3dConfig::default());
+    world.insert_resource(Physics3d::default());
+    let (terrain, building) = (CollisionLayer::Terrain, CollisionLayer::Building);
+    match scene {
+        Scene::Empty => {}
+        Scene::Stairs => {
+            for i in 0..=10 {
+                let top = -0.15 * i as f32;
+                // La dernière marche se prolonge loin.
+                let front = -0.5 - 0.3 * i as f32;
+                let back = if i == 0 { 10.0 } else { front + 0.3 };
+                let front = if i == 10 { -30.0 } else { front };
+                solid(
+                    &mut world,
+                    Vec3::new(0.0, top - 1.0, (front + back) * 0.5),
+                    Vec3::new(10.0, 1.0, (back - front) * 0.5),
+                    terrain,
+                );
+            }
+        }
+        Scene::Wall => {
+            let half = Vec3::new(20.0, 0.5, 20.0);
+            solid(&mut world, Vec3::NEG_Y * 0.5, half, terrain);
+            let half = Vec3::new(5.0, 1.5, 0.1);
+            solid(
+                &mut world,
+                Vec3::new(0.0, 1.5, WALL_Z - 0.1),
+                half,
+                building,
+            );
+        }
     }
+    physics3d_step(&mut world);
+    world
+}
+
+fn floor(world: &World, p: Vec3) -> f32 {
+    let filter = QueryFilter3d::fixed();
+    world
+        .resource::<Physics3d>()
+        .ground_below(p + Vec3::Y, 50.0, &filter)
+        .map_or(0.0, |hit| hit.point.y)
 }
 
 #[derive(Debug, Default)]
@@ -35,13 +100,11 @@ struct Report {
     min_head_clearance: f32,
 }
 
-fn run(
-    push: [f32; 3],
-    ground: &dyn GroundQuery,
-    start: Vec3,
-    ticks: usize,
-) -> (Report, ActiveRagdoll) {
+fn run(push: [f32; 3], scene: Scene, start: Vec3, ticks: usize) -> (Report, ActiveRagdoll) {
     let s = model();
+    let mut world = physical_world(scene);
+    let entity = world.spawn_empty().id();
+    let bodies = world.resource::<Physics3d>().body_count();
     let clip = s.clip_index("repos").map(|i| s.clips[i].clone());
     let dt = 0.05;
     let mut root = start;
@@ -67,7 +130,11 @@ fn run(
         if tick == 5 {
             rag.push = push;
         }
-        let out = step(&mut rag, &mut sim, &s, &targets, ground, dt);
+        // Ordre du serveur : un pas de physique, puis l'animation.
+        physics3d_step(&mut world);
+        let out = world.resource_scope(|_, mut physics: Mut<Physics3d>| {
+            step(&mut rag, &mut sim, &s, &targets, &mut physics, entity, dt)
+        });
         if let Some(r) = out.new_root {
             root = r;
         }
@@ -80,8 +147,7 @@ fn run(
         if rag.drives_pose() {
             let touch = |i: usize| {
                 let p = Vec3::from(rag.points[i]);
-                let g = ground.ground_height(p.x, p.z, p.y + 1.0).unwrap_or(-10.0);
-                p.y - g
+                p.y - floor(&world, p)
             };
             let head_c = touch(head).min(touch(torso));
             report.min_head_clearance = report.min_head_clearance.min(touch(head));
@@ -91,6 +157,14 @@ fn run(
             }
         }
     }
+    if !rag.drives_pose() {
+        let physics = world.resource::<Physics3d>();
+        assert_eq!(
+            physics.body_count(),
+            bodies,
+            "les os quittent le monde physique"
+        );
+    }
     report.final_root = root;
     report.final_state = rag.state;
     (report, rag)
@@ -98,7 +172,7 @@ fn run(
 
 #[test]
 fn light_push_recovers_without_falling() {
-    let (r, _) = run([0.0, 0.0, -0.6], &FlatGround(0.0), Vec3::ZERO, 120);
+    let (r, _) = run([0.0, 0.0, -0.6], Scene::Empty, Vec3::ZERO, 120);
     println!("{r:?}");
     assert!(!r.max_state_fall, "{r:?}");
     assert!(r.states.contains(&RagdollState::Stumbling), "{r:?}");
@@ -107,7 +181,7 @@ fn light_push_recovers_without_falling() {
 
 #[test]
 fn strong_push_falls_protects_and_gets_up() {
-    let (r, rag) = run([0.0, 0.0, -3.0], &FlatGround(0.0), Vec3::ZERO, 240);
+    let (r, rag) = run([0.0, 0.0, -3.0], Scene::Empty, Vec3::ZERO, 240);
     println!("{r:?}");
     assert!(r.max_state_fall, "{r:?}");
     assert!(r.states.contains(&RagdollState::Down), "{r:?}");
@@ -127,7 +201,12 @@ fn strong_push_falls_protects_and_gets_up() {
 
 #[test]
 fn pushed_down_the_stairs_catches_with_arms_and_gets_up() {
-    let (r, _) = run([0.0, 0.0, -2.5], &Stairs, Vec3::new(0.0, 0.0, -0.3), 300);
+    let (r, _) = run(
+        [0.0, 0.0, -2.5],
+        Scene::Stairs,
+        Vec3::new(0.0, 0.0, -0.3),
+        300,
+    );
     println!("{r:?}");
     assert!(r.max_state_fall, "{r:?}");
     assert_eq!(r.hand_first, Some(true), "{r:?}");
@@ -139,7 +218,61 @@ fn pushed_down_the_stairs_catches_with_arms_and_gets_up() {
 
 #[test]
 fn deterministic() {
-    let a = run([0.4, 0.0, -3.0], &Stairs, Vec3::new(0.0, 0.0, -0.3), 150).1;
-    let b = run([0.4, 0.0, -3.0], &Stairs, Vec3::new(0.0, 0.0, -0.3), 150).1;
+    let a = run(
+        [0.4, 0.0, -3.0],
+        Scene::Stairs,
+        Vec3::new(0.0, 0.0, -0.3),
+        150,
+    )
+    .1;
+    let b = run(
+        [0.4, 0.0, -3.0],
+        Scene::Stairs,
+        Vec3::new(0.0, 0.0, -0.3),
+        150,
+    )
+    .1;
     assert_eq!(a, b);
+}
+
+/// Phase 114 : le corps vit dans le même monde que le décor et les objets.
+#[test]
+fn thrown_against_a_wall_stays_in_front_of_it() {
+    let s = model();
+    let mut world = physical_world(Scene::Wall);
+    let crate_ = world
+        .spawn((
+            Transform3d::from_xyz(0.0, 0.25, -0.45),
+            RigidBody3d::new(BodyKind::Dynamic),
+            Collider3d {
+                density: 40.0,
+                ..Collider3d::new(ColliderShape3d::Box {
+                    half_extents: Vec3::splat(0.25),
+                })
+            },
+        ))
+        .id();
+    let entity = world.spawn_empty().id();
+    let targets = LocalPose::rest(&s).globals(&s, Mat4::IDENTITY);
+    let mut rag = ActiveRagdoll {
+        push: [0.0, 1.0, -6.0],
+        ..ActiveRagdoll::default()
+    };
+    let mut sim = None;
+    let mut moved = 0.0f32;
+    for _ in 0..40 {
+        world.resource_scope(|_, mut physics: Mut<Physics3d>| {
+            step(&mut rag, &mut sim, &s, &targets, &mut physics, entity, 0.05)
+        });
+        physics3d_step(&mut world);
+        for p in &rag.points {
+            assert!(p[2] > WALL_Z - 0.05, "os dans le mur : {p:?}");
+        }
+        let at = world.get::<Transform3d>(crate_).unwrap().translation;
+        moved = moved.max(at.distance(Vec3::new(0.0, 0.25, -0.45)));
+    }
+    assert!(
+        moved > 0.05,
+        "la caisse est bousculée par le corps : {moved}"
+    );
 }

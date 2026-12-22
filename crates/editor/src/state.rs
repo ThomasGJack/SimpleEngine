@@ -112,6 +112,29 @@ pub struct EditorState {
     pub autosave_interval: Duration,
     /// Sauvegarde automatique plus récente que la scène ouverte, proposée à la restauration.
     pub autosave_offer: Option<PathBuf>,
+    /// Projet ouvert (phase 108) ; `None` : aucun (écran d'accueil) ou simple dossier d'assets.
+    pub project: Option<crate::project::OpenProject>,
+    /// Augmente à chaque changement de projet : la fenêtre recrée alors son viewport.
+    pub project_generation: u64,
+    /// Liste des projets récents.
+    pub recent_file: PathBuf,
+    /// Tutoriel interactif en cours (phase 109).
+    pub tutorial: Option<crate::tutorial::Tutorial>,
+    /// Partie à plusieurs lancée par l'éditeur (phase 108).
+    pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
+}
+
+/// Objet courant créé par la hiérarchie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectKind {
+    /// Carré blanc 2D.
+    Square,
+    /// Cube 3D.
+    Cube,
+    /// Texte affiché à l'écran.
+    Text,
+    /// Lumière ponctuelle 3D.
+    Light,
 }
 
 /// Intervalle par défaut de la sauvegarde automatique de la scène.
@@ -134,6 +157,7 @@ impl EditorState {
         mcp_config_path: impl Into<PathBuf>,
     ) -> anyhow::Result<Self> {
         let assets_root = assets_root.into();
+        se_core::register_asset_root(&assets_root);
         let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
         register_script_component(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
@@ -156,6 +180,8 @@ impl EditorState {
             &mut engine,
             se_gameplay::GameplayConfig::new(assets_root.join("resources")),
         )?;
+        // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
+        se_script_api::install(&mut engine)?;
         let scripts = assets_root.join("scripts");
         std::fs::create_dir_all(&scripts)?;
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
@@ -164,6 +190,8 @@ impl EditorState {
         engine.world.insert_non_send(host);
         se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
+        // Terrain solide (phase 114), avant la physique du même tick.
+        se_terrain::install_terrain_solids(&mut engine, assets_root.clone())?;
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
@@ -172,6 +200,11 @@ impl EditorState {
         engine
             .world
             .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+        // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
+        engine
+            .world
+            .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
+        se_combat::install_melee(&mut engine)?;
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
@@ -207,6 +240,11 @@ impl EditorState {
             last_autosave: Instant::now(),
             autosave_interval: AUTOSAVE_INTERVAL,
             autosave_offer: None,
+            project: None,
+            project_generation: 0,
+            recent_file: se_starter::RecentProjects::default_file(),
+            tutorial: None,
+            local_match: None,
         };
         state.flush_game_messages();
         if let Some(e) = matter_error {
@@ -292,6 +330,46 @@ impl EditorState {
     /// Entité ECS de `id`, si elle existe.
     pub fn entity(&mut self, id: EntityId) -> Option<Entity> {
         entity_by_id(&mut self.engine.world, id).ok()
+    }
+
+    /// Reprend les numéros de build et de déploiement déjà annoncés de `other`.
+    pub(crate) fn keep_job_counters(&mut self, other: &Self) {
+        self.build_seen = other.build_seen;
+        self.deploy_seen = other.deploy_seen;
+    }
+
+    /// Crée un objet courant en `at` et le sélectionne (annulable).
+    pub fn create_object(&mut self, kind: ObjectKind, at: glam::Vec3) {
+        use serde_json::json;
+        let round = |v: f32| (f64::from(v) * 100.0).round() / 100.0;
+        let place = json!({ "translation": [round(at.x), round(at.y), round(at.z)] });
+        let components = match kind {
+            ObjectKind::Square => return self.create_entity("carré", [at.x, at.y]),
+            ObjectKind::Cube => json!({
+                "Name": "cube",
+                "Transform3d": place,
+                "Model3d": { "model": "@cube" },
+            }),
+            ObjectKind::Text => json!({
+                "Name": "texte",
+                "UiLabel": { "text": "Bonjour", "position": [40, 40], "size": 32 },
+            }),
+            ObjectKind::Light => json!({
+                "Name": "lumière",
+                "Transform3d": place,
+                "PointLight": {},
+            }),
+        };
+        let serde_json::Value::Object(map) = components else {
+            return;
+        };
+        if let Some(out) = self.execute(Command::CreateEntity {
+            id: None,
+            components: map.into_iter().collect(),
+            scene_order: None,
+        }) {
+            self.selected = out.entity;
+        }
     }
 
     /// Crée une entité vide nommée, la sélectionne.
@@ -528,21 +606,56 @@ impl EditorState {
                 self.scene_path = Some(path);
                 self.mark_saved();
                 self.discard_autosave();
+                // Phase 157 : le projet porte la version du moteur qui l'a enregistré.
+                if let Ok(file) = self.project_file()
+                    && let Err(e) = se_build::upgrade::stamp(&file)
+                {
+                    self.say(Severity::Warn, e.to_string());
+                }
             }
             Err(e) => self.say(Severity::Error, e.to_string()),
         }
     }
 
-    /// Nouvelle scène : `scenes/empty.sescene` si elle existe, sans fichier associé.
-    pub fn new_scene(&mut self) {
-        self.stop();
-        let path = self.assets_root.join("scenes/empty.sescene");
-        if path.exists() {
-            self.open_scene(&path);
+    /// Fichier `.seproj` du projet ouvert (phase 157).
+    ///
+    /// # Errors
+    /// Aucun projet, ou plusieurs dans le même dossier.
+    pub fn project_file(&self) -> Result<PathBuf, String> {
+        if let Some(project) = &self.project {
+            return Ok(project.file.clone());
         }
-        self.autosave_offer = None;
-        self.scene_path = None;
-        self.mark_saved();
+        let dir = self
+            .assets_root
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        se_build::upgrade::find_project(dir, None).map_err(|e| e.to_string())
+    }
+
+    /// Mise à jour proposée pour le projet ouvert (phase 157), sans rien écrire.
+    ///
+    /// # Errors
+    /// Projet absent ou illisible.
+    pub fn upgrade_plan(&self) -> Result<se_build::upgrade::UpgradePlan, String> {
+        let file = self.project_file()?;
+        se_build::upgrade::plan(&file).map_err(|e| e.to_string())
+    }
+
+    /// À l'ouverture : prévient si le projet vient d'une autre version du moteur (phase 157).
+    pub fn announce_compat(&mut self) {
+        if self.project_file().is_err() {
+            return;
+        }
+        match self.upgrade_plan() {
+            Ok(plan) if plan.newer => self.say(Severity::Error, plan.summary()),
+            Ok(plan) if !plan.is_empty() || !plan.manual.is_empty() => {
+                let text = format!("{} — Fichier > Mettre à jour le projet…", plan.summary());
+                self.say(Severity::Info, text);
+            }
+            Ok(_) => {}
+            Err(e) => self.say(Severity::Warn, e),
+        }
     }
 
     /// `true` si la scène a été modifiée depuis son ouverture ou son dernier enregistrement.
@@ -693,7 +806,13 @@ impl EditorState {
             self.take_snapshot();
         }
         self.run.paused = true;
-        self.game_io.before_ticks(&mut self.engine.world);
+        let step = self
+            .engine
+            .world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.05, |s| s.0);
+        let elapsed = Duration::from_secs_f32(step * n as f32);
+        self.game_io.before_ticks(&mut self.engine.world, elapsed);
         self.engine.run_ticks(n);
         self.game_io.after_ticks(&mut self.engine.world);
         self.flush_game_messages();
@@ -758,7 +877,7 @@ impl EditorState {
                 // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
                 self.take_snapshot();
             }
-            self.game_io.before_ticks(&mut self.engine.world);
+            self.game_io.before_ticks(&mut self.engine.world, elapsed);
             self.engine.advance(elapsed);
             self.game_io.after_ticks(&mut self.engine.world);
         }
@@ -769,7 +888,9 @@ impl EditorState {
         self.collect_script_logs();
         self.collect_build_result();
         self.collect_deploy_result();
+        self.multiplayer_frame();
         self.autosave_tick();
+        self.update_tutorial();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
