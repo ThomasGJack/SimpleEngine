@@ -1689,6 +1689,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
 | Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée par un rayon matériel | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
+| Reflets des surfaces lisses | Tracés à pleine résolution en « haut » (rugosité sous 0,4), environ 180 Mo de plus en 1080p | À demi-résolution, une carrosserie en mouvement se couvre de taches |
+| Suivi d'un reflet | Recherche de l'endroit qui montrait le même point, avec la courbure et la vitesse | La distance du point reflété ne suffit que pour un miroir plat |
+| Ombre d'un relief simplifié | Départ du rayon décollé de l'écart toléré entre les deux niveaux de détail | Les rayons voient le modèle complet, l'écran le modèle simplifié |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
 
@@ -2154,3 +2157,12 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Ce qui n'y passe pas | Objets animés par des os, à formes mélangées, découpés, teintés transparents, ou à shader de matériau | Leur profondeur ou leurs pixels dépendent du dessin complet |
 | Verre (Vitrail) | Un carré de 2 × 2 pixels entièrement caché est jeté avant le calcul de la lumière | Le test se faisait après. Jeter par carré entier garde les dérivées, donc la même image |
 | Rayon d'ombre | Objets opaques et transparents cherchés ensemble ; le détail n'est demandé que si le premier obstacle est du verre | Une surface au soleil, le cas courant, coûte un parcours au lieu de deux |
+## CI finale plus courte — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Tests chronométrés | Passage à part, en dernier ; plusieurs à la fois, deux cœurs réservés chacun ; les plus lourds restent seuls | 634 s un par un, 156 s par quatre : ils attendent l'horloge. Le PC n'a besoin d'être au calme que pour eux |
+| Test raté pendant la CI | Rejoué une fois, seul ; rouge s'il rate encore, avertissement visible s'il réussit ; pas de seconde chance au-delà de dix ratés | Un test gêné par ses voisins coûtait 30 minutes de CI ; l'avertissement garde la trace d'un défaut intermittent |
+| Seuils de ces tests | Inchangés | Aller plus vite ne doit pas laisser passer une régression |
+| Cache des builds de distribution et Android | Écrit par `main` à chaque fusion, dépendances seulement | Une PR ne voit pas le cache d'une autre PR : tout était recompilé à chaque lot |
+| Serveur dédié OVH | Pas de machine d'exécution dessus pour l'instant | Linux sans carte graphique : il ne remplace ni les tests Windows ni ceux de la RTX, et il héberge des services en ligne |

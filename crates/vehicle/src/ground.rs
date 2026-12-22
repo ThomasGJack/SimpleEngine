@@ -276,13 +276,41 @@ impl Ground for SimpleGround {
 
 /// Sol partagé du monde (ressource ECS) : le même côté serveur et côté client.
 #[derive(Resource, Clone)]
-pub struct GroundResource(pub Arc<dyn Ground>);
+pub struct GroundResource {
+    /// Le sol.
+    pub ground: Arc<dyn Ground>,
+    /// Entité qui l'a apporté (course, ville) : le sol disparaît avec elle.
+    pub owner: Option<bevy_ecs::entity::Entity>,
+}
 
 impl GroundResource {
     /// Enveloppe un sol.
     #[must_use]
     pub fn new(ground: impl Ground + 'static) -> Self {
-        Self(Arc::new(ground))
+        Self {
+            ground: Arc::new(ground),
+            owner: None,
+        }
+    }
+
+    /// Le même sol, qui disparaît avec `owner`.
+    #[must_use]
+    pub fn owned_by(self, owner: bevy_ecs::entity::Entity) -> Self {
+        Self {
+            owner: Some(owner),
+            ..self
+        }
+    }
+
+    /// Sol de repli de `world`. Plat par défaut, et quand l'entité qui l'avait apporté n'est
+    /// plus là : une scène vidée ne garde pas le relief de la course d'avant.
+    #[must_use]
+    pub fn of(world: &bevy_ecs::world::World) -> Self {
+        world
+            .get_resource::<Self>()
+            .filter(|g| g.owner.is_none_or(|e| world.get_entity(e).is_ok()))
+            .cloned()
+            .unwrap_or_default()
     }
 }
 
@@ -403,8 +431,11 @@ mod tests {
         })
         .expect("arche");
         let ground = GroundResource::new(se_terrain::ReliefView::new(std::sync::Arc::new(r), 0.0));
-        assert!(ground.0.height(0.0, 0.0).abs() < 0.1, "route sous l'arche");
-        assert_eq!(water_depth(ground.0.as_ref(), 0.0, 0.0), 0.0);
+        assert!(
+            ground.ground.height(0.0, 0.0).abs() < 0.1,
+            "route sous l'arche"
+        );
+        assert_eq!(water_depth(ground.ground.as_ref(), 0.0, 0.0), 0.0);
     }
 
     #[test]
