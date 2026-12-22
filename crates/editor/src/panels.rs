@@ -34,6 +34,7 @@ mod pixel;
 mod profiler;
 mod smoke_fire;
 mod talk;
+mod wind;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
@@ -481,7 +482,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 23] = [
+const ENGINE_COMPONENTS: [&str; 26] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -501,8 +502,10 @@ const ENGINE_COMPONENTS: [&str; 23] = [
     "Parent",
     "Party",
     "Rubble",
+    "RubbleShards",
     "Seated",
     "Seats",
+    "SoftShape",
     "Terrain",
     "WetFilm",
 ];
@@ -551,6 +554,9 @@ fn default_component(name: &str) -> Value {
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
         "Script" => json!({"path": "nouveau.luau"}),
         "Shop" => json!({"entries": []}),
+        "SoftBody" => {
+            json!({"shape": {"box": {"half_extents": [0.4, 0.4, 0.4]}}, "young": 0.05, "density": 200})
+        }
         "Sprite" => json!({"image": client::view::BUILTIN_WHITE}),
         "SpriteAnimation" => json!({"anim": "images/animation.seanim"}),
         "Stroll" => json!({"center": [0, 0], "radius": [5, 5], "speed": 1.4}),
@@ -1359,6 +1365,17 @@ impl EditorUi {
             {
                 state.build_web();
             }
+            if ui
+                .add_enabled(!building, egui::Button::new("Build Android"))
+                .on_hover_text(
+                    "Application pour téléphone et tablette : un fichier .apk signé dans \
+                     dist/android, à ouvrir sur le téléphone pour l'installer. Commandes \
+                     tactiles : assets/touch.toml, sinon les boutons de manette du jeu",
+                )
+                .clicked()
+            {
+                state.build_android();
+            }
             let deploying = state
                 .deploy_status()
                 .is_some_and(|s| s.phase == se_deploy::DeployPhase::Running);
@@ -1861,8 +1878,9 @@ impl Viewer<'_> {
                     create = Some(ObjectKind::Light);
                 }
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
-                let breakable = (empty || is_3d) && self.destruction_create_ui(ui);
-                if liquid || breakable || create.is_some() {
+                let broken = (empty || is_3d) && self.destruction_create_ui(ui);
+                let wind = (empty || is_3d) && self.wind_create_ui(ui);
+                if liquid || broken || wind || create.is_some() {
                     ui.close();
                 }
             });
@@ -2122,6 +2140,7 @@ impl Viewer<'_> {
         self.liquid_ui(ui, id, entity);
         self.heat_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
+        self.wind_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {

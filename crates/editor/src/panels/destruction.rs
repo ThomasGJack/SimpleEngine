@@ -24,33 +24,30 @@ const KINDS: [(&str, ObjectKind); 6] = [
 ];
 
 impl Viewer<'_> {
-    /// Entrées du menu de création de la hiérarchie ; `true` si l'une est choisie.
+    /// Entrées du menu « Autre » de la hiérarchie ; `true` si l'une est choisie.
     pub(super) fn destruction_create_ui(&mut self, ui: &mut Ui) -> bool {
         let mut plan = None;
-        ui.horizontal(|ui| {
-            ui.menu_button("+ Objet cassable", |ui| {
-                for (label, kind) in KINDS {
-                    if ui.button(label).clicked() {
-                        plan = Some(self.object_plan(ObjectRequest {
-                            kind: Some(kind),
-                            ..ObjectRequest::default()
-                        }));
-                        ui.close();
-                    }
+        ui.menu_button("Objet cassable", |ui| {
+            for (label, kind) in KINDS {
+                if ui.button(label).clicked() {
+                    plan = Some(self.object_plan(ObjectRequest {
+                        kind: Some(kind),
+                        ..ObjectRequest::default()
+                    }));
                 }
-            });
-            if ui.button("+ Objet mou").clicked() {
-                plan = Some(self.soft_plan(SoftRequest {
-                    young: Some(0.05),
-                    ..SoftRequest::default()
-                }));
             }
         });
-        let chosen = plan.is_some();
-        if let Some(plan) = plan {
-            self.run_destruction(plan);
+        if ui.button("Objet mou").clicked() {
+            plan = Some(self.soft_plan(SoftRequest {
+                young: Some(0.05),
+                ..SoftRequest::default()
+            }));
         }
-        chosen
+        let Some(plan) = plan else {
+            return false;
+        };
+        self.run_destruction(plan);
+        true
     }
 
     fn object_plan(&mut self, request: ObjectRequest) -> Result<Plan, String> {

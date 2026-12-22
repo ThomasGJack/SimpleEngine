@@ -214,6 +214,7 @@ pub(crate) fn heat_volumes(world: &mut World, wind: Vec3, time: f32) -> Vec<Volu
         return Vec::new();
     }
     hearths.sort_by(|a, b| b.power.total_cmp(&a.power).then(a.key.cmp(&b.key)));
+    let field = world.get_resource::<se_wind::WindField>().cloned();
     let mut shown = shown.unwrap_or_default().0;
     let mut fires: Vec<Hearth> = Vec::new();
     for h in hearths {
@@ -247,6 +248,10 @@ pub(crate) fn heat_volumes(world: &mut World, wind: Vec3, time: f32) -> Vec<Volu
             .filter(|(r, s)| fits(*r, radius) && fits(s[1], size[1]) && fits(s[0], size[0]));
         // De la marge pour grandir.
         let (radius, size) = kept.unwrap_or((radius * 1.2, size.map(|s| s * 1.3)));
+        // Le vent du lieu : une flamme à l'abri d'un mur monte droit.
+        let wind = field
+            .as_ref()
+            .map_or(wind, |w| w.mean_at(f.position + Vec3::Y * 2.0));
         (fire.radius, fire.size) = (Some(radius), Some(size));
         if let Some(system) = volume_system((f.key, f.position), &fire, (0.0, None), wind) {
             shown.insert(f.key, (system, None));

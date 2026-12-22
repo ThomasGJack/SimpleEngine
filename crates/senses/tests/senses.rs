@@ -532,3 +532,48 @@ fn a_hill_hides_and_flat_ground_does_not() {
         }
     }
 }
+
+/// Phase 130 : une caisse qui tombe s'entend sans aucun réglage, et la matière compte.
+#[test]
+fn a_guard_hears_a_crate_fall_on_metal_without_any_setting() {
+    let level = |floor: &str| {
+        let mut e = engine();
+        let real = |id: &str| se_ecs::RealMaterial {
+            material: id.to_owned(),
+            finish: "raw".to_owned(),
+            wet: false,
+        };
+        let ground = wall(
+            &mut e,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(20.0, 0.05, 20.0),
+        );
+        e.world.entity_mut(ground).insert(real(floor));
+        // Dans son dos : il ne la voit pas.
+        let who = guard(&mut e, Senses::default());
+        let shape = ColliderShape3d::Box {
+            half_extents: Vec3::splat(0.25),
+        };
+        e.world.spawn((
+            at(Vec3::new(0.0, 1.5, 8.0)),
+            Collider3d {
+                density: 130.0,
+                ..Collider3d::new(shape)
+            },
+            RigidBody3d::new(BodyKind::Dynamic),
+            real("oak"),
+        ));
+        run(&mut e, 40);
+        let heard = mind(&e, who);
+        assert!(
+            events(&e).contains(&SenseEvent::Hear),
+            "sur {floor} : {heard:?}"
+        );
+        e.world
+            .resource::<se_command::Noises>()
+            .recent()
+            .map(|n| n.loudness)
+            .fold(0.0, f32::max)
+    };
+    assert!(level("steel") > level("rubber_floor") + 3.0);
+}

@@ -94,8 +94,8 @@ pub use three::{
     Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId, ShadingModel,
     ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StereoEye,
     StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
-    TankLayer, TankSurface, Tonemap, Vertex3d, Vignette, WaterSurface, heat_glow, sky_radiance_cpu,
-    sun_transmittance,
+    TankLayer, TankSurface, Tonemap, Vertex3d, Vignette, WaterSurface, WindMap, heat_glow,
+    sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
