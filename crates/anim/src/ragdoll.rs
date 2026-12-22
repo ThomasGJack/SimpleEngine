@@ -33,10 +33,7 @@ pub struct Ragdoll {
     #[serde(default)]
     pub previous: Vec<[f32; 3]>,
     /// Point du monde d'où sont mesurées ces positions, fixé au déclenchement (calculé).
-    #[serde(
-        default,
-        skip_serializing_if = "crate::active_ragdoll::is_center"
-    )]
+    #[serde(default, skip_serializing_if = "crate::active_ragdoll::is_center")]
     pub origin: DVec3,
 }
 

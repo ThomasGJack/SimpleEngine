@@ -280,12 +280,7 @@ fn hand_goal(
 }
 
 /// Point que regarde `look`.
-fn gaze_goal(
-    world: &World,
-    look: &LookAt,
-    target: Option<Entity>,
-    origin: DVec3,
-) -> Option<Vec3> {
+fn gaze_goal(world: &World, look: &LookAt, target: Option<Entity>, origin: DVec3) -> Option<Vec3> {
     if look.target.is_none() {
         return look.point.map(|p| (p.as_dvec3() - origin).as_vec3());
     }
@@ -410,7 +405,8 @@ fn advance_body(
             hand.target = Some(target);
             hand.entity = targets[i];
             if changed && hand.weight.value > 0.05 {
-                if let (Some(old), Some((new, _))) = (before, hand_goal(world, hand, None, origin)) {
+                if let (Some(old), Some((new, _))) = (before, hand_goal(world, hand, None, origin))
+                {
                     let jump = inverse.transform_vector3(old - new);
                     for (axis, spring) in hand.slide.iter_mut().enumerate() {
                         spring.value += jump[axis];
@@ -773,13 +769,8 @@ pub fn held_transforms(world: &mut World, alpha: f32) -> HashMap<Entity, Transfo
         let Some(root) = shown_transform(world, parent, Some(alpha)) else {
             continue;
         };
-        let Some(frame) = socket_frame(
-            world,
-            parent,
-            &socket.bone,
-            alpha * step,
-            Some(root),
-        ) else {
+        let Some(frame) = socket_frame(world, parent, &socket.bone, alpha * step, Some(root))
+        else {
             continue;
         };
         let hand = se_ecs::LocalTransform::D3(root).compose(&se_ecs::LocalTransform::D3(frame));

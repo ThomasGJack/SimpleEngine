@@ -205,7 +205,8 @@ pub fn evaluate_entity(
         globals
     };
     if let Some(rag) = entity.get::<Ragdoll>().filter(|r| r.active)
-        && let Some(globals) = ragdoll::globals(rag, &skeleton, place.seen_from(rag.origin).matrix())
+        && let Some(globals) =
+            ragdoll::globals(rag, &skeleton, place.seen_from(rag.origin).matrix())
     {
         return Some(PoseResult {
             skeleton,
@@ -221,7 +222,15 @@ pub fn evaluate_entity(
         interaction::apply_hand_ik(&i, &skeleton, &mut pose, root, origin);
     }
     if let Some(body) = entity.get::<BodyState>() {
-        apply_body(world, body, &skeleton, &mut pose, (origin, root), extra, alpha);
+        apply_body(
+            world,
+            body,
+            &skeleton,
+            &mut pose,
+            (origin, root),
+            extra,
+            alpha,
+        );
     }
     if let Some(allure) = entity.get::<Allure>() {
         let clips = |name: &str| assets.clip(&model.model, name).ok();
@@ -233,7 +242,8 @@ pub fn evaluate_entity(
     let mut globals = pose.globals(&skeleton, root);
     // Ragdoll actif (phase 33 bis) : pose physique mélangée à l'animation.
     if let Some(rag) = entity.get::<ActiveRagdoll>().filter(|r| r.drives_pose())
-        && let Some(mixed) = active_ragdoll::globals(rag, &skeleton, &bring(globals.clone(), origin, rag.origin))
+        && let Some(mixed) =
+            active_ragdoll::globals(rag, &skeleton, &bring(globals.clone(), origin, rag.origin))
     {
         globals = bring(mixed, rag.origin, origin);
     }

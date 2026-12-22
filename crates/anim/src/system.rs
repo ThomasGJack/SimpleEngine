@@ -31,7 +31,9 @@ use crate::allure::{self, Allure, AllureRoots, MotionDbCache, RootState, StepCon
 use crate::assets::AnimAssets;
 use crate::emote::{Emote, EmoteClock};
 use crate::eval::base_pose;
-use crate::foot_ik::{self, FlatGround, FootIk, GroundFrom, GroundProvider, GroundQuery, WorldGround};
+use crate::foot_ik::{
+    self, FlatGround, FootIk, GroundFrom, GroundProvider, GroundQuery, WorldGround,
+};
 use crate::graph::AnimGraph;
 use crate::interaction::{Interaction, step_interactions, sync_interaction_clock};
 use crate::ragdoll::{self, Ragdoll};
@@ -291,7 +293,9 @@ fn step_allure(world: &mut World, tick: u64, dt: f32) {
             let mut next = allure.clone();
             let shift = |locks: &mut [Option<[f32; 3]>; 2], by: DVec3| {
                 for lock in locks.iter_mut().flatten() {
-                    *lock = (glam::Vec3::from(*lock).as_dvec3() + by).as_vec3().to_array();
+                    *lock = (glam::Vec3::from(*lock).as_dvec3() + by)
+                        .as_vec3()
+                        .to_array();
                 }
             };
             shift(&mut next.locks, -origin);

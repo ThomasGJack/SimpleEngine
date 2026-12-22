@@ -310,13 +310,7 @@ pub fn update(
 
 /// Applique l'IK des pieds à `pose` (bassin abaissé, jambes vers les cibles de l'état). `root` est
 /// mesurée depuis `origin`.
-pub fn apply(
-    fik: &FootIk,
-    skeleton: &Skeleton,
-    pose: &mut LocalPose,
-    root: Mat4,
-    origin: DVec3,
-) {
+pub fn apply(fik: &FootIk, skeleton: &Skeleton, pose: &mut LocalPose, root: Mat4, origin: DVec3) {
     if !fik.enabled {
         return;
     }
@@ -437,7 +431,15 @@ mod tests {
         let base = LocalPose::rest(&s);
         let mut fik = FootIk::default();
         let ground = FlatGround(0.0);
-        update(&mut fik, &s, &base, Mat4::IDENTITY, &ground, 0.05, DVec3::ZERO);
+        update(
+            &mut fik,
+            &s,
+            &base,
+            Mat4::IDENTITY,
+            &ground,
+            0.05,
+            DVec3::ZERO,
+        );
         let lock = fik.feet[0].lock.unwrap();
         // Le corps avance de 20 cm, l'animation ne bouge pas (pied « immobile » en repère
         // modèle) : le verrou reste, la cheville finale aussi.
