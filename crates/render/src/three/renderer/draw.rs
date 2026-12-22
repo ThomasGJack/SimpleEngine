@@ -656,6 +656,11 @@ impl Renderer3d {
                         size,
                         settings: settings.sky,
                         view: frame.stereo.map_or(self.split.0, |s| usize::from(s.second)),
+                        mirror: LiquidRenderer::mirrors_sky(
+                            main_view_proj,
+                            frame.camera.position,
+                            frame.water,
+                        ),
                     },
                 );
                 self.timer.mark(encoder, "nuages (Voûte)");

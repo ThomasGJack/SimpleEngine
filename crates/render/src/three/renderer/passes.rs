@@ -635,7 +635,11 @@ impl Renderer3d {
             liquid.draw(
                 gpu,
                 encoder,
-                (self.nature.shared().1, self.clouds.shared().1),
+                (
+                    self.nature.shared().1,
+                    self.clouds.shared().1,
+                    &self.vault.mirror(),
+                ),
                 item,
                 &LiquidTargets {
                     depth: &targets.depth,

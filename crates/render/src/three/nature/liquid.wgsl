@@ -40,6 +40,12 @@ struct Liquid {
 @group(2) @binding(3) var tables: texture_2d<f32>;
 // Sillage de Kelvin : hauteur, pente vers l'arrière, pente de côté.
 @group(2) @binding(4) var wake_table: texture_2d_array<f32>;
+// Phase 106 : ciel reflété, préparé par la Voûte (`vault.eye.w` nul : pas préparé).
+@group(2) @binding(5) var<uniform> vault: Vault;
+@group(2) @binding(6) var air_r: texture_2d<f32>;
+@group(2) @binding(7) var air_m: texture_2d<f32>;
+@group(2) @binding(8) var mirror_layer: texture_2d<f32>;
+@group(2) @binding(9) var smooth_edge: sampler;
 
 // --- Lois ---------------------------------------------------------------------------------
 
@@ -132,9 +138,22 @@ fn environment(dir: vec3<f32>) -> vec3<f32> {
     if nature.ambient.w < 0.5 {
         return nature.fog_color.rgb;
     }
-    if cloud_data.toward.w > 0.5 {
+    let ro = vec3<f32>(nature.camera.x, 0.0, nature.camera.z);
+    let living = cloud_data.toward.w > 0.5;
+    let clip = vault.view_proj * vec4<f32>(dir, 0.0);
+    if vault.eye.w > 0.5 && all(abs(clip.xy) < vec2<f32>(clip.w)) {
+        // Nuages déjà calculés dans cette direction ; le reste du ciel l'est au pixel près.
+        let c = textureSampleLevel(mirror_layer, smooth_edge, to_uv(clip), 0.0);
+        let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
+        if !living {
+            return max(sky_over(dir, 60.0, table_air(dir), clouds), vec3<f32>(0.0));
+        }
+        let air = (table_air(dir) + night_air()) * (1.0 - nature.origin.w);
+        let clear = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        return max(behind_clouds(in_world(ro), dir, air, clear, true) * clouds.a + clouds.rgb, vec3<f32>(0.0));
+    }
+    if living {
         // Les vaguelettes brouillent le reflet : moins de pas suffisent.
-        let ro = vec3<f32>(nature.camera.x, 0.0, nature.camera.z);
         return max(living_sky(ro, dir, 0.5, true, 40.0), vec3<f32>(0.0));
     }
     return max(sky_radiance(dir), vec3<f32>(0.0));
