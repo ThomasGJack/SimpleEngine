@@ -8,8 +8,10 @@ mod save;
 mod sheet;
 mod silt;
 mod step;
+#[cfg(feature = "net")]
 pub mod stream;
 mod wake;
+#[cfg(feature = "net")]
 mod wire;
 
 pub(crate) use field::step_flows;

@@ -15,6 +15,9 @@
 //! s'enroule ; un seul liquide par étendue ; les liquides d'une cuve se superposent sans se
 //! mélanger ; la tension de surface ne retient pas les gouttes à la sortie d'un tube.
 
+// Sans envoi aux joueurs, ce qui prépare et relit les trames ne sert pas.
+#![cfg_attr(not(feature = "net"), allow(dead_code))]
+
 mod authoring;
 mod body;
 mod drops;
@@ -53,9 +56,11 @@ pub use authoring::{
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
 pub use drops::{Droplet, LiquidDrops, MAX_DROPS};
+#[cfg(feature = "net")]
+pub use flow::stream;
 pub use flow::{
     Carrying, Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger,
-    MAX_SIDE, PATCH_SIDE, Patch, PatchKey, SOILS, SiltVolumes, Soil, Swell, Wet, carrying, stream,
+    MAX_SIDE, PATCH_SIDE, Patch, PatchKey, SOILS, SiltVolumes, Soil, Swell, Wet, carrying,
 };
 pub use flow_authoring::{
     EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest,
