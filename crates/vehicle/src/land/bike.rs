@@ -538,19 +538,23 @@ fn substep(p: &BikeParams, n: &mut BikeState, input: &BikeInput, road: &Road<'_>
     let tilt = base.dot(side).atan2(tall);
     let tilt_rate = -omega.dot(flat);
     let limit = p.max_lean.min((0.93 * road.tyre.mu).atan());
-    let v2 = speed * speed;
-    let tightest = (v2 * p.max_steer.tan() / (p.wheelbase * GRAVITY)).atan();
+    // Au pas, il garde du guidon pour se redresser, et s'y prend avant quand il freine :
+    // sinon il tombe en s'arrêtant.
+    let soon = (speed.abs() - 3.0 * input.front_brake.max(input.rear_brake).min(1.0)).max(0.0);
+    let v2 = soon * soon;
+    let tightest = (0.6 * v2 * p.max_steer.tan() / (p.wheelbase * GRAVITY)).atan();
     let goal = input.lean.clamp(-limit, limit).clamp(-tightest, tightest);
     let reach = tall + p.gyration[2] * p.gyration[2] / tall;
     let w = p.reflex;
     let push = GRAVITY * tilt.sin() + reach * (w * w * (tilt - goal) + 1.8 * w * tilt_rate);
     let push = push / tilt.cos().max(0.3);
     // Lacet qui donnerait cette accélération, moins la part que le vent annule, corrigé du
-    // glissement des pneus.
+    // glissement des pneus. Au freinage l'arrière se déleste et la moto louvoie à haute
+    // vitesse : il contre-braque franchement.
     let quick = speed.max(1.0);
     let turn = (push - crosswind(p, road.wind, n.velocity, side) / mass) / quick;
     let steer = (p.wheelbase * turn / quick).atan()
-        + 0.35 * (turn - omega.dot(road.normal)) * p.wheelbase / quick;
+        + 2.0 * (turn - omega.dot(road.normal)) * p.wheelbase / quick;
     if !n.fallen {
         let steer = steer.clamp(-p.max_steer, p.max_steer);
         n.steer += (steer - n.steer).clamp(-7.0 * h, 7.0 * h);
@@ -617,9 +621,20 @@ fn substep(p: &BikeParams, n: &mut BikeState, input: &BikeInput, road: &Road<'_>
             pedal.clamp(0.0, 1.0) * p.brakes[i] * radius + road.tyre.rolling * load[i] * radius;
         let free = next;
         next -= (h * brake / inertia).min(next.abs()).copysign(next);
+        // Penché, ou sur le point de l'être, le pneu garde de quoi tenir le virage. Sans cela
+        // l'arrière chasse et la moto se couche.
+        let lean = tilt.abs().max(goal.abs());
+        let left = (1.0 - lean.tan() / road.tyre.mu).clamp(0.1, 1.0);
         if p.abs && pedal > 0.0 && v_long > 1.5 {
-            let floor = (v_long - 0.9 * road.tyre.peak_ratio * base) / radius;
+            // ABS de virage. L'arrière est délesté, et rien ne rattrape une moto qui chasse.
+            let left = left.powi(if i == 0 { 2 } else { 4 });
+            let floor = (v_long - 0.9 * left * road.tyre.peak_ratio * base) / radius;
             next = next.max(floor.min(free));
+        }
+        if p.wheelie_control && !input.wheelie && engine > 0.0 && v_long > 1.5 {
+            // Antipatinage de virage.
+            let ceiling = (v_long + 0.9 * left * road.tyre.peak_ratio * base) / radius;
+            next = next.min(ceiling.max(wheel));
         }
         // Effort à la vitesse finale de la roue.
         let long = f.long + f.stiffness * (next - wheel) * radius / base;
