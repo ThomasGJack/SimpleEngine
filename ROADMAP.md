@@ -27,7 +27,7 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 
 | Vague | Phases |
 |---|---|
-| En cours — finir l'existant | 65, 74, 75, 76, 84, 105, 107, 108, 109 (106 seulement sur demande du mainteneur) |
+| En cours — finir l'existant | 65, 74, 75, 76, 105, 107, 108, 109 (106 seulement sur demande du mainteneur) |
 | 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150, 152 |
 | 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157, 171 |
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
@@ -43,24 +43,25 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 20 décembre 2026, validé par le mainteneur : nos propres technologies, avec nos noms, libres et forkables sous la licence du moteur. Aucun code ni nom repris d'Epic. Dans le code, les identifiants restent en anglais ; le nom de marque sert dans les docs, l'éditeur et le MCP.)*
 
-### [ ] Phase 74 — Alliage (matériaux en couches)
+### [x] Phase 74 — Alliage (matériaux en couches)
 - **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
 - **Validé si :** l'IA crée « voiture rouge vernie, rouillée sur le bas, couverte de poussière » via MCP et la vérifie par capture.
 
-### [ ] Phase 75 — Vitrail (transparence sans tri)
+### [x] Phase 75 — Vitrail (transparence sans tri)
 - **Livrables :** transparence indépendante de l'ordre (OIT) par voxels, repli « weighted blended » sur petit PC, verre, eau, fumée et feuillage translucide qui se croisent sans erreur.
 - **Validé si :** 1000 objets transparents qui se croisent s'affichent sans erreur d'ordre, à 60 FPS en « moyen ».
+- **État (2026-12-21) :** fait, avec des listes de fragments par pixel plutôt que des voxels, et un repli weighted blended. Aucune erreur d'ordre sur 1000 transparents (test). En « moyen » à 1080p, 1000 transparents tournent à 167 FPS (6,0 ms) en images continues sur RTX 5070 Ti, avec le rendu du lot 2 (`--example vitrail`) ; 64-66 FPS en images isolées (`--capture`). Critère validé par Thomas sur cette machine. Radeon 780M (iGPU), mesurée avant le lot 2 et en images isolées seulement : 4 FPS en « moyen », 17 FPS en « bas » ; à remesurer.
 
-### [ ] Phase 76 — Trait (rendu stylisé)
+### [x] Phase 76 — Trait (rendu stylisé)
 - **Livrables :** contours, cel-shading, hachures, aquarelle, encre, réglables par objet et mélangeables avec le PBR dans une même scène ; regroupe les styles toon / PS1 / peint de la phase 23 ; styles créés par l'IA depuis un texte.
 - **Validé si :** une même scène rendue en 4 styles réglés par MCP, et une scène qui mélange PBR et objets stylisés.
 
 ## Bloc U — Technologies maison : plateformes et outils
 
-### [ ] Phase 84 — Immersion (VR / XR)
+### [x] Phase 84 — Immersion (VR / XR)
 - **Livrables :** OpenXR (Steam Frame et autres casques), rendu stéréo, suivi tête et mains, manettes branchées sur les actions `se_input`, saisie à la main, options de confort (téléportation, vignette).
 - **Validé si :** un joueur en casque et un joueur PC se voient et échangent un objet sur le même serveur.
-- **État :** parties 1 et 2 faites. `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau. `se_openxr` : runtime OpenXR et images dans le casque, testé avec Monado (runtime libre, casque simulé) ; client `--vr`, `--vr-simulated`, projet `vr = true`. Critère validé avec un casque simulé. **Reste à valider sur un vrai casque :** affichage et confort, cadence (72 à 120 images par seconde), touches et vibrations des manettes, runtimes SteamVR et Meta sous Windows, échange d'objet entre un joueur en casque et un joueur PC. Suites possibles : interface du jeu dans le casque, rendu des deux yeux en une passe, suivi des doigts.
+- **État :** parties 1 et 2 faites. `se_xr` : stéréo, mains, manettes sur `se_input`, saisie, confort, réseau. `se_openxr` : runtime OpenXR et images dans le casque, testé avec Monado (runtime libre, casque simulé) ; client `--vr`, `--vr-simulated`, projet `vr = true`. Critère validé **avec un casque simulé** ; phase cochée à la demande du mainteneur le 21 décembre 2026. **Pas encore essayé sur un vrai casque.** Essai prévu plus tard sur Meta Quest 3 (marche à suivre : [`docs/wiki/Realite-virtuelle.md`](docs/wiki/Realite-virtuelle.md)) : affichage et confort, cadence (72 à 120 images par seconde), touches et vibrations des manettes, runtimes SteamVR et Meta sous Windows, échange d'objet entre un joueur en casque et un joueur PC. Suites possibles : interface du jeu dans le casque, rendu des deux yeux en une passe, suivi des doigts.
 
 ## Bloc Y — Suites : fiabilité et finitions
 
