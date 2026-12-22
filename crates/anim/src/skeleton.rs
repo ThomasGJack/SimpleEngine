@@ -4,7 +4,14 @@
 //! Phase 31 : déplacé de `se_render` (ré-exporté là-bas) pour être utilisable sans GPU
 //! (serveur, outils MCP) ; lecture directe d'un `.glb` avec [`load_skeleton_glb`].
 
+use std::path::Path;
+use std::sync::Arc;
+
 use glam::{Mat4, Quat, Vec3, Vec4};
+
+use crate::clip_store::{ChannelView, ClipKeys, GlbFile};
+use crate::compress::Rig;
+use crate::pose::{LocalPose, palette_of};
 
 /// Nœud de la hiérarchie du modèle (os ou objet), avec sa pose de repos.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,12 +79,27 @@ pub struct AnimationClip {
     pub name: String,
     /// Durée en secondes.
     pub duration: f32,
-    /// Courbes.
-    pub channels: Vec<AnimChannel>,
+    /// Courbes : modifiables, ou compressées et lues au premier usage (phase 126).
+    pub keys: ClipKeys,
     /// Événements de la timeline, triés par instant (phase 125).
     pub events: Vec<crate::action::ClipEvent>,
     /// Déplacement porté par le clip (phase 125).
     pub root: Option<crate::action::RootMotion>,
+}
+
+impl AnimationClip {
+    /// Courbes du clip, relues si elles sont compressées (outils ; le jeu passe par
+    /// [`crate::LocalPose::apply_clip`]).
+    #[must_use]
+    pub fn channels(&self) -> Vec<AnimChannel> {
+        self.keys.channels()
+    }
+
+    /// Compresse les courbes d'un clip fabriqué en mémoire pour `skeleton` : quatre fois moins
+    /// de mémoire au moins, pose à moins d'un millimètre de l'originale.
+    pub fn compress(&mut self, skeleton: &Skeleton) {
+        self.keys.compress(&Arc::new(Rig::of(skeleton)));
+    }
 }
 
 /// Squelette complet d'un modèle : nœuds, peaux, clips.
@@ -138,41 +160,71 @@ impl Skeleton {
     /// secondes, toutes peaux à la suite. Sans clip : pose de repos.
     /// `time` est ramené dans la durée du clip (en boucle si `looping`, sinon bloqué à la fin).
     pub fn sample_pose(&self, clip: Option<usize>, time: f32, looping: bool, out: &mut Vec<Mat4>) {
-        POSE_SAMPLES.with(|c| c.set(c.get() + 1));
-        let mut local: Vec<(Vec3, Quat, Vec3)> = self
-            .nodes
-            .iter()
-            .map(|n| (n.translation, n.rotation, n.scale))
-            .collect();
+        let start = out.len();
+        out.resize(start + self.joint_count(), Mat4::IDENTITY);
+        let job = PoseJob {
+            skeleton: self,
+            clip,
+            time,
+            looping,
+            start,
+        };
+        sample_poses(&[job], out);
+    }
+
+    fn pose_into(&self, clip: Option<usize>, time: f32, looping: bool, out: &mut [Mat4]) {
+        let mut local = LocalPose::rest(self);
         if let Some(clip) = clip.and_then(|i| self.clips.get(i)) {
-            let t = clip_time(time, clip.duration, looping);
-            for channel in &clip.channels {
-                let Some(node) = local.get_mut(channel.node) else {
-                    continue;
-                };
-                let Some(value) = channel.sample(t) else {
-                    continue;
-                };
-                match channel.property {
-                    AnimProperty::Translation => node.0 = value.truncate(),
-                    AnimProperty::Rotation => node.1 = Quat::from_vec4(value).normalize(),
-                    AnimProperty::Scale => node.2 = value.truncate(),
-                }
-            }
+            local.apply_clip(clip, time, looping);
         }
-        let mut world: Vec<Mat4> = Vec::with_capacity(self.nodes.len());
-        for (node, (t, r, s)) in self.nodes.iter().zip(local) {
-            let m = Mat4::from_scale_rotation_translation(s, r, t);
-            let parent = node.parent.and_then(|p| world.get(p)).copied();
-            world.push(parent.map_or(m, |p| p * m));
-        }
-        for skin in &self.skins {
-            for (joint, inverse_bind) in skin.joints.iter().zip(&skin.inverse_bind) {
-                let w = world.get(*joint).copied().unwrap_or(Mat4::IDENTITY);
-                out.push(w * *inverse_bind);
-            }
+        let globals = local.globals(self, Mat4::IDENTITY);
+        for (slot, bone) in out.iter_mut().zip(palette_of(self, &globals)) {
+            *slot = bone;
         }
     }
+}
+
+/// Une pose à calculer par [`sample_poses`].
+#[derive(Debug, Clone, Copy)]
+pub struct PoseJob<'a> {
+    /// Squelette.
+    pub skeleton: &'a Skeleton,
+    /// Clip (`None` : pose de repos).
+    pub clip: Option<usize>,
+    /// Instant (s).
+    pub time: f32,
+    /// Lecture en boucle.
+    pub looping: bool,
+    /// Place de la première matrice dans la palette ; il en faut
+    /// [`Skeleton::joint_count`].
+    pub start: usize,
+}
+
+/// Calcule les poses de `jobs`, rangées par `start` croissant et sans recouvrement, dans
+/// `palette`. Sur tous les cœurs (phase 126), avec le même résultat que l'une après l'autre.
+pub fn sample_poses(jobs: &[PoseJob<'_>], palette: &mut [Mat4]) {
+    POSE_SAMPLES.with(|c| c.set(c.get() + jobs.len() as u64));
+    let mut rest = palette;
+    let mut at = 0;
+    let mut work: Vec<(&PoseJob<'_>, &mut [Mat4])> = Vec::with_capacity(jobs.len());
+    for job in jobs {
+        let Some(skip) = job.start.checked_sub(at) else {
+            continue;
+        };
+        let count = job.skeleton.joint_count();
+        let Some((_, after)) = rest.split_at_mut_checked(skip) else {
+            break;
+        };
+        let Some((mine, after)) = after.split_at_mut_checked(count) else {
+            break;
+        };
+        work.push((job, mine));
+        rest = after;
+        at = job.start + count;
+    }
+    se_core::par_for_each_mut(&mut work, 8, |_, (job, out)| {
+        job.skeleton.pose_into(job.clip, job.time, job.looping, out);
+    });
 }
 
 /// Instant dans le clip : ramené dans `[0, duration]` (en boucle si `looping`, sinon bloqué
@@ -199,7 +251,7 @@ pub fn load_skeleton_glb(path: &std::path::Path) -> Result<Skeleton, crate::Anim
         reason,
     };
     let bytes = std::fs::read(path).map_err(|e| fail(e.to_string()))?;
-    skeleton_from_glb_bytes(&bytes).map_err(fail)
+    skeleton_of(&bytes, Some(path)).map_err(fail)
 }
 
 /// Comme [`load_skeleton_glb`], depuis le contenu du fichier.
@@ -207,7 +259,11 @@ pub fn load_skeleton_glb(path: &std::path::Path) -> Result<Skeleton, crate::Anim
 /// # Errors
 /// Texte lisible si le contenu n'est pas un glTF binaire valide.
 pub fn skeleton_from_glb_bytes(bytes: &[u8]) -> Result<Skeleton, String> {
-    let gltf = gltf::Gltf::from_slice(bytes)
+    skeleton_of(bytes, None)
+}
+
+fn skeleton_of(bytes: &[u8], path: Option<&Path>) -> Result<Skeleton, String> {
+    let gltf = crate::glb::open_glb(bytes)
         .map_err(|e| format!("{e} ; seul le glTF binaire (.glb) est accepté"))?;
     let blob = gltf.blob.as_deref().unwrap_or(&[]);
     let buffers: Vec<&[u8]> = gltf
@@ -221,7 +277,8 @@ pub fn skeleton_from_glb_bytes(bytes: &[u8]) -> Result<Skeleton, String> {
         .default_scene()
         .or_else(|| gltf.scenes().next())
         .ok_or_else(|| "le fichier ne contient aucune scène".to_owned())?;
-    Ok(read_skeleton(&gltf, &scene, &buffers).0)
+    let file = path.and_then(|p| GlbFile::new(p, bytes));
+    Ok(read_skeleton(&gltf, &scene, &buffers, file).0)
 }
 
 impl AnimChannel {
@@ -258,11 +315,68 @@ impl AnimChannel {
 
 /// Lit nœuds, peaux et clips d'un document glTF. Renvoie aussi, pour chaque nœud du fichier,
 /// son indice dans [`Skeleton::nodes`].
+///
+/// Avec `file` (le fichier d'où vient le document), les courbes des clips ne sont pas lues :
+/// elles le seront au premier usage (phase 126). Sinon elles sont compressées tout de suite.
 pub fn read_skeleton(
     gltf: &gltf::Gltf,
     scene: &gltf::Scene<'_>,
     buffers: &[&[u8]],
+    file: Option<GlbFile>,
 ) -> (Skeleton, Vec<Option<usize>>) {
+    let (mut skeleton, remap) = read_nodes(gltf, scene);
+    for skin in gltf.skins() {
+        let joints: Vec<usize> = skin
+            .joints()
+            .map(|j| remap.get(j.index()).copied().flatten().unwrap_or(0))
+            .collect();
+        let reader = skin.reader(|b| buffers.get(b.index()).copied());
+        let mut inverse_bind: Vec<Mat4> = reader
+            .read_inverse_bind_matrices()
+            .map(|m| m.map(|c| Mat4::from_cols_array_2d(&c)).collect())
+            .unwrap_or_default();
+        inverse_bind.resize(joints.len(), Mat4::IDENTITY);
+        skeleton.skins.push(SkinData {
+            joints,
+            inverse_bind,
+        });
+    }
+    let rig = Arc::new(Rig::of(&skeleton));
+    let file = file.map(Arc::new);
+    let animations: Vec<gltf::Animation<'_>> = gltf.animations().collect();
+    skeleton.clips = se_core::par_map(&animations, 1, |index, animation| {
+        let name = animation
+            .name()
+            .map_or_else(|| format!("animation {index}"), str::to_owned);
+        if let Some(file) = &file
+            && let Some((views, duration)) = clip_views(animation, &remap, buffers)
+        {
+            return AnimationClip {
+                keys: ClipKeys::on_demand(file, &rig, index, &name, views),
+                name,
+                duration,
+                ..AnimationClip::default()
+            };
+        }
+        let channels = read_channels(animation, &remap, buffers);
+        let duration = channels
+            .iter()
+            .filter_map(|c| c.times.last().copied())
+            .fold(0.0, f32::max);
+        let mut keys = ClipKeys::from(channels);
+        keys.compress(&rig);
+        AnimationClip {
+            name,
+            duration,
+            keys,
+            ..AnimationClip::default()
+        }
+    });
+    (skeleton, remap)
+}
+
+/// Hiérarchie des nœuds, parents d'abord.
+fn read_nodes(gltf: &gltf::Gltf, scene: &gltf::Scene<'_>) -> (Skeleton, Vec<Option<usize>>) {
     let mut skeleton = Skeleton::default();
     let mut remap: Vec<Option<usize>> = vec![None; gltf.nodes().len()];
     // Parcours en profondeur : les parents sont rangés avant leurs enfants.
@@ -288,87 +402,112 @@ pub fn read_skeleton(
         children.reverse();
         stack.extend(children);
     }
-    for skin in gltf.skins() {
-        let joints: Vec<usize> = skin
-            .joints()
-            .map(|j| remap.get(j.index()).copied().flatten().unwrap_or(0))
-            .collect();
-        let reader = skin.reader(|b| buffers.get(b.index()).copied());
-        let mut inverse_bind: Vec<Mat4> = reader
-            .read_inverse_bind_matrices()
-            .map(|m| m.map(|c| Mat4::from_cols_array_2d(&c)).collect())
-            .unwrap_or_default();
-        inverse_bind.resize(joints.len(), Mat4::IDENTITY);
-        skeleton.skins.push(SkinData {
-            joints,
-            inverse_bind,
-        });
-    }
-    for (index, animation) in gltf.animations().enumerate() {
-        let mut channels = Vec::new();
-        for channel in animation.channels() {
-            let Some(node) = remap
-                .get(channel.target().node().index())
-                .copied()
-                .flatten()
-            else {
-                continue;
-            };
-            let reader = channel.reader(|b| buffers.get(b.index()).copied());
-            let Some(inputs) = reader.read_inputs() else {
-                continue;
-            };
-            let times: Vec<f32> = inputs.collect();
-            use gltf::animation::util::ReadOutputs;
-            let (property, mut values): (AnimProperty, Vec<Vec4>) = match reader.read_outputs() {
-                Some(ReadOutputs::Translations(it)) => (
-                    AnimProperty::Translation,
-                    it.map(|v| Vec3::from(v).extend(0.0)).collect(),
-                ),
-                Some(ReadOutputs::Scales(it)) => (
-                    AnimProperty::Scale,
-                    it.map(|v| Vec3::from(v).extend(0.0)).collect(),
-                ),
-                Some(ReadOutputs::Rotations(it)) => (
-                    AnimProperty::Rotation,
-                    it.into_f32().map(Vec4::from).collect(),
-                ),
-                _ => continue,
-            };
-            let interpolation = match channel.sampler().interpolation() {
-                gltf::animation::Interpolation::Step => Interpolation::Step,
-                gltf::animation::Interpolation::Linear => Interpolation::Linear,
-                gltf::animation::Interpolation::CubicSpline => {
-                    // Triplets (tangente entrante, valeur, tangente sortante) : on garde la valeur.
-                    values = values.as_chunks::<3>().0.iter().map(|c| c[1]).collect();
-                    Interpolation::Linear
-                }
-            };
-            if times.is_empty() || values.len() < times.len() {
-                continue;
-            }
-            channels.push(AnimChannel {
-                node,
-                property,
-                interpolation,
-                times,
-                values,
-            });
-        }
-        let duration = channels
-            .iter()
-            .filter_map(|c| c.times.last().copied())
-            .fold(0.0, f32::max);
-        skeleton.clips.push(AnimationClip {
-            name: animation
-                .name()
-                .map_or_else(|| format!("animation {index}"), str::to_owned),
-            duration,
-            channels,
-            ..AnimationClip::default()
-        });
-    }
     (skeleton, remap)
+}
+
+/// Courbes d'origine de chaque clip d'un `.glb`, sans compression : pour les mesures et les
+/// outils qui comparent.
+///
+/// # Errors
+/// Texte lisible si le contenu n'est pas un glTF binaire valide.
+pub fn original_curves(bytes: &[u8]) -> Result<Vec<Vec<AnimChannel>>, String> {
+    let gltf = crate::glb::open_glb(bytes)?;
+    let scene = gltf
+        .default_scene()
+        .or_else(|| gltf.scenes().next())
+        .ok_or_else(|| "le fichier ne contient aucune scène".to_owned())?;
+    let blob = gltf.blob.as_deref().unwrap_or(&[]);
+    let (_, remap) = read_nodes(&gltf, &scene);
+    Ok(gltf
+        .animations()
+        .map(|a| read_channels(&a, &remap, &[blob]))
+        .collect())
+}
+
+/// Place des courbes de `animation` dans le fichier, et durée du clip. `None` : données que
+/// l'on ne sait pas relire par morceaux (glTF « sparse »).
+fn clip_views(
+    animation: &gltf::Animation<'_>,
+    remap: &[Option<usize>],
+    buffers: &[&[u8]],
+) -> Option<(Vec<ChannelView>, f32)> {
+    let blob = buffers.first()?;
+    let mut views = Vec::new();
+    let mut duration = 0.0f32;
+    for channel in animation.channels() {
+        let target = channel.target();
+        let Some(node) = remap.get(target.node().index()).copied().flatten() else {
+            continue;
+        };
+        if target.property() == gltf::animation::Property::MorphTargetWeights {
+            continue;
+        }
+        let view = ChannelView::of(&channel, node)?;
+        if let Some(end) = view.end(blob) {
+            duration = duration.max(end);
+            views.push(view);
+        }
+    }
+    Some((views, duration))
+}
+
+/// Courbes de `animation`, lues d'un coup.
+fn read_channels(
+    animation: &gltf::Animation<'_>,
+    remap: &[Option<usize>],
+    buffers: &[&[u8]],
+) -> Vec<AnimChannel> {
+    use gltf::animation::util::ReadOutputs;
+    let mut channels = Vec::new();
+    for channel in animation.channels() {
+        let Some(node) = remap
+            .get(channel.target().node().index())
+            .copied()
+            .flatten()
+        else {
+            continue;
+        };
+        let reader = channel.reader(|b| buffers.get(b.index()).copied());
+        let Some(inputs) = reader.read_inputs() else {
+            continue;
+        };
+        let times: Vec<f32> = inputs.collect();
+        let (property, mut values): (AnimProperty, Vec<Vec4>) = match reader.read_outputs() {
+            Some(ReadOutputs::Translations(it)) => (
+                AnimProperty::Translation,
+                it.map(|v| Vec3::from(v).extend(0.0)).collect(),
+            ),
+            Some(ReadOutputs::Scales(it)) => (
+                AnimProperty::Scale,
+                it.map(|v| Vec3::from(v).extend(0.0)).collect(),
+            ),
+            Some(ReadOutputs::Rotations(it)) => (
+                AnimProperty::Rotation,
+                it.into_f32().map(Vec4::from).collect(),
+            ),
+            _ => continue,
+        };
+        let interpolation = match channel.sampler().interpolation() {
+            gltf::animation::Interpolation::Step => Interpolation::Step,
+            gltf::animation::Interpolation::Linear => Interpolation::Linear,
+            gltf::animation::Interpolation::CubicSpline => {
+                // Triplets (tangente entrante, valeur, tangente sortante) : on garde la valeur.
+                values = values.as_chunks::<3>().0.iter().map(|c| c[1]).collect();
+                Interpolation::Linear
+            }
+        };
+        if times.is_empty() || values.len() < times.len() {
+            continue;
+        }
+        channels.push(AnimChannel {
+            node,
+            property,
+            interpolation,
+            times,
+            values,
+        });
+    }
+    channels
 }
 
 #[cfg(test)]
@@ -401,7 +540,7 @@ mod tests {
             clips: vec![AnimationClip {
                 name: "lever".into(),
                 duration: 1.0,
-                channels: vec![AnimChannel {
+                keys: vec![AnimChannel {
                     node: 0,
                     property: AnimProperty::Rotation,
                     interpolation: Interpolation::Linear,
@@ -410,7 +549,8 @@ mod tests {
                         Vec4::from(Quat::IDENTITY),
                         Vec4::from(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                     ],
-                }],
+                }]
+                .into(),
                 ..AnimationClip::default()
             }],
         }

@@ -478,6 +478,11 @@ impl WebSession {
                 character,
                 ..
             } => {
+                if let Err(message) = se_net::protocol::check_welcome(tick_rate, player_speed) {
+                    self.state = SessionState::Rejected(message);
+                    self.client.disconnect();
+                    return;
+                }
                 if let Some(config) = &character {
                     self.walker.configure(config);
                 }

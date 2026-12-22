@@ -273,14 +273,8 @@ impl Capturer {
             renderer.load_texture(&img).map(|id| (id, size))
         };
         let alpha = engine.alpha();
-        let mut sprites = collect_sprites(
-            &mut engine.world,
-            &engine.registry,
-            alpha,
-            &mut self.textures,
-            &mut load,
-        )
-        .map_err(|e| format!("{e:#}"))?;
+        let mut sprites = collect_sprites(&mut engine.world, alpha, &mut self.textures, &mut load)
+            .map_err(|e| format!("{e:#}"))?;
         if !views.is_empty() {
             let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();
             let image = renderer

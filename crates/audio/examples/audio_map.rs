@@ -33,6 +33,7 @@ fn main() -> Result<()> {
             size: Vec3::new(1.4, 3.0, 0.2),
             material: Some("door".into()),
             absorption: None,
+            gap: None,
         },
     ));
     let closed = render_audio_map(&world, None, &options).map_err(anyhow::Error::msg)?;

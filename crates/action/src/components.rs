@@ -140,14 +140,12 @@ pub fn targets(world: &mut World) -> Vec<Target> {
                     locked: d.locked,
                 };
                 (kind, USE_REACH)
+            } else if held.is_some_and(|h| h.slot == HoldSlot::Carry) {
+                return None;
             } else if let Some(p) = pickup {
                 (TargetKind::Pickup, p.reach)
             } else {
-                let grab = grab?;
-                if held.is_some_and(|h| h.slot == HoldSlot::Carry) {
-                    return None;
-                }
-                (TargetKind::Grab, USE_REACH + grab.reach)
+                (TargetKind::Grab, USE_REACH + grab?.reach)
             };
             Some(Target {
                 entity,

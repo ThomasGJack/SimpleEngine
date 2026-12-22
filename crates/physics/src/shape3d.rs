@@ -77,7 +77,9 @@ pub struct ShapePart3d {
 }
 
 impl ShapePart3d {
-    fn quat(&self) -> Quat {
+    /// Rotation du morceau.
+    #[must_use]
+    pub fn quat(&self) -> Quat {
         let r = self.rotation;
         Quat::from_euler(
             EulerRot::YXZ,
@@ -95,6 +97,21 @@ pub const SHAPES_3D: &str = "{\"box\": {\"half_extents\": [x, y, z]}}, \
     {\"mesh\": {\"vertices\": [[x, y, z], …], \"triangles\": [[0, 1, 2], …]}}, \
     {\"compound\": {\"parts\": [{\"shape\": {…}, \"offset\": [x, y, z], \"rotation\": [x, y, z]}]}}";
 
+/// Plus grande dimension d'une forme (m). Au-delà, les calculs débordent et la physique de tout
+/// le monde s'arrête, pas seulement celle de cette forme.
+pub(crate) const MAX_SHAPE_SIZE: f32 = 1_000_000.0;
+
+/// Dimension d'une forme.
+pub(crate) fn size(name: &str, v: f32) -> Result<(), String> {
+    if v > 0.0 && v <= MAX_SHAPE_SIZE {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name} = {v} (doit être > 0, et de {MAX_SHAPE_SIZE} m au plus)"
+        ))
+    }
+}
+
 pub(crate) fn positive(name: &str, v: f32) -> Result<(), String> {
     if v.is_finite() && v > 0.0 {
         Ok(())
@@ -103,10 +120,14 @@ pub(crate) fn positive(name: &str, v: f32) -> Result<(), String> {
     }
 }
 
-/// Premier point non fini.
+/// Premier point non fini ou trop loin.
 fn finite(name: &str, points: &[Vec3]) -> Result<(), String> {
-    match points.iter().position(|p| !p.is_finite()) {
-        Some(i) => Err(format!("{name}[{i}] = {} (valeur non finie)", points[i])),
+    let near = |p: &Vec3| p.is_finite() && p.abs().max_element() <= MAX_SHAPE_SIZE;
+    match points.iter().position(|p| !near(p)) {
+        Some(i) => Err(format!(
+            "{name}[{i}] = {} (valeur non finie ou au-delà de {MAX_SHAPE_SIZE} m)",
+            points[i]
+        )),
         None => Ok(()),
     }
 }
@@ -119,28 +140,30 @@ impl ColliderShape3d {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             Self::Box { half_extents } => {
-                positive("half_extents.x", half_extents.x)?;
-                positive("half_extents.y", half_extents.y)?;
-                positive("half_extents.z", half_extents.z)
+                size("half_extents.x", half_extents.x)?;
+                size("half_extents.y", half_extents.y)?;
+                size("half_extents.z", half_extents.z)
             }
-            Self::Sphere { radius } => positive("radius", *radius),
+            Self::Sphere { radius } => size("radius", *radius),
             Self::Capsule {
                 half_height,
                 radius,
             } => {
-                positive("radius", *radius)?;
-                if half_height.is_finite() && *half_height >= 0.0 {
+                size("radius", *radius)?;
+                if (0.0..=MAX_SHAPE_SIZE).contains(half_height) {
                     Ok(())
                 } else {
-                    Err(format!("half_height = {half_height} (doit être ≥ 0)"))
+                    Err(format!(
+                        "half_height = {half_height} (entre 0 et {MAX_SHAPE_SIZE} m)"
+                    ))
                 }
             }
             Self::Cylinder {
                 half_height,
                 radius,
             } => {
-                positive("radius", *radius)?;
-                positive("half_height", *half_height)
+                size("radius", *radius)?;
+                size("half_height", *half_height)
             }
             Self::Convex { points } => {
                 if !(4..=MAX_CONVEX_POINTS).contains(&points.len()) {
@@ -181,8 +204,9 @@ impl ColliderShape3d {
                             "parts[{i}] : un morceau est box, sphere, capsule, cylinder ou convex"
                         ));
                     }
-                    if !(part.offset.is_finite() && part.rotation.is_finite()) {
-                        return Err(format!("parts[{i}] : position ou rotation non finie"));
+                    finite("offset", &[part.offset]).map_err(|e| format!("parts[{i}] : {e}"))?;
+                    if !part.rotation.is_finite() {
+                        return Err(format!("parts[{i}] : rotation non finie"));
                     }
                     part.shape
                         .validate()

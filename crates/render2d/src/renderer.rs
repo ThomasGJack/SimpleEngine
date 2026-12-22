@@ -911,6 +911,7 @@ fn upload(gpu: &GpuContext, image: &ImageData, normal: bool) -> Result<Texture2d
         height,
         depth_or_array_layers: 1,
     };
+    let up = image.upload(gpu.device.features(), normal);
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(if normal {
             "se_render2d.normal_map"
@@ -921,11 +922,7 @@ fn upload(gpu: &GpuContext, image: &ImageData, normal: bool) -> Result<Texture2d
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: if normal {
-            wgpu::TextureFormat::Rgba8Unorm
-        } else {
-            wgpu::TextureFormat::Rgba8UnormSrgb
-        },
+        format: up.format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
@@ -936,11 +933,11 @@ fn upload(gpu: &GpuContext, image: &ImageData, normal: bool) -> Result<Texture2d
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        image.rgba(),
+        up.data,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(4 * width),
-            rows_per_image: Some(height),
+            bytes_per_row: Some(up.bytes_per_row),
+            rows_per_image: Some(up.rows),
         },
         size,
     );
@@ -962,7 +959,8 @@ mod tests {
     fn layouts_match_shader() {
         assert_eq!(std::mem::size_of::<Instance>(), 64);
         assert_eq!(std::mem::size_of::<GpuLight>(), 48);
-        assert_eq!(std::mem::size_of::<Params>(), 96);
+        // mat4x4 (64) + ambiance (16) + compteurs (16) + mat3x3 WGSL (3 colonnes de 16 octets).
+        assert_eq!(std::mem::size_of::<Params>(), 144);
     }
 
     #[test]

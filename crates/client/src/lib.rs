@@ -14,14 +14,6 @@
 //! Phase 84 : jeu dans un casque VR ([`vr`] : OpenXR, casque simulé).
 //! Phase 16 : jeu distribué (`data.sepak` à côté de l'exécutable), services Steam.
 
-/// Dossier du paquet `client` dans le dépôt, dernier recours pour trouver les assets quand on
-/// lance le moteur depuis ses sources. Un jeu distribué le remplace par la variable
-/// `SE_SOURCE_DIR` à la compilation : l'exécutable ne dit rien de la machine qui l'a produit.
-pub const SOURCE_DIR: &str = match option_env!("SE_SOURCE_DIR") {
-    Some(dir) => dir,
-    None => env!("CARGO_MANIFEST_DIR"),
-};
-
 pub mod accessibility;
 pub mod admin_panel;
 pub mod capture;
@@ -34,6 +26,7 @@ pub mod creator;
 pub mod crowd_view;
 pub mod demo;
 pub mod effects3d;
+pub mod frame_blend;
 pub mod game;
 pub mod game_io;
 pub mod game_ui;
@@ -48,6 +41,7 @@ pub mod mcp_runtime;
 #[path = "mcp_runtime_off.rs"]
 pub mod mcp_runtime;
 pub mod mod_browser;
+mod model_cache;
 pub mod net_game;
 pub mod pacing;
 pub mod pick;
@@ -55,6 +49,8 @@ pub mod pong;
 pub mod race_net;
 pub mod race_view;
 pub mod reader;
+pub mod render_thread;
+mod smoke_fire;
 pub mod split_view;
 pub mod text_entry;
 pub mod update_screen;

@@ -177,7 +177,7 @@ fn full_day_night_cycle_is_driven_by_mcp_without_precomputation() {
 
     // Erreur lisible.
     let err = s.call("set_time_of_day", json!({"hour": 30})).unwrap_err();
-    assert!(err.contains("hors de 0 à 24"), "{err}");
+    assert!(err.contains("0 à 24"), "{err}");
 
     // Tout s'annule : retour exact à la scène de départ (environnement supprimé).
     for _ in 0..10 {
@@ -206,7 +206,9 @@ fn shadows_gi_reflections_and_point_lights_change_the_image() {
     for (effect, settings, min_pixels) in [
         ("shadows", json!({"enabled": false}), 2000),
         ("shadows", json!({"filter": "pcss", "softness": 1.0}), 200),
-        ("contact_shadows", json!({"enabled": false}), 50),
+        // Avec les ombres portées, il ne reste que le pied des arbres et des objets : une zone
+        // déjà à l'ombre n'est pas assombrie deux fois.
+        ("contact_shadows", json!({"enabled": false}), 10),
         ("gi", json!({"enabled": false}), 2000),
         ("gi", json!({"intensity": 3.0}), 2000),
         ("reflections", json!({"enabled": false}), 50),
@@ -226,6 +228,25 @@ fn shadows_gi_reflections_and_point_lights_change_the_image() {
         let back = s.screenshot(&format!("{name}_annule")).unwrap();
         assert_eq!(different_pixels(&reference, &back), 0, "{effect} : undo");
     }
+    // Sans ombres portées, les ombres de contact se voient seules.
+    let mut contact = |enabled: bool| {
+        for (effect, on) in [("shadows", false), ("contact_shadows", enabled)] {
+            s.ok(
+                "set_render_effect",
+                json!({"effect": effect, "settings": {"enabled": on}}),
+            );
+        }
+        let image = s.screenshot(&format!("ec_contact_seul_{enabled}")).unwrap();
+        for _ in 0..2 {
+            s.ok("undo", json!({}));
+        }
+        image
+    };
+    let changed = different_pixels(&contact(true), &contact(false));
+    assert!(
+        changed >= 50,
+        "ombres de contact seules : seulement {changed} pixels changés"
+    );
     // Les réglages effectifs exposent les nouveaux effets.
     let info = json_of(&s.ok("get_render_settings", json!({})));
     for key in ["shadows", "contact_shadows", "gi", "reflections"] {

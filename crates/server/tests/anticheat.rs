@@ -14,6 +14,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -416,4 +418,176 @@ fn secure_server_refuses_clients_without_connect_token() {
         &ClientState::Connected,
         "sans jeton, pas d'entrée"
     );
+}
+
+/// Porté par un train à 15 m/s ou bousculé par un engin à 9 m/s, un joueur n'y est pour rien :
+/// trois fausses alertes le banniraient.
+#[test]
+fn a_player_moved_by_the_world_is_not_a_cheater() {
+    use glam::Vec3;
+    use se_ecs::Transform3d;
+    use se_physics::{BodyKind, Collider3d, ColliderShape3d, RigidBody3d};
+
+    const TRAIN: f32 = 15.0;
+    const PLOUGH: f32 = 9.0;
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut config = ServerConfig::load(assets.join("server3d.seserver")).unwrap();
+    config.bind = [127, 0, 0, 1].into();
+    config.port = 0;
+    config.scene = None;
+    let mut game = GameServer::new(&config).unwrap();
+    let ids = game.net.spawn_bots(&mut game.engine.world, 2);
+    let avatars: Vec<_> = ids
+        .iter()
+        .map(|id| game.net.viewer_info(*id).unwrap().entity)
+        .collect();
+    let mut block = |at: Vec3, size: Vec3, kind: BodyKind| {
+        let body = (
+            Transform3d::from_xyz(at.x, at.y, at.z),
+            RigidBody3d::new(kind),
+            Collider3d::new(ColliderShape3d::Box {
+                half_extents: size * 0.5,
+            }),
+        );
+        game.engine.world.spawn(body).id()
+    };
+    block(
+        Vec3::new(0.0, -0.5, 100.0),
+        Vec3::new(300.0, 1.0, 30.0),
+        BodyKind::Fixed,
+    );
+    let train = block(
+        Vec3::new(0.0, 49.5, 0.0),
+        Vec3::new(60.0, 1.0, 60.0),
+        BodyKind::Kinematic,
+    );
+    let plough = block(
+        Vec3::new(-3.0, 1.5, 100.0),
+        Vec3::new(1.0, 3.0, 30.0),
+        BodyKind::Kinematic,
+    );
+    let starts = [Vec3::new(0.0, 50.0, 0.0), Vec3::new(0.0, 0.0, 100.0)];
+    for (avatar, at) in avatars.iter().zip(starts) {
+        let mut t = game.engine.world.get_mut::<Transform3d>(*avatar).unwrap();
+        t.translation = at;
+    }
+    let tick = config.tick_rate as f32;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(4) {
+        thread::sleep(game.until_next_tick());
+        for (entity, speed) in [(train, TRAIN), (plough, PLOUGH)] {
+            let mut t = game.engine.world.get_mut::<Transform3d>(entity).unwrap();
+            t.translation.x += speed / tick;
+        }
+        game.poll();
+    }
+    let gone = avatars.iter().zip(starts).map(|(avatar, at)| {
+        let t = game.engine.world.get::<Transform3d>(*avatar).unwrap();
+        t.translation.x - at.x
+    });
+    let gone: Vec<f32> = gone.collect();
+    println!("trajets : {gone:?} m");
+    assert!(gone[0] > 35.0 && gone[1] > 20.0, "pas emmenés : {gone:?}");
+    let report = ai(&mut game, "anticheat_reports", json!({}));
+    assert_eq!(report["total"], 0, "accusés à tort : {report:#}");
+}
+
+/// Un téléporteur écrit en Luau, ou l'IA qui déplace un joueur par MCP : c'est le jeu qui
+/// décide, le joueur n'est accusé de rien.
+#[test]
+fn a_player_teleported_by_the_game_is_not_a_cheater() {
+    const TELEPORTER: &str = r#"--!strict
+local ticks = 0
+function on_tick(_dt: number)
+    ticks += 1
+    if ticks % 10 == 0 then
+        for _, id in world.query("Player", "Transform") do
+            if entity.get(id, "Player").name == "bot_0001" then
+                local t = entity.get(id, "Transform")
+                t.translation[1] = if t.translation[1] > 0 then -60 else 60
+                entity.set(id, "Transform", t)
+            end
+        end
+    end
+end
+"#;
+    let root = std::env::temp_dir().join(format!("se_teleporteur_{}", std::process::id()));
+    let res = root.join("resources/teleporteur");
+    std::fs::create_dir_all(res.join("server")).unwrap();
+    std::fs::write(
+        res.join("teleporteur.seres"),
+        "version = 1\nname = \"teleporteur\"\nserver_scripts = [\"server/t.luau\"]\n",
+    )
+    .unwrap();
+    std::fs::write(res.join("server/t.luau"), TELEPORTER).unwrap();
+    let config = ServerConfig {
+        bind: [127, 0, 0, 1].into(),
+        port: 0,
+        ..ServerConfig::default()
+    };
+    let setup = ServerSetup {
+        resources: Some(&root.join("resources")),
+        ..ServerSetup::default()
+    };
+    let mut game = GameServer::with_setup(&config, setup).unwrap();
+    let mut mcp_config = se_mcp::McpConfig::with_client("claude-code");
+    mcp_config.port = 0;
+    let token = mcp_config.clients[0].token.clone();
+    let tools = server::server_tool_defs();
+    let server = se_mcp::McpServer::start_http_with_tools(mcp_config, tools).unwrap();
+    let addr = server.addr().unwrap();
+    game.mcp = Some(server::ServerMcp {
+        server,
+        history: se_command::CommandHistory::default(),
+        run: se_mcp::RunState::default(),
+        log: se_mcp::McpLog::default(),
+        assets_root: root.clone(),
+    });
+    let ids = game.net.spawn_bots(&mut game.engine.world, 2);
+    let bots: Vec<_> = ids
+        .iter()
+        .map(|id| game.net.viewer_info(*id).unwrap())
+        .collect();
+    println!("bots : {} et {}", bots[0].name, bots[1].name);
+    let registry = &game.engine.registry;
+    se_command::assign_ids(&mut game.engine.world, registry);
+    let moved = *game
+        .engine
+        .world
+        .get::<se_command::EntityId>(bots[1].entity)
+        .unwrap();
+    let hand = thread::spawn(move || {
+        let mut ai = common::Ai::new(addr, token);
+        for i in 0..5 {
+            let x = if i % 2 == 0 { 70 } else { -70 };
+            ai.call(
+                "set_component",
+                json!({ "id": moved.0, "name": "Transform",
+                        "value": { "translation": [x, 0] } }),
+            );
+            thread::sleep(Duration::from_millis(600));
+        }
+    });
+    let x = |game: &GameServer, i: usize| {
+        let t = game.engine.world.get::<se_ecs::Transform>(bots[i].entity);
+        t.unwrap().translation.x
+    };
+    let mut jumps = [0; 2];
+    let mut last = [x(&game, 0), x(&game, 1)];
+    let start = Instant::now();
+    while !hand.is_finished() || start.elapsed() < Duration::from_secs(4) {
+        assert!(start.elapsed() < Duration::from_secs(20), "trop long");
+        thread::sleep(game.until_next_tick().min(Duration::from_millis(5)));
+        game.poll();
+        for i in 0..2 {
+            let now = x(&game, i);
+            jumps[i] += u32::from((now - last[i]).abs() > 40.0);
+            last[i] = now;
+        }
+    }
+    hand.join().unwrap();
+    assert!(jumps[0] >= 4 && jumps[1] >= 4, "sauts : {jumps:?}");
+    let report = ai(&mut game, "anticheat_reports", json!({}));
+    assert_eq!(report["total"], 0, "accusés à tort : {report:#}");
+    let _ = std::fs::remove_dir_all(&root);
 }

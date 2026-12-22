@@ -26,7 +26,7 @@ pub(super) struct RtState {
         wgpu::PipelineLayout,
         wgpu::PipelineLayout,
     ),
-    pub(super) pipelines: Vec<(u32, PbrSet)>,
+    pub(super) pipelines: PbrSets,
     /// Phase 149 : path tracer de référence, créé à la première demande.
     pub(super) reference: Option<ReferenceTracer>,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
@@ -111,13 +111,14 @@ impl Renderer3d {
         instances: &[&ModelInstance],
         spheres: &[Sphere],
         reach: Option<(Vec3, Vec3)>,
-        defer_pending: bool,
+        path_tracing: bool,
     ) -> Option<()> {
         let rt = self.rt.as_mut()?;
         let models = &self.models;
         // Phase 105 : pendant la fusion du décor lointain, les objets en attente entrent
-        // dans la TLAS avec leur carré fusionné, pas un par un.
-        let pending = (defer_pending
+        // dans la TLAS avec leur carré fusionné, pas un par un. Le path tracing dessine la scène
+        // avec ces rayons : rien n'y manque.
+        let pending = (!path_tracing
             && instances.len() > hlod::DEFER_RAYS_ABOVE
             && !self.hlod.pending.is_empty())
         .then_some(&self.hlod.pending);
@@ -125,6 +126,11 @@ impl Renderer3d {
         // Phase 105 : un bloc par fil sur les grosses scènes, dans l'ordre.
         let mut list = par_chunks(instances, |part, start| {
             let mut list = Vec::new();
+            // Les instances se suivent par modèle : ses maillages (numéro, couleur, version de
+            // la BLAS) ne sont cherchés qu'une fois par suite.
+            let mut current = None;
+            let mut merged = false;
+            let mut meshes: Vec<(usize, [f32; 4], u64)> = Vec::new();
             for (k, instance) in part.iter().enumerate() {
                 let k = start + k;
                 if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
@@ -138,29 +144,43 @@ impl Renderer3d {
                 {
                     continue;
                 }
-                let Some(model) = models.get(instance.model.0 as usize) else {
-                    continue;
-                };
-                for (index, mesh) in model.meshes.iter().enumerate() {
-                    if !tracer.has_mesh((instance.model.0, index)) {
-                        continue;
+                if current != Some(instance.model) {
+                    current = Some(instance.model);
+                    meshes.clear();
+                    merged = false;
+                    if let Some(model) = models.get(instance.model.0 as usize) {
+                        merged = model.merged;
+                        meshes.extend(model.meshes.iter().enumerate().filter_map(|(index, m)| {
+                            let version = tracer.mesh_version((instance.model.0, index))?;
+                            Some((index, m.base_color, version))
+                        }));
                     }
+                }
+                if !instance.transform.is_finite() {
+                    continue;
+                }
+                for &(mesh, base_color, version) in &meshes {
                     let base = instance
                         .material
                         .as_ref()
-                        .map_or(mesh.base_color, |m| m.base_color);
+                        .map_or(base_color, |m| m.base_color);
                     let t = instance.tint;
-                    list.push(TraceInstance {
-                        model: instance.model.0,
-                        mesh: index,
-                        transform: instance.transform,
-                        color: [base[0] * t[0], base[1] * t[1], base[2] * t[2], 1.0],
-                        transparent: instance
-                            .material
-                            .as_ref()
-                            .is_some_and(MaterialOverride::is_transparent),
-                        source: k as u32,
-                    });
+                    list.push(
+                        TraceInstance {
+                            model: instance.model.0,
+                            mesh,
+                            transform: instance.transform,
+                            color: [base[0] * t[0], base[1] * t[1], base[2] * t[2], 1.0],
+                            transparent: instance
+                                .material
+                                .as_ref()
+                                .is_some_and(MaterialOverride::is_transparent),
+                            merged,
+                            source: k as u32,
+                            hash: 0,
+                        }
+                        .hashed(version),
+                    );
                 }
             }
             list
@@ -171,15 +191,27 @@ impl Renderer3d {
             let Some(rays) = self.maille_proxies.get(&near.model) else {
                 continue;
             };
+            let model = MAILLE_RAY_KEY | near.model;
+            let Some(version) = tracer
+                .mesh_version((model, 0))
+                .filter(|_| near.transform.is_finite())
+            else {
+                continue;
+            };
             let [r, g, b] = rays.color;
-            list.push(TraceInstance {
-                model: MAILLE_RAY_KEY | near.model,
-                mesh: 0,
-                transform: near.transform,
-                color: [r, g, b, 1.0],
-                transparent: false,
-                source: NO_SOURCE,
-            });
+            list.push(
+                TraceInstance {
+                    model,
+                    mesh: 0,
+                    transform: near.transform,
+                    color: [r, g, b, 1.0],
+                    transparent: false,
+                    merged: false,
+                    source: NO_SOURCE,
+                    hash: 0,
+                }
+                .hashed(version),
+            );
         }
         let proxies = &self.maille_proxies;
         rt.tracer.build(
@@ -196,6 +228,7 @@ impl Renderer3d {
                 Some((&mesh.vertices, &mesh.indices))
             },
             std::mem::size_of::<Vertex3d>() as u64,
+            path_tracing,
         );
         Some(())
     }

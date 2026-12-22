@@ -2,7 +2,14 @@
 
 use std::path::Path;
 
+use crate::ktx2::TextureFormat as Format;
 use crate::{RenderError, TextureFilter};
+
+/// Familles de formats compressés demandées au GPU quand il les a : BC (PC), ASTC et ETC2
+/// (mobile).
+pub(crate) const COMPRESSED_FORMATS: wgpu::Features = wgpu::Features::TEXTURE_COMPRESSION_BC
+    .union(wgpu::Features::TEXTURE_COMPRESSION_ETC2)
+    .union(wgpu::Features::TEXTURE_COMPRESSION_ASTC);
 
 /// Identifiant d'une texture chargée dans un [`crate::SpriteRenderer`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -14,8 +21,28 @@ pub struct ImageData {
     width: u32,
     height: u32,
     rgba: Vec<u8>,
-    /// Blocs BC7 d'origine (texture KTX2) : envoyés tels quels si le GPU sait les lire.
-    bc7: Option<Vec<u8>>,
+    /// Données compressées d'origine (texture KTX2) : envoyées telles quelles si le GPU
+    /// sait les lire.
+    compressed: Option<Compressed>,
+}
+
+/// Données compressées d'une image, par niveau (l'image entière, puis de moitié en moitié).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Compressed {
+    format: Format,
+    levels: Vec<Vec<u8>>,
+}
+
+/// Ce qu'une image envoie au GPU.
+pub struct Upload<'a> {
+    /// Format de la texture à créer.
+    pub format: wgpu::TextureFormat,
+    /// Données, rangée par rangée.
+    pub data: &'a [u8],
+    /// Octets par rangée (de pixels ou de blocs).
+    pub bytes_per_row: u32,
+    /// Nombre de rangées.
+    pub rows: u32,
 }
 
 impl ImageData {
@@ -45,29 +72,45 @@ impl ImageData {
             width,
             height,
             rgba,
-            bc7: None,
+            compressed: None,
         })
     }
 
-    /// Lit une texture KTX2 (BC7 ou RGBA8, supercompression zstd possible). Les pixels sont
-    /// décodés sur le CPU (repli universel) et les blocs BC7 gardés pour un envoi compressé
-    /// au GPU quand il prend en charge `TEXTURE_COMPRESSION_BC`.
+    /// Lit une texture KTX2 (voir [`Format`] ; supercompression zstd possible). Les pixels
+    /// sont décodés sur le CPU (repli universel) et les données compressées gardées pour
+    /// être envoyées telles quelles à un GPU qui lit ce format.
     ///
     /// # Errors
     /// [`RenderError::DecodeImage`] si le fichier n'est pas un KTX2 pris en charge.
     pub fn from_ktx2_bytes(bytes: &[u8], origin: &str) -> Result<Self, RenderError> {
-        let tex = crate::ktx2::read_ktx2(bytes, origin)?;
-        match tex.format {
-            crate::ktx2::TextureFormat::Rgba8Srgb => {
-                Self::from_rgba(tex.width, tex.height, tex.data)
-            }
-            crate::ktx2::TextureFormat::Bc7Srgb => {
-                let rgba = crate::ktx2::decode_bc7(tex.width, tex.height, &tex.data)?;
-                let mut image = Self::from_rgba(tex.width, tex.height, rgba)?;
-                image.bc7 = Some(tex.data);
-                Ok(image)
-            }
+        Self::from_ktx2(crate::ktx2::read_ktx2(bytes, origin)?)
+    }
+
+    fn from_ktx2(tex: crate::ktx2::Ktx2Texture) -> Result<Self, RenderError> {
+        let level = tex.levels.first().map_or(&[][..], Vec::as_slice);
+        let rgba = if tex.format.is_hdr() {
+            crate::ktx2::decode_hdr(tex.format, tex.width, tex.height, level)?
+                .into_iter()
+                .flat_map(|[r, g, b]| {
+                    [
+                        linear_to_srgb8(r),
+                        linear_to_srgb8(g),
+                        linear_to_srgb8(b),
+                        255,
+                    ]
+                })
+                .collect()
+        } else {
+            crate::ktx2::decode_image(tex.format, tex.width, tex.height, level)?
+        };
+        let mut image = Self::from_rgba(tex.width, tex.height, rgba)?;
+        if tex.format != Format::Rgba8Srgb {
+            image.compressed = Some(Compressed {
+                format: tex.format,
+                levels: tex.levels,
+            });
         }
+        Ok(image)
     }
 
     /// Lit une image selon son extension : `.ktx2` (voir [`Self::from_ktx2_bytes`]) ou PNG.
@@ -86,13 +129,98 @@ impl ImageData {
             })?;
             return Self::from_ktx2_bytes(&bytes, &path.display().to_string());
         }
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("hdr"))
+        {
+            let bytes = std::fs::read(path).map_err(|source| RenderError::ReadImage {
+                path: path.to_path_buf(),
+                source,
+            })?;
+            return Self::from_hdr_bytes(&bytes, &path.display().to_string());
+        }
         Self::from_png_file(path)
     }
 
-    /// Blocs BC7 conservés (image lue depuis un KTX2 BC7), sinon `None`.
+    /// Lit une image Radiance `.hdr` : des couleurs en lumière réelle, qui dépassent 1 là où
+    /// ça brille (ciel, lampe, enseigne). Elles sont envoyées telles quelles au GPU ; les
+    /// pixels sur 8 bits de [`Self::rgba`] sont bornés à 1.
+    ///
+    /// # Errors
+    /// [`RenderError::DecodeImage`] si le fichier n'est pas un `.hdr` lisible.
+    pub fn from_hdr_bytes(bytes: &[u8], origin: &str) -> Result<Self, RenderError> {
+        let (width, height, pixels) = decode_hdr_file(bytes, origin)?;
+        let format = Format::Rgb9e5Ufloat;
+        let level = crate::ktx2::encode_hdr(format, width, height, &pixels)?;
+        Self::from_ktx2(crate::ktx2::Ktx2Texture {
+            width,
+            height,
+            format,
+            levels: vec![level],
+        })
+    }
+
+    /// Format compressé conservé (image lue depuis un KTX2), sinon `None`.
     #[must_use]
-    pub fn bc7_blocks(&self) -> Option<&[u8]> {
-        self.bc7.as_deref()
+    pub fn compressed_format(&self) -> Option<Format> {
+        self.compressed.as_ref().map(|c| c.format)
+    }
+
+    /// Images de moitié en moitié déjà compressées dans le fichier, ou `None` s'il n'y en
+    /// a pas (elles se calculent alors depuis les pixels).
+    #[must_use]
+    pub fn compressed_mips(&self) -> Option<Vec<Self>> {
+        let c = self.compressed.as_ref().filter(|c| c.levels.len() > 1)?;
+        let mut mips = Vec::with_capacity(c.levels.len() - 1);
+        for (i, level) in (1_u32..).zip(c.levels.iter().skip(1)) {
+            let half = |v: u32| (v >> i).max(1);
+            let (width, height) = (half(self.width), half(self.height));
+            // Une texture GPU compressée a des côtés multiples de 4.
+            if !width.is_multiple_of(4) || !height.is_multiple_of(4) {
+                break;
+            }
+            mips.push(
+                Self::from_ktx2(crate::ktx2::Ktx2Texture {
+                    width,
+                    height,
+                    format: c.format,
+                    levels: vec![level.clone()],
+                })
+                .ok()?,
+            );
+        }
+        Some(mips)
+    }
+
+    /// Données à envoyer à un GPU qui a ces `features` : compressées s'il lit leur format,
+    /// sinon les pixels RGBA. `normal` : normal map (valeurs linéaires) au lieu d'une
+    /// couleur.
+    #[must_use]
+    pub fn upload(&self, features: wgpu::Features, normal: bool) -> Upload<'_> {
+        if let Some((format, level)) = self
+            .compressed
+            .as_ref()
+            .filter(|c| c.format.is_normal() == normal && c.format.supported(features))
+            .and_then(|c| Some((c.format, c.levels.first()?)))
+        {
+            let (bytes_per_row, rows) = format.rows(self.width, self.height);
+            return Upload {
+                format: format.wgpu(),
+                data: level,
+                bytes_per_row,
+                rows,
+            };
+        }
+        Upload {
+            format: if normal {
+                wgpu::TextureFormat::Rgba8Unorm
+            } else {
+                wgpu::TextureFormat::Rgba8UnormSrgb
+            },
+            data: &self.rgba,
+            bytes_per_row: 4 * self.width,
+            rows: self.height,
+        }
     }
 
     /// Décode un PNG en mémoire. `origin` sert uniquement aux messages d'erreur.
@@ -209,33 +337,15 @@ impl GpuTexture {
             height: image.height,
             depth_or_array_layers: 1,
         };
-        // BC7 envoyé compressé si le GPU le lit (4× moins de mémoire vidéo), sinon RGBA.
-        let bc7 = image.bc7.as_deref().filter(|_| {
-            device
-                .features()
-                .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
-        });
-        let (format, data, bytes_per_row, rows) = match bc7 {
-            Some(blocks) => (
-                wgpu::TextureFormat::Bc7RgbaUnormSrgb,
-                blocks,
-                image.width / 4 * 16,
-                image.height / 4,
-            ),
-            None => (
-                wgpu::TextureFormat::Rgba8UnormSrgb,
-                image.rgba.as_slice(),
-                4 * image.width,
-                image.height,
-            ),
-        };
+        // Compressé si le GPU lit ce format (4 à 8 fois moins de mémoire vidéo), sinon RGBA.
+        let upload = image.upload(device.features(), false);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("se_render.sprite_texture"),
             size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format,
+            format: upload.format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -246,11 +356,11 @@ impl GpuTexture {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            data,
+            upload.data,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(bytes_per_row),
-                rows_per_image: Some(rows),
+                bytes_per_row: Some(upload.bytes_per_row),
+                rows_per_image: Some(upload.rows),
             },
             size,
         );
@@ -281,6 +391,37 @@ impl GpuTexture {
             _texture: texture,
         })
     }
+}
+
+/// Largeur, hauteur et couleurs linéaires d'une image Radiance `.hdr`.
+///
+/// # Errors
+/// [`RenderError::DecodeImage`] si le fichier est illisible.
+pub fn decode_hdr_file(
+    bytes: &[u8],
+    origin: &str,
+) -> Result<(u32, u32, Vec<[f32; 3]>), RenderError> {
+    let image =
+        image::load_from_memory_with_format(bytes, image::ImageFormat::Hdr).map_err(|e| {
+            RenderError::DecodeImage {
+                origin: origin.to_owned(),
+                message: format!("image .hdr illisible : {e}"),
+            }
+        })?;
+    let image = image.into_rgb32f();
+    let (width, height) = image.dimensions();
+    Ok((width, height, image.pixels().map(|p| p.0).collect()))
+}
+
+/// Couleur linéaire → sRGB sur 8 bits, bornée à 1.
+fn linear_to_srgb8(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0).round() as u8
 }
 
 #[cfg(test)]

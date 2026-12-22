@@ -269,3 +269,19 @@ fn the_new_options_screens_are_drawn() {
         assert!(rig.png.len() > 5_000);
     }
 }
+
+#[test]
+fn the_engine_screens_draw_over_a_bright_game() {
+    if no_gpu() {
+        return;
+    }
+    let mut rig = Rig::new("acces_ecrans");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/ui");
+    for name in ["hud", "main", "pause", "radial", "inventory"] {
+        let file = format!("{name}.seui");
+        std::fs::copy(source.join(&file), rig.root.join("ui").join(&file)).unwrap();
+        rig.ok("ui_open", json!({ "screen": name }));
+        rig.shot(&format!("ecran_{name}"));
+        rig.ok("ui_close", json!({}));
+    }
+}

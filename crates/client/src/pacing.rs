@@ -119,6 +119,12 @@ pub struct Pacing {
     stats: FrameStats,
     last_target: Option<PacingTarget>,
     published: Option<Instant>,
+    /// Phase 122 : images dessinées pendant un tick, et retard d'affichage.
+    during_ticks: u64,
+    lag: Duration,
+    render_thread: bool,
+    /// Shaders compilés en pleine partie.
+    late_pipelines: u32,
 }
 
 impl Pacing {
@@ -131,13 +137,72 @@ impl Pacing {
             stats: FrameStats::default(),
             last_target: None,
             published: None,
+            during_ticks: 0,
+            lag: Duration::ZERO,
+            render_thread: true,
+            late_pipelines: 0,
         }
+    }
+
+    /// Phase 122 : images montrées pendant un tick depuis le lancement.
+    #[must_use]
+    pub fn during_ticks(&self) -> u64 {
+        self.during_ticks
     }
 
     /// Statistiques de cadence.
     #[must_use]
     pub fn stats(&self) -> &FrameStats {
         &self.stats
+    }
+
+    /// Phase 122 : `false` si la scène ou `SE_RENDER_THREAD=off` garde tout sur un fil.
+    #[must_use]
+    pub fn render_thread(&self) -> bool {
+        self.render_thread
+    }
+
+    /// Phase 122 : images montrées pendant un tick, et retard d'affichage en cours.
+    ///
+    /// `started` : début de la dernière image ; avec une limite de FPS, la suivante attend son
+    /// tour.
+    pub fn shown_during_tick(&mut self, images: &[Instant], started: Instant, lag: Duration) {
+        for at in images {
+            self.stats.tick(*at);
+        }
+        self.during_ticks += images.len() as u64;
+        self.lag = lag;
+        if !images.is_empty() {
+            self.limiter.wait_after(started);
+        }
+    }
+
+    /// Bilan de la cadence en une ligne.
+    #[must_use]
+    pub fn report(&self) -> String {
+        let cadence = self.stats.summary();
+        format!(
+            "cadence : médiane {:.1} ms, 99e centile {:.1} ms, pire {:.1} ms, {} saccades ; {} images montrées pendant la logique, retard d'affichage {:.0} ms ; {} shaders compilés en cours de partie",
+            cadence.p50_ms,
+            cadence.p99_ms,
+            cadence.max_ms,
+            cadence.stutters,
+            self.during_ticks,
+            self.lag.as_secs_f64() * 1000.0,
+            self.late_pipelines
+        )
+    }
+
+    /// Temps à laisser entre deux débuts d'image pour un écran rafraîchi toutes les `refresh` :
+    /// la période du limiteur, ou un peu moins que l'écran (la présentation attend l'écran).
+    #[must_use]
+    pub fn interval(&self, refresh: Duration) -> Duration {
+        match self.last_target {
+            Some(t) if t.fps_limit > 0.0 => {
+                Duration::from_secs_f32(1.0 / t.fps_limit).max(refresh * 3 / 4)
+            }
+            _ => refresh * 3 / 4,
+        }
     }
 
     /// À appeler après chaque image : réglages, statistiques, publication, attente.
@@ -148,10 +213,24 @@ impl Pacing {
         presented: bool,
         vsync: bool,
     ) {
+        self.refresh(renderer, world, presented, vsync);
+        self.limiter.wait();
+    }
+
+    /// Comme [`Self::after_frame`], sans attendre : le fil de rendu s'occupe de la cadence.
+    pub fn refresh(
+        &mut self,
+        renderer: &mut WindowRenderer,
+        world: &mut World,
+        presented: bool,
+        vsync: bool,
+    ) {
         let quality = {
             let mut query = world.query::<&AdvancedRendering>();
             query.iter(world).next().copied()
         };
+        self.render_thread = quality.as_ref().is_none_or(|q| q.render_thread)
+            && std::env::var("SE_RENDER_THREAD").as_deref() != Ok("off");
         let target = resolve(quality.as_ref(), &self.options, vsync);
         renderer.set_present(target.present);
         renderer.set_frame_latency(target.latency);
@@ -161,6 +240,7 @@ impl Pacing {
             self.stats.clear();
         }
         self.last_target = Some(target);
+        self.late_pipelines = renderer.late_pipelines();
         let now = Instant::now();
         if presented {
             self.stats.tick(now);
@@ -187,6 +267,14 @@ impl Pacing {
                     ),
                 );
                 map.insert("frame_latency".into(), serde_json::json!(latency));
+                map.insert(
+                    "render_thread".into(),
+                    serde_json::json!({
+                        "enabled": self.render_thread,
+                        "images_during_ticks": self.during_ticks,
+                        "display_lag_ms": self.lag.as_secs_f64() * 1000.0,
+                    }),
+                );
                 map.insert("fps_limit".into(), serde_json::json!(target.fps_limit));
             }
             if let Some(mut info) = world.get_resource_mut::<RenderInfo>()
@@ -195,7 +283,6 @@ impl Pacing {
                 info.cadence = value;
             }
         }
-        self.limiter.wait();
     }
 }
 

@@ -153,7 +153,7 @@ pub fn load_objects(
             if let Some(next) = object.data.get("next_uid").and_then(Value::as_u64)
                 && let Some(mut idx) = world.get_resource_mut::<WorldObjects>()
             {
-                idx.next_uid = idx.next_uid.max(next);
+                idx.skip_uids(next.saturating_sub(1));
             }
             continue;
         }
@@ -184,7 +184,7 @@ pub fn load_objects(
     }
     sync(world);
     if let Some(mut idx) = world.get_resource_mut::<WorldObjects>() {
-        idx.next_uid = idx.next_uid.max(max_uid + 1);
+        idx.skip_uids(max_uid);
     }
     mark_clean(world);
     report

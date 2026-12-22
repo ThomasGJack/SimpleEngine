@@ -98,6 +98,8 @@ pub struct GameServer {
     pub mods: Option<mods::ServerModsHost>,
     /// Phase 84 : joueurs VR (poses validées, saisies, dons, téléportations).
     pub xr: se_xr::XrServer,
+    /// Dernier refus VR écrit dans la console.
+    xr_logged: Option<Instant>,
     /// Phase 141 : gestes des joueurs (portes, objets) validés et confirmés.
     pub actions: se_action::ActionServer,
     /// Phase 141 : essai `action_probe` en cours.
@@ -348,6 +350,7 @@ impl GameServer {
             building,
             mods: None,
             xr: se_xr::XrServer::default(),
+            xr_logged: None,
             actions: se_action::ActionServer::default(),
             probe: None,
             city,
@@ -411,6 +414,7 @@ impl GameServer {
         {
             let _s = profiler.scope("entrées");
             self.net.apply_inputs(&mut self.engine.world, step);
+            se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
                 match event {
@@ -418,7 +422,16 @@ impl GameServer {
                         self.land_teleport(player, from, to);
                     }
                     se_xr::XrEvent::Rejected { player, reason } => {
-                        eprintln!("VR : joueur {player} : {reason}");
+                        // Une ligne par seconde au plus : un client modifié remplirait le
+                        // disque.
+                        if self
+                            .xr_logged
+                            .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+                        {
+                            self.xr_logged = Some(Instant::now());
+                            let reason: String = reason.chars().take(200).collect();
+                            eprintln!("VR : joueur {player} : {reason}");
+                        }
                     }
                     _ => {}
                 }
@@ -436,8 +449,10 @@ impl GameServer {
         }
         {
             let _s = profiler.scope("logique");
+            self.net.begin_logic(&self.engine.world);
             self.building.act(&mut self.engine);
             self.engine.tick();
+            self.net.end_logic(&self.engine.world);
             for fault in self.engine.take_new_faults() {
                 eprintln!("{fault}");
                 se_debug::crash::note(fault.to_string());
@@ -501,7 +516,10 @@ impl GameServer {
         );
         self.resolve_fire();
         if let Some(mut mcp) = self.mcp.take() {
+            // Un joueur déplacé par l'IA ou l'éditeur n'a pas triché.
+            self.net.begin_logic(&self.engine.world);
             mcp.pump(self);
+            self.net.end_logic(&self.engine.world);
             self.mcp = Some(mcp);
         }
         if now >= self.next_tick {
@@ -543,6 +561,9 @@ impl GameServer {
             if p.queue_due() {
                 p.queue(&self.net.connected_sessions(&self.engine.world));
             }
+        } else {
+            // Sans base, personne ne lit les départs : ne pas les accumuler.
+            self.net.drain_departed();
         }
         if let Some(mut manager) = self.engine.world.remove_non_send::<ResourceManager>() {
             // Paquets préparés par un redémarrage (console ou outil MCP `restart_resource`).

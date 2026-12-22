@@ -7,10 +7,18 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityRef, World};
 use glam::Vec3;
-use se_ecs::{Camera3d, ComponentRegistry, EcsError, Transform, Transform3d};
+use glam::{Quat, Vec2};
+use se_command::MatterLibrary;
+use se_ecs::{
+    Camera3d, ComponentRegistry, EcsError, RealMaterial, Transform, Transform3d, Water, root_of,
+};
+use se_matter::Library;
+use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
-use crate::acoustics::{Aabb, Acoustics, Listener, Obstacle, Zone, reverb_preset};
+use crate::acoustics::{Aabb, Acoustics, Listener, Obstacle, WaterVolume, Zone, reverb_preset};
+use crate::geometry::Block;
+use crate::surface::{DOOR_GAP, Surface};
 
 fn yes() -> bool {
     true
@@ -95,7 +103,12 @@ impl AudioEmitter {
     }
 }
 
-/// Une pièce : la réverbération y suit un préréglage (`room`, `bathroom`, `hall`, `cave`…).
+/// Préréglage d'une pièce dont la réverbération est calculée depuis ses murs.
+pub const AUTO_PRESET: &str = "auto";
+
+/// Une pièce : la réverbération y suit un préréglage (`room`, `bathroom`, `hall`, `cave`…), ou
+/// est calculée depuis la forme et la matière de ses murs avec `auto`. Sans `ReverbZone`, elle
+/// est toujours calculée.
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReverbZone {
     /// Taille totale de la pièce (m), centrée sur l'entité.
@@ -108,54 +121,73 @@ pub struct ReverbZone {
     pub mix: Option<f32>,
 }
 
-/// Matériaux d'obstacles et leur absorption (0 = transparent, 1 = bloque tout).
-pub const OCCLUDER_MATERIALS: [(&str, f32); 7] = [
-    ("open", 0.0),
-    ("cloth", 0.25),
-    ("glass", 0.35),
-    ("wood", 0.55),
-    ("door", 0.6),
-    ("brick", 0.8),
-    ("concrete", 0.9),
+/// Matières d'obstacles (`AudioOccluder.material`), de la plus légère à la plus lourde. La
+/// part de son bloquée suit la masse : voir [`Surface::named`].
+pub const OCCLUDER_MATERIALS: [&str; 7] = [
+    "open", "cloth", "glass", "wood", "door", "brick", "concrete",
 ];
 
-/// Un obstacle au son : mur, porte, cloison. Boîte centrée sur l'entité.
+/// Un obstacle au son : mur, porte, cloison. Boîte centrée sur l'entité, tournée avec elle.
+///
+/// Facultatif : les `Collider3d` fixes en forme de mur arrêtent déjà le son, selon leur
+/// `RealMaterial`. Il sert à choisir une autre matière, ou à un mur sans collision.
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AudioOccluder {
     /// Taille totale (m).
     pub size: Vec3,
-    /// Matériau (voir [`OCCLUDER_MATERIALS`]) ; défaut `brick`.
+    /// Matière (voir [`OCCLUDER_MATERIALS`]) ; défaut : `RealMaterial` de l'entité, sinon
+    /// `brick`. L'épaisseur est le plus petit côté de `size`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<String>,
-    /// Absorption explicite (0 à 1), prioritaire sur le matériau.
+    /// Part bloquée à 500 Hz (0 à 1), prioritaire sur la matière.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub absorption: Option<f32>,
+    /// Hauteur du jour sous la porte (m) : le son s'y glisse. Défaut : 2 mm pour `door`, rien
+    /// pour le reste.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f32>,
 }
 
 impl AudioOccluder {
-    /// Absorption effective : explicite, sinon celle du matériau, sinon brique.
+    /// Paroi obtenue pour un obstacle de cette épaisseur et de cette hauteur ; `None` s'il
+    /// laisse tout passer.
     ///
     /// # Errors
-    /// Matériau inconnu : message avec la liste des matériaux.
-    pub fn effective_absorption(&self) -> Result<f32, String> {
-        if let Some(a) = self.absorption {
-            return Ok(a.clamp(0.0, 1.0));
-        }
-        let material = self.material.as_deref().unwrap_or("brick");
-        OCCLUDER_MATERIALS
-            .iter()
-            .find(|(m, _)| *m == material)
-            .map(|(_, a)| *a)
-            .ok_or_else(|| {
+    /// Matière inconnue : message avec la liste.
+    pub fn surface(
+        &self,
+        real: Option<(&Library, &RealMaterial)>,
+        thickness: f32,
+        height: f32,
+    ) -> Result<Option<Surface>, String> {
+        let surface = if let Some(material) = &self.material
+            && self.absorption.is_none()
+        {
+            if material == "open" {
+                return Ok(None);
+            }
+            Surface::named(material, thickness).ok_or_else(|| {
                 format!(
-                    "matériau « {material} » inconnu ; matériaux : {}",
-                    OCCLUDER_MATERIALS
-                        .iter()
-                        .map(|(m, _)| *m)
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    "matière d'obstacle « {material} » inconnue ; matières : {}",
+                    OCCLUDER_MATERIALS.join(", ")
                 )
-            })
+            })?
+        } else if let Some((library, real)) = real {
+            let material = library
+                .material(&real.material)
+                .map_err(|e| e.to_string())?;
+            Surface::real(library, material, thickness)
+        } else if let Some(absorption) = self.absorption {
+            if absorption <= 0.0 {
+                return Ok(None);
+            }
+            Surface::blocking(absorption)
+        } else {
+            Surface::named("brick", thickness).unwrap_or_else(Surface::plain)
+        };
+        let door = self.material.as_deref() == Some("door");
+        let gap = self.gap.unwrap_or(if door { DOOR_GAP } else { 0.0 });
+        Ok(Some(surface.with_leak(gap.max(0.0) / height.max(0.1))))
     }
 }
 
@@ -209,67 +241,210 @@ fn entity_label(world: &World, entity: Entity, fallback: &str) -> String {
         .map_or_else(|| fallback.to_owned(), |n| n.0.clone())
 }
 
-/// L'auditeur du monde : premier `AudioListener` actif, sinon la caméra 3D, sinon l'origine.
-#[must_use]
-pub fn find_listener(world: &World) -> Listener {
-    let mut fallback = None;
-    for e in world.iter_entities() {
-        if e.get::<AudioListener>().is_some_and(|l| l.enabled)
-            && let Some((position, right)) = entity_pose(&e)
-        {
-            return Listener { position, right };
-        }
-        if fallback.is_none() && e.contains::<Camera3d>() {
-            fallback = entity_pose(&e).map(|(position, right)| Listener { position, right });
-        }
-    }
-    fallback.unwrap_or(Listener {
-        position: Vec3::ZERO,
-        right: Vec3::X,
+/// Entités qui portent `C`, sans parcourir tout le monde.
+pub(crate) fn holders<C: Component>(world: &World) -> Vec<EntityRef<'_>> {
+    world
+        .try_query::<(Entity, &C)>()
+        .map(|mut q| q.iter(world).map(|(e, _)| world.entity(e)).collect())
+        .unwrap_or_default()
+}
+
+fn listener_at(entity: &EntityRef<'_>) -> Option<Listener> {
+    let (position, right) = entity_pose(entity)?;
+    let Some(t) = entity.get::<Transform3d>() else {
+        return Some(Listener::flat(position));
+    };
+    Some(Listener {
+        forward: t.forward().normalize_or(Vec3::NEG_Z),
+        ..Listener::new(position, right)
     })
 }
 
-/// Construit la scène acoustique (pièces + obstacles) depuis le monde.
+/// L'auditeur du monde et son entité : premier `AudioListener` actif, sinon la caméra 3D, sinon
+/// l'origine.
+#[must_use]
+pub fn find_listener_entity(world: &World) -> (Option<Entity>, Listener) {
+    let ears = holders::<AudioListener>(world);
+    let active = ears
+        .iter()
+        .filter(|e| e.get::<AudioListener>().is_some_and(|l| l.enabled))
+        .find_map(|e| Some((Some(e.id()), listener_at(e)?)));
+    active
+        .or_else(|| {
+            let cameras = holders::<Camera3d>(world);
+            cameras.iter().find_map(|e| {
+                // Une caméra peut viser un point au lieu de suivre sa rotation.
+                let mut listener = listener_at(e)?;
+                if let Some(target) = e.get::<Camera3d>().and_then(|c| c.target) {
+                    let look = (target - listener.position).normalize_or(listener.forward);
+                    listener.forward = look;
+                    listener.right = look.cross(Vec3::Y).normalize_or(listener.right);
+                }
+                Some((Some(e.id()), listener))
+            })
+        })
+        .unwrap_or((None, Listener::new(Vec3::ZERO, Vec3::X)))
+}
+
+/// L'auditeur du monde.
+#[must_use]
+pub fn find_listener(world: &World) -> Listener {
+    find_listener_entity(world).1
+}
+
+/// Construit la scène acoustique (pièces, murs, eau) depuis le monde.
 /// Les composants invalides sont ignorés et décrits dans la liste d'avertissements.
 #[must_use]
 pub fn collect_acoustics(world: &World) -> (Acoustics, Vec<String>) {
     let mut acoustics = Acoustics::default();
+    let warnings = refresh_acoustics(world, &mut acoustics);
+    (acoustics, warnings)
+}
+
+/// Met à jour une scène acoustique ; rien n'est recalculé si aucun mur n'a bougé.
+#[must_use]
+pub fn refresh_acoustics(world: &World, acoustics: &mut Acoustics) -> Vec<String> {
     let mut warnings = Vec::new();
-    for e in world.iter_entities() {
-        let Some((position, _)) = entity_pose(&e) else {
-            if e.contains::<ReverbZone>() || e.contains::<AudioOccluder>() {
-                warnings.push(format!(
-                    "entité {:?} : ReverbZone/AudioOccluder sans Transform3d ni Transform, ignoré",
-                    e.id()
-                ));
-            }
+    let zones = collect_zones(world, &mut warnings);
+    let waters = holders::<Water>(world)
+        .iter()
+        .filter_map(|e| {
+            let t = e.get::<Transform3d>()?;
+            let half = Vec2::from(e.get::<Water>()?.size) * 0.5;
+            Some(WaterVolume {
+                center: t.translation,
+                half: half * Vec2::new(t.scale.x, t.scale.z).abs(),
+            })
+        })
+        .collect();
+    let obstacles = collect_obstacles(world, &mut warnings);
+    if acoustics.same_walls(&obstacles) {
+        acoustics.set_zones(zones, waters);
+    } else {
+        *acoustics = Acoustics::new(zones, obstacles, waters);
+    }
+    warnings
+}
+
+fn unplaced(entity: Entity, what: &str) -> String {
+    format!("entité {entity:?} : {what} sans Transform3d ni Transform, ignoré")
+}
+
+fn collect_zones(world: &World, warnings: &mut Vec<String>) -> Vec<Zone> {
+    let mut zones = Vec::new();
+    for e in holders::<ReverbZone>(world) {
+        let Some(zone) = e.get::<ReverbZone>() else {
             continue;
         };
-        let scale = entity_scale(&e);
-        if let Some(zone) = e.get::<ReverbZone>() {
+        let Some((position, _)) = entity_pose(&e) else {
+            warnings.push(unplaced(e.id(), "ReverbZone"));
+            continue;
+        };
+        let reverb = if zone.preset == AUTO_PRESET {
+            None
+        } else {
             match reverb_preset(&zone.preset) {
                 Ok(mut reverb) => {
                     if let Some(mix) = zone.mix {
                         reverb.mix = mix.clamp(0.0, 1.0);
                     }
-                    acoustics.zones.push(Zone {
-                        name: entity_label(world, e.id(), &zone.preset),
-                        bounds: Aabb::new(position, zone.size * scale),
-                        reverb,
-                    });
+                    Some(reverb)
                 }
-                Err(err) => warnings.push(err.to_string()),
+                Err(err) => {
+                    warnings.push(err.to_string());
+                    continue;
+                }
             }
+        };
+        zones.push(Zone {
+            name: entity_label(world, e.id(), &zone.preset),
+            bounds: Aabb::new(position, zone.size * entity_scale(&e)),
+            reverb,
+        });
+    }
+    zones
+}
+
+/// Taille à partir de laquelle un collider compte comme un mur : une caisse ou une chaise ne
+/// cachent pas le son.
+const WALL_SIDE: f32 = 1.0;
+
+/// `true` si un obstacle de cette taille (m) arrête le son : au moins 1 m sur deux côtés.
+#[must_use]
+pub fn is_wall(size: Vec3) -> bool {
+    size.to_array().iter().filter(|s| **s >= WALL_SIDE).count() >= 2
+}
+
+fn collect_obstacles(world: &World, warnings: &mut Vec<String>) -> Vec<Obstacle> {
+    let project = world.get_resource::<MatterLibrary>().map(|l| &l.0);
+    let library = || project.or_else(|| Library::builtin().ok());
+    let mut obstacles = Vec::new();
+    for e in holders::<AudioOccluder>(world) {
+        let Some(occluder) = e.get::<AudioOccluder>() else {
+            continue;
+        };
+        let Some((position, _)) = entity_pose(&e) else {
+            warnings.push(unplaced(e.id(), "AudioOccluder"));
+            continue;
+        };
+        let rotation = e
+            .get::<Transform3d>()
+            .map_or(Quat::IDENTITY, Transform3d::quat);
+        let block = Block::new(position, occluder.size * entity_scale(&e), rotation);
+        let real = e
+            .get::<RealMaterial>()
+            .and_then(|real| Some((library()?, real)));
+        let height = block.bounds().half.y * 2.0;
+        match occluder.surface(real, block.thickness(), height) {
+            Ok(Some(surface)) => obstacles.push(Obstacle {
+                owner: Some(root_of(world, e.id())),
+                ..Obstacle::new(block, surface)
+            }),
+            Ok(None) => {}
+            Err(err) => warnings.push(err),
         }
-        if let Some(occ) = e.get::<AudioOccluder>() {
-            match occ.effective_absorption() {
-                Ok(absorption) => acoustics.obstacles.push(Obstacle {
-                    bounds: Aabb::new(position, occ.size * scale),
-                    absorption,
-                }),
-                Err(err) => warnings.push(err),
+    }
+    for e in holders::<Collider3d>(world) {
+        let (Some(collider), Some(t)) = (e.get::<Collider3d>(), e.get::<Transform3d>()) else {
+            continue;
+        };
+        let ColliderShape3d::Box { half_extents } = collider.shape else {
+            continue;
+        };
+        let moves = e
+            .get::<RigidBody3d>()
+            .is_some_and(|b| b.kind == BodyKind::Dynamic);
+        let size = half_extents * 2.0 * t.scale.abs();
+        if collider.sensor || moves || !is_wall(size) || e.contains::<AudioOccluder>() {
+            continue;
+        }
+        let block = Block::new(
+            t.translation + t.quat() * (collider.offset * t.scale),
+            size,
+            t.quat(),
+        );
+        let real = e.get::<RealMaterial>().and_then(|real| {
+            let library = library()?;
+            let material = library.material(&real.material).ok()?;
+            Some(Surface::real(library, material, block.thickness()))
+        });
+        obstacles.push(Obstacle {
+            owner: Some(root_of(world, e.id())),
+            explicit: false,
+            ..Obstacle::new(block, real.unwrap_or_else(Surface::plain))
+        });
+    }
+    if let Some(physics) = world.get_resource::<Physics3d>() {
+        for (owner, center, half, rotation) in physics.static_boxes() {
+            if is_wall(half * 2.0) {
+                obstacles.push(Obstacle {
+                    block: Block::new(center, half * 2.0, rotation),
+                    surface: Surface::plain(),
+                    owner: Some(owner),
+                    explicit: false,
+                });
             }
         }
     }
-    (acoustics, warnings)
+    obstacles
 }
