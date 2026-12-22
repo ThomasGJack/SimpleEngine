@@ -13,8 +13,13 @@ use bevy_ecs::world::World;
 use se_ecs::ComponentRegistry;
 use serde_json::Value;
 
+use crate::luatype::TypeList;
+use crate::spec::{ApiFunction, ApiSpec};
+
 /// Espaces de noms réservés à l'API de base.
-pub const RESERVED_NAMESPACES: &[&str] = &["entity", "world", "log", "input", "audio", "i18n"];
+pub const RESERVED_NAMESPACES: &[&str] = &[
+    "entity", "world", "log", "input", "audio", "i18n", "timer", "message", "zone",
+];
 
 /// Fonction d'extension appelée depuis Luau.
 pub type ScriptFn = Arc<
@@ -30,6 +35,11 @@ pub struct ScriptExtension {
     pub function: String,
     /// Implémentation.
     pub call: ScriptFn,
+    /// Phase 136 : types, documentation et exemple.
+    pub api: Option<ApiFunction>,
+    /// Paramètres nommés d'une fonction appelée avec des arguments à la suite
+    /// (`camera.follow(id, options)`) ; `None` : un seul argument, une table.
+    pub(crate) positional: Option<Arc<TypeList>>,
 }
 
 impl std::fmt::Debug for ScriptExtension {
@@ -74,7 +84,40 @@ impl ScriptExtensions {
             namespace: namespace.to_owned(),
             function: function.to_owned(),
             call,
+            api: None,
+            positional: None,
         });
+        Ok(())
+    }
+
+    /// Comme [`Self::add`], avec les types, la documentation et l'exemple de la fonction.
+    /// `call` reçoit toujours la table passée par le script.
+    ///
+    /// # Errors
+    /// Comme [`Self::add`], ou type illisible.
+    pub fn add_described(&mut self, api: ApiFunction, call: ScriptFn) -> Result<(), String> {
+        TypeList::params(api.params.as_deref().unwrap_or_default())?;
+        TypeList::returns(&api.returns)?;
+        self.add(&api.module, &api.name, call)?;
+        if let Some(entry) = self.entries.last_mut() {
+            entry.api = Some(api);
+        }
+        Ok(())
+    }
+
+    /// Ajoute une fonction appelée avec des arguments à la suite, comme celles du moteur :
+    /// `call` les reçoit dans un objet JSON, sous leur nom. Les types sont contrôlés avant
+    /// l'appel.
+    ///
+    /// # Errors
+    /// Comme [`Self::add_described`].
+    pub fn add_api(&mut self, spec: &ApiSpec, call: ScriptFn) -> Result<(), String> {
+        let api = ApiFunction::from(spec);
+        let params = TypeList::params(api.params.as_deref().unwrap_or_default())?;
+        self.add_described(api, call)?;
+        if let Some(entry) = self.entries.last_mut() {
+            entry.positional = Some(Arc::new(params));
+        }
         Ok(())
     }
 

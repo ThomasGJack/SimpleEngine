@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use bevy_ecs::world::World;
 use se_command::{Command, EntityId};
 use se_ecs::ComponentRegistry;
-use se_script::ScriptExtensions;
+use se_script::{ScriptExtensions, ScriptFn};
 use serde_json::{Map, Value, json};
 
 use crate::events::GameEvent;
@@ -109,7 +109,18 @@ impl ServiceDef {
     /// Nom Luau complet (`inventory.give`).
     #[must_use]
     pub fn luau_name(&self) -> String {
-        format!("{}.{}", self.namespace, self.function)
+        format!("{}.{}", self.namespace, self.luau_function())
+    }
+
+    /// Nom de la fonction dans les scripts. `do` et `end` sont des mots de Luau : `life.do`
+    /// serait une erreur de syntaxe.
+    #[must_use]
+    pub fn luau_function(&self) -> &'static str {
+        match self.function {
+            "do" => "start",
+            "end" => "stop",
+            other => other,
+        }
     }
 
     /// Schéma JSON des arguments.
@@ -347,9 +358,9 @@ pub fn services() -> Vec<ServiceDef> {
 pub fn find_service(name: &str) -> Option<ServiceDef> {
     all_services().iter().copied().find(|s| {
         s.tool == name
-            || name
-                .split_once('.')
-                .is_some_and(|(ns, f)| ns == s.namespace && f == s.function)
+            || name.split_once('.').is_some_and(|(ns, f)| {
+                ns == s.namespace && (f == s.function || f == s.luau_function())
+            })
     })
 }
 
@@ -422,13 +433,20 @@ pub fn install_script_services(world: &mut World) {
         .remove_resource::<ScriptExtensions>()
         .unwrap_or_default();
     for def in services() {
-        let call = Arc::new(
+        let call: ScriptFn = Arc::new(
             move |world: &mut World, registry: &ComponentRegistry, args: Value| {
                 run_direct(world, registry, &def, &args).map_err(|e| e.to_string())
             },
         );
         // Les noms sont des identifiants valides et jamais réservés.
-        let _ = ext.add(def.namespace, def.function, call);
+        if def.function != def.luau_function() {
+            // Anciens scripts : `life["do"]`, `dialogue["end"]`.
+            let _ = ext.add(def.namespace, def.function, call.clone());
+        }
+        let _ = match crate::api_docs::describe(&def) {
+            Some(api) => ext.add_described(api, call),
+            None => ext.add(def.namespace, def.luau_function(), call),
+        };
     }
     world.insert_resource(ext);
 }
