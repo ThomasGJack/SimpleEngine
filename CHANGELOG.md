@@ -227,6 +227,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - Ombres du soleil en qualité basse : le bord adouci d'une ombre ne dépasse plus quelques centimètres dans une carte grossière. Il éclaircissait le sol sous une voiture vue de loin.
 - **Remorque arrêtée net par un mur :** la voiture ne se dresse plus sur le nez ; l'attelage bute à 25°, comme un vrai.
+- **Décor immobile en ligne sans calcul inutile.** Le client réécrivait à chaque image la place des objets qui ne bougent pas, et le rendu les recalculait tous.
 - **Départ de course bloqué par un joueur immobile.** Les voitures de l'ordinateur contournent celle qui ne démarre pas, au lieu d'attendre derrière elle.
 - **La mémoire d'un serveur ne monte plus partie après partie.** À chaque changement de direction du vent, le calcul de l'abri derrière les bâtiments rend toute sa mémoire au système au lieu de la morceler. Un serveur installé par `scripts/deploy-linux.sh` rend aussitôt à Linux les gros blocs dont il ne se sert plus. Une charge créée par `gas_blast` ou un script disparaît du monde une fois sa boule de feu éteinte, au lieu d'y rester invisible (`GasBlast.vanish` pour une charge posée à la main).
 - **Un fil électrique fondu refroidit.** Un câble qui avait fondu restait affiché à la température de fusion du cuivre pour toujours ; il refroidit maintenant comme les autres.
