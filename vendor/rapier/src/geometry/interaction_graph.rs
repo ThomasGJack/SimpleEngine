@@ -65,9 +65,20 @@ impl<N: Copy, E> InteractionGraph<N, E> {
         &mut self,
         index1: ColliderGraphIndex,
         index2: ColliderGraphIndex,
+        hint: Option<u32>,
         on_remove: &mut dyn FnMut(TemporaryInteractionIndex),
     ) -> Option<E> {
-        let id = self.graph.find_edge(index1, index2)?;
+        // SimpleEngine: `hint` is where the edge was seen, checked against its end nodes.
+        let hinted = hint.map(TemporaryInteractionIndex::new).filter(|e| {
+            self.graph.raw_edges().get(e.index()).is_some_and(|edge| {
+                (edge.source(), edge.target()) == (index1, index2)
+                    || (edge.source(), edge.target()) == (index2, index1)
+            })
+        });
+        let id = match hinted {
+            Some(id) => id,
+            None => self.graph.find_edge(index1, index2)?,
+        };
         self.graph.remove_edge_with(id, on_remove)
     }
 

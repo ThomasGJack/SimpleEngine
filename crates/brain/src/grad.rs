@@ -541,13 +541,17 @@ mod tests {
         let first = imitate(&mut net, &spec, &demos("0.2"), 1, 0.05, 1).unwrap();
         let last = imitate(&mut net, &spec, &demos("0.2"), 200, 0.05, 1).unwrap();
         assert!(last.loss < first.loss * 0.2, "{first:?} puis {last:?}");
-        for mad in ["1e30", "1e39", "-3e38"] {
+        // Au-delà de ce que tient un `f32`, la lecture du fichier refuse déjà.
+        assert!(serde_json::from_str::<Sample>(r#"{ "inputs": [1e39], "targets": [4] }"#).is_err());
+        for mad in ["1e30", "3e38", "-3e38"] {
             let mut net = Network::random(&spec, 1);
             if imitate(&mut net, &spec, &demos(mad), 20, 0.05, 1).is_ok() {
                 assert!(net.params().iter().all(|p| p.is_finite()), "{mad}");
             }
         }
-        let e = imitate(&mut net, &spec, &demos("1e39"), 20, 0.05, 1).unwrap_err();
+        let mut endless = demos("0.2");
+        endless[0].inputs[0] = f32::INFINITY;
+        let e = imitate(&mut net, &spec, &endless, 20, 0.05, 1).unwrap_err();
         assert!(e.contains("démesurées"), "{e}");
     }
 

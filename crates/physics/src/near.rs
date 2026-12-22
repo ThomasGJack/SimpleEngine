@@ -6,7 +6,8 @@ use bevy_ecs::entity::Entity;
 use glam::{Quat, Vec3};
 use rapier3d::prelude as rp;
 
-use crate::physics3d::{Physics3d, from_v, pose_of, v};
+use crate::convert::{from_q, from_v, pose_of, single, v};
+use crate::physics3d::Physics3d;
 use crate::query3d::{QueryFilter3d, owner};
 
 /// Un solide relevé par [`Physics3d::solids_near`].
@@ -91,7 +92,7 @@ impl NearSolid {
             .cast_ray_and_get_normal(&self.pose(back), &ray, 1.0, false)?;
         let normal = from_v(hit.normal);
         // Sortir d'un solide n'est pas un choc.
-        (normal.dot(to - from) < 0.0).then_some((hit.time_of_impact, normal))
+        (normal.dot(to - from) < 0.0).then_some((single(hit.time_of_impact), normal))
     }
 
     /// Dit si le solide a bougé depuis un autre relevé.
@@ -132,7 +133,7 @@ impl Physics3d {
                     let fixed = body.is_none_or(|b| b.is_fixed());
                     let (entity, dynamic) = (owner(collider), body.is_some_and(|b| b.is_dynamic()));
                     parts.into_iter().map(move |(pose, shape)| {
-                        let (at, turn) = crate::physics3d::place_of(&pose);
+                        let (at, turn) = (from_v(pose.translation), from_q(pose.rotation));
                         let bounds = shape.compute_aabb(&pose);
                         let solid = NearSolid {
                             entity,

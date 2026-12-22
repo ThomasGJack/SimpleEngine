@@ -1,5 +1,6 @@
 //! Banc de charge de la physique (phase 117) :
 //! `cargo run --release -p se_physics --example banc_physique -- [corps] [actifs] [fils…]`.
+//! Avec le mot `sons` n'importe où, les chocs et les frottements sont relevés aussi.
 //!
 //! Sans liste de fils : 1, 2, 4… jusqu'au nombre de cœurs. Échoue si l'état final dépend du
 //! nombre de fils.
@@ -8,11 +9,16 @@ use se_physics::Physics3dConfig;
 use se_physics::load::{LoadScene, run};
 
 fn main() -> anyhow::Result<()> {
+    let sounds = std::env::args().any(|a| a == "sons");
     let args = std::env::args()
         .skip(1)
+        .filter(|a| a != "sons")
         .map(|a| a.parse::<usize>())
         .collect::<Result<Vec<_>, _>>()?;
-    let mut scene = LoadScene::default();
+    let mut scene = LoadScene {
+        sounds,
+        ..LoadScene::default()
+    };
     if let Some(n) = args.first() {
         scene.bodies = *n;
     }

@@ -186,11 +186,13 @@ impl LocalTransform {
                 } else {
                     p.quat() * offset
                 };
-                Self::D3(Transform3d {
-                    translation: p.translation + offset,
+                let mut world = Transform3d {
                     rotation,
                     scale: p.scale * l.scale,
-                })
+                    ..*p
+                };
+                world.translate(offset);
+                Self::D3(world)
             }
             (Self::D2(p), Self::D2(l)) => Self::D2(Transform {
                 translation: p.translation
@@ -215,7 +217,7 @@ impl LocalTransform {
                 } else {
                     euler(inverse * w.quat())
                 };
-                let offset = w.translation - p.translation;
+                let offset = (w.position() - p.position()).as_vec3();
                 let offset = if p.rotation == Vec3::ZERO {
                     offset
                 } else {
@@ -225,6 +227,7 @@ impl LocalTransform {
                     translation: safe_div3(offset, p.scale),
                     rotation,
                     scale: safe_div3(w.scale, p.scale),
+                    fine: Vec3::ZERO,
                 })
             }
             (Self::D2(p), Self::D2(w)) => {

@@ -148,12 +148,12 @@ pub struct JointLimits<N> {
     pub impulse: N,
 }
 
-impl<N: SimdRealCopy> Default for JointLimits<N> {
+impl<N: SimdRealCopy<Element = Real>> Default for JointLimits<N> {
     fn default() -> Self {
         Self {
             min: -N::splat(Real::MAX),
             max: N::splat(Real::MAX),
-            impulse: N::splat(0.0),
+            impulse: N::zero(),
         }
     }
 }
@@ -163,7 +163,7 @@ impl<N: SimdRealCopy> From<[N; 2]> for JointLimits<N> {
         Self {
             min: value[0],
             max: value[1],
-            impulse: N::splat(0.0),
+            impulse: N::zero(),
         }
     }
 }

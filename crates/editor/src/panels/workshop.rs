@@ -262,7 +262,7 @@ impl WorkshopPanel {
             .and_then(|v| v.params.built().map(|b| b.size.max_element()))
             .unwrap_or(4.0);
         let chase = Orbit {
-            target: s.position + glam::Vec3::Y * 0.25 * length,
+            target: s.exact() + glam::DVec3::Y * f64::from(0.25 * length),
             yaw: s.yaw,
             pitch: 0.3,
             distance: 2.2 * length,
@@ -453,7 +453,7 @@ impl Viewer<'_> {
     /// Une phrase ou un exemple : le véhicule est posé devant la caméra.
     fn workshop_assistant(&mut self, ui: &mut Ui) {
         theme::section(ui, "Construire un véhicule");
-        let at = self.viewport.orbit.unwrap_or_default().target;
+        let at = self.viewport.orbit.unwrap_or_default().target.as_vec3();
         let panel = &mut self.ui_state.workshop;
         let field = ui.add(
             egui::TextEdit::singleline(&mut panel.text)

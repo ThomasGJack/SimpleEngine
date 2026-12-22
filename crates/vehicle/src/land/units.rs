@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{EulerRot, Quat, Vec3};
+use glam::{DVec3, EulerRot, Quat, Vec3};
 use se_ecs::{Model3d, Transform3d};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, CollisionLayer, RigidBody3d};
 
@@ -117,13 +117,14 @@ impl Built {
     }
 }
 
-fn transform((at, q): (Vec3, Quat)) -> Transform3d {
+fn transform(from: DVec3, (at, q): (Vec3, Quat)) -> Transform3d {
     let (yaw, pitch, roll) = q.to_euler(EulerRot::YXZ);
-    Transform3d {
-        translation: at,
+    let mut place = Transform3d {
         rotation: Vec3::new(pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees()),
-        scale: Vec3::ONE,
-    }
+        ..Transform3d::IDENTITY
+    };
+    place.set_position(from + at.as_dvec3());
+    place
 }
 
 /// Crée, pose et retire les parties mobiles de tous les véhicules. `shown` donne l'état
@@ -145,8 +146,16 @@ pub(super) fn sync_units(world: &mut World, shown: &HashMap<Entity, LandState>) 
                 .copied()
                 .or_else(|| s.map(|s| s.land))
                 .unwrap_or_default();
-            let poses = b.unit_poses(t.translation, t.quat(), &state, &rails.0);
-            let mut places: Vec<Transform3d> = poses.into_iter().map(transform).collect();
+            // Mesurées depuis le véhicule, donc exactes loin du centre du monde. Seul un train
+            // se place dans le repère du monde, celui de sa voie.
+            let (from, near) = if b.land.train.is_some() {
+                (DVec3::ZERO, t.translation)
+            } else {
+                (t.position(), Vec3::ZERO)
+            };
+            let poses = b.unit_poses(near, t.quat(), &state, &rails.0);
+            let mut places: Vec<Transform3d> =
+                poses.into_iter().map(|p| transform(from, p)).collect();
             for (place, unit) in places.iter_mut().zip(&b.land.units) {
                 if unit.kind == UnitKind::Soil {
                     let arm = b.land.arm.as_ref();

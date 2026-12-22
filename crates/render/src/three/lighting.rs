@@ -2,7 +2,7 @@
 //! faces des ombres ponctuelles, grille de sondes de GI, et modèle jour / nuit.
 
 use super::lamp::LampShape;
-use glam::{Mat4, Vec3};
+use glam::{DVec3, Mat4, Vec3};
 
 use super::Camera3d;
 
@@ -87,6 +87,9 @@ pub struct CascadeAnchors {
     pub from: usize,
     /// Agrandissement des cartes stabilisées (1 = aucun).
     pub margin: f32,
+    /// Phase 113 : origine de l'image. Les cartes restent calées sur la même grille du monde
+    /// quand elle se déplace.
+    pub origin: DVec3,
 }
 
 impl Default for CascadeAnchors {
@@ -95,6 +98,7 @@ impl Default for CascadeAnchors {
             centers: [None; MAX_CASCADES],
             from: MAX_CASCADES,
             margin: 1.0,
+            origin: DVec3::ZERO,
         }
     }
 }
@@ -200,6 +204,13 @@ pub fn cascades_anchored(
             // comprise : la matrice ne bouge que par pas entiers).
             let light_view = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, dir, up);
             let mut ls = light_view.transform_point3(center);
+            // Place de l'origine de l'image dans une case de la grille du monde.
+            let far = light_view
+                .as_dmat4()
+                .transform_vector3(anchors.origin)
+                .rem_euclid(DVec3::splat(f64::from(step)))
+                .as_vec3();
+            ls += far;
             if stable {
                 ls.x = (ls.x / step).round() * step;
                 ls.y = (ls.y / step).round() * step;
@@ -209,6 +220,7 @@ pub fn cascades_anchored(
                 ls.y = (ls.y / texel).floor() * texel;
                 ls.z = (ls.z / texel).floor() * texel;
             }
+            ls -= far;
             let center = light_view.inverse().transform_point3(ls);
             anchors.centers[i] = stable.then_some(center);
             // Recul vers le soleil arrondi au rayon : un objet qui bouge au bord de la scène

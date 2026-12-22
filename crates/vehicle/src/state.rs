@@ -2,8 +2,8 @@
 //! envoyé au conducteur pour sa prédiction.
 
 use bevy_ecs::component::Component;
-use glam::{Quat, Vec3};
-use se_ecs::Transform3d;
+use glam::{DVec3, Quat, Vec3};
+use se_ecs::{Transform3d, join_position, split_position};
 use serde::{Deserialize, Serialize};
 
 use crate::land::LandState;
@@ -22,6 +22,10 @@ pub const FLAG_ENGINE_OFF: u8 = 16;
 pub const FLAG_STALL: u8 = 32;
 /// Cheval : épuisé, pas de galop avant d'avoir récupéré.
 pub const FLAG_EXHAUSTED: u8 = 8;
+
+fn is_zero(v: &Vec3) -> bool {
+    *v == Vec3::ZERO
+}
 
 fn is_new(car: &CarState) -> bool {
     *car == CarState::default()
@@ -141,7 +145,8 @@ impl Default for MachineState {
 const HAS_CAR: u32 = 1;
 const HAS_MACHINE: u32 = 2;
 const HAS_FLIGHT: u32 = 4;
-const HAS_LAND: u32 = 8;
+const HAS_FINE: u32 = 8;
+const HAS_LAND: u32 = 16;
 
 impl MachineState {
     fn is_new(&self) -> bool {
@@ -264,6 +269,9 @@ pub struct VehicleState {
     /// Pièces d'une voiture réaliste (régime, températures, usure, dégâts…).
     #[serde(skip_serializing_if = "is_new")]
     pub car: CarState,
+    /// Reste de `position`, loin du centre du monde (phase 113, voir [`Self::exact`]).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub fine: Vec3,
     /// Pièces d'un véhicule assemblé.
     #[serde(skip_serializing_if = "MachineState::is_new")]
     pub machine: MachineState,
@@ -290,13 +298,15 @@ impl Default for VehicleState {
             flags: 0,
             last_buttons: 0,
             car: CarState::default(),
+            fine: Vec3::ZERO,
             machine: MachineState::default(),
             land: LandState::default(),
         }
     }
 }
 
-/// Taille de [`VehicleState::encode`] (octets), sans les pièces d'une voiture réaliste.
+/// Taille de [`VehicleState::encode`] (octets), sans le reste de la position
+/// ni les pièces d'une voiture réaliste.
 pub const STATE_BYTES: usize = 16 * 4 + 3;
 
 impl VehicleState {
@@ -308,6 +318,34 @@ impl VehicleState {
             yaw,
             ..Self::default()
         }
+    }
+
+    /// Position exacte (m), même loin du centre du monde.
+    #[must_use]
+    pub fn exact(&self) -> DVec3 {
+        join_position(self.position, self.fine)
+    }
+
+    /// Place le véhicule sans perdre de précision loin du centre.
+    pub fn set_exact(&mut self, position: DVec3) {
+        (self.position, self.fine) = split_position(position);
+    }
+
+    /// Le même état, mesuré depuis `origin` : de petits nombres, donc un calcul précis.
+    #[must_use]
+    pub fn seen_from(&self, origin: DVec3) -> Self {
+        Self {
+            position: (self.exact() - origin).as_vec3(),
+            fine: Vec3::ZERO,
+            ..*self
+        }
+    }
+
+    /// Contraire de [`Self::seen_from`].
+    #[must_use]
+    pub fn placed_from(mut self, origin: DVec3) -> Self {
+        self.set_exact(origin + self.exact());
+        self
     }
 
     /// `true` si le drapeau est levé.
@@ -333,6 +371,7 @@ impl VehicleState {
     pub fn transform(&self, base: &Transform3d) -> Transform3d {
         Transform3d {
             translation: self.position,
+            fine: self.fine,
             rotation: Vec3::new(
                 self.pitch.to_degrees(),
                 self.yaw.to_degrees(),
@@ -346,6 +385,8 @@ impl VehicleState {
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(STATE_BYTES);
+        // Le reste de la position ne voyage que loin du centre.
+        let far = !is_zero(&self.fine);
         let floats = [
             self.position.x,
             self.position.y,
@@ -370,6 +411,7 @@ impl VehicleState {
         let follows = u32::from(car) * HAS_CAR
             + u32::from(machine) * HAS_MACHINE
             + u32::from(flight) * HAS_FLIGHT
+            + u32::from(far) * HAS_FINE
             + u32::from(land) * HAS_LAND;
         for f in floats {
             out.extend_from_slice(&f.to_le_bytes());
@@ -378,6 +420,11 @@ impl VehicleState {
         out.push(self.gait);
         out.push(self.flags);
         out.push(self.last_buttons);
+        if far {
+            for f in self.fine.to_array() {
+                out.extend_from_slice(&f.to_le_bytes());
+            }
+        }
         if car {
             self.car.encode(&mut out);
         }
@@ -400,9 +447,20 @@ impl VehicleState {
             return None;
         }
         let (bytes, extra) = bytes.split_at(STATE_BYTES);
+        let read = |from: &[u8], i: usize| {
+            let mut b = [0u8; 4];
+            b.copy_from_slice(&from[i * 4..i * 4 + 4]);
+            f32::from_le_bytes(b)
+        };
         let (_, follows) = bytes[..64].split_last_chunk::<4>()?;
         let follows = u32::from_le_bytes(*follows);
         let mut rest = extra;
+        let mut fine = Vec3::ZERO;
+        if follows & HAS_FINE != 0 {
+            let (at, after) = rest.split_at_checked(12)?;
+            fine = Vec3::new(read(at, 0), read(at, 1), read(at, 2));
+            rest = after;
+        }
         let car = if follows & HAS_CAR != 0 {
             let (car, after) = rest.split_at_checked(CAR_STATE_BYTES)?;
             rest = after;
@@ -429,14 +487,10 @@ impl VehicleState {
         } else {
             LandState::default()
         };
-        if !rest.is_empty() || follows > HAS_CAR + HAS_MACHINE + HAS_FLIGHT + HAS_LAND {
+        if !rest.is_empty() || follows > HAS_CAR + HAS_MACHINE + HAS_FLIGHT + HAS_FINE + HAS_LAND {
             return None;
         }
-        let f = |i: usize| {
-            let mut b = [0u8; 4];
-            b.copy_from_slice(&bytes[i * 4..i * 4 + 4]);
-            f32::from_le_bytes(b)
-        };
+        let f = |i: usize| read(bytes, i);
         let tail = &bytes[64..];
         Some(Self {
             position: Vec3::new(f(0), f(1), f(2)),
@@ -454,6 +508,7 @@ impl VehicleState {
             flags: tail[1],
             last_buttons: tail[2],
             car,
+            fine,
             machine,
             land,
         })
@@ -487,6 +542,17 @@ mod tests {
         assert_eq!(bytes.len(), STATE_BYTES);
         assert_eq!(VehicleState::decode(&bytes), Some(s));
         assert_eq!(VehicleState::decode(&bytes[1..]), None);
+        // Loin du centre, le reste de la position suit, avec les pièces de la voiture.
+        let mut far = s;
+        far.car.rpm = 3000.0;
+        far.set_exact(DVec3::new(100_000.001_25, 3.0, -99_999.123_4));
+        let bytes = far.encode();
+        assert_eq!(VehicleState::decode(&bytes), Some(far));
+        assert_eq!(VehicleState::decode(&bytes[..STATE_BYTES + 5]), None);
+        assert_eq!(
+            far.transform(&Transform3d::IDENTITY).position(),
+            far.exact()
+        );
         let mut m = s;
         m.machine.spin = Vec3::new(0.1, 0.2, 0.3);
         m.machine.health[3] = 42;
@@ -507,6 +573,11 @@ mod tests {
             t.spin = Vec3::ONE;
         }
         assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);
+        // Loin du centre aussi, avec le reste de la position.
+        let mut away = m;
+        away.set_exact(DVec3::new(100_000.001_25, 3.0, -99_999.123_4));
+        assert!(away.encode().len() <= se_net::CONTROL_STATE_MAX);
+        assert_eq!(VehicleState::decode(&away.encode()), Some(away));
         assert_eq!(VehicleState::decode(&m.encode()), Some(m));
         m.car = CarState::default();
         m.machine.spin = Vec3::ONE;
@@ -516,6 +587,10 @@ mod tests {
         m.land.wheels = [1.0; 2];
         m.land.arm.links = [1.0; 4];
         assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);
+        let mut away = m;
+        away.set_exact(DVec3::new(100_000.001_25, 3.0, -99_999.123_4));
+        assert!(away.encode().len() <= se_net::CONTROL_STATE_MAX);
+        assert_eq!(VehicleState::decode(&away.encode()), Some(away));
         assert_eq!(VehicleState::decode(&m.encode()), Some(m));
         // Un train de trente-deux véhicules, tous en mouvement et usés.
         let mut train = s;

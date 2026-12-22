@@ -1,9 +1,9 @@
 //! Phase 127 : où poser la main sur un objet.
 
 use glam::Vec3;
-use rapier3d::prelude as rp;
 
 use crate::ColliderShape3d;
+use crate::convert::{from_v, v};
 
 /// Point de la surface de `shape` (à l'échelle `scale` de son entité, comme dans la physique)
 /// le plus proche de `from`, et sa direction sortante. Tout est en mètres, dans les axes de la
@@ -36,8 +36,8 @@ pub fn touch_point(shape: &ColliderShape3d, scale: Vec3, from: Vec3) -> (Vec3, V
             let Ok(solid) = shape.build(scale) else {
                 return (Vec3::ZERO, Vec3::Y);
             };
-            let found = solid.project_local_point(rp::Vector::new(from.x, from.y, from.z), false);
-            let point = Vec3::new(found.point.x, found.point.y, found.point.z);
+            let found = solid.project_local_point(v(from), false);
+            let point = from_v(found.point);
             let out = if found.is_inside {
                 point - from
             } else {

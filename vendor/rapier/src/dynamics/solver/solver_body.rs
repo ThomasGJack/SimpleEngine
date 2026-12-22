@@ -6,6 +6,8 @@ use core::ops::{AddAssign, Sub, SubAssign};
 use na::{DVectorView, DVectorViewMut};
 use parry::math::{Pose, Rotation, SIMD_WIDTH, SimdReal};
 
+#[cfg(all(feature = "dim3", feature = "f64"))]
+use crate::utils::SolverSimd;
 use crate::utils::{SolverBlock, transpose_wide, transpose_wide_inv};
 
 macro_rules! aos(
@@ -46,10 +48,13 @@ pub struct SolverBodies {
 }
 
 impl SolverBodies {
-    pub fn clear(&mut self) {
-        self.vels.clear();
-        self.poses.clear();
-        self.flags.clear();
+    /// SimpleEngine: resizes to `sz` slots, all at their default value from `keep` on. The
+    /// slots before `keep` hold stale values, which the caller promises to overwrite.
+    pub fn reset(&mut self, keep: usize, sz: usize) {
+        self.vels.truncate(keep);
+        self.poses.truncate(keep);
+        self.flags.truncate(keep);
+        self.resize(sz);
     }
 
     pub fn resize(&mut self, sz: usize) {
@@ -159,6 +164,172 @@ impl SolverBodies {
     pub fn gather_transforms(&self, idx: [u32; SIMD_WIDTH]) -> SolverTransform<SimdReal> {
         SolverTransform::gather(&self.poses, idx)
     }
+}
+
+// SimpleEngine : lectures et écritures du solveur de contacts (`utils::solver_simd`).
+#[cfg(all(feature = "dim3", feature = "f32"))]
+impl SolverBodies {
+    /// Origine du repère de chaque contact : celle du monde, en simple précision.
+    #[inline]
+    pub(crate) fn contact_origins(
+        &self,
+        _ids1: [u32; SIMD_WIDTH],
+        _ids2: [u32; SIMD_WIDTH],
+    ) -> [Vector; SIMD_WIDTH] {
+        [Vector::ZERO; SIMD_WIDTH]
+    }
+
+    #[inline]
+    pub(crate) fn contact_vels(&self, idx: [u32; SIMD_WIDTH]) -> SolverVel<SimdReal> {
+        self.gather_vels(idx)
+    }
+
+    #[inline]
+    pub(crate) fn set_contact_vels(&mut self, idx: [u32; SIMD_WIDTH], vels: SolverVel<SimdReal>) {
+        self.scatter_vels(idx, vels);
+    }
+
+    #[inline]
+    pub(crate) fn contact_poses(
+        &self,
+        idx: [u32; SIMD_WIDTH],
+        _origins: &[Vector; SIMD_WIDTH],
+    ) -> SolverPose<SimdReal> {
+        self.gather_poses(idx)
+    }
+
+    #[inline]
+    pub(crate) fn contact_transforms(
+        &self,
+        idx: [u32; SIMD_WIDTH],
+        _origins: &[Vector; SIMD_WIDTH],
+    ) -> SolverTransform<SimdReal> {
+        self.gather_transforms(idx)
+    }
+}
+
+// SimpleEngine : les mêmes en double précision. Une position est mesurée depuis l'origine du
+// contact (exactement, en `f64`) avant d'être arrondie.
+#[cfg(all(feature = "dim3", feature = "f64"))]
+impl SolverBodies {
+    /// Origine du repère de chaque contact : le second corps, sinon le premier.
+    #[inline]
+    pub(crate) fn contact_origins(
+        &self,
+        ids1: [u32; SIMD_WIDTH],
+        ids2: [u32; SIMD_WIDTH],
+    ) -> [Vector; SIMD_WIDTH] {
+        core::array::from_fn(|ii| {
+            self.poses
+                .get(ids2[ii] as usize)
+                .or_else(|| self.poses.get(ids1[ii] as usize))
+                .map_or(Vector::ZERO, |p| p.translation)
+        })
+    }
+
+    #[inline]
+    pub(crate) fn contact_vels(&self, idx: [u32; SIMD_WIDTH]) -> SolverVel<SolverSimd> {
+        let rows = |second: bool| -> [SolverSimd; 4] {
+            transpose_solver(core::array::from_fn(|ii| {
+                self.vels
+                    .get(idx[ii] as usize)
+                    .map_or([0.0; 4], |v| match second {
+                        false => [v.linear.x, v.linear.y, v.linear.z, v.angular.x],
+                        true => [v.angular.y, v.angular.z, 0.0, 0.0],
+                    })
+            }))
+        };
+        let [lx, ly, lz, ax] = rows(false);
+        let [ay, az, ..] = rows(true);
+        SolverVel {
+            linear: na::Vector3::new(lx, ly, lz),
+            angular: na::Vector3::new(ax, ay, az),
+            padding: [na::zero(); 2],
+        }
+    }
+
+    #[inline]
+    pub(crate) fn set_contact_vels(&mut self, idx: [u32; SIMD_WIDTH], vels: SolverVel<SolverSimd>) {
+        let (l, a) = (vels.linear, vels.angular);
+        let first = wide::f32x4::transpose([l.x.0, l.y.0, l.z.0, a.x.0]);
+        let zero = wide::f32x4::ZERO;
+        let second = wide::f32x4::transpose([a.y.0, a.z.0, zero, zero]);
+        for ii in 0..SIMD_WIDTH {
+            if let Some(vel) = self.vels.get_mut(idx[ii] as usize) {
+                let [lx, ly, lz, ax] = first[ii].to_array().map(Real::from);
+                let [ay, az, ..] = second[ii].to_array().map(Real::from);
+                vel.linear = Vector::new(lx, ly, lz);
+                vel.angular = Vector::new(ax, ay, az);
+            }
+        }
+    }
+
+    #[inline]
+    pub(crate) fn contact_transforms(
+        &self,
+        idx: [u32; SIMD_WIDTH],
+        origins: &[Vector; SIMD_WIDTH],
+    ) -> SolverTransform<SolverSimd> {
+        let poses: [_; SIMD_WIDTH] = core::array::from_fn(|ii| self.poses.get(idx[ii] as usize));
+        // Un corps attaché au monde a ses points mesurés depuis l'origine : position nulle.
+        let [x, y, z, w] = transpose_solver(core::array::from_fn(|ii| {
+            poses[ii].map_or([0.0, 0.0, 0.0, 1.0], |p| p.rotation.to_array())
+        }));
+        let [tx, ty, tz, _] = transpose_solver(core::array::from_fn(|ii| {
+            poses[ii].map_or([0.0; 4], |p| {
+                let t = p.translation - origins[ii];
+                [t.x, t.y, t.z, 0.0]
+            })
+        }));
+        SolverTransform {
+            rotation: na::Unit::new_unchecked(na::Quaternion::new(w, x, y, z)),
+            translation: na::Vector3::new(tx, ty, tz),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn contact_poses(
+        &self,
+        idx: [u32; SIMD_WIDTH],
+        origins: &[Vector; SIMD_WIDTH],
+    ) -> SolverPose<SolverSimd> {
+        let SolverTransform {
+            rotation,
+            translation,
+        } = self.contact_transforms(idx, origins);
+        let poses: [_; SIMD_WIDTH] = core::array::from_fn(|ii| self.poses.get(idx[ii] as usize));
+        let [m11, m12, m13, m22] = transpose_solver(core::array::from_fn(|ii| {
+            poses[ii].map_or([0.0; 4], |p| [p.ii.m11, p.ii.m12, p.ii.m13, p.ii.m22])
+        }));
+        let [m23, m33, ..] = transpose_solver(core::array::from_fn(|ii| {
+            poses[ii].map_or([0.0; 4], |p| [p.ii.m23, p.ii.m33, 0.0, 0.0])
+        }));
+        let [x, y, z, _] = transpose_solver(core::array::from_fn(|ii| {
+            poses[ii].map_or([0.0; 4], |p| [p.im.x, p.im.y, p.im.z, 0.0])
+        }));
+        SolverPose {
+            rotation,
+            translation,
+            ii: parry::utils::SdpMatrix3 {
+                m11,
+                m12,
+                m13,
+                m22,
+                m23,
+                m33,
+            },
+            im: na::Vector3::new(x, y, z),
+        }
+    }
+}
+
+/// Une ligne de quatre nombres par contact, arrondie puis transposée : un vecteur par nombre.
+#[cfg(all(feature = "dim3", feature = "f64"))]
+#[inline(always)]
+fn transpose_solver(rows: [[Real; 4]; SIMD_WIDTH]) -> [SolverSimd; 4] {
+    let rows =
+        rows.map(|[a, b, c, d]| wide::f32x4::from_array([a as f32, b as f32, c as f32, d as f32]));
+    wide::f32x4::transpose(rows).map(simba::simd::WideF32x4)
 }
 
 // Total 7/13

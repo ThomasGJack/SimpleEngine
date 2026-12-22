@@ -131,7 +131,8 @@ fn unit_rotation<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[f32; 4], D::
 pub struct LooseShard {
     /// Numéro du morceau.
     pub shard: u16,
-    /// Centre de masse (monde, m).
+    /// Centre de masse (monde, m). Loin du centre du monde, mesuré depuis
+    /// [`se_ecs::local_origin`] de la position de l'objet, pour rester précis (phase 113).
     pub position: Vec3,
     /// Orientation (quaternion).
     #[serde(deserialize_with = "unit_rotation")]
@@ -239,7 +240,8 @@ impl SoftBody {
 #[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct SoftShape {
-    /// Positions (m).
+    /// Positions (monde, m). Loin du centre du monde, mesurées depuis
+    /// [`se_ecs::local_origin`] de la position de l'objet, pour rester précises (phase 113).
     pub points: Vec<Vec3>,
     /// Vitesses (m/s).
     pub velocities: Vec<Vec3>,

@@ -544,7 +544,7 @@ fn draw(k: &mut Sketch, look: Look, design: &Design, part: &Part, pose: Pose, co
             );
             k.block(
                 at(-0.5, 0.35, -0.56),
-                Vec3::new(h.x * 1.02, h.y, h.z * 0.86),
+                Vec3::new(h.x * 1.02, h.y, h.z * 0.9),
                 GLASS,
             );
             k.block(

@@ -208,7 +208,7 @@ impl Arm {
         let along = (link.tip - link.pivot).normalize_or(Vec3::NEG_Z);
         let inside = match tool.shape {
             ToolShape::Back => Vec3::X.cross(along) * 0.3 * tool.height,
-            ToolShape::Front => Vec3::X.cross(along) * 0.22 * tool.height - along * 0.15,
+            ToolShape::Front => Vec3::X.cross(along) * 0.34 * tool.height - along * 0.1,
             ToolShape::Blade => {
                 let size = self.heap_size(s);
                 let ahead = Vec3::new(0.0, size.y * 0.12, -0.42 * size.z);
@@ -227,9 +227,10 @@ impl Arm {
         let part = (s.soil / tool.full()).clamp(0.0, 1.0);
         let thick = match tool.shape {
             ToolShape::Blade => Vec3::new(tool.width, 1.1 * tool.height, 1.8 * tool.height),
-            _ => {
+            shape => {
                 let long = self.links.last().map_or(1.0, |l| l.tip.distance(l.pivot));
-                Vec3::new(0.94 * tool.width, 0.8 * tool.height, 0.9 * long)
+                let tall = if shape == ToolShape::Back { 0.8 } else { 0.6 };
+                Vec3::new(0.94 * tool.width, tall * tool.height, 0.9 * long)
             }
         };
         // Il s'élargit d'abord, puis monte.
