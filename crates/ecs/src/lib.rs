@@ -41,6 +41,7 @@ mod lights;
 mod maille;
 mod material;
 mod material_text;
+mod liquid;
 mod real_material;
 mod registry;
 mod render_settings;
@@ -72,6 +73,7 @@ pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
 pub use lights::{PointLight, ReflectionProbe};
+pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d,

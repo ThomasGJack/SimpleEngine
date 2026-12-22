@@ -337,6 +337,8 @@ pub struct Physics3d {
     entries: Vec<(SortKey, Entry)>,
     handles: Vec<rp::RigidBodyHandle>,
     gone: Vec<Entity>,
+    /// Corps poussés par un [`ExternalForce3d`] pendant ce pas.
+    pushed: Vec<rp::RigidBodyHandle>,
     /// Requêtes gardées d'un tick à l'autre (recréées si le monde ECS est remplacé).
     queries: Option<Queries3d>,
 }
@@ -581,7 +583,9 @@ impl Physics3d {
         self.world.gravity = v(config.gravity);
         self.world.integration_parameters.dt = dt;
         self.world.integration_parameters.num_solver_iterations = config.solver_iterations.max(1);
+        self.push_external_forces(world);
         self.world.step();
+        self.clear_external_forces();
         let stepped = std::time::Instant::now();
         self.handles.extend(self.world.islands.active_bodies());
         self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
@@ -938,6 +942,71 @@ impl Physics3d {
         link.velocity = velocity;
         link.angular_velocity = angular_velocity;
         true
+    }
+}
+
+/// Force extérieure sur un corps dynamique (liquide, vent…), valable pour le prochain pas et
+/// ajoutée au poids. À réécrire à chaque tick : ce n'est pas un composant de scène.
+///
+/// Un corps endormi le reste tant que la force ne change pas, puis se réveille. Les seuils de
+/// sommeil de la physique sont larges (0,4 m/s) : `settling` garde éveillé un corps qui
+/// dérive ou s'enfonce lentement.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
+pub struct ExternalForce3d {
+    /// Force au centre de masse (N).
+    pub force: Vec3,
+    /// Couple (N·m).
+    pub torque: Vec3,
+    /// Le corps n'a pas fini de bouger : il ne doit pas s'endormir.
+    pub settling: bool,
+    /// Dernière force appliquée au corps éveillé.
+    applied: Vec3,
+}
+
+impl ExternalForce3d {
+    /// Remplace la force et le couple du prochain pas.
+    pub fn set(&mut self, force: Vec3, torque: Vec3) {
+        self.force = force;
+        self.torque = torque;
+    }
+}
+
+impl Physics3d {
+    fn push_external_forces(&mut self, world: &mut World) {
+        /// Écart relatif de force qui réveille un corps.
+        const WAKE: f32 = 0.01;
+        self.pushed.clear();
+        let mut query = world.query::<(Entity, &mut ExternalForce3d)>();
+        for (entity, mut external) in query.iter_mut(world) {
+            let Some(handle) = self.links.get(&entity).and_then(|l| l.body) else {
+                continue;
+            };
+            let Some(rb) = self.world.bodies.get_mut(handle) else {
+                continue;
+            };
+            let (force, torque) = (external.force, external.torque);
+            if !rb.is_dynamic() || !force.is_finite() || !torque.is_finite() {
+                continue;
+            }
+            let change = (force - external.applied).length();
+            if rb.is_sleeping() && change <= WAKE * force.length() {
+                continue;
+            }
+            external.applied = force;
+            let wake = external.settling || rb.is_sleeping();
+            rb.add_force(v(force), wake);
+            rb.add_torque(v(torque), wake);
+            self.pushed.push(handle);
+        }
+    }
+
+    fn clear_external_forces(&mut self) {
+        for handle in &self.pushed {
+            if let Some(rb) = self.world.bodies.get_mut(*handle) {
+                rb.reset_forces(false);
+                rb.reset_torques(false);
+            }
+        }
     }
 }
 

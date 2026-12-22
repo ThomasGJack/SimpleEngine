@@ -5385,6 +5385,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_liquid"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_living_city"
 version = "0.1.0"
 dependencies = [
