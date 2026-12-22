@@ -13,7 +13,10 @@ use se_action::{
 };
 use se_combat::{Health, Weapon};
 use se_command::EntityId;
-use se_ecs::{HerdMember, Model3d, Planting, Transform3d, Water};
+use se_ecs::{
+    Bolt, Cable, Electric, HerdMember, LiquidTank, Magnet, Model3d, Planting, Spray, Transform3d,
+    Water,
+};
 use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
 use se_nav::NavDoor;
 use se_net::{NetId, Replicated};
@@ -32,8 +35,8 @@ const PROBE_ROOM: f32 = 7.0;
 
 type Out = Result<(Vec<ToolContent>, String), String>;
 
-/// Une porte, un objet, une plantation, un lac ou un animal apparu pendant la partie part vers
-/// les joueurs, comme ceux de la scène.
+/// Une porte, un objet, un appareil électrique, une cuve, un jet d'eau, une plantation, un lac ou un
+/// animal posé pendant la partie (MCP, script) part vers les joueurs, comme ceux de la scène.
 pub fn mark_replicated(world: &mut World) {
     let mut query = world.query_filtered::<Entity, (
         Or<(
@@ -43,6 +46,12 @@ pub fn mark_replicated(world: &mut World) {
             With<Planting>,
             With<Water>,
             With<HerdMember>,
+            With<Electric>,
+            With<Cable>,
+            With<Magnet>,
+            With<Bolt>,
+            With<LiquidTank>,
+            With<Spray>,
         )>,
         With<Transform3d>,
         Without<Replicated>,

@@ -14,7 +14,7 @@ use glam::{Quat, Vec2, Vec3};
 use se_audio::AudioEmitter;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SessionHooks, SimLod};
-use se_ecs::{Camera3d, EcsError, Transform3d};
+use se_ecs::{Camera3d, EcsError, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
 use se_vehicle::{
@@ -26,10 +26,11 @@ use crate::driver::{Driver, Traffic, drive};
 use crate::ground::RaceGround;
 use crate::hud::{clock_text, update_hud};
 use crate::scene::{SceneTrack, read_track};
-use crate::settings::{RaceGame, RaceMode};
+use crate::settings::{RaceGame, RaceMode, TrackPoint};
 use crate::sim::{car_on_road, grid_place, lap_length, start_line, state_at};
 use crate::state::{
-    CameraView, Phase, RaceCamera, RaceCar, RaceProgress, RaceState, register_race_components,
+    CameraView, Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState,
+    register_race_components,
 };
 
 /// Actions d'`input.toml` lues par les jeux de voiture.
@@ -161,6 +162,35 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
     });
     world.insert_resource(GroundResource::new(Shared(ground.clone())));
     Some(ground)
+}
+
+/// Sol d'une course décrite par ses composants, calculé d'avance et sans monde : un autre fil
+/// peut le faire. `None` si un composant est illisible ou le tracé impossible.
+#[must_use]
+pub fn prepared_world(entities: &[SerializedComponents]) -> Option<RaceWorld> {
+    fn read<T: serde::de::DeserializeOwned>(c: &SerializedComponents, name: &str) -> Option<T> {
+        serde_json::from_value(c.get(name)?.clone()).ok()
+    }
+    let mut world = World::new();
+    for c in entities {
+        let place = || read::<Transform3d>(c, "Transform3d");
+        if let Some(game) = read::<RaceGame>(c, "RaceGame") {
+            world.spawn(game);
+        } else if let Some(point) = read::<TrackPoint>(c, "TrackPoint") {
+            world.spawn((point, place()?));
+        } else if let Some(piece) = read::<RacePiece>(c, "RacePiece") {
+            world.spawn((piece, place()?));
+        }
+    }
+    race_world(&mut world)?;
+    world.remove_resource::<RaceWorld>()
+}
+
+/// Pose un sol calculé d'avance. [`race_world`] le reprend tel quel si la scène est la même, et
+/// le recalcule sinon.
+pub fn adopt_world(world: &mut World, prepared: RaceWorld) {
+    world.insert_resource(GroundResource::new(Shared(prepared.ground.clone())));
+    world.insert_resource(prepared);
 }
 
 /// Voiture de la course, lue une fois par tick.

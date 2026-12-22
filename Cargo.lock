@@ -1081,6 +1081,7 @@ dependencies = [
  "se_debug",
  "se_destruction",
  "se_ecs",
+ "se_electric",
  "se_gameplay",
  "se_gas",
  "se_heat",
@@ -1826,6 +1827,7 @@ dependencies = [
  "se_deploy",
  "se_destruction",
  "se_ecs",
+ "se_electric",
  "se_gameplay",
  "se_gas",
  "se_heat",
@@ -5958,6 +5960,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_electric"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_combat",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_heat",
+ "se_liquid",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_gamegen"
 version = "0.1.0"
 dependencies = [
@@ -6005,6 +6025,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_audio",
  "se_command",
  "se_core",
  "se_destruction",
@@ -6168,6 +6189,7 @@ dependencies = [
  "se_deploy",
  "se_destruction",
  "se_ecs",
+ "se_electric",
  "se_gamegen",
  "se_gameplay",
  "se_gas",
@@ -6497,6 +6519,7 @@ dependencies = [
  "se_core",
  "se_destruction",
  "se_ecs",
+ "se_electric",
  "se_gas",
  "se_heat",
  "se_i18n",
@@ -6988,6 +7011,7 @@ dependencies = [
  "se_deploy",
  "se_destruction",
  "se_ecs",
+ "se_electric",
  "se_gameplay",
  "se_gas",
  "se_heat",

@@ -630,6 +630,11 @@ fn every_event_example_runs() {
                         position: [0.0; 3],
                         power: 1000.0,
                     }),
+                    "on_power" => Some(Signal::Power {
+                        entity: hero,
+                        on: false,
+                        fault: Some(se_ecs::Fault::Burnt),
+                    }),
                     "on_see" => Some(sense(SenseEvent::See, "")),
                     "on_lose" => Some(sense(SenseEvent::Lose, "")),
                     "on_hear" => Some(sense(SenseEvent::Hear, "step")),

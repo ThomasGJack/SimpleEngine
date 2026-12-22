@@ -9,6 +9,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::Vec3;
+use se_audio::contact::{Explosion, WorldRub, WorldSounds, jet_noise};
 use se_command::{MatterLibrary, Noise, Noises, Signal, Signals};
 use se_core::{Engine, FixedStep, SceneLoads, SessionHooks};
 use se_destruction::{Blow, Breakable, Ruins};
@@ -841,6 +842,12 @@ fn blow(
         if target.liquid {
             continue;
         }
+        if let Some((hz, level)) =
+            jet_noise(flow.jet.mass_flow, flow.jet.thrust, link.opening.diameter)
+            && let Some(mut sounds) = world.get_resource_mut::<WorldSounds>()
+        {
+            sounds.blow(WorldRub::jet(link.id.0, link.t.translation, hz, level));
+        }
         let (radius, speed) = as_fan(&flow.jet, target.density());
         if speed < 1.0 || radius <= 0.0 {
             continue;
@@ -1060,6 +1067,13 @@ fn start_wave(
             kind: "explosion".to_owned(),
             source: Some(id),
             flat: false,
+        });
+    }
+    if let Some(mut sounds) = world.get_resource_mut::<WorldSounds>() {
+        sounds.explode(Explosion {
+            position: center,
+            energy: energy as f32,
+            source: Some(id),
         });
     }
     if let Some(mut signals) = world.get_resource_mut::<Signals>() {
