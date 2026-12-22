@@ -136,6 +136,110 @@ struct Basin {
     current: Vec3,
 }
 
+/// Liquides de la scène au dernier tick, pour les corps qui ne sont pas des entités simples
+/// (débris, corps mous).
+#[derive(Resource, Default)]
+pub struct Basins(Vec<Basin>);
+
+/// Ce qu'un liquide fait à un solide.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Push {
+    /// Force au centre de masse (N), poids exclu.
+    pub force: Vec3,
+    /// Couple (N·m).
+    pub torque: Vec3,
+    /// Le corps bouge encore : à garder éveillé.
+    pub settling: bool,
+    /// Part du volume plongée (0 à 1).
+    pub submerged: f32,
+}
+
+impl Basins {
+    /// `true` s'il n'y a aucun liquide.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// `true` si `p` peut toucher un liquide (à `margin` mètres près).
+    #[must_use]
+    pub fn near(&self, p: Vec3, margin: f32) -> bool {
+        self.0
+            .iter()
+            .any(|b| b.holds(p) && b.layers.last().is_some_and(|(top, _)| p.y - margin <= *top))
+    }
+
+    /// Poussée et traînée sur un solide de masse `mass`, `None` hors de l'eau.
+    #[must_use]
+    pub fn push(
+        &self,
+        solid: &Solid,
+        mass: f32,
+        (velocity, spin): (Vec3, Vec3),
+        gravity: Vec3,
+        dt: f32,
+    ) -> Option<Push> {
+        let basin = self.0.iter().find(|b| b.holds(solid.center))?;
+        let slices = slices(solid, basin);
+        if slices.is_empty() {
+            return None;
+        }
+        let body = RigidBody3d {
+            velocity,
+            angular_velocity: spin,
+            ..RigidBody3d::new(BodyKind::Dynamic)
+        };
+        let submerged: f32 = slices.iter().map(|s| s.cut.volume).sum();
+        let (force, torque) = apply_liquid(
+            &body,
+            &Immersion {
+                solid,
+                mass,
+                slices: &slices,
+                current: basin.current,
+                gravity,
+            },
+            dt,
+        );
+        Some(Push {
+            force,
+            torque,
+            settling: velocity.length() > STILL.0
+                || spin.length() > STILL.1
+                || basin.current != Vec3::ZERO,
+            submerged: (submerged / solid.volume).min(1.0),
+        })
+    }
+
+    /// Pression du liquide au point `p` (Pa), au-dessus de celle de l'air : le poids de la
+    /// colonne au-dessus, couche par couche. `None` hors du liquide.
+    #[must_use]
+    pub fn pressure(&self, p: Vec3, gravity: f32) -> Option<f32> {
+        let basin = self.0.iter().find(|b| b.holds(p))?;
+        let mut from = p.y;
+        let mut total = 0.0;
+        for (top, fluid) in &basin.layers {
+            if *top > from {
+                total += (top - from) * fluid.density as f32;
+                from = *top;
+            }
+        }
+        (total > 0.0).then_some(total * gravity)
+    }
+
+    /// Liquide au point `p` : densité (kg/m³), viscosité (Pa·s) et courant (m/s).
+    #[must_use]
+    pub fn at(&self, p: Vec3) -> Option<(f32, f32, Vec3)> {
+        let basin = self.0.iter().find(|b| b.holds(p))?;
+        let (_, fluid) = basin.layers.iter().find(|(top, _)| p.y <= *top)?;
+        Some((
+            fluid.density as f32,
+            fluid.viscosity.value as f32,
+            basin.current,
+        ))
+    }
+}
+
 impl Basin {
     fn holds(&self, p: Vec3) -> bool {
         (p.x - self.center.x).abs() <= self.half[0]
@@ -153,6 +257,7 @@ pub fn install_liquids(engine: &mut Engine) {
         ..Cache::default()
     });
     engine.world.insert_resource(LiquidReport::default());
+    engine.world.insert_resource(Basins::default());
     engine.add_fixed_systems(liquid_step.before(se_physics::physics3d_step));
 }
 
@@ -162,6 +267,7 @@ type AnyLiquid = Or<(With<Water>, With<LiquidTank>, With<WetFilm>)>;
 /// Système exclusif : un pas de tous les liquides. Un monde sans liquide ne coûte rien.
 pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     if any.query(world).is_empty() {
+        clear_basins(world);
         clear_report(world);
         return;
     }
@@ -169,6 +275,7 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     let mut tanks = world.query::<(Entity, &LiquidTank, &Transform3d)>();
     if waters.iter(world).next().is_none() && tanks.iter(world).next().is_none() {
         wetting::dry(world);
+        clear_basins(world);
         clear_report(world);
         return;
     }
@@ -189,9 +296,18 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     report.problems.sort();
     report.problems.dedup();
     world.insert_resource(cache);
+    world.insert_resource(Basins(basins));
     wetting::dry(world);
     if world.get_resource::<LiquidReport>() != Some(&report) {
         world.insert_resource(report);
+    }
+}
+
+fn clear_basins(world: &mut World) {
+    if let Some(mut basins) = world.get_resource_mut::<Basins>()
+        && !basins.0.is_empty()
+    {
+        basins.0.clear();
     }
 }
 

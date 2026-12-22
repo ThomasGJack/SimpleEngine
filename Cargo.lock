@@ -836,6 +836,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_debug",
+ "se_destruction",
  "se_ecs",
  "se_gameplay",
  "se_i18n",
@@ -1573,6 +1574,7 @@ dependencies = [
  "se_core",
  "se_debug",
  "se_deploy",
+ "se_destruction",
  "se_ecs",
  "se_gameplay",
  "se_input",
@@ -5403,6 +5405,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_destruction"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bevy_ecs",
+ "glam 0.34.3",
+ "rapier3d",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_liquid",
+ "se_matter",
+ "se_net",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_ecs"
 version = "0.1.0"
 dependencies = [
@@ -5584,6 +5605,7 @@ dependencies = [
  "se_core",
  "se_debug",
  "se_deploy",
+ "se_destruction",
  "se_ecs",
  "se_gamegen",
  "se_gameplay",
@@ -5906,6 +5928,7 @@ dependencies = [
  "se_command",
  "se_compat",
  "se_core",
+ "se_destruction",
  "se_ecs",
  "se_i18n",
  "se_liquid",
@@ -6348,6 +6371,7 @@ dependencies = [
  "se_core",
  "se_debug",
  "se_deploy",
+ "se_destruction",
  "se_ecs",
  "se_gameplay",
  "se_input",
