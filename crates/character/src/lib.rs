@@ -20,7 +20,9 @@ mod figure;
 mod lipsync;
 mod mirror;
 
-pub use catalog::{CATALOG_DIR, CATALOG_VERSION, Catalog, PartInfo, REQUIRED_SLOTS, SLOTS};
+pub use catalog::{
+    CATALOG_DIR, CATALOG_VERSION, Catalog, PartInfo, REQUIRED_SLOTS, SLOTS, SoftPart,
+};
 pub use character::{
     CHARACTER_EXTENSION, CHARACTER_VERSION, COLOR_KEYS, Character, MOUTH_MORPHS, PROPORTION_RANGE,
     PartDraw, Proportions, Rng, color_key, parse_hex,

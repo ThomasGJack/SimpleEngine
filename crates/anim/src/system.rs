@@ -33,6 +33,7 @@ use crate::clip_store::next_clip_frame;
 use crate::emote::{Emote, EmoteClock};
 use crate::eval::base_pose;
 use crate::foot_ik::{self, FlatGround, FootIk, GroundProvider, GroundQuery, WorldGround};
+use crate::gale;
 use crate::graph::AnimGraph;
 use crate::interaction::{Interaction, step_interactions, sync_interaction_clock};
 use crate::ragdoll::{self, Ragdoll};
@@ -874,8 +875,10 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
             let skeleton = assets.skeleton(&model.model).ok()?;
             let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
             let root = root_of(shared, e);
-            let targets = pose.globals(&skeleton, root);
-            Some((e, rag.clone(), skeleton, targets, root))
+            let mut targets = pose.globals(&skeleton, root);
+            gale::lean_pose(shared, e, &root, &mut targets);
+            let air = gale::air_around(shared, root.w_axis.truncate());
+            Some((e, rag.clone(), skeleton, targets, (root, air)))
         });
     }
     let mut sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
@@ -885,7 +888,7 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
     let mut kept = RagdollSims::default();
     world.get_resource_or_insert_with(Physics3d::default);
     world.resource_scope(|world, mut physics: Mut<Physics3d>| {
-        for (e, rag, skeleton, targets, root) in inputs.into_iter().flatten() {
+        for (e, rag, skeleton, targets, (root, air)) in inputs.into_iter().flatten() {
             let mut next = rag.clone();
             let mut sim = sims.0.remove(&e);
             let outcome = active_ragdoll::step(
@@ -896,6 +899,7 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
                 root,
                 &mut physics,
                 e,
+                air,
                 dt,
             );
             if let Some(sim) = sim {
