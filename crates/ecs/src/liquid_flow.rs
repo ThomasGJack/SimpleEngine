@@ -16,6 +16,33 @@ pub enum FlowEdge {
     Wall,
     /// Mer ou grand lac : le niveau (altitude dans le monde, m) reste fixe.
     Level(f32),
+    /// Mer avec sa houle : les vagues entrent par ce bord, montent et se brisent sur le rivage.
+    /// Celles qui reviennent du rivage repartent au large.
+    Swell(FlowSwell),
+}
+
+/// Houle qui entre par un bord ([`FlowEdge::Swell`]).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlowSwell {
+    /// Niveau de la mer au repos (altitude dans le monde, m).
+    #[serde(default)]
+    pub level: f32,
+    /// Hauteur des plus grandes vagues, du creux à la crête (m).
+    #[serde(default = "FlowSwell::default_height")]
+    pub height: f32,
+    /// Temps entre deux vagues (s) : 4 pour un lac venté, 8 pour une mer, 14 pour l'océan.
+    #[serde(default = "FlowSwell::default_period")]
+    pub period: f32,
+}
+
+impl FlowSwell {
+    fn default_height() -> f32 {
+        1.0
+    }
+    fn default_period() -> f32 {
+        8.0
+    }
 }
 
 /// Liquide déjà présent au départ : tout ce qui est sous `level` dans le rectangle.

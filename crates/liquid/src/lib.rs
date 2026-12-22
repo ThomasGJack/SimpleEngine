@@ -49,7 +49,7 @@ pub use authoring::{
 pub use body::{Immersion, LiquidSlice, apply_liquid};
 pub use flow::{
     Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger, MAX_SIDE,
-    PATCH_SIDE, Patch, PatchKey, Wet, stream,
+    PATCH_SIDE, Patch, PatchKey, Swell, Wet, stream,
 };
 pub use flow_authoring::{
     EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest,

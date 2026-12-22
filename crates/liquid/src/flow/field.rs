@@ -15,7 +15,7 @@ use se_ecs::{
 use se_physics::{Physics3d, Scenery3d};
 
 use super::bed::{Bounds, read_bed, region_of};
-use super::grid::{Edge, FlowGrid, Flowing, UNITS};
+use super::grid::{Edge, FlowGrid, Flowing, Swell, UNITS};
 use super::wake;
 use crate::flow_authoring::{plate_height, plates_of};
 use crate::tank::pour_into;
@@ -429,6 +429,11 @@ impl FlowField {
             FlowEdge::Open => Edge::Open,
             FlowEdge::Wall => Edge::Wall,
             FlowEdge::Level(level) => Edge::Level(level - base),
+            FlowEdge::Swell(swell) => Edge::Swell(Swell {
+                level: swell.level - base,
+                height: swell.height,
+                period: swell.period,
+            }),
         }));
         self.sky += (sky - f64::from(flow.absorption.max(0.0))) / 3.6e6 * f64::from(dt);
         if self.sky.abs() >= SPRINKLE {

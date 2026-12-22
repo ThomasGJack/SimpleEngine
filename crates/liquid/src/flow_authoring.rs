@@ -5,7 +5,9 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{Command, EntityId, entity_by_id};
-use se_ecs::{FlowEdge, FlowPool, LiquidFlow, LiquidGate, LiquidSource, LiquidTank, Transform3d};
+use se_ecs::{
+    FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource, LiquidTank, Transform3d,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -73,7 +75,7 @@ impl<'de> Deserialize<'de> for EdgesRequest {
         };
         read.map_err(|e| {
             serde::de::Error::custom(format!(
-                "« edges » : \"open\", \"wall\", {{\"level\": 0}}, ou un de ceux-ci par côté ({e})"
+                "« edges » : \"open\", \"wall\", {{\"level\": 0}}, {{\"swell\": {{\"level\": 0, \"height\": 1, \"period\": 8}}}}, ou un de ceux-ci par côté ({e})"
             ))
         })
     }
@@ -259,6 +261,35 @@ pub fn flow_command(world: &mut World, request: FlowRequest) -> Result<Plan, Str
         Some(EdgesRequest::Each(edges)) => edges,
         None => flow.edges,
     };
+    for edge in flow.edges {
+        match edge {
+            FlowEdge::Level(level) => finite("edges.level", &[level])?,
+            FlowEdge::Swell(FlowSwell {
+                level,
+                height,
+                period,
+            }) => {
+                finite("edges.swell.level", &[level])?;
+                positive_or_zero("edges.swell.height", height)?;
+                if !(1.0..=30.0).contains(&period) {
+                    return Err(format!(
+                        "« edges.swell.period » vaut {period} s : de 1 s (mare) à 30 s (longue houle), 8 s pour une mer"
+                    ));
+                }
+                // La mer est déjà là, inutile d'attendre qu'elle entre.
+                if request.id.is_none() && flow.pools.is_empty() {
+                    let at = request.position.unwrap_or_default();
+                    let half = flow.size.map(|s| s / 2.0);
+                    flow.pools.push(FlowPool {
+                        level,
+                        min: [at[0] - half[0], at[2] - half[1]],
+                        max: [at[0] + half[0], at[2] + half[1]],
+                    });
+                }
+            }
+            FlowEdge::Open | FlowEdge::Wall => {}
+        }
+    }
     if let Some(ground) = request.ground {
         flow.roughness = ground.roughness();
     }

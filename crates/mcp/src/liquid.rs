@@ -34,7 +34,12 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     let edge = json!({ "anyOf": [
         { "type": "string", "enum": ["open", "wall"] },
         { "type": "object", "properties": { "level": { "type": "number" } },
-          "required": ["level"], "additionalProperties": false } ] });
+          "required": ["level"], "additionalProperties": false },
+        { "type": "object", "properties": { "swell": { "type": "object", "properties": {
+              "level": { "type": "number" }, "height": { "type": "number", "minimum": 0 },
+              "period": { "type": "number", "minimum": 1, "maximum": 30 } },
+            "additionalProperties": false } },
+          "required": ["swell"], "additionalProperties": false } ] });
     let pours = json!({ "type": "array", "items": {
         "type": "object",
         "properties": { "liquid": { "type": "string" }, "liters": { "type": "number", "minimum": 0 } },
@@ -108,7 +113,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "liquid_flow",
-            description: "Crée une étendue où un liquide coule vraiment (sans `id`), ou la modifie (`id`) : il suit le terrain, contourne les maisons, passe sous les ponts, remplit les creux, déborde et inonde. Barrages et murs sont les objets solides de la scène : enlevez-en un, l'eau passe. `position` : centre ; `size` : X et Z en mètres (défaut 100 × 100) ; `cell` : finesse du calcul en mètres (défaut selon la taille : 0,25 pour 100 m, 2 pour 1 km). `pools` : liquide présent au départ, sous l'altitude `level`, entre les coins `min` et `max` (X, Z du monde). `edges` : `open` (l'eau s'en va, défaut), `wall`, ou `{\"level\": 0}` (mer à niveau fixe), le même partout ou un par côté (−X, +X, −Z, +Z). `ground` : smooth, concrete, earth (défaut), stones, grass. `liquid` : « eau », « miel », « pétrole »… ; `yield_stress` : 50 Pa pour une boue, 1000 pour une lave. `rain` et `absorption` en mm/h (la pluie de la météo tombe déjà). `reset` : revenir à l'eau de départ. Les objets flottent, les personnages nagent et sont emportés. Mesurez avec `liquid_state`.",
+            description: "Crée une étendue où un liquide coule vraiment (sans `id`), ou la modifie (`id`) : il suit le terrain, contourne les maisons, passe sous les ponts, remplit les creux, déborde et inonde. Barrages et murs sont les objets solides de la scène : enlevez-en un, l'eau passe. `position` : centre ; `size` : X et Z en mètres (défaut 100 × 100) ; `cell` : finesse du calcul en mètres (défaut selon la taille : 0,25 pour 100 m, 2 pour 1 km). `pools` : liquide présent au départ, sous l'altitude `level`, entre les coins `min` et `max` (X, Z du monde). `edges` : `open` (l'eau s'en va, défaut), `wall`, `{\"level\": 0}` (mer à niveau fixe) ou `{\"swell\": {\"level\": 0, \"height\": 1, \"period\": 8}}` (mer avec sa houle : les vagues entrent par ce bord, montent sur la plage et se brisent ; la mer est remplie d'elle-même), le même partout ou un par côté (−X, +X, −Z, +Z). `ground` : smooth, concrete, earth (défaut), stones, grass. `liquid` : « eau », « miel », « pétrole »… ; `yield_stress` : 50 Pa pour une boue, 1000 pour une lave. `rain` et `absorption` en mm/h (la pluie de la météo tombe déjà). `reset` : revenir à l'eau de départ. Les objets flottent, les personnages nagent et sont emportés. Mesurez avec `liquid_state`.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },

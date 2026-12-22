@@ -343,9 +343,11 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     let thick = in.stream.z;
     let speed = length(in.stream.xy);
     var calm = clamp(liquid.flow.z * 4.0 + length(liquid.flow.xy) * 0.3, 0.0, 1.0);
+    var restless = calm;
     if running {
         // Un film ou un liquide lent reste lisse.
         calm = clamp(speed * 0.35, 0.0, 1.0) * smoothstep(0.01, 0.15, thick);
+        restless = clamp(speed, 0.0, 1.0);
         // Au loin, une ride est plus petite qu'un pixel.
         calm *= min(1.0, 40.0 / max(distance(nature.camera.xyz, in.world), 1.0));
         if calm > 0.0 {
@@ -397,7 +399,10 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     }
     let f = reflectance(layer, dot(n, v));
     var r = reflect(-v, n);
-    r.y = abs(r.y);
+    // Un reflet qui repart vers le bas retrouve l'eau, puis le ciel plus haut. Rides et vagues
+    // trop fines pour l'image relèvent donc le reflet d'autant plus que l'eau est agitée.
+    let rough = 0.15 * restless;
+    r = normalize(vec3<f32>(r.x, sqrt(r.y * r.y + rough * rough), r.z));
     color = seen(in.world, r) * f + glitter(layer, n, v, calm);
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);

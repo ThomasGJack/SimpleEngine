@@ -371,9 +371,11 @@ impl FlowGrid {
         self.next_faces = std::mem::replace(&mut self.faces, faces);
         self.next_depth = std::mem::replace(&mut self.depth, depth);
         self.last_dt = pace.dt;
-        self.settle_edges();
+        self.gravity = pace.flowing.gravity;
         for (hot, faces) in self.hot.iter_mut().zip(&self.faces) {
             *hot = faces.calm < REST;
         }
+        self.settle_edges();
+        self.roll(pace.dt);
     }
 }

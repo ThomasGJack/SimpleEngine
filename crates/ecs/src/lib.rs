@@ -81,7 +81,7 @@ pub use layers::{
 };
 pub use lights::{PointLight, ReflectionProbe};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
-pub use liquid_flow::{FlowEdge, FlowPool, LiquidFlow, LiquidGate, LiquidSource};
+pub use liquid_flow::{FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,

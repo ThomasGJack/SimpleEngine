@@ -20,6 +20,9 @@ struct Saved {
     origin: Vec3,
     filled: bool,
     last_dt: f32,
+    /// Où en est la houle de chaque bord.
+    #[serde(default)]
+    swell: [[f32; 2]; 4],
     /// Versé, retiré, sorti, échangé, en unités de hauteur.
     counts: [i64; 4],
     /// Place prise par les corps plongés : case, unités de hauteur.
@@ -100,6 +103,7 @@ impl Serialize for FlowField {
             origin: self.view.origin,
             filled: self.filled,
             last_dt: self.grid().last_dt,
+            swell: self.grid().swell,
             counts: [c.added, c.removed, c.left, c.exchanged],
             taken: (self.grid().taken.iter())
                 .map(|(&(x, z), &t)| (x, z, t))
@@ -123,6 +127,7 @@ impl<'de> Deserialize<'de> for FlowField {
         if saved.last_dt.is_finite() && saved.last_dt > 0.0 {
             grid.last_dt = saved.last_dt;
         }
+        grid.swell = (saved.swell).map(|s| s.map(|t| if t.is_finite() { t } else { 0.0 }));
         let [added, removed, left, exchanged] = saved.counts;
         grid.counts = Counts {
             added,
