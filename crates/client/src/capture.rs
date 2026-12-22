@@ -119,6 +119,14 @@ impl Capturer {
             // Scène 3D : vue de sa caméra, ou de `eye` / `look_at` (`center` / `view_height`
             // ne servent qu'en 2D).
             let view = (request.eye.map(Vec3::from), request.look_at.map(Vec3::from));
+            // Textes du jeu (score, consignes) par-dessus la 3D, comme dans la fenêtre.
+            let labels = crate::hud::visible_labels(engine);
+            let camera = Camera2d::new(Vec2::ZERO, 10.0);
+            let hud = self
+                .hud
+                .sprites(&labels, renderer, &camera, size)
+                .map_err(|e| format!("HUD : {e:#}"))?;
+            renderer.set_overlay(camera, hud);
             // Phase 24 : capture path tracée si l'outil l'a demandé.
             let image = match engine.world.remove_resource::<se_ecs::PathTraceRequest>() {
                 Some(pt) => view3d::render_offscreen_path_traced(

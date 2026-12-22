@@ -1,45 +1,43 @@
 # Premiers pas
 
-Ce tutoriel te fait ouvrir l'éditeur, lancer un jeu d'exemple et modifier une scène. Durée : 10 minutes.
+Le tutoriel intégré à l'éditeur te fait jouer, créer un objet, écrire un script et compiler un petit jeu. Il ne demande aucune connaissance. Compte environ 15 minutes.
 
-## 1. Ouvrir l'éditeur
+## 1. Commencer le tutoriel
 
-Lance **SimpleEngine** depuis le menu Démarrer (ou `cargo run -p editor` depuis le code source).
+1. Lance **SimpleEngine** depuis le menu Démarrer. L'écran d'accueil s'affiche.
+2. Clique sur **Commencer le tutoriel**.
 
-L'éditeur utilise le thème **Forge** : panneaux sombres arrondis, accent orange.
+Un panneau s'ouvre à droite. Il décrit une seule action à la fois, un cadre orange entoure le bouton à utiliser, et l'étape suivante apparaît quand l'action est faite.
+
+| Étape | Ce que tu fais |
+|---|---|
+| 1 et 2 | Tu joues au jeu, puis tu reviens à l'édition |
+| 3 à 5 | Tu crées un objet, tu le places et tu choisis sa couleur |
+| 6 à 8 | Tu lui ajoutes un script, tu changes un nombre et tu regardes l'effet |
+| 9 et 10 | Tu enregistres et tu compiles le jeu |
+
+À la fin, **Ouvrir le dossier du jeu** montre un jeu complet, que tu peux copier sur un autre ordinateur.
+
+**Passer cette étape** avance sans faire l'action. **Quitter le tutoriel** garde ton avancement : pour reprendre, menu **Aide → Reprendre le tutoriel**.
+
+## 2. Les zones de l'éditeur
 
 | Zone | Rôle |
 |---|---|
-| **Hiérarchie** (gauche) | La liste des entités de la scène |
-| **Viewport** (centre) | La scène, avec Play / Pause / Step en haut |
-| **Inspecteur** (droite) | Les composants de l'entité sélectionnée |
-| **Console / Journal IA / Assets** (bas) | Les logs, ce que l'IA a fait, les fichiers du projet |
+| **Hiérarchie** (gauche) | La liste des objets de la scène, appelés entités |
+| **Viewport** (centre) | La scène, et le jeu quand il tourne |
+| **Inspecteur** (droite) | Les réglages de l'objet sélectionné |
+| **Console** (bas) | Les messages et les erreurs, avec le fichier et la ligne |
+| **Assets** (bas) | Les fichiers du projet : scènes, images, sons, scripts |
 
-## 2. Ouvrir l'exemple Pong
+Trois raccourcis suffisent pour commencer : **Ctrl+Z** annule, **Ctrl+S** enregistre, **F5** lance le jeu.
 
-Depuis le code source, ou avec `bin\editor.exe` de ton installation :
+## 3. Continuer
 
-```bash
-editor --project examples/pong --scene examples/pong/assets/scenes/pong.sescene
-```
+Choisis un modèle et suis son tutoriel :
 
-Clique sur **Play**. Joueur gauche : `W` / `S`. Joueur droit : flèches.
+- [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D), le plus simple ;
+- [Aventure 3D](Tutoriel-aventure-3D) ;
+- [Arène multijoueur](Tutoriel-arene-multijoueur), à plusieurs.
 
-> Fait amusant : ce Pong a été entièrement construit **par une IA via MCP**, sans toucher à l'éditeur.
-
-## 3. Modifier la scène
-
-1. **Pause**.
-2. Sélectionne la balle dans la hiérarchie.
-3. Dans l'inspecteur, change la couleur de son composant `Sprite`.
-4. **Ctrl+Z** annule, **Ctrl+Y** refait. Tout est annulable, même ce que fait l'IA.
-5. **Ctrl+S** enregistre la scène : le fichier `.sescene` est un JSON lisible.
-
-## 4. Modifier un script
-
-Ouvre `examples/pong/assets/scripts/paddle.luau` dans ton éditeur de texte préféré (VS Code, Notepad++…). La vitesse vient du composant `Data` de la raquette (`speed = 9`) : change-la dans l'inspecteur, ou modifie le calcul dans le script. Enregistre : le script est **rechargé à chaud**, sans redémarrer. La position des raquettes et le score ne bougent pas, parce que l'état vit dans l'ECS et pas dans le script (voir [Concepts du moteur](Concepts-du-moteur)).
-
-## Et maintenant ?
-
-- Fais construire un jeu par l'IA : [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA).
-- Apprends à écrire des scripts : [Scripts Luau](Scripts-Luau).
+Pour partir d'une page blanche : [Créer son jeu de zéro](Creer-son-jeu-de-zero). En cas de problème : [Ça ne marche pas](Ca-ne-marche-pas).

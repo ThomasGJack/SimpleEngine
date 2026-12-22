@@ -1,0 +1,9 @@
+# Exemple SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
+version = 1
+name = "Attrape-étoiles"
+description = "Un panier, des étoiles et un score : le jeu construit pas à pas dans le wiki."
+game_version = "0.1.0"
+executable = "AttrapeEtoiles"
+assets = "assets"
+start_scene = "scenes/attrape.sescene"
+filter = "nearest"

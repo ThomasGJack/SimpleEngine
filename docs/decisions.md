@@ -744,6 +744,38 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Poussée et impulsion | `physics.push` ajoute une vitesse, quelle que soit la masse ; `physics.impulse` donne une quantité de mouvement (N·s) (phase 136) | Un débutant règle un saut en m/s ; la version physique reste disponible |
 | Navigation des scripts | `nav.go_to` construit seul le maillage des chemins s'il n'existe pas (phase 136) | Marche dès le premier essai, sans réglage |
 
+## Nouveau projet et modèles de jeu (phase 108)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate `se_starter` | Création de projet, modèles, projets récents et exemples dans un crate léger, sans moteur | L'éditeur, les outils MCP et l'installeur partagent le même code |
+| Modèles | Trois modèles embarqués dans les programmes, scripts commentés, réglages dans le composant `Data` | Un débutant règle son jeu depuis l'inspecteur avant de lire le code |
+| Projet sans fenêtre dédiée | L'écran d'accueil occupe toute la fenêtre ; sans projet, l'éditeur travaille dans un brouillon du dossier de données | L'éditeur et le serveur MCP restent disponibles avant le premier projet |
+| Changement de projet | La disposition des panneaux, le serveur MCP, ses jetons et les builds en cours sont gardés | Un client IA n'a pas à se reconnecter |
+| Exemples | Toujours ouverts dans une copie | Une mise à jour du moteur ne peut pas effacer le travail de l'utilisateur |
+| Vue 3D de l'éditeur | Rendu du jeu avec une caméra orbitale ; caméra de la scène pendant Play | Ce qu'on voit dans l'éditeur est ce que verra le joueur |
+| Déplacement en 3D | Seul l'objet déjà sélectionné se déplace ; glisser à côté tourne la caméra | Pas de déplacement involontaire |
+| `UiLabel` | Répliqué et dessiné partout où le jeu s'affiche | Un tableau des scores écrit par le serveur est visible sans script client |
+| « Jouer à plusieurs » | Serveur sur `127.0.0.1` et deux clients, lancés comme programmes séparés | Même code que le jeu publié, rien d'exposé sur le réseau |
+| Build sans Rust | Runtime précompilé dans `bin/runtime/`, livré par l'installeur ; compilation gardée dans le dépôt | Un débutant n'installe pas de chaîne de compilation |
+| Travail non enregistré | Les outils MCP de changement de projet refusent, sauf `discard: true` | Règle de confirmation avant écrasement |
+| Écran « Projets » du hub | Crée le projet lui-même puis lance l'éditeur avec `--project` | Fonctionne avec toutes les versions installées |
+| Dépendances | `image` dans l'éditeur, `wgpu` dans le client | Déjà dans la stack validée |
+
+## Tutoriels et aide aux débutants (phase 109)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Tutoriel | Il regarde l'état de l'éditeur et n'agit jamais à la place de l'utilisateur | Les gestes appris servent ensuite ; l'IA peut suivre le même parcours par MCP |
+| Projet du tutoriel | Un vrai projet, créé depuis le modèle de plateforme 2D | L'utilisateur termine avec un jeu compilé qu'il peut continuer |
+| Avancement | `tutoriel.json` dans le dossier de données de l'éditeur | Reprise possible, projet non modifié |
+| « Ajouter un script » | Script de départ commenté, qui bouge l'objet tout de suite | Un résultat visible avant d'écrire du code |
+| Nouvelle scène | Nom demandé à la création, option « scène de départ » cochée | Pas de fichier `sans_titre`, pas d'édition du `.seproj` à la main |
+| Erreur au démarrage | Message dans une fenêtre du système (PowerShell, `osascript`, `zenity` ou `kdialog`), sans dépendance | Un programme lancé d'un double-clic n'a pas de console |
+| Exemples | Attrape-étoiles (2D), circuit (3D, voiture), loup (en ligne), survie | Un exemple commenté par genre demandé dans la roadmap |
+| Code du wiki | Identique aux scripts de l'exemple, vérifié par un test | Un tutoriel ne peut pas se périmer sans que les tests le disent |
+| Validation | Phase non cochée tant qu'une personne qui n'a jamais codé n'a pas terminé le tutoriel | Critère de la roadmap |
+
 ## Objets attachés (phase 110)
 
 | Sujet | Décision | Raison |
@@ -779,3 +811,14 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Couleur des métaux | Calculée depuis l'indice optique complexe et l'œil standard CIE 1931, jamais réglée à la main | Critère de la phase |
 | Couleur des autres matériaux | Mesurée quand elle existe, sinon estimée et signalée | Peu de matériaux courants ont un indice publié |
 | Sources | Données libres, avec licence notée par source ; MatWeb et compilations du NIST exclus | Redistribution interdite |
+
+## Navigation à étages (phase 137)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Source des étages | Les colliders fixes (et `NavSurface` pour un décor sans collision) sont lus comme des solides ; aucun maillage de navigation à dessiner | Un débutant pose ses murs et ses dalles, les PNJ suivent |
+| Couche du sol | Inchangée ; les étages s'ajoutent tuile par tuile, là où il y a des solides | Une ville sans étage garde ses chemins et ses temps de calcul |
+| Tailles d'agent | Un maillage par taille déclarée (`AgentSize`) | Exact et simple à lire ; un seul maillage avec des largeurs par portail serait plus court en mémoire, mais plus lent à chaque recherche |
+| Escalier ou ascenseur | Chaque agent compare la durée : 1 m de montée coûte 2,2 m de marche, l'attente dépend du nombre de personnes devant la cabine | La foule se répartit sans règle écrite à la main |
+| Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
+| Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |

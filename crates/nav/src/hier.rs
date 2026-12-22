@@ -119,6 +119,24 @@ impl NavHierarchy {
                 *e = e.min(cost);
             });
         }
+        // Passages (échelles, sauts, ascenseurs) : ils relient aussi deux grappes d'une même
+        // tuile, d'un étage à l'autre.
+        for link in mesh.resolved_links() {
+            let (Some(&ca), Some(&cb)) = (
+                cluster_of.get(&link.from.poly),
+                cluster_of.get(&link.to.poly),
+            ) else {
+                continue;
+            };
+            if ca == cb {
+                continue;
+            }
+            let cost = clusters[ca as usize].center.distance(link.from.position)
+                + link.def.cost
+                + link.to.position.distance(clusters[cb as usize].center);
+            let e = best.entry((ca, cb)).or_insert(f32::INFINITY);
+            *e = e.min(cost);
+        }
         let mut pairs: Vec<((u32, u32), f32)> = best.into_iter().collect();
         pairs.sort_by_key(|((a, b), _)| (*a, *b));
         for ((a, b), cost) in pairs {
@@ -225,12 +243,20 @@ pub struct PathCacheStats {
 }
 
 /// Corridor gardé : régions, ou échec (nombre d'expansions).
-pub(crate) type Corridor = Result<Arc<[PolyId]>, usize>;
+pub(crate) type Corridor = Result<Arc<CorridorPath>, usize>;
+
+/// Suite de régions, et passages empruntés entre elles (phase 137).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CorridorPath {
+    pub(crate) polys: Vec<PolyId>,
+    /// `(i, passage)` : de la région `i` à la région `i + 1` par ce passage.
+    pub(crate) links: Vec<(u32, u32)>,
+}
 
 /// Cache partagé (interne au navmesh, utilisable depuis plusieurs fils).
 #[derive(Debug)]
 pub(crate) struct CorridorCache {
-    pub(crate) map: std::sync::Mutex<HashMap<(u32, u32), Corridor>>,
+    pub(crate) map: std::sync::Mutex<HashMap<(u64, u64), Corridor>>,
     pub(crate) hierarchy: std::sync::RwLock<Option<Arc<NavHierarchy>>>,
     pub(crate) capacity: AtomicU64,
     pub(crate) hits: AtomicU64,
@@ -254,7 +280,7 @@ impl Default for CorridorCache {
 }
 
 impl CorridorCache {
-    pub(crate) fn get(&self, key: (u32, u32)) -> Option<Corridor> {
+    pub(crate) fn get(&self, key: (u64, u64)) -> Option<Corridor> {
         let map = self
             .map
             .lock()
@@ -266,7 +292,7 @@ impl CorridorCache {
         hit
     }
 
-    pub(crate) fn put(&self, key: (u32, u32), corridor: Corridor) {
+    pub(crate) fn put(&self, key: (u64, u64), corridor: Corridor) {
         self.misses.fetch_add(1, Ordering::Relaxed);
         let capacity = self.capacity.load(Ordering::Relaxed) as usize;
         if capacity == 0 {

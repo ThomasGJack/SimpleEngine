@@ -1,13 +1,42 @@
-//! Viewport : la scène est rendue dans une texture GPU affichée par egui.
+//! Viewport : la scène est rendue dans une texture GPU affichée par egui. Scène 2D : sprites
+//! et caméra 2D. Scène 3D (phase 108) : même rendu que le jeu, avec une caméra libre.
 
+use client::hud::{Hud, visible_labels};
 use client::view::{SceneTextures, collect_sprites, load_image};
+use client::view3d::{SceneModels, has_3d};
+use client::view3d_texture::{ModelBox, TextureTarget, render_texture};
 use egui::{Pos2, Rect, Vec2 as EVec2};
-use glam::Vec2;
+use glam::{Vec2, Vec3};
+use se_command::EntityId;
 use se_core::Engine;
-use se_render::{Camera2d, GpuContext, Sprite, SpriteRenderer, TextureFilter};
+use se_render::{
+    Camera2d, Camera3d, GpuContext, ImageData, RenderError, Renderer3d, Sprite, SpriteRenderer,
+    TextureFilter, TextureId,
+};
+
+use crate::orbit::{self, Orbit};
 
 /// Format de la texture du viewport.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// Vue 3D : moteur 3D, modèles chargés et caméra libre.
+struct View3d {
+    renderer: Renderer3d,
+    models: SceneModels,
+    last_frame: std::time::Instant,
+}
+
+/// Charge les textures du HUD dans le rendu de sprites du viewport.
+struct HudLoader<'a> {
+    sprites: &'a mut SpriteRenderer,
+    gpu: &'a GpuContext,
+}
+
+impl se_ui::TextureLoader for HudLoader<'_> {
+    fn load_texture(&mut self, image: &ImageData) -> Result<TextureId, RenderError> {
+        self.sprites.load_texture(self.gpu, image)
+    }
+}
 
 /// Cible de rendu du viewport + caméra de l'éditeur.
 pub struct Viewport {
@@ -27,6 +56,17 @@ pub struct Viewport {
     pub camera: Camera2d,
     /// Derniers sprites dessinés (sélection à la souris).
     pub last_sprites: Vec<(se_command::EntityId, Sprite)>,
+    asset_root: std::path::PathBuf,
+    hud: Hud,
+    three: Option<View3d>,
+    /// La dernière image était en 3D.
+    pub is_3d: bool,
+    /// Caméra libre de la vue 3D ; `None` : reprise de la caméra de la scène.
+    pub orbit: Option<Orbit>,
+    /// Caméra de la dernière image 3D.
+    pub camera3d: Camera3d,
+    /// Modèles de la dernière image 3D (sélection à la souris).
+    pub last_models: Vec<(EntityId, ModelBox)>,
 }
 
 impl Viewport {
@@ -46,7 +86,25 @@ impl Viewport {
             generation: 0,
             camera: Camera2d::new(Vec2::ZERO, 12.0),
             last_sprites: Vec::new(),
+            asset_root: asset_root.to_path_buf(),
+            hud: Hud::new(asset_root),
+            three: None,
+            is_3d: false,
+            orbit: None,
+            camera3d: Camera3d::default(),
+            last_models: Vec::new(),
         }
+    }
+
+    /// Repart de zéro pour les assets d'un autre projet ; la texture affichée reste.
+    pub fn change_project(&mut self, gpu: &GpuContext, asset_root: &std::path::Path) {
+        let mut next = Self::new(gpu, asset_root);
+        next.sprites.clear_color = self.sprites.clear_color;
+        next.target = self.target.take();
+        next.egui_view = self.egui_view.take();
+        next.texture_id = self.texture_id;
+        next.generation = self.generation;
+        *self = next;
     }
 
     /// Vue de la texture du viewport telle qu'egui la lit (à enregistrer dans le rendu egui
@@ -62,13 +120,15 @@ impl Viewport {
         self.timer.as_ref().and_then(se_render::GpuTimer::last_ms)
     }
 
-    /// Rend la scène à `size` pixels et met à jour la texture egui.
+    /// Rend la scène à `size` pixels et met à jour la texture egui. `game_camera` : une
+    /// scène 3D est vue par la caméra du jeu (pendant la lecture) et non par la caméra libre.
     pub fn render(
         &mut self,
         gpu: &GpuContext,
         egui_renderer: &mut egui_wgpu::Renderer,
         engine: &mut Engine,
         size: (u32, u32),
+        game_camera: bool,
     ) -> Result<(), String> {
         let size = (size.0.clamp(1, 8192), size.1.clamp(1, 8192));
         if self.target.as_ref().is_none_or(|(_, _, s)| *s != size) {
@@ -113,6 +173,11 @@ impl Viewport {
             self.egui_view = Some(egui_view);
             self.generation += 1;
         }
+        self.is_3d = has_3d(&mut engine.world);
+        if self.is_3d {
+            return self.render_3d(gpu, engine, game_camera);
+        }
+        self.last_models.clear();
         // Rechargement à chaud des images modifiées (spritesheets du pixel art, PNG externes).
         if self
             .last_reload_check
@@ -139,7 +204,7 @@ impl Viewport {
             self.sprites.load_texture(gpu, &img).map(|id| (id, size))
         };
         let alpha = engine.alpha();
-        let sprites = collect_sprites(
+        let mut sprites = collect_sprites(
             &mut engine.world,
             &engine.registry,
             alpha,
@@ -153,6 +218,13 @@ impl Viewport {
         let Some((_, view, size)) = &self.target else {
             return Ok(());
         };
+        let labels = visible_labels(engine);
+        let mut loader = HudLoader {
+            sprites: &mut self.sprites,
+            gpu,
+        };
+        let hud = self.hud.sprites(&labels, &mut loader, &self.camera, *size);
+        sprites.extend(hud.map_err(|e| format!("textes à l'écran : {e:#}"))?);
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -175,6 +247,134 @@ impl Viewport {
         Ok(())
     }
 
+    /// Scène 3D, avec les textes du jeu par-dessus.
+    fn render_3d(
+        &mut self,
+        gpu: &GpuContext,
+        engine: &mut Engine,
+        game_camera: bool,
+    ) -> Result<(), String> {
+        self.last_sprites.clear();
+        let Some((_, view, size)) = &self.target else {
+            return Ok(());
+        };
+        let three = match &mut self.three {
+            Some(three) => three,
+            slot => slot.insert(View3d {
+                renderer: Renderer3d::new(gpu, FORMAT).map_err(|e| format!("vue 3D : {e}"))?,
+                models: SceneModels::new(self.asset_root.clone()),
+                last_frame: std::time::Instant::now(),
+            }),
+        };
+        let dt = three.last_frame.elapsed().as_secs_f32().clamp(0.001, 0.25);
+        three.last_frame = std::time::Instant::now();
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("editor.viewport_3d_encoder"),
+            });
+        if let Some(timer) = self.timer.as_mut() {
+            timer.poll(gpu, false);
+            timer.begin(&mut encoder);
+        }
+        let alpha = engine.alpha();
+        let orbit = &mut self.orbit;
+        let drawn = render_texture(
+            TextureTarget {
+                gpu,
+                three: &mut three.renderer,
+                encoder: &mut encoder,
+                view,
+                size: *size,
+            },
+            &mut engine.world,
+            &engine.registry,
+            alpha,
+            &mut three.models,
+            dt,
+            |scene| {
+                let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene));
+                if game_camera { scene } else { free.camera() }
+            },
+        )
+        .map_err(|e| format!("{e:#}"))?;
+        let labels = visible_labels(engine);
+        let camera = Camera2d::new(Vec2::ZERO, 10.0);
+        let mut loader = HudLoader {
+            sprites: &mut self.sprites,
+            gpu,
+        };
+        let hud = self
+            .hud
+            .sprites(&labels, &mut loader, &camera, *size)
+            .map_err(|e| format!("textes à l'écran : {e:#}"))?;
+        if !hud.is_empty() {
+            self.sprites
+                .draw_over(gpu, &mut encoder, view, *size, &camera, &hud)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(timer) = self.timer.as_mut() {
+            timer.end(&mut encoder);
+        }
+        gpu.queue.submit([encoder.finish()]);
+        if let Some(timer) = self.timer.as_mut() {
+            timer.after_submit();
+        }
+        self.camera3d = drawn.camera;
+        self.last_models = drawn
+            .boxes
+            .into_iter()
+            .filter_map(|b| Some((*engine.world.get::<EntityId>(b.entity)?, b)))
+            .collect();
+        Ok(())
+    }
+
+    /// Rayon de la vue 3D sous `pos`.
+    #[must_use]
+    pub fn ray(&self, rect: Rect, pos: Pos2) -> (Vec3, Vec3) {
+        let d = pos - rect.center();
+        let ndc = Vec2::new(
+            2.0 * d.x / rect.width().max(1.0),
+            -2.0 * d.y / rect.height().max(1.0),
+        );
+        orbit::ray(&self.camera3d, ndc, aspect(rect))
+    }
+
+    /// Position écran d'un point de la scène 3D, `None` s'il est derrière la caméra.
+    #[must_use]
+    pub fn project(&self, rect: Rect, point: Vec3) -> Option<Pos2> {
+        let p = orbit::project(&self.camera3d, point, aspect(rect))?;
+        Some(rect.center() + EVec2::new(p.x * rect.width(), -p.y * rect.height()) * 0.5)
+    }
+
+    /// Modèle 3D le plus proche sous `pos`, avec le point touché.
+    #[must_use]
+    pub fn pick_3d(&self, rect: Rect, pos: Pos2) -> Option<(EntityId, Vec3)> {
+        let (origin, direction) = self.ray(rect, pos);
+        self.last_models
+            .iter()
+            .filter_map(|(id, b)| b.hit(origin, direction).map(|t| (*id, t)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, t)| (id, origin + direction * t))
+    }
+
+    /// Cadre la vue 3D sur `id`, ou sur toute la scène.
+    pub fn frame_3d(&mut self, id: Option<EntityId>) {
+        let mut bounds: Option<(Vec3, Vec3)> = None;
+        for corner in self
+            .last_models
+            .iter()
+            .filter(|(i, _)| id.is_none_or(|id| *i == id))
+            .flat_map(|(_, b)| b.corners())
+        {
+            let (min, max) = bounds.unwrap_or((corner, corner));
+            bounds = Some((min.min(corner), max.max(corner)));
+        }
+        if let (Some((min, max)), Some(orbit)) = (bounds, &mut self.orbit) {
+            orbit.frame(min, max);
+        }
+    }
+
     /// Point du monde sous `pos` (coordonnées écran egui) dans `rect`.
     #[must_use]
     pub fn screen_to_world(&self, rect: Rect, pos: Pos2) -> Vec2 {
@@ -194,11 +394,28 @@ impl Viewport {
     /// Entité dessinée sous `world` (la plus en avant).
     #[must_use]
     pub fn pick(&self, world: Vec2) -> Option<se_command::EntityId> {
-        self.last_sprites.iter().rev().find_map(|(id, s)| {
-            let local = rotate(world - s.position, -s.rotation);
-            let half = s.size.abs() * 0.5;
-            (local.x.abs() <= half.x && local.y.abs() <= half.y).then_some(*id)
-        })
+        self.last_sprites
+            .iter()
+            .rev()
+            .find(|(_, s)| covers(s, world))
+            .map(|(id, _)| *id)
+    }
+
+    /// Entité à déplacer depuis `world` : la sélection si elle est dessous, même cachée par un
+    /// autre objet, sinon la plus en avant.
+    #[must_use]
+    pub fn pick_drag(
+        &self,
+        world: Vec2,
+        selected: Option<se_command::EntityId>,
+    ) -> Option<se_command::EntityId> {
+        selected
+            .filter(|id| {
+                self.last_sprites
+                    .iter()
+                    .any(|(i, s)| i == id && covers(s, world))
+            })
+            .or_else(|| self.pick(world))
     }
 
     /// Cadre la caméra sur toute la scène.
@@ -214,6 +431,17 @@ impl Viewport {
             self.camera = Camera2d::new((min + max) * 0.5, extent.y.max(extent.x / aspect) * 1.2);
         }
     }
+}
+
+fn aspect(rect: Rect) -> f32 {
+    rect.width().max(1.0) / rect.height().max(1.0)
+}
+
+/// `world` est dans le rectangle du sprite.
+fn covers(sprite: &Sprite, world: Vec2) -> bool {
+    let local = rotate(world - sprite.position, -sprite.rotation);
+    let half = sprite.size.abs() * 0.5;
+    local.x.abs() <= half.x && local.y.abs() <= half.y
 }
 
 fn rotate(v: Vec2, angle: f32) -> Vec2 {

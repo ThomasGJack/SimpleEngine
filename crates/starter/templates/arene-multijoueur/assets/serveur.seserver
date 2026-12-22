@@ -1,0 +1,12 @@
+# Réglages du serveur de l'arène. Le bouton « Jouer à plusieurs » de l'éditeur le lance.
+version = 1
+name = "Mon arène"
+bind = "0.0.0.0"
+port = 5000
+slots = 16
+tick_rate = 20.0
+scene = "scenes/arene.sescene"
+player_sprite = "images/joueur.png"
+player_speed = 5.0
+spawn = [0.0, 0.0]
+respawn_mode = "spawn"

@@ -154,3 +154,46 @@ fn errors_explain_what_exists() {
     assert!(err.contains("app_id = 480"), "{err}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Phase 108 : un projet `[multiplayer]` donne le jeu qui rejoint son serveur, et le serveur.
+#[test]
+fn online_game_is_built_with_its_server() {
+    let root = temp("online");
+    let project = make_project(&root, false);
+    let mut text = std::fs::read_to_string(&project).unwrap();
+    text.push_str(
+        "[multiplayer]\nserver = \"serveur.seserver\"\naddress = \"192.168.1.20:5000\"\n",
+    );
+    std::fs::write(&project, text).unwrap();
+    let runtime = root.join("client.exe");
+    std::fs::write(&runtime, b"fake exe").unwrap();
+
+    // Configuration absente : l'erreur dit où elle est attendue.
+    let missing = build(&options(
+        project.clone(),
+        root.join("dist"),
+        runtime.clone(),
+    ));
+    let message = missing.unwrap_err().to_string();
+    assert!(message.contains("serveur.seserver"), "{message}");
+
+    std::fs::write(root.join("assets/serveur.seserver"), "version = 1\n").unwrap();
+    std::fs::write(root.join("server.exe"), b"fake server").unwrap();
+    let report = build(&options(project, root.join("dist"), runtime)).unwrap();
+    let launch = std::fs::read_to_string(report.launch_file.unwrap()).unwrap();
+    assert!(
+        launch.contains("connect = \"192.168.1.20:5000\""),
+        "{launch}"
+    );
+    assert!(launch.contains("title = \"Test jeu\""), "{launch}");
+    let server = report.server_dir.unwrap();
+    assert!(server.join("server.exe").is_file());
+    assert!(server.join("assets/scenes/main.sescene").is_file());
+    assert!(
+        !server.join("assets/.simpleengine").exists(),
+        "le jeton MCP ne doit pas être distribué"
+    );
+    let script = std::fs::read_to_string(server.join("Lancer le serveur.bat")).unwrap();
+    assert!(script.contains("assets/serveur.seserver"), "{script}");
+    let _ = std::fs::remove_dir_all(&root);
+}

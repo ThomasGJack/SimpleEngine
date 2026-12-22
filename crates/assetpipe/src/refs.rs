@@ -174,6 +174,9 @@ fn normalize(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// Dossier des scripts du jeu, dans les assets.
+const SCRIPTS_DIR: &str = "scripts";
+
 /// Résout une chaîne vers des fichiers existants (motif `*` accepté dans le dernier segment).
 fn resolve(text: &str, from: &str, files: &BTreeSet<String>) -> Vec<String> {
     let text = text.trim();
@@ -184,6 +187,10 @@ fn resolve(text: &str, from: &str, files: &BTreeSet<String>) -> Vec<String> {
     let mut candidates = vec![text.to_owned()];
     if !dir.is_empty() {
         candidates.push(format!("{dir}/{text}"));
+    }
+    if text.ends_with(".luau") {
+        // Le composant « Script » donne un chemin relatif au dossier des scripts.
+        candidates.push(format!("{SCRIPTS_DIR}/{text}"));
     }
     let mut out = Vec::new();
     for c in candidates {
@@ -470,26 +477,15 @@ mod tests {
         w("fonts/F.ttf", "f");
         w("music.ogg", "m");
         let report = analyze(&dir, &["scenes/main.sescene".into()]).unwrap();
-        // « orbit.luau » n'existe qu'en scripts/ : pas trouvé (chemin relatif aux assets).
-        assert!(
-            report.missing.iter().any(|(_, s)| s == "orbit.luau"),
-            "{:?}",
-            report.missing
-        );
+        // « orbit.luau » est cherché dans scripts/, comme par le moteur.
+        assert!(report.used.contains_key("scripts/orbit.luau"));
+        let missing: Vec<&str> = report.missing.iter().map(|(_, s)| s.as_str()).collect();
+        assert_eq!(missing, ["img/absent.png"]);
         assert!(report.used.contains_key("img/a.png"));
         assert!(report.only_sprite_data("img/a.png"));
         assert!(report.used.contains_key("fonts/F.ttf"));
         let unused: Vec<&str> = report.unused.iter().map(|u| u.path.as_str()).collect();
-        assert_eq!(
-            unused,
-            [
-                "img/a.sesprite",
-                "img/b.png",
-                "img/c.png",
-                "music.ogg",
-                "scripts/orbit.luau"
-            ]
-        );
+        assert_eq!(unused, ["img/a.sesprite", "img/c.png", "music.ogg"]);
         assert_eq!(report.unused[0].reason, UnusedReason::EditorSource);
 
         w(

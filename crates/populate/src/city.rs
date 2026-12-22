@@ -630,6 +630,7 @@ impl City {
                 center: Vec2::new(p.position.x, p.position.z),
                 shape: ObstacleShape::Circle { radius: r },
                 yaw: 0.0,
+                vertical: None,
             })
         }));
         out

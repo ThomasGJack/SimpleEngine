@@ -193,6 +193,7 @@ pub fn generate_forest(
         center: *c,
         shape: ObstacleShape::Circle { radius: *r },
         yaw: 0.0,
+        vertical: None,
     }));
     let rules = ScatterRules {
         species: species.clone(),
