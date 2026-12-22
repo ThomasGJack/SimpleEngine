@@ -1558,7 +1558,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Halo et arc-en-ciel | Issus des fonctions de phase : cristaux hexagonaux (22°), gouttes de Descartes (42° et 51°) | Ils apparaissent là où il faut sans être dessinés |
 | Tonnerre | Son calculé : une onde de choc par morceau d'éclair, qui arrive selon sa distance (Few, 1969) | Claquement près, roulement au loin, sans fichier de son |
 | Eau au sol | 0,5 mm retenus, évaporation de Penman ; couleur mouillée d'après Twomey (1986) | Un bitume sèche en trente à soixante minutes au soleil |
-| Limites | La pluie mouille aussi un sol couvert par un toit, comme la neige de la phase 22  | À reprendre avec l'abri du vent (158) |
+| Abri de la pluie et de la neige | Carte de profondeur vue de dessus, 128 m autour de la caméra, un point tous les 12,5 cm, dessinée seulement par temps humide et gardée tant que rien n'y change | Exact pour tout objet du jeu, sans réglage ; l'abri du vent (158) est trop grossier pour un seuil de porte |
+| Ce qui n'abrite pas | Objets en mouvement, personnages, surfaces transparentes, modèles Maille ; terrain, herbe et modèles Maille restent mouillés partout | Une voiture qui passe laisserait une trace sèche sur la route ; les modèles Maille ne dessinent que ce que voit la caméra |
 | Pluie d'un orage local | Routes, feux, objets chauds et givre des avions la lisent là où ils sont ; l'eau d'une route est suivie par carrés de 64 m | L'orage mouille un quartier et pas l'autre ; l'adhérence baisse sous l'averse, puis revient quand la route sèche |
 | Coût du ciel | Réduit par la phase 106, voir « Voûte » | Lancée par le mainteneur le 2026-12-22 |
 
@@ -1981,6 +1982,22 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
 | Index des ID | Tenu à jour à chaque ID posé ou retiré, au lieu d'être refait quand un ID manque ; `EntityId` ne se modifie plus sur place | Vérifier qu'un ID est libre parcourait toute la scène, pour chaque objet recréé |
+| Outils de mesure de l'IA | `audio_record`, `check_flashes`, `perf_baseline`, `perf_check`, `replay_record`, `session_record` et `brain_record_demo` rendent la scène éditée juste après | Mesurer faisait avancer le jeu : les objets tombaient sans annulation possible |
+| Registre de matériaux | Créé avec la première dépense ou le premier gain, dans la même annulation | Il était créé dans la scène dès la première lecture, sans annulation possible |
+| Lecture par l'IA | Un service de lecture ne change jamais la scène ; les scripts gardent la création du registre au premier appel | Demander l'heure ajoutait un objet |
+
+## Version navigateur (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Dessin des composants | Un paquet partagé, `se_look`, pour le PC et le navigateur | Une copie dans chaque client avait laissé lampes, feux et sons hors du navigateur |
+| Taille du téléchargement | Profil `web` (`opt-level = "s"`, LTO complète, noms retirés) : 12,1 Mo au lieu de 18,9, 4 Mo compressés | Le premier chargement décide si un joueur reste |
+| Coupure | Reprise automatique pendant 120 s, comme sur PC, en alternant WebTransport et WebSocket ; la dernière image reste affichée | Beaucoup de réseaux bloquent l'UDP, et un serveur redémarré change son certificat |
+| Jeton de la partie | Gardé dans la mémoire de l'onglet, pas du navigateur | Deux onglets sont deux joueurs |
+| 3D sans WebGPU | Vue simplifiée et message au joueur | WebGL2 n'a pas les tampons dont la 3D a besoin ; il créait le rendu puis laissait l'écran vide |
+| Sons | `AudioEmitter` par Web Audio, après le premier geste du joueur | Les navigateurs interdisent le son avant |
+| Pas encore dans le navigateur | Voix, scripts et écrans d'interface côté client, personnages composés, dessin du terrain, eau, drapeaux, panneaux, véhicules de l'atelier, bruit du vent, tir à la souris ; en 2D, grilles de tuiles, lumières et décors à défilement | Chacun demande son propre chantier ; le jeu continue sans eux |
+| Mesure à refaire | Première image d'un jeu 3D en WebGPU sur une vraie carte graphique | Le conteneur n'a pas de carte : 40 s de préparation en rendu logiciel, sans valeur pour un joueur. Programme prêt : exemple `mesure_navigateur` de `se_web` |
 
 ## Voûte, ciel moins cher (phase 106) — 2026-12-22
 

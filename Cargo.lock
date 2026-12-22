@@ -1089,6 +1089,7 @@ dependencies = [
  "se_input",
  "se_liquid",
  "se_living_city",
+ "se_look",
  "se_matter",
  "se_mcp",
  "se_mods",
@@ -6159,6 +6160,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_look"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.3",
+ "se_ecs",
+ "se_render",
+]
+
+[[package]]
 name = "se_matter"
 version = "0.1.0"
 dependencies = [
@@ -6812,10 +6822,12 @@ dependencies = [
  "renet2_netcode",
  "se_ecs",
  "se_living_city",
+ "se_look",
  "se_net",
  "se_render",
  "se_terrain",
  "se_walk",
+ "se_wind",
  "serde",
  "serde_json",
  "url",
