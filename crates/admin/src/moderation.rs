@@ -190,6 +190,13 @@ fn contains_word(haystack: &str, word: &str) -> bool {
             || (word.contains(' ') && haystack.contains(&word)))
 }
 
+/// Signalements acceptés par joueur sur [`REPORT_WINDOW`] secondes.
+const REPORTS_PER_WINDOW: usize = 5;
+/// Fenêtre de la limite des signalements (s).
+const REPORT_WINDOW: i64 = 300;
+/// Signalements gardés ; au-delà, les plus anciens sont oubliés, traités d'abord.
+const MAX_REPORTS: usize = 2000;
+
 /// Modération du chat.
 #[derive(Debug)]
 pub struct ChatModerator {
@@ -355,7 +362,33 @@ impl ChatModerator {
     }
 
     /// Ajoute un signalement (contexte : 5 derniers messages de la cible).
-    pub fn report(&mut self, at: i64, reporter: &str, target: &str, reason: &str) -> Report {
+    ///
+    /// # Errors
+    /// Trop de signalements du même joueur : secondes à attendre.
+    pub fn report(
+        &mut self,
+        at: i64,
+        reporter: &str,
+        target: &str,
+        reason: &str,
+    ) -> Result<Report, i64> {
+        let recent: Vec<i64> = self
+            .reports
+            .iter()
+            .rev()
+            .filter(|r| r.reporter.eq_ignore_ascii_case(reporter) && at - r.at < REPORT_WINDOW)
+            .map(|r| r.at)
+            .take(REPORTS_PER_WINDOW)
+            .collect();
+        if recent.len() >= REPORTS_PER_WINDOW
+            && let Some(oldest) = recent.last()
+        {
+            return Err((REPORT_WINDOW - (at - oldest)).max(1));
+        }
+        if self.reports.len() >= MAX_REPORTS {
+            let old = self.reports.iter().position(|r| r.decision.is_some());
+            self.reports.remove(old.unwrap_or(0));
+        }
         let context = self
             .history(target, 5)
             .into_iter()
@@ -372,7 +405,7 @@ impl ChatModerator {
         };
         self.next_id += 1;
         self.reports.push(report.clone());
-        report
+        Ok(report)
     }
 
     /// Signalements (en attente seulement si `pending`).
@@ -488,7 +521,7 @@ mod tests {
         assert_eq!(m.queue().len(), 1);
         m.decide(r.id, "avertissement").unwrap();
         assert!(m.queue().is_empty());
-        let rep = m.report(1, "Alice", "Rageux", "insultes");
+        let rep = m.report(1, "Alice", "Rageux", "insultes").unwrap();
         assert_eq!(rep.context, vec!["t'es trop nul".to_owned()]);
         assert_eq!(m.reports(true).len(), 1);
         m.resolve_report(rep.id, "mute 10 min").unwrap();
@@ -498,5 +531,17 @@ mod tests {
         assert_eq!(m.forget("Rageux", "joueur-supprimé-1"), 2);
         let (chat, reports) = m.export("rageux");
         assert!(chat.is_empty() && reports.is_empty());
+    }
+
+    #[test]
+    fn a_flood_of_reports_does_not_bury_the_others() {
+        let mut m = ChatModerator::new(ModerationSettings::default());
+        let accepted = (0..100)
+            .filter(|_| m.report(10, "Pirate", "Ana", "rien").is_ok())
+            .count();
+        assert_eq!(accepted, REPORTS_PER_WINDOW);
+        assert_eq!(m.report(100, "pirate", "Ana", "rien"), Err(210));
+        assert!(m.report(100, "Ana", "Pirate", "spam").is_ok());
+        assert!(m.report(311, "Pirate", "Ana", "rien").is_ok());
     }
 }

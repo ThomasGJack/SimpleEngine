@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use client::net_game::{NetOptions, NetSession};
 use client::player_data::{self, CONSENT_SCREEN, PlayerScreens, SAVES_SCREEN};
 use se_build::ProjectFile;
 use se_command::Command;
@@ -293,6 +294,65 @@ fn a_script_saves_and_resumes_at_the_next_launch() {
     };
     assert_eq!(launch(), ["debut"]);
     assert_eq!(launch(), ["debut", "reprise 40 5"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Partie en ligne : même accord qu'en solo, sans parties enregistrées sur ce PC.
+#[test]
+fn joining_an_online_game_asks_first_too() {
+    let dir = folder("en_ligne");
+    let server =
+        CreatorServer::start(&dir.join("serveur"), "127.0.0.1:0".parse().unwrap()).unwrap();
+    let token = server.register("coffres").unwrap();
+    let api = se_creator::CreatorApi::new(&server.url(), "coffres", Some(&token)).unwrap();
+    let project = dir.join("jeu.seproj");
+    let text = std::fs::read_to_string(repo().join("examples/pong/pong.seproj")).unwrap();
+    std::fs::write(
+        &project,
+        format!(
+            "{text}\n[creator]\nurl = \"{}\"\ngame = \"coffres\"\n",
+            server.url()
+        ),
+    )
+    .unwrap();
+    // Personne n'écoute à cette adresse : seul compte ce qui part vers le créateur.
+    let session = |extra: &[&str]| {
+        let args = ["--connect", "127.0.0.1:9", "--project"]
+            .into_iter()
+            .chain([project.to_str().unwrap()])
+            .chain(["--resource-cache", dir.to_str().unwrap()])
+            .chain(extra.iter().copied())
+            .map(str::to_owned);
+        NetSession::new(NetOptions::parse(args).unwrap()).unwrap()
+    };
+    // Un robot n'est pas un joueur : rien n'est demandé.
+    assert!(!session(&["--bot", "carre"]).open_player(&dir.join("robot")));
+
+    let mut game = session(&[]);
+    assert!(game.open_player(&dir.join("pc")));
+    let world = &mut game.engine.world;
+    let (ok, messages) = client::game_ui::insert_flow(world, &repo().join("assets"), None);
+    assert!(ok, "{messages:?}");
+    game.player.as_ref().unwrap().ask(world).unwrap();
+    let events = {
+        let mut flow = world.get_non_send_mut::<UiFlow>().unwrap();
+        assert_eq!(flow.stack(), [CONSENT_SCREEN]);
+        flow.click("creator.consent.stats").unwrap();
+        flow.click("creator.consent.answer:send").unwrap()
+    };
+    game.follow_player(&events);
+    let world = &mut game.engine.world;
+    player_data::image_shown(world, 0.016);
+    let player = world
+        .get_resource::<se_script_api::creator::PlayerData>()
+        .unwrap();
+    assert!(player.saves().unwrap_err().contains("pas de dossier"));
+    player_data::close(world).unwrap();
+    let board = api.dashboard(30, 0).unwrap();
+    assert_eq!(board["sessions"], 1, "{board}");
+    assert_eq!(board["levels"][0]["name"], player_data::ONLINE_LEVEL);
+    // La réponse vaut pour la partie suivante, en ligne comme en solo.
+    assert!(!session(&[]).open_player(&dir.join("pc")));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

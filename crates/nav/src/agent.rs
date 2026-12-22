@@ -25,7 +25,6 @@ use se_core::{Engine, FixedStep, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, HandTarget, MoveLock, Reach, Transform3d};
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::avoid::{Currents, Nearest, Neighbor, avoid, separate};
 use crate::cover::{NavCover, nav_step_cover};
@@ -610,6 +609,9 @@ pub fn build_nav_world_sizes(
 pub fn register_nav_components(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
     if !registry.contains("NavAgent") {
         registry.register::<NavAgent>("NavAgent")?;
+        registry.link_entities("NavAgent", |v, map| {
+            se_ecs::link_id_or_zero(v.pointer_mut("/crossing/link"), map);
+        });
     }
     if !registry.contains("NavWander") {
         registry.register::<NavWander>("NavWander")?;
@@ -637,35 +639,25 @@ pub fn register_nav_components(registry: &mut ComponentRegistry) -> Result<(), E
     }
     if !registry.contains("NavQueueTicket") {
         registry.register::<NavQueueTicket>("NavQueueTicket")?;
-        registry.link_entities("NavQueueTicket", |v, map| link(v.get_mut("queue"), map));
+        registry.link_entities("NavQueueTicket", |v, map| {
+            se_ecs::link_id_or_zero(v.get_mut("queue"), map);
+        });
     }
     if !registry.contains("NavGroup") {
         registry.register::<NavGroup>("NavGroup")?;
-        registry.link_entities("NavGroup", |v, map| link(v.get_mut("leader"), map));
+        registry.link_entities("NavGroup", |v, map| {
+            se_ecs::link_id_or_zero(v.get_mut("leader"), map);
+        });
     }
     if !registry.contains("NavCover") {
         registry.register::<NavCover>("NavCover")?;
         registry.link_entities("NavCover", |v, map| {
-            for t in v
-                .get_mut("threats")
-                .and_then(Value::as_array_mut)
-                .into_iter()
-                .flatten()
-            {
-                link(Some(t), map);
+            for t in se_ecs::each(v.get_mut("threats")) {
+                se_ecs::link_id_or_zero(Some(t), map);
             }
         });
     }
     Ok(())
-}
-
-/// Lien vers une entité dans une scène rechargée ; 0 si elle n'y est plus.
-fn link(v: Option<&mut Value>, map: &mut dyn FnMut(u64) -> Option<u64>) {
-    if let Some(v) = v
-        && let Some(id) = v.as_u64()
-    {
-        *v = Value::from(map(id).unwrap_or(0));
-    }
 }
 
 /// Marque : systèmes de navigation déjà ajoutés au moteur.

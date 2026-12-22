@@ -15,7 +15,7 @@
 //! `WindSource`. Les clients reçoivent ces composants et refont le même calcul.
 //!
 //! Limites : l'air qui tourne en rond derrière un mur est rendu par de l'air calme ; un objet
-//! qui bouge n'abrite pas les autres ; les personnages ne sont pas poussés.
+//! qui bouge n'abrite pas les autres.
 
 mod authoring;
 mod drag;
@@ -32,10 +32,11 @@ pub use authoring::{
     ClothRequest, Plan, SourceRequest, WindRequest, beaufort_speed, cloth_command, describe_at,
     describe_state, source_command, speed_beaufort, wind_command,
 };
-pub use drag::{AIR_DENSITY, AirPush, Airfoil};
+pub use drag::{AIR_DENSITY, AirPush, Airfoil, FreeBody};
 pub use field::WindField;
 pub use flow::FlowLimits;
 pub use patch::WindPatch;
 pub use profile::{gust_factor, height_factor};
 pub use sound::{WindSound, leaves_near};
-pub use system::{WindConfig, WindReport, install_wind, refresh_field, wind_step};
+pub use source::{RotorWash, RotorWashes};
+pub use system::{WindConfig, WindReport, install_wind, is_settling, refresh_field, wind_step};

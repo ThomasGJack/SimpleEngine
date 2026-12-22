@@ -195,6 +195,7 @@ fn lights(count: usize) -> Vec<PointLight> {
             intensity: 14.0,
             range: 9.0,
             shadows: true,
+            ..PointLight::default()
         })
         .collect();
     let palette = [
@@ -224,6 +225,7 @@ fn lights(count: usize) -> Vec<PointLight> {
             intensity: 6.0,
             range: 6.0,
             shadows: true,
+            ..PointLight::default()
         });
         i += 1;
     }

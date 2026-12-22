@@ -9,16 +9,20 @@ pub mod actions;
 pub mod admin;
 pub mod building;
 pub mod cluster;
+pub mod endurance;
 pub mod lobby;
 pub mod mcp;
 pub mod metrics;
 pub mod mods;
 pub mod persistence;
+pub mod phone;
+pub mod player_state;
 pub mod resources;
 pub mod script_net;
 pub mod script_players;
 pub mod shard_tools;
 pub mod shutdown;
+pub mod smoothing;
 pub mod social;
 pub mod world_sounds;
 
@@ -56,6 +60,9 @@ pub struct ServerSetup<'a> {
     /// Sauvegarde des joueurs (phase 10) : positions écrites par lots et à la
     /// déconnexion, relues quand un client revient avec son jeton.
     pub persistence: Option<Persistence>,
+    /// Dossier du journal local des joueurs (phase 142), avec `persistence` : leurs
+    /// changements survivent à un serveur tué et à une base coupée.
+    pub journal: Option<&'a Path>,
     /// Administration (phase 39) : `admin.toml`, sanctions, console web.
     pub admin: AdminSetup,
     /// Sauvegarde du monde modifiable (phase 29) : constructions, meubles, sol, plantes,
@@ -105,6 +112,10 @@ pub struct GameServer {
     pub actions: se_action::ActionServer,
     /// Phase 141 : essai `action_probe` en cours.
     pub probe: Option<actions::ProbeRun>,
+    /// Phase 140 : essai `net_probe` en cours.
+    pub net_probe: Option<smoothing::NetProbeRun>,
+    /// Phase 142 : composants gardés avec les joueurs (outil `player_save`).
+    pub player_save: player_state::SharedPlayerSave,
     /// Phase 65 : ville vivante, si la scène contient un `LivingCity`.
     pub city: Option<se_living_city::CityServer>,
     /// Course du serveur, si la scène est un jeu de voiture (phase 171).
@@ -167,6 +178,7 @@ impl GameServer {
             resources,
             restore,
             persistence,
+            journal,
             admin,
             world_persistence,
         } = setup;
@@ -192,12 +204,15 @@ impl GameServer {
         // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_liquid::install_liquids(&mut engine);
+        // Gaz, pression et vérins (phase 156).
+        se_gas::install_gas(&mut engine);
         // Vent réel (phase 158) : les clients refont le même champ à partir du décor marqué.
         engine.world.insert_resource(se_wind::WindConfig {
             mark_scenery: true,
             ..se_wind::WindConfig::default()
         });
         se_wind::install_wind(&mut engine);
+        se_heat::install_heat(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;
         // Phase 119 : la casse et les corps mous entourent le pas de physique.
         se_destruction::install_physics_with_destruction(
@@ -295,6 +310,10 @@ impl GameServer {
         ] {
             replication.add(name, &engine.registry)?;
         }
+        // Phase 154 : chaleur visible et jets d'eau ; le calcul reste au serveur.
+        for name in ["Heat", "Spray"] {
+            replication.add(name, &engine.registry)?;
+        }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
         // Phase 115 : obstacles et terrain, pour que la prédiction des clients s'y heurte.
         for name in ["Collider3d", "Collider", se_terrain::TERRAIN_COMPONENT] {
@@ -335,6 +354,9 @@ impl GameServer {
             race.configure(&mut config);
         }
         let mut net = NetServer::bind(&config, replication)?;
+        if restored {
+            net.resume_at(engine.tick_count());
+        }
         // Phase 115 : joueurs et bots marchent dans le monde physique, avec la règle que les
         // clients rejouent. Le décor est posé avant la première arrivée.
         let walk = se_walk::WalkConfig::from_section(config.character.as_ref(), config.is_3d())
@@ -349,9 +371,27 @@ impl GameServer {
         net.assign_net_ids(&mut engine.world);
         se_net::add_session_hooks(&mut engine.world);
         if let Some(p) = &persistence {
+            if let Some(dir) = journal {
+                let recovered = p.open_journal(dir)?;
+                if recovered > 0 {
+                    println!(
+                        "journal des joueurs : {recovered} joueur(s) repris, pas encore en base"
+                    );
+                }
+            }
             net.set_session_loader(p.loader());
         }
+        // Phase 142 : inventaire, argent et progression suivent la session du joueur.
+        player_state::check(&config.player_save, &engine.registry)
+            .map_err(|e| anyhow::anyhow!("[player_save] : {e}"))?;
+        let player_save = player_state::SharedPlayerSave::new(config.player_save.clone().into());
+        net.set_state_keeper(Box::new(player_state::AvatarState::new(
+            engine.registry.clone(),
+            player_save.clone(),
+        )));
         let mut combat = Combat::new(CombatConfig::new(config.tick_rate));
+        // Phase 140 : un tireur est jugé sur ce qu'il a vu, retard d'affichage compris.
+        combat.config.max_rewind_ms = smoothing::max_rewind_ms(&config.smoothing);
         // Phase 141 : la pose jugée est celle que les joueurs voient.
         combat.avatar_clips = Some([config.walk_clip.clone(), config.idle_clip.clone()]);
         let now = Instant::now();
@@ -375,6 +415,8 @@ impl GameServer {
             xr_logged: None,
             actions: se_action::ActionServer::default(),
             probe: None,
+            net_probe: None,
+            player_save,
             city,
             race,
             script_players: script_players::ScriptPlayers::default(),
@@ -508,7 +550,19 @@ impl GameServer {
         }
         self.combat.equip_players(&mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
-        self.social.tick(&mut self.net, &self.engine.world, step);
+        {
+            let sanctions = admin::lock(&self.admin.sanctions);
+            let now = se_admin::now_unix();
+            self.social
+                .tick(&mut self.net, &self.engine.world, step, |name, token| {
+                    sanctions.mute_of(name, token, now).is_some()
+                });
+        }
+        // Phase 142 : un objet gagné est à l'abri avant que le joueur le voie.
+        let changed = self.net.changed_sessions(&mut self.engine.world);
+        if let Some(p) = &self.persistence {
+            p.commit(&changed);
+        }
         self.net.send(&mut self.engine.world, &self.engine.registry);
         world_sounds::send(
             &mut self.world_sounds,
@@ -620,7 +674,18 @@ impl GameServer {
             let event = self
                 .combat
                 .resolve(&mut self.engine.world, &request, self.net.tick());
-            self.net.send_combat_event(&event);
+            // Un tir refusé ne regarde que le tireur : diffusé, il suffirait d'en envoyer des
+            // milliers pour saturer la connexion des voisins.
+            let refused = self
+                .combat
+                .recent_shots()
+                .next_back()
+                .is_some_and(|shot| shot.verdict.refused());
+            if refused {
+                self.net.answer_shooter(request.client_id, &event);
+            } else {
+                self.net.send_combat_event(&event);
+            }
             if let Some(shot) = self.combat.recent_shots().next_back()
                 && shot
                     .verdict

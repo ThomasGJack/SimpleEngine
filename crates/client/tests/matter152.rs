@@ -251,10 +251,9 @@ fn the_ai_reads_the_library_and_defines_its_own_material() {
     assert!(error.contains("adamantium"), "{error}");
 }
 
-/// Défaut n° 13 de `docs/lumiere.md` : la sonde de réflexion est posée au milieu de la scène,
-/// donc ici dans le cube, et le métal reflète sa propre couleur (écart de 0,15).
+/// Défaut n° 13 de `docs/lumiere.md`, corrigé : la sonde de réflexion était posée au milieu de la
+/// scène, donc ici dans le cube, et le métal reflétait sa propre couleur (écart de 0,15).
 #[test]
-#[ignore = "défaut connu, à corriger dans la phase 121"]
 fn metals_show_their_true_colour_in_high_quality() {
     if let Some((_, worst)) = metal_colour_error("high") {
         assert!(worst < 0.02, "écart de couleur {worst}");

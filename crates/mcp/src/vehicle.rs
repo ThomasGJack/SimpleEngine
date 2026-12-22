@@ -10,14 +10,16 @@
 use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::{Command, EntityId};
-use se_ecs::{Model3d, Name, SerializedComponents, Transform3d};
+use se_ecs::Name;
 use se_vehicle::controls::{BUTTON_NAMES, button_bit};
 use se_vehicle::real::bench::{Bench, Road};
 use se_vehicle::seats::{plan_enter, plan_exit, vehicle_ids, vehicle_of};
+use se_vehicle::workshop::edit;
+use se_vehicle::workshop::{Place, edit::components_at};
 use se_vehicle::{
-    FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, PRESETS, RealCarParams, Seated,
-    Seats, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi, VehicleControls, VehicleKind,
-    VehicleParams, VehicleState, VehicleType, WorldGround, initial_state,
+    FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
+    PRESETS, RealCarParams, Seated, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi,
+    VehicleControls, VehicleKind, VehicleParams, VehicleState, VehicleType,
 };
 use serde_json::{Map, Value, json};
 
@@ -44,11 +46,11 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         .join(" ; ");
     let vec3 =
         json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 });
-    vec![
+    let mut defs = vec![
         ToolDef {
             name: "vehicle_spawn",
             description: leak(format!(
-                "Crée un véhicule ou une monture (sortes : {kinds}) : `kind` ou `type` (fichier .sevehicle relatif aux assets, ex. vehicles/sportive.sevehicle), `position` [x, y, z] (y ignoré sauf avion en vol : altitude), `yaw` (degrés, 0 = vers −Z). Voiture ou camion réaliste, simulé pièce par pièce (pneus, suspension, freins, moteur, boîte, dégâts) : `preset` à la place de `kind`, parmi {cars}. `arcade` de 0 (réaliste, défaut) à 1 (facile) mêle les deux conduites. Modèle .glb par défaut généré dans models/vehicles/ s'il manque. `bot: true` le fait conduire par une IA dans la zone `area` [demi-largeur x, demi-longueur z] (défaut 60 m). Annulable."
+                "Crée un véhicule ou une monture (sortes : {kinds}) : `kind` ou `type` (fichier .sevehicle relatif aux assets, ex. vehicles/sportive.sevehicle), `position` [x, y, z] (y ignoré sauf avion, hélicoptère ou vaisseau en vol : altitude), `yaw` (degrés, 0 = vers −Z). Voiture ou camion réaliste, simulé pièce par pièce (pneus, suspension, freins, moteur, boîte, dégâts) : `preset` à la place de `kind`, parmi {cars}. `arcade` de 0 (réaliste, défaut) à 1 (facile) mêle les deux conduites. Modèle .glb par défaut généré dans models/vehicles/ s'il manque. `bot: true` le fait conduire par une IA dans la zone `area` [demi-largeur x, demi-longueur z] (défaut 60 m). Annulable."
             )),
             schema: object(
                 json!({
@@ -68,7 +70,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_set_params",
-            description: "Modifie les paramètres physiques d'un véhicule `id` : `params` = champs à changer (ex. {\"max_speed\": 60, \"grip\": 9}) ; un champ inconnu renvoie la liste des champs de sa sorte (vehicle_status les montre). Valeurs vérifiées (positives, bornées). `preset` change la voiture : un modèle réaliste (voir vehicle_spawn) ou « arcade » pour revenir à la conduite simple. Champs utiles d'une voiture réaliste : arcade (0 réaliste à 1 facile), tyre_grip, tyre_softness, tyre_pressure, tyre_winter, spring_front, antiroll_front, brake_force, brake_bias, abs, traction_control, stability_control, power_kw, torque_nm, front_drive, downforce_rear, damage_rate. `repair: true` remet la voiture à neuf (pneus, freins, tôle, plein). Annulable.",
+            description: "Modifie les paramètres physiques d'un véhicule `id` : `params` = champs à changer (ex. {\"max_speed\": 60, \"grip\": 9}) ; un champ inconnu renvoie la liste des champs de sa sorte (vehicle_status les montre). Valeurs vérifiées (positives, bornées). `preset` change la voiture : un modèle réaliste (voir vehicle_spawn) ou « arcade » pour revenir à la conduite simple. Champs utiles d'une voiture réaliste : arcade (0 réaliste à 1 facile), tyre_grip, tyre_softness, tyre_pressure, tyre_winter, spring_front, antiroll_front, brake_force, brake_bias, abs, traction_control, stability_control, power_kw, torque_nm, front_drive, downforce_rear, damage_rate. Véhicule fait de pièces : {\"parts\": {\"moteur\": {\"power_kw\": 200}}, \"assist\": 0.5} (vehicle_part pour une seule pièce). `repair: true` remet le véhicule à neuf (toutes les pièces, pneus, freins, tôle, plein). Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -101,6 +103,21 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
             permission: Scenes,
         },
         ToolDef {
+            name: "vehicle_tyre",
+            description: "Crève, gonfle ou change un pneu d'une voiture réaliste `id`. `wheel` : « avant gauche », « avant droite », « arrière gauche », « arrière droite » ou « toutes » (défaut). Sans autre argument : crève le pneu (trou de 3 mm). `hole_mm` : trou de 0,1 à 25 mm ; le pneu se vide selon la vraie loi de fuite, la voiture tire de son côté puis roule sur la jante. `pressure` : pression à froid en bars (gonfler ou dégonfler ; plus de quatre fois la pression normale : il éclate). `repair: true` : pneu neuf, gonflé. vehicle_status montre la pression. Annulable.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "wheel": { "type": "string" },
+                    "hole_mm": { "type": "number", "minimum": 0.1, "maximum": 25 },
+                    "pressure": { "type": "number", "minimum": 0, "maximum": 50 },
+                    "repair": { "type": "boolean" }
+                }),
+                &["id"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
             name: "vehicle_enter",
             description: "Fait monter l'entité `passenger` (joueur, PNJ) dans le véhicule `id`, à la place `seat` (0 = conducteur ; défaut : première libre en commençant par le volant). Le passager suit le véhicule. Annulable.",
             schema: object(
@@ -128,7 +145,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_drive",
             description: leak(format!(
-                "Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi {buttons}. Restent appliquées à chaque tick jusqu'au prochain appel ; `throttle: 0, steer: 0` arrête. Désactive le bot du véhicule. Annulable."
+                "Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi {buttons}. Aéronef : throttle_up / throttle_down règlent les gaz ou le collectif (montgolfière : brûleur), yaw_left / yaw_right le palonnier ; `config` (un appui) change volets et train ou ouvre le parachute, `engine` (un appui) coupe ou relance le moteur : relâcher le bouton entre deux appuis. Restent appliquées à chaque tick jusqu'au prochain appel ; `throttle: 0, steer: 0` arrête. Désactive le bot du véhicule. Annulable."
             )),
             schema: object(
                 json!({
@@ -143,14 +160,14 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_status",
-            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), et la liste des paramètres modifiables. 100 véhicules au plus.",
+            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, aéronef (`instruments` : vitesse dans l'air et au sol, hauteur, montée, assiette, rotor, volets, train, givre, vitesse de décrochage, alertes), voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), et la liste des paramètres modifiables. 100 véhicules au plus.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
         },
         ToolDef {
             name: "vehicle_bench",
             description: leak(format!(
-                "Banc d'essai d'une voiture réaliste, sans rien changer à la scène : `id` (véhicule de la scène), `type` (.sevehicle) ou `preset` ({}), réglages à essayer dans `params`. Mesure l'accélération, le freinage, le virage à fond et `stops` freinages de suite (10 par défaut, 20 au plus) à `speed_kmh` (100 par défaut) sur `surface` ({}), route mouillée `wet` et enneigée `snow` de 0 à 1. Le freinage et le virage sont comparés aux lois du mouvement (v²/2µg pour l'arrêt, µg moins le report de charge en virage). Changer un réglage, relancer, comparer : c'est ainsi qu'on règle une voiture.",
+                "Banc d'essai, sans rien changer à la scène : `id` (véhicule de la scène), `type` (.sevehicle) ou `preset` ({}), réglages à essayer dans `params`. Véhicule fait de pièces (vehicle_design), toutes familles : accélération, freinage, virage, soufflerie, bassin ou vol stationnaire selon la famille, chaque mesure face à sa loi, et les courbes. Voiture réaliste, ou voiture en pièces avec une route précisée : mesure l'accélération, le freinage, le virage à fond et `stops` freinages de suite (10 par défaut, 20 au plus) à `speed_kmh` (100 par défaut) sur `surface` ({}), route mouillée `wet` et enneigée `snow` de 0 à 1. Le freinage et le virage sont comparés aux lois du mouvement (v²/2µg pour l'arrêt, µg moins le report de charge en virage). Changer un réglage, relancer, comparer : c'est ainsi qu'on règle une voiture.",
                 presets.join(", "),
                 Surface::ALL.map(Surface::name).join(", ")
             )),
@@ -170,15 +187,17 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
             ),
             permission: Read,
         },
-    ]
+    ];
+    defs.extend(crate::workshop::workshop_tool_defs());
+    defs
 }
 
 /// Les descriptions sont `&'static str` : construites une seule fois par processus.
-fn leak(s: String) -> &'static str {
+pub(crate) fn leak(s: String) -> &'static str {
     Box::leak(s.into_boxed_str())
 }
 
-fn arg_entity(args: &Map<String, Value>, name: &str) -> Result<EntityId, String> {
+pub(crate) fn arg_entity(args: &Map<String, Value>, name: &str) -> Result<EntityId, String> {
     args.get(name)
         .and_then(Value::as_u64)
         .filter(|id| *id >= 1)
@@ -197,12 +216,12 @@ fn axis(args: &Map<String, Value>, name: &str) -> Result<i8, String> {
     }
 }
 
-fn round2(v: f32) -> f64 {
+pub(crate) fn round2(v: f32) -> f64 {
     (f64::from(v) * 100.0).round() / 100.0
 }
 
 /// Nombre facultatif, borné.
-fn arg_between(
+pub(crate) fn arg_between(
     args: &Map<String, Value>,
     name: &str,
     default: f32,
@@ -224,6 +243,27 @@ fn arg_between(
     }
 }
 
+/// Roues d'une voiture, dans l'ordre du moteur.
+const WHEEL_NAMES: [&str; 4] = [
+    "avant gauche",
+    "avant droite",
+    "arrière gauche",
+    "arrière droite",
+];
+
+/// Pression d'un pneu au manomètre (bars), à sa température du moment.
+fn tyre_pressure(p: &RealCarParams, c: &se_vehicle::CarState, wheel: usize) -> f64 {
+    if c.is_burst(wheel) {
+        return 0.0;
+    }
+    let (air, temperature) = (c.tyre_air[wheel], c.tyre_temp[wheel]);
+    round2(se_vehicle::real::tyre::hot_pressure(
+        p.tyre_pressure,
+        air,
+        temperature,
+    ))
+}
+
 /// État d'une voiture réaliste, en unités parlantes.
 fn car_status(p: &RealCarParams, s: &VehicleState) -> Value {
     let c = &s.car;
@@ -234,10 +274,12 @@ fn car_status(p: &RealCarParams, s: &VehicleState) -> Value {
         "rpm": f64::from(c.rpm.round()),
         "gas": round2(c.gas),
         "brake": round2(c.brake),
-        "wheel_order": ["avant gauche", "avant droite", "arrière gauche", "arrière droite"],
+        "wheel_order": WHEEL_NAMES,
         "wheel_kmh": c.wheel_speed.map(|w| round2(w * p.wheel_radius * 3.6)),
         "tyre_temp_c": round(c.tyre_temp),
         "tyre_wear_percent": percent(c.tyre_wear),
+        "tyre_pressure_bars": std::array::from_fn::<f64, 4, _>(|i| tyre_pressure(p, c, i)),
+        "tyre_hole_mm": c.tyre_hole.map(|h| f64::from(h) / 10.0),
         "burst_tyres": (0..4).filter(|i| c.is_burst(*i)).collect::<Vec<_>>(),
         "brake_temp_c": round(c.brake_temp),
         "damage_percent": {
@@ -254,8 +296,20 @@ fn car_status(p: &RealCarParams, s: &VehicleState) -> Value {
     })
 }
 
-fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
+pub(crate) fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
+/// Nombres d'un objet arrondis au centième.
+fn rounded(mut value: Value) -> Value {
+    if let Some(fields) = value.as_object_mut() {
+        for v in fields.values_mut() {
+            if let Some(n) = v.as_f64() {
+                *v = json!((n * 100.0).round() / 100.0);
+            }
+        }
+    }
+    value
 }
 
 fn flag_names(flags: u8) -> Vec<&'static str> {
@@ -264,6 +318,8 @@ fn flag_names(flags: u8) -> Vec<&'static str> {
         (FLAG_IN_WATER, "in_water"),
         (FLAG_CRASHED, "crashed"),
         (FLAG_EXHAUSTED, "exhausted"),
+        (FLAG_ENGINE_OFF, "engine_off"),
+        (FLAG_STALL, "stalled"),
     ]
     .into_iter()
     .filter(|(f, _)| flags & f != 0)
@@ -295,12 +351,28 @@ fn status_of(world: &mut World, id: EntityId) -> Result<Value, String> {
         "controls": controls.map(|c| json!({"throttle": c.throttle, "steer": c.steer, "buttons": c.buttons})),
         "param_fields": vehicle.params.fields(),
     });
-    match vehicle.params {
+    match &vehicle.params {
         VehicleParams::Plane(_) => {
             value["throttle"] = json!(round2(state.throttle));
             value["altitude"] = json!(round2(state.position.y));
         }
-        VehicleParams::RealCar(p) => value["car"] = car_status(&p, &state),
+        VehicleParams::RealCar(p) => value["car"] = car_status(p, &state),
+        VehicleParams::Built(b) => {
+            if let Some(p) = vehicle.params.real_car() {
+                value["car"] = car_status(p, &state);
+            } else {
+                value["throttle"] = json!(round2(state.throttle));
+                value["altitude"] = json!(round2(state.position.y));
+                value["ballast_percent"] = json!((state.machine.ballast * 100.0).round());
+                value["energy_left_percent"] = json!(((1.0 - state.machine.used) * 100.0).round());
+            }
+            let ground = se_vehicle::WorldGround::new(world, Some(entity));
+            if let Some(i) = se_vehicle::Instruments::read(b, &state, &ground) {
+                value["instruments"] = rounded(to_value(&i)?);
+            }
+            value["mass_kg"] = json!(round2(b.masses.mass));
+            value["parts"] = crate::workshop::parts_health(b, &state);
+        }
         VehicleParams::Horse(_) => {
             value["stamina"] = json!(round2(state.stamina));
             value["gait"] = json!(
@@ -333,12 +405,13 @@ impl ToolContext<'_> {
             "vehicle_spawn" => self.vehicle_spawn(client, args),
             "vehicle_set_params" => self.vehicle_set_params(client, args),
             "vehicle_create_type" => self.vehicle_create_type(client, args),
+            "vehicle_tyre" => self.vehicle_tyre(client, args),
             "vehicle_enter" => self.vehicle_enter(client, args),
             "vehicle_exit" => self.vehicle_exit(client, args),
             "vehicle_drive" => self.vehicle_drive(client, args),
             "vehicle_status" => self.vehicle_status(args),
             "vehicle_bench" => self.vehicle_bench(args),
-            _ => return None,
+            other => return self.call_workshop(client, other, args),
         })
     }
 
@@ -371,6 +444,19 @@ impl ToolContext<'_> {
                     format!("« arcade » ne vaut que pour une voiture réaliste (`preset`) : {e}")
                 })?;
         }
+        self.spawn_type(client, "vehicle_spawn", &ty, args, Vec::new())
+    }
+
+    /// Pose un véhicule de type `ty` selon `args` (`position`, `yaw`, `name`, `bot`…) ;
+    /// `commands` passe avant, dans la même annulation.
+    pub(crate) fn spawn_type(
+        &mut self,
+        client: &str,
+        tool: &str,
+        ty: &VehicleType,
+        args: &Map<String, Value>,
+        mut commands: Vec<Command>,
+    ) -> Out {
         let kind = ty.params.kind();
         let position = args
             .get("position")
@@ -391,16 +477,14 @@ impl ToolContext<'_> {
             .get("yaw")
             .and_then(Value::as_f64)
             .map_or(0.0, |d| (d as f32).to_radians());
-        let ground = WorldGround::new(&self.engine.world, None);
-        let state = initial_state(&ty.params, &ground, Vec2::new(x, z), Some(y), yaw);
         let vehicle = ty.component();
         let model = ty
             .model
             .clone()
             .unwrap_or_else(|| se_vehicle::default_model_path(kind));
         let model_path = safe_path(self.assets_root, &model, "glb")?;
-        let mut commands = Vec::new();
-        if !model_path.exists() {
+        let written = |c: &Command| matches!(c, Command::WriteFile { path, .. } if *path == model_path.display().to_string());
+        if !model_path.exists() && !commands.iter().any(written) {
             commands.push(Command::WriteFile {
                 path: model_path.display().to_string(),
                 contents: Some(ty.default_glb()),
@@ -410,19 +494,13 @@ impl ToolContext<'_> {
             .get("name")
             .and_then(Value::as_str)
             .map_or_else(|| ty.name.clone(), str::to_owned);
-        let mut components: SerializedComponents = SerializedComponents::new();
-        components.insert("Name".into(), to_value(&Name(name.clone()))?);
-        components.insert(
-            "Transform3d".into(),
-            to_value(&state.transform(&Transform3d::IDENTITY))?,
-        );
-        components.insert("Model3d".into(), to_value(&Model3d::new(model.clone()))?);
-        components.insert("Vehicle".into(), to_value(&vehicle)?);
-        components.insert("VehicleState".into(), to_value(&state)?);
-        components.insert(
-            "Seats".into(),
-            to_value(&Seats::empty(vehicle.seat_count()))?,
-        );
+        let place = Place {
+            name: name.clone(),
+            at: Vec2::new(x, z),
+            altitude: Some(y),
+            yaw,
+        };
+        let (mut components, state) = components_at(&self.engine.world, &vehicle, &model, &place)?;
         if args.get("bot").and_then(Value::as_bool) == Some(true) {
             let half = args
                 .get("area")
@@ -447,7 +525,7 @@ impl ToolContext<'_> {
         });
         let out = self.execute(
             client,
-            "vehicle_spawn",
+            tool,
             Command::Batch {
                 label: format!("véhicule « {name} » créé"),
                 commands,
@@ -498,13 +576,25 @@ impl ToolContext<'_> {
             vehicle.params = vehicle.params.merged(patch)?;
         }
         let params = to_value(&vehicle.params)?;
-        let mut commands = vec![Command::SetComponent {
-            id,
-            name: "Vehicle".into(),
-            value: to_value(&vehicle)?,
-        }];
+        let mut commands = match &vehicle.params {
+            // Fait de pièces : le modèle et l'état de chaque pièce suivent le nouveau plan.
+            VehicleParams::Built(built) if patch.is_some() => {
+                let label = format!("réglages du véhicule {id}");
+                let world = &mut self.engine.world;
+                vec![edit::refit_command(world, id, built.clone(), label)?]
+            }
+            _ => vec![Command::SetComponent {
+                id,
+                name: "Vehicle".into(),
+                value: to_value(&vehicle)?,
+            }],
+        };
         if repair || preset.is_some() {
             state.car = se_vehicle::CarState::default();
+            state.machine = se_vehicle::MachineState {
+                spin: state.machine.spin,
+                ..se_vehicle::MachineState::default()
+            };
             commands.push(Command::SetComponent {
                 id,
                 name: "VehicleState".into(),
@@ -523,6 +613,74 @@ impl ToolContext<'_> {
         Ok((
             vec![json_text(&value)],
             format!("paramètres du véhicule {id} modifiés"),
+        ))
+    }
+
+    fn vehicle_tyre(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_entity(args, "id")?;
+        let (_, vehicle, mut state, _) =
+            vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
+        let VehicleParams::RealCar(p) = &vehicle.params else {
+            return Err(format!(
+                "le véhicule {id} n'est pas une voiture réaliste : lui donner un modèle réaliste avec vehicle_set_params (`preset`, ex. « berline »)"
+            ));
+        };
+        let wheel = args
+            .get("wheel")
+            .and_then(Value::as_str)
+            .unwrap_or("toutes");
+        let wheels = match WHEEL_NAMES.iter().position(|n| *n == wheel.trim()) {
+            Some(i) => i..i + 1,
+            None if wheel.trim() == "toutes" => 0..4,
+            None => {
+                return Err(format!(
+                    "roue « {wheel} » inconnue ; choix : {}, toutes",
+                    WHEEL_NAMES.join(", ")
+                ));
+            }
+        };
+        let repair = args.get("repair").and_then(Value::as_bool) == Some(true);
+        let filled = args.contains_key("pressure");
+        let pressure = arg_between(args, "pressure", p.tyre_pressure, 0.0..=50.0)?;
+        let hole = arg_between(args, "hole_mm", 3.0, 0.1..=25.0)?;
+        let punctured = args.contains_key("hole_mm") || !(repair || filled);
+        let new = se_vehicle::CarState::default();
+        for i in wheels {
+            let car = &mut state.car;
+            if repair {
+                car.burst &= !(1 << i);
+                car.tyre_hole[i] = 0;
+                car.tyre_wear[i] = 0.0;
+                car.tyre_temp[i] = new.tyre_temp[i];
+                car.tyre_air[i] = 1.0;
+            }
+            if filled {
+                if car.is_burst(i) {
+                    return Err(format!(
+                        "le pneu {} est éclaté : ajouter `repair: true` pour le changer",
+                        WHEEL_NAMES[i]
+                    ));
+                }
+                car.tyre_air[i] = se_vehicle::real::tyre::air_for(p.tyre_pressure, pressure);
+            }
+            if punctured {
+                car.tyre_hole[i] = (hole * 10.0).round() as u8;
+            }
+        }
+        let status = car_status(p, &state);
+        self.execute(
+            client,
+            "vehicle_tyre",
+            Command::SetComponent {
+                id,
+                name: "VehicleState".into(),
+                value: to_value(&state)?,
+            },
+        )?;
+        let value = json!({ "id": id.0, "car": status });
+        Ok((
+            vec![json_text(&value)],
+            format!("pneus du véhicule {id} modifiés"),
         ))
     }
 
@@ -746,9 +904,18 @@ impl ToolContext<'_> {
             Some(patch) => params.merged(patch)?,
             None => params,
         };
-        let VehicleParams::RealCar(car) = params else {
+        let road_test = ["surface", "wet", "snow", "stops"]
+            .iter()
+            .any(|a| args.contains_key(*a));
+        if let VehicleParams::Built(b) = &params
+            && !(road_test && params.real_car().is_some())
+        {
+            let kmh = arg_between(args, "speed_kmh", 0.0, 0.0..=250.0)?;
+            return crate::workshop::bench_out(&name, b, kmh);
+        }
+        let Some(&car) = params.real_car() else {
             return Err(format!(
-                "« {name} » n'est pas une voiture réaliste : vehicle_set_params avec `preset` la convertit (modèles : {})",
+                "« {name} » suit l'ancienne conduite simple, sans banc : vehicle_convert le traduit en pièces, ou vehicle_set_params avec `preset` pour une voiture (modèles : {})",
                 PRESETS.map(|(name, _)| name).join(", ")
             ));
         };

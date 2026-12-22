@@ -304,6 +304,18 @@ impl VehicleClient {
         Some(shown)
     }
 
+    /// Instruments de bord de l'aéronef conduit ici, sur l'état prédit : ils répondent sans
+    /// attendre le serveur.
+    #[must_use]
+    pub fn instrument_labels(&self, ground: &dyn Ground) -> Vec<se_ecs::UiLabel> {
+        match (&self.params, self.predicted) {
+            (Some((_, params)), Some((_, state))) if self.vehicle.is_some() => {
+                crate::instruments::labels_of(params, &state, ground)
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// À appeler après `NetClient::sync_world` : pose le véhicule local prédit (et son
     /// conducteur à sa place), et donne aux véhicules distants un tangage / roulis visuel.
     pub fn sync_world(&mut self, client: &NetClient, world: &mut World, dt: f32) {
@@ -337,6 +349,17 @@ impl VehicleClient {
             }
         }
         self.remote_visuals(client, world, dt);
+        // Souffle des rotors, que le vent de l'image emporte.
+        let speeds: HashMap<bevy_ecs::entity::Entity, f32> = self
+            .visuals
+            .iter()
+            .filter_map(|(id, v)| Some((client.mirror_entity(*id)?, v.velocity.length())))
+            .chain(self.vehicle.and_then(|id| {
+                let speed = self.predicted.map_or(0.0, |(_, s)| s.velocity.length());
+                Some((client.mirror_entity(id)?, speed))
+            }))
+            .collect();
+        crate::wash::update_washes(world, |e| speeds.get(&e).copied().unwrap_or(0.0));
     }
 
     fn remote_visuals(&mut self, client: &NetClient, world: &mut World, dt: f32) {
@@ -346,15 +369,19 @@ impl VehicleClient {
             if Some(*net_id) == self.vehicle {
                 continue;
             }
-            let Some(kind) = remote
-                .components
-                .get("Vehicle")
-                .and_then(|v| serde_json::from_value::<Vehicle>(v.clone()).ok())
-                .map(|v| v.kind())
-            else {
+            let Some(value) = remote.components.get("Vehicle") else {
                 continue;
             };
             let Some(entity) = client.mirror_entity(*net_id) else {
+                continue;
+            };
+            // Le miroir a déjà lu le composant : le relire du texte à chaque image referait
+            // tout le bilan des pièces d'un véhicule de l'atelier.
+            let Some(kind) = world.get::<Vehicle>(entity).map(Vehicle::kind).or_else(|| {
+                serde_json::from_value::<Vehicle>(value.clone())
+                    .ok()
+                    .map(|v| v.kind())
+            }) else {
                 continue;
             };
             let Some(mut t) = world.get::<Transform3d>(entity).copied() else {
@@ -393,6 +420,13 @@ impl VehicleClient {
                     (horizontal * entry.yaw_rate / GRAVITY)
                         .atan()
                         .clamp(-0.8, 0.8),
+                ),
+                VehicleKind::Submarine | VehicleKind::Aerostat => (0.0, 0.0),
+                VehicleKind::Helicopter | VehicleKind::Spaceship => (
+                    -(horizontal / 60.0).min(1.0) * 0.25,
+                    (horizontal * entry.yaw_rate / GRAVITY)
+                        .atan()
+                        .clamp(-0.6, 0.6),
                 ),
                 VehicleKind::Boat => ((horizontal / 18.0).min(1.0) * 0.12, 0.0),
                 VehicleKind::Car | VehicleKind::Horse => {

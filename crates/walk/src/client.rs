@@ -6,19 +6,25 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
-use se_ecs::{ComponentRegistry, SerializedComponents, Transform, Transform3d};
+use se_ecs::{
+    ComponentRegistry, Environment, SerializedComponents, Transform, Transform3d, WindBlocker,
+    WindSource,
+};
 use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState, from_plane};
 use se_physics::{
     CharacterConfig, Collider, Collider3d, ColliderShape3d, Physics, Physics3d, QueryFilter3d,
 };
+use se_wind::{WindConfig, WindField};
 
-use crate::{WalkConfig, face, feet_of, from_state, intent, set_feet, to_state};
+use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, set_feet, to_state};
 
 /// Mondes physiques prêtés à la prédiction le temps d'une mise à jour du réseau.
 #[derive(Default)]
 struct Shared {
     three: Option<Physics3d>,
     two: Option<Physics>,
+    /// Vent recalculé par le client.
+    wind: Option<WindField>,
     /// Entités miroir par identifiant réseau (plateformes).
     ids: HashMap<u32, Entity>,
 }
@@ -58,6 +64,7 @@ impl ClientCharacters {
         let mut shared = self.shared();
         shared.three = world.remove_resource::<Physics3d>();
         shared.two = world.remove_resource::<Physics>();
+        shared.wind = world.get_resource::<WindField>().cloned();
         shared.ids.clear();
         shared.ids.extend(ids);
     }
@@ -131,7 +138,7 @@ impl ClientWalker for Predictor {
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         let shared = &mut *shared;
         let three_d = self.config.is_none_or(|c| c.three_d);
-        let intent = intent(input, speed, three_d);
+        let mut intent = intent(input, speed, three_d);
         let Some(config) = self.config.map(|c| c.character) else {
             set_feet(pose, feet_of(pose) + intent.wish * dt);
             face(pose, input);
@@ -158,7 +165,9 @@ impl ClientWalker for Predictor {
             if let (Some(ride), Some(entity)) = (ride, carrier) {
                 physics.place(entity, feet_of(&ride.pose));
             }
-            let step = physics.move_character(&config, feet_of(pose), &before, &intent, dt, None);
+            let feet = feet_of(pose);
+            intent.air = air_at(shared.wind.as_ref(), &config, feet, before.crouched);
+            let step = physics.move_character(&config, feet, &before, &intent, dt, None);
             set_feet(pose, step.position);
             step
         } else {
@@ -209,8 +218,16 @@ impl Colliders {
         // Registre neuf : aucun nom ne peut être déjà pris.
         let _ = registry.register::<Collider3d>("Collider3d");
         let _ = registry.register::<Collider>("Collider");
+        let _ = registry.register::<WindBlocker>("WindBlocker");
+        let _ = registry.register::<WindSource>("WindSource");
+        let mut world = World::new();
+        // Le même vent que le serveur : il ralentit ou pousse les marcheurs.
+        world.insert_resource(WindConfig {
+            trust_marks: true,
+            ..WindConfig::default()
+        });
         Self {
-            world: World::new(),
+            world,
             registry,
             ids: HashMap::new(),
             characters: ClientCharacters::new(),
@@ -230,7 +247,7 @@ impl Colliders {
 
     /// Entité apparue ou modifiée ; `null` retire un composant.
     pub fn receive(&mut self, net_id: u32, components: &SerializedComponents) {
-        for name in ["Collider3d", "Collider"] {
+        for name in ["Collider3d", "Collider", "WindBlocker", "WindSource"] {
             let Some(value) = components.get(name) else {
                 continue;
             };
@@ -250,6 +267,23 @@ impl Colliders {
                 eprintln!("marche : {e}");
             }
         }
+    }
+
+    /// Vent, air et météo envoyés par le serveur.
+    pub fn set_environment(&mut self, environment: Environment) {
+        let mut current = self.world.query::<&mut Environment>();
+        if let Some(mut current) = current.iter_mut(&mut self.world).next() {
+            *current = environment;
+        } else {
+            self.world.spawn(environment);
+        }
+    }
+
+    /// `true` tant que les abris du vent se calculent : la prédiction s'écarte alors un peu du
+    /// serveur.
+    #[must_use]
+    pub fn is_settling(&self) -> bool {
+        se_wind::is_settling(&self.world)
     }
 
     /// Entité disparue.
@@ -298,6 +332,7 @@ impl Colliders {
     /// Met les obstacles à jour puis les prête à la prédiction, jusqu'à [`Self::take_back`].
     pub fn lend(&mut self) {
         ClientCharacters::mirror(&mut self.world);
+        se_wind::refresh_field(&mut self.world);
         let ids: Vec<(u32, Entity)> = self.ids.iter().map(|(id, e)| (*id, *e)).collect();
         self.characters.lend(&mut self.world, ids);
     }

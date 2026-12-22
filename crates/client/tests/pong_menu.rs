@@ -47,8 +47,8 @@ fn pad(p: &mut Pong, button: Button) {
 #[test]
 fn translations_are_complete() {
     let tr = Translator::load_dir(assets().join("pong/i18n"), "en").unwrap();
-    // Phase 64 : 10 langues, 100 % traduites, arguments {…} et pluriels complets.
-    assert_eq!(tr.languages().len(), 10);
+    // Toutes les langues livrées, 100 % traduites, arguments {…} et pluriels complets.
+    assert_eq!(tr.languages().len(), se_i18n::SUPPORTED_LANGUAGES.len());
     for lang in se_i18n::SUPPORTED_LANGUAGES {
         assert!(
             tr.languages().contains(&lang.code.to_owned()),

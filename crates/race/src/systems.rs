@@ -196,7 +196,7 @@ fn cars(world: &mut World) -> Vec<CarView> {
         .map(|(entity, car, vehicle, state, progress, seats)| CarView {
             entity,
             car: car.clone(),
-            params: vehicle.params,
+            params: vehicle.params.clone(),
             state: state.copied().unwrap_or_default(),
             progress: progress.cloned().unwrap_or_default(),
             remote: seats
@@ -883,6 +883,8 @@ fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
             max_distance: 110.0,
             playing: on,
             pitch: revs(view.state.speed, view.params.top_speed()),
+            // Son propre moteur s'entend sans cesse : l'écrire à l'écran cacherait les autres sons.
+            caption: (!view.car.traffic && view.car.slot == 0).then(String::new),
             ..AudioEmitter::new("audio/race/moteur.wav")
         };
         if world.get::<AudioEmitter>(view.entity) != Some(&wanted) {
@@ -899,6 +901,7 @@ fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
         volume: ((slip - 1.6) * 0.13).clamp(0.0, 0.5),
         min_distance: 10.0,
         playing: on,
+        caption: Some(String::new()),
         ..AudioEmitter::new("audio/race/crissement.wav")
     };
     let camera = world

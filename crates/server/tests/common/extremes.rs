@@ -39,6 +39,11 @@ fn extremes() -> [Value; 9] {
     ]
 }
 
+/// Les plus grands nombres que les champs entiers acceptent, essayés en plus sur eux.
+fn whole_extremes() -> [Value; 3] {
+    [json!(u8::MAX), json!(u16::MAX), json!(u32::MAX)]
+}
+
 fn scene_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -163,6 +168,8 @@ fn samples(target: &mut impl Target, root: &Path) -> Vec<Components> {
         .into_iter()
         .chain(joints())
         .chain(liquids())
+        .chain(gases())
+        .chain(broken())
         .collect();
     for sample in &extra {
         if let Err(e) = load(target.engine(), sample) {
@@ -256,7 +263,58 @@ fn liquids() -> impl Iterator<Item = Components> {
     .map(|sample| sample.as_object().unwrap().clone())
 }
 
-/// Corps en chute libre, loin de l'entité étudiée.
+/// Un réservoir qui fuit, sa fuite, un ballon, un vérin et une charge.
+fn gases() -> impl Iterator<Item = Components> {
+    let at = json!({ "translation": [0, 1, 0] });
+    let slider = json!({ "links": [{ "kind": "slider", "axis": [0, 1, 0], "limits": [0, 0.3] }] });
+    [
+        json!({ "Transform3d": at, "GasVolume": { "size": [1, 1, 1], "shape": "cylinder",
+            "contents": [{ "gas": "air", "mass": 5 }, { "gas": "propane", "mass": 0.2 }],
+            "temperature": 300, "heating": 100, "pressure": 5e5,
+            "shell": { "material": "steel", "thickness": 0.003 },
+            "flame": { "burnt": 0.1, "yield_share": 0.8, "expansion": 7 } } }),
+        json!({ "Transform3d": at, "RigidBody3d": {},
+            "Collider3d": { "shape": { "sphere": { "radius": 0.5 } }, "density": 0.3 },
+            "GasVolume": { "size": [1, 1, 1], "shape": "sphere", "flexible": true,
+                "contents": [{ "gas": "helium_gas", "mass": 0.05 }] } }),
+        json!({ "Transform3d": at, "GasVolume": { "size": [1, 1, 1] }, "GasLink": { "from": 1,
+            "diameter": 0.1, "length": 1, "open": 0.5,
+            "pump": { "flow": 0.1, "max_pressure": 1e5 } } }),
+        json!({ "Transform3d": at, "RigidBody3d": {}, "Joints3d": slider,
+            "Collider3d": { "shape": { "box": { "half_extents": [0.2, 0.2, 0.2] } } },
+            "GasPiston": { "diameter": 0.05, "rod": 0.02, "stroke": 0.3, "pressure": 6e5,
+                "flow": 0.001, "drive": 1 } }),
+        json!({ "Transform3d": at, "GasVolume": { "size": [1, 1, 1],
+            "contents": [{ "gas": "air", "mass": 5 }] }, "GasBlast": { "tnt": 1 } }),
+    ]
+    .into_iter()
+    .map(|sample| sample.as_object().unwrap().clone())
+}
+
+/// Un mur brisé, une caisse creuse en morceaux et un coussin.
+fn broken() -> impl Iterator<Item = Components> {
+    let at = json!({ "translation": [0, 1, 0] });
+    let whole = json!({ "box": { "half_extents": [1, 1, 0.1] } });
+    let rubble = |shell: Value| {
+        json!({ "shape": whole, "offset": [0, 0, 0], "pieces": 12, "origin": [0.1, 0.1, 0],
+            "seed": 3, "shell": shell, "anchors": "bottom", "strength": 1, "joint": 0.5,
+            "density": 2000, "friction": 0.6, "broken_at": 1, "tint": [1, 1, 1, 1],
+            "movable": true })
+    };
+    [
+        json!({ "Transform3d": at, "Rubble": rubble(json!(null)), "RubbleShards": { "loose": [
+            { "shard": 2, "position": [0, 2, 0], "rotation": [0, 0, 0, 1],
+              "velocity": [1, 0, 0], "spin": [0, 1, 0], "resting": false }], "gone": [3] } }),
+        json!({ "Transform3d": at, "Rubble": rubble(json!(0.02)) }),
+        json!({ "Transform3d": at, "RealMaterial": { "material": "flexible_foam" },
+            "SoftBody": { "shape": whole, "cells": 4, "young": 0.1, "poisson": 0.3,
+                "density": 40, "friction": 0.5, "damping": 0.2, "strength": 1, "pinned": false } }),
+    ]
+    .into_iter()
+    .map(|sample| sample.as_object().unwrap().clone())
+}
+
+/// Boule d'acier en chute libre, loin de l'entité étudiée : même un ouragan ne la porte pas.
 const WITNESS: &str = "témoin";
 
 /// Le témoin tombe comme si de rien n'était : une valeur absurde ailleurs n'a pas gagné tout
@@ -289,7 +347,7 @@ fn load(engine: &mut Engine, components: &Components) -> Result<(), String> {
         { "components": components },
         { "components": neighbour },
         { "components": { "Name": WITNESS, "Transform3d": {"translation": [60.0, 500.0, 60.0]},
-            "RigidBody3d": {}, "Collider3d": {"shape": {"sphere": {"radius": 0.5}}} } },
+            "RigidBody3d": {}, "Collider3d": {"shape": {"sphere": {"radius": 0.5}}, "density": 8000} } },
     ]});
     se_core::load_scene_str(
         &mut engine.world,
@@ -332,7 +390,14 @@ pub fn check(mut target: impl Target) {
                 if !tried.insert(format!("{component}{kind}{path}")) {
                     continue;
                 }
-                for extreme in extremes() {
+                let whole = value
+                    .pointer(&path)
+                    .is_some_and(|v| v.is_u64() || v.is_i64());
+                let mut tried_values = extremes().to_vec();
+                if whole {
+                    tried_values.extend(whole_extremes());
+                }
+                for extreme in tried_values {
                     let mut changed = sample.clone();
                     let Some(leaf) = changed
                         .get_mut(component)

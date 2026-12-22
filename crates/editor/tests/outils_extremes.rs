@@ -124,10 +124,34 @@ impl Rig {
     }
 }
 
+/// Parts jouées en même temps : les outils qui calculent une image sont longs sans carte
+/// graphique.
+const PARTS: usize = 4;
+
 #[test]
-fn hostile_tool_calls_never_crash_the_editor() {
+fn hostile_tool_calls_never_crash_the_editor_1() {
+    check_part(0);
+}
+
+#[test]
+fn hostile_tool_calls_never_crash_the_editor_2() {
+    check_part(1);
+}
+
+#[test]
+fn hostile_tool_calls_never_crash_the_editor_3() {
+    check_part(2);
+}
+
+#[test]
+fn hostile_tool_calls_never_crash_the_editor_4() {
+    check_part(3);
+}
+
+/// Appelle un outil sur [`PARTS`], à partir du numéro `part`.
+fn check_part(part: usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let dir = std::env::temp_dir().join(format!("se_outils_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("se_outils_{part}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for part in [
         "scenes",
@@ -155,19 +179,20 @@ fn hostile_tool_calls_never_crash_the_editor() {
 
     let only = std::env::var("SE_OUTIL").ok();
     let after = std::env::var("SE_OUTIL_APRES").ok();
-    let mut reached = after.is_none();
     let all = std::env::var_os("SE_EXTREMES").is_some_and(|v| v == "tout");
     let verbose = std::env::var_os("SE_EXTREMES_VERBEUX").is_some();
     let mut rig = Rig::new(&dir);
-    let tools = se_mcp::all_tools(&rig.state.engine.world);
+    let mut tools = se_mcp::all_tools(&rig.state.engine.world);
     assert!(tools.len() > 200, "{} outils seulement", tools.len());
+    if let Some(at) = after
+        .as_ref()
+        .and_then(|a| tools.iter().position(|t| t.name == a))
+    {
+        tools.drain(..=at);
+    }
     let mut failures = Vec::new();
     let mut cases = 0_u32;
-    for tool in tools {
-        if !reached {
-            reached = after.as_deref() == Some(tool.name);
-            continue;
-        }
+    for tool in tools.into_iter().skip(part).step_by(PARTS) {
         if SKIPPED.contains(&tool.name) || only.as_ref().is_some_and(|o| o != tool.name) {
             continue;
         }
@@ -242,7 +267,7 @@ fn hostile_tool_calls_never_crash_the_editor() {
     }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
-        only.is_some() || after.is_some() || cases > 5000,
+        only.is_some() || after.is_some() || cases > 1000,
         "{cases} appels seulement"
     );
     assert!(

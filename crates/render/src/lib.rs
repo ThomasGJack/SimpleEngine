@@ -85,17 +85,17 @@ pub use three::{
     Camera3d, ColorGrading, ContactShadows, DecalInstance, DecalKind, DepthOfField,
     DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId,
     FieldSettings, FlowMesh, FlowVertex, FlowingSurface, FoliageParams, Frame3d, Gi, GrassPatch,
-    Interpolation, KTX2_MIME, LiquidLook, LodChain, LodMesh, LodVertex, MAX_CASCADES,
-    MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
+    HEAT_POINTS, HeatLook, Interpolation, KTX2_MIME, LiquidLook, LodChain, LodMesh, LodVertex,
+    MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
     MAX_SURFACE_LAYERS, MAX_TANK_LAYERS, MassiveRenderer, MassiveStats, MaterialData,
     MaterialOverride, MeshData, ModelData, ModelId, ModelInstance, MorphTarget, MotionBlur, Mover,
-    NatureRenderer, NodeData, NprStyle, ParticleParams, ParticleSystem, PointLight, PostSettings,
-    ProbeGrid, Quality, RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections,
-    Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId, ShadingModel,
-    ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StereoEye,
-    StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
-    TankLayer, TankSurface, Tonemap, Vertex3d, Vignette, WaterSurface, WindMap, fold_normal,
-    sky_radiance_cpu, sun_transmittance,
+    NITS_PER_UNIT, NatureRenderer, NodeData, NprStyle, ParticleParams, ParticleSystem, PointLight,
+    PostSettings, ProbeGrid, Quality, RayTracingSettings, RayTracingStats, ReflectionProbe,
+    Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId,
+    ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao,
+    Ssr, StereoEye, StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask,
+    SurfacePattern, TankLayer, TankSurface, Tonemap, Vertex3d, Vignette, WaterSurface, WindMap,
+    fold_normal, heat_glow, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
@@ -107,6 +107,10 @@ pub use three::{
     BudgetController, BudgetStats, FrameBudget, MAX_BUDGET_LEVEL, MIN_STREAMED_SIDE, ModelNeed,
     ResidencyAction, ResidencyLimits, ResidencyPlanner, Streaming, StreamingStats, apply_level,
     far_update_period, half_image, image_pyramid,
+};
+pub use three::{
+    CANDELA_PER_UNIT, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProfile, LightProfileId,
+    MAX_PROFILES,
 };
 pub use three::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,
@@ -129,6 +133,7 @@ pub use three::{
     MeshField, Transparency, TransparencyMode,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
+pub use three::{MAX_PANEL_SIZE, Panel3d, PanelId};
 pub use window::{FrameStatus, WindowRecovery, WindowRenderer};
 
 /// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,

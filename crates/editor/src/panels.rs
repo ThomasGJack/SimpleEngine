@@ -24,6 +24,8 @@ mod code;
 mod collab;
 mod deploy;
 mod destruction;
+mod gas;
+mod heat;
 mod layers;
 mod liquid;
 mod lives;
@@ -52,8 +54,10 @@ mod ui_editor;
 pub use ui_editor::UiEditorPanel;
 mod pantin;
 mod semis;
+mod workshop;
 pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
+pub use workshop::WorkshopPanel;
 mod mods;
 pub use mods::ModsPanel;
 mod assets;
@@ -108,11 +112,13 @@ pub enum Tab {
     Pantin,
     /// Phase 86 : ce qui est moddable (Greffe).
     Mods,
+    /// Phase 166 : créer un véhicule pièce par pièce.
+    Workshop,
 }
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -128,6 +134,7 @@ impl Tab {
         Self::Git,
         Self::UiEditor,
         Self::Semis,
+        Self::Workshop,
     ];
 
     /// Panneau d'après son titre (sans tenir compte de la casse).
@@ -159,6 +166,7 @@ impl Tab {
             Self::Semis => "Semis",
             Self::Pantin => "Pantin",
             Self::Mods => "Mods",
+            Self::Workshop => "Atelier",
         }
     }
 }
@@ -183,7 +191,7 @@ pub fn default_layout() -> DockState<Tab> {
     ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
-    let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector]);
+    let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector, Tab::Workshop]);
     surface.split_below(
         center,
         0.7,
@@ -269,6 +277,8 @@ pub struct EditorUi {
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
     liquid: liquid::LiquidPicker,
+    /// Puissance choisie dans la section « Chaleur et feu » (W).
+    heat_watts: f32,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -342,6 +352,8 @@ pub struct EditorUi {
     pub ui_editor: UiEditorPanel,
     /// Panneau « Semis » (phase 82).
     pub semis: SemisPanel,
+    /// Panneau « Atelier » (phase 166).
+    pub workshop: WorkshopPanel,
     /// Panneau « Pantin » (phase 80).
     pub pantin: PantinPanel,
     /// Panneau « Mods » (phase 86).
@@ -415,6 +427,7 @@ impl Default for EditorUi {
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
+            heat_watts: 1000.0,
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -458,6 +471,7 @@ impl Default for EditorUi {
             lives: LivesPanel::default(),
             ui_editor: UiEditorPanel::default(),
             semis: SemisPanel::default(),
+            workshop: WorkshopPanel::default(),
             pantin: PantinPanel::default(),
             mods: ModsPanel::default(),
             palette: CommandPalette::default(),
@@ -483,7 +497,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 25] = [
+const ENGINE_COMPONENTS: [&str; 26] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -491,6 +505,7 @@ const ENGINE_COMPONENTS: [&str; 25] = [
     "DialogueState",
     "DungeonInstance",
     "Emote",
+    "GasPiston",
     "Held",
     "Interaction",
     "Job",
@@ -535,6 +550,11 @@ fn default_component(name: &str) -> Value {
         "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
         "Crop" => json!({"kind": "blé", "growth": 0}),
         "Estate" => json!({"name": "Maison", "price": 1000}),
+        "GasBlast" => json!({"tnt": 1}),
+        "GasLink" => json!({"diameter": 0.1}),
+        "GasVolume" => {
+            json!({"size": [4, 2.5, 4], "shape": "box", "contents": [{"gas": "air", "mass": 48.2}]})
+        }
         "GrassField" => json!({"area": [20, 20]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),
@@ -547,6 +567,8 @@ fn default_component(name: &str) -> Value {
         "Npc" => json!({"brain": "villageois"}),
         "NpcPlace" => json!({"tag": "maison"}),
         "Phone" => json!({"number": "0600000000"}),
+        "RoomAir" => json!({"size": [4, 2.5, 4], "opening": [0.9, 2.0]}),
+        "Spray" => json!({"liters_per_minute": 100, "radius": 1.0}),
         "RealMaterial" => json!({"material": "acier"}),
         "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
@@ -582,6 +604,7 @@ impl EditorUi {
             self.frame_times.pop_front();
         }
         self.fps = self.frame_times.len() as f32;
+        self.workshop.drive_frame(ui, state, viewport);
 
         self.current_window = None;
         self.tab_rects.clear();
@@ -1649,6 +1672,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Semis => self.semis_ui(ui),
             Tab::Pantin => self.pantin_ui(ui),
             Tab::Mods => self.mods_ui(ui),
+            Tab::Workshop => self.workshop_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
                     let u = &mut self.ui_state;
@@ -1889,7 +1913,8 @@ impl Viewer<'_> {
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
                 let broken = (empty || is_3d) && self.destruction_create_ui(ui);
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
-                if liquid || broken || wind || create.is_some() {
+                let gas = (empty || is_3d) && self.gas_create_ui(ui);
+                if liquid || broken || wind || gas || create.is_some() {
                     ui.close();
                 }
             });
@@ -2147,6 +2172,8 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.gas_ui(ui, id, entity);
+        self.heat_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);
 

@@ -1,21 +1,62 @@
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use ab_glyph::{Font as _, FontArc, PxScale, ScaleFont, VariableFont};
+use ab_glyph::{Font as _, FontVec, PxScale, ScaleFont, VariableFont};
 #[cfg(feature = "render")]
 use se_render::ImageData;
 
-use crate::UiError;
+use crate::shape::{Shaper, TextLayout, TextRequest};
+use crate::{RichText, UiError};
+
+/// Graisse des textes ordinaires (polices variables).
+const NORMAL_WEIGHT: f32 = 600.0;
+/// Graisse des textes en gras.
+const BOLD_WEIGHT: f32 = 800.0;
+
+/// Une police, dans ses deux graisses.
+pub(crate) struct Face {
+    normal: Arc<FontVec>,
+    /// Même fichier en gras ; absent si la police n'a qu'une graisse (gras simulé).
+    bold: Option<FontVec>,
+}
+
+impl Face {
+    /// Octets du fichier, partagés avec la mise en forme.
+    pub(crate) fn bytes(&self) -> Arc<dyn AsRef<[u8]> + Send + Sync> {
+        Arc::new(FaceBytes(Arc::clone(&self.normal)))
+    }
+
+    /// Police à dessiner, et vrai si le gras doit être simulé.
+    #[cfg(feature = "render")]
+    fn weight(&self, bold: bool) -> (&FontVec, bool) {
+        match (&self.bold, bold) {
+            (Some(b), true) => (b, false),
+            (None, true) => (&self.normal, true),
+            (_, false) => (&self.normal, false),
+        }
+    }
+}
+
+struct FaceBytes(Arc<FontVec>);
+
+impl AsRef<[u8]> for FaceBytes {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_slice()
+    }
+}
 
 /// Police TrueType partagée (clonage bon marché), avec des polices de secours éventuelles.
 ///
 /// Chaque caractère est dessiné avec la première police qui le contient : la police principale
 /// (ex. Manrope : latin, cyrillique) puis les secours (ex. Noto Sans CJK : japonais, chinois).
 /// Les métriques de ligne viennent toujours de la police principale.
+///
+/// Phase 143 : la mise en forme passe par Parley, pour toutes les écritures : lettres arabes
+/// liées, signes hindis réordonnés, sens de lecture mélangés, coupure des lignes.
 #[derive(Clone)]
 pub struct Font {
-    primary: FontArc,
-    fonts: Arc<[FontArc]>,
+    faces: Arc<[Arc<Face>]>,
+    shaper: Arc<Mutex<Shaper>>,
     name: Arc<str>,
 }
 
@@ -23,7 +64,7 @@ impl std::fmt::Debug for Font {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Font")
             .field("name", &self.name)
-            .field("fonts", &self.fonts.len())
+            .field("fonts", &self.faces.len())
             .finish()
     }
 }
@@ -32,6 +73,42 @@ impl std::fmt::Debug for Font {
 pub const CJK_FALLBACK_FONT: &str = "fonts/NotoSansCJK-subset.ttf";
 /// Police principale par défaut (chemin relatif au dossier des assets).
 pub const DEFAULT_FONT: &str = "fonts/Manrope.ttf";
+/// Polices de secours livrées avec le moteur, dans l'ordre : arabe, hébreu, hindi, puis
+/// japonais et chinois (chemins relatifs au dossier des assets).
+pub const FALLBACK_FONTS: [&str; 4] = [
+    "fonts/NotoSansArabic.ttf",
+    "fonts/NotoSansHebrew.ttf",
+    "fonts/NotoSansDevanagari.ttf",
+    CJK_FALLBACK_FONT,
+];
+
+/// Polices intégrées au moteur : principale, puis secours.
+const ENGINE_FONTS: [(&str, &[u8]); 5] = [
+    (
+        DEFAULT_FONT,
+        include_bytes!("../../../assets/fonts/Manrope.ttf"),
+    ),
+    (
+        FALLBACK_FONTS[0],
+        include_bytes!("../../../assets/fonts/NotoSansArabic.ttf"),
+    ),
+    (
+        FALLBACK_FONTS[1],
+        include_bytes!("../../../assets/fonts/NotoSansHebrew.ttf"),
+    ),
+    (
+        FALLBACK_FONTS[2],
+        include_bytes!("../../../assets/fonts/NotoSansDevanagari.ttf"),
+    ),
+    (
+        FALLBACK_FONTS[3],
+        include_bytes!("../../../assets/fonts/NotoSansCJK-subset.ttf"),
+    ),
+];
+
+/// Polices intégrées déjà lues : le HUD, le chat et les menus les partagent.
+static ENGINE_CACHE: [std::sync::OnceLock<Font>; ENGINE_FONTS.len()] =
+    [const { std::sync::OnceLock::new() }; ENGINE_FONTS.len()];
 
 impl Font {
     /// Charge une police `.ttf` / `.otf`. Police variable : graisse 600 (semi-gras), lisible en jeu.
@@ -47,20 +124,60 @@ impl Font {
         Self::from_bytes(bytes, &path.display().to_string())
     }
 
-    /// Police par défaut d'un dossier d'assets : [`DEFAULT_FONT`], plus [`CJK_FALLBACK_FONT`]
-    /// en secours si le fichier existe (japonais, chinois).
+    /// Police par défaut d'un dossier d'assets : [`DEFAULT_FONT`], plus celles de
+    /// [`FALLBACK_FONTS`] qui existent (arabe, hébreu, hindi, japonais, chinois).
     ///
     /// # Errors
-    /// [`UiError::Font`] si la police principale manque ou si le secours est invalide.
+    /// [`UiError::Font`] si la police principale manque ou si un secours est invalide.
     pub fn default_with_fallbacks(assets: impl AsRef<Path>) -> Result<Self, UiError> {
         let assets = assets.as_ref();
-        let font = Self::from_file(assets.join(DEFAULT_FONT))?;
-        let cjk = assets.join(CJK_FALLBACK_FONT);
-        if cjk.is_file() {
-            Ok(font.with_fallback(&Self::from_file(cjk)?))
-        } else {
-            Ok(font)
+        Self::from_file(assets.join(DEFAULT_FONT))?.with_fallbacks_of(assets)
+    }
+
+    /// Police des textes d'un jeu : [`DEFAULT_FONT`] et [`FALLBACK_FONTS`] du dossier d'assets,
+    /// ou celles intégrées au moteur quand le projet ne les a pas. Un jeu créé depuis un
+    /// modèle affiche ainsi toutes les écritures sans rien copier.
+    ///
+    /// # Errors
+    /// [`UiError::Font`] si une police du projet est illisible.
+    pub fn for_project(assets: impl AsRef<Path>) -> Result<Self, UiError> {
+        let assets = assets.as_ref();
+        let mut faces = Vec::new();
+        let mut names = Vec::new();
+        for (i, (file, bytes)) in ENGINE_FONTS.iter().enumerate() {
+            let own = assets.join(file);
+            let font = if own.is_file() {
+                Self::from_file(own)?
+            } else if let Some(shared) = ENGINE_CACHE.get(i).and_then(std::sync::OnceLock::get) {
+                shared.clone()
+            } else {
+                let font = Self::from_bytes(bytes.to_vec(), &format!("{file} (moteur)"))?;
+                ENGINE_CACHE
+                    .get(i)
+                    .map_or(font.clone(), |c| c.get_or_init(|| font).clone())
+            };
+            faces.extend(font.faces.iter().cloned());
+            names.push(font.name.to_string());
         }
+        Ok(Self::from_faces(faces, names.join(" + ")))
+    }
+
+    /// Ajoute les polices de [`FALLBACK_FONTS`] présentes dans un dossier d'assets.
+    ///
+    /// # Errors
+    /// [`UiError::Font`] si un secours est invalide.
+    pub fn with_fallbacks_of(self, assets: impl AsRef<Path>) -> Result<Self, UiError> {
+        let mut faces: Vec<Arc<Face>> = self.faces.to_vec();
+        let mut name = self.name.to_string();
+        for file in FALLBACK_FONTS {
+            let path = assets.as_ref().join(file);
+            if path.is_file() {
+                let font = Self::from_file(path)?;
+                faces.extend(font.faces.iter().cloned());
+                name = format!("{name} + {}", font.name);
+            }
+        }
+        Ok(Self::from_faces(faces, name))
     }
 
     /// Police depuis des octets en mémoire (`origin` pour les messages d'erreur).
@@ -68,46 +185,60 @@ impl Font {
     /// # Errors
     /// [`UiError::Font`] si les octets ne sont pas une police valide.
     pub fn from_bytes(bytes: Vec<u8>, origin: &str) -> Result<Self, UiError> {
-        let mut font = ab_glyph::FontVec::try_from_vec(bytes).map_err(|e| UiError::Font {
-            path: origin.into(),
-            reason: e.to_string(),
-        })?;
-        // Sans effet sur une police non variable.
-        font.set_variation(b"wght", 600.0);
-        let font = FontArc::new(font);
-        Ok(Self {
-            primary: font.clone(),
-            fonts: Arc::from(vec![font]),
-            name: origin.into(),
-        })
+        let load = |bytes: Vec<u8>| {
+            FontVec::try_from_vec(bytes).map_err(|e| UiError::Font {
+                path: origin.into(),
+                reason: e.to_string(),
+            })
+        };
+        let mut normal = load(bytes)?;
+        // Une police non variable garde sa seule graisse.
+        let bold = if normal.variations().iter().any(|a| &a.tag == b"wght") {
+            let mut bold = load(normal.as_slice().to_vec())?;
+            bold.set_variation(b"wght", BOLD_WEIGHT);
+            normal.set_variation(b"wght", NORMAL_WEIGHT);
+            Some(bold)
+        } else {
+            None
+        };
+        let face = Face {
+            normal: Arc::new(normal),
+            bold,
+        };
+        Ok(Self::from_faces(vec![Arc::new(face)], origin.to_owned()))
+    }
+
+    fn from_faces(faces: Vec<Arc<Face>>, name: String) -> Self {
+        Self {
+            shaper: Arc::new(Mutex::new(Shaper::new(
+                &faces,
+                (NORMAL_WEIGHT, BOLD_WEIGHT),
+            ))),
+            faces: Arc::from(faces),
+            name: name.into(),
+        }
     }
 
     /// Ajoute les polices de `fallback` en secours, après les polices actuelles.
     #[must_use]
     pub fn with_fallback(&self, fallback: &Self) -> Self {
-        let fonts: Vec<FontArc> = self
-            .fonts
-            .iter()
-            .chain(fallback.fonts.iter())
-            .cloned()
-            .collect();
-        Self {
-            primary: self.primary.clone(),
-            fonts: Arc::from(fonts),
-            name: format!("{} + {}", self.name, fallback.name).into(),
-        }
+        let faces = self.faces.iter().chain(fallback.faces.iter()).cloned();
+        Self::from_faces(
+            faces.collect(),
+            format!("{} + {}", self.name, fallback.name),
+        )
     }
 
     /// Nombre de polices (principale + secours).
     #[must_use]
     pub fn font_count(&self) -> usize {
-        self.fonts.len()
+        self.faces.len()
     }
 
     /// Vrai si une des polices sait dessiner ce caractère.
     #[must_use]
     pub fn has_glyph(&self, c: char) -> bool {
-        self.fonts.iter().any(|f| f.glyph_id(c).0 != 0)
+        self.faces.iter().any(|f| f.normal.glyph_id(c).0 != 0)
     }
 
     /// Caractères de `text` qu'aucune police ne sait dessiner (affichés en carré vide).
@@ -115,60 +246,70 @@ impl Font {
     pub fn missing_glyphs(&self, text: &str) -> Vec<char> {
         let mut out: Vec<char> = text
             .chars()
-            .filter(|c| !c.is_whitespace() && !c.is_control() && !self.has_glyph(*c))
+            .filter(|c| !c.is_whitespace() && !c.is_control() && !invisible(*c))
+            .filter(|c| !self.has_glyph(*c))
             .collect();
         out.sort_unstable();
         out.dedup();
         out
     }
 
-    /// Police à utiliser pour un caractère (première qui le contient, sinon la principale).
-    fn pick(&self, c: char) -> (usize, &FontArc) {
-        self.fonts
-            .iter()
-            .enumerate()
-            .find(|(_, f)| f.glyph_id(c).0 != 0)
-            .unwrap_or((0, &self.primary))
-    }
-
-    fn primary(&self) -> &FontArc {
-        &self.primary
-    }
-
     /// Hauteur d'une ligne de texte à cette taille.
     #[must_use]
     pub fn line_height(&self, size: f32) -> f32 {
-        let scaled = self.primary().as_scaled(PxScale::from(size));
-        scaled.ascent() - scaled.descent()
+        let (ascent, descent) = self.vertical(size);
+        ascent - descent
     }
 
-    /// Avance de chaque caractère (police, glyphe, position x), et largeur totale.
-    fn shape(&self, text: &str, size: f32) -> (Vec<(usize, ab_glyph::GlyphId, f32)>, f32) {
-        let scale = PxScale::from(size);
-        let mut x = 0.0;
-        let mut previous: Option<(usize, ab_glyph::GlyphId)> = None;
-        let mut out = Vec::with_capacity(text.len());
-        for c in text.chars() {
-            let (index, font) = self.pick(c);
-            let scaled = font.as_scaled(scale);
-            let id = scaled.glyph_id(c);
-            if let Some((prev_font, prev)) = previous
-                && prev_font == index
-            {
-                x += scaled.kern(prev, id);
-            }
-            out.push((index, id, x));
-            x += scaled.h_advance(id);
-            previous = Some((index, id));
-        }
-        (out, x)
+    /// Montée et descente (négative) de la police principale.
+    fn vertical(&self, size: f32) -> (f32, f32) {
+        self.faces.first().map_or((size, 0.0), |f| {
+            let scaled = f.normal.as_scaled(PxScale::from(size));
+            (scaled.ascent(), scaled.descent())
+        })
     }
 
-    /// Largeur et hauteur d'un texte sur une ligne.
+    /// Mise en forme d'un texte : glyphes placés, lignes, icônes. Le résultat est gardé en
+    /// mémoire : redemander le même texte ne coûte presque rien.
+    pub(crate) fn layout(&self, request: &TextRequest) -> Arc<TextLayout> {
+        let size = f32::from_bits(request.size);
+        let (ascent, descent) = self.vertical(size);
+        // La taille d'une police de `ab_glyph` est la hauteur de ligne ; Parley veut le cadratin.
+        let em = self
+            .faces
+            .first()
+            .map_or(size, |f| size * em_per_height(&f.normal));
+        self.shaper
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .layout(request, em, (ascent, descent))
+    }
+
+    /// Largeur et hauteur d'un texte, sans retour à la ligne automatique.
     #[must_use]
     pub fn measure(&self, text: &str, size: f32) -> (f32, f32) {
-        let (_, width) = self.shape(text, size);
-        (width, self.line_height(size))
+        let layout = self.layout(&TextRequest::line(RichText::plain(text), size));
+        (layout.width, layout.height)
+    }
+
+    /// Largeur et hauteur d'un texte enrichi, coupé à `max_width` si elle est donnée.
+    #[must_use]
+    pub fn measure_rich(&self, text: &RichText, size: f32, max_width: Option<f32>) -> (f32, f32) {
+        let layout = self.layout(&TextRequest::paragraph(text.clone(), size, max_width));
+        (layout.width, layout.height)
+    }
+
+    /// Position horizontale du curseur de saisie avant l'octet `byte` d'un texte d'une ligne.
+    #[must_use]
+    pub fn caret_x(&self, text: &str, size: f32, byte: usize) -> f32 {
+        let em = self
+            .faces
+            .first()
+            .map_or(size, |f| size * em_per_height(&f.normal));
+        self.shaper
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .caret_x(text, em, byte)
     }
 
     #[cfg(feature = "render")]
@@ -177,36 +318,136 @@ impl Font {
     /// # Errors
     /// Voir [`ImageData::from_rgba`] (taille nulle impossible : au moins 1×1).
     pub fn rasterize(&self, text: &str, size_px: f32) -> Result<ImageData, UiError> {
-        let scale = PxScale::from(size_px);
-        let ascent = self.primary().as_scaled(scale).ascent();
-        let (glyphs, w) = self.shape(text, size_px);
-        let h = self.line_height(size_px);
-        let width = (w.ceil() as u32 + 2).max(1);
-        let height = (h.ceil() as u32 + 2).max(1);
-        let mut coverage = vec![0.0_f32; (width * height) as usize];
-        for (index, id, x) in glyphs {
-            let Some(font) = self.fonts.get(index) else {
+        let request = TextRequest::line(RichText::plain(text), size_px);
+        Ok(self.draw(&request, [255; 3], 1.0)?.image)
+    }
+
+    /// Dessine un texte ; `scale` = pixels par unité, `base` = couleur sRGB des morceaux sans
+    /// couleur.
+    #[cfg(feature = "render")]
+    pub(crate) fn draw(
+        &self,
+        request: &TextRequest,
+        base: [u8; 3],
+        scale: f32,
+    ) -> Result<TextImage, UiError> {
+        let layout = self.layout(request);
+        let mut outlines = Vec::with_capacity(layout.glyphs.len());
+        // Zone de l'image : les lignes, plus les signes qui en dépassent (voyelles arabes et
+        // hindies au-dessus et au-dessous).
+        let (mut x0, mut y0) = (0.0_f32, 0.0_f32);
+        let (mut x1, mut y1) = (layout.width * scale, layout.height * scale);
+        for g in &layout.glyphs {
+            let Some(face) = self.faces.get(g.face) else {
                 continue;
             };
-            let glyph = id.with_scale_and_position(scale, ab_glyph::point(1.0 + x, 1.0 + ascent));
-            if let Some(outline) = font.outline_glyph(glyph) {
-                let bounds = outline.px_bounds();
-                outline.draw(|gx, gy, c| {
-                    let px = bounds.min.x as i64 + i64::from(gx);
-                    let py = bounds.min.y as i64 + i64::from(gy);
-                    if px >= 0 && py >= 0 && (px as u32) < width && (py as u32) < height {
-                        let i = (py as u32 * width + px as u32) as usize;
-                        if let Some(v) = coverage.get_mut(i) {
-                            *v = (*v + c).min(1.0);
-                        }
-                    }
-                });
+            let (font, fake_bold) = face.weight(g.bold);
+            let em_px = layout.em * scale;
+            let px = PxScale::from(em_px / em_per_height(font));
+            let copies = if fake_bold { 2 } else { 1 };
+            for copy in 0..copies {
+                let x = g.x * scale + copy as f32 * em_px * 0.04;
+                let glyph = ab_glyph::GlyphId(g.id)
+                    .with_scale_and_position(px, ab_glyph::point(x, g.y * scale));
+                if let Some(outline) = font.outline_glyph(glyph) {
+                    let b = outline.px_bounds();
+                    x0 = x0.min(b.min.x);
+                    y0 = y0.min(b.min.y);
+                    x1 = x1.max(b.max.x);
+                    y1 = y1.max(b.max.y);
+                    outlines.push((outline, g.color.unwrap_or(base)));
+                }
             }
         }
-        let rgba = coverage
-            .iter()
-            .flat_map(|c| [255, 255, 255, (c * 255.0).round() as u8])
-            .collect();
-        Ok(ImageData::from_rgba(width, height, rgba)?)
+        // 1 pixel de marge : le filtrage de la texture ne coupe pas les bords.
+        let origin = (x0.floor() - 1.0, y0.floor() - 1.0);
+        let width = ((x1.ceil() - origin.0) as u32 + 1).max(1);
+        let height = ((y1.ceil() - origin.1) as u32 + 1).max(1);
+        let mut canvas = Canvas::new(width, height, base);
+        for (outline, color) in outlines {
+            let b = outline.px_bounds();
+            let (dx, dy) = ((b.min.x - origin.0) as i64, (b.min.y - origin.1) as i64);
+            outline.draw(|x, y, c| canvas.add(dx + i64::from(x), dy + i64::from(y), c, color));
+        }
+        for line in &layout.underlines {
+            let color = line.color.unwrap_or(base);
+            let top = (line.y * scale - origin.1).round() as i64;
+            let thick = ((layout.em * scale * 0.07).round() as i64).max(1);
+            let (from, to) = (line.x0 * scale - origin.0, line.x1 * scale - origin.0);
+            for y in top..top + thick {
+                for x in from.round() as i64..to.round() as i64 {
+                    canvas.add(x, y, 1.0, color);
+                }
+            }
+        }
+        Ok(TextImage {
+            image: canvas.into_image()?,
+            origin,
+        })
     }
+}
+
+/// Texte dessiné : `origin` = position du coin de l'image par rapport au coin du texte (pixels).
+#[cfg(feature = "render")]
+pub(crate) struct TextImage {
+    pub(crate) image: ImageData,
+    pub(crate) origin: (f32, f32),
+}
+
+#[cfg(feature = "render")]
+struct Canvas {
+    width: u32,
+    height: u32,
+    pixels: Vec<([u8; 3], f32)>,
+}
+
+#[cfg(feature = "render")]
+impl Canvas {
+    fn new(width: u32, height: u32, base: [u8; 3]) -> Self {
+        Self {
+            width,
+            height,
+            pixels: vec![(base, 0.0); width as usize * height as usize],
+        }
+    }
+
+    fn add(&mut self, x: i64, y: i64, coverage: f32, color: [u8; 3]) {
+        let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+            return;
+        };
+        if x >= self.width || y >= self.height || coverage <= 0.0 {
+            return;
+        }
+        let i = y as usize * self.width as usize + x as usize;
+        if let Some((rgb, alpha)) = self.pixels.get_mut(i) {
+            // Deux morceaux de couleurs différentes se touchent : le plus présent l'emporte.
+            if coverage > *alpha {
+                *rgb = color;
+            }
+            *alpha = (*alpha + coverage).min(1.0);
+        }
+    }
+
+    fn into_image(self) -> Result<ImageData, UiError> {
+        let rgba = self
+            .pixels
+            .iter()
+            .flat_map(|([r, g, b], a)| [*r, *g, *b, (a * 255.0).round() as u8])
+            .collect();
+        Ok(ImageData::from_rgba(self.width, self.height, rgba)?)
+    }
+}
+
+/// Cadratin / hauteur de ligne d'une police.
+fn em_per_height(font: &FontVec) -> f32 {
+    let height = font.height_unscaled();
+    match font.units_per_em() {
+        Some(upem) if height > 0.0 => upem / height,
+        _ => 1.0,
+    }
+}
+
+/// Caractères qui guident la mise en forme sans se dessiner (sens de lecture, liaisons).
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }

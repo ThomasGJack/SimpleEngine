@@ -1,11 +1,12 @@
 //! Véhicules dans le monde physique commun (phase 114) : sol et murs lus par rayons et
 //! balayages, corps cinématiques qui poussent les objets, choc reçu en retour.
 
+use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
-use se_ecs::RealMaterial;
+use se_ecs::{Environment, RealMaterial, Season, Weather};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, KinematicMass, Physics3d,
     QueryFilter3d, RayHit3d, RigidBody3d,
@@ -15,6 +16,18 @@ use crate::components::Vehicle;
 use crate::ground::{Ground, GroundResource};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::surface::Surface;
+
+/// Composant porté par une seule entité (la météo) ; en cas de doute, la première. Seuls les
+/// archétypes qui l'ont sont lus.
+pub(crate) fn only<T: Component>(world: &World) -> Option<&T> {
+    let id = world.component_id::<T>()?;
+    world
+        .archetypes()
+        .iter()
+        .filter(|a| a.contains(id))
+        .flat_map(|a| a.entities())
+        .find_map(|e| world.get::<T>(e.id()))
+}
 
 /// Une surface dont la normale monte plus que cela se roule, les autres arrêtent.
 const WALKABLE_Y: f32 = 0.6;
@@ -124,6 +137,31 @@ impl Ground for WorldGround<'_> {
         self.wind.map_or(Vec3::ZERO, |field| field.mean_at(p))
     }
 
+    /// Température moyenne de la saison en climat tempéré ; il gèle quand il neige.
+    fn warmth(&self, _: Vec3) -> f32 {
+        only::<Environment>(self.world).map_or(0.0, |e| {
+            let season: f32 = match e.season {
+                Season::Spring | Season::Autumn => -3.0,
+                Season::Summer => 6.0,
+                Season::Winter => -13.0,
+            };
+            if e.weather == Weather::Snow {
+                season.min(-18.0)
+            } else {
+                season
+            }
+        })
+    }
+
+    fn icing(&self, _: Vec3) -> f32 {
+        only::<Environment>(self.world).map_or(0.0, |e| match e.weather {
+            Weather::Clear | Weather::Cloudy => 0.0,
+            Weather::Fog => 0.4,
+            Weather::Snow => 0.6,
+            Weather::Rain | Weather::Storm => 1.0,
+        })
+    }
+
     fn surface(&self, x: f32, z: f32) -> Surface {
         self.surface_from(x, z, DEPTH)
     }
@@ -174,6 +212,10 @@ pub fn mass(kind: VehicleKind) -> f32 {
         VehicleKind::Boat => 1200.0,
         VehicleKind::Plane => 900.0,
         VehicleKind::Horse => 500.0,
+        VehicleKind::Helicopter => 1000.0,
+        VehicleKind::Submarine => 24_000.0,
+        VehicleKind::Spaceship => 5000.0,
+        VehicleKind::Aerostat => 600.0,
     }
 }
 
@@ -189,10 +231,12 @@ pub fn default_collider(params: &VehicleParams) -> Collider3d {
         VehicleParams::Boat(p) => (-p.draft, 1.0),
         VehicleParams::Plane(p) => (0.3 - p.gear_height, 1.2),
         VehicleParams::Horse(_) => (0.3, 1.7),
+        VehicleParams::Built(b) => b.body_height(),
     };
     // Le fuselage seul : les ailes d'un avion passent au-dessus des petits objets.
     let width = match params {
         VehicleParams::Plane(_) => 1.4,
+        VehicleParams::Built(b) => b.body_width().max(0.2),
         _ => params.width().max(0.4),
     };
     Collider3d::new(ColliderShape3d::Box {

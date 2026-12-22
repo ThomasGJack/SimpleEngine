@@ -192,6 +192,11 @@ title = "Paquet Python chemicals (Bell et al.) : tables du CRC Handbook, de Perr
 url = "https://github.com/CalebBell/chemicals"
 licence = "MIT"
 
+[source.nfpa-68]
+title = "NFPA 68, Standard on Explosion Protection by Deflagration Venting, annexe D ; ammoniac : Hayakawa et al., Fuel 159 (2015)"
+url = "https://www.nfpa.org/codes-and-standards/nfpa-68-standard-development/68"
+licence = "faits cités"
+
 [source.ittc-seawater]
 title = "ITTC 7.5-02-01-03 (2011) : propriétés de l'eau douce et de l'eau de mer, salinité 35,165 g/kg"
 url = "https://home.hvl.no/ansatte/gste/ftp/MarinLab_files/Litteratur/ITTC/ITTC-75-02-01-03_Freshwater_Seawater_properties.pdf"
@@ -326,6 +331,66 @@ licence = "BSD-2-Clause"
 title = "Narasimhan et al. (2006), Acquiring Scattering Properties of Participating Media by Dilution ; table de pbrt-v3"
 url = "https://github.com/mmp/pbrt-v3/blob/master/src/core/medium.cpp"
 licence = "BSD-2-Clause"
+
+[source.usda-fire]
+title = "USDA Forest Service, Wood Handbook (FPL-GTR-282), chapitre 18 : sécurité incendie"
+url = "https://www.fpl.fs.usda.gov/documnts/fplgtr/fplgtr282/chapter_18_fpl_gtr282.pdf"
+licence = "domaine public (États-Unis)"
+
+[source.faa-tn07-62]
+title = "FAA, Heats of Gasification of Polymers (DOT/FAA/AR-TN07/62)"
+url = "https://fire.tc.faa.gov/pdf/TN07-62.pdf"
+licence = "domaine public (États-Unis)"
+
+[source.faa-combustion]
+title = "FAA, Heats of Combustion of High Temperature Polymers, table 2"
+url = "https://www.fire.tc.faa.gov/pdf/chemlab/hoc.pdf"
+licence = "domaine public (États-Unis)"
+
+[source.lyon-plastics]
+title = "Lyon (FAA), Plastics and Rubber, Handbook of Building Materials for Fire Protection, tables 3.6 à 3.11"
+url = "https://polymerandfire.wordpress.com/wp-content/uploads/2013/03/chapter-3-plastics-and-rubber1.pdf"
+licence = "faits cités"
+
+[source.nistir-4664]
+title = "Cleary et Quintiere (1991), Flammability Characterization of Foam Plastics, NISTIR 4664"
+url = "https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nistir4664.pdf"
+licence = "domaine public (États-Unis)"
+
+[source.ucf-burn]
+title = "Université de Floride centrale, Material Thermal Properties Database (valeurs publiées, références par ligne)"
+url = "https://ncfs.ucf.edu/burn_db/Thermal_Properties/material_thermal.html"
+licence = "faits cités"
+
+[source.fsri]
+title = "Fire Safety Research Institute, Materials and Products Database"
+url = "https://materials.fsri.org/"
+licence = "faits cités"
+
+[source.gircff]
+title = "GIRCFF, inflammabilité des tissus : températures d'allumage, table II-7"
+url = "https://core.ac.uk/download/4747167.pdf"
+licence = "faits cités"
+
+[source.branz-sr185]
+title = "BRANZ SR185, Soot yield values for modelling purposes"
+url = "https://www.branz.co.nz/documents/737/SR185_Soot_yield_values_for_modelling_purposes_-_residential_occupancies.pdf"
+licence = "faits cités"
+
+[source.pool-fire-2021]
+title = "Feux de nappe, Journal of Loss Prevention in the Process Industries 71 (2021) 104495"
+url = "https://eprints.whiterose.ac.uk/173731/1/1-s2.0-S0950423021001042-main.pdf"
+licence = "faits cités"
+
+[source.gasoline-pool-2020]
+title = "Feux de nappe d'essence, article PMC7014283, table 3"
+url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC7014283"
+licence = "faits cités"
+
+[source.flash-point-table]
+title = "Wikipedia, Flash point : table des points d'éclair et d'auto-inflammation"
+url = "https://en.wikipedia.org/wiki/Flash_point"
+licence = "faits cités"
 
 [source.simpleengine]
 title = "Réglage choisi par SimpleEngine : ce n'est pas une mesure"

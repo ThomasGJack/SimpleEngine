@@ -1,4 +1,4 @@
-//! Écran tactile (phase 147) : suit les doigts, les traduit en touches et boutons de manette
+//! Écran tactile (phases 147 et 132) : suit les doigts, les traduit en touches et boutons de manette
 //! ([`se_input::TouchControls`]) et dessine les commandes par-dessus le jeu.
 //!
 //! Un doigt posé hors d'une commande, ou pendant qu'un menu est ouvert, sert de souris. Les
@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use glam::Vec2;
-use se_input::{InputMap, TOUCH_FILE, TouchControls, TouchLayout, TouchOutput, TouchShape};
+use se_input::{
+    Binding, InputMap, Motion, TOUCH_FILE, TouchControl, TouchControls, TouchLayout, TouchOutput,
+    TouchSettings, TouchShape,
+};
 use se_render::{Camera2d, Sprite};
 use se_ui::taffy::{
     self,
@@ -32,8 +35,12 @@ pub enum Pointer {
 #[derive(Default)]
 pub struct TouchInput {
     controls: Option<TouchControls>,
+    /// Réglages choisis par le joueur ; absents : ceux du jeu.
+    chosen: Option<TouchSettings>,
     /// L'écran a déjà été touché.
     used: bool,
+    /// Voir [`TouchInput::is_filtered`].
+    filtered: bool,
     pointer: Option<u64>,
     aspect: f32,
 }
@@ -51,7 +58,91 @@ impl TouchInput {
             None => (map.and_then(TouchLayout::from_map), Ok(())),
         };
         self.controls = layout.map(TouchControls::new);
+        self.apply_choice();
         result
+    }
+
+    /// Prend cette disposition, avec les réglages choisis par le joueur.
+    pub fn use_layout(&mut self, layout: TouchLayout) {
+        self.controls = Some(TouchControls::new(layout));
+        self.filtered = false;
+        self.apply_choice();
+    }
+
+    /// Les commandes utiles ont été choisies depuis la dernière disposition.
+    #[must_use]
+    pub fn is_filtered(&self) -> bool {
+        self.filtered
+    }
+
+    /// Ne montre que les commandes que `keep` garde.
+    pub fn show_where(&mut self, keep: impl Fn(&TouchControl) -> bool) {
+        if let Some(controls) = &mut self.controls {
+            controls.show_where(keep);
+            self.filtered = true;
+        }
+    }
+
+    fn apply_choice(&mut self) {
+        if let Some(controls) = &mut self.controls {
+            let settings = self
+                .chosen
+                .clone()
+                .unwrap_or_else(|| controls.game_settings().clone());
+            controls.set_settings(settings);
+        }
+    }
+
+    /// Réglages choisis par le joueur (`None` : ceux du jeu).
+    pub fn choose(&mut self, settings: Option<TouchSettings>) {
+        self.chosen = settings;
+        self.apply_choice();
+    }
+
+    /// Commandes en cours, si le jeu en a.
+    #[must_use]
+    pub fn controls(&self) -> Option<&TouchControls> {
+        self.controls.as_ref()
+    }
+
+    /// Le joueur commence ou finit de déplacer ses boutons. Renvoie `true` quand des places
+    /// ont changé et sont à garder.
+    pub fn edit(&mut self, editing: bool) -> bool {
+        let Some(controls) = &mut self.controls else {
+            return false;
+        };
+        controls.set_editing(editing);
+        let now = controls.settings();
+        let before = self.chosen.as_ref().unwrap_or(controls.game_settings());
+        let changed = !editing && now != before;
+        if changed {
+            self.chosen = Some(now.clone());
+        }
+        changed
+    }
+
+    /// Le joueur déplace ses boutons : ils se dessinent même par-dessus un menu.
+    #[must_use]
+    pub fn is_editing(&self) -> bool {
+        self.controls
+            .as_ref()
+            .is_some_and(TouchControls::is_editing)
+    }
+
+    /// Ne montre que les commandes utiles en ce moment (voir [`TouchControls::show_only`]).
+    pub fn show_only(&mut self, useful: impl Fn(&Binding) -> bool) {
+        if let Some(controls) = &mut self.controls {
+            controls.show_only(useful);
+        }
+    }
+
+    /// Doigts posés sur l'écran.
+    #[must_use]
+    pub fn touches(&self) -> Vec<(u64, [f32; 2])> {
+        self.controls
+            .as_ref()
+            .map(TouchControls::touches)
+            .unwrap_or_default()
     }
 
     /// Événement d'un doigt en `at` (pixels), dans une fenêtre de `size` pixels. Renvoie
@@ -66,6 +157,7 @@ impl TouchInput {
     ) -> Option<Pointer> {
         let size = Vec2::new(size.0.max(1) as f32, size.1.max(1) as f32);
         self.used = true;
+        let menu_open = menu_open && !self.is_editing();
         self.aspect = size.x / size.y;
         let part = (at / size).to_array();
         let controls = self.controls.as_mut();
@@ -81,13 +173,13 @@ impl TouchInput {
                 })
             }
             TouchPhase::Moved => {
-                if controls.is_some_and(|c| c.moved(id, part)) {
+                if controls.is_some_and(|c| c.moved(id, part, self.aspect)) {
                     return None;
                 }
                 (self.pointer == Some(id)).then_some(Pointer::Move(at))
             }
             TouchPhase::Ended | TouchPhase::Cancelled => {
-                if controls.is_some_and(|c| c.end(id)) || self.pointer != Some(id) {
+                if controls.is_some_and(|c| c.end(id, self.aspect)) || self.pointer != Some(id) {
                     return None;
                 }
                 self.pointer = None;
@@ -104,14 +196,27 @@ impl TouchInput {
         }
     }
 
-    /// Entrées changées depuis le dernier appel.
-    pub fn outputs(&mut self) -> Vec<TouchOutput> {
+    /// Entrées changées depuis le dernier appel, il y a `dt` secondes. `motion` : ce qu'a
+    /// mesuré le gyroscope pendant ce temps.
+    pub fn outputs(&mut self, dt: f32, motion: Option<Motion>) -> Vec<TouchOutput> {
         let aspect = self.aspect;
-        self.controls
-            .as_mut()
-            .filter(|_| self.used)
-            .map(|c| c.outputs(aspect))
-            .unwrap_or_default()
+        let Some(controls) = &mut self.controls else {
+            return Vec::new();
+        };
+        let turned = motion.and_then(|m| controls.gyro_aim(&m, dt));
+        let mut out = if self.used {
+            controls.outputs(aspect, dt)
+        } else {
+            Vec::new()
+        };
+        out.extend(turned);
+        out
+    }
+
+    /// Opacité choisie par le joueur.
+    #[must_use]
+    pub fn opacity(&self) -> f32 {
+        self.controls.as_ref().map_or(1.0, |c| c.settings().opacity)
     }
 
     /// Commandes à dessiner dans une fenêtre de `size` pixels.
@@ -131,7 +236,7 @@ pub struct TouchOverlay {
     asset_root: PathBuf,
     ui: Option<Ui>,
     renderer: UiRenderer,
-    shown: (Vec<TouchShape>, f32),
+    shown: (Vec<TouchShape>, [f32; 2]),
 }
 
 impl TouchOverlay {
@@ -142,7 +247,7 @@ impl TouchOverlay {
             renderer: UiRenderer::new(&asset_root),
             asset_root,
             ui: None,
-            shown: (Vec::new(), 0.0),
+            shown: (Vec::new(), [0.0; 2]),
         }
     }
 
@@ -157,12 +262,12 @@ impl TouchOverlay {
     /// Police illisible, mise en page ou texture impossible.
     pub fn sprites(
         &mut self,
-        shapes: Vec<TouchShape>,
+        (shapes, opacity): (Vec<TouchShape>, f32),
         loader: &mut dyn TextureLoader,
         camera: &Camera2d,
         screen: (u32, u32),
     ) -> Result<Vec<Sprite>> {
-        if shapes.is_empty() {
+        if shapes.is_empty() || opacity <= 0.0 {
             return Ok(Vec::new());
         }
         let height = se_ui::DEFAULT_VIRTUAL_HEIGHT;
@@ -173,26 +278,27 @@ impl TouchOverlay {
                 .ui
                 .insert(Ui::new(crate::hud::project_font(&self.asset_root)?)),
         };
-        if self.shown.0 != shapes || self.shown.1 != width {
+        if self.shown.0 != shapes || self.shown.1 != [width, opacity] {
             ui.clear();
             for shape in &shapes {
-                draw_shape(ui, shape, width, height);
+                draw_shape(ui, shape, [width, height], opacity);
             }
-            self.shown = (shapes, width);
+            self.shown = (shapes, [width, opacity]);
         }
         ui.layout(width, height)?;
         Ok(self.renderer.sprites(loader, ui, camera, screen)?)
     }
 }
 
-fn draw_shape(ui: &mut Ui, shape: &TouchShape, width: f32, height: f32) {
+fn draw_shape(ui: &mut Ui, shape: &TouchShape, [width, height]: [f32; 2], opacity: f32) {
     let root = ui.root();
     let mut disc = |center: [f32; 2], diameter: f32, alpha: f32| {
         let size = diameter * height;
-        let mut style = PanelStyle::column(0.0).with_background(hex(0xff_ff_ff, alpha), 0.0);
+        let mut style = PanelStyle::column(0.0)
+            .with_background(hex(0xff_ff_ff, (alpha * opacity).min(1.0)), 0.0);
         style.radius = size * 0.5;
         // Sous le fond clair, un voile sombre : la commande se voit aussi sur un ciel.
-        style.border = Some((3.0, hex(0x00_00_00, 0.3)));
+        style.border = Some((3.0, hex(0x00_00_00, (0.3 * opacity).min(1.0))));
         style.layout.align_items = taffy::AlignItems::CENTER;
         style.layout.justify_content = taffy::JustifyContent::CENTER;
         style.layout.position = taffy::Position::Absolute;
@@ -231,7 +337,7 @@ fn draw_shape(ui: &mut Ui, shape: &TouchShape, width: f32, height: f32) {
                 ui.text(
                     panel,
                     label.clone(),
-                    TextStyle::new(text).color(hex(0xff_ff_ff, 0.9)),
+                    TextStyle::new(text).color(hex(0xff_ff_ff, (0.9 * opacity).min(1.0))),
                 );
             }
         }
@@ -268,7 +374,10 @@ mod tests {
             touch.handle(1, TouchPhase::Started, on_button, SIZE, false),
             None
         );
-        assert_eq!(touch.outputs()[0].key(), Some(("space".to_owned(), true)));
+        assert_eq!(
+            touch.outputs(0.02, None)[0].key(),
+            Some(("space".to_owned(), true))
+        );
         assert_eq!(touch.shapes(SIZE).len(), 1);
         assert_eq!(
             touch.handle(2, TouchPhase::Started, elsewhere, SIZE, false),
@@ -287,7 +396,10 @@ mod tests {
             touch.handle(1, TouchPhase::Ended, on_button, SIZE, false),
             None
         );
-        assert_eq!(touch.outputs()[0].key(), Some(("space".to_owned(), false)));
+        assert_eq!(
+            touch.outputs(0.02, None)[0].key(),
+            Some(("space".to_owned(), false))
+        );
     }
 
     /// Les commandes sont rondes et translucides, sur fond sombre comme sur fond clair.
@@ -316,7 +428,7 @@ mod tests {
             renderer.sprites_mut().clear_color = [ground, ground, ground, 1.0];
             let camera = Camera2d::new(Vec2::ZERO, se_ui::DEFAULT_VIRTUAL_HEIGHT);
             let sprites = TouchOverlay::new(assets.clone())
-                .sprites(shapes.clone(), &mut renderer, &camera, size)
+                .sprites((shapes.clone(), 1.0), &mut renderer, &camera, size)
                 .unwrap();
             let image = renderer.render(&camera, &sprites).unwrap();
             if let Ok(dir) = std::env::var("SE_CAPTURES") {

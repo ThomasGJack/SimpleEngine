@@ -33,7 +33,11 @@ mod cull;
 mod effects;
 mod furniture;
 mod hlod;
+mod ies;
 mod keyed;
+mod lamp;
+mod lamp_lobe;
+mod lamp_lobe_table;
 mod light;
 mod lighting;
 mod lights_gpu;
@@ -45,6 +49,7 @@ mod model;
 mod myriade;
 mod nature;
 mod occlusion;
+mod panels;
 mod pipelines;
 mod post;
 mod profile;
@@ -80,6 +85,8 @@ pub use effects::{
 };
 pub use furniture::FURNITURE;
 pub use hlod::{HLOD_CELL, hlod_cell};
+pub use ies::{IesError, LightProfile};
+pub use lamp::{CANDELA_PER_UNIT, LUX_PER_UNIT, LampKind, LampShape, LightProfileId, MAX_PROFILES};
 pub use light::DirectionalLight;
 pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
@@ -99,8 +106,8 @@ pub use massive::{
     ScatterInstance, ScatterSettings,
 };
 pub use material::{
-    MAX_SURFACE_LAYERS, MaterialOverride, NprStyle, ShaderId, ShadingModel, SurfaceLayer,
-    SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
+    HEAT_POINTS, HeatLook, MAX_SURFACE_LAYERS, MaterialOverride, NITS_PER_UNIT, NprStyle, ShaderId,
+    ShadingModel, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, heat_glow,
 };
 pub use model::{KTX2_MIME, MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use myriade::{
@@ -113,6 +120,8 @@ pub use nature::{
     NatureRenderer, Sky, TankLayer, TankSurface, WaterSurface, fold_normal, sky_radiance_cpu,
     sun_transmittance,
 };
+pub(crate) use panels::PanelRenderer;
+pub use panels::{MAX_PANEL_SIZE, Panel3d, PanelId};
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,

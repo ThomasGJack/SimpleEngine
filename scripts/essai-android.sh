@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Essaie des APK dans un émulateur Android (phase 147) : installe, lance, touche l'écran, passe
 # en arrière-plan, revient, puis vérifie que le jeu tourne toujours.
-# Usage : scripts/essai-android.sh DOSSIER_APK DOSSIER_CAPTURES
+# Usage : scripts/essai-android.sh DOSSIER_APK DOSSIER_CAPTURES [DOSSIER_SERVEUR]
+# DOSSIER_SERVEUR : l'exécutable `server`, et un dossier par jeu en ligne avec ses `assets/`.
 # Demande le kit Android (ANDROID_HOME) et la virtualisation (KVM).
 set -euo pipefail
 apks=$1
 out=$2
+serveurs=${3:-}
 mkdir -p "$out"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 # avdmanager et emulator ne choisissent pas toujours le même dossier par défaut.
@@ -41,10 +43,25 @@ for apk in "$apks"/*.apk; do
   journal="$out/$nom.txt"
   echo "=== $nom ($paquet)"
   adb install -r "$apk"
+  # Jeu en ligne : son serveur tourne sur cette machine.
+  serveur=
+  assets="$serveurs/$(echo "$nom" | tr '[:upper:]' '[:lower:]')/assets"
+  if [ -n "$serveurs" ] && [ -d "$assets" ]; then
+    "$serveurs/server" --config "$assets"/*.seserver --headless --no-database --no-admin-web \
+      --save-dir "$out/$nom-monde" $([ -d "$assets/resources" ] && echo --resources "$assets/resources") \
+      >"$out/$nom-serveur.txt" 2>&1 &
+    serveur=$!
+  fi
   adb logcat -c
   adb shell am start -W -n "$paquet/android.app.NativeActivity"
   images() { adb logcat -d -s RustStdoutStderr:V | grep -c "FPS — tick" || true; }
   for _ in $(seq 60); do [ "$(images)" -ge 3 ] && break; sleep 2; done
+  if [ "$(images)" -eq 0 ]; then
+    echo "$nom : aucune image après deux minutes, ce que fait chaque fil :"
+    adb root >/dev/null 2>&1 && sleep 3 && adb wait-for-device
+    adb shell "debuggerd -b \$(pidof $paquet)" | grep -vE "^ *$" | cut -c1-160 | head -250 || true
+    grep -iE "error|fail|fatal|vulkan" "$out/emulateur.txt" | tail -20 || true
+  fi
   adb exec-out screencap -p >"$out/$nom-1.png"
   taille=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
   # Le jeu est couché : la largeur est le grand côté.
@@ -56,6 +73,33 @@ for apk in "$apks"/*.apk; do
   wait $!
   adb shell input tap $((l / 2)) $((h / 2))
   sleep 1
+  if [ "$nom" = Course ]; then
+    # Le menu du jeu passe à la partie en ligne, dans la même fenêtre.
+    adb shell input tap $((h * 450 / 720)) $((h * 452 / 720))
+    for _ in $(seq 90); do
+      adb logcat -d -s RustStdoutStderr:V | grep -q "FPS — tick .* RTT" && break
+      sleep 2
+    done
+    adb exec-out screencap -p >"$out/$nom-4-en-ligne.png"
+  fi
+  if [ "$nom" = Arene ]; then
+    # Phase 132 : téléphone couché qui tourne vers la droite, un doigt posé sur la zone de visée.
+    # Android déduit la pesanteur du gyroscope et de l'accéléromètre : couché d'un coup, sans
+    # tourner, le téléphone lui paraît penché pendant plusieurs secondes.
+    adb emu sensor set acceleration 9.81:0:0
+    sleep 15
+    adb exec-out screencap -p >"$out/$nom-4-visee.png"
+    adb shell input motionevent DOWN $((l * 6 / 10)) $((h * 4 / 10))
+    sleep 2
+    adb emu sensor set gyroscope -0.4:0:0
+    sleep 2
+    adb emu sensor get gyroscope
+    adb emu sensor set gyroscope 0:0:0
+    sleep 2
+    adb shell input motionevent UP $((l * 6 / 10)) $((h * 4 / 10))
+    adb exec-out screencap -p >"$out/$nom-5-gyroscope.png"
+    adb shell dumpsys sensorservice | grep -iE "gyro|gravity" | cut -c1-200 | head -20 || true
+  fi
   avant=$(images)
   processus=$(adb shell pidof "$paquet" || true)
   # Plusieurs allers-retours : une surface rendue au mauvais moment ne casse pas à chaque fois.
@@ -70,6 +114,17 @@ for apk in "$apks"/*.apk; do
   adb exec-out screencap -p >"$out/$nom-3-retour.png"
   apres=$(images)
   vivant=$(adb shell pidof "$paquet" || true)
+  # Un réglage du téléphone change : la partie continue, l'activité n'est pas recréée.
+  departs() { adb logcat -d -s RustStdoutStderr:V | grep -c "plateforme :" || true; }
+  debut=$(departs)
+  adb shell settings put system font_scale 1.3
+  adb shell cmd uimode night yes >/dev/null
+  sleep 6
+  adb shell settings put system font_scale 1.0
+  if [ "$(departs)" -ne "$debut" ]; then
+    echo "ÉCHEC : $nom repart de zéro quand un réglage du téléphone change"
+    echecs=$((echecs + 1))
+  fi
   adb logcat -d >"$out/$nom-complet.txt"
   adb logcat -d -s RustStdoutStderr:V >"$journal"
   grep -E " (W|E|F) (vulkan|gfxstream|goldfish|GraphicBuffer|BufferQueue|SurfaceFlinger|RenderEngine|libEGL)" "$out/$nom-complet.txt" | sort -u -k6 | tail -30 || true
@@ -88,5 +143,48 @@ for apk in "$apks"/*.apk; do
     echecs=$((echecs + 1))
   fi
   adb shell am force-stop "$paquet"
+  if [ -n "$serveur" ]; then
+    grep -E "^[+-] " "$out/$nom-serveur.txt" || true
+    tail -3 "$out/$nom-serveur.txt"
+    if ! grep -qE "^\+ " "$out/$nom-serveur.txt"; then
+      echo "ÉCHEC : $nom n'a pas rejoint son serveur"
+      echecs=$((echecs + 1))
+    fi
+    if ! grep "FPS — tick" "$journal" | tail -1 | grep -q RTT; then
+      echo "ÉCHEC : $nom n'est plus en ligne après son retour à l'écran"
+      echecs=$((echecs + 1))
+    fi
+    kill "$serveur" && wait "$serveur" || true
+  fi
+done
+# Le système détruit l'activité dès qu'elle est cachée (réglage lu au démarrage d'Android) : le
+# jeu doit s'arrêter seul, sans être déclaré bloqué.
+adb root >/dev/null && sleep 3 && adb wait-for-device
+adb shell settings put global always_finish_activities 1
+sleep 2
+adb shell stop
+adb shell setprop sys.boot_completed 0
+adb shell start
+timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+sleep 10
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+for apk in "$apks"/*.apk; do
+  nom=$(basename "$apk" .apk)
+  paquet=$("$outils/aapt2" dump packagename "$apk")
+  echo "=== $nom, activité détruite par le système"
+  adb logcat -c
+  adb shell am start -W -n "$paquet/android.app.NativeActivity" | grep -E "Status|LaunchState"
+  for _ in $(seq 60); do adb logcat -d -s RustStdoutStderr:V | grep -q "FPS — tick" && break; sleep 2; done
+  processus=$(adb shell pidof "$paquet" || true)
+  adb shell input keyevent KEYCODE_HOME
+  for _ in $(seq 10); do [ -z "$(adb shell pidof "$paquet" || true)" ] && break; sleep 1; done
+  adb logcat -d -s RustStdoutStderr:V | tail -4
+  if [ -z "$processus" ] || [ -n "$(adb shell pidof "$paquet" || true)" ]; then
+    echo "ÉCHEC : $nom ne s'arrête pas quand le système détruit son activité (processus « $processus »)"
+    adb shell dumpsys activity activities | grep -E "AlwaysFinish|$paquet" | head -12 || true
+    adb shell "debuggerd -b \$(pidof $paquet)" | cut -c1-160 | head -20 || true
+    echecs=$((echecs + 1))
+  fi
 done
 exit "$echecs"

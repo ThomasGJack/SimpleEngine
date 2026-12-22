@@ -26,6 +26,8 @@ pub struct CharacterSlot {
     pub entity: Option<bevy_ecs::entity::Entity>,
     /// Vêtement simulé (composant `Cloth`).
     pub cloth: Option<se_character::Cloth>,
+    /// Pièces souples que le vent soulève en plus (cheveux longs, jupe, cape).
+    pub flowing: Vec<se_character::Cloth>,
 }
 
 /// Prépare les instances d'un personnage (une par pièce, sans palette pour l'instant).
@@ -60,6 +62,7 @@ pub fn push_character(
         head_scale: p.tete,
         entity: None,
         cloth: None,
+        flowing: Vec::new(),
     })
 }
 

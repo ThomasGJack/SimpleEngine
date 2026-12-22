@@ -21,16 +21,14 @@ use se_net::protocol::{
 };
 use se_net::{
     ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame, InterpolationBuffer, MoveInput, NetPose,
-    PROTOCOL_VERSION, PacketCodec, Ride, RideView, ServerClock, ServerMessage, Snapshot,
-    SnapshotEntity, WalkState, connection_config, from_plane, plane_of,
+    PROTOCOL_VERSION, PacketCodec, Ride, RideView, ServerClock, ServerMessage, SmoothingSettings,
+    Snapshot, SnapshotEntity, WalkState, connection_config, from_plane, plane_of,
 };
 use se_walk::Colliders;
 use serde::Serialize;
 
 /// Entrées non confirmées gardées pour la prédiction.
 const MAX_PENDING: usize = 64;
-/// Retard d'affichage des autres entités (ticks) : de quoi interpoler entre deux instantanés.
-const INTERPOLATION_TICKS: f64 = 2.0;
 /// Écart (m) au-delà duquel l'affichage est recalé d'un coup sur le serveur.
 const SNAP_DISTANCE: f32 = 3.0;
 /// Temps (s) au bout duquel il ne reste que 37 % d'un écart de prédiction à l'écran.
@@ -176,6 +174,8 @@ struct Welcome {
     /// Avatars 3D : clips de marche et de repos.
     walk_clip: Option<String>,
     idle_clip: Option<String>,
+    /// Fluidité demandée par le serveur (phase 140).
+    smoothing: SmoothingSettings,
 }
 
 /// Partie en cours côté navigateur.
@@ -260,6 +260,12 @@ impl WebSession {
         self.welcome.as_ref().map(|w| w.player)
     }
 
+    /// `true` quand la carte est prête : joueur accueilli, vent calculé autour des murs.
+    #[must_use]
+    pub fn is_ready(&self) -> bool {
+        self.state == SessionState::Connected && !self.colliders.is_settling()
+    }
+
     /// La connexion est perdue (à appeler quand le transport tombe).
     pub fn lost(&mut self, reason: impl Into<String>) {
         if !matches!(self.state, SessionState::Rejected(_)) {
@@ -321,8 +327,8 @@ impl WebSession {
     /// Pose d'une autre entité à l'écran, avec le retard d'interpolation.
     fn late_pose(&self, entity: &WebEntity) -> Option<NetPose> {
         self.clock
-            .now()
-            .and_then(|now| entity.buffer.sample_pose(now - INTERPOLATION_TICKS))
+            .render()
+            .and_then(|tick| entity.buffer.sample_pose(tick))
     }
 
     /// Pose affichée du joueur local.
@@ -464,6 +470,25 @@ impl WebSession {
         pose
     }
 
+    /// Durée (ticks) pendant laquelle un mouvement est prolongé faute de nouvelles.
+    fn reach_ticks(&self) -> f64 {
+        self.welcome
+            .as_ref()
+            .map_or(0.0, |w| w.smoothing.reach_ticks(w.tick_rate))
+    }
+
+    /// Applique les réglages de fluidité du serveur.
+    fn apply_smoothing(&mut self) {
+        let Some(welcome) = &self.welcome else {
+            return;
+        };
+        self.clock.configure(&welcome.smoothing, welcome.tick_rate);
+        let reach = self.reach_ticks();
+        for entity in self.entities.values_mut() {
+            entity.buffer.set_reach(reach);
+        }
+    }
+
     fn on_reliable(&mut self, bytes: &[u8]) {
         let Ok(message) = decode_json::<ServerMessage>(bytes, "message serveur") else {
             return;
@@ -476,6 +501,7 @@ impl WebSession {
                 walk_clip,
                 idle_clip,
                 character,
+                smoothing,
                 ..
             } => {
                 if let Err(message) = se_net::protocol::check_welcome(tick_rate, player_speed) {
@@ -492,7 +518,9 @@ impl WebSession {
                     speed: player_speed,
                     walk_clip,
                     idle_clip,
+                    smoothing: smoothing.unwrap_or_default(),
                 });
+                self.apply_smoothing();
                 self.state = SessionState::Connected;
             }
             ServerMessage::Reject { message, .. } => {
@@ -502,7 +530,7 @@ impl WebSession {
             ServerMessage::Spawn { net_id, components } => {
                 let mut entity = WebEntity {
                     name: name_of(&components),
-                    buffer: InterpolationBuffer::default(),
+                    buffer: InterpolationBuffer::with_reach(self.reach_ticks()),
                     components: SerializedComponents::new(),
                     rest: pose_of(&components),
                     flags: 0,
@@ -553,9 +581,18 @@ impl WebSession {
                     self.colliders.receive(net_id, &entity.components);
                 }
             }
+            ServerMessage::Smoothing(settings) => {
+                if let Some(welcome) = &mut self.welcome {
+                    welcome.smoothing = settings;
+                }
+                self.apply_smoothing();
+            }
             ServerMessage::Despawn { net_id } => {
                 self.colliders.remove(net_id);
                 self.entities.remove(&net_id);
+            }
+            ServerMessage::Environment { environment, .. } => {
+                self.colliders.set_environment(environment);
             }
             ServerMessage::Extension { kind, payload }
                 if kind == se_living_city::CITY_MESSAGE_KIND =>
@@ -570,6 +607,8 @@ impl WebSession {
         if snapshot.tick <= self.last_tick {
             return;
         }
+        let previous = (self.last_tick > 0).then(|| f64::from(self.last_tick));
+        let shown = self.clock.render();
         self.last_tick = snapshot.tick;
         self.snapshots += 1;
         let tick = f64::from(snapshot.tick);
@@ -598,7 +637,7 @@ impl WebSession {
             }));
             entity.last = Some(e);
             let pose = snapshot_pose(&e);
-            entity.buffer.push_pose(tick, pose);
+            entity.buffer.push_pose_after(tick, pose, previous, shown);
             entity.flags = e.flags;
             if Some(e.net_id) == player {
                 own = Some(pose);

@@ -14,16 +14,19 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
+- [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (8)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
-- [ui](#ui) : Écrans et menus du jeu (6)
+- [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
 - [save](#save) : Parties enregistrées (5)
 - [stats](#stats) : Niveaux suivis par le créateur du jeu (2)
-- [input](#input) : Actions du joueur (input.toml) (22)
+- [input](#input) : Actions du joueur (input.toml) (27)
 - [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
 - [anim](#anim) : Animation des personnages (12)
@@ -173,6 +176,18 @@ function on_arrive(self: EntityId, reached: boolean)
 end
 ```
 
+### on_fire
+
+L'objet prend feu (true) ou s'éteint (false) ; position : centre des flammes. Un objet entièrement brûlé a déjà disparu : seuls les scripts globaux reçoivent alors l'extinction.
+
+```lua
+function on_fire(self: EntityId, burning: boolean, position: Vec3)
+    if burning then
+        log.warn("au feu !", position)
+    end
+end
+```
+
 ### on_served
 
 Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être servi.
@@ -180,6 +195,16 @@ Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être
 ```lua
 function on_served(self: EntityId, other: EntityId)
     log.info("au suivant !", other)
+end
+```
+
+### on_burst
+
+Le volume de gaz ou la charge de l'entité vient d'exploser ; kind : explosion, burst (la paroi cède) ou implosion ; energy en joules.
+
+```lua
+function on_burst(self: EntityId, kind: string, position: Vec3, energy: number)
+    log.info(kind, energy)
 end
 ```
 
@@ -858,6 +883,264 @@ local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
 ```
 
+## gas
+
+Gaz réels : pression, fuites, vérins, explosions.
+
+### gas.volume
+
+`gas.volume(args: {id: EntityId?, name: string?, kind: string?, position: {number}?, size: {number}?, shape: string?, gas: string?, mix: {{gas: string, share: number?, mass: number?}}?, add: {{gas: string, share: number?, mass: number?}}?, pressure: number?, mass: number?, temperature: number?, heating: number?, insulated: boolean?, shell: {material: string?, thickness_mm: number?}?, breakable: boolean?, movable: boolean?}): EntityId`
+
+Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
+
+```lua
+local ballon = gas.volume({ kind = "balloon", gas = "hélium", position = { 0, 2, 0 } })
+log.info("il s'envole", ballon)
+```
+
+### gas.link
+
+`gas.link(args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, position: {number}?, diameter: number?, length: number?, open: number?, one_way: boolean?, pump: {flow: number?, max_pressure: number?, on: boolean?}?}): EntityId`
+
+Relie deux volumes de gaz (trou, porte, tuyau, vanne, pompe) ; sans « to », le gaz fuit dans l'air autour.
+
+```lua
+local cuve = gas.volume({ kind = "tank" })
+local vanne = gas.link({ from = cuve, diameter = 0.01, open = 0 })
+gas.link({ id = vanne, open = 1 })
+```
+
+### gas.piston
+
+`gas.piston(args: {id: EntityId?, name: string?, position: {number}?, direction: {number}?, diameter: number?, rod: number?, stroke: number?, chamber: EntityId?, pressure: number?, flow: number?, drive: number?}): EntityId`
+
+Crée un vérin et renvoie sa tige, ou la commande : drive = 1 la sort, -1 la rentre, 0 l'arrête. « flow » (L/min) en fait un vérin hydraulique.
+
+```lua
+function on_start(self: EntityId)
+    local verin = gas.piston({ position = { 0, 0, 0 }, pressure = 6 })
+    timer.after(2, "rentrer", verin)
+end
+function rentrer(self: EntityId, verin: EntityId)
+    gas.piston({ id = verin, drive = -1 })
+end
+```
+
+### gas.ignite
+
+`gas.ignite(args: {id: EntityId}): EntityId`
+
+Allume une étincelle dans un volume ; erreur si le mélange ne peut pas brûler.
+
+```lua
+local piece = gas.volume({ mix = { { gas = "air", share = 90 }, { gas = "méthane", share = 10 } } })
+gas.ignite({ id = piece })
+```
+
+### gas.blast
+
+`gas.blast(args: {name: string?, position: {number}?, tnt: number?}): EntityId`
+
+Fait exploser une charge (kg de TNT) : onde de choc, objets projetés, boule de feu.
+
+```lua
+gas.blast({ position = { 0, 1, 0 }, tnt = 0.5 })
+```
+
+### gas.state
+
+`gas.state(args: {id: EntityId?}): {volumes: {any}, openings: {any}, pistons: {any}, blasts: {any}, problems: {string}}`
+
+Pressions, températures, débits, forces et explosions du dernier tick.
+
+```lua
+for _, volume in gas.state({}).volumes do
+    log.info(volume.id, volume.pressure_bars)
+end
+```
+
+### gas.pressure
+
+`gas.pressure(args: {point: {number}}): {point: {number}, absolute_bars: number, temperature_celsius: number, density: number, depth: number, liquid: string?, inside: EntityId?}`
+
+Pression en un point : altitude, profondeur sous l'eau ou intérieur d'un volume.
+
+```lua
+local plongeur = gas.pressure({ point = { 0, -30, 0 } })
+log.info(plongeur.absolute_bars)
+```
+
+## heat
+
+Chaleur et feu : allumer, éteindre, mesurer.
+
+### heat.object
+
+`heat.object(args: {id: EntityId, ignite: boolean?, watts: number?, celsius: number?, face: string?, insulated: boolean?, seconds: number?, start_celsius: number?, stop: boolean?}): EntityId`
+
+Allume, chauffe ou refroidit un objet en vraie matière ou une cuve ; renvoie son identifiant.
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } } })
+material.apply({ entity = caisse, material = "pin" })
+heat.object({ id = caisse, ignite = true })
+```
+
+### heat.room
+
+`heat.room(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, opening: {number}?, open: boolean?}): EntityId`
+
+Crée ou modifie l'air d'une pièce fermée : chaleur, oxygène et fumée.
+
+```lua
+local piece = heat.room({ position = { 0, 0, 0 }, size = { 4, 2.5, 4 } })
+heat.room({ id = piece, open = false })
+```
+
+### heat.spray
+
+`heat.spray(args: {id: EntityId?, name: string?, target: EntityId?, position: {number}?, agent: string?, liters_per_minute: number?, radius: number?, liters: number?, on: boolean?}): EntityId`
+
+Verse de l'eau ("water") ou de la mousse ("foam") sur un objet ou un endroit.
+
+```lua
+heat.spray({ position = { 0, 1, 0 }, radius = 2, liters = 30, agent = "foam" })
+```
+
+### heat.state
+
+`heat.state(args: {id: EntityId?}): {objects: {any}, rooms: {any}, computed: number, problems: {string}}`
+
+Températures en °C, flammes, combustible et résistance restants de tout ce qui est chaud.
+
+```lua
+for _, objet in heat.state({}).objects do
+    log.info(objet.id, objet.celsius, objet.burning)
+end
+```
+
+### heat.at
+
+`heat.at(position: {number}): {air_celsius: number, oxygen_percent: number, smoke_g_per_m3: number, radiation_kw_per_m2: number, in_flames: boolean, danger: string}`
+
+Ce que subit quelqu'un à cet endroit ; danger : "aucun", "douloureux" ou "mortel".
+
+```lua
+local ici = heat.at({ 0, 1, 0 })
+if ici.danger ~= "aucun" then
+    log.warn("trop chaud", ici.radiation_kw_per_m2)
+end
+```
+
+### heat.glow
+
+`heat.glow(celsius: number): {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean}`
+
+Couleur d'un objet chauffé à cette température (loi de Planck).
+
+```lua
+local rouge = heat.glow(800).color
+log.info(rouge[1], rouge[2], rouge[3])
+```
+
+## vehicle
+
+Atelier de véhicules : créer, régler, réparer pièce par pièce.
+
+### vehicle.create
+
+`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}): EntityId`
+
+Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
+
+```lua
+local auto = vehicle.create({ text = "une berline de 1500 kg à traction", position = { 20, 0, 0 } })
+vehicle.create({ example = "moto", parts = { moteur = { power_kw = 60 } }, position = { 24, 0, 0 } })
+log.info("voiture", auto)
+```
+
+### vehicle.examples
+
+`vehicle.examples(): {string}`
+
+Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
+
+```lua
+log.info(table.concat(vehicle.examples(), ", "))
+```
+
+### vehicle.state
+
+`vehicle.state(vehicle: EntityId): {family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}}`
+
+Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
+
+```lua
+local moto = vehicle.create({ example = "moto", position = { 20, 0, 0 } })
+for _, piece in vehicle.state(moto).parts do
+    log.info(piece.name, piece.state)
+end
+```
+
+### vehicle.set_part
+
+`vehicle.set_part(vehicle: EntityId, part: string, settings: any): number`
+
+Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).
+
+```lua
+local auto = vehicle.create({ example = "sportive", position = { 20, 0, 0 } })
+vehicle.set_part(auto, "moteur", { power_kw = 300 })
+vehicle.set_part(auto, "coffre", { kind = "load", position = { 0, 0.2, 1.4 }, size = { 1, 0.4, 0.6 }, mass = 60 })
+```
+
+### vehicle.instruments
+
+`vehicle.instruments(vehicle: EntityId): {airspeed_kmh: number, ground_speed_kmh: number, altitude_m: number, height_m: number, climb_ms: number, heading_deg: number, pitch_deg: number, bank_deg: number, throttle_percent: number, engine_on: boolean?, rotor_percent: number?, flaps_percent: number?, gear_percent: number?, canopy_percent: number?, stall_kmh: number?, ice_percent: number, energy_percent: number, alerts: {string}}`
+
+Instruments de bord d'un aéronef : vitesse dans l'air, hauteur, montée, assiette, volets, train, rotor et alertes.
+
+```lua
+local avion = vehicle.create({ example = "avion", position = { 0, 300, 0 } })
+local bord = vehicle.instruments(avion)
+log.info(bord.airspeed_kmh, bord.height_m, table.concat(bord.alerts, ", "))
+```
+
+### vehicle.drive
+
+`vehicle.drive(vehicle: EntityId, controls: {throttle: number?, steer: number?, buttons: {string}?})`
+
+Tient les commandes d'un véhicule sans joueur, jusqu'au prochain appel : throttle et steer valent -1, 0 ou 1 ; boutons d'un aéronef : throttle_up, throttle_down, yaw_left, yaw_right, config (volets, train, parachute), engine.
+
+```lua
+local helico = vehicle.create({ example = "helicoptere", position = { 0, 60, 0 } })
+vehicle.drive(helico, { throttle = 1, buttons = { "throttle_up" } })
+```
+
+### vehicle.remove_part
+
+`vehicle.remove_part(vehicle: EntityId, part: string): number`
+
+Retire une pièce et renvoie la masse du véhicule (kg).
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.set_part(auto, "coffre", { kind = "load", size = { 1, 0.4, 0.6 }, mass = 60 })
+vehicle.remove_part(auto, "coffre")
+```
+
+### vehicle.repair
+
+`vehicle.repair(vehicle: EntityId, part: string?): {string}`
+
+Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.repair(auto, "moteur")
+log.info(#vehicle.repair(auto), "pièces remises à neuf")
+```
+
 ## destruction
 
 Casse et corps mous : murs, vitres, caisses, objets déformables.
@@ -1114,6 +1397,26 @@ Change la valeur d'un élément de l'écran du dessus.
 ```lua
 ui.open("options.audio")
 ui.set("options.audio.master", 50)
+```
+
+### ui.subtitle
+
+`ui.subtitle(text: string, speaker: string?, seconds: number?)`
+
+Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
+
+```lua
+ui.subtitle("Le port est fermé.", "Ana")
+```
+
+### ui.caption
+
+`ui.caption(text: string, seconds: number?)`
+
+Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.
+
+```lua
+ui.caption("Une porte grince à gauche")
 ```
 
 ## nav
@@ -1728,6 +2031,56 @@ Règle la sensibilité de la souris (0 à 10).
 
 ```lua
 input.set_mouse_sensitivity(1.5)
+```
+
+### input.touches
+
+`input.touches(): { { id: number, x: number, y: number } }`
+
+Doigts posés sur l'écran, places de 0 à 1 depuis le coin en haut à gauche. Pour jouer, lier plutôt un geste à une action (« Touch:Tap », « Touch:SwipeLeft »…).
+
+```lua
+for _, doigt in input.touches() do log.info(doigt.id, doigt.x, doigt.y) end
+```
+
+### input.has_gyro
+
+`input.has_gyro(): boolean`
+
+L'appareil a un gyroscope pour viser.
+
+```lua
+if input.has_gyro() then log.info("viser en tournant le téléphone") end
+```
+
+### input.touch_settings
+
+`input.touch_settings(): { [string]: any }`
+
+Réglages tactiles du joueur : scale, opacity, left_handed, look_sensitivity, invert_look_y, gyro (off, on, touching), gyro_sensitivity, places. Vide sans commandes tactiles.
+
+```lua
+log.info("taille des boutons", input.touch_settings().scale)
+```
+
+### input.set_touch_settings
+
+`input.set_touch_settings(changes: { [string]: any })`
+
+Change des réglages tactiles, gardés chez le joueur. `gyro = "touching"` vise au gyroscope tant qu'un doigt tient la zone de visée.
+
+```lua
+input.set_touch_settings({ scale = 1.2, gyro = "touching" })
+```
+
+### input.edit_touch
+
+`input.edit_touch(editing: boolean)`
+
+Laisse le joueur déplacer ses boutons du doigt (true), puis garde leur place et reprend le jeu (false).
+
+```lua
+input.edit_touch(false)
 ```
 
 ## audio

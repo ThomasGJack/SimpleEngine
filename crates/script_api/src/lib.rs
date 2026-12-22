@@ -8,6 +8,7 @@
 //! - `ui` : ouvrir un écran `.seui`, lire et changer ses valeurs ;
 //! - `nav` : envoyer un personnage quelque part, chercher un chemin ;
 //! - `senses` : ce que les PNJ voient, entendent et retiennent ;
+//! - `vehicle` : créer un véhicule pièce par pièce, le régler, le réparer.
 //! - `save` et `stats` : parties enregistrées, niveaux suivis par le créateur (phase 164) ;
 //! - `net` : messages entre le serveur et les joueurs.
 //!
@@ -22,6 +23,7 @@ pub mod net;
 mod physics;
 mod senses;
 pub mod ui;
+mod vehicle;
 
 use std::sync::Arc;
 
@@ -164,6 +166,9 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
     }
     if !registry.contains("CameraFollow") {
         registry.register::<CameraFollow>("CameraFollow")?;
+        registry.link_entities("CameraFollow", |v, map| {
+            se_ecs::link_id_or_zero(v.get_mut("target"), map);
+        });
     }
     if !registry.contains("NavTrip") {
         registry.register::<nav::NavTrip>("NavTrip")?;
@@ -183,6 +188,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         nav::FUNCTIONS,
         senses::FUNCTIONS,
         net::FUNCTIONS,
+        vehicle::FUNCTIONS,
         creator::FUNCTIONS,
     ]
     .into_iter()
@@ -220,6 +226,7 @@ fn add_session_hooks(world: &mut World) {
 pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
     install_world(&mut engine.world, &mut engine.registry)?;
     se_senses::install(engine)?;
+    se_vehicle::install(engine)?;
     engine.add_fixed_systems((nav::report_arrivals, camera::follow_system));
     engine.add_fixed_systems(creator::step);
     Ok(())
@@ -239,6 +246,7 @@ mod tests {
             nav::FUNCTIONS,
             senses::FUNCTIONS,
             net::FUNCTIONS,
+            vehicle::FUNCTIONS,
             creator::FUNCTIONS,
         ]
         .into_iter()

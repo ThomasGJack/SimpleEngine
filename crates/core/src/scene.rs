@@ -30,6 +30,7 @@ use std::path::Path;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
+use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, DecodedComponent, EntityId, IdAllocator, Name, Parent, SerializedComponents,
@@ -87,6 +88,18 @@ impl SceneFile {
         let mut value: Value = serde_json::from_str(text).map_err(error)?;
         crate::upgrade(FileKind::Scene, &mut value, origin)?;
         serde_json::from_value(value).map_err(error)
+    }
+}
+
+/// Nombre de fois où la scène de ce monde a été remplacée (chargement, Stop de l'éditeur). Un système qui garde en mémoire quelque chose sans
+/// entité (une onde de choc en route) l'oublie quand ce nombre change.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SceneLoads(u64);
+
+impl SceneLoads {
+    /// À appeler quand toutes les entités de la scène sont remplacées d'un coup.
+    pub fn bump(world: &mut World) {
+        world.get_resource_or_insert_with(Self::default).0 += 1;
     }
 }
 
@@ -491,6 +504,7 @@ pub fn load_scene_str(
         links.push((entity.id, entity.parent.map(|p| p.id.0)));
         entities.push(entity);
     }
+    number_by_rank(registry, &mut entities, &mut links);
     // Les parents reçoivent un vrai ID du monde, et leurs enfants le citent.
     let linked = links.iter().any(|(id, _)| id.is_some());
     let ids = if linked || links.iter().any(|(_, parent)| parent.is_some()) {
@@ -514,6 +528,7 @@ pub fn load_scene_str(
         }
     }
 
+    SceneLoads::bump(world);
     let previous = scene_entities(world, registry);
     let mut spawned = 0;
     for (index, loaded) in entities.into_iter().enumerate() {
@@ -542,6 +557,35 @@ pub fn load_scene_str(
         se_ecs::propagate_attachments(world);
     }
     Ok(spawned)
+}
+
+/// Scène sans aucun « id » (ancienne, ou écrite à la main) dont un composant cite pourtant une
+/// entité : le numéro cité est son rang dans le fichier, à partir de 1. C'est l'ID qu'elle
+/// recevait dans un monde neuf.
+fn number_by_rank(
+    registry: &ComponentRegistry,
+    entities: &mut [LoadedEntity],
+    links: &mut [(Option<u64>, Option<u64>)],
+) {
+    if links.iter().any(|(id, _)| id.is_some()) {
+        return;
+    }
+    let mut cited = std::collections::BTreeSet::new();
+    for (name, value) in entities.iter().flat_map(|e| &e.links) {
+        if let Some(read) = registry.entity_links(name) {
+            read(&mut value.clone(), &mut |id| {
+                cited.insert(id);
+                Some(id)
+            });
+        }
+    }
+    for id in cited {
+        let rank = usize::try_from(id).ok().and_then(|i| i.checked_sub(1));
+        if let Some(rank) = rank.filter(|r| *r < entities.len()) {
+            entities[rank].id = Some(id);
+            links[rank].0 = Some(id);
+        }
+    }
 }
 
 /// Allocateur d'IDs du monde (créé après le plus grand ID présent s'il n'y en a pas).
