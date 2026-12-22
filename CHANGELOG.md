@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Modifié
+- **Site et wiki mis à jour avec le lot 3** : Maille Sylve, Alliage, Vitrail, Trait et Immersion dans le tableau des technologies maison du wiki ; Tamis disponible ; lien vers la page Réalité virtuelle depuis le site (VR testée sur casque simulé).
 - **Nouvelle ligne directrice.** `ROADMAP.md` ne contient plus que les règles, l'ordre et les phases à faire ; les phases terminées sont dans `docs/roadmap-archive.md`.
 - **Roadmap par système.** 62 nouvelles phases (110 à 171) pour rendre chaque système de base plus stable, plus optimisé, plus fonctionnel et plus réaliste, en 4 vagues. Nouvelles règles : tout se crée par le MCP ; tout en Rust, sauf exceptions listées dans `docs/decisions.md` ; lumière et physique calculées juste d'abord, puis optimisées à résultat identique.
 - **Feuille de route complétée.** Cinq nouvelles phases : 105 (captures et occlusion fidèles), 106 Voûte (ciel moins cher, idée non lancée), 107 (fin de l'audit de fiabilité), 108 (nouveau projet et modèles de jeu) et 109 (tutoriels pour débutants) ; jalon « Version 0.2 ».
