@@ -251,6 +251,9 @@ impl WindowGfx {
 
     /// Dessine la sortie d'egui et présente l'image.
     pub fn paint(&mut self, gpu: &GpuContext, mut output: egui::FullOutput) {
+        if let Some(update) = &mut output.platform_output.accesskit_update {
+            crate::reader::name_controls(update);
+        }
         self.egui_state
             .handle_platform_output(&self.window, std::mem::take(&mut output.platform_output));
         let ppp = output.pixels_per_point;

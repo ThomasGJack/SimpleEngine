@@ -4,14 +4,83 @@
 //! prévient quand un lecteur (Narrateur, NVDA, VoiceOver, Orca) est allumé : rien n'est calculé
 //! avant.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::accesskit::{
-    ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, TreeUpdate,
+    ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node, NodeId, Role,
+    TreeUpdate,
 };
 use egui_winit::accesskit_winit::Adapter;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
+
+/// Champs et symboles que rien ne nomme : ils prennent le nom du texte qui les précède, comme
+/// l'œil le fait. Un champ vide dit d'abord son texte d'exemple, une croix dit ce qu'elle retire.
+/// Vaut pour tous les panneaux, présents et à venir.
+pub fn name_controls(update: &mut TreeUpdate) {
+    let index: HashMap<NodeId, usize> = update
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, (id, _))| (*id, i))
+        .collect();
+    let Some(root) = update.tree.as_ref().map(|t| t.root) else {
+        return;
+    };
+    let mut order = Vec::new();
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(i) = index.get(&id) else { continue };
+        order.push(*i);
+        stack.extend(update.nodes[*i].1.children().iter().rev());
+    }
+    let mut before: Option<String> = None;
+    for i in order {
+        let node = &update.nodes[i].1;
+        let label = node.label().filter(|t| readable(t)).map(str::to_owned);
+        let name = match node.role() {
+            Role::Label => {
+                let text = node.value().filter(|t| readable(t)).map(str::to_owned);
+                before = label.or(text).or(before);
+                continue;
+            }
+            Role::TextInput | Role::MultilineTextInput if label.is_none() => node
+                .placeholder()
+                .filter(|t| readable(t))
+                .map(str::to_owned)
+                .or_else(|| before.clone())
+                .unwrap_or_else(|| "Texte".to_owned()),
+            Role::SpinButton | Role::Slider | Role::ColorWell | Role::ComboBox | Role::CheckBox
+                if label.is_none() && !labelled(node, update, &index) =>
+            {
+                before.clone().unwrap_or_else(|| "Valeur".to_owned())
+            }
+            Role::Button if label.is_none() => match (node.label(), &before) {
+                (Some("×" | "✕"), Some(what)) => format!("Retirer {what}"),
+                (Some("×" | "✕"), None) => "Fermer".to_owned(),
+                (Some("…"), Some(what)) => format!("Parcourir {what}"),
+                (_, Some(what)) => what.clone(),
+                (_, None) => continue,
+            },
+            _ => continue,
+        };
+        update.nodes[i].1.set_label(name);
+    }
+}
+
+fn readable(text: &str) -> bool {
+    text.chars().any(char::is_alphanumeric)
+}
+
+fn labelled(node: &Node, update: &TreeUpdate, index: &HashMap<NodeId, usize>) -> bool {
+    node.labelled_by().iter().any(|id| {
+        index.get(id).is_some_and(|i| {
+            let label = &update.nodes[*i].1;
+            label.label().or(label.value()).is_some_and(readable)
+        })
+    })
+}
 
 /// Demandes du lecteur d'écran d'une fenêtre.
 #[derive(Clone)]

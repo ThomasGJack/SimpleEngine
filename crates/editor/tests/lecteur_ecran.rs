@@ -18,8 +18,8 @@ use se_render::GpuContext;
 fn unnamed(update: &TreeUpdate) -> BTreeSet<String> {
     let name = |n: &Node| -> bool {
         let said = |t: Option<&str>| t.is_some_and(|t| t.chars().any(char::is_alphanumeric));
+        // Un nombre ou un texte saisi ne dit pas de quoi il s'agit.
         said(n.label())
-            || said(n.value())
             || n.labelled_by().iter().any(|id| {
                 find(update, *id).is_some_and(|l| said(l.label()) || said(l.value()))
             })
@@ -88,13 +88,15 @@ fn every_control_of_the_editor_has_a_name() {
         let mut last = None;
         // Une image pour la mise en page, une pour le contenu.
         for _ in 0..2 {
-            let out = egui.run_ui(input(), |ui| match tab {
+            let mut out = egui.run_ui(input(), |ui| match tab {
                 None => ui_state.show(ui, &mut bench.state, &mut viewport),
                 Some(tab) => ui_state.show_window(ui, &mut bench.state, &mut viewport, tab),
             });
-            last = out.platform_output.accesskit_update;
+            out.textures_delta.clear();
+            last = out.platform_output.accesskit_update.take();
         }
-        let update = last.expect("arbre d'accessibilité");
+        let mut update = last.expect("arbre d'accessibilité");
+        editor::reader::name_controls(&mut update);
         assert!(update.nodes.len() > 1, "{tab:?} : arbre vide");
         for control in unnamed(&update) {
             wrong.push(format!("{} : {control}", tab.map_or("éditeur", Tab::title)));
