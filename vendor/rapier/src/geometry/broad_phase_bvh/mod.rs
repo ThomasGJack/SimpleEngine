@@ -55,6 +55,9 @@ pub struct BroadPhaseBvh {
     /// The boolean indicates if a `DeletePair` event must be emitted for the pair.
     #[cfg_attr(feature = "serde-serialize", serde(skip))]
     stale_pairs: Vec<(ColliderHandle, ColliderHandle, bool)>,
+    /// SimpleEngine: pairs found by the last update and not yet recorded in `pairs`.
+    #[cfg_attr(feature = "serde-serialize", serde(skip))]
+    new_pairs: Vec<(ColliderHandle, ColliderHandle)>,
     /// Leaves updated at the previous `update` call — (a superset of) the leaves whose
     /// change flag the previous refit set; partial refitting needs it to clear those flags.
     ///

@@ -5,7 +5,7 @@ use rapier3d::parry::shape::TriMeshFlags;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use crate::physics3d::{from_v, pose_of, v};
+use crate::physics3d::{from_v, pose_of, single, v};
 use crate::points::Shared;
 
 /// Points d'une forme convexe au plus : au-delà, `collider_fit` la simplifie.
@@ -421,17 +421,19 @@ impl ColliderShape3d {
         Ok(match self {
             Self::Box { half_extents } => {
                 let h = *half_extents * scale;
-                rp::SharedShape::cuboid(h.x, h.y, h.z)
+                rp::SharedShape::cuboid(h.x.into(), h.y.into(), h.z.into())
             }
-            Self::Sphere { radius } => rp::SharedShape::ball(radius * scale.max_element()),
+            Self::Sphere { radius } => rp::SharedShape::ball((radius * scale.max_element()).into()),
             Self::Capsule {
                 half_height,
                 radius,
-            } => rp::SharedShape::capsule_y(half_height * scale.y, radius * round),
+            } => {
+                rp::SharedShape::capsule_y((half_height * scale.y).into(), (radius * round).into())
+            }
             Self::Cylinder {
                 half_height,
                 radius,
-            } => rp::SharedShape::cylinder(half_height * scale.y, radius * round),
+            } => rp::SharedShape::cylinder((half_height * scale.y).into(), (radius * round).into()),
             Self::Convex { points } => rp::SharedShape::convex_hull(&scaled(points))
                 .filter(|hull| hull.mass_properties(1.0).mass() > 1e-9)
                 .ok_or("convex : ces points ne forment pas un volume (tous sur un même plan ?)")?,
@@ -481,9 +483,13 @@ impl ColliderShape3d {
         surface(&shape, &rp::Pose::IDENTITY, &mut faces);
         let inertia = mass.reconstruct_inertia_matrix();
         Some(Polyhedron {
-            volume,
+            volume: single(volume),
             center: from_v(mass.local_com),
-            unit_inertia: Vec3::new(inertia.x_axis.x, inertia.y_axis.y, inertia.z_axis.z) / volume,
+            unit_inertia: Vec3::new(
+                single(inertia.x_axis.x / volume),
+                single(inertia.y_axis.y / volume),
+                single(inertia.z_axis.z / volume),
+            ),
             faces,
         })
     }

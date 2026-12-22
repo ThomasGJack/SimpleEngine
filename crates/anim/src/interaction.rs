@@ -11,7 +11,7 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Mat4, Vec3};
+use glam::{DVec3, Mat4, Vec3};
 use se_command::EntityId;
 use se_ecs::Transform3d;
 use serde::{Deserialize, Serialize};
@@ -160,7 +160,9 @@ pub fn step_interactions(world: &mut World, tick: u64, rate: f32) {
         }
         let (mut ia, mut ib, mut ta, mut tb) = (ia.clone(), ib.clone(), *ta, *tb);
         if !(ia.started() && ib.started()) {
-            let (pa, pb) = (ta.translation, tb.translation);
+            let origin = se_ecs::local_origin(ta.position());
+            let near = |t: &Transform3d| (t.position() - origin).as_vec3();
+            let (pa, pb) = (near(&ta), near(&tb));
             let mut dir = (pb - pa) * Vec3::new(1.0, 0.0, 1.0);
             dir = dir.try_normalize().unwrap_or(Vec3::NEG_Z);
             let mid = (pa + pb) * 0.5;
@@ -168,6 +170,8 @@ pub fn step_interactions(world: &mut World, tick: u64, rate: f32) {
             let qa = Vec3::new(mid.x - dir.x * half, pa.y, mid.z - dir.z * half);
             let qb = Vec3::new(mid.x + dir.x * half, pb.y, mid.z + dir.z * half);
             let grip = Vec3::new(mid.x, (pa.y + pb.y) * 0.5 + ia.grip_height, mid.z);
+            let far = |p: Vec3| (origin + p.as_dvec3()).as_vec3();
+            let (qa, qb, grip) = (far(qa), far(qb), far(grip));
             for (i, place, facing) in [(&mut ia, qa, dir), (&mut ib, qb, -dir)] {
                 i.start_tick = tick + 1;
                 i.tick_rate = rate;
@@ -182,7 +186,7 @@ pub fn step_interactions(world: &mut World, tick: u64, rate: f32) {
             // État à la fin de ce tick = tick réseau `tick + 1` (celui des instantanés).
             i.time = i.time_at((tick + 1) as f64);
             if let Some([x, y, z, yaw]) = i.place {
-                t.translation = Vec3::new(x, y, z);
+                t.set_position(Vec3::new(x, y, z).as_dvec3());
                 t.rotation.y = yaw;
             }
         }
@@ -238,7 +242,13 @@ pub fn sync_interaction_clock(world: &mut World, server_tick: f64) {
 pub const GRIP_GAP: f32 = 0.06;
 
 /// Amène la main droite au point de prise (léger mouvement de haut en bas à 2 Hz).
-pub fn apply_hand_ik(inter: &Interaction, skeleton: &Skeleton, pose: &mut LocalPose, root: Mat4) {
+pub fn apply_hand_ik(
+    inter: &Interaction,
+    skeleton: &Skeleton,
+    pose: &mut LocalPose,
+    root: Mat4,
+    origin: DVec3,
+) {
     let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
     let (Some(grip), Some(chain)) = (inter.grip, arm_chain(skeleton, &rest, true)) else {
         return;
@@ -247,7 +257,7 @@ pub fn apply_hand_ik(inter: &Interaction, skeleton: &Skeleton, pose: &mut LocalP
     if weight <= 0.0 {
         return;
     }
-    let grip = Vec3::from(grip);
+    let grip = (Vec3::from(grip).as_dvec3() - origin).as_vec3();
     let me = root.w_axis.truncate();
     let toward = ((grip - me) * Vec3::new(1.0, 0.0, 1.0))
         .try_normalize()

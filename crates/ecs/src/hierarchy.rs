@@ -186,11 +186,13 @@ impl LocalTransform {
                 } else {
                     p.quat() * offset
                 };
-                Self::D3(Transform3d {
-                    translation: p.translation + offset,
+                let mut world = Transform3d {
                     rotation,
                     scale: p.scale * l.scale,
-                })
+                    ..*p
+                };
+                world.translate(offset);
+                Self::D3(world)
             }
             (Self::D2(p), Self::D2(l)) => Self::D2(Transform {
                 translation: p.translation
@@ -215,7 +217,7 @@ impl LocalTransform {
                 } else {
                     euler(inverse * w.quat())
                 };
-                let offset = w.translation - p.translation;
+                let offset = (w.position() - p.position()).as_vec3();
                 let offset = if p.rotation == Vec3::ZERO {
                     offset
                 } else {
@@ -225,6 +227,7 @@ impl LocalTransform {
                     translation: safe_div3(offset, p.scale),
                     rotation,
                     scale: safe_div3(w.scale, p.scale),
+                    fine: Vec3::ZERO,
                 })
             }
             (Self::D2(p), Self::D2(w)) => {
@@ -616,17 +619,22 @@ fn keep_in_place(world: &mut World, entity: Entity) -> bool {
 }
 
 fn nearly(a: &LocalTransform, b: &LocalTransform) -> bool {
-    let columns = |t: &LocalTransform| match t {
-        LocalTransform::D3(t) => t.matrix(),
-        LocalTransform::D2(t) => glam::Mat4::from_scale_rotation_translation(
-            t.scale.extend(1.0),
-            glam::Quat::from_rotation_z(t.rotation),
-            t.translation.extend(0.0),
+    // Position à part, en `f64` : loin du centre, l'arrondi d'une matrice vaut des mètres.
+    let parts = |t: &LocalTransform| match t {
+        LocalTransform::D3(t) => (
+            t.position(),
+            glam::Mat3::from_quat(t.quat()) * glam::Mat3::from_diagonal(t.scale),
+        ),
+        LocalTransform::D2(t) => (
+            t.translation.extend(0.0).as_dvec3(),
+            glam::Mat3::from_rotation_z(t.rotation)
+                * glam::Mat3::from_diagonal(t.scale.extend(1.0)),
         ),
     };
-    let (a, b) = (columns(a), columns(b));
-    let size = a.w_axis.length().max(a.x_axis.length()).max(1.0);
-    a.abs_diff_eq(b, 1e-3 * size)
+    let ((at_a, turn_a), (at_b, turn_b)) = (parts(a), parts(b));
+    let size = turn_a.x_axis.length().max(1.0);
+    let slack = 1e-3 * f64::from(size) + 1e-6 * at_a.abs().max_element();
+    at_a.abs_diff_eq(at_b, slack) && turn_a.abs_diff_eq(turn_b, 1e-3 * size)
 }
 
 /// Replace seulement les descendants de `entity` (aperçu d'un déplacement dans l'éditeur :

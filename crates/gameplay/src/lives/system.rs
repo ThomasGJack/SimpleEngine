@@ -13,10 +13,11 @@ use se_brain::talk::recall::EventKind;
 use se_brain::{Brain, BrainVars};
 use se_command::{EntityId, SenseEvent, Signal, Signals};
 use se_core::{KnownComponents, SimLod, Tick};
-use se_ecs::{Environment, Transform, Transform3d};
+use se_ecs::{Environment, LivingSky, Transform, Transform3d};
 use se_nav::{NavAgent, NavWorld};
 use se_script::Player;
 use se_senses::Landmarks;
+use se_sky::SkyNow;
 use serde::Serialize;
 use serde_json::json;
 
@@ -333,8 +334,7 @@ pub fn lives_system(world: &mut World) {
     spots.sort_unstable_by_key(|s| s.id);
     rehouse(world, &town, &people, &spots, (tick, now), &mut stats);
 
-    let mut q = world.query::<&Environment>();
-    let rain = q.iter(world).any(|e| e.weather.precipitation() > 0.0);
+    let rain = rain_on(world, &people);
     let mut grid: Vec<((i32, i32), usize)> = people
         .iter()
         .enumerate()
@@ -352,7 +352,7 @@ pub fn lives_system(world: &mut World) {
         hour,
         slot,
         tick,
-        rain,
+        rain: &rain,
         night,
         stride: 24.0 / clock.day_length.max(1.0) / 1.4,
     };
@@ -371,6 +371,32 @@ pub fn lives_system(world: &mut World) {
     world.insert_resource(stats);
 }
 
+/// Pluie sur chaque habitant : celle du ciel vivant là où il est (phase 159), ou celle de la
+/// météo générale.
+fn rain_on(world: &mut World, people: &[Person]) -> Vec<bool> {
+    let mut q = world.query::<(&Environment, Option<&LivingSky>)>();
+    let Some((env, sky)) = q.iter(world).next() else {
+        return vec![false; people.len()];
+    };
+    let Some(sky) = sky else {
+        return vec![env.weather.precipitation() > 0.0; people.len()];
+    };
+    let now = SkyNow::new(sky, env);
+    if now.layer_rain() > 0.1 || sky.systems.is_empty() {
+        return vec![now.layer_rain() > 0.1; people.len()];
+    }
+    // Un seul calcul par carré de 32 m : une foule tient dans quelques-uns.
+    let mut known: HashMap<(i32, i32), bool> = HashMap::new();
+    people
+        .iter()
+        .map(|p| {
+            *known
+                .entry((p.at.x as i32 >> 5, p.at.z as i32 >> 5))
+                .or_insert_with(|| now.sample(p.at.x.into(), p.at.z.into()).rain > 0.1)
+        })
+        .collect()
+}
+
 /// Tout ce qu'un habitant peut consulter à ce tick.
 struct Around<'a> {
     town: &'a Town,
@@ -382,7 +408,8 @@ struct Around<'a> {
     hour: f32,
     slot: u64,
     tick: u64,
-    rain: bool,
+    /// Pluie sur chaque habitant, dans l'ordre de `people`.
+    rain: &'a [bool],
     night: bool,
     /// Heures de jeu par mètre parcouru au pas.
     stride: f32,
@@ -550,7 +577,7 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
             s.usable
                 && s.kind == PlaceKind::Leisure
                 && (s.lit || !s.covered)
-                && (s.covered || !around.rain)
+                && (s.covered || !around.rain[index])
         })
         .collect();
     // Un des trois lieux les plus proches de chez lui, qui change toutes les trois heures.
@@ -611,7 +638,7 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
         ("danger", on(danger)),
         ("night", on(around.night)),
         ("evening", on(within(EVENING, around.hour))),
-        ("rain", on(around.rain)),
+        ("rain", on(around.rain[index])),
         ("outage", on(around.spot(life.home).is_some_and(|h| !h.lit))),
         ("homeless", on(home.is_none())),
         ("grief", on(life.grief_until > around.now)),

@@ -247,7 +247,7 @@ declare wind: {
     -- Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
     cloth: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}) -> EntityId,
     -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
-    at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
+    at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, storm_outflow: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
     -- Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
     push: (id: EntityId) -> {newtons: number, weight: number, force: {number}, wind: {number}, velocity: {number}, id: EntityId},
 }
@@ -264,6 +264,18 @@ declare camera: {
     stop_follow: () -> (),
     -- Angle de vue en degrés (3D) ou hauteur visible en mètres (2D) : plus petit = plus proche.
     zoom: (value: number) -> (),
+}
+
+-- Niveau suivant, recommencer, retour au menu
+declare scene: {
+    -- Passe à une autre scène au tick suivant. keep = entités à emporter (le score, le héros…) ; les autres disparaissent.
+    load: (path: string, keep: {EntityId}?) -> (),
+    -- Recommence la scène en cours depuis le début, au tick suivant.
+    restart: () -> (),
+    -- Scène en cours (« scenes/niveau1.sescene »), ou nil si elle n'est pas enregistrée.
+    current: () -> string?,
+    -- Scènes du jeu, triées par nom.
+    list: () -> {string},
 }
 
 -- Écrans et menus du jeu
@@ -824,6 +836,54 @@ declare lives: {
     reputation: (args: {entity: EntityId}) -> {entity: EntityId, name: string, known_by: number, liked_by: number, distrusted_by: number, average: number},
     -- Phrases exactes qu'un habitant peut raconter à quelqu'un, la plus marquante d'abord. Arguments : entity = ID ; listener = ID de celui qui écoute ; limit = nombre de phrases (défaut 5).
     recall: (args: {entity: EntityId, listener: EntityId?, limit: number?}) -> {entity: EntityId, memories: {{kind: string, sentence: string, days_ago: number}}},
+}
+
+-- Saisons : date, climat, prévisions, neige et glace
+declare season: {
+    -- Fait vivre les saisons : date, climat, vitesse du temps. Au premier appel, crée tout avec des valeurs qui marchent (climat tempéré, 15 avril) ; ensuite, ne change que ce qui est donné. Soleil, neige, glace, plantes et animaux suivent la date. Arguments : climate = temperate, oceanic, continental, mediterranean, mountain, boreal ou tropical ; month = mois, de 1 à 12 ; day = jour du mois (défaut 1 si le mois est donné) ; year_minutes = minutes réelles pour une année entière (ex. 30) ; 0 : date figée ; défaut 8760, soit un jour en 24 minutes ; latitude = de -66 à 66 ; négative au sud ; temperature = moyenne de l'année (°C) ; rain = pluie d'une année (mm) ; weather = le climat choisit aussi la météo (défaut vrai) ; faux : seules les pluies de la scène arrosent ; active_radius = distance aux joueurs où les plantes vivent chaque jour (défaut 300 m) ; plus loin, elles rattrapent au retour ; seed = graine du temps qu'il fait.
+    set: (args: {climate: string?, month: number?, day: number?, year_minutes: number?, latitude: number?, temperature: number?, rain: number?, weather: boolean?, active_radius: number?, seed: number?}?) -> {environment: EntityId, date: string, season: string, year_minutes: number, latitude: number, temperature: number, rain: number},
+    -- Date, saison, temps du jour, neige au sol, glace des lacs, nombre de plantes et d'animaux.
+    state: (args: {[string]: any}?) -> {date: string, year: number, season: string, year_minutes: number, daylight_hours: number, temperature: {low: number, mean: number, high: number}, rain_mm: number, snow_cm: number, runoff_mm: number, ice: {{water: EntityId, thickness_cm: number, walkable: boolean}}, plants: number, zones: number, zones_waiting: number, animals: number},
+    -- Avance la date d'un coup : plantes, animaux, neige et glace rattrapent le temps passé, comme s'il s'était écoulé. Arguments : days = jours à passer (365 : un an ; 3650 au plus).
+    skip: (args: {days: number}) -> {date: string, season: string},
+    -- Temps des prochains jours : températures, pluie ou neige. Arguments : days = nombre de jours (défaut 7, 60 au plus).
+    forecast: (args: {days: number?}?) -> {days: {{date: string, low: number, high: number, rain_mm: number, snow: boolean}}},
+    -- Arrête les saisons : la scène garde sa saison actuelle, figée.
+    stop: (args: {[string]: any}?) -> {season: string},
+}
+
+-- Plantes vivantes : forêts, champs, arrosage, récolte, coupe
+declare plants: {
+    -- Crée une forêt, un champ, un verger, une prairie ou un potager vivants : une seule entité, jusqu'à des millions de plantes. Elles germent, poussent, fleurissent, donnent, jaunissent et meurent selon l'eau, la lumière, la température et le sol. Lancer les saisons avec season.set. Arguments : kind = forest (défaut), field, orchard, meadow, garden ; x = centre X ; y = hauteur (défaut : le sol) ; z = centre Z ; width = taille sur X (m) ; length = taille sur Z (m) ; species = espèces, ex. ["oak", "birch"] (défaut selon kind et climat ; liste : plants.species) ; density = multiplie la densité habituelle (défaut 1) ; soil = sand, loam (défaut), clay ou rocky ; irrigation = arrosage par jour (mm, défaut 0) ; maturity = âge au départ : 0 semis, 1 adulte (défaut selon kind) ; rows = écart entre les rangs (m) ; 0 : naturel ; regrows = repousse seule après une coupe ou un incendie (défaut : vrai, sauf champ et potager) ; seed = graine des emplacements ; name = nom de l'entité.
+    create: (args: {kind: string?, x: number?, y: number?, z: number?, width: number?, length: number?, species: {any}?, density: number?, soil: string?, irrigation: number?, maturity: number?, rows: number?, regrows: boolean?, seed: number?, name: string?}?) -> {entity: EntityId, plants: number, species: {string}, zones: number},
+    -- Change l'arrosage, le sol, la repousse ou la distance d'affichage d'une plantation. Arguments : entity = ID de la plantation ; irrigation = arrosage par jour (mm) ; soil = sand, loam, clay ou rocky ; regrows = repousse seule ; draw_distance = distance d'affichage (m).
+    set: (args: {entity: EntityId, irrigation: number?, soil: string?, regrows: boolean?, draw_distance: number?}) -> {irrigation: number, soil: string, regrows: boolean, draw_distance: number},
+    -- Santé d'une plantation, à jour : par espèce, nombre, taille, étape (seed, growing, flowering, ripe, leafy, autumn, bare, dry), récolte possible ; eau du sol, neige, feuilles mortes. Arguments : entity = ID de la plantation ; x = limiter autour de ce point (X) ; z = limiter autour de ce point (Z) ; radius = rayon (m).
+    state: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, zones: number},
+    -- Arrose une plantation, en entier ou autour d'un point. Arguments : entity = ID de la plantation ; mm = eau versée (1 mm = 1 litre par m² ; défaut 20) ; x = centre X ; z = centre Z ; radius = rayon (m).
+    water: (args: {entity: EntityId, mm: number?, x: number?, z: number?, radius: number?}) -> {litres: number, zones: number},
+    -- Récolte ce qui est mûr, en entier ou autour d'un point, et rend les kilos par produit. Les plantes d'un an sont coupées, les arbres restent. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
+    harvest: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {products: {[string]: number}, total_kg: number},
+    -- Coupe des plantes, en entier ou autour d'un point. Une forêt ou une prairie repousse aux printemps suivants. Rend le nombre et le bois (kg). Arguments : entity = ID de la plantation ; species = seulement cette espèce ; x = centre X ; z = centre Z ; radius = rayon (m).
+    cut: (args: {entity: EntityId, species: string?, x: number?, z: number?, radius: number?}) -> {plants: number, wood_kg: number},
+    -- Brûle une plantation, en entier ou autour d'un point : certaines espèces résistent, le reste repousse aux printemps suivants. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
+    burn: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {burnt: number},
+    -- Ressème une plantation à la date du jour : mêmes espèces, ou d'autres. Ce qui poussait est retourné. Arguments : entity = ID de la plantation ; species = espèces, ex. ["corn"] ; density = multiplie la densité habituelle (défaut 1).
+    sow: (args: {entity: EntityId, species: {any}?, density: number?}) -> {plants: number, species: {string}},
+    -- Liste des espèces : nom, taille, densité, besoins en eau, gel supporté, produit.
+    species: (args: {[string]: any}?) -> {species: {{name: string, label: string, lives: string, height_m: number, per_m2: number, years_to_grow: number, frost_c: number, drought_days: number, product: string}}},
+}
+
+-- Troupeaux et animaux sauvages
+declare animals: {
+    -- Ajoute un groupe d'animaux sauvages ou d'élevage. Il broute les plantations, a des petits au printemps, souffre du froid et de la faim, migre s'il a un quartier d'hiver ; les loups chassent les autres groupes. Les animaux apparaissent autour des joueurs. Arguments : species = deer, sheep, cow, horse, rabbit, wolf ou goose ; x = centre X du domaine ; y = hauteur (défaut : le sol) ; z = centre Z du domaine ; count = animaux (défaut 12) ; range = rayon du domaine (défaut 400 m) ; winter_x = quartier d'hiver, X : le groupe y passe la mauvaise saison ; winter_z = quartier d'hiver, Z ; seed = graine ; name = nom du groupe.
+    add: (args: {species: string, x: number?, y: number?, z: number?, count: number?, range: number?, winter_x: number?, winter_z: number?, seed: number?, name: string?}) -> {entity: EntityId, species: string, count: number},
+    -- État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
+    state: (args: {entity: EntityId?}?) -> {groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}},
+    -- Tue des animaux : un animal visible (son ID), ou plusieurs d'un groupe. Rend la viande (kg). Arguments : entity = ID d'un animal visible ou d'un groupe ; count = nombre, pour un groupe (défaut 1).
+    hunt: (args: {entity: EntityId, count: number?}) -> {killed: number, left: number, meat_kg: number, group: EntityId},
+    -- Liste des animaux : durée de vie, petits par an, nourriture, froid supporté.
+    species: (args: {[string]: any}?) -> {species: {{name: string, label: string, lifespan_years: number, young_per_year: number, food_kg_per_day: number, cold_c: number, meat_kg: number, hunts: boolean}}},
 }
 
 -- Classes et combat de groupe

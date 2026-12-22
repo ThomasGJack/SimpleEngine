@@ -280,7 +280,7 @@ pub(crate) fn step(world: &mut World, dt: f64) {
         if let Some(mut t) = world.get_mut::<Transform3d>(entity) {
             // Départ décalé : un éclair n'est jamais vertical.
             let aside = Vec3::new((at.x * 7.3).sin(), 0.0, (at.z * 5.1).cos()) * 60.0;
-            t.translation = at + Vec3::Y * CLOUD + aside;
+            t.set_position((at + Vec3::Y * CLOUD + aside).as_dvec3());
         }
         if let Some(mut report) = world.get_resource_mut::<crate::ElectricReport>() {
             report.strike = Some(done);

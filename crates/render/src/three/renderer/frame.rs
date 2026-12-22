@@ -71,6 +71,10 @@ pub struct StereoEye {
 pub struct Frame3d<'a> {
     /// Point de vue.
     pub camera: Camera3d,
+    /// Phase 113 : point du monde d'où sont mesurées toutes les positions de l'image, en
+    /// multiples de [`crate::ORIGIN_STEP`] sur X et Z (Y : 0). Il suit la caméra loin du centre du
+    /// monde, où un nombre à 32 bits n'est plus assez fin. Voir [`crate::render_origin`].
+    pub origin: DVec3,
     /// Soleil + ambiante.
     pub light: DirectionalLight,
     /// Objets à dessiner.
@@ -94,6 +98,8 @@ pub struct Frame3d<'a> {
     pub morph_weights: &'a [f32],
     /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
     pub sky: Option<Sky>,
+    /// Nuages du ciel vivant (phase 159), avec un `sky` dont `living` est vrai.
+    pub clouds: Option<&'a CloudScene>,
     /// Vent local autour de la caméra (phase 158) ; `None` : celui du ciel, partout le même.
     pub wind_map: Option<&'a WindMap>,
     /// Étendues d'eau ou d'un autre liquide.
@@ -149,6 +155,7 @@ impl<'a> Frame3d<'a> {
     pub fn new(camera: Camera3d, instances: &'a [ModelInstance]) -> Self {
         Self {
             camera,
+            origin: DVec3::ZERO,
             light: DirectionalLight::default(),
             instances,
             clear_color: [0.32, 0.45, 0.62, 1.0],
@@ -159,6 +166,7 @@ impl<'a> Frame3d<'a> {
             crowd: &[],
             morph_weights: &[],
             sky: None,
+            clouds: None,
             wind_map: None,
             water: &[],
             tanks: &[],

@@ -8,15 +8,16 @@ use std::path::Path;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
+use se_ecs::{Environment, LivingSky};
+use se_sky::{SkyNow, THUNDER_RATE};
 use serde::Serialize;
 
-use glam::Vec3;
-use se_ecs::root_of;
+use glam::{DVec3, Vec3};
+use se_ecs::{local_origin, root_of};
 
 use crate::acoustics::{Acoustics, Ambience, HearOptions, Hearing, Listener, Source};
 use crate::components::{
-    AudioEmitter, MusicTrigger, collect_acoustics, entity_pose, find_listener_entity, holders,
-    refresh_acoustics,
+    AudioEmitter, MusicTrigger, entity_pose_from, holders, local_listener, refresh_acoustics_from,
 };
 use crate::contact::{self, ContactVoices, WorldSounds};
 use crate::mixer::MixDirector;
@@ -39,6 +40,8 @@ pub struct SpatialReport {
     pub music_state: Option<String>,
     /// Changement de musique survenu pendant cette mise à jour.
     pub music_change: Option<MusicChange>,
+    /// Coups de tonnerre entendus pendant cette mise à jour (phase 159).
+    pub thunders: usize,
     /// Problèmes rencontrés (composant invalide, son illisible…).
     pub warnings: Vec<String>,
 }
@@ -87,8 +90,11 @@ pub struct SpatialAudio {
     /// Révision de la console déjà appliquée (une console refusée n'est pas réessayée).
     mixer_revision: Option<u64>,
     monitor_age: f32,
+    storm: Storm,
     /// Murs de la dernière mise à jour : rien n'est refait s'ils n'ont pas bougé.
     acoustics: Acoustics,
+    /// Point du monde d'où les positions sont mesurées ([`local_origin`]).
+    origin: DVec3,
     walls: u64,
     frame: u64,
     detours: BTreeMap<Entity, KnownDetour>,
@@ -102,6 +108,18 @@ pub struct SpatialAudio {
     /// Oreille imposée, à la place de l'auditeur du monde.
     ear: Option<Listener>,
 }
+
+/// Tonnerre en route vers l'oreille (phase 159).
+#[derive(Default)]
+struct Storm {
+    /// Horloge du ciel à la dernière mise à jour.
+    clock: Option<f64>,
+    /// Temps restant (s) avant chaque son, et ses échantillons.
+    coming: Vec<(f32, Vec<f32>)>,
+}
+
+/// Coups de tonnerre en route au plus : au-delà, un orage accéléré ne serait qu'un bruit.
+const MAX_THUNDERS: usize = 12;
 
 /// Intervalle entre deux publications des mesures (s).
 const MONITOR_SECS: f32 = 0.5;
@@ -162,7 +180,7 @@ pub fn load_music_director(world: &mut World, assets: &Path) -> Result<bool, Aud
 /// Ne touche pas au moteur audio : utilisable sur le serveur et dans les tests.
 pub fn drive_music(
     world: &mut World,
-    listener: &Listener,
+    listener: DVec3,
     dt: f32,
     warnings: &mut Vec<String>,
 ) -> Option<MusicChange> {
@@ -176,8 +194,8 @@ pub fn drive_music(
             continue;
         };
         has_triggers = true;
-        if let Some((pos, _)) = entity_pose(&e)
-            && pos.distance(listener.position) <= trigger.radius
+        if let Some((pos, _)) = entity_pose_from(&e, listener)
+            && pos.length() <= trigger.radius
         {
             fired.insert(trigger.state.clone());
         }
@@ -197,13 +215,14 @@ pub fn drive_music(
 /// Ce que l'auditeur du monde entend de chaque émetteur actif (sans carte son).
 #[must_use]
 pub fn hear_all(world: &World) -> Vec<(Entity, Hearing)> {
-    let (ear, listener) = find_listener_entity(world);
-    let (acoustics, _) = collect_acoustics(world);
+    let (origin, ear, listener) = local_listener(world);
+    let mut acoustics = Acoustics::default();
+    let _ = refresh_acoustics_from(world, &mut acoustics, origin);
     let mut heard: Vec<_> = holders::<AudioEmitter>(world)
         .iter()
         .filter_map(|e| {
             let emitter = e.get::<AudioEmitter>()?;
-            let (pos, _) = entity_pose(e)?;
+            let (pos, _) = entity_pose_from(e, origin)?;
             let options = HearOptions {
                 ignore: [Some(e.id()), ear].map(|e| e.map(|e| root_of(world, e))),
                 ..HearOptions::default()
@@ -243,12 +262,25 @@ impl SpatialAudio {
         assets: &Path,
         dt: f32,
     ) -> SpatialReport {
-        let (ear, listener) = match self.ear {
-            Some(listener) => (None, listener),
-            None => find_listener_entity(world),
+        let (origin, ear, listener) = match self.ear {
+            Some(listener) => {
+                let at = listener.position.as_dvec3();
+                let origin = local_origin(at);
+                let position = (at - origin).as_vec3();
+                (
+                    origin,
+                    None,
+                    Listener {
+                        position,
+                        ..listener
+                    },
+                )
+            }
+            None => local_listener(world),
         };
+        self.measure_from(origin);
         let before = self.acoustics.revision();
-        let mut warnings = refresh_acoustics(world, &mut self.acoustics);
+        let mut warnings = refresh_acoustics_from(world, &mut self.acoustics, origin);
         if self.acoustics.revision() != before {
             self.walls += 1;
         }
@@ -258,7 +290,9 @@ impl SpatialAudio {
 
         let mut sources = Vec::new();
         for e in holders::<AudioEmitter>(world) {
-            let (Some(emitter), Some((pos, _))) = (e.get::<AudioEmitter>(), entity_pose(&e)) else {
+            let (Some(emitter), Some((pos, _))) =
+                (e.get::<AudioEmitter>(), entity_pose_from(&e, origin))
+            else {
                 continue;
             };
             if !emitter.playing {
@@ -381,8 +415,15 @@ impl SpatialAudio {
 
         // Phase 102 : seules les voix les plus audibles sont réellement mixées.
         engine.rebalance(dt);
+        let sheltered = if ambience.zone.is_some() { 0.35 } else { 1.0 };
+        let thunders = self.thunder(world, engine, (listener.position, sheltered), dt);
 
-        let music_change = drive_music(world, &listener, dt, &mut warnings);
+        let music_change = drive_music(
+            world,
+            origin + listener.position.as_dvec3(),
+            dt,
+            &mut warnings,
+        );
         if let Some(change) = &music_change {
             let path =
                 (!change.track.is_empty()).then(|| se_core::asset_path(assets, &change.track));
@@ -401,8 +442,76 @@ impl SpatialAudio {
                 .get_resource::<MusicDirector>()
                 .and_then(|d| d.current().map(str::to_owned)),
             music_change,
+            thunders,
             warnings,
         }
+    }
+
+    /// Change le point d'où tout est mesuré : ce qui est gardé d'une image à l'autre suit.
+    fn measure_from(&mut self, origin: DVec3) {
+        if origin == self.origin {
+            return;
+        }
+        let shift = (self.origin - origin).as_vec3();
+        for (position, _) in self.motions.values_mut() {
+            *position += shift;
+        }
+        self.detours.clear();
+        self.room = None;
+        self.origin = origin;
+    }
+
+    /// Tonnerre du ciel vivant : chaque éclair s'entend après le temps que met le son à venir.
+    /// Renvoie le nombre de coups partis pendant cette mise à jour.
+    fn thunder(
+        &mut self,
+        world: &mut World,
+        engine: &mut AudioEngine,
+        (ear, loudness): (glam::Vec3, f32),
+        dt: f32,
+    ) -> usize {
+        let storm = &mut self.storm;
+        let mut query = world.query::<(&LivingSky, &Environment)>();
+        let Some((sky, env)) = query.iter(world).next() else {
+            *storm = Storm::default();
+            return 0;
+        };
+        let speed = f64::from(sky.speed.max(0.01));
+        // Un saut dans le temps (partie chargée, ciel réglé) ne rejoue pas l'orage manqué.
+        if let Some(before) = storm.clock
+            && (0.0..=2.0 * speed).contains(&(sky.clock - before))
+            && sky.clock > before
+        {
+            for strike in SkyNow::new(sky, env).strikes(before, sky.clock) {
+                if storm.coming.len() >= MAX_THUNDERS {
+                    break;
+                }
+                if let Some(heard) = strike.thunder(ear, sky.temperature) {
+                    let since = ((sky.clock - strike.at) / speed) as f32;
+                    storm.coming.push((heard.delay - since + dt, heard.samples));
+                }
+            }
+        }
+        storm.clock = Some(sky.clock);
+        let mut started = 0;
+        storm.coming.retain_mut(|(left, samples)| {
+            *left -= dt;
+            if *left > 0.0 {
+                return true;
+            }
+            for s in samples.iter_mut() {
+                *s *= loudness;
+            }
+            // Trop de sons à la fois : ce coup se perd dans les autres.
+            if engine
+                .play_pcm(Bus::Ambience, samples, THUNDER_RATE)
+                .is_ok()
+            {
+                started += 1;
+            }
+            false
+        });
+        started
     }
 
     /// Réverbération autour de l'auditeur ; les murs ne sont sondés que s'il a bougé.

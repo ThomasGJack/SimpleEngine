@@ -14,7 +14,8 @@ use se_action::{
 use se_combat::{Health, Weapon};
 use se_command::EntityId;
 use se_ecs::{
-    Bolt, Cable, Electric, GasVolume, LiquidTank, Magnet, Model3d, SmokeFire, Spray, Transform3d,
+    Bolt, Cable, Electric, GasVolume, HerdMember, LiquidTank, Magnet, Model3d, Planting, SmokeFire,
+    Spray, Transform3d, Water,
 };
 use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
 use se_nav::NavDoor;
@@ -34,14 +35,18 @@ const PROBE_ROOM: f32 = 7.0;
 
 type Out = Result<(Vec<ToolContent>, String), String>;
 
-/// Une porte, un feu, un volume de gaz, un appareil électrique, une cuve ou un corps physique posé
-/// pendant la partie (MCP, script) part vers les joueurs, comme ceux de la scène.
+/// Une porte, un feu, un volume de gaz, un appareil électrique, une cuve, un corps physique, une
+/// plantation, un lac ou un animal posé pendant la partie (MCP, script) part vers les joueurs, comme
+/// ceux de la scène.
 pub fn mark_replicated(world: &mut World) {
     let mut query = world.query_filtered::<Entity, (
         Or<(
             With<NavDoor>,
             With<Pickup>,
             With<Grabbable>,
+            With<Planting>,
+            With<Water>,
+            With<HerdMember>,
             With<SmokeFire>,
             With<GasVolume>,
             (With<RigidBody3d>, With<Model3d>),
@@ -410,6 +415,7 @@ fn place_targets(
             layers: CollisionMask::ALL,
             fixed_only: false,
             exclude: Some(avatar),
+            ..QueryFilter3d::default()
         };
         world
             .get_resource::<Physics3d>()

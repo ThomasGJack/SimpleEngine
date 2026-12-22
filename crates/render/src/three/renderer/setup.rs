@@ -260,6 +260,7 @@ impl Renderer3d {
         let overrides = override_buffer(device, override_capacity);
         let morph_weight_capacity = 1024;
         let morph_weights = weight_buffer(device, morph_weight_capacity);
+        let clouds = CloudRenderer::new(gpu);
         // Phase 151 : chaque famille de pipelines se crée sur son cœur.
         let wind = WindBuffer::new(device);
         let variant = PbrVariant {
@@ -382,12 +383,24 @@ impl Renderer3d {
                                                 wind.buffer(),
                                             )
                                         },
-                                        || MassiveRenderer::new(gpu, wind.buffer()),
+                                        || {
+                                            MassiveRenderer::new(
+                                                gpu,
+                                                clouds.shared().0,
+                                                wind.buffer(),
+                                            )
+                                        },
                                     )
                                 },
                                 || {
                                     both(
-                                        || NatureRenderer::new(gpu, wind.buffer()),
+                                        || {
+                                            NatureRenderer::new(
+                                                gpu,
+                                                clouds.shared().0,
+                                                wind.buffer(),
+                                            )
+                                        },
                                         || {
                                             both(
                                                 || Upscaler::new(gpu, target_format),
@@ -435,6 +448,7 @@ impl Renderer3d {
                 env_sampler: &env_sampler,
                 lueur: lueur.bindings(),
                 myriade: &myriade,
+                clouds: clouds.shade(),
             },
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -538,6 +552,7 @@ impl Renderer3d {
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
             nature,
+            clouds,
             wind,
             liquid: None,
             lueur,
@@ -556,6 +571,7 @@ impl Renderer3d {
             split: (0, 1),
             view_histories: Vec::new(),
             velocity: None,
+            origin: DVec3::ZERO,
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),
             point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
@@ -600,6 +616,7 @@ impl Renderer3d {
             env_sampler: &self.env_sampler,
             lueur: self.lueur.bindings(),
             myriade: &self.myriade,
+            clouds: self.clouds.shade(),
         }
     }
 
@@ -619,8 +636,9 @@ impl Renderer3d {
         });
         self.velocity
             .get_or_insert_with(|| VelocityPass::new(&gpu.device));
-        self.liquid
-            .get_or_insert_with(|| LiquidRenderer::new(gpu, self.nature.shared().0));
+        self.liquid.get_or_insert_with(|| {
+            LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
+        });
         for samples in [msaa, 1] {
             self.ensure_samples(&gpu.device, samples);
             self.nature.ensure_samples(&gpu.device, samples);

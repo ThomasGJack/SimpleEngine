@@ -152,19 +152,21 @@ fn unknown_walls(world: &World, a: Vec3, b: Vec3, flat: bool, ignored: [Option<E
             return 0.0;
         };
         let ray = rp::Ray::new(
-            rp::Vector::new(a.x, a.y, a.z),
-            rp::Vector::new(direction.x, direction.y, direction.z),
+            a.to_array().map(f64::from).into(),
+            direction.to_array().map(f64::from).into(),
         );
         // Les boîtes sont déjà dans la scène acoustique ; un personnage n'est pas un mur.
         let stops = |c: &rp::Collider| {
             let boxed = c.shape().as_cuboid().is_some();
             let half = c.shape().compute_local_aabb().half_extents();
-            !boxed && is_wall(Vec3::new(half.x, half.y, half.z) * 2.0) && counts(c.user_data)
+            !boxed
+                && is_wall(Vec3::new(half.x as f32, half.y as f32, half.z as f32) * 2.0)
+                && counts(c.user_data)
         };
         let filter = rp::QueryFilter::exclude_dynamic().exclude_sensors();
         physics
             .rapier()
-            .intersect_ray(ray, length, true, filter)
+            .intersect_ray(ray, length.into(), true, filter)
             .filter(|(_, c, _)| stops(c))
             .map(|(_, c, _)| entity_from(c.user_data))
             .collect()

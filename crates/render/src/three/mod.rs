@@ -27,6 +27,7 @@ mod brdf_table;
 mod budget;
 mod builtin;
 mod camera;
+mod clouds;
 mod crowd;
 mod crowd_gpu;
 mod cull;
@@ -62,14 +63,16 @@ mod simplify;
 mod upscale;
 mod vitrail;
 mod volume;
+mod wildlife;
 mod wind_map;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
 pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
-pub use builtin::BUILTIN_MODELS;
+pub use builtin::{BUILTIN_MODELS, MISSING_MODEL};
 pub use camera::Camera3d;
+pub use clouds::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
 pub use crowd::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
     CrowdModelId, CrowdPlanner, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
@@ -102,8 +105,8 @@ pub use maille::{
     TreeSettings, projected_error, rock_mesh, tree_mesh,
 };
 pub use massive::{
-    FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
-    ScatterInstance, ScatterSettings,
+    FieldId, FieldLook, FieldSettings, LodChain, LodMesh, LodVertex, MAX_LOOKS, MassiveRenderer,
+    MassiveStats, PAGE_SIZE, ScatterInstance, ScatterSettings,
 };
 pub use material::{
     HEAT_POINTS, HeatLook, MAX_SURFACE_LAYERS, MaterialOverride, NITS_PER_UNIT, NprStyle, ShaderId,
@@ -133,8 +136,8 @@ pub(crate) use reference::reference_post;
 pub use reference::{PathTraceSettings, ReferenceStats};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
-    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Mover, Renderer3d,
-    SHADOW_MAP_SIZE, StereoEye,
+    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Mover, ORIGIN_REACH,
+    ORIGIN_STEP, Renderer3d, SHADOW_MAP_SIZE, SkyRender, StereoEye, render_origin,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,
@@ -148,4 +151,5 @@ pub use volume::{
     VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
     flame_height, plume_velocity,
 };
+pub use wildlife::WILDLIFE;
 pub use wind_map::WindMap;

@@ -30,6 +30,7 @@ impl Renderer3d {
         target_size: (u32, u32),
         frame: &Frame3d<'_>,
     ) -> Result<(), RenderError> {
+        self.follow_origin(frame.origin);
         // Le second œil d'une image stéréo montre l'état calculé pour le premier.
         if !frame.stereo.is_some_and(|s| s.second) {
             self.volume_lights = self.volumes.simulate(

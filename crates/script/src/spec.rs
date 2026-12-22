@@ -1217,6 +1217,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ),
     ("wind", "Vent réel : force, abris, ventilateurs, drapeaux"),
     ("camera", "Caméra du jeu"),
+    ("scene", "Niveau suivant, recommencer, retour au menu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),
     ("senses", "Vue, ouïe et mémoire des PNJ"),
@@ -1255,6 +1256,15 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "lives",
         "Vies des habitants : logement, travail, souvenirs, rumeurs, alertes",
     ),
+    (
+        "season",
+        "Saisons : date, climat, prévisions, neige et glace",
+    ),
+    (
+        "plants",
+        "Plantes vivantes : forêts, champs, arrosage, récolte, coupe",
+    ),
+    ("animals", "Troupeaux et animaux sauvages"),
     ("mmo", "Classes et combat de groupe"),
     ("party", "Groupes"),
     ("dungeon", "Donjons"),

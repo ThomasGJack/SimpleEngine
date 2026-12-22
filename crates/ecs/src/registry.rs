@@ -248,6 +248,14 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::PlayerView>("PlayerView");
         let _ = registry.register::<crate::AimTarget>("AimTarget");
         let _ = registry.register::<crate::Environment>("Environment");
+        let _ = registry.register::<crate::LivingSky>("LivingSky");
+        let _ = registry.register::<crate::Climate>("Climate");
+        let _ = registry.register::<crate::Planting>("Planting");
+        let _ = registry.register::<crate::PlantLife>("PlantLife");
+        let _ = registry.register::<crate::PlantView>("PlantView");
+        let _ = registry.register::<crate::Herd>("Herd");
+        let _ = registry.register::<crate::HerdMember>("HerdMember");
+        let _ = registry.register::<crate::IceCover>("IceCover");
         let _ = registry.register::<crate::Water>("Water");
         // Phase 158 : vent.
         let _ = registry.register::<crate::WindSource>("WindSource");
@@ -620,11 +628,11 @@ mod tests {
         let mut world = World::new();
         let mut entity = world.spawn_empty();
         let err = registry
-            .insert(&mut entity, "Sprite", json!({"size": [1, 1]}))
+            .insert(&mut entity, "Sprite", json!({"size": "grand"}))
             .unwrap_err()
             .to_string();
         assert!(
-            err.starts_with("composant « Sprite » invalide") && err.contains("image"),
+            err.starts_with("composant « Sprite » invalide") && err.contains("grand"),
             "{err}"
         );
     }

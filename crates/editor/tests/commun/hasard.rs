@@ -100,7 +100,7 @@ pub fn edit(state: &mut EditorState, rng: &mut Rng) -> String {
             ObjectKind::Square,
             ObjectKind::Text,
         ];
-        let at = glam::Vec3::new(rng.coord() as f32, 1.0, rng.coord() as f32);
+        let at = glam::DVec3::new(rng.coord(), 1.0, rng.coord());
         state.create_object(kinds[rng.below(kinds.len())], at);
         return "créer".to_owned();
     }

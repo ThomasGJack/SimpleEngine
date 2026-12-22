@@ -1,6 +1,6 @@
 //! Phase 58 : outils MCP du code Luau et de Git.
 //!
-//! `check_script`, `complete_script`, `run_script_tests`, `git_status`, `git_diff`,
+//! `read_script`, `check_script`, `complete_script`, `run_script_tests`, `git_status`, `git_diff`,
 //! `git_log`, `git_commit`.
 
 use std::path::PathBuf;
@@ -20,6 +20,12 @@ pub(crate) fn code_tool_defs() -> Vec<ToolDef> {
     use Permission::{Read, Scripts};
     let path = json!({ "type": "string", "description": "Chemin du .luau relatif au dossier des scripts" });
     vec![
+        ToolDef {
+            name: "read_script",
+            description: "Texte d'un script Luau du projet (`path`), à lire avant de le modifier avec write_script. Sans `path` : liste de tous les scripts, ceux des ressources du serveur compris (« resources/arene/server/main.luau »).",
+            schema: object(json!({ "path": path }), &[]),
+            permission: Read,
+        },
         ToolDef {
             name: "check_script",
             description: "Vérifie la syntaxe d'un script Luau sans l'exécuter : `source` (texte) ou `path` (fichier du dossier des scripts). Renvoie {ok, line, message}.",
@@ -107,6 +113,66 @@ impl ToolContext<'_> {
         )
     }
 
+    /// Fichier du script `rel` : dossier des scripts, ou celui d'une ressource du projet
+    /// (« arene/server/main.luau », avec ou sans « resources/ » devant). Vrai si le script
+    /// tourne sur le serveur du jeu et non dans ce moteur : il ne se charge pas ici.
+    pub(crate) fn script_file(&self, rel: &str) -> Result<(PathBuf, bool), String> {
+        let root = self.scripts_root();
+        let resources = self.assets_root.join("resources");
+        let inner = rel.strip_prefix("resources/").unwrap_or(rel);
+        let mut parts = inner.split('/');
+        let of_resource = parts.next().is_some_and(|name| {
+            se_resources::is_valid_resource_name(name) && resources.join(name).is_dir()
+        }) && matches!(parts.next(), Some("server" | "client" | "shared"));
+        if !of_resource {
+            return Ok((safe_path(&root, rel, "luau")?, false));
+        }
+        let here = root == resources;
+        Ok((safe_path(&resources, inner, "luau")?, !here))
+    }
+
+    /// `read_script` : texte d'un script, ou la liste des scripts du projet.
+    fn read_script(&self, args: &Map<String, Value>) -> Out {
+        let Some(rel) = args.get("path").and_then(Value::as_str) else {
+            let list = self.all_scripts();
+            let summary = format!("{} script(s)", list.len());
+            return Ok((vec![json_text(&json!({ "scripts": list }))], summary));
+        };
+        let (file, _) = self.script_file(rel)?;
+        let text = std::fs::read_to_string(&file).map_err(|e| {
+            format!(
+                "script « {rel} » illisible : {e} ; scripts existants : {}",
+                self.all_scripts().join(", ")
+            )
+        })?;
+        let summary = format!("« {rel} » : {} ligne(s)", text.lines().count());
+        Ok((vec![crate::ToolContent::Text(text)], summary))
+    }
+
+    /// Scripts du projet, écrits comme `read_script` et `write_script` les attendent.
+    fn all_scripts(&self) -> Vec<String> {
+        fn walk(dir: &std::path::Path, prefix: &str, out: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, &format!("{name}/"), out);
+                } else if path.extension().is_some_and(|e| e == "luau") {
+                    out.push(name);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let root = self.scripts_root();
+        let resources = self.assets_root.join("resources");
+        if root != resources {
+            walk(&root, "", &mut out);
+        }
+        walk(&resources, "resources/", &mut out);
+        out.sort();
+        out
+    }
+
     /// Texte d'un script : `source`, sinon le fichier `path`.
     fn script_text(&self, args: &Map<String, Value>) -> Result<(String, String), String> {
         if let Some(Value::String(source)) = args.get("source") {
@@ -120,7 +186,7 @@ impl ToolContext<'_> {
         let rel = arg_str(args, "path").map_err(|_| {
             "argument « source » (texte) ou « path » (fichier .luau) requis".to_owned()
         })?;
-        let file = safe_path(&self.scripts_root(), rel, "luau")?;
+        let (file, _) = self.script_file(rel)?;
         let text = std::fs::read_to_string(&file)
             .map_err(|e| format!("script « {rel} » illisible : {e}"))?;
         Ok((rel.to_owned(), text))
@@ -326,6 +392,7 @@ impl ToolContext<'_> {
     /// Outils de ce module ; `None` si `tool` n'en fait pas partie.
     pub(crate) fn call_code(&mut self, tool: &str, args: &Map<String, Value>) -> Option<Out> {
         Some(match tool {
+            "read_script" => self.read_script(args),
             "check_script" => self.check_script(args),
             "complete_script" => self.complete_script(args),
             "script_api" => self.script_api(args),

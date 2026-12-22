@@ -160,6 +160,42 @@ impl OffscreenRenderer {
         })
     }
 
+    /// Phase 159 : ciel vivant de `frame` seul, en lumière (avant exposition).
+    ///
+    /// # Errors
+    /// [`RenderError::Reference`] si l'image n'a pas de ciel vivant.
+    pub fn render_sky(
+        &mut self,
+        frame: &Frame3d<'_>,
+        how: crate::SkyRender,
+    ) -> Result<HdrImage, RenderError> {
+        let size = (self.width, self.height);
+        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.sky_alone"),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (gpu, three) = self.gpu_and_renderer_3d()?;
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        if !three.draw_sky_alone(gpu, &mut encoder, (&view, size), frame, how) {
+            return Err(RenderError::Reference("aucun ciel vivant".to_owned()));
+        }
+        gpu.queue.submit([encoder.finish()]);
+        self.read_hdr(&texture)
+    }
+
     /// Relit une texture RGBA32F.
     fn read_hdr(&self, texture: &wgpu::Texture) -> Result<HdrImage, RenderError> {
         let (width, height) = (texture.width(), texture.height());

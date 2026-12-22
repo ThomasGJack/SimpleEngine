@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glam::Vec3;
+use glam::DVec3;
 use se_command::{Command, EntityId, IdAllocator, assign_ids};
 use se_ecs::{Name, SerializedComponents, Transform, Transform3d};
 use serde_json::{Value, json};
@@ -155,13 +155,13 @@ impl EditorState {
             self.say(Severity::Warn, "Dupliquer : aucune entité sélectionnée");
             return;
         }
-        self.duplicate(&ids, 1, Vec3::X);
+        self.duplicate(&ids, 1, DVec3::X);
     }
 
     /// Duplique `ids`, avec tout ce qui y est attaché, `copies` fois, chaque copie décalée de
     /// `by` mètres dans le monde par rapport à la précédente. Les copies sont sélectionnées et
     /// renvoyées ; une seule annulation.
-    pub fn duplicate(&mut self, ids: &[EntityId], copies: u32, by: Vec3) -> Vec<EntityId> {
+    pub fn duplicate(&mut self, ids: &[EntityId], copies: u32, by: DVec3) -> Vec<EntityId> {
         let roots = self.roots_of(ids);
         // Phase 110 : chaque objet et tout ce qui y est attaché, parents d'abord.
         let mut family: Vec<(Option<EntityId>, SerializedComponents, bool)> = Vec::new();
@@ -189,7 +189,7 @@ impl EditorState {
         let mut commands = Vec::with_capacity(new_ids.len());
         let mut created = Vec::new();
         for (copy, ids) in new_ids.chunks(family.len().max(1)).enumerate() {
-            let offset = by * (copy + 1) as f32;
+            let offset = by * (copy + 1) as f64;
             let renamed: BTreeMap<u64, EntityId> = family
                 .iter()
                 .zip(ids)
@@ -237,20 +237,20 @@ impl EditorState {
             let world = &self.engine.world;
             if let Some(t) = world.get::<Transform3d>(entity) {
                 flat = false;
-                positions.push(t.translation);
+                positions.push(t.position());
             } else if let Some(t) = world.get::<Transform>(entity) {
-                positions.push(t.translation.extend(0.0));
+                positions.push(t.translation.extend(0.0).as_dvec3());
             }
         }
         if positions.is_empty() {
             return Err("grouper : aucun objet placé dans la scène".to_owned());
         }
-        let mut center = positions.iter().sum::<Vec3>() / positions.len() as f32;
+        let mut center = positions.iter().sum::<DVec3>() / positions.len() as f64;
         if !flat {
             // Au niveau du plus bas : le groupe se pose comme un seul meuble.
-            center.y = positions.iter().fold(f32::MAX, |y, p| y.min(p.y));
+            center.y = positions.iter().fold(f64::MAX, |y, p| y.min(p.y));
         }
-        let round = |v: f32| (f64::from(v) * 1000.0).round() / 1000.0;
+        let round = |v: f64| (v * 1000.0).round() / 1000.0;
         let (kind, place) = if flat {
             ("Transform", json!([round(center.x), round(center.y)]))
         } else {
@@ -470,7 +470,7 @@ impl Names {
 }
 
 /// Décale la place d'un objet sérialisé.
-fn shift(components: &mut SerializedComponents, by: Vec3) {
+fn shift(components: &mut SerializedComponents, by: DVec3) {
     for name in ["Transform", "Transform3d"] {
         let place = components.get_mut(name);
         if let Some(Value::Array(axes)) = place.and_then(|t| t.get_mut("translation")) {
@@ -478,7 +478,7 @@ fn shift(components: &mut SerializedComponents, by: Vec3) {
                 if by != 0.0
                     && let Some(v) = axis.as_f64()
                 {
-                    *axis = json!(((v + f64::from(by)) * 1e5).round() / 1e5);
+                    *axis = json!(((v + by) * 1e5).round() / 1e5);
                 }
             }
         }

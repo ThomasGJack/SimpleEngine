@@ -3,6 +3,8 @@
 use crate::math::SimdReal;
 use crate::math::{AngVector, Pose, Real, Rotation, Vector};
 use crate::utils::ScalarType;
+#[cfg(all(feature = "dim3", feature = "f64"))]
+use crate::utils::SolverSimd;
 
 /// Trait for pose types (isometry) providing access to rotation and translation.
 pub trait PoseOps<N: ScalarType>: Copy {
@@ -55,6 +57,44 @@ impl PoseOps<SimdReal> for na::Isometry3<SimdReal> {
 
     #[inline]
     fn append_rotation(&self, rotation: na::Vector3<SimdReal>) -> Self {
+        na::UnitQuaternion::new(rotation) * self
+    }
+}
+
+// SimpleEngine : voir `utils::solver_simd`.
+#[cfg(all(feature = "dim3", feature = "f64"))]
+impl PoseOps<SolverSimd> for na::Isometry3<SolverSimd> {
+    #[inline]
+    fn rotation(&self) -> na::UnitQuaternion<SolverSimd> {
+        self.rotation
+    }
+    #[inline]
+    fn translation(&self) -> na::Vector3<SolverSimd> {
+        self.translation.vector
+    }
+
+    #[inline]
+    fn set_translation(&mut self, tra: na::Vector3<SolverSimd>) {
+        self.translation.vector = tra;
+    }
+
+    #[inline]
+    fn prepend_translation(&self, translation: na::Vector3<SolverSimd>) -> Self {
+        self * na::Translation3::from(translation)
+    }
+
+    #[inline]
+    fn append_translation(&self, translation: na::Vector3<SolverSimd>) -> Self {
+        na::Translation3::from(translation) * self
+    }
+
+    #[inline]
+    fn prepend_rotation(&self, rotation: na::Vector3<SolverSimd>) -> Self {
+        self * na::UnitQuaternion::new(rotation)
+    }
+
+    #[inline]
+    fn append_rotation(&self, rotation: na::Vector3<SolverSimd>) -> Self {
         na::UnitQuaternion::new(rotation) * self
     }
 }
