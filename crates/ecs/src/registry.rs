@@ -427,7 +427,7 @@ impl ComponentRegistry {
             text = format!("{near} ; ");
         }
         // Le registre complet d'un jeu dépasse 150 noms : l'erreur deviendrait illisible.
-        if names.len() > 60 {
+        if names.len() > 100 {
             text.push_str(&format!(
                 "{} composants existent, describe_component les décrit",
                 names.len()
@@ -644,22 +644,23 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(
-            err.starts_with("composant « Health » inconnu ; composants enregistrés : ")
-                && [
-                    "Model3d",
-                    "Material3d",
-                    "Name",
-                    "ParticleEmitter",
-                    "Occluder2d",
-                    "ScatterField",
-                    "SmokeFire",
-                    "Sprite",
-                    "Tilemap",
-                    "Transform3d",
-                    "Water",
-                ]
-                .iter()
-                .all(|c| err.contains(c)),
+            err.starts_with(
+                "composant « Health » inconnu ; noms proches : Heat ; composants enregistrés : "
+            ) && [
+                "Model3d",
+                "Material3d",
+                "Name",
+                "ParticleEmitter",
+                "Occluder2d",
+                "ScatterField",
+                "SmokeFire",
+                "Sprite",
+                "Tilemap",
+                "Transform3d",
+                "Water",
+            ]
+            .iter()
+            .all(|c| err.contains(c)),
             "{err}"
         );
     }

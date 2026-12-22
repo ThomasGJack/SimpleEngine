@@ -90,7 +90,10 @@ mod tests {
     #[test]
     fn an_unknown_component_leads_to_the_right_one() {
         assert!(meant("Tags", &KNOWN).unwrap().contains("« Name »"));
-        assert_eq!(meant("Rigidbody2d", &KNOWN).unwrap(), "noms proches : RigidBody3d, RigidBody");
+        assert_eq!(
+            meant("Rigidbody2d", &KNOWN).unwrap(),
+            "noms proches : RigidBody3d, RigidBody"
+        );
         assert_eq!(meant("Sprit", &KNOWN).unwrap(), "noms proches : Sprite");
         assert_eq!(meant("Vie", &KNOWN), None);
     }

@@ -5,7 +5,7 @@
       "components": {
         "Name": "camera",
         "Transform": { "translation": [0, 0] },
-        "Camera2d": { "view_height": 10 }
+        "Camera2d": { "height": 10 }
       }
     }
   ]

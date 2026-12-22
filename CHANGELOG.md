@@ -156,6 +156,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Mini IA par imitation.** Des démonstrations aux valeurs démesurées sont refusées avec un message au lieu de remplacer le cerveau par un cerveau vide de sens. Un nombre entier (`2` pour `2.0`) compte comme une valeur.
 - **Règles d'un jeu en ligne.** L'IA de l'éditeur peut enfin les lire et les changer : `read_script` donne le texte de n'importe quel script du projet, `write_script` écrit aussi dans les ressources du serveur, et la partie en cours les recharge aussitôt. La console de l'éditeur n'est plus remplie par les mesures du serveur pendant **Jouer à plusieurs**.
 - **Jeu 2D sans caméra.** Le jeu exporté faisait un gros plan du seul héros et tout se passait hors champ. Il montre maintenant 10 m de haut autour du centre, ou tout le décor de départ ; l'éditeur et la capture de l'IA montrent la même vue, et la capture signale la caméra absente.
+- **`Camera2d` mal décrite.** `describe_component` annonçait un champ `view_height` qui s'appelle `height` ; les deux sont acceptés.
+- **Outils MCP.** `press_action` et les autres outils qui attendent une liste (`actions`) acceptent une seule valeur (`action`).
 - **Composant inconnu.** L'erreur donne les noms proches, ou ce qui remplace un mot venu d'un autre moteur (`Tags`, `Velocity`, `Mesh`…), au lieu d'une liste de 150 noms.
 - **Installeur.** Avec un quatrième modèle, le bouton « Créer et ouvrir » serait sorti de la fenêtre : la liste est plus serrée.
 - `world.query` ne convertit plus chaque composant en texte pour savoir s'il est là.

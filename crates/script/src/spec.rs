@@ -615,7 +615,7 @@ pub const ENGINE_API: &[ApiSpec] = &[
         &[("name", "string")],
         "EntityId?",
         "Entité qui porte ce nom, ou nil. S'il y en a plusieurs, la première.",
-        "local heros = world.find(\"heros\")\nif heros ~= nil then log.info(\"trouvé\", heros) end",
+        "local joueur = world.find(\"Joueur\")\nif joueur ~= nil then log.info(\"trouvé\", joueur) end",
     ),
     api(
         "world",

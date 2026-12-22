@@ -594,7 +594,11 @@ fn a_solo_game_becomes_multiplayer() {
 fn a_puzzle_starts_from_an_empty_project() {
     let mut bench = Bench::new("vide");
     // Le héros est créé avant la caisse : sans plan, elle le cacherait.
-    for (name, color, layer) in [("heros", "red", 1), ("caisse 1", "blue", 0), ("caisse 2", "blue", 0)] {
+    for (name, color, layer) in [
+        ("heros", "red", 1),
+        ("caisse 1", "blue", 0),
+        ("caisse 2", "blue", 0),
+    ] {
         let x = if name == "caisse 2" { 3 } else { 0 };
         bench.tool(
             "create_entity",
@@ -636,10 +640,53 @@ fn a_puzzle_starts_from_an_empty_project() {
         json!({ "caisses": 2, "rien": true })
     );
 
+    // Une seule touche se donne sans liste.
+    bench.tool("press_action", json!({ "action": "move_left", "ticks": 1 }));
+
     // Un mot d'un autre moteur mène au bon composant, sans la liste des 150 autres.
     let e = bench
         .state
-        .run_tool("create_entity", json!({ "components": { "Tags": ["mur"] } }))
+        .run_tool(
+            "create_entity",
+            json!({ "components": { "Tags": ["mur"] } }),
+        )
         .unwrap_err();
     assert!(e.contains("« Name »") && e.len() < 700, "{e}");
+}
+
+/// Les champs cités par l'aide d'un composant existent : celle de `Camera2d` en annonçait un autre.
+#[test]
+fn component_help_names_real_fields() {
+    let mut bench = Bench::new("vide");
+    let list = text(&bench.tool("describe_component", json!({})));
+    let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+    let mut checked = 0;
+    for (name, role) in list["usual"].as_object().unwrap() {
+        let one = text(&bench.tool("describe_component", json!({ "name": name })));
+        let one: serde_json::Value = serde_json::from_str(&one).unwrap();
+        let fields: Vec<&str> = one["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|f| f.as_str())
+            .collect();
+        let words: Vec<&str> = role.as_str().unwrap().split_whitespace().collect();
+        for pair in words.windows(2) {
+            let word = pair[0].trim_matches(|c: char| !c.is_alphanumeric() && c != '_');
+            let field = pair[1] == "=" || word.contains('_');
+            if field
+                && !fields.is_empty()
+                && word.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+            {
+                // Un champ d'un champ se voit dans l'exemple.
+                let nested = one["example"].to_string().contains(&format!("\"{word}\""));
+                assert!(
+                    fields.contains(&word) || nested,
+                    "{name} : « {word} » absent de {fields:?}"
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0);
 }

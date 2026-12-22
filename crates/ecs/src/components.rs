@@ -131,6 +131,7 @@ impl Sprite {
             color: Self::default_color(),
             filter: None,
             region: None,
+            layer: 0,
         }
     }
 }
