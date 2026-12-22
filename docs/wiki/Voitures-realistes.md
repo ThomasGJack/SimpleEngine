@@ -32,6 +32,7 @@ Le réglage `arcade` va de 0 (réaliste) à 1 (très facile). 0,5 garde le poids
 | Des pneus neige | `tyre_winter` à 1 |
 | Freiner plus court, plus longtemps | `brake_force`, `disc_front`, `brake_fade_temp` |
 | Une voiture qui glisse de l'arrière | `front_drive` à 0, `stability_control` à 0, `antiroll_rear` plus grand |
+| Une caisse qui bouge plus, ou reste à plat | `suspension` souple ou ferme dans `race_cars` ; en détail : `spring_front`, `spring_rear` (1,2 Hz souple, 2,2 ferme), `damper_bump`, `damper_rebound`, `antiroll_front`, `antiroll_rear` |
 | Plus de puissance | `power_kw`, `torque_nm` |
 | Tenir à grande vitesse | `downforce_front`, `downforce_rear` |
 | Pas de dégâts | `damage_rate` à 0 |
@@ -49,6 +50,20 @@ Le réglage `arcade` va de 0 (réaliste) à 1 (très facile). 0,5 garde le poids
 | Neige | 152 m |
 
 Après dix freinages de suite, les disques dépassent 500 °C et la même voiture a besoin de 51 m.
+
+Le banc donne aussi les angles de la caisse (`body_deg`). À 100 km/h, la berline plonge de 1,9° au freinage et penche de 2,6° en virage ; la sportive, de 1,1° et 1,4°.
+
+## Les roues d'un modèle de Blender
+
+Les roues tournent, braquent et suivent les bosses si chacune est un objet à part, avec son origine au centre de la roue :
+
+| Nom | Roue |
+|---|---|
+| `wheel_fl`, `wheel_fr` | avant gauche, avant droite |
+| `wheel_rl`, `wheel_rr` | arrière gauche, arrière droite |
+| `hub_fl`, `hub_fr`, `hub_rl`, `hub_rr` | étrier : braque sans tourner (facultatif) |
+
+Les noms français marchent aussi (`roue_avg`, `roue_avd`, `roue_arg`, `roue_ard`). La caisse, seule, plonge au freinage et penche en virage. Une matière de vitre transparente est dessinée en vrai verre de près.
 
 ## Sol, météo et chocs
 

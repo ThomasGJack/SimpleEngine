@@ -29,7 +29,7 @@ pub mod ui;
 pub use error::RaceError;
 pub use settings::{
     CarSpec, CarStyle, Difficulty, Handling, Landscape, MAX_CARS, MAX_POINTS, RaceGame, RaceMode,
-    TrackPoint, default_cars,
+    Suspension, TrackPoint, default_cars,
 };
 pub use state::{
     CameraView, Phase, PieceKind, RaceCamera, RaceCar, RaceHud, RacePiece, RaceProgress, RaceState,
