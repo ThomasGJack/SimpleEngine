@@ -275,13 +275,31 @@ fn the_engine_screens_draw_over_a_bright_game() {
     if no_gpu() {
         return;
     }
-    let mut rig = Rig::new("acces_ecrans");
+    let mut rig = Rig::new("acces_moteur");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/ui");
-    for name in ["hud", "main", "pause", "radial", "inventory"] {
+    let screens = ["hud", "main", "pause", "radial", "inventory"];
+    for name in screens {
         let file = format!("{name}.seui");
         std::fs::copy(source.join(&file), rig.root.join("ui").join(&file)).unwrap();
+    }
+    let icon = "branding/png/icone";
+    std::fs::create_dir_all(rig.root.join(icon)).unwrap();
+    std::fs::copy(
+        source.join("..").join(icon).join("icone_128.png"),
+        rig.root.join(icon).join("icone_128.png"),
+    )
+    .unwrap();
+    rig.open("main");
+    // Un décor tout blanc : le pire pour des textes clairs.
+    rig.engine.world.spawn((
+        se_ecs::Transform::default(),
+        se_ecs::Sprite {
+            size: [500.0, 500.0].into(),
+            ..se_ecs::Sprite::new("@white")
+        },
+    ));
+    for name in screens {
         rig.ok("ui_open", json!({ "screen": name }));
         rig.shot(&format!("ecran_{name}"));
-        rig.ok("ui_close", json!({}));
     }
 }

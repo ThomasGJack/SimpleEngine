@@ -327,7 +327,7 @@ mod tests {
         assert!(!run(|t, _, _| if blink(t, 8.0) { [255; 3] } else { [236; 3] }).dangerous);
         // Des damiers qui s'inversent clignotent partout, à luminance moyenne constante.
         let checks = run(|t, x, y| {
-            let odd = ((x * 8.0) as u32 + (y * 5.0) as u32) % 2 == 0;
+            let odd = ((x * 8.0) as u32 + (y * 5.0) as u32).is_multiple_of(2);
             if odd == blink(t, 6.0) {
                 [255; 3]
             } else {

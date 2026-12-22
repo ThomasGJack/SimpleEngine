@@ -2517,7 +2517,7 @@ impl Ui {
                     let (w, h) = self.font.measure(l, 12.0 * scale);
                     out.push(DrawCmd::Text {
                         rect: Rect {
-                            x: rect.x + 5.0,
+                            x: rect.x + 3.0,
                             y: rect.y + 3.0,
                             w,
                             h,

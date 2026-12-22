@@ -197,9 +197,11 @@ fire_gun = ["Mouse:Left"]
     fn aim_moves_go_to_the_target_through_the_look_actions() {
         let mut world = World::new();
         world.spawn((Camera3d::default(), Transform3d::default()));
-        let mut at = Transform3d::default();
         // Un peu à droite et devant (-Z).
-        at.translation = glam::Vec3::new(1.0, 0.0, -10.0);
+        let at = Transform3d {
+            translation: glam::Vec3::new(1.0, 0.0, -10.0),
+            ..Transform3d::default()
+        };
         world.spawn((AimTarget::default(), at));
         let moves = [
             ("look_left".to_owned(), 0.0),

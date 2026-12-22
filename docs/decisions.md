@@ -1370,3 +1370,18 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Objets nouveaux | Jusqu'à 64 à la fois, ils entrent parmi les mobiles ; au-delà, le décor est refait avec eux ; un mobile immobile pendant 600 images rejoint le décor | Poser un objet ne coûte pas une reconstruction, charger une cellule n'encombre pas les mobiles |
 | Liste des modèles dans la fenêtre du jeu | L'image montrée prend la liste à la scène au lieu de la copier ; les images intermédiaires de la phase 122 la déplacent, puis elle est remise en place au bit près et rendue. Un numéro de révision empêche une liste plus ancienne de resservir | Sans cela, une scène de 100 000 objets immobiles était relue et recopiée à chaque image |
 | Champ de Lueur | Seule la boîte qui contient l'ancienne et la nouvelle place des objets changés est effacée puis réassemblée ; tout est refait au-delà de 256 changements, pour une image isolée, ou si le dernier assemblage a manqué de place | Résultat identique au bit près à une reconstruction complète (test `partial_updates_give_the_same_field_as_a_full_build`) |
+
+## Accessibilité complète (phase 165) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Lecteur d'écran | AccessKit (`accesskit`, `accesskit_winit`), nouvelle dépendance | Écrit en Rust, déjà utilisé par egui, et relié à Windows, macOS et Linux. Aucune brique non Rust ajoutée |
+| Mise en route | Le lecteur est servi dès que le système le demande ; aucun réglage | Une personne aveugle ne peut pas chercher une option qu'elle ne voit pas |
+| Nom d'un contrôle sans nom | Le texte qui le précède ; le titre d'un écran est son plus grand texte | Les jeux existants sont lisibles à l'oreille sans modification |
+| Aides aux commandes | Appliquées avant la lecture des actions ; les scripts ne changent pas | Tout jeu en profite, même s'il n'y a pas pensé |
+| Défauts | Toutes les aides sont coupées ; un jeu donne les siennes dans `[assist]` d'`input.toml`, puis le joueur choisit | Le jeu normal ne change pas |
+| Vitesse du jeu | 30 à 100 %, en solo seulement | En ligne, le serveur garde le même temps pour tous |
+| Flashs | Seuil WCAG 2.3.1 : plus de trois par seconde, sur une grande partie de l'image | Règle publique, celle des sites web |
+| Vérification | Elle signale et explique, sans bloquer le build | L'auteur garde la main |
+| Fond des textes `UiLabel` | Opacité 0,94 au lieu de 0,72 | À 0,72, un texte blanc devant un décor blanc tombait à 3,1 de contraste pour 4,5 demandés |
+| Reste à faire | Essai par une personne non-voyante sous Windows | Aucun test automatique ne le remplace ; la phase reste ouverte |

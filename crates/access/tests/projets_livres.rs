@@ -1,6 +1,8 @@
 //! Tout ce que le moteur livre (écrans, modèles de jeu, exemples) passe sa propre vérification
 //! d'accessibilité.
 
+#![allow(clippy::unwrap_used)]
+
 use std::path::{Path, PathBuf};
 
 fn assets_of(dir: &Path) -> Vec<PathBuf> {
