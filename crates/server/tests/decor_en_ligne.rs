@@ -511,6 +511,13 @@ const SERVER_ONLY: &[&str] = &[
     // Lèvres et visage capturés : rien ne les fait encore parler sur un serveur.
     "FaceCapture",
     "LipSync",
+    // Eau, gouttes et terrain creusé : envoyés par leur propre flux (`se_liquid::stream`).
+    "FlowField",
+    "LiquidDrops",
+    "LiquidFlow",
+    "LiquidGate",
+    "LiquidSource",
+    "TerrainWear",
 ];
 
 #[test]

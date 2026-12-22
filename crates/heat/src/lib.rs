@@ -15,6 +15,7 @@
 mod authoring;
 pub mod fire;
 mod grid;
+mod molten;
 pub mod room;
 pub mod solid;
 pub mod tank;
@@ -29,10 +30,10 @@ use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, FixedStep};
 use se_ecs::{
-    CloudCover, Environment, Heat, HeatSource, HeatState, LiquidTank, LivingSky, RealMaterial,
-    RoomAir, SmokeFire, Spray, SprayAgent, Transform3d,
+    CloudCover, Environment, Heat, HeatSource, HeatState, LiquidFlow, LiquidTank, LivingSky,
+    RealMaterial, RoomAir, SmokeFire, Spray, SprayAgent, Transform3d,
 };
-use se_liquid::LiquidReport;
+use se_liquid::{Basins, FlowField, LiquidReport};
 use se_matter::{AIR_OXYGEN, Library, STEFAN_BOLTZMANN, Thermal};
 use se_physics::{Collider3d, Physics3d, RayQuery3d};
 use se_sky::{SkyNow, Updrafts};
@@ -48,6 +49,7 @@ pub use fire::Emitter;
 pub use solid::Exposure;
 
 use fire::hotter;
+use molten::MoltenPools;
 use solid::{Around, Input, Source};
 
 /// Les échanges entre objets sont refaits tous les ce nombre de pas.
@@ -477,7 +479,7 @@ impl ActiveTank {
 
 /// Système exclusif : un pas de chaleur. Un monde où rien ne chauffe ne coûte rien.
 pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
-    if any.query(world).is_empty() {
+    if any.query(world).is_empty() && MoltenPools::of(world).is_none() {
         if world
             .get_resource::<HeatReport>()
             .is_some_and(|r| r.active > 0 || !r.problems.is_empty())
@@ -702,6 +704,18 @@ fn gather(
             }
         }
     }
+    // Un décor sans corps physique (poutre, clôture) qu'une crue recouvre s'éteint aussi.
+    if let Some(basins) = world.get_resource::<Basins>().filter(|b| !b.is_empty()) {
+        for a in out.iter_mut().filter(|a| a.around.submerged == 0.0) {
+            let block = &a.thing.block;
+            let half = block.half_height();
+            if let Some(water) = basins.surface_at(block.center) {
+                let low = (block.center.y - half).max(water.bed);
+                let deep = (water.surface - low) / (block.center.y + half - low).max(1e-4);
+                a.around.submerged = f64::from(deep.clamp(0.0, 1.0));
+            }
+        }
+    }
     out
 }
 
@@ -809,6 +823,7 @@ fn exchange_heat(
     // Objets chauds, pour le contact : boîte, découpage et température de chaque cellule.
     let warm: Vec<Warm> = solids.iter().map(Warm::of).collect();
     let sight = Sight::of(world);
+    let molten = MoltenPools::of(world);
     let known: HashMap<Entity, usize> = solids
         .iter()
         .enumerate()
@@ -835,11 +850,12 @@ fn exchange_heat(
                     && (w.block.center - block.center).length_squared() < reach * reach
             })
             .collect();
-        (near, touching)
+        let shore = molten.as_ref().and_then(|m| m.near(block));
+        (near, touching, shore)
     });
-    for (thing, (near, touching)) in things.iter().zip(found) {
+    for (thing, (near, touching, shore)) in things.iter().zip(found) {
         let index = known.get(&thing.block.entity).copied();
-        if index.is_none() && near.is_empty() && touching.is_empty() {
+        if index.is_none() && near.is_empty() && touching.is_empty() && shore.is_none() {
             continue;
         }
         let Ok(thermal) = cache.thermal(&thing.material) else {
@@ -851,6 +867,7 @@ fn exchange_heat(
             .iter()
             .map(|e| e.entity == thing.block.entity || sight.clear(world, e, &thing.block))
             .collect();
+        let lit = shore.is_some_and(|s| sight.clear(world, &s.emitter(), &thing.block));
         let mut wakes = false;
         let exposures: Vec<Exposure> = grid
             .sides()
@@ -858,6 +875,13 @@ fn exchange_heat(
                 let mut out = Exposure::default();
                 let point = thing.block.world(grid.side_center(side));
                 let normal = thing.block.rotation * side.normal();
+                if let (Some(molten), Some(shore)) = (&molten, &shore) {
+                    molten.heat(shore, lit, point, normal, &mut out);
+                    if out.immersed {
+                        wakes = true;
+                        return out;
+                    }
+                }
                 for (e, seen) in near.iter().zip(&seen) {
                     if e.entity == thing.block.entity {
                         // Ses propres flammes lèchent ce qui est au-dessus du foyer.
@@ -1356,7 +1380,7 @@ fn finish(
     }
 }
 
-/// Un glaçon qui finit de fondre dans une cuve la remplit.
+/// Un glaçon qui finit de fondre remplit la cuve ou grossit l'eau qui coule où il flotte.
 fn pour(world: &mut World, a: &Active) {
     if a.thermal.id != "ice" {
         return;
@@ -1367,14 +1391,30 @@ fn pour(world: &mut World, a: &Active) {
             .find(|b| b.id.is_some() && b.id == a.thing.id)
             .and_then(|b| b.inside)
     });
+    let volume = a.thermal.density * a.grid.volume() * a.grid.len() as f64 / 998.0;
     let Some(entity) = inside.and_then(|id| se_ecs::find_entity(world, id)) else {
+        melt_into_flow(world, a.thing.block.center, volume);
         return;
     };
-    let volume = a.thermal.density * a.grid.volume() * a.grid.len() as f64 / 998.0;
+    if world.get::<LiquidFlow>(entity).is_some() {
+        melt_into_flow(world, a.thing.block.center, volume);
+        return;
+    }
     if let Some(mut tank) = world.get_mut::<LiquidTank>(entity)
         && let Some(water) = tank.layers.iter_mut().find(|l| l.liquid == "water")
     {
         water.volume += volume;
+    }
+}
+
+fn melt_into_flow(world: &mut World, at: Vec3, volume: f64) {
+    let mut flows = world.query::<(&LiquidFlow, &mut FlowField)>();
+    for (flow, mut field) in flows.iter_mut(world) {
+        let fresh = matches!(flow.liquid.as_str(), "water" | "seawater");
+        if fresh && field.sample(at).is_some_and(|s| at.y >= s.bed) {
+            field.pour(at, 0.0, volume);
+            return;
+        }
     }
 }
 

@@ -35,6 +35,14 @@ pub struct Block {
 }
 
 impl Block {
+    /// Demi-hauteur, une fois l'objet tourné (m).
+    #[must_use]
+    pub fn half_height(&self) -> f32 {
+        (0..3)
+            .map(|i| (self.rotation * (Vec3::AXES[i] * self.half[i])).y.abs())
+            .sum()
+    }
+
     /// Boîte d'un objet ; sans collision, un cube de la taille de son échelle.
     #[must_use]
     pub fn new(entity: Entity, t: &Transform3d, collider: Option<&Collider3d>) -> Self {

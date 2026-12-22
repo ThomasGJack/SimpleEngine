@@ -176,7 +176,10 @@ pub(crate) fn look(world: &mut World, cache: &mut Cache) {
             .then(|| pool(world, cache, *feet + Vec3::Y * 0.3))
             .flatten();
         if let Some((index, ..)) = swims {
-            let sources = wet.iter().filter(|(i, ..)| *i == index);
+            let basins = world.get_resource::<Basins>();
+            let sources = wet.iter().filter(|(i, _, at, _)| {
+                *i == index && basins.is_some_and(|b| b.joined(index, *feet, *at))
+            });
             for (_, live, at, resistivity) in sources {
                 let distance = body
                     .iter()

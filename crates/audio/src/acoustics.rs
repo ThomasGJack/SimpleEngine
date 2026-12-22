@@ -234,7 +234,7 @@ pub struct WaterVolume {
 }
 
 impl WaterVolume {
-    fn contains(&self, p: Vec3) -> bool {
+    pub(crate) fn contains(&self, p: Vec3) -> bool {
         p.y < self.center.y
             && (p.x - self.center.x).abs() <= self.half.x
             && (p.z - self.center.z).abs() <= self.half.y
