@@ -43,6 +43,7 @@ pub mod replication;
 pub mod server;
 #[cfg(feature = "native")]
 pub mod snapshot;
+pub mod tilt;
 pub mod walk;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};

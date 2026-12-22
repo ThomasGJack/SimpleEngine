@@ -556,6 +556,9 @@ impl GameServer {
             p.commit(&changed);
         }
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        self.net.send_tilts(&self.engine.world, |world, entity| {
+            world.get::<se_vehicle::Vehicle>(entity).is_some()
+        });
         world_sounds::send(
             &mut self.world_sounds,
             &mut self.net,

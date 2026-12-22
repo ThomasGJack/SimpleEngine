@@ -1338,6 +1338,16 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
 
+## Voir en ligne ce que contient la scène
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Composants d'affichage et de son | Liste explicite `SHOWN` (`crates/server/src/shown.rs`), envoyée par défaut | Un débutant pose une lampe et s'attend à la voir en ligne ; la règle « rien ne part par accident » est gardée |
+| Caméra, heure et météo 3D | Hors de la liste | Chaque client suit son joueur ; `Environment` a déjà son message |
+| Grands objets | Rayon déduit de la taille, de la portée de la lampe ou du son ; réglages de scène, soleil et terrain connus partout ; `NetReach` pour choisir | Une zone d'intérêt en cellules ne connaît que le centre d'un objet |
+| Hors de portée des instantanés (250 m) | Pose exacte de l'apparition, puis de chaque arrêt | Une position sur 16 bits n'y tient pas |
+| Rotation complète et taille | Trame à part, seulement pendant le changement, un quart du débit au plus ; véhicules exclus | Un joueur debout n'a besoin que du lacet : les instantanés restent aussi petits |
+
 ## Fluide sur mauvaise connexion (phase 140)
 
 | Sujet | Décision | Pourquoi |

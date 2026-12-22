@@ -231,3 +231,92 @@ fn a_big_ground_and_the_sun_stay_when_the_player_walks_away() {
         ground(&mut online)
     );
 }
+
+/// Une caisse qui bascule, un rotor posé debout et un ballon qui gonfle : le joueur voit la même
+/// chose que le serveur, avec le léger retard d'affichage habituel.
+#[test]
+fn a_tipping_crate_and_a_growing_ball_are_seen_as_they_are() {
+    let mut online = Online::start(
+        "bascule",
+        &[
+            at(
+                3.0,
+                json!({"Name": "caisse", "Model3d": {"model": "@cube"}}),
+            ),
+            at(
+                6.0,
+                json!({"Name": "ballon", "Model3d": {"model": "@sphere"}}),
+            ),
+        ],
+    );
+    let pose = |engine: &mut se_core::Engine, name: &str| {
+        let world = &mut engine.world;
+        world
+            .query::<(&se_ecs::Name, &Transform3d)>()
+            .iter(world)
+            .find(|(n, _)| n.0 == name)
+            .map(|(_, t)| *t)
+    };
+    assert!(online.until(10, |o| pose(&mut o.player.engine, "ballon").is_some()));
+    online.until(1, |_| false);
+    // Un tour complet autour de X en deux secondes, à la verticale comprise.
+    let mut truth: Vec<(f64, Transform3d)> = Vec::new();
+    let (mut worst, mut seen) = (0.0f32, 0);
+    let first = online.game.net.tick();
+    online.until(3, |o| {
+        let tick = o.game.net.tick();
+        if truth.last().is_none_or(|(t, _)| *t < f64::from(tick)) {
+            if let Some(t) = pose(&mut o.game.engine, "caisse") {
+                truth.push((f64::from(tick), t));
+            }
+            let turned = (tick - first).min(40) as f32;
+            let world = &mut o.game.engine.world;
+            for (name, mut t) in world
+                .query::<(&se_ecs::Name, &mut Transform3d)>()
+                .iter_mut(world)
+            {
+                match name.0.as_str() {
+                    "caisse" => {
+                        let q = glam::Quat::from_rotation_x((turned * 9.0).to_radians());
+                        let (y, x, z) = q.to_euler(glam::EulerRot::YXZ);
+                        t.rotation = Vec3::new(x, y, z) * 180.0 / std::f32::consts::PI;
+                    }
+                    "ballon" => t.scale = Vec3::splat(1.0 + turned / 20.0),
+                    _ => {}
+                }
+            }
+        }
+        let (Some(at), Some(shown)) = (
+            o.player.net.display_tick(),
+            pose(&mut o.player.engine, "caisse"),
+        ) else {
+            return false;
+        };
+        let after = truth.partition_point(|(t, _)| *t <= at);
+        if let (Some((a, from)), Some((_, to))) =
+            (after.checked_sub(1).map(|i| truth[i]), truth.get(after))
+        {
+            let right = from.quat().slerp(to.quat(), (at - a) as f32);
+            worst = worst.max(right.angle_between(shown.quat()).to_degrees());
+            seen += 1;
+        }
+        false
+    });
+    println!("bascule : écart {worst:.2}° au pire sur {seen} images");
+    assert!(
+        seen > 100 && worst < 3.0,
+        "écart {worst}° sur {seen} images"
+    );
+    let ball = pose(&mut online.player.engine, "ballon").unwrap();
+    assert!((ball.scale.x - 3.0).abs() < 1e-3, "{ball:?}");
+    // Au repos depuis longtemps : la pose exacte, sans trame.
+    online.until(2, |_| false);
+    let (right, shown) = (
+        pose(&mut online.game.engine, "caisse").unwrap(),
+        pose(&mut online.player.engine, "caisse").unwrap(),
+    );
+    assert!(
+        right.quat().angle_between(shown.quat()) < 0.01,
+        "{right:?} / {shown:?}"
+    );
+}

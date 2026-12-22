@@ -1297,6 +1297,8 @@ struct NetApp {
     /// Reprise après une perte du GPU (phase 120).
     gpu: GpuRecovery,
     textures: SceneTextures,
+    /// Rendu 2D avancé (tuiles, lumières, météo), créé quand la scène en a besoin.
+    lit2d: Option<(se_render2d::Renderer2d, crate::view2d::Scene2d)>,
     models: SceneModels,
     update_screen: UpdateScreen,
     audio: Option<se_audio::AudioEngine>,
@@ -1580,6 +1582,7 @@ impl NetApp {
             GpuState::Ready => {}
             GpuState::Restored => {
                 self.shown = None;
+                self.lit2d = None;
                 self.textures.gpu_lost();
                 self.models.gpu_lost();
                 self.hud.gpu_lost();
@@ -1627,6 +1630,7 @@ impl NetApp {
         };
         let epoch = self.epoch;
         let (mut last, mut drawn_at) = (self.last_drawn, self.drawn_at);
+        let mut lit2d = self.lit2d.take();
         let (quit, images) = run_beside(
             last + gap,
             gap,
@@ -1634,7 +1638,8 @@ impl NetApp {
             |at| {
                 let position = display_position(epoch, at, lag).max(drawn_at);
                 let dt = at.duration_since(last).as_secs_f32();
-                let status = shown.draw(&mut renderer, None, position, dt);
+                let lit = lit2d.as_mut().map(|(r2d, _)| r2d);
+                let status = shown.draw(&mut renderer, lit, position, dt);
                 let drawn = matches!(status, Ok(FrameStatus::Presented));
                 if drawn {
                     (last, drawn_at) = (at, position);
@@ -1643,6 +1648,7 @@ impl NetApp {
             },
         );
         self.renderer = Some(renderer);
+        self.lit2d = lit2d;
         self.shown = Some(shown);
         for at in &images {
             self.count_image(*at);
@@ -1796,17 +1802,6 @@ impl NetApp {
             self.finish_frame(event_loop);
             return Ok(());
         }
-        let mut load = |path: &Path| {
-            let img = crate::view::load_image(path)?;
-            let size = (img.width(), img.height());
-            renderer.load_texture(&img).map(|id| (id, size))
-        };
-        let content = collect_sprites(
-            &mut self.session.engine.world,
-            1.0,
-            &mut self.textures,
-            &mut load,
-        )?;
         let size = renderer.size();
         let mut sprites = self.hud.sprites(&labels, renderer, &self.camera, size)?;
         sprites.extend(self.net_graph.sprites(
@@ -1838,6 +1833,32 @@ impl NetApp {
                 .chat
                 .sprites(renderer, &self.camera, size, &position_of)?,
         );
+        if crate::view2d::has_advanced_2d(&mut self.session.engine.world) {
+            let content = self.collect_lit_2d()?;
+            let picture = Picture::Lit {
+                now: View2dState {
+                    content,
+                    camera: self.camera,
+                    views: Vec::new(),
+                },
+                next: None,
+            };
+            // La scène est éclairée ; l'interface, posée par-dessus, ne l'est pas.
+            self.show(picture, Some((self.camera, sprites)), now)?;
+            self.finish_frame(event_loop);
+            return Ok(());
+        }
+        let mut load = |path: &Path| {
+            let img = crate::view::load_image(path)?;
+            let size = (img.width(), img.height());
+            renderer.load_texture(&img).map(|id| (id, size))
+        };
+        let content = collect_sprites(
+            &mut self.session.engine.world,
+            1.0,
+            &mut self.textures,
+            &mut load,
+        )?;
         let picture = Picture::Sprites {
             now: View2dState {
                 content,
@@ -1850,6 +1871,23 @@ impl NetApp {
         self.show(picture, None, now)?;
         self.finish_frame(event_loop);
         Ok(())
+    }
+
+    /// Relève une scène 2D avancée (tuiles, lumières, météo), comme en solo.
+    fn collect_lit_2d(&mut self) -> Result<crate::view2d::World2d> {
+        let renderer = self.renderer.as_ref().context("fenêtre fermée")?;
+        let options = &self.session.options;
+        let (r2d, scene) = self.lit2d.get_or_insert_with(|| {
+            let mut r2d = se_render2d::Renderer2d::new(renderer.gpu(), renderer.format());
+            r2d.set_default_filter(options.filter);
+            (r2d, crate::view2d::Scene2d::new(options.assets.clone()))
+        });
+        // L'heure du serveur : la même pluie chez tous les joueurs.
+        let net = &self.session.net;
+        let time = net.display_tick().unwrap_or_default() / net.tick_rate();
+        let engine = &mut self.session.engine;
+        let (world, registry) = (&mut engine.world, &engine.registry);
+        scene.collect(world, registry, 1.0, time, r2d, renderer.gpu())
     }
 
     /// Montre le nouvel état `picture`, reçu à `now`. Logique courte : dessiné tout de suite,
@@ -1896,7 +1934,8 @@ impl NetApp {
             return Ok(());
         };
         let dt = at.saturating_duration_since(self.last_drawn).as_secs_f32();
-        shown.draw(renderer, None, position, dt)?;
+        let lit = self.lit2d.as_mut().map(|(r2d, _)| r2d);
+        shown.draw(renderer, lit, position, dt)?;
         (self.last_drawn, self.drawn_at) = (at, position);
         if let Picture::Scene3d(frame) = &shown.picture {
             view3d::publish_window(
@@ -2097,6 +2136,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
         hud: Hud::new(assets.clone()),
         textures: SceneTextures::new(assets.clone()),
+        lit2d: None,
         models: SceneModels::new(assets),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
         pressed: HashSet::new(),

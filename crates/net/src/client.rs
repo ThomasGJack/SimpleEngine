@@ -41,6 +41,7 @@ use crate::protocol::{
 };
 use crate::replication::{MOVE_LOCK, TRANSFORM};
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
+use crate::tilt::{self, Tilt, TiltBuffer};
 use crate::walk::{ClientWalker, Ride, RideView, WalkState};
 
 /// Vitesse de résorption d'un écart de prédiction (fraction par seconde, exponentielle).
@@ -216,6 +217,8 @@ pub struct RemoteEntity {
     last: Option<SnapshotEntity>,
     /// Phase 110 : placement affiché dans le repère du parent.
     follow: Option<Follow>,
+    /// Objet qui penche ou change de taille ([`crate::tilt`]).
+    tilt: TiltBuffer,
 }
 
 /// Entité attachée : passage progressif d'un placement local au suivant.
@@ -1134,11 +1137,35 @@ impl NetClient {
         let [crate::protocol::KIND_MODULE_DOWN, kind, payload @ ..] = bytes else {
             return false;
         };
+        if *kind == tilt::TILT_FRAME {
+            self.read_tilts(payload);
+            return true;
+        }
         // Un programme qui ne lit pas cette sorte ne doit pas remplir la mémoire.
         if self.frames.len() < MAX_WAITING_FRAMES {
             self.frames.push((*kind, payload.to_vec()));
         }
         true
+    }
+
+    /// Orientations complètes d'objets qui penchent.
+    fn read_tilts(&mut self, payload: &[u8]) {
+        let (tick, tilts) = match tilt::decode(payload) {
+            Ok(read) => read,
+            Err(e) => {
+                eprintln!("réseau : {e}");
+                return;
+            }
+        };
+        let tick = f64::from(tick) + self.tick_offset as f64;
+        for (net_id, tilt) in tilts {
+            // Objet pas encore apparu : sa pose exacte viendra avec lui.
+            let Some(entity) = self.entities.get_mut(&net_id) else {
+                continue;
+            };
+            let before = transform3d_of(&entity.components).map(|t| Tilt::of(&t));
+            entity.tilt.push(tick, tilt, before);
+        }
     }
 
     fn on_reliable(&mut self, bytes: &[u8]) {
@@ -1242,6 +1269,7 @@ impl NetClient {
                         rest,
                         last: None,
                         follow: None,
+                        tilt: TiltBuffer::default(),
                     },
                 );
             }
@@ -1754,6 +1782,7 @@ impl NetClient {
             world.get_entity(*entity).is_ok()
         });
         let ids: Vec<u32> = self.entities.keys().copied().collect();
+        let tick = self.render_tick();
         for net_id in ids {
             let display = self.display_pose(net_id);
             let Some(remote) = self.entities.get(&net_id) else {
@@ -1813,7 +1842,14 @@ impl NetClient {
             if let Some(pose) = display.filter(|_| !follows) {
                 match transform3d_of(&remote.components) {
                     Some(base) => {
-                        entity_mut.insert(from_plane(&base, &pose.transform, pose.height));
+                        let mut shown = from_plane(&base, &pose.transform, pose.height);
+                        if let Some(tilt) = tick
+                            .filter(|tick| !remote.tilt.is_over(*tick))
+                            .and_then(|tick| remote.tilt.sample(tick))
+                        {
+                            tilt.apply(&mut shown);
+                        }
+                        entity_mut.insert(shown);
                     }
                     None => {
                         entity_mut.insert(pose.transform);

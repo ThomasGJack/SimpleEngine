@@ -67,6 +67,7 @@ use crate::protocol::{
     connection_config, decode_json, encode_json, entry_size_for, quantize_angle, quantize_coord,
 };
 use crate::replication::ReplicationRegistry;
+use crate::tilt::{self, Tilt};
 use crate::walk::{ServerWalker, WalkMove, WalkState};
 use crate::{NetError, ServerConfig};
 
@@ -124,6 +125,8 @@ const REFRESH_TICKS: u32 = 40;
 /// `COMPONENT_CHECK_TICKS` (étalé selon l'identifiant) : une couleur changée arrive en
 /// 200 ms au plus, sans sérialiser 1000 entités à chaque tick.
 const COMPONENT_CHECK_TICKS: u32 = 4;
+/// Octets d'un objet dans une trame d'orientations, en moyenne.
+const TILT_BYTES: usize = 7;
 /// Ticks sans déplacement avant qu'un avatar 3D passe « immobile » (200 ms à 20 Hz).
 pub const MOVING_HOLD_TICKS: u8 = 4;
 /// Surcoût estimé par paquet (UDP + IP + `netcode` + `renet2`), pour les mesures de débit.
@@ -471,6 +474,10 @@ struct Tracked {
     still_ticks: u8,
     /// A tourné pendant ce tick.
     turning: bool,
+    /// Dernière rotation complète et taille, pour un objet 3D.
+    tilt: Option<(Vec3, Vec3)>,
+    /// Penche ou change de taille : ticks depuis le dernier changement. `None` : jamais.
+    tilting: Option<u8>,
     /// État quantifié absolu (comparaison pour le delta).
     key: StateKey,
     /// Cellule de la grille AOI.
@@ -1164,6 +1171,72 @@ impl NetServer {
         self.viewers
             .get(&viewer)
             .is_some_and(|v| v.known.contains_key(&net_id))
+    }
+
+    /// Envoie la rotation complète et la taille des objets 3D qui penchent, tombent ou changent
+    /// de taille. À suivre de [`NetServer::flush`]. `skip` : objets dont un module envoie déjà
+    /// la pose (véhicules).
+    pub fn send_tilts(&mut self, world: &World, skip: impl Fn(&World, Entity) -> bool) {
+        let mut moving: Vec<(u32, Vec2, u32, Tilt)> = Vec::new();
+        for (net_id, t) in &mut self.tracked {
+            let Some(pose) = world.get::<Transform3d>(t.entity) else {
+                continue;
+            };
+            // Le lacet seul voyage déjà dans les instantanés.
+            let now = (Vec3::new(pose.rotation.x, 0.0, pose.rotation.z), pose.scale);
+            let changed = t.tilt.is_some_and(|old| old != now);
+            t.tilt = Some(now);
+            if changed {
+                let free = !self.links.parent.contains_key(net_id)
+                    && !self.viewers.contains_key(net_id)
+                    && !skip(world, t.entity);
+                if free {
+                    t.tilting = Some(0);
+                }
+            } else if let Some(age) = &mut t.tilting {
+                *age = age.saturating_add(1);
+            }
+            // Quelques envois de plus à l'arrêt : une perte ne laisse pas l'objet de travers.
+            if t.tilting.is_some_and(|age| age < MOVING_HOLD_TICKS) {
+                moving.push((*net_id, t.position, t.layer, Tilt::of(pose)));
+            }
+        }
+        if moving.is_empty() {
+            return;
+        }
+        let tick = self.tick;
+        let viewers: Vec<u32> = self.viewers.keys().copied().collect();
+        for id in viewers {
+            let (Some(viewer), Some(me)) = (self.viewers.get(&id), self.tracked.get(&id)) else {
+                continue;
+            };
+            // Un quart du débit au plus, les plus proches d'abord ; les autres un tick sur deux
+            // ou moins, selon la place.
+            let share = f64::from(viewer.budget.bytes_per_sec) * 0.25 / self.config.tick_rate;
+            let room = ((share as usize).saturating_sub(PACKET_OVERHEAD) / TILT_BYTES)
+                .clamp(1, tilt::MAX_PER_FRAME);
+            let mut seen: Vec<(f32, u32, Tilt)> = moving
+                .iter()
+                .filter(|(net_id, _, layer, _)| {
+                    *layer == me.layer && viewer.known.contains_key(net_id)
+                })
+                .map(|(net_id, at, _, tilt)| (at.distance_squared(me.position), *net_id, *tilt))
+                .collect();
+            seen.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            if seen.len() > room {
+                let near = room / 2;
+                let far = seen.len() - near;
+                // Le reste passe à tour de rôle.
+                let turn = (tick as usize).wrapping_mul(room - near) % far;
+                seen[near..].rotate_left(turn);
+                seen.truncate(room);
+            }
+            if seen.is_empty() {
+                continue;
+            }
+            let objects: Vec<(u32, Tilt)> = seen.into_iter().map(|(_, id, t)| (id, t)).collect();
+            self.send_frame(id, false, tilt::TILT_FRAME, &tilt::encode(tick, &objects));
+        }
     }
 
     /// Phase 119 : envoie une trame binaire de module au joueur `viewer`, comptée dans son
@@ -2782,6 +2855,8 @@ impl NetServer {
                             height,
                             flags: avatar_flag,
                             still_ticks: MOVING_HOLD_TICKS,
+                            tilt: None,
+                            tilting: None,
                             turning: false,
                             key,
                             cell,
@@ -2830,8 +2905,11 @@ impl NetServer {
             if ["Collider3d", "Collider"]
                 .iter()
                 .any(|name| current.contains_key(*name))
+                || tracked.tilting.is_some()
             {
-                let resting = tracked.still_ticks >= MOVING_HOLD_TICKS && !tracked.turning;
+                let resting = tracked.still_ticks >= MOVING_HOLD_TICKS
+                    && !tracked.turning
+                    && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
                 for name in ["Transform3d", "Transform"] {
                     let pose = if resting || first {
                         registry.get(world, tracked.entity, name).ok().flatten()
