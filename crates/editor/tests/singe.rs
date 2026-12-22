@@ -159,6 +159,9 @@ fn random_gestures_never_break_the_editor() {
         let mut state = EditorState::new(dir.join("brouillon"), dir.join("mcp.toml")).unwrap();
         state.recent_file = dir.join("projets.json");
         let template = ["plateforme-2d", "collecte-3d"][rng.below(2)];
+        // Sans carte graphique, un projet 3D est dix fois plus lent à essayer.
+        let chosen = std::env::var("SE_SINGE_MODELE");
+        let template = chosen.as_deref().unwrap_or(template);
         state.create_project("Singe", &dir, template).unwrap();
         let mut editor = Box::new(HeadlessEditor::new(state, (1280, 800)).unwrap());
         editor.ui.welcome.set_parent(&dir);
