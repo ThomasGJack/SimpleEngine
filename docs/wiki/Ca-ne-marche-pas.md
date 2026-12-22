@@ -73,7 +73,7 @@ Dans une machine virtuelle ou par bureau à distance, la carte graphique n'est s
 
 ### Mon objet ne bouge pas quand je clique sur Play
 
-1. Regarde la **Console** : une erreur de script y apparaît en rouge, avec le fichier et la ligne.
+1. Regarde le panneau **Messages** : une erreur de script y apparaît en rouge, avec le fichier et la ligne.
 2. Sélectionne l'objet : a-t-il un composant **Script** ? Le fichier indiqué existe-t-il dans `assets/scripts` ?
 3. As-tu enregistré le script ? Le bouton **Enregistrer le script** est gris quand tout est enregistré.
 
@@ -84,15 +84,15 @@ Dans une machine virtuelle ou par bureau à distance, la carte graphique n'est s
 
 ### « attempt to index nil »
 
-Le script lit quelque chose qui n'existe pas : un objet qui porte un autre nom, ou un composant absent. Vérifie le nom dans la **Hiérarchie**, accents compris, puis la ligne indiquée par la console.
+Le script lit quelque chose qui n'existe pas : un objet qui porte un autre nom, ou un composant absent. Vérifie le nom dans le panneau **Objets**, accents compris, puis la ligne indiquée par la console.
 
 ### Mes changements ont disparu après Stop
 
-C'est normal : **Stop** remet la scène d'avant **Play**. Fais tes changements quand le jeu est arrêté.
+C'est normal : **Arrêter** remet la scène d'avant **Jouer**. Fais tes changements quand le jeu est arrêté.
 
 ### Ctrl+S n'enregistre pas la scène
 
-L'enregistrement est refusé pendant que le jeu tourne ou qu'il est en pause. Clique sur **Stop**, puis recommence.
+L'enregistrement est refusé pendant que le jeu tourne ou qu'il est en pause. Clique sur **Arrêter**, puis recommence.
 
 ### L'éditeur s'est fermé avant que j'enregistre
 
@@ -120,13 +120,13 @@ Le détail pour chaque assistant est dans [Connecter une IA](Connecter-une-IA).
 
 ## Le build
 
-Le résultat de **Build** s'affiche dans la **Console**.
+Le résultat de **Exporter → Jeu pour ordinateur** s'affiche dans le panneau **Messages**.
 
 | Message | Solution |
 |---|---|
 | « scène de départ introuvable » | Ouvre la bonne scène, puis menu **Fichier**, **Définir comme scène de départ** |
 | « runtime du jeu introuvable » | Ouvre **SimpleEngine Setup** et clique sur **Réparer** |
-| Accès refusé, ou fichier utilisé | Ferme le jeu compilé, puis relance **Build** |
+| Accès refusé, ou fichier utilisé | Ferme le jeu compilé, puis relance **Exporter → Jeu pour ordinateur** |
 | « lancement de cargo impossible » | L'éditeur a besoin de Rust pour fabriquer le jeu. Installe les outils de [Compiler depuis les sources](Compiler-depuis-les-sources). La version 0.1.0 installée ne sait pas encore s'en passer |
 
 Avec un éditeur compilé depuis les sources, le premier build est long : le bouton affiche « Build… » tant qu'il travaille.
@@ -135,7 +135,7 @@ Avec un éditeur compilé depuis les sources, le premier build est long : le bou
 
 - **Personne ne peut rejoindre** : la fenêtre du serveur doit rester ouverte, et l'adresse dans `multijoueur.toml` doit être celle de l'ordinateur qui l'héberge. Le serveur l'affiche au démarrage, à la ligne « à donner aux joueurs du même réseau ».
 - **Ça marche chez moi, pas sur un autre ordinateur** : autorise le serveur dans le pare-feu Windows. Par Internet, il faut aussi ouvrir le port UDP du serveur sur la box (5000 dans le modèle Arène multijoueur), ou louer un serveur.
-- **« Ton jeu n'est plus à jour » ou « Le serveur n'est pas encore à jour »** : le jeu et le serveur viennent de deux versions différentes du moteur. Relance **Build** et redistribue les deux.
+- **« Ton jeu n'est plus à jour » ou « Le serveur n'est pas encore à jour »** : le jeu et le serveur viennent de deux versions différentes du moteur. Relance **Exporter → Jeu pour ordinateur** et redistribue les deux.
 
 ## Demander de l'aide
 

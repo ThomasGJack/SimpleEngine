@@ -84,7 +84,7 @@ impl Viewer<'_> {
             }
             let problem = all.and_then(|s| s.problems().find(|(e, _)| *e == entity));
             if let Some((_, text)) = problem {
-                ui.label(RichText::new(text).color(color::MUTED));
+                ui.label(RichText::new(text).color(color::muted()));
             }
             let mut load = part.load;
             let mut rebar = part.rebar * 100.0;

@@ -145,7 +145,7 @@ Tu n'as rien à activer pour un monde de plus de 100 km : à cette distance, les
 wind.set({ beaufort = 7, from = "ouest", ground = "plaine" })
 ```
 
-`wind_source` crée un ventilateur, un rotor d'hélicoptère ou une tornade. `wind_cloth` crée un drapeau ou un rideau. Dans l'éditeur, le menu **Autre** propose **Ventilateur**, **Tornade** et **Drapeau**.
+`wind_source` crée un ventilateur, un rotor d'hélicoptère ou une tornade. `wind_cloth` crée un drapeau ou un rideau. Dans l'éditeur, le menu **Autres** propose **Ventilateur**, **Tornade** et **Drapeau**.
 Les cheveux et les jupes flottent aussi, et une personne tombe au-delà de 34 m/s.
 
 ## Limites

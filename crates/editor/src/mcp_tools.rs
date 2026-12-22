@@ -28,7 +28,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "stop",
-            description: "Arrête la simulation et restaure la scène d'avant Play/run (IDs compris), comme le bouton Stop de l'éditeur.",
+            description: "Arrête la simulation et restaure la scène d'avant Play/run (IDs compris), comme le bouton Arrêter de l'éditeur.",
             schema: object(json!({})),
             permission: Permission::Run,
         },
@@ -1267,7 +1267,7 @@ mod tests {
         };
         let parts = run(
             json!({ "project": "plateforme-2d", "empty_scene": true, "steps": [
-            { "click": "+ Entité" },
+            { "click": "Ajouter" },
             { "expect": { "entities": 1, "selected": "carré" } },
             { "key": "Ctrl+Z" },
             { "expect": { "entities": 1 } }

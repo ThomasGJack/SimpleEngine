@@ -192,6 +192,13 @@ fn a_crash_bends_the_drawn_car_and_a_repair_undoes_it() {
     s.step(20);
     let view = ([-3.5, 2.6, -8.0], [0.0, 0.3, 0.0]);
     let whole = s.shot("1_intactes", view.0, view.1);
+    // Une voiture immobile ne s'enfonce pas d'une image à l'autre.
+    for _ in 0..30 {
+        s.shot("1_intactes", view.0, view.1);
+    }
+    let later = s.shot("1_intactes", view.0, view.1);
+    let sunk = change(&whole, &later);
+    assert!(sunk < 0.002, "voitures déplacées : {sunk}");
     for (id, blow) in ids.iter().zip([
         json!({ "side": "front", "speed_kmh": 60 }),
         json!({ "side": "front", "speed_kmh": 45, "width": 0.3 }),

@@ -3,6 +3,8 @@
   "description": "Ouvrir chaque panneau, la palette d'aide et les paramètres, sans erreur.",
   "project": "plateforme-2d",
   "steps": [
+    {"click": "Complet"},
+    {"wait": 2},
     {"click": "Pixel art"},
     {"wait": 2},
     {"click": "Cinématique"},
@@ -27,23 +29,23 @@
     {"wait": 2},
     {"click": "Mods"},
     {"wait": 2},
-    {"click": "Viewport"},
+    {"click": "Scène"},
     {"wait": 2},
     {"click": "Journal IA"},
     {"wait": 2},
-    {"click": "Assets"},
+    {"click": "Fichiers"},
     {"wait": 2},
     {"click": "Git"},
     {"wait": 2},
     {"click": "Profileur"},
     {"wait": 2},
-    {"click": "Console"},
+    {"click": "Messages"},
     {"wait": 2},
     {"key": "F1"},
     {"expect": {"widget": "Outil Sélection"}},
     {"key": "F1"},
     {"click": "Paramètres"},
     {"click": "IA (MCP)…"},
-    {"expect": {"widget": "CLIENTS AUTORISÉS"}}
+    {"expect": {"widget": "Clients autorisés"}}
   ]
 }

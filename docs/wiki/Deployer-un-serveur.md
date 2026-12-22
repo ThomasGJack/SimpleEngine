@@ -17,7 +17,7 @@ Toutes ces méthodes, sauf la première, demandent les [sources du moteur](Compi
 
 ## Le plus simple : le dossier du build
 
-1. Dans l'éditeur, clique sur **Build**. Pour un jeu en ligne, le résultat contient `game/`, à donner aux joueurs, et `serveur/`.
+1. Dans l'éditeur, clique sur **Exporter → Jeu pour ordinateur**. Pour un jeu en ligne, le résultat contient `game/`, à donner aux joueurs, et `serveur/`.
 2. Copie `serveur/` sur la machine qui accueille la partie.
 3. Ouvre `Lancer le serveur.bat` sous Windows, ou `lancer-serveur.sh` sous Linux et macOS.
 4. Écris l'adresse de cette machine dans `game/multijoueur.toml` avant de distribuer le jeu.

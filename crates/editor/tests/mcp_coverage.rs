@@ -16,6 +16,9 @@ const MARKERS: &[&str] = &[
     ".small_button(\"",
     "Button::new(\"",
     "accent_button(ui, \"",
+    "icon_text_button(ui, ",
+    "icon_button(ui, ",
+    "primary_button(ui, ",
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -40,7 +43,15 @@ fn discovered_buttons() -> Vec<(String, String)> {
         let name = file.strip_prefix(&src).unwrap().display().to_string();
         for marker in MARKERS {
             for (pos, _) in text.match_indices(marker) {
-                let rest = &text[pos + marker.len()..];
+                let mut rest = &text[pos + marker.len()..];
+                if !marker.ends_with('"') {
+                    // Bouton à icône : le libellé suit l'icône, s'il est écrit en toutes lettres.
+                    let line = &rest[..rest.find([';', '\n']).unwrap_or(rest.len())];
+                    let Some(start) = line.find('"') else {
+                        continue;
+                    };
+                    rest = &rest[start + 1..];
+                }
                 if let Some(end) = rest.find('"') {
                     found.push((rest[..end].to_owned(), name.clone()));
                 }

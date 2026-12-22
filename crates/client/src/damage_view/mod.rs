@@ -81,7 +81,6 @@ impl Look {
 
 /// Modèles de la scène, vus d'ici.
 pub(crate) struct Seen<'a> {
-    pub(crate) by_path: &'a HashMap<String, ModelId>,
     pub(crate) asset_root: &'a Path,
     pub(crate) kept: &'a mut ModelCache,
 }
@@ -227,6 +226,11 @@ impl CarViews {
                 Some((vehicle, seen.kept.place(rider, &scene.entities)?, aboard))
             })
             .collect();
+        for place in (rows.iter().map(|r| r.place)).chain(riders.iter().map(|r| r.1)) {
+            if let Some(was) = scene.instances.get(place) {
+                seen.kept.will_change(place, *was);
+            }
+        }
         let mut rolling = 0;
         let mut fires = 0;
         for row in rows {
@@ -314,11 +318,6 @@ impl CarViews {
         ) else {
             return;
         };
-        let whole_id = seen.by_path.get(&model.model).copied();
-        // L'image précédente a pu laisser une autre forme à cette place.
-        if let (Some(id), Some(slot)) = (whole_id, scene.instances.get_mut(row.place)) {
-            slot.model = id;
-        }
         let damage = world
             .get::<VehicleDamage>(row.entity)
             .filter(|d| !d.is_none());

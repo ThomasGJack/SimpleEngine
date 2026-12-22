@@ -39,16 +39,19 @@ fn texts_of(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
 impl Desk {
     fn new(gpu: &GpuContext) -> Self {
         let bench = Bench::empty("atelier");
-        let mut ui = EditorUi::default();
-        ui.dock = egui_dock::DockState::new(vec![Tab::Workshop]);
-        Self {
+        let ui = EditorUi::default();
+        let mut desk = Self {
             viewport: Viewport::new(gpu, &bench.state.assets_root),
             bench,
             ui,
             ctx: egui::Context::default(),
             events: Vec::new(),
             texts: Vec::new(),
-        }
+        };
+        // La disposition de départ est posée à la première image.
+        desk.frame();
+        desk.ui.dock = egui_dock::DockState::new(vec![Tab::Workshop]);
+        desk
     }
 
     fn frame(&mut self) {
