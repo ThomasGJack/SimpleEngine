@@ -6,14 +6,17 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec2, Vec3};
-use se_ecs::{Environment, RealMaterial, Season, Weather, local_origin};
+use se_ecs::{Environment, LivingSky, RealMaterial, Season, Weather, local_origin};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, KinematicMass, Physics3d,
     QueryFilter3d, RayHit3d, RigidBody3d,
 };
+use se_sky::SkyNow;
 
 use crate::components::Vehicle;
 use crate::ground::{Ground, GroundResource, read_between};
+use crate::land::dig::{Earth, earth};
+use crate::land::rail::{Rail, Rails};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::surface::Surface;
 
@@ -190,6 +193,9 @@ impl Ground for WorldGround<'_> {
 
     /// Température moyenne de la saison en climat tempéré ; il gèle quand il neige.
     fn warmth(&self, _: Vec3) -> f32 {
+        if let Some(sky) = only::<LivingSky>(self.world) {
+            return sky.temperature - 15.0;
+        }
         only::<Environment>(self.world).map_or(0.0, |e| {
             let season: f32 = match e.season {
                 Season::Spring | Season::Autumn => -3.0,
@@ -204,13 +210,46 @@ impl Ground for WorldGround<'_> {
         })
     }
 
-    fn icing(&self, _: Vec3) -> f32 {
+    fn icing(&self, at: Vec3) -> f32 {
+        // Ciel vivant : la pluie et les nuages sont en un lieu, pas partout.
+        if let (Some(sky), Some(env)) = (
+            only::<LivingSky>(self.world),
+            only::<Environment>(self.world),
+        ) {
+            let (x, z) = (
+                self.origin.x + f64::from(at.x),
+                self.origin.z + f64::from(at.z),
+            );
+            let here = SkyNow::new(sky, env).sample(x, z);
+            return match (here.rain > 0.1, here.snowing) {
+                (true, false) => 1.0,
+                (true, true) => 0.6,
+                _ if env.weather == Weather::Fog => 0.4,
+                _ => 0.0,
+            };
+        }
         only::<Environment>(self.world).map_or(0.0, |e| match e.weather {
             Weather::Clear | Weather::Cloudy => 0.0,
             Weather::Fog => 0.4,
             Weather::Snow => 0.6,
             Weather::Rain | Weather::Storm => 1.0,
         })
+    }
+
+    fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
+        let terrains = self.terrains?;
+        let (x, z) = self.round(at.x, at.z);
+        let at = Vec3::new(x, at.y, z);
+        let land = terrains.terrain_at(at.x, at.z)?;
+        let above = at + Vec3::Y;
+        let top = terrains.ground_below(above.x, above.y, above.z)?;
+        // Un pont ou une dalle posés dessus ne se creusent pas.
+        if (top - at.y).abs() > 0.5 {
+            return None;
+        }
+        let soil = earth(terrains.layer_of(land, at.x, at.z).unwrap_or("dirt"))?;
+        let wear = self.world.get::<se_terrain::TerrainWear>(land);
+        Some((soil, terrains.ground_now(land, wear, above)?))
     }
 
     fn surface(&self, x: f32, z: f32) -> Surface {
@@ -244,6 +283,10 @@ impl Ground for WorldGround<'_> {
         Vec2::new(out.x, out.z)
     }
 
+    fn rails(&self) -> &[std::sync::Arc<Rail>] {
+        self.world.get_resource::<Rails>().map_or(&[], |r| &r.0)
+    }
+
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
         let shape = ColliderShape3d::Sphere { radius };
         let at = from + Vec3::Y * (CLEARANCE + radius);
@@ -268,6 +311,7 @@ pub fn mass(kind: VehicleKind) -> f32 {
         VehicleKind::Helicopter => 1000.0,
         VehicleKind::Submarine => 24_000.0,
         VehicleKind::Spaceship => 5000.0,
+        VehicleKind::Train => 80_000.0,
         VehicleKind::Aerostat => 600.0,
     }
 }
@@ -316,7 +360,7 @@ pub fn ensure_vehicle_bodies(world: &mut World) {
     let weightless: Vec<(Entity, f32)> = world
         .query_filtered::<(Entity, &Vehicle), Without<KinematicMass>>()
         .iter(world)
-        .map(|(e, v)| (e, mass(v.kind())))
+        .map(|(e, v)| (e, v.params.mass()))
         .collect();
     for (entity, mass) in weightless {
         world.entity_mut(entity).insert(KinematicMass(mass));

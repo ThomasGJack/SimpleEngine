@@ -353,6 +353,10 @@ opt-level = 2
 [profile.dev.package.se_terrain]
 opt-level = 2
 
+# Phase 160 : équilibre des bâtiments (grand système linéaire à chaque rupture).
+[profile.dev.package.se_destruction]
+opt-level = 2
+
 # Phase 103 : calcul pur (tissu NeDO, entraînement des mini IA) ; sans optimisation, leurs tests
 # prenaient plus de 6 minutes. Petits crates : la compilation reste rapide.
 [profile.dev.package.se_cloth]
@@ -393,6 +397,10 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.se_wind]
+opt-level = 2
+
+# Phase 161 : eau sur grille (jusqu'à un million de cases par tick).
+[profile.dev.package.se_liquid]
 opt-level = 2
 
 # Phase 169 : l'air est calculé pale par pale ; 100 appareils ralentissaient un serveur de

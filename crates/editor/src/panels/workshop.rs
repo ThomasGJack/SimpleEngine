@@ -12,9 +12,11 @@ use se_vehicle::controls::{
     BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP,
     BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
+use se_vehicle::land::lay;
+use se_vehicle::land::trailer::MAX_TRAILERS;
 use se_vehicle::machine::bench::{Curve, Trial, trial};
-use se_vehicle::workshop::{Design, EXAMPLES, Part, PartKind};
-use se_vehicle::{VehicleControls, VehicleKind, VehicleParams, VehicleState};
+use se_vehicle::workshop::{Design, EXAMPLES, Part, PartKind, TRAILERS};
+use se_vehicle::{Built, VehicleControls, VehicleKind, VehicleParams, VehicleState};
 use serde_json::{Value, json};
 
 use super::Viewer;
@@ -44,6 +46,8 @@ pub struct WorkshopPanel {
     pub message: String,
     save_name: String,
     new_kind: PartKind,
+    /// Curseur du bras tenu par la souris : sa valeur avant d'être envoyée.
+    held: Option<(String, f32)>,
 }
 
 impl Default for WorkshopPanel {
@@ -58,6 +62,7 @@ impl Default for WorkshopPanel {
             message: String::new(),
             save_name: String::new(),
             new_kind: PartKind::Load,
+            held: None,
         }
     }
 }
@@ -69,6 +74,12 @@ fn vehicle(state: &mut EditorState, id: EntityId) -> Option<se_vehicle::Vehicle>
 }
 
 impl WorkshopPanel {
+    /// Valeur du curseur `name` pendant qu'on le tient.
+    fn held(&self, name: &str) -> Option<f32> {
+        let (held, value) = self.held.as_ref()?;
+        (held == name).then_some(*value)
+    }
+
     fn tool(&mut self, state: &mut EditorState, tool: &str, args: Value) -> Option<Value> {
         match state.run_tool(tool, args) {
             Ok(content) => {
@@ -262,6 +273,81 @@ impl WorkshopPanel {
     }
 }
 
+/// Réglage terminé : curseur relâché, ou valeur tapée.
+fn finished(r: &egui::Response) -> bool {
+    r.drag_stopped() || (r.changed() && !r.dragged())
+}
+
+/// Curseurs de la tourelle, des segments du bras et de la charge.
+fn arm_ui(
+    ui: &mut Ui,
+    panel: &mut WorkshopPanel,
+    state: &mut EditorState,
+    id: EntityId,
+    b: &Built,
+) {
+    let Some(arm) = &b.land.arm else { return };
+    let Some(pose) = entity_by_id(&mut state.engine.world, id)
+        .ok()
+        .and_then(|e| state.engine.world.get::<VehicleState>(e))
+        .map(|s| s.land.arm)
+    else {
+        return;
+    };
+    theme::section(ui, "Bras hydraulique");
+    let names = |kind: PartKind| {
+        b.design
+            .parts
+            .iter()
+            .filter(move |p| p.kind == kind)
+            .map(|p| p.name.clone())
+    };
+    let mut rows: Vec<(String, f32, [f32; 2])> = Vec::new();
+    if arm.turret.is_some() {
+        let turn = [-std::f32::consts::PI, std::f32::consts::PI];
+        rows.extend(
+            names(PartKind::Turret)
+                .take(1)
+                .map(|n| (n, pose.slew, turn)),
+        );
+    }
+    for ((name, link), angle) in names(PartKind::Arm).zip(&arm.links).zip(pose.links) {
+        rows.push((name, angle, link.range));
+    }
+    let mut asked = None;
+    for (name, angle, [low, high]) in rows {
+        let mut degrees = panel.held(&name).unwrap_or_else(|| angle.to_degrees());
+        let range = low.to_degrees()..=high.to_degrees();
+        let r = ui.add(
+            egui::Slider::new(&mut degrees, range)
+                .suffix("°")
+                .text(&name),
+        );
+        if r.changed() {
+            panel.held = Some((name.clone(), degrees));
+        }
+        if finished(&r) {
+            panel.held = None;
+            asked = Some(json!({ "id": id.0, "angles": { name: degrees } }));
+        }
+    }
+    let most = arm.lift_limit(&pose).clamp(1.0, 1e6);
+    let mut load = panel.held("charge").unwrap_or(pose.payload);
+    let slider = egui::Slider::new(&mut load, 0.0..=most.max(pose.payload));
+    let r = ui.add(slider.suffix(" kg").text("charge"));
+    if r.changed() {
+        panel.held = Some(("charge".to_owned(), load));
+    }
+    if finished(&r) {
+        panel.held = None;
+        asked = Some(json!({ "id": id.0, "payload": load }));
+    }
+    ui.label(format!("Les vérins lèvent {most:.0} kg dans cette pose."));
+    if let Some(args) = asked {
+        panel.tool(state, "vehicle_arm", args);
+    }
+}
+
 /// Courbe du banc, avec ses axes et ses extrêmes.
 fn curve_ui(ui: &mut Ui, curve: &Curve) {
     ui.label(RichText::new(curve.name).strong());
@@ -312,7 +398,6 @@ fn curve_ui(ui: &mut Ui, curve: &Curve) {
 /// Un curseur par grandeur ; renvoie ce qui a changé, une fois le curseur relâché.
 fn part_ui(ui: &mut Ui, part: &mut Part) -> Option<Value> {
     let mut done = None;
-    let finished = |r: &egui::Response| r.drag_stopped() || (r.changed() && !r.dragged());
     egui::Grid::new("atelier-place")
         .num_columns(4)
         .show(ui, |ui| {
@@ -391,6 +476,45 @@ impl Viewer<'_> {
                 }
             }
         });
+        if ui
+            .button("Poser une voie ferrée")
+            .on_hover_text("Une boucle posée sur le terrain devant la caméra. Un train construit à côté s'y place.")
+            .clicked()
+        {
+            let points = lay::oval(glam::Vec2::new(at.x, at.z), 0.0, 200.0);
+            let points: Vec<_> = points.iter().map(|p| [p.x, p.y]).collect();
+            panel.tool(self.state, "vehicle_rails", json!({ "points": points, "closed": true }));
+        }
+        let world = &mut self.state.engine.world;
+        let tracks = world.query::<&se_vehicle::RailTrack>().iter(world).count();
+        let near = glam::Vec2::new(at.x, at.z);
+        if tracks > 0
+            && ui
+                .button("Poser une voie d'évitement")
+                .on_hover_text("Le long de la voie la plus proche de la caméra, avec un aiguillage à chaque bout.")
+                .clicked()
+        {
+            match se_vehicle::workshop::edit::nearest_track(&mut self.state.engine.world, near, false) {
+                Some(id) => {
+                    let args = json!({ "siding_of": id.0, "position": [at.x, at.z] });
+                    panel.tool(self.state, "vehicle_rails", args);
+                }
+                None => panel.message = "Aucune voie ferrée dans la scène.".into(),
+            }
+        }
+        if tracks > 1
+            && ui
+                .button("Changer l'aiguillage")
+                .on_hover_text("Celui de la voie déviée la plus proche. En conduite, braquer à gauche ou à droite choisit aussi la voie.")
+                .clicked()
+        {
+            match se_vehicle::workshop::edit::nearest_track(&mut self.state.engine.world, near, true) {
+                Some(id) => {
+                    panel.tool(self.state, "vehicle_switch", json!({ "id": id.0 }));
+                }
+                None => panel.message = "Aucun aiguillage : posez d'abord une voie d'évitement.".into(),
+            }
+        }
         if !panel.message.is_empty() {
             ui.label(RichText::new(&panel.message).color(color::ERROR));
         }
@@ -462,6 +586,39 @@ impl Viewer<'_> {
             for curve in &t.curves {
                 curve_ui(ui, curve);
             }
+        }
+
+        if built.land.arm.is_some() {
+            arm_ui(ui, panel, state, id, &built);
+        }
+        if !matches!(built.family, VehicleKind::Horse)
+            && (built.land.train.is_some() || built.land.trailers.len() < MAX_TRAILERS)
+        {
+            theme::section(ui, "Remorques et wagons");
+            let mut list: Vec<Value> = design.trailers.iter().map(|_| Value::Null).collect();
+            let count: usize = design.trailers.iter().map(|t| usize::from(t.count)).sum();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("{count} attelé(s). Ajouter :"));
+                let on_rails = built.land.train.is_some();
+                for (name, help) in TRAILERS {
+                    let fits = matches!(*name, "wagon" | "voiture-voyageurs") == on_rails;
+                    if fits && ui.button(shown_name(name)).on_hover_text(*help).clicked() {
+                        list.push(json!(name));
+                        panel.tool(
+                            state,
+                            "vehicle_trailers",
+                            json!({ "id": id.0, "trailers": list }),
+                        );
+                    }
+                }
+                if count > 0 && ui.button("Dételer").clicked() {
+                    panel.tool(
+                        state,
+                        "vehicle_trailers",
+                        json!({ "id": id.0, "trailers": [] }),
+                    );
+                }
+            });
         }
 
         theme::section(ui, "Pièces");
@@ -542,6 +699,7 @@ impl Viewer<'_> {
 fn shown_name(example: &'static str) -> &'static str {
     match example {
         "helicoptere" => "hélicoptère",
+        "velo" => "vélo",
         other => other,
     }
 }
@@ -555,6 +713,7 @@ fn family_name(family: VehicleKind) -> &'static str {
         VehicleKind::Helicopter => "Hélicoptère",
         VehicleKind::Submarine => "Sous-marin",
         VehicleKind::Spaceship => "Vaisseau",
+        VehicleKind::Train => "Train",
         VehicleKind::Aerostat => "Ballon ou parachute",
         VehicleKind::Horse => "Monture",
     }
