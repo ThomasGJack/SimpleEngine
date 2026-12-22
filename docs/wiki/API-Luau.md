@@ -22,7 +22,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [input](#input) : Actions du joueur (input.toml) (22)
 - [audio](#audio) : Sons et musique (10)
 - [i18n](#i18n) : Traductions (4)
-- [anim](#anim) : Animation des personnages (8)
+- [anim](#anim) : Animation des personnages (12)
 - [log](#log) : Console (3)
 - [inventory](#inventory) : Inventaires (8)
 - [wallet](#wallet) : Argent (4)
@@ -1708,6 +1708,47 @@ Lance une interaction entre deux personnages (poignée de main par défaut).
 ```lua
 local ami = entity.create({ Name = "Ami", Transform3d = { translation = { 1, 0, 0 } } })
 anim.start_interaction(self, ami)
+```
+
+### anim.look_at
+
+`anim.look_at(id: EntityId, target: EntityId | {x: number, y: number, z: number})`
+
+Regarde une entité (suivie quand elle bouge) ou un point du monde. anim.release(id, "gaze") arrête.
+
+```lua
+anim.look_at(self, { x = 0, y = 1.5, z = -4 })
+```
+
+### anim.reach
+
+`anim.reach(id: EntityId, target: EntityId | {x: number, y: number, z: number}, hand: ("right" | "left")?)`
+
+Pose la main sur une entité ou un point du monde ; la plus proche par défaut. Elle lâche hors de portée.
+
+```lua
+anim.reach(self, { x = 0.2, y = 1.1, z = -0.4 }, "right")
+```
+
+### anim.hold
+
+`anim.hold(id: EntityId, item: EntityId, bone: string?)`
+
+Met une entité dans la main droite, ou sur un autre os ("main_gauche", "tete", "torse").
+
+```lua
+local torche = entity.create({ Name = "Torche", Transform3d = { translation = { 0, 0, 0 } } })
+anim.hold(self, torche)
+```
+
+### anim.release
+
+`anim.release(id: EntityId, what: ("hands" | "gaze" | "items")?)`
+
+Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
+
+```lua
+anim.release(self, "hands")
 ```
 
 ## log

@@ -185,6 +185,8 @@ fn smooth() -> Tween {
 }
 
 fn fade(secs: f32) -> Tween {
+    // Un « pas un nombre » venu d'un script vaut 0.
+    let secs = if secs.is_nan() { 0.0 } else { secs };
     Tween {
         duration: Duration::from_secs_f32(secs.clamp(0.0, 60.0)),
         ..Tween::default()

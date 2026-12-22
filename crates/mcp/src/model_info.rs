@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 /// Fichier absent ou pas un glTF binaire valide (message lisible).
 pub fn inspect_glb(path: &Path, rel: &str) -> Result<Value, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("modèle « {rel} » illisible : {e}"))?;
-    let gltf = gltf::Gltf::from_slice(&bytes).map_err(|e| {
+    let gltf = se_anim::glb::open_glb(&bytes).map_err(|e| {
         format!("modèle « {rel} » invalide ({e}) ; seul le glTF binaire (.glb) est accepté")
     })?;
     let mut min = [f32::INFINITY; 3];
