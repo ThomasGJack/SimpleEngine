@@ -72,24 +72,6 @@ fn inst_scale(m: mat4x4<f32>) -> f32 {
     return length(m[0].xyz);
 }
 
-// Phase 73 : balancement dû au vent, croissant avec la hauteur dans le modèle (le pied ne
-// bouge pas). Même fonction pour le dessin matériel, logiciel et la résolution.
-fn wind_offset(p: Params, base: vec3<f32>, local_height: f32, scale: f32) -> vec3<f32> {
-    if p.wind.x <= 0.0 {
-        return vec3<f32>(0.0);
-    }
-    let h = max(local_height, 0.0) / max(p.wind.y, 0.01);
-    let phase = dot(base.xz, vec2<f32>(0.11, 0.07)) - p.lod.w * 1.6;
-    let gust = 0.6 + 0.4 * sin(phase) + 0.15 * sin(phase * 3.7 + local_height * 2.0);
-    let sway = gust * h * h * p.wind.x * scale;
-    return vec3<f32>(p.screen.z, 0.0, p.screen.w) * sway;
-}
-
-fn world_position(p: Params, m: mat4x4<f32>, local: vec3<f32>) -> vec3<f32> {
-    let w = (m * vec4<f32>(local, 1.0)).xyz;
-    return w + wind_offset(p, m[3].xyz, local.y, inst_scale(m));
-}
-
 fn shade(p: Params, albedo: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let l = normalize(-p.light_dir.xyz);
     let direct = albedo / PI * p.light_color.rgb * max(dot(n, l), 0.0);

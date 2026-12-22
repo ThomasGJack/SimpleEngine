@@ -34,6 +34,9 @@ const BODY_CAPSULES: [(&str, Option<&str>, f32); 9] = [
     ("tibia.D", None, 0.06),
 ];
 
+/// Longueur d'onde du battement d'un vêtement (m).
+const FLUTTER: f32 = 0.6;
+
 struct Pin {
     rest: Vec3,
     skin: SkinVertex,
@@ -256,7 +259,7 @@ impl ClothSystem {
 
     /// Simule les vêtements des personnages de l'image (après `Scene3d::apply_animations`,
     /// qui a calculé leurs palettes d'os) et remplace leur instance par le tissu simulé.
-    /// `dt` : temps écoulé depuis l'image précédente (s).
+    /// `dt` : temps écoulé depuis l'image précédente (s) ; `air` : vent et instant affiché.
     pub fn simulate(
         &mut self,
         gpu: &GpuContext,
@@ -264,7 +267,7 @@ impl ClothSystem {
         slots: &[CharacterSlot],
         instances: &mut [se_render::ModelInstance],
         palette: &[Mat4],
-        dt: f32,
+        (dt, air): (f32, Option<(&se_wind::WindField, f64)>),
     ) {
         let mut seen = Vec::new();
         let owner = std::ptr::from_ref::<Renderer3d>(renderer) as usize;
@@ -370,8 +373,29 @@ impl ClothSystem {
                     .collect();
                 state.cloth.set_positions(gpu, &start);
             }
+            // Sans vent, le tissu reste dans le vide comme avant : les poids NeDO y sont appris.
+            state.cloth.set_air(
+                air.filter(|(field, _)| !field.is_calm())
+                    .zip(capsules.first())
+                    .map(|((field, time), body)| se_cloth::ClothAir {
+                        wind: field.at(body.b),
+                        flutter: FLUTTER,
+                        time,
+                    }),
+            );
             let substeps = ((dt / ClothParams::default().dt).round() as u32).clamp(1, 12);
             state.cloth.step(gpu, substeps, &pins, &capsules);
+            // Le tissu est dans le repère du monde : sa boîte suit le corps.
+            let (low, high) = capsules
+                .iter()
+                .flat_map(|c| [c.a, c.b])
+                .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(p), hi.max(p))
+                });
+            if low.is_finite() {
+                let margin = Vec3::splat(scale);
+                renderer.set_model_bounds(state.model, (low - margin, high + margin));
+            }
             state.last_capsules = capsules;
             instance.model = state.model;
             instance.transform = Mat4::IDENTITY;

@@ -145,7 +145,7 @@ const LIST: ApiSpec = api(
 
 /// Charge les matériaux du projet et ajoute `material.apply`, `material.info`,
 /// `material.contact`, `material.element` et `material.list` à l'API Luau, plus `liquid.*`
-/// (phase 153) et `destruction.*` (phase 119).
+/// (phase 153), `destruction.*` (phase 119) et `wind.*` (phase 158).
 ///
 /// # Errors
 /// Fichier `.semat` du projet invalide : les matériaux du moteur restent disponibles et
@@ -172,6 +172,7 @@ pub fn install_matter(world: &mut World, assets: &Path) -> Result<(), String> {
     }
     crate::liquid::install(&mut ext);
     crate::destruction::install(&mut ext);
+    crate::wind::install(&mut ext);
     world.insert_resource(ext);
     loaded
 }

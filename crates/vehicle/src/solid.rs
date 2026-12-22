@@ -33,6 +33,7 @@ pub struct WorldGround<'a> {
     world: &'a World,
     physics: Option<&'a Physics3d>,
     terrains: Option<&'a se_terrain::TerrainSolids>,
+    wind: Option<&'a se_wind::WindField>,
     base: GroundResource,
     exclude: Option<Entity>,
 }
@@ -45,6 +46,7 @@ impl<'a> WorldGround<'a> {
             world,
             physics: world.get_resource::<Physics3d>(),
             terrains: world.get_resource::<se_terrain::TerrainSolids>(),
+            wind: world.get_resource::<se_wind::WindField>(),
             base: world
                 .get_resource::<GroundResource>()
                 .cloned()
@@ -116,6 +118,10 @@ impl Ground for WorldGround<'_> {
         self.terrains
             .and_then(|t| t.water_at(x, z))
             .or_else(|| self.base.0.water_level(x, z))
+    }
+
+    fn wind(&self, p: Vec3) -> Vec3 {
+        self.wind.map_or(Vec3::ZERO, |field| field.mean_at(p))
     }
 
     fn surface(&self, x: f32, z: f32) -> Surface {

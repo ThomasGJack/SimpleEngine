@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use se_build::{DIST_PAK_NAME, ProjectFile, mount_pak};
+use se_build::{DIST_PAK_NAME, MountedPak, ProjectFile, mount_pak, mounted_pak};
 use se_platform::{PlatformConfig, paths};
 use serde::{Deserialize, Serialize};
 
@@ -53,15 +53,43 @@ impl GameSource {
             .unwrap_or_else(|| "game".to_owned());
         let cache = paths::cache_dir(&exe).join(stem);
         let mounted = mount_pak(pak, &cache)?;
+        Ok(Self::from_mounted(
+            mounted,
+            &format!("« {} »", pak.display()),
+            &exe,
+        ))
+    }
+
+    /// Jeu d'une application Android (phase 147) : `hash` est l'empreinte de l'archive livrée
+    /// avec elle, que `copy` écrit dans un fichier si elle n'est pas déjà extraite.
+    ///
+    /// # Errors
+    /// Archive illisible, projet invalide ou stockage plein.
+    pub fn from_app(hash: &str, copy: impl FnOnce(&Path) -> Result<()>) -> Result<Self> {
+        const NAME: &str = "game";
+        let cache = paths::cache_dir(NAME).join("data");
+        let mounted = match mounted_pak(hash, &cache)? {
+            Some(mounted) => mounted,
+            None => {
+                let pak = paths::cache_dir(NAME).join(DIST_PAK_NAME);
+                std::fs::create_dir_all(paths::cache_dir(NAME))?;
+                let mounted = copy(&pak).and_then(|()| Ok(mount_pak(&pak, &cache)?));
+                let _ = std::fs::remove_file(&pak);
+                mounted?
+            }
+        };
+        Ok(Self::from_mounted(mounted, "de l'application", NAME))
+    }
+
+    fn from_mounted(mounted: MountedPak, pak: &str, exe: &str) -> Self {
         // Phase 101 : textures déjà décodées gardées d'un lancement à l'autre (à côté des
         // extractions, pas dedans : la purge des anciennes versions ne les touche pas).
-        se_render::set_prepared_cache_dir(Some(paths::cache_dir(&exe).join("prepared")));
-        Ok(Self {
+        se_render::set_prepared_cache_dir(Some(paths::cache_dir(exe).join("prepared")));
+        Self {
             scene: mounted.start_scene(),
             assets: mounted.assets_dir(),
             origin: format!(
-                "archive « {} » (empreinte {}, {})",
-                pak.display(),
+                "archive {pak} (empreinte {}, {})",
                 mounted.hash,
                 if mounted.reused {
                     format!("cache « {} »", mounted.root.display())
@@ -71,7 +99,7 @@ impl GameSource {
             ),
             project: mounted.project,
             mods: None,
-        })
+        }
     }
 
     /// Fichier `.seproj` lu directement (développement, sans build).

@@ -1,0 +1,19 @@
+[package]
+name = "se_android"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Application Android du runtime : bibliothèque chargée par l'APK (phase 147)"
+
+[lib]
+name = "simpleengine"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+client = { path = "../client", default-features = false }
+winit = { workspace = true, features = ["android-native-activity"] }
+
+[lints]
+workspace = true

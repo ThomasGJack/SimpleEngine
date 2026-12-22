@@ -353,6 +353,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["build_game"]),
     },
     EditorAction {
+        label: "Build Android",
+        place: "Barre d'outils (phase 147, téléphones)",
+        mcp: tools(&["build_game"]),
+    },
+    EditorAction {
         label: "(libellé calculé) Déployer / Déployer…",
         place: "barre d'outils",
         mcp: tools(&["deploy_server", "deploy_status"]),
@@ -393,6 +398,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Objet mou",
         place: "Hiérarchie",
         mcp: tools(&["soft_body"]),
+    },
+    EditorAction {
+        label: "Ventilateur, Tornade",
+        place: "Hiérarchie",
+        mcp: tools(&["wind_source"]),
+    },
+    EditorAction {
+        label: "Drapeau",
+        place: "Hiérarchie",
+        mcp: tools(&["wind_cloth"]),
     },
     EditorAction {
         label: "(clic) sélectionner une entité",
@@ -439,6 +454,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Frapper",
         place: "Inspecteur (Casse et corps mous)",
         mcp: tools(&["destruction_hit"]),
+    },
+    EditorAction {
+        label: "Force, Vient de…, Sol…, Rafales et En marche",
+        place: "Inspecteur (Vent)",
+        mcp: tools(&["set_wind", "wind_source", "wind_state"]),
     },
     EditorAction {
         label: "Vider",

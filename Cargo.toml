@@ -1,9 +1,11 @@
 [workspace]
+exclude = ["vendor"]
 resolver = "3"
 members = [
     "crates/matter",
     "crates/destruction",
     "crates/liquid",
+    "crates/wind",
     "crates/anim",
     "crates/core",
     "crates/ecs",
@@ -77,6 +79,7 @@ members = [
     "crates/race",
     "crates/compat",
     "crates/zstd",
+    "crates/android",
 ]
 
 [workspace.package]
@@ -155,6 +158,7 @@ se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
 se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
+se_wind = { path = "crates/wind" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -201,6 +205,9 @@ egui_dock = "0.23"
 rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 12 : streaming d'assets
 sha2 = "0.10"
+# Signature des applications Android (phase 147) ; déjà là pour le client navigateur.
+ring = "0.17"
+rcgen = "0.13"
 ureq = { version = "3", default-features = false }
 libloading = "0.8"
 # Phase 84 (Immersion) : casques VR par OpenXR ; `ash` est déjà dans l'arbre par wgpu
@@ -331,6 +338,11 @@ opt-level = 2
 [profile.dev.package.se_net]
 opt-level = 2
 
+# Phase 158 : la carte des abris d'une ville (1,6 million de cases) arrêtait 13 s le premier tick
+# d'un serveur de développement.
+[profile.dev.package.se_wind]
+opt-level = 2
+
 # Phase 129 : filtres des oreilles et rayons du son, calculés en continu pendant les tests.
 [profile.dev.package.se_audio]
 opt-level = 2
@@ -354,3 +366,7 @@ expect_used = "deny"
 # le remplace dans tout l'arbre, y compris pour `zip`, avec un codec en Rust.
 [patch.crates-io]
 zstd = { path = "crates/zstd" }
+# Phase 117 : Rapier corrigé pour les grands mondes, même résultat au bit près
+# (vendor/rapier/LISEZ-MOI.md).
+rapier2d = { path = "vendor/rapier/rapier2d" }
+rapier3d = { path = "vendor/rapier/rapier3d" }

@@ -253,6 +253,7 @@ impl Physics3d {
         self.remove_static(owner, key);
         let handle = self.rapier_mut().insert_collider(built, None);
         self.statics_changed = true;
+        self.scenery_revision += 1;
         self.statics.entry(owner).or_default().insert(key, handle);
         Ok(())
     }
@@ -270,6 +271,7 @@ impl Physics3d {
         }
         self.rapier_mut().remove_collider(handle);
         self.statics_changed = true;
+        self.scenery_revision += 1;
         true
     }
 
@@ -282,6 +284,7 @@ impl Physics3d {
             self.rapier_mut().remove_collider(*handle);
         }
         self.statics_changed = true;
+        self.scenery_revision += 1;
         parts.len()
     }
 

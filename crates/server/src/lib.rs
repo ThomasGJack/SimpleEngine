@@ -189,6 +189,12 @@ impl GameServer {
         // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_liquid::install_liquids(&mut engine);
+        // Vent réel (phase 158) : les clients refont le même champ à partir du décor marqué.
+        engine.world.insert_resource(se_wind::WindConfig {
+            mark_scenery: true,
+            ..se_wind::WindConfig::default()
+        });
+        se_wind::install_wind(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;
         // Phase 119 : la casse et les corps mous entourent le pas de physique.
         se_destruction::install_physics_with_destruction(
@@ -293,6 +299,10 @@ impl GameServer {
         }
         // Phase 119 : objets cassables, brisés et mous ; leurs poses voyagent à part.
         for name in se_destruction::REPLICATED {
+            replication.add(name, &engine.registry)?;
+        }
+        // Phase 158 : de quoi refaire le même vent chez chaque client.
+        for name in ["WindBlocker", "WindCloth", "WindSource"] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 84 : joueurs VR (tête et mains) et objets tenus, décidés par le serveur.

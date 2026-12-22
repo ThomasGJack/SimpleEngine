@@ -112,17 +112,22 @@ impl PrivatePaths {
                 .collect();
             env.push(("CL", joined("CL", &flags)));
         } else {
-            let flags: Vec<String> = self
-                .dirs
-                .iter()
-                .map(|(dir, name)| format!("'-ffile-prefix-map={}={name}'", dir.display()))
-                .collect();
+            let flags = self.clang_flags();
             env.push(("CFLAGS", joined("CFLAGS", &flags)));
             env.push(("CXXFLAGS", joined("CXXFLAGS", &flags)));
             // Le crate `cc` respecte alors les guillemets (dossier avec un espace).
             env.push(("CC_SHELL_ESCAPED_FLAGS", "1".into()));
         }
         env
+    }
+
+    /// Options de clang et gcc (`-ffile-prefix-map`), entre guillemets.
+    #[must_use]
+    pub fn clang_flags(&self) -> Vec<String> {
+        self.dirs
+            .iter()
+            .map(|(dir, name)| format!("'-ffile-prefix-map={}={name}'", dir.display()))
+            .collect()
     }
 
     /// Prépare une commande `cargo` avec [`Self::cargo_env`].

@@ -1,12 +1,13 @@
 //! Outils MCP de la phase 111 (cœur increvable) : systèmes et paniques (`system_list`,
 //! `system_enable`, `test_panic`), conversion des anciens fichiers (`upgrade_files`) et parties
-//! rejouables (`session_record`, `session_stop`, `session_replay`).
+//! rejouables (`session_record`, `session_stop`, `session_replay`). Phase 112 : `tick_threads`
+//! (tick sur plusieurs cœurs, et preuve que le résultat n'en dépend pas).
 
 use bevy_ecs::world::World;
 use se_command::Command;
 use se_core::{
-    DEFAULT_SESSION_TICKS, FileKind, ReplayOptions, SESSION_EXTENSION, Session, SystemFault,
-    upgrade_text,
+    DEFAULT_SESSION_TICKS, FileKind, ParallelSystems, ReplayOptions, SESSION_EXTENSION, Session,
+    SessionReport, SystemFault, TickPlan, upgrade_text,
 };
 use serde_json::{Map, Value, json};
 
@@ -34,6 +35,19 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             schema: object(
                 json!({ "name": { "type": "string" }, "enabled": { "type": "boolean" } }),
                 &["name"],
+            ),
+            permission: Run,
+        },
+        ToolDef {
+            name: "tick_threads",
+            description: "Répartition du tick sur les cœurs du processeur : fils utilisés, systèmes qui peuvent tourner en même temps (`waves`, une ligne par vague) et durée du tick. Sans argument : lecture. `threads` : 0 = tous les cœurs (défaut), 1 = un seul. `systems` : « auto » (défaut), « always » ou « never » lance ensemble les systèmes sans conflit. Le résultat du jeu ne dépend jamais de ces réglages ; `check_ticks` le prouve : joue autant de ticks avec tous les cœurs, les rejoue sur un seul fil et compare l'état à chaque tick, puis remet le monde comme avant.",
+            schema: object(
+                json!({
+                    "threads": { "type": "integer", "minimum": 0, "maximum": 256 },
+                    "systems": { "type": "string", "enum": ["auto", "always", "never"] },
+                    "check_ticks": { "type": "integer", "minimum": 1, "maximum": MAX_CHECK_TICKS }
+                }),
+                &[],
             ),
             permission: Run,
         },
@@ -92,6 +106,9 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
+/// Ticks au plus dans la comparaison de `tick_threads`.
+const MAX_CHECK_TICKS: u64 = 600;
+
 /// Système d'essai de l'outil `test_panic`.
 fn provoked_panic(_world: &mut World) {
     std::panic::panic_any("panique provoquée par l'outil test_panic".to_owned());
@@ -117,6 +134,7 @@ impl ToolContext<'_> {
         Some(match tool {
             "system_list" => Ok(self.system_list()),
             "system_enable" => self.system_enable(args),
+            "tick_threads" => self.tick_threads(args),
             "test_panic" => self.test_panic(),
             "upgrade_files" => self.upgrade_files(client, args),
             "session_record" => self.session_record(client, args),
@@ -173,6 +191,109 @@ impl ToolContext<'_> {
             (false, false) => format!("système « {name} » déjà arrêté"),
         };
         Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn tick_threads(&mut self, args: &Map<String, Value>) -> Out {
+        let mode = args
+            .get("systems")
+            .map(|v| {
+                serde_json::from_value::<ParallelSystems>(v.clone()).map_err(|_| {
+                    format!("systems : {v} inconnu ; valeurs : \"auto\", \"always\", \"never\"")
+                })
+            })
+            .transpose()?;
+        let threads = args
+            .get("threads")
+            .map(|v| {
+                v.as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .filter(|n| *n <= 256)
+                    .ok_or_else(|| format!("threads : {v} refusé ; entier de 0 (tous) à 256"))
+            })
+            .transpose()?;
+        if let Some(mode) = mode {
+            self.engine.set_parallel_systems(mode);
+        }
+        if let Some(threads) = threads {
+            se_core::set_worker_threads(threads);
+        }
+        let check = match args.get("check_ticks").and_then(Value::as_u64) {
+            Some(n) => Some(self.check_threads(n.clamp(1, MAX_CHECK_TICKS))?),
+            None => None,
+        };
+        // Le plan existe dès que l'ordre est construit, même avant le premier tick.
+        let systems = self.engine.systems().len();
+        let plan = self
+            .engine
+            .world
+            .get_resource::<TickPlan>()
+            .cloned()
+            .unwrap_or_default();
+        let tick = self.engine.tick_profile().report().total;
+        let together = plan.waves.iter().filter(|w| w.len() > 1).count();
+        let mut summary = format!(
+            "{} fil(s), {systems} systèmes, {together} groupe(s) sans conflit, tick {:.2} ms en moyenne",
+            se_core::worker_threads(),
+            tick.mean_ms
+        );
+        if let Some(report) = &check {
+            summary += &match &report.divergence {
+                None => format!(
+                    " ; {} tick(s) comparés : état identique avec 1 ou {} fil(s)",
+                    report.ticks,
+                    se_core::worker_threads()
+                ),
+                Some(d) => format!(
+                    " ; ÉTAT DIFFÉRENT au tick {} : {}",
+                    d.tick,
+                    d.components.join(", ")
+                ),
+            };
+        }
+        let value = json!({
+            "summary": summary,
+            "threads": se_core::worker_threads(),
+            "systems": self.engine.parallel_systems(),
+            "running_together": plan.parallel,
+            "waves": plan.waves,
+            "tick_ms": { "last": tick.last_ms, "mean": tick.mean_ms, "p95": tick.p95_ms },
+            "check": check,
+        });
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    /// Joue `ticks` ticks avec les réglages en cours, les rejoue sur un seul fil et compare ; le
+    /// monde d'avant est remis.
+    fn check_threads(&mut self, ticks: u64) -> Result<SessionReport, String> {
+        let count = usize::try_from(ticks).unwrap_or(usize::MAX);
+        self.engine
+            .start_recording(count, DEFAULT_SEED)
+            .map_err(|e| e.to_string())?;
+        self.engine.run_ticks(ticks);
+        let session = self.engine.stop_recording().map_err(|e| e.to_string())?;
+        let (mode, threads) = (
+            self.engine.parallel_systems(),
+            se_core::chosen_worker_threads(),
+        );
+        self.engine.set_parallel_systems(ParallelSystems::Never);
+        se_core::set_worker_threads(1);
+        let report = self
+            .engine
+            .replay_session(&session, ReplayOptions::default());
+        se_core::set_worker_threads(threads);
+        self.engine.set_parallel_systems(mode);
+        // Retour au départ de la partie.
+        self.engine
+            .replay_session(
+                &session,
+                ReplayOptions {
+                    ticks: Some(0),
+                    keep: true,
+                    past_divergence: false,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        report.map_err(|e| e.to_string())
     }
 
     fn test_panic(&mut self) -> Out {
