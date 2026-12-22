@@ -471,7 +471,7 @@ impl VehicleParams {
             Self::Boat(_) => BoatParams::FIELDS,
             Self::Plane(_) => PlaneParams::FIELDS,
             Self::Horse(_) => HorseParams::FIELDS,
-            Self::Built(_) => &["assist", "wear", "parts"],
+            Self::Built(_) => &["assist", "wear", "color", "parts"],
         }
     }
 

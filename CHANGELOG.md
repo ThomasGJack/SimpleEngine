@@ -109,6 +109,14 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Jeux de course demandés en une phrase.** « Sans adversaires », « sans barrières », « route de 15 m de large », « contre 5 adversaires » ou « ma voiture est bleue et les autres jaunes » sont suivis à la lettre. Ce que le moteur ne fait pas encore (course de motos, écran partagé…) est dit dans `notes` au lieu d'être ignoré.
+- Une course obtenue en changeant le mode d'un contre-la-montre a des adversaires, une poursuite a sa police, et le titre donné d'office suit le mode et le paysage.
+- En ligne, un jeu de voiture n'a jamais plus de places que de voitures : un joueur ne reste plus à pied au bord de la route. Changer le nombre de joueurs garde le port et les autres réglages du serveur.
+- Un circuit dessiné à plat sur une île est remonté au-dessus de la mer.
+- **Atelier de véhicules.** « Une voiture rouge » est rouge (`color` pour changer ensuite), « un camion de 40 tonnes » se construit, les places demandées sont là, un kart en a une. Un poids impossible dit la plage acceptée.
+- Les pneus d'un camion chargé n'éclatent plus au bout de vingt secondes d'autoroute : un grand pneu chauffe moins vite et se refroidit mieux.
+- Une image figée plus de 3 secondes chez un joueur (chargement, disque lent) ne le déconnecte plus du serveur.
+- **Chargement du moteur 3D.** Les shaders sont compilés sur tous les cœurs au lieu d'un seul : le premier lancement d'une version et le retour après une perte de carte graphique font moins attendre.
 -- La version navigateur compile de nouveau : la création des shaders sur plusieurs cœurs ne concerne que les versions PC et mobile.
 - **Objets créés pendant une partie en ligne.** Un feu, une explosion, un ballon, un vérin ou un objet physique avec un modèle, créé par l'IA ou un script, apparaît chez tous les joueurs. Les feux et les fumées d'une scène aussi : ils ne partaient pas vers les clients.
 - Une onde de choc encore en route ne souffle plus la scène chargée ensuite, et une explosion finie n'est pas rejouée chez un joueur qui arrive.
