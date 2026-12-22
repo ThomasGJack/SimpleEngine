@@ -27,6 +27,9 @@ fn default_bend() -> f32 {
 fn default_pin_height() -> f32 {
     0.03
 }
+fn default_friction() -> f32 {
+    0.05
+}
 fn yes() -> bool {
     true
 }
@@ -56,6 +59,9 @@ pub struct Cloth {
     /// squelette (épaules d'une cape, taille d'une jupe).
     #[serde(default = "default_pin_height")]
     pub pin_height: f32,
+    /// Frottement de l'air le long de la pièce : 0,05 pour une étoffe, 0,4 pour des cheveux.
+    #[serde(default = "default_friction")]
+    pub friction: f32,
     /// `false` : vêtement simplement « skinné » (personnages lointains).
     #[serde(default = "yes")]
     pub enabled: bool,
@@ -73,7 +79,23 @@ impl Cloth {
             stretch: default_stretch(),
             bend: default_bend(),
             pin_height: default_pin_height(),
+            friction: default_friction(),
             enabled: true,
+        }
+    }
+
+    /// Pièce souple du catalogue dans le vent. Solveur classique : les poids appris l'ont été
+    /// sans air.
+    #[must_use]
+    pub fn soft(slot: &str, part: &crate::SoftPart) -> Self {
+        Self {
+            density: part.density,
+            pin_height: part.pin_height,
+            solver: "classique".to_owned(),
+            stretch: part.stretch,
+            friction: part.friction,
+            iterations: 16,
+            ..Self::new(slot)
         }
     }
 
@@ -96,6 +118,7 @@ impl Cloth {
             ("density", self.density, 0.01, 5.0),
             ("stretch", self.stretch, 0.1, 1000.0),
             ("bend", self.bend, 0.0, 1.0),
+            ("friction", self.friction, 0.0, 2.0),
             ("pin_height", self.pin_height, 0.0, 2.0),
         ] {
             if !(lo..=hi).contains(&v) {

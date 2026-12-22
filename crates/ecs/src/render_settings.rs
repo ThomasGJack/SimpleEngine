@@ -388,6 +388,8 @@ overrides!(
         half_resolution: bool,
         /// Débruitage temporel + spatial.
         denoise: bool,
+        /// Éclairage calculé comme la référence, débruité en temps réel (ultra).
+        path_lighting: bool,
         /// Image entière en path tracing (référence).
         path_tracing: bool,
         /// Rebonds du path tracing (0 à 64).

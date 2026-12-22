@@ -18,7 +18,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
-- [ui](#ui) : Écrans et menus du jeu (6)
+- [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
@@ -1213,6 +1213,26 @@ Change la valeur d'un élément de l'écran du dessus.
 ```lua
 ui.open("options.audio")
 ui.set("options.audio.master", 50)
+```
+
+### ui.subtitle
+
+`ui.subtitle(text: string, speaker: string?, seconds: number?)`
+
+Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
+
+```lua
+ui.subtitle("Le port est fermé.", "Ana")
+```
+
+### ui.caption
+
+`ui.caption(text: string, seconds: number?)`
+
+Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.
+
+```lua
+ui.caption("Une porte grince à gauche")
 ```
 
 ## nav

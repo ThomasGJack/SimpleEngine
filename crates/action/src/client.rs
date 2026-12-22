@@ -783,6 +783,7 @@ fn spawn_effects(world: &mut World, from: Vec3, to: Vec3, flat: bool) {
             intensity: 12.0,
             range: 6.0,
             shadows: false,
+            ..PointLight::default()
         },
         Transform3d {
             translation: from,

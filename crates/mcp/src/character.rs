@@ -126,6 +126,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "stretch": { "type": "number" },
                     "bend": { "type": "number" },
                     "pin_height": { "type": "number" },
+                    "friction": { "type": "number" },
                     "enabled": { "type": "boolean" }
                 }),
                 &["id"],
@@ -393,6 +394,7 @@ impl ToolContext<'_> {
             "stretch",
             "bend",
             "pin_height",
+            "friction",
             "enabled",
         ] {
             if let Some(v) = args.get(key) {

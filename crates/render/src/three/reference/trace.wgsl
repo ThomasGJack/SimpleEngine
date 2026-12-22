@@ -21,7 +21,8 @@ struct Params {
     size: vec4<u32>,
     // Rebonds, lampes, objets lumineux, 1 si la scène a des surfaces transparentes.
     scene: vec4<u32>,
-    // x : neige ; y : temps (s) ; zw : dimensions de la table du ciel.
+    // x : neige ; z : 1 si chaque échantillon vise un point au hasard du pixel
+    // (« ultra »).
     misc: vec4<f32>,
     brdf_table: array<vec4<u32>, 264>,
 };
@@ -40,7 +41,8 @@ struct Instance {
     // metallic, roughness.
     params: vec4<f32>,
     // Premier mot des sommets, premier mot des indices, triangles, drapeaux
-    // (1 transparent, 2 matériau d'instance).
+    // (1 transparent, 2 matériau d'instance, 4 matériau rendu avec le modèle standard, 8 lampe : ne
+    // brille que du côté de ses normales).
     mesh: vec4<u32>,
     // Premier texel, largeur, hauteur (0 = sans texture).
     texture: vec4<u32>,
@@ -50,17 +52,23 @@ struct Instance {
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var tlas: acceleration_structure;
 // Objets qui bougent : chaque rayon interroge les deux structures.
-@group(0) @binding(9) var tlas_moving: acceleration_structure;
+@group(0) @binding(13) var tlas_moving: acceleration_structure;
 @group(0) @binding(2) var<storage, read> instances: array<Instance>;
 // Sommets (8 mots : position, normale, uv) puis indices de chaque maillage.
 @group(0) @binding(3) var<storage, read> geometry: array<u32>;
 // Texels sRGB des textures de couleur.
 @group(0) @binding(4) var<storage, read> texels: array<u32>;
-// Lampes (position + couleur), puis objets lumineux (instance, probabilité cumulée).
+// Lampes (position + couleur et forme), objets lumineux (instance, probabilité cumulée), puis
+// formes et profils des lampes (`lamp.wgsl`) à la ligne `misc.w`.
 @group(0) @binding(5) var<storage, read> lights: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read> sky_table: array<vec4<f32>>;
 @group(0) @binding(7) var accum_in: texture_2d<f32>;
 @group(0) @binding(8) var accum_out: texture_storage_2d<rgba32float, write>;
+// Sorties de `cs_light` (préréglage « ultra »), décrites dans `raytrace/light.wgsl`.
+@group(0) @binding(9) var diffuse_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(10) var specular_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(11) var direct_out: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(12) var guide_out: texture_storage_2d<rgba32uint, write>;
 
 const PI: f32 = 3.14159265;
 const FAR: f32 = 100000.0;
@@ -80,6 +88,14 @@ fn brdf_table(i: u32) -> u32 {
     return params.brdf_table[i / 4u][i % 4u];
 }
 //#brdf
+
+//#falloff
+
+fn lamp_word(i: u32) -> f32 {
+    return lights[u32(params.misc.w) + i / 4u][i % 4u];
+}
+
+//#lamp
 
 //#surface
 
@@ -286,6 +302,9 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
         let snow = params.misc.x * smoothstep(0.55, 0.9, p.normal.y);
         p.base = mix(p.base, vec3<f32>(0.92, 0.94, 0.97), snow);
     }
+    if !p.front && (mesh.w & 8u) != 0u {
+        p.emission = vec3<f32>(0.0);
+    }
     p.metallic = clamp(s.metallic, 0.0, 1.0);
     p.roughness = clamp(s.roughness, BRDF_MIN_ROUGHNESS, 1.0);
     p.opacity = clamp(s.opacity, 0.0, 1.0);
@@ -351,29 +370,13 @@ fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
 
 // --- Ciel ---------------------------------------------------------------------------------
 
-fn sky_texel(x: u32, y: u32) -> vec3<f32> {
-    let w = u32(params.misc.z);
-    return sky_table[y * w + (x % w)].rgb;
-}
+//#sky_lookup
 
-// Même disposition que `sky.wgsl` : lignes resserrées vers l'horizon.
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     if params.sky.w < 0.5 {
         return params.sky.rgb;
     }
-    let elevation = asin(clamp(dir.y, -1.0, 1.0)) / (0.5 * PI);
-    let v = 0.5 + 0.5 * sign(elevation) * sqrt(abs(elevation));
-    let u = atan2(dir.z, dir.x) / (2.0 * PI) + 0.5;
-    let x = u * params.misc.z - 0.5 + params.misc.z;
-    let y = clamp(v * params.misc.w - 0.5, 0.0, params.misc.w - 1.001);
-    let i = u32(x);
-    let j = u32(y);
-    let f = vec2<f32>(fract(x), fract(y));
-    return mix(
-        mix(sky_texel(i, j), sky_texel(i + 1u, j), f.x),
-        mix(sky_texel(i, j + 1u), sky_texel(i + 1u, j + 1u), f.x),
-        f.y,
-    );
+    return sky_lookup(dir);
 }
 
 // --- Tirages ------------------------------------------------------------------------------
@@ -450,6 +453,45 @@ fn material_eval(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>) -> vec3<f32>
     return parts.diffuse + parts.specular;
 }
 
+// Première surface vue par la caméra, et sa lumière partagée entre diffus et reflet (utilisé par
+// `cs_light` pour débruiter chaque part sans toucher aux textures).
+struct First {
+    seen: bool,
+    glass: bool,
+    instance: u32,
+    // Distance à la caméra (m).
+    t: f32,
+    // Distance du point vu dans le reflet ; 0 si l'échantillon n'en a pas cherché.
+    reflected_t: f32,
+    normal: vec3<f32>,
+    roughness: f32,
+    diffuse_albedo: vec3<f32>,
+    specular_albedo: vec3<f32>,
+    // Lumière qui vient de la surface elle-même.
+    direct: vec3<f32>,
+    diffuse: vec3<f32>,
+    specular: vec3<f32>,
+};
+var<private> first: First;
+// Vrai pendant l'éclairage direct de cette surface.
+var<private> splitting: bool;
+// Vrai si les surfaces à alpha devant elle sont dessinées par une autre passe.
+var<private> skip_alpha: bool;
+
+// Part diffuse de la lumière venue de `l`.
+fn diffuse_share(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+    let parts = brdf_eval(m, n, v, l);
+    return parts.diffuse / max(parts.diffuse + parts.specular, vec3<f32>(1e-12));
+}
+
+fn split_light(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>, light: vec3<f32>) {
+    if splitting {
+        let share = diffuse_share(m, s.normal, v, l);
+        first.diffuse += light * share;
+        first.specular += light * (1.0 - share);
+    }
+}
+
 // --- Sources ------------------------------------------------------------------------------
 
 // Lumière directe du soleil et d'une lampe ponctuelle tirée au sort. Ces sources n'ont pas de
@@ -466,7 +508,9 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
         let f = material_eval(m, s, v, l) * params.sun_color.rgb;
         if max(f.r, max(f.g, f.b)) > 0.0 {
-            sum += f * transmittance(origin, l, FAR);
+            let light = f * transmittance(origin, l, FAR);
+            split_light(m, s, v, l, light);
+            sum += light;
         }
     }
     let count = params.scene.y;
@@ -483,9 +527,18 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
             if count > tries {
                 k = min(u32(rand() * f32(count)), count - 1u);
             }
-            let to = lights[k * 2u].xyz - s.position;
+            var to = lights[k * 2u].xyz - s.position;
+            var beam = 1.0;
+            let shape = u32(lights[k * 2u + 1u].w + 0.5);
+            if shape > 0u {
+                let lamp = lamp_shape(shape);
+                if lamp.kind >= LAMP_PANEL {
+                    to = lamp_surface_point(lamp, lights[k * 2u].xyz, -to, vec2<f32>(rand(), rand())) - s.position;
+                }
+                beam = lamp_beam(lamp, -normalize(to));
+            }
             let d2 = max(dot(to, to), 1e-8);
-            let f = material_eval(m, s, v, to / sqrt(d2)) * lights[k * 2u + 1u].rgb / d2;
+            let f = material_eval(m, s, v, to / sqrt(d2)) * lights[k * 2u + 1u].rgb * (beam / d2);
             let w = luminance(f);
             if w <= 0.0 {
                 continue;
@@ -500,7 +553,9 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         if chosen_w > 0.0 {
             let to = s.position + chosen_to - origin;
             let dist = length(to);
-            sum += chosen * (total / chosen_w) * (f32(count) / f32(tries)) * transmittance(origin, to / dist, dist);
+            let light = chosen * (total / chosen_w) * (f32(count) / f32(tries)) * transmittance(origin, to / dist, dist);
+            split_light(m, s, v, normalize(chosen_to), light);
+            sum += light;
         }
     }
     return sum;
@@ -543,7 +598,7 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
     let u = rand();
     let bary = vec2<f32>(q * (1.0 - u), q * u);
     // Position d'abord (le côté éclairant dépend de la direction).
-    let e = surface_point(index, triangle, bary, vec3<f32>(0.0, 0.0, 1.0));
+    var e = surface_point(index, triangle, bary, vec3<f32>(0.0, 0.0, 1.0));
     let to = e.position - origin;
     let d2 = dot(to, to);
     if d2 < 1e-10 {
@@ -552,6 +607,9 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
     let dist = sqrt(d2);
     let l = to / dist;
     let cos_light = abs(dot(e.geometric, l));
+    if (instances[index].mesh.w & 8u) != 0u {
+        e = surface_point(index, triangle, bary, l);
+    }
     let f = material_eval(m, s, v, l) * e.emission * e.alpha;
     if cos_light <= 1e-6 || max(f.r, max(f.g, f.b)) <= 0.0 {
         return out;
@@ -591,7 +649,9 @@ fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     if kept.weight <= 0.0 || blocked(origin, kept.dir, kept.dist * (1.0 - 1e-4) - 2e-4, MASK_ALL) {
         return vec3<f32>(0.0);
     }
-    return kept.light * (total / (kept.weight * f32(EMITTER_CANDIDATES)));
+    let light = kept.light * (total / (kept.weight * f32(EMITTER_CANDIDATES)));
+    split_light(m, s, v, kept.dir, light);
+    return light;
 }
 
 // --- Chemin -------------------------------------------------------------------------------
@@ -610,8 +670,17 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     // Rugosité minimale des reflets de sources ponctuelles sur la suite du chemin.
     var floor_roughness = 0.0;
     let max_bounces = params.scene.x;
+    // Lumière trouvée avant de quitter la première surface, et part diffuse de la suite.
+    var before = vec3<f32>(0.0);
+    var share = vec3<f32>(0.0);
+    var leaving = false;
+    first = First();
     loop {
         let hit = trace_ray(origin, dir, FAR, MASK_ALL);
+        if leaving {
+            leaving = false;
+            first.reflected_t = select(FAR * 0.5, hit.t, hit.found);
+        }
         if !hit.found {
             radiance += through * sky(dir);
             break;
@@ -623,7 +692,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         if facing < 1e-3 {
             s.normal = normalize(s.normal + v * (1e-3 - facing));
         }
-        if s.alpha < 1.0 && rand() >= s.alpha {
+        let veil = skip_alpha && !first.seen && s.shading != 4u && (instances[hit.instance].mesh.w & 1u) != 0u;
+        if veil || (s.alpha < 1.0 && rand() >= s.alpha) {
             crossings += 1u;
             if crossings > MAX_CROSSINGS {
                 break;
@@ -642,6 +712,20 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 weight = last_pdf / (last_pdf + light);
             }
             radiance += through * s.emission * weight;
+        }
+        let is_first = !first.seen;
+        if is_first {
+            first.seen = true;
+            first.glass = s.shading == 4u;
+            first.instance = hit.instance;
+            first.t = distance(s.position, origin_in);
+            first.normal = s.normal;
+            first.roughness = s.roughness;
+            first.direct = radiance;
+            before = radiance;
+            // Verre : tout ce qui est vu à travers ou dedans passe pour un reflet non teinté.
+            first.specular_albedo = vec3<f32>(f32(first.glass));
+            leaving = first.glass && s.roughness < 0.1;
         }
         if s.shading == 5u {
             break;
@@ -700,11 +784,19 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         if m.roughness < floor_roughness {
             ideal = brdf_view(s.base, s.metallic, floor_roughness, dot(s.normal, v));
         }
+        let split_here = is_first && !first.glass;
+        if split_here {
+            first.diffuse_albedo = m.diffuse_albedo;
+            first.specular_albedo = m.specular_albedo;
+        }
+        splitting = split_here;
         radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
+        splitting = false;
 
         // Direction suivante, tirée selon le matériau.
         var l: vec3<f32>;
-        if rand() < specular_choice(m) {
+        let reflected = rand() < specular_choice(m);
+        if reflected {
             l = reflect(dir, visible_normal(s.normal, v, m.roughness * m.roughness));
         } else {
             l = cosine_direction(s.normal);
@@ -716,6 +808,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         let pdf = material_pdf(m, s.normal, v, l);
         if pdf <= 0.0 {
             break;
+        }
+        if split_here {
+            share = diffuse_share(m, s.normal, v, l);
+            before = radiance;
+            leaving = reflected;
         }
         through *= material_eval(m, s, v, l) / pdf;
         let strongest = max(through.r, max(through.g, through.b));
@@ -735,6 +832,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         dir = l;
         last_pdf = pdf;
         bounce += 1u;
+    }
+    if first.seen {
+        let rest = radiance - before;
+        first.diffuse += rest * share;
+        first.specular += rest * (1.0 - share);
     }
     return radiance;
 }
@@ -769,4 +871,115 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
         mean = mix(textureLoad(accum_in, vec2<i32>(id.xy), 0).rgb, mean, m / (n + m));
     }
     textureStore(accum_out, vec2<i32>(id.xy), vec4<f32>(mean, 1.0));
+}
+
+fn finite_or_zero(c: vec3<f32>) -> vec3<f32> {
+    return select(vec3<f32>(0.0), c, dot(c, c) < 1e30);
+}
+
+// Couleur ramenée sous la luminance maximale d'un échantillon.
+fn bounded(c: vec3<f32>) -> vec3<f32> {
+    let f = finite_or_zero(c);
+    if params.camera.w <= 0.0 {
+        return f;
+    }
+    return f * min(1.0, params.camera.w / max(max(f.r, max(f.g, f.b)), 1e-6));
+}
+
+fn octahedral(n: vec3<f32>) -> u32 {
+    let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    let folded = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    let q = vec2<u32>((select(folded, p, n.z >= 0.0) * 0.5 + 0.5) * 4095.0 + 0.5);
+    return q.x | (q.y << 12u);
+}
+
+// Trois composantes de 0 à 1 sur 10 bits, plus fines dans le sombre.
+fn packed_color(c: vec3<f32>) -> u32 {
+    let q = vec3<u32>(sqrt(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0))) * 1023.0 + 0.5);
+    return q.x | (q.y << 10u) | (q.z << 20u);
+}
+
+// Phase 121, « ultra » : même calcul que l'image de référence, séparé en lumière diffuse,
+// reflet et lumière de la surface elle-même, avec de quoi débruiter les deux premières.
+@compute @workgroup_size(8, 8)
+fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= params.size.x || id.y >= params.size.y {
+        return;
+    }
+    skip_alpha = true;
+    let count = max(params.size.w, 1u);
+    var center: First;
+    var diffuse = vec3<f32>(0.0);
+    var specular = vec3<f32>(0.0);
+    var direct = vec3<f32>(0.0);
+    var diffuse_albedo = vec3<f32>(0.0);
+    var specular_albedo = vec3<f32>(0.0);
+    // Carrés des luminances : le débruitage en tire le grain.
+    var moments = vec2<f32>(0.0);
+    var reflected_t = 0.0;
+    var reflected = 0.0;
+    var same = 0.0;
+    for (var i = 0u; i < count; i++) {
+        seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z + i)));
+        // Le premier échantillon vise le centre du pixel, comme la scène tramée.
+        var at = vec2<f32>(0.5);
+        if i > 0u && params.misc.z > 0.5 {
+            at = vec2<f32>(rand(), rand());
+        }
+        let uv = (vec2<f32>(id.xy) + at) / vec2<f32>(params.size.xy);
+        let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+        let dir = normalize(far.xyz / far.w - params.camera.xyz);
+        let all_light = path(params.camera.xyz, dir);
+        if !center.seen && first.seen {
+            // Image isolée : un objet qui ne couvre pas le centre du pixel compte aussi.
+            center = first;
+        }
+        if !center.seen && params.misc.z <= 0.5 {
+            break;
+        }
+        if first.seen && first.instance == center.instance {
+            same += 1.0;
+            diffuse_albedo += first.diffuse_albedo;
+            specular_albedo += first.specular_albedo;
+            let d = bounded(first.diffuse / max(first.diffuse_albedo, vec3<f32>(1e-3)));
+            let s = bounded(first.specular / max(first.specular_albedo, vec3<f32>(1e-3)));
+            diffuse += d;
+            specular += s;
+            moments += vec2<f32>(luminance(d), luminance(s)) * vec2<f32>(luminance(d), luminance(s));
+            direct += finite_or_zero(first.direct);
+            if first.reflected_t > 0.0 {
+                reflected_t += 1.0 / first.reflected_t;
+                reflected += 1.0;
+            }
+        } else {
+            // Autre surface dans le même pixel (bord d'un objet).
+            // La lumière qu'elle émet n'est pas bornée : une ampoule lointaine garde son éclat.
+            let own = finite_or_zero(first.direct);
+            direct += own + bounded(max(all_light - own, vec3<f32>(0.0)));
+        }
+    }
+    let p = vec2<i32>(id.xy);
+    if !center.seen {
+        textureStore(guide_out, p, vec4<u32>(0u));
+        textureStore(diffuse_out, p, vec4<f32>(0.0));
+        textureStore(specular_out, p, vec4<f32>(0.0));
+        textureStore(direct_out, p, vec4<f32>(0.0));
+        return;
+    }
+    let part = same / f32(count);
+    // Matériau que les rayons ne connaissent qu'à peu près : la scène tramée reste.
+    let approximate = !center.glass && (instances[center.instance].mesh.w & 4u) != 0u;
+    let mean_distance = select(0.0, reflected / max(reflected_t, 1e-6), reflected > 0.0);
+    textureStore(diffuse_out, p, vec4<f32>(diffuse / same, moments.x / same));
+    textureStore(specular_out, p, vec4<f32>(specular / same, moments.y / same));
+    // Alpha : distance du point reflété (1/64 m) + part du pixel couverte par la surface du
+    // centre (moins de 1).
+    let packed = floor(min(mean_distance, 1000.0) * 64.0) + part * 0.99;
+    textureStore(direct_out, p, vec4<f32>(direct / f32(count), packed));
+    textureStore(guide_out, p, vec4<u32>(
+        octahedral(center.normal) | (u32(center.roughness * 255.0 + 0.5) << 24u),
+        bitcast<u32>(center.t),
+        packed_color(diffuse_albedo / same) | (select(1u, 3u, approximate) << 30u),
+        packed_color(specular_albedo / same) | (select(0u, 1u, center.glass) << 30u),
+    ));
 }
