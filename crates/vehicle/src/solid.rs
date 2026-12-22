@@ -68,10 +68,7 @@ impl<'a> WorldGround<'a> {
             terrains: world.get_resource::<se_terrain::TerrainSolids>(),
             wind: world.get_resource::<se_wind::WindField>(),
             basins: world.get_resource::<se_liquid::Basins>(),
-            base: world
-                .get_resource::<GroundResource>()
-                .cloned()
-                .unwrap_or_default(),
+            base: GroundResource::of(world),
             exclude: vehicle,
             origin: DVec3::ZERO,
         }
@@ -89,7 +86,7 @@ impl<'a> WorldGround<'a> {
         let sample = self.water(x, z)?;
         let (x, z) = self.in_base(x, z);
         self.base
-            .0
+            .ground
             .water_level(x as f32, z as f32)
             .is_none()
             .then_some(sample.bed)
@@ -99,7 +96,7 @@ impl<'a> WorldGround<'a> {
     fn floor(&self, x: f32, z: f32) -> f32 {
         self.bed(x, z).unwrap_or_else(|| {
             let (x, z) = self.in_base(x, z);
-            read_between(x, z, |x, z| self.base.0.height(x, z))
+            read_between(x, z, |x, z| self.base.ground.height(x, z))
         })
     }
 
@@ -121,7 +118,7 @@ impl<'a> WorldGround<'a> {
     /// Coordonnées (x, z) vues par le sol de repli, qui a sa propre origine.
     fn in_base(&self, x: f32, z: f32) -> (f64, f64) {
         let (x, z) = self.place(x, z);
-        let origin = self.base.0.origin();
+        let origin = self.base.ground.origin();
         (x - origin.x, z - origin.z)
     }
 
@@ -191,7 +188,7 @@ impl Ground for WorldGround<'_> {
         let fallback = || {
             self.bed(x, z).unwrap_or_else(|| {
                 let (x, z) = self.in_base(x, z);
-                read_between(x, z, |x, z| self.base.0.height_from(x, z, level))
+                read_between(x, z, |x, z| self.base.ground.height_from(x, z, level))
             })
         };
         let Some(hit) = self
@@ -221,7 +218,7 @@ impl Ground for WorldGround<'_> {
         let (wx, wz) = self.round(x, z);
         self.terrains.and_then(|t| t.water_at(wx, wz)).or_else(|| {
             let (x, z) = self.in_base(x, z);
-            self.base.0.water_level(x as f32, z as f32)
+            self.base.ground.water_level(x as f32, z as f32)
         })
     }
 
@@ -312,13 +309,13 @@ impl Ground for WorldGround<'_> {
             return Surface::of_material(&material.material).unwrap_or_default();
         }
         let (x, z) = self.in_base(x, z);
-        self.base.0.surface_from(x as f32, z as f32, level)
+        self.base.ground.surface_from(x as f32, z as f32, level)
     }
 
     fn push_out_from(&self, center: Vec2, radius: f32, level: f32) -> Vec2 {
         let (x, z) = self.in_base(center.x, center.y);
         let there = Vec2::new(x as f32, z as f32);
-        let center = center + (self.base.0.push_out_from(there, radius, level) - there);
+        let center = center + (self.base.ground.push_out_from(there, radius, level) - there);
         let Some(physics) = self.physics else {
             return center;
         };

@@ -13,7 +13,8 @@
 //!   --loss P              pertes simulées (0 à 1)
 //!   --interp-ms N         retard d'affichage fixe des autres joueurs (défaut : adapté à la connexion)
 //!   --net-graph           affiche le graphique réseau (touche F8 en jeu)
-//!   --bot carre|pilote|aucun  déplacement automatique ; « pilote » : l'IA conduit la voiture
+//!   --bot carre|pilote|voiture|aucun  déplacement automatique ; « pilote » : l'IA conduit la
+//!                         voiture ; « voiture » : marche tout droit, monte avec F, roule
 //!                         du joueur dans un jeu de voiture (démo, tests)
 //!   --protocol-version N  annonce une autre version de protocole (test du refus)
 //!   --token JETON         reprend une session existante
@@ -129,6 +130,8 @@ pub enum BotPattern {
     Square,
     /// L'IA conduit la voiture du joueur (jeu de voiture).
     Pilot,
+    /// Marche tout droit 7 s, appuie sur F près d'une voiture garée, puis roule.
+    EnterCar,
 }
 
 impl BotPattern {
@@ -137,6 +140,16 @@ impl BotPattern {
     pub fn input(self, t: f32) -> MoveInput {
         match self {
             Self::None | Self::Pilot => MoveInput::default(),
+            Self::EnterCar => match t {
+                t if t < 7.0 => MoveInput::new(0, 1),
+                t if t < 7.3 => MoveInput::default(),
+                t if t < 7.6 => MoveInput {
+                    buttons: se_vehicle::controls::BUTTON_USE,
+                    ..MoveInput::default()
+                },
+                t if (11.0..12.5).contains(&t) => MoveInput::new(1, 1),
+                _ => MoveInput::new(0, 1),
+            },
             Self::Square => match (t as u32) % 4 {
                 0 => MoveInput::new(1, 0),
                 1 => MoveInput::new(0, 1),
@@ -498,9 +511,12 @@ impl NetOptions {
                     options.bot = match value("--bot", args.next())?.as_str() {
                         "carre" | "square" => BotPattern::Square,
                         "pilote" | "pilot" => BotPattern::Pilot,
+                        "voiture" | "car" => BotPattern::EnterCar,
                         "aucun" | "none" => BotPattern::None,
                         other => {
-                            bail!("--bot : « {other} » inconnu ; valeurs : carre, pilote, aucun")
+                            bail!(
+                                "--bot : « {other} » inconnu ; valeurs : carre, pilote, voiture, aucun"
+                            )
                         }
                     };
                 }

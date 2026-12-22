@@ -173,7 +173,7 @@ fn play(sentence: &str, count: usize) {
         let slot = state.slot as usize;
         let put = cars(&mut server)[slot].1.respawns > 0;
         assert!(
-            put || stats.max_correction < 2.5,
+            put || stats.max_correction < 0.8,
             "{sentence} {slot} {stats:?}"
         );
         // Chaque voiture affichée a son moteur, qui suit sa vitesse.
