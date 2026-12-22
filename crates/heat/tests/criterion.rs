@@ -344,50 +344,6 @@ fn a_wall_shelters_a_fire_from_the_wind() {
     assert!(open > 3.0 && behind.abs() < open / 3.0);
 }
 
-/// Changer la matière d'un objet chaud garde sa température ; la lui retirer éteint son feu.
-#[test]
-fn a_warm_object_keeps_its_temperature_when_its_matter_changes() {
-    let mut scene = Scene::new();
-    let id = scene.block(1, "wood_oak_white_white", [0.0, 1.0, 0.0], [0.2; 3]);
-    scene.heat(HeatRequest {
-        id: Some(id),
-        start_celsius: Some(80.0),
-        ..HeatRequest::default()
-    });
-    scene.seconds(1.0);
-    let warm = scene.get(id).unwrap().temperature;
-    let set = |scene: &mut Scene, material: Option<&str>| {
-        let e = find_entity(&mut scene.0.world, id).unwrap();
-        let mut entity = scene.0.world.entity_mut(e);
-        match material {
-            Some(m) => entity.insert(se_ecs::RealMaterial {
-                material: m.to_owned(),
-                ..entity.get::<se_ecs::RealMaterial>().unwrap().clone()
-            }),
-            None => entity.remove::<se_ecs::RealMaterial>(),
-        };
-    };
-    set(&mut scene, Some("steel"));
-    scene.seconds(1.0);
-    let after = scene.get(id).unwrap();
-    assert!(
-        (after.temperature - warm).abs() < 5.0,
-        "{warm} → {}",
-        after.temperature
-    );
-    set(&mut scene, Some("wood_oak_white_white"));
-    scene.heat(HeatRequest {
-        id: Some(id),
-        ignite: true,
-        ..HeatRequest::default()
-    });
-    scene.seconds(60.0);
-    assert!(scene.get(id).unwrap().burning());
-    set(&mut scene, None);
-    scene.seconds(0.1);
-    assert!(scene.get(id).is_none(), "le feu brûle sans matière");
-}
-
 #[test]
 fn a_shower_only_puts_out_the_fires_under_it() {
     use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
@@ -497,4 +453,48 @@ fn a_reloaded_fire_stays_behind_its_wall_and_foam_stays_on() {
     }
     assert!(copy.get(fire).unwrap().burning());
     assert!(foam(&mut copy) > 50.0, "la mousse a disparu");
+}
+
+/// Changer la matière d'un objet chaud garde sa température ; la lui retirer éteint son feu.
+#[test]
+fn a_warm_object_keeps_its_temperature_when_its_matter_changes() {
+    let mut scene = Scene::new();
+    let id = scene.block(1, "wood_oak_white_white", [0.0, 1.0, 0.0], [0.2; 3]);
+    scene.heat(HeatRequest {
+        id: Some(id),
+        start_celsius: Some(80.0),
+        ..HeatRequest::default()
+    });
+    scene.seconds(1.0);
+    let warm = scene.get(id).unwrap().temperature;
+    let set = |scene: &mut Scene, material: Option<&str>| {
+        let e = find_entity(&mut scene.0.world, id).unwrap();
+        let mut entity = scene.0.world.entity_mut(e);
+        match material {
+            Some(m) => entity.insert(se_ecs::RealMaterial {
+                material: m.to_owned(),
+                ..entity.get::<se_ecs::RealMaterial>().unwrap().clone()
+            }),
+            None => entity.remove::<se_ecs::RealMaterial>(),
+        };
+    };
+    set(&mut scene, Some("steel"));
+    scene.seconds(1.0);
+    let after = scene.get(id).unwrap();
+    assert!(
+        (after.temperature - warm).abs() < 5.0,
+        "{warm} → {}",
+        after.temperature
+    );
+    set(&mut scene, Some("wood_oak_white_white"));
+    scene.heat(HeatRequest {
+        id: Some(id),
+        ignite: true,
+        ..HeatRequest::default()
+    });
+    scene.seconds(60.0);
+    assert!(scene.get(id).unwrap().burning());
+    set(&mut scene, None);
+    scene.seconds(0.1);
+    assert!(scene.get(id).is_none(), "le feu brûle sans matière");
 }
