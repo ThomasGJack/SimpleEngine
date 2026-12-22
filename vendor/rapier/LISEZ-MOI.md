@@ -44,5 +44,7 @@ Le résultat ne dépend toujours pas du nombre de fils. Il diffère de l'origina
 2. Reprendre les modifications ci-dessus, si la nouvelle version ne les contient pas.
 3. Lancer les tests d'origine sur cette copie : copier `tests/` et les `[dev-dependencies]` du
    paquet de crates.io dans un dossier à part, puis `cargo test --features
-   parallel,enhanced-determinism`.
+   parallel,enhanced-determinism`. Pour `rapier3d-f64`, partir des tests de `rapier3d` et y
+   remplacer `f32` par `f64` ; seul `simd_backend_determinism` échoue alors, car il compare à une
+   empreinte calculée en simple précision.
 4. Lancer `cargo test -p se_physics` et `cargo run --release -p se_physics --example banc_physique`.
