@@ -8,7 +8,7 @@ use se_gen::{Material, Mesh, Model, shapes};
 use crate::RaceError;
 use crate::mesh::{glowing, material};
 use crate::settings::{CarSpec, CarStyle};
-use crate::sim::car_of;
+use crate::sim::craft_of;
 
 /// Section d'une forme galbée : place en longueur, demi-largeur, bas et haut (m du sol).
 type Station = (f32, f32, f32, f32);
@@ -118,7 +118,7 @@ fn shape(style: CarStyle) -> Shape {
         CarStyle::Rally => s(1.44, 0.95, 0.74, 1.0, [0.3, 0.42, 0.84, 0.97], 0.33, 0.2),
         CarStyle::City => s(1.5, 0.95, 0.78, 0.98, [0.24, 0.38, 0.86, 0.98], 0.3, 0.18),
         CarStyle::Muscle => s(1.34, 0.95, 0.84, 0.98, [0.38, 0.49, 0.68, 0.86], 0.35, 0.16),
-        CarStyle::Police => s(1.46, 0.95, 0.8, 0.98, [0.3, 0.42, 0.7, 0.86], 0.34, 0.17),
+        _ => s(1.46, 0.95, 0.8, 0.98, [0.3, 0.42, 0.7, 0.86], 0.34, 0.17),
     }
 }
 
@@ -129,7 +129,7 @@ fn shape(style: CarStyle) -> Shape {
 pub fn car_model(spec: &CarSpec) -> Result<Model, RaceError> {
     let rgb = spec.rgb()?;
     let params = spec.params();
-    let car = car_of(&params).unwrap_or_default();
+    let car = craft_of(&params).map(|c| c.body).unwrap_or_default();
     let (length, width) = (car.length, car.width);
     let shape = shape(spec.style);
     let paint = Material {
@@ -312,7 +312,6 @@ fn extras(
                 model.add(light, &lamp);
             }
         }
-        CarStyle::City => {}
         CarStyle::Muscle => {
             // Deux bandes sur le toit et le coffre, prise d'air sur le capot.
             model.add(
@@ -347,6 +346,7 @@ fn extras(
                 );
             }
         }
+        _ => {}
     }
 }
 
@@ -362,7 +362,7 @@ mod tests {
                 ..CarSpec::default()
             };
             let params = spec.params();
-            let car = car_of(&params).unwrap();
+            let car = craft_of(&params).unwrap().body;
             let model = car_model(&spec).unwrap();
             let (lo, hi) = model.bounds().unwrap();
             assert!((lo[1] + car.ride_height).abs() < 0.03, "{style:?} {lo:?}");

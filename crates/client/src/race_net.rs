@@ -333,7 +333,7 @@ impl RaceView {
             .map(|v| v.params.clone());
         if let (Some(state), Some(params), Some(ground)) =
             (vehicles.predicted_state(), params, race_world(world))
-            && let Some(car) = se_race::sim::car_on_road(&params, &state)
+            && let Some(car) = se_race::sim::craft_on_road(&params, &state)
         {
             let at = ground
                 .track

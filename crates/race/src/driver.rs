@@ -9,6 +9,82 @@ use se_vehicle::{CarParams, VehicleState};
 
 use crate::track::{Projection, SHOULDER, Track};
 
+/// Accélération de la pesanteur (m/s²).
+pub(crate) const GRAVITY: f32 = 9.81;
+
+/// Façon de tourner d'un véhicule de course.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Steering {
+    /// Roues avant braquées : voiture, moto « arcade ».
+    Wheel,
+    /// Moto en équilibre : penche jusqu'à cet angle (radians).
+    Lean(f32),
+    /// Gouvernail : vitesse de rotation (rad/s), pleine à partir d'une vitesse (m/s).
+    Rudder(f32, f32),
+    /// Bateau fait de pièces : son pilote limite lui-même le virage.
+    Helm,
+}
+
+/// Ce qu'un pilote sait de son véhicule.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Craft {
+    /// Dimensions et limites, avec les mots d'une voiture.
+    pub body: CarParams,
+    /// Façon de tourner.
+    pub steering: Steering,
+}
+
+impl Craft {
+    /// Effet d'une touche tenue à la vitesse `v` : braquage, inclinaison ou rotation.
+    fn full(&self, v: f32) -> f32 {
+        match self.steering {
+            Steering::Wheel => self.body.max_steer / (1.0 + v / self.body.steer_falloff_speed),
+            Steering::Lean(most) => most,
+            Steering::Rudder(rate, speed) => rate * (v / speed).clamp(0.15, 1.0),
+            // Même loi que le poste de barre de `se_vehicle::machine::pilot`.
+            Steering::Helm => (0.15 + 0.06 * v).min(0.7).min(8.0 / v.max(1.0)),
+        }
+    }
+
+    /// Vitesse à laquelle l'effet suit la touche (par seconde).
+    fn rate(&self, full: f32) -> f32 {
+        match self.steering {
+            Steering::Wheel => self.body.steer_rate,
+            Steering::Lean(_) => full * 3.0,
+            Steering::Rudder(..) => f32::INFINITY,
+            Steering::Helm => full * 2.0,
+        }
+    }
+
+    /// Effet en cours, positif vers la gauche.
+    fn now(&self, state: &VehicleState) -> f32 {
+        match self.steering {
+            Steering::Wheel => state.steer,
+            // Une moto bascule sur son élan : l'angle où elle va, pas celui où elle est.
+            Steering::Lean(_) => state.roll + state.machine.spin.z * 0.22,
+            Steering::Rudder(..) | Steering::Helm => state.yaw_rate,
+        }
+    }
+
+    /// Temps d'avance (s) du point visé : une moto met plus longtemps à changer de cap.
+    fn foresight(&self) -> f32 {
+        match self.steering {
+            Steering::Wheel | Steering::Rudder(..) => 0.55,
+            Steering::Lean(_) => 1.25,
+            Steering::Helm => 0.8,
+        }
+    }
+
+    /// Effet qui donne la courbure `k` à la vitesse `v`.
+    fn wanted(&self, k: f32, v: f32) -> f32 {
+        match self.steering {
+            Steering::Wheel => (k * self.body.wheelbase).atan(),
+            Steering::Lean(_) => (k * v * v / GRAVITY).atan(),
+            Steering::Rudder(..) | Steering::Helm => k * v,
+        }
+    }
+}
+
 /// Caractère d'un pilote.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Driver {
@@ -43,11 +119,23 @@ pub struct Traffic {
     pub speed: f32,
 }
 
-/// Vitesse que la voiture peut tenir dans une courbure `k`.
-fn corner_speed(car: &CarParams, k: f32, skill: f32) -> f32 {
-    let lateral = car.max_lateral_accel * (0.2 + 0.68 * skill);
+/// Vitesse que le véhicule peut tenir dans une courbure `k`.
+fn corner_speed(craft: &Craft, k: f32, skill: f32) -> f32 {
+    let car = &craft.body;
+    // Une moto poussée au bout de son adhérence ne glisse pas, elle tombe.
+    let best = if matches!(craft.steering, Steering::Lean(_)) {
+        0.9
+    } else {
+        1.0
+    };
+    let lateral = car.max_lateral_accel * (0.2 + 0.68 * skill.min(best));
     // Le braquage baisse avec la vitesse : plus vite, la voiture ne peut plus prendre le virage.
     let grip = (lateral / k.abs().max(1e-5)).sqrt();
+    match craft.steering {
+        Steering::Wheel => {}
+        Steering::Rudder(rate, _) => return grip.min(rate * 0.8 / k.abs().max(1e-5)),
+        Steering::Lean(_) | Steering::Helm => return grip,
+    }
     let bend = (k.abs() * car.wheelbase).atan();
     let steer = car.steer_falloff_speed * (car.max_steer * 0.85 / bend.max(1e-4) - 1.0);
     grip.min(steer.max(4.0))
@@ -59,19 +147,25 @@ fn corner_speed(car: &CarParams, k: f32, skill: f32) -> f32 {
 pub fn drive(
     track: &Track,
     at: &Projection,
-    car: &CarParams,
+    craft: &Craft,
     state: &VehicleState,
     driver: &Driver,
     others: &[Traffic],
     debt: &mut f32,
     dt: f32,
 ) -> MoveInput {
+    if state.land.fallen {
+        // Moto par terre : attendre l'arrêt, puis se relever d'un coup de gaz.
+        *debt = 0.0;
+        return MoveInput::new(0, 1);
+    }
+    let car = &craft.body;
     let v = state.speed.max(0.0);
     let half = at.sample.half;
     let room = (half + SHOULDER - car.width * 0.5 - 1.0).max(0.5);
 
     // Trajectoire : à l'intérieur du virage qui vient.
-    let look = 7.0 + v * 0.55;
+    let look = 7.0 + v * craft.foresight();
     let bend = track.sample(at.s + look * 1.3).curvature;
     let mut lateral = (bend * 60.0).clamp(-1.0, 1.0) * room * 0.55 + driver.offset;
 
@@ -81,7 +175,7 @@ pub fn drive(
     let reach = v * v / (2.0 * brake) + 25.0;
     let mut d = 0.0;
     while d < reach {
-        let corner = corner_speed(car, track.sample(at.s + d).curvature, driver.skill);
+        let corner = corner_speed(craft, track.sample(at.s + d).curvature, driver.skill);
         allowed = allowed.min((corner * corner + 2.0 * brake * (d - v * dt).max(0.0)).sqrt());
         d += 4.0;
     }
@@ -144,7 +238,7 @@ pub fn drive(
 
     let target = track.sample(at.s + look).at(lateral);
     let to = glam::Vec2::new(target.x - state.position.x, target.z - state.position.z);
-    let mut steer = steer_toward(car, state, to, debt, dt);
+    let mut steer = steer_toward(craft, state, to, debt, dt);
 
     // Très mal orienté (tête-à-queue, mur) : marche arrière en braquant à l'envers.
     let forward = glam::Vec2::new(-state.yaw.sin(), -state.yaw.cos());
@@ -159,7 +253,28 @@ pub fn drive(
     } else {
         0
     };
-    MoveInput::new(steer, throttle)
+    MoveInput::new(steer, feather(craft, state, steer, throttle, allowed))
+}
+
+/// Dosage d'un motard : pas de gaz quand la roue arrière patine ou que la moto est couchée
+/// dans un virage. Le pneu qui tient le virage n'a plus de quoi faire autre chose.
+///
+/// Un hors-bord ne tourne que par la poussée de son hélice : il garde les gaz en virage.
+fn feather(craft: &Craft, state: &VehicleState, steer: i8, throttle: i8, allowed: f32) -> i8 {
+    if craft.steering == Steering::Helm && steer != 0 && throttle <= 0 && state.speed > 0.0 {
+        return i8::from(state.speed < allowed * 1.25);
+    }
+    let Steering::Lean(most) = craft.steering else {
+        return throttle;
+    };
+    let lean = state.roll.abs() / most;
+    let [front, rear] = state.land.wheels;
+    let spins = state.speed > 2.0 && rear > front * 1.08 + 3.0;
+    if throttle > 0 && (spins || lean > 0.85) {
+        0
+    } else {
+        throttle
+    }
 }
 
 /// Touche (gauche −1, droite +1) qui amène la voiture vers `to` (vecteur horizontal).
@@ -168,7 +283,7 @@ pub fn drive(
 /// aux ticks d'avant (radians), pour que la moyenne tombe juste, comme un joueur qui tapote.
 #[must_use]
 pub fn steer_toward(
-    car: &CarParams,
+    craft: &Craft,
     state: &VehicleState,
     to: glam::Vec2,
     debt: &mut f32,
@@ -190,14 +305,31 @@ pub fn steer_toward(
     // À haute vitesse l'adhérence plafonne le virage : au-delà de cet angle, tourner le volant
     // davantage ne change rien.
     let v = state.speed.abs().max(1.0);
-    let useful = (car.max_lateral_accel * car.wheelbase / (v * v)).atan();
-    let wanted = (k * car.wheelbase).atan().clamp(-useful, useful);
-    let max = car.max_steer / (1.0 + state.speed.abs() / car.steer_falloff_speed);
-    let step = car.steer_rate * dt;
+    let max = craft.full(state.speed.abs());
+    let useful = match craft.steering {
+        Steering::Lean(most) => most * 0.85,
+        Steering::Wheel => craft.wanted(craft.body.max_lateral_accel / (v * v), v),
+        _ => max,
+    };
+    let wanted = craft.wanted(k, v).clamp(-useful, useful);
+    if let Steering::Lean(_) = craft.steering {
+        // Le pilote bascule avec retard et sans à-coups : la moyenne des touches donne l'angle
+        // voulu. Jamais la touche opposée, qui ferait guidonner.
+        let goal = wanted + *debt;
+        let x = if goal.abs() > max * 0.5 {
+            -goal.signum() as i8
+        } else {
+            0
+        };
+        *debt = (goal + f32::from(x) * max).clamp(-max * 0.5, max * 0.5);
+        return x;
+    }
+    let step = craft.rate(max) * dt;
+    let now = craft.now(state);
     // Direction après ce tick pour chaque touche : garder la plus proche de l'angle voulu.
     let after = |x: i8| {
         let goal = -f32::from(x) * max;
-        (state.steer + (goal - state.steer).clamp(-step, step)).clamp(-useful, useful)
+        (now + (goal - now).clamp(-step, step)).clamp(-useful, useful)
     };
     let goal = wanted + *debt;
     let x = [0i8, -1, 1]
@@ -208,6 +340,12 @@ pub fn steer_toward(
                 .total_cmp(&(after(*b) - goal).abs())
         })
         .unwrap_or(0);
-    *debt = (goal - after(x)).clamp(-useful, useful);
+    // Un bateau répond avec retard : trop de mémoire le ferait zigzaguer.
+    let memory = if craft.steering == Steering::Helm {
+        0.3
+    } else {
+        1.0
+    };
+    *debt = (goal - after(x)).clamp(-useful * memory, useful * memory);
     x
 }

@@ -25,9 +25,9 @@ use se_vehicle::{
 use crate::driver::{Driver, Traffic, drive};
 use crate::ground::RaceGround;
 use crate::hud::{clock_text, update_hud};
-use crate::scene::{SceneTrack, read_track};
+use crate::scene::{SceneTrack, ground_on, read_track};
 use crate::settings::{RaceGame, RaceMode, TrackPoint};
-use crate::sim::{car_on_road, grid_place, lap_length, start_line, state_at};
+use crate::sim::{craft_on_road, grid_place, lap_length, start_line, state_at};
 use crate::state::{
     CameraView, Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState,
     register_race_components,
@@ -153,9 +153,7 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
     }
     let track =
         crate::Track::build_unchecked(&nodes, game.closed, game.banking.to_radians()).ok()?;
-    let ground = Arc::new(
-        RaceGround::new(track, game.landscape, game.seed, game.barriers).with_obstacles(obstacles),
-    );
+    let ground = Arc::new(ground_on(track, &game).with_obstacles(obstacles));
     world.insert_resource(RaceWorld {
         ground: ground.clone(),
         digest,
@@ -434,7 +432,7 @@ fn race_before(world: &mut World) {
         progress.human = human && local.is_some();
         let controls = if human {
             local.unwrap_or_default()
-        } else if let Some(car) = car_on_road(&view.params, &view.state) {
+        } else if let Some(car) = craft_on_road(&view.params, &view.state) {
             let at = track.project(Vec2::new(view.state.position.x, view.state.position.z));
             let traffic: Vec<Traffic> = others
                 .iter()

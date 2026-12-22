@@ -66,6 +66,19 @@ pub fn node_of(game: &RaceGame, point: &TrackPoint, transform: &Transform3d) -> 
     }
 }
 
+/// Points tels que la course les suit : à plat, au niveau de l'eau, pour des bateaux.
+#[must_use]
+pub fn course_nodes(game: &RaceGame, nodes: &[Node]) -> Vec<Node> {
+    let mut nodes = nodes.to_vec();
+    if game.on_water() {
+        for node in &mut nodes {
+            node.position.y = 0.0;
+            node.bank = Some(0.0);
+        }
+    }
+    nodes
+}
+
 /// Course de la scène, `None` s'il n'y a pas de [`RaceGame`].
 pub fn read_track(world: &mut World) -> Option<SceneTrack> {
     let game = world.query::<&RaceGame>().iter(world).next()?.clone();
@@ -73,6 +86,7 @@ pub fn read_track(world: &mut World) -> Option<SceneTrack> {
         .iter()
         .map(|(_, p, t)| node_of(&game, p, t))
         .collect();
+    let nodes = course_nodes(&game, &nodes);
     let mut obstacles: Vec<Obstacle> = world
         .query::<(&RacePiece, &Transform3d)>()
         .iter(world)
@@ -99,7 +113,7 @@ pub fn read_track(world: &mut World) -> Option<SceneTrack> {
 
 /// Tout ce qui change la route, le relief ou le décor.
 fn road_digest_value(game: &RaceGame, nodes: &[Node]) -> u64 {
-    let nodes: Vec<[f32; 5]> = nodes
+    let nodes: Vec<[f32; 5]> = course_nodes(game, nodes)
         .iter()
         .map(|n| {
             let p = n.position;
@@ -107,8 +121,9 @@ fn road_digest_value(game: &RaceGame, nodes: &[Node]) -> u64 {
         })
         .collect();
     let text = json!([
-        4, // à augmenter quand les modèles changent
+        5, // à augmenter quand les modèles changent
         game.closed,
+        game.on_water(),
         game.banking,
         game.barriers,
         game.landscape.name(),
@@ -154,13 +169,19 @@ fn components(value: Value) -> SerializedComponents {
 /// Réglages hors limites ou tracé impossible.
 pub fn ground_of(game: &RaceGame, nodes: &[Node]) -> Result<RaceGround, RaceError> {
     game.validate()?;
-    let track = Track::build(nodes, game.closed, game.banking.to_radians())?;
-    Ok(RaceGround::new(
-        track,
-        game.landscape,
-        game.seed,
-        game.barriers,
-    ))
+    let nodes = course_nodes(game, nodes);
+    let track = Track::build(&nodes, game.closed, game.banking.to_radians())?;
+    Ok(ground_on(track, game))
+}
+
+/// Sol autour de `track` : terre ou plan d'eau.
+#[must_use]
+pub fn ground_on(track: Track, game: &RaceGame) -> RaceGround {
+    if game.on_water() {
+        RaceGround::on_water(track, game.landscape, game.seed, game.barriers)
+    } else {
+        RaceGround::new(track, game.landscape, game.seed, game.barriers)
+    }
 }
 
 /// Route, terrain, mer et décor.
