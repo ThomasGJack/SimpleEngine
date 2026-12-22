@@ -28,6 +28,11 @@
 //! - [`pipe_flow`], [`drag_coefficient`] : écoulement dans un tube et traînée ;
 //! - [`fresnel`], [`LiquidOptics`] : reflet à tout angle, couleur selon l'épaisseur traversée.
 //!
+//! ## Gaz sous pression (phase 156)
+//!
+//! - [`Library::gas`], [`GasMix::state`] : pression d'un mélange réel et part condensée ;
+//! - [`GasMix::burn`] : combustion à volume constant.
+//!
 //! Chaque nombre est un [`Sourced`] : [`Origin`] dit s'il est mesuré, calculé ou choisi
 //! par défaut. Un jeu ajoute ses matériaux dans `assets/materials/*.semat`.
 
@@ -39,6 +44,7 @@ mod error;
 mod finish;
 mod fluid;
 mod fluid_optics;
+mod gas;
 mod library;
 mod material;
 mod objects;
@@ -57,6 +63,7 @@ pub use error::MatterError;
 pub use finish::Finish;
 pub use fluid::{Fluid, PipeFlow, Regime, drag_coefficient, pipe_flow};
 pub use fluid_optics::{LiquidOptics, fresnel, fresnel_absorbing, refracted_cosine};
+pub use gas::{AIR_OXYGEN_SHARE, Combustion, GAS_CONSTANT, Gas, GasFuel, GasMix, GasState};
 pub use library::{Library, Source};
 pub use material::{BandAbsorption, Coefficients, Color, Material};
 pub use objects::{ObjectPlan, REAL_MATERIAL, plan_object};
