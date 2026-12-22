@@ -47,6 +47,7 @@ struct ActiveVoice {
     id: VoiceId,
     sound: String,
     bus: Bus,
+    looping: bool,
     distance: f32,
 }
 
@@ -291,15 +292,14 @@ impl SpatialAudio {
         self.detours.retain(|e, _| wanted.contains_key(e));
         self.motions.retain(|e, _| wanted.contains_key(e));
 
-        // Voix devenues inutiles : entité supprimée, source coupée, son ou bus changé.
+        // Voix devenues inutiles : entité supprimée, source coupée, son, bus ou boucle changé.
         let stale: Vec<Entity> = self
             .voices
             .iter()
             .filter(|(entity, v)| {
-                wanted
-                    .get(*entity)
-                    .is_none_or(|(em, bus, _)| em.sound != v.sound || *bus != v.bus)
-                    || engine.voice_finished(v.id)
+                wanted.get(*entity).is_none_or(|(em, bus, _)| {
+                    em.sound != v.sound || *bus != v.bus || em.looping != v.looping
+                }) || engine.voice_finished(v.id)
             })
             .map(|(e, _)| *e)
             .collect();
@@ -347,6 +347,7 @@ impl SpatialAudio {
                             id,
                             sound: emitter.sound.clone(),
                             bus,
+                            looping: emitter.looping,
                             distance: hearing.distance,
                         },
                     );

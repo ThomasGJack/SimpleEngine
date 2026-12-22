@@ -89,7 +89,28 @@ pub enum Outline {
     Tube(f32, f32),
 }
 
+/// Côtés d'un objet qui sonne (m) : une feuille plus fine sonne comme une feuille d'un
+/// millimètre, et rien ne dépasse un grand bâtiment.
+const SIDES: [f32; 2] = [1e-3, 1000.0];
+
+/// `v` entre deux bornes ; la plus basse si ce n'est pas un nombre.
+pub(super) fn bounded(v: f32, [low, high]: [f32; 2]) -> f32 {
+    if v.is_nan() { low } else { v.clamp(low, high) }
+}
+
 impl Outline {
+    /// La même forme, aux côtés ramenés dans ce que le calcul sait faire sonner. Une taille
+    /// nulle, négative ou illisible (échelle à zéro, réseau abîmé) ne l'arrête pas.
+    #[must_use]
+    fn sane(self) -> Self {
+        let side = |v: f32| bounded(v.abs(), SIDES);
+        match self {
+            Self::Box(size) => Self::Box(Vec3::from_array(size.to_array().map(side))),
+            Self::Ball(r) => Self::Ball(side(r)),
+            Self::Tube(r, l) => Self::Tube(side(r), side(l)),
+        }
+    }
+
     /// Volume enfermé (m³).
     #[must_use]
     pub fn volume(&self) -> f32 {
@@ -174,7 +195,9 @@ impl SoundBody {
         mass: Option<f32>,
         wall: Option<f32>,
     ) -> Self {
-        let Some(mass) = mass else {
+        let outline = outline.sane();
+        let wall = wall.filter(|w| w.is_finite());
+        let Some(mass) = mass.filter(|m| m.is_finite()) else {
             return Self::scenery(substance, outline);
         };
         let (size, area) = match outline {
