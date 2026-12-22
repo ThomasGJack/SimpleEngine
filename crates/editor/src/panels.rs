@@ -32,6 +32,7 @@ mod particles;
 mod pixel;
 mod players;
 mod profiler;
+mod sky;
 mod smoke_fire;
 mod talk;
 mod wind;
@@ -275,6 +276,8 @@ pub struct EditorUi {
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
     liquid: liquid::LiquidPicker,
+    /// Section « Ciel et météo ».
+    sky: sky::SkySection,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -423,6 +426,7 @@ impl Default for EditorUi {
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
+            sky: sky::SkySection::default(),
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -492,7 +496,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 26] = [
+const ENGINE_COMPONENTS: [&str; 30] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -501,6 +505,8 @@ const ENGINE_COMPONENTS: [&str; 26] = [
     "DungeonInstance",
     "Emote",
     "Held",
+    "HerdMember",
+    "IceCover",
     "Interaction",
     "Job",
     "JointLine",
@@ -511,6 +517,8 @@ const ENGINE_COMPONENTS: [&str; 26] = [
     "NavTrip",
     "Parent",
     "Party",
+    "PlantLife",
+    "PlantView",
     "Rubble",
     "RubbleShards",
     "Seated",
@@ -546,6 +554,10 @@ fn default_component(name: &str) -> Value {
         "Crop" => json!({"kind": "blé", "growth": 0}),
         "Estate" => json!({"name": "Maison", "price": 1000}),
         "GrassField" => json!({"area": [20, 20]}),
+        "Planting" => {
+            json!({"area": [60, 60], "plants": [{"species": "oak", "density": 0.05}]})
+        }
+        "Herd" => json!({"species": "deer", "ages": [2, 3, 3, 2, 1], "home": [0, 0]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),
         "RailTrack" => json!({"points": [[0, 0.7, 0], [0, 0.7, -200]]}),
@@ -2160,6 +2172,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.sky_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);
 

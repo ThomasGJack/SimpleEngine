@@ -67,9 +67,10 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 21 décembre 2026 à la demande du mainteneur : les défauts et idées repérés en route, qui n'avaient pas encore de phase. Sources : audit de fiabilité de `main` et diagnostics de la PR 142.)*
 
-### [ ] Phase 105 — Captures et occlusion fidèles
+### [x] Phase 105 — Captures et occlusion fidèles
 - **Livrables :** une capture isolée (`screenshot`, images de référence) repart d'un historique vierge (TAA, adaptation d'exposition, Lueur) au lieu de garder celui de la capture précédente (la remise à zéro du numéro d'image a ramené l'écart de 520 à environ 200 pixels sur un vrai GPU ; l'état restant est à identifier) ; cause de l'écart d'image de l'occlusion Hi-Z (phase 93) trouvée et corrigée : 53 pixels changent sur la RTX 5070 Ti alors qu'elle ne doit cacher que des objets invisibles ; fusion HLOD du début sans ralentissement en qualité haute (environ 10 s à 14 FPS avec 200 000 objets : la structure de rayons est refaite à chaque carré fusionné) ; défauts visibles de la ville corrigés : bandes sombres floues au pied des immeubles, bords verticaux en dents de scie, ligne horizontale sur la route, petits objets fusionnés trop colorés au loin ; le temps d'envoi des commandes (`queue.submit`) compté dans le profil de rendu, qui l'ignore aujourd'hui ; la réponse de `set_render_effect` ne reprend plus le message d'une commande précédente (« entité 4 créée »).
 - **Validé si :** sur un vrai GPU, deux captures de suite de la même scène sont identiques (seuil du test `scene3d` ramené de 300 à 0 pixel) ; la même image est rendue avec et sans occlusion (le test `tamis_ombres` la réactive) ; `set_render_effect` ne décrit que son propre effet ; la ville de 200 000 objets reste au-dessus de 30 FPS en qualité haute pendant la fusion du début, et une capture de la rue ne montre plus aucun des défauts listés.
+- **État :** mesuré le 2026-12-22 sur le PC fixe (RTX 5070 Ti, 1080p, qualité haute). Fusion de la ville de 200 000 objets en 1,3 s : médiane 16 ms, pire image de 21 à 29 ms sur 6 passages, donc toujours au-dessus de 30 FPS (pire image de 100 ms et 9 s de fusion au départ).
 
 ### [ ] Phase 106 — Voûte (ciel moins cher)
 - **Livrables :** atmosphère par tables précalculées (transmittance, diffusion multiple, vue du ciel), nuages en résolution réduite avec reprojection temporelle, ciel rendu en demi-résolution ; réglages dans les préréglages de qualité.
@@ -201,8 +202,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 114 et 152)
 - **Livrables :** aujourd'hui, le vent est une seule valeur pour toute la carte et ne change que l'image (herbe, arbres, eau, nuages, pluie) ; il devient un champ calculé au serveur, identique pour tous : force et direction selon le lieu et l'altitude, rafales, turbulence, abri derrière un mur ou une colline, accélération entre les immeubles, courants d'air par les ouvertures ; il pousse les objets, véhicules, projectiles, voiles, drapeaux, vêtements, cheveux, fumée et particules par la loi de la traînée ; il attise et oriente le feu (phase 154) ; il s'entend (sifflement, feuillage) ; ventilateurs, souffle d'hélicoptère et tornades posés comme sources locales ; lisible et réglable dans l'éditeur, par Luau et par MCP (`set_wind` étendu).
 - **Validé si :** un panneau de 1 m² face à un vent de 20 m/s reçoit environ 290 N, à 5 % près ; une caisse légère s'envole en tempête et une caisse lourde ne bouge pas, sans réglage à la main ; derrière un mur, le vent mesuré baisse d'au moins moitié ; herbe, drapeau, fumée et particules penchent du même côté au même moment ; deux clients voient la même rafale ; moins de 0,5 ms par tick pour une ville de 1 km sur le PC fixe.
-- **État :** tout est fait et vérifié par MCP, sauf la mesure sur le PC fixe (0,30 ms par tick dans un conteneur de 4 cœurs).
-- **Reste pour d'autres phases :** feu attisé et orienté (154), cheveux dans le vent et personnages poussés par une tempête (127), vagues levées par le vent (161).
+- **État :** tout est fait et vérifié par MCP, cheveux, vêtements et personnages compris, sauf la mesure sur le PC fixe (0,30 ms par tick dans un conteneur de 4 cœurs).
+- **Reste pour d'autres phases :** feu attisé et orienté (154), vagues levées par le vent (161).
 
 ### [ ] Phase 160 — Effondrement et fracture réels
 - **Vague :** 3 (après les phases 119 et 152)
@@ -250,11 +251,14 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 121 et 158)
 - **Livrables :** plusieurs types de nuages (cumulus, stratus, cirrus, cumulonimbus) à leur altitude réelle, qui naissent, grossissent, se déforment et se dissipent, poussés par le vent de leur altitude (phase 158) ; météo locale qui se déplace sur la carte (averse visible au loin, front orageux) au lieu d'une météo unique partout ; ombres des nuages au sol, lumière diffusée dans le nuage, halo autour du soleil, arc-en-ciel ; éclairs qui illuminent le nuage et tonnerre retardé selon la distance ; pluie qui mouille les surfaces puis sèche ; état des nuages décidé au serveur ; coût du ciel traité par la phase 106 si le mainteneur la lance.
 - **Validé si :** un cumulus se forme et se dissipe en accéléré sans saut visible ; un orage traverse la carte et arrose une ville avant l'autre, au même moment pour tous les clients ; le tonnerre arrive 3 s après un éclair situé à 1 km, à 0,2 s près ; l'éclairage d'un nuage reste sous 10 % d'écart avec l'image de référence (phase 149, étendue aux volumes) ; 60 FPS en « moyen » sur le PC fixe.
+- **État :** livrée pour le lot 7, pas encore validée en entier. Rejoué par MCP seul (`crates/client/tests/ciel_mcp.rs`) : cumulus sans saut, orage qui arrose une ville puis l'autre, sol mouillé puis sec ; même ciel pour un joueur arrivé en retard (`crates/server/tests/environment.rs`) ; tonnerre à 1 km (`crates/audio/tests/thunder.rs`).
+- **Reste :** l'éclairage des nuages est à 10,8 % d'écart en moyenne, 13,4 % au pire, pour un but de 10 % (`docs/lumiere.md`, « Nuages ») ; mesure des 60 FPS sur le PC fixe ; ombre des nuages dans les rayons et Lueur (phase 121).
 
-### [ ] Phase 162 — Saisons et cycle de vie
+### [x] Phase 162 — Saisons et cycle de vie
 - **Vague :** 3 (après les phases 73 et 159)
 - **Livrables :** la phase 22 ne fait que teinter la végétation et accumuler la neige ; ici, les plantes germent, poussent, fleurissent, donnent des fruits, vieillissent et meurent selon l'eau, la lumière, la température et le sol ; feuilles qui changent de couleur, tombent et s'accumulent ; neige qui se tasse, fond et gonfle les rivières (phase 161) ; gel des lacs ; cultures et forêts qui repoussent après une coupe ou un incendie ; animaux qui naissent, migrent et meurent ; vitesse du temps réglable ; calcul par zones, rattrapé d'un coup quand un joueur revient.
 - **Validé si :** en une année accélérée, une même forêt passe par les quatre saisons sans saut visible ; un champ sans eau meurt, le même arrosé donne une récolte ; une zone quittée puis retrouvée après 30 jours est dans le même état que si elle avait été calculée en continu, à 5 % près ; 1 million de plantes sous 1 ms par tick en moyenne.
+- **Reste :** la fonte de la neige gonflera les rivières avec la phase 161 (l'eau rendue chaque jour est déjà calculée, `Climate.runoff`).
 
 ### [ ] Phase 124 — Image finale
 - **Vague :** 3
@@ -307,7 +311,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** pas, chocs et frottements produits selon le matériau et la force du contact (phase 116) ; voix en Opus par une bibliothèque Rust, sur son propre bus.
 - **Validé si :** une caisse en bois qui tombe sur du métal sonne juste sans script ; la voix consomme moins qu'en ADPCM à qualité au moins égale.
-- **Résultat :** une caisse en bois lâchée sur de l'acier donne ses chocs puis se tait, sans script ni fichier son ; hauteur d'une barre d'acier à 0,1 % de la formule, durée de contact à 1 % de celle de Hertz, amortissement à 1 %, et bois, métal et verre reconnus à leur seule résonance (`crates/audio/src/contact/tests.rs`). Le même choc s'entend chez un joueur en ligne quand il voit la caisse toucher le sol, et ses pas sonnent selon ce sol (`crates/server/tests/sons_du_monde.rs`). Voix en Opus : 17 kbit/s au lieu de 33, note PESQ de 3,6 au lieu de 2,7 sur huit voix réelles. Critère refait par MCP avec `world_sound_check` et `voice_codec_check`.
+- **Résultat :** une caisse en bois lâchée sur de l'acier donne ses chocs puis se tait, sans script ni fichier son ; hauteur d'une barre d'acier à 0,1 % de la formule, durée de contact à 1 % de celle de Hertz, amortissement à 1 %, et bois, métal et verre reconnus à leur seule résonance (`crates/audio/src/contact/tests.rs`). Le même choc s'entend chez un joueur en ligne quand il voit la caisse toucher le sol, et ses pas sonnent selon ce sol (`crates/server/tests/sons_du_monde.rs`). Voix en Opus : 17 kbit/s au lieu de 33, note PESQ de 3,6 au lieu de 2,7 sur huit voix réelles. Critère refait par MCP avec `world_sound_check` et `voice_codec_check`. Un objet qui casse (119) a aussi son bruit.
 
 ## Bloc AF — Entrées
 
@@ -319,10 +323,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** un jeu de tir se joue à la souris ou à la manette, et 4 joueurs jouent sur un même écran.
 - **Résultat :** `examples/arene`, joué à la souris, à la manette et à 4 sur un écran, puis refait par MCP (`crates/client/tests/arene.rs`).
 
-### [ ] Phase 132 — Tactile et gyroscope
+### [x] Phase 132 — Tactile et gyroscope
 - **Vague :** 4
 - **Livrables :** gestes, joysticks et boutons à l'écran, visée au gyroscope.
 - **Validé si :** le Pong et une scène 3D se jouent entièrement au doigt.
+- **Résultat :** le Pong à deux pouces et `examples/arene` (marcher, viser, tirer, pause) joués au doigt (`crates/client/tests/tactile132.rs`), puis par une IA avec `touch_play` (`crates/mcp/tests/touch_play.rs`). Dans l'émulateur Android, Pong et l'Arène marchent au doigt et le gyroscope simulé tourne la vue ; l'essai sur un téléphone réel se fera avec la phase 147.
 
 ## Bloc AG — Ressources
 
@@ -385,7 +390,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Confronter le réseau aux mauvaises connexions et à la durée.)*
 
-### [ ] Phase 140 — Fluide sur mauvaise connexion
+### [x] Phase 140 — Fluide sur mauvaise connexion
 - **Vague :** 4
 - **Livrables :** retard d'interpolation adaptatif (fixe à 100 ms aujourd'hui), mouvement prolongé en cas de perte, graphique réseau à l'écran.
 - **Validé si :** 5 % de pertes et 50 ms de variation : aucun saut visible des autres joueurs.
@@ -437,7 +442,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** les rapports de plantage locaux (phase 63), les statistiques et sauvegardes Steam (61) et le portail de mods (90) existent ; il manque : envoi du rapport de plantage au créateur, avec l'accord du joueur, plantages identiques regroupés ; tableau de bord du jeu (joueurs, durée, niveau où ils abandonnent, FPS par machine) ; sauvegardes en ligne sans Steam, avec choix en cas de conflit ; hébergement par le créateur ou sur le portail ; rien n'est envoyé sans accord, données anonymes et effaçables (RGPD) ; lecture par MCP, pour que l'IA propose des corrections.
 - **Validé si :** 100 plantages identiques donnent une seule fiche avec la ligne en cause ; une partie commencée sur un PC continue sur un autre ; un joueur qui refuse n'envoie aucune donnée (vérifié sur le réseau) ; l'IA cite par MCP le niveau le plus abandonné.
-- **État (2026-12-22) :** fait, essayé en local seulement : aucun serveur en ligne n'a été ouvert. Cent plantages de dix joueurs donnent une fiche avec la ligne ; une partie enregistrée sur un PC est reprise sur l'autre avec un code ; un refus n'ouvre aucune connexion (faux serveur qui les compte) ; l'IA cite par MCP le niveau le plus abandonné. Reste : poser la question aussi quand on rejoint une partie en ligne.
+- **État (2026-12-22) :** fait, essayé en local seulement : aucun serveur en ligne n'a été ouvert. Cent plantages de dix joueurs donnent une fiche avec la ligne ; une partie enregistrée sur un PC est reprise sur l'autre avec un code ; un refus n'ouvre aucune connexion (faux serveur qui les compte) ; l'IA cite par MCP le niveau le plus abandonné. La question est posée aussi en rejoignant une partie en ligne.
 
 ### [ ] Phase 147 — Builds mobiles
 - **Vague :** 4
@@ -462,10 +467,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** un débutant crée une voiture qui roule en moins de 10 minutes, sans code ; l'IA crée par MCP un véhicule de chaque famille et le vérifie au banc d'essai ; un même fichier donne le même résultat au serveur et chez le client ; les anciens véhicules s'ouvrent.
 - **État (2026-12-22) :** fait. Dans l'éditeur, trois clics (« Construire », « Essayer au banc », « Conduire ») donnent une voiture qui roule ; parcours rejoué à la souris et au clavier par un test, en attendant l'essai d'un vrai débutant (phase 109). Par MCP, un véhicule de chaque famille est créé d'une phrase et suit au banc les lois du mouvement. En réseau, à 100 ms de latence, une voiture, une moto, un hélicoptère et un vaisseau bougent chez leur conducteur exactement comme au serveur (0 correction sur 179 états relus). Suites : chaque famille s'affine dans les phases 167 à 170.
 
-### [ ] Phase 167 — Motos et engins terrestres
+### [x] Phase 167 — Motos et engins terrestres
 - **Vague :** 3 (après la phase 166)
 - **Livrables :** motos et vélos (inclinaison, contre-braquage, poids du pilote, fourche, roue arrière, chute) ; quads, camions à remorque articulée, engins à chenilles, trains sur rails avec attelages, engins de chantier à bras hydraulique (phase 156).
 - **Validé si :** à 15 m/s dans un virage de 30 m de rayon, une moto penche d'environ 37°, à 2° près ; une remorque trop chargée à l'arrière se met à osciller ; un train de 20 wagons s'arrête sur la distance calculée, à 10 % près.
+- **État (2026-12-22) :** fait. La moto à 15 m/s sur 30 m de rayon se penche de 38,6° au banc (formule : 37,4°) et de 40,8° en jeu (40,0° pour sa vitesse réelle). Une berline qui tire 500 kg chargés à l'arrière de la remorque se met à osciller à 74 km/h (calcul : 81 km/h). Le train de 20 wagons s'arrête en 316 m (calcul : 326 m), et en 189 m en jeu (calcul : 196 m). Le tout est créé, conduit et mesuré par MCP. En réseau à 100 ms de latence, moto, camion, train et pelleteuse : 0 correction chez le conducteur. Limites : une remorque traverse les murs, pas d'aiguillages, le godet ne creuse pas. Suites : hydraulique reliée aux gaz (156), bateaux et avions (168, 169).
 
 ### [ ] Phase 168 — Bateaux et sous-marins
 - **Vague :** 3 (après les phases 153, 161 et 166)

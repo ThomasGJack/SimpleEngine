@@ -11,14 +11,17 @@ use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState, from_plane};
 use se_physics::{
     CharacterConfig, Collider, Collider3d, ColliderShape3d, Physics, Physics3d, QueryFilter3d,
 };
+use se_wind::WindField;
 
-use crate::{WalkConfig, face, feet_of, from_state, intent, set_feet, to_state};
+use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, set_feet, to_state};
 
 /// Mondes physiques prêtés à la prédiction le temps d'une mise à jour du réseau.
 #[derive(Default)]
 struct Shared {
     three: Option<Physics3d>,
     two: Option<Physics>,
+    /// Vent recalculé par le client.
+    wind: Option<WindField>,
     /// Entités miroir par identifiant réseau (plateformes).
     ids: HashMap<u32, Entity>,
 }
@@ -58,6 +61,7 @@ impl ClientCharacters {
         let mut shared = self.shared();
         shared.three = world.remove_resource::<Physics3d>();
         shared.two = world.remove_resource::<Physics>();
+        shared.wind = world.get_resource::<WindField>().cloned();
         shared.ids.clear();
         shared.ids.extend(ids);
     }
@@ -131,7 +135,7 @@ impl ClientWalker for Predictor {
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         let shared = &mut *shared;
         let three_d = self.config.is_none_or(|c| c.three_d);
-        let intent = intent(input, speed, three_d);
+        let mut intent = intent(input, speed, three_d);
         let Some(config) = self.config.map(|c| c.character) else {
             set_feet(pose, feet_of(pose) + intent.wish * dt);
             face(pose, input);
@@ -158,7 +162,9 @@ impl ClientWalker for Predictor {
             if let (Some(ride), Some(entity)) = (ride, carrier) {
                 physics.place(entity, feet_of(&ride.pose));
             }
-            let step = physics.move_character(&config, feet_of(pose), &before, &intent, dt, None);
+            let feet = feet_of(pose);
+            intent.air = air_at(shared.wind.as_ref(), &config, feet, before.crouched);
+            let step = physics.move_character(&config, feet, &before, &intent, dt, None);
             set_feet(pose, step.position);
             step
         } else {

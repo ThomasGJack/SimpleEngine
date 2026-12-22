@@ -202,10 +202,10 @@ impl CpuCloth {
                             let d = f64::from(masses[i]) / (dt * dt)
                                 + self.diag[i]
                                 + contact_diag(candidate[i], capsules, &p);
-                            self.project(
-                                candidate[i] - g[i] * (f64::from(p.classic_step) / d),
-                                capsules,
-                            )
+                            let step = g[i] * (f64::from(p.classic_step) / d);
+                            // Même borne que `bounded` de `cloth.wgsl`.
+                            let step = step.clamp_length_max(ClothParams::CLASSIC_REACH);
+                            self.project(candidate[i] - step, capsules)
                         }
                     })
                     .collect(),

@@ -856,6 +856,9 @@ mod tests {
         fn height(&self, _x: f32, _z: f32) -> f32 {
             0.0
         }
+        fn water_level(&self, _x: f32, _z: f32) -> Option<f32> {
+            None
+        }
         fn wind(&self, _p: Vec3) -> Vec3 {
             self.0
         }

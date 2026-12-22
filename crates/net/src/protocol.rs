@@ -60,9 +60,13 @@ pub struct AccountProof {
 /// armes répliqués, gestes confirmés par le serveur) ;
 /// 20 = phase 119 (objets brisés et corps mous, trames de module binaires) ;
 /// 21 = phase 130 (voix en Opus, chocs et frottements du monde envoyés aux joueurs proches) ;
-/// 22 = phase 167 (état du véhicule conduit jusqu'à 512 octets : trains, remorques, bras ;
+/// 22 = phase 158 (élan donné par le vent dans l'état de marche) ;
+/// 23 = phase 159 (`environment.sky` : ciel vivant du serveur, mêmes nuages, averses et éclairs
+/// pour tous) et phase 162 (date dans `environment`, plantations et étendues d'eau connues à toute
+/// distance, glace) ;
+/// 24 = phase 167 (état du véhicule conduit jusqu'à 512 octets : trains, remorques, bras ;
 /// composants `VehicleRigging` et `RailTrack` répliqués).
-pub const PROTOCOL_VERSION: u32 = 22;
+pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -386,7 +390,12 @@ pub enum ServerMessage {
         /// Réglages du personnage (phase 115), pour une prédiction identique au serveur.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         character: Option<serde_json::Value>,
+        /// Réglages de fluidité du serveur (phase 140) ; absents : ceux par défaut.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        smoothing: Option<crate::interpolation::SmoothingSettings>,
     },
+    /// Réglages de fluidité changés en cours de partie (phase 140).
+    Smoothing(crate::interpolation::SmoothingSettings),
     /// Handshake refusé ; le serveur coupe la connexion juste après.
     Reject {
         /// Raison structurée.
@@ -437,6 +446,9 @@ pub enum ServerMessage {
         /// Tick serveur de cet état : place les rafales au même endroit chez tous (phase 158).
         #[serde(default)]
         tick: u32,
+        /// Ciel vivant (phase 159), s'il y en a un.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sky: Option<Box<se_ecs::LivingSky>>,
     },
     /// Phase 65 : message d'un module de gameplay du serveur (ex. `living_city` : réglages de
     /// la ville, dont le client génère le décor), opaque pour le réseau.

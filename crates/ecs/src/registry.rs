@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use bevy_ecs::change_detection::Tick;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityRef, EntityWorldMut, World};
@@ -67,10 +68,38 @@ fn decode_component<T: Component + DeserializeOwned>(
 struct Registration {
     name: &'static str,
     contains: fn(&EntityRef<'_>) -> bool,
+    changed: fn(&EntityRef<'_>, Tick, Tick) -> bool,
     serialize: SerializeFn,
     insert: InsertFn,
     remove: RemoveFn,
     decode: DecodeFn,
+}
+
+/// Présence et changements d'un composant du registre, voir [`ComponentRegistry::watch`].
+#[derive(Clone, Copy)]
+pub struct ComponentWatch {
+    contains: fn(&EntityRef<'_>) -> bool,
+    changed: fn(&EntityRef<'_>, Tick, Tick) -> bool,
+}
+
+impl ComponentWatch {
+    /// `true` si l'entité porte le composant.
+    #[must_use]
+    pub fn has(&self, entity: &EntityRef<'_>) -> bool {
+        (self.contains)(entity)
+    }
+
+    /// `true` si le composant a été écrit après le tick de changement `last`, jusqu'à `now`.
+    #[must_use]
+    pub fn changed(&self, entity: &EntityRef<'_>, last: Tick, now: Tick) -> bool {
+        (self.changed)(entity, last, now)
+    }
+}
+
+impl std::fmt::Debug for ComponentWatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ComponentWatch")
+    }
 }
 
 fn remove_component<T: Component>(entity: &mut EntityWorldMut<'_>) -> bool {
@@ -79,6 +108,12 @@ fn remove_component<T: Component>(entity: &mut EntityWorldMut<'_>) -> bool {
 
 fn contains_component<T: Component>(entity: &EntityRef<'_>) -> bool {
     entity.contains::<T>()
+}
+
+fn component_changed<T: Component>(entity: &EntityRef<'_>, last: Tick, now: Tick) -> bool {
+    entity
+        .get_change_ticks::<T>()
+        .is_some_and(|t| t.is_changed(last, now))
 }
 
 fn serialize_component<T: Component + Serialize + DeserializeOwned>(
@@ -198,6 +233,14 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::UiLabel>("UiLabel");
         let _ = registry.register::<crate::PlayerView>("PlayerView");
         let _ = registry.register::<crate::Environment>("Environment");
+        let _ = registry.register::<crate::LivingSky>("LivingSky");
+        let _ = registry.register::<crate::Climate>("Climate");
+        let _ = registry.register::<crate::Planting>("Planting");
+        let _ = registry.register::<crate::PlantLife>("PlantLife");
+        let _ = registry.register::<crate::PlantView>("PlantView");
+        let _ = registry.register::<crate::Herd>("Herd");
+        let _ = registry.register::<crate::HerdMember>("HerdMember");
+        let _ = registry.register::<crate::IceCover>("IceCover");
         let _ = registry.register::<crate::Water>("Water");
         // Phase 158 : vent.
         let _ = registry.register::<crate::WindSource>("WindSource");
@@ -221,6 +264,15 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::BoneSocket>("BoneSocket");
         let _ = registry.register::<crate::Reach>(crate::REACH);
         let _ = registry.register::<crate::LookAt>(crate::LOOK_AT);
+        registry.link_entities(crate::REACH, |v, map| {
+            crate::map_body_targets(crate::REACH, v, map);
+        });
+        registry.link_entities(crate::LOOK_AT, |v, map| {
+            crate::map_body_targets(crate::LOOK_AT, v, map);
+        });
+        registry.link_entities("LiquidTank", |v, map| {
+            crate::link_id(v.pointer_mut("/outlet/into"), map);
+        });
         registry
     }
 
@@ -238,6 +290,7 @@ impl ComponentRegistry {
         self.entries.push(Registration {
             name,
             contains: contains_component::<T>,
+            changed: component_changed::<T>,
             serialize: serialize_component::<T>,
             insert: insert_component::<T>,
             remove: remove_component::<T>,
@@ -405,6 +458,16 @@ impl ComponentRegistry {
     pub fn has(&self, world: &World, entity: Entity, name: &str) -> bool {
         self.find(name)
             .is_some_and(|entry| world.get_entity(entity).is_ok_and(|e| (entry.contains)(&e)))
+    }
+
+    /// Surveillance du composant `name`, à garder pour l'interroger souvent sans rechercher
+    /// son nom. `None` s'il est inconnu.
+    #[must_use]
+    pub fn watch(&self, name: &str) -> Option<ComponentWatch> {
+        self.find(name).map(|entry| ComponentWatch {
+            contains: entry.contains,
+            changed: entry.changed,
+        })
     }
 
     /// `true` si `entity` porte au moins un composant enregistré.

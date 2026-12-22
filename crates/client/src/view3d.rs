@@ -56,6 +56,10 @@ pub struct SceneModels {
     kept: crate::model_cache::ModelCache,
     /// Phase 124 : entités en mouvement à l'image précédente.
     moved_before: MovingSet,
+    /// Phase 159 : cartes de nuages gardées d'une image à l'autre.
+    living: crate::living_view::LivingView,
+    /// Phase 162 : plantations affichées.
+    plants: crate::plants_view::PlantsView,
 }
 
 /// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
@@ -103,6 +107,8 @@ pub trait FieldHost {
     ) -> Result<FieldId, RenderError>;
     /// Retire un champ.
     fn remove_field(&mut self, id: FieldId);
+    /// Champs massifs (phase 162) ; `None` si le moteur 3D n'a pas pu démarrer.
+    fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer>;
     /// Phase 73 : Maille fonctionne (les `ScatterField` à `maille: true` lui reviennent).
     fn maille_supported(&mut self) -> bool;
 }
@@ -122,6 +128,9 @@ macro_rules! field_host {
                 if let Ok(three) = self.renderer_3d() {
                     three.massive_mut().remove_field(id);
                 }
+            }
+            fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer> {
+                self.renderer_3d().ok().map(|three| three.massive_mut())
             }
             fn maille_supported(&mut self) -> bool {
                 self.renderer_3d()
@@ -422,6 +431,20 @@ pub fn sync_fields(
     Ok(models.fields.len())
 }
 
+/// Affiche les plantations vivantes (phase 162) ; `dt` : voir
+/// [`crate::plants_view::PlantsView::sync`].
+///
+/// # Errors
+/// Espèce inconnue, erreur GPU.
+pub fn sync_plants(
+    world: &mut World,
+    models: &mut SceneModels,
+    host: &mut impl FieldHost,
+    dt: Option<f32>,
+) -> Result<()> {
+    models.plants.sync(world, host, dt)
+}
+
 impl SceneModels {
     /// Cache vide ; les modèles sont cherchés dans `asset_root`.
     #[must_use]
@@ -444,6 +467,8 @@ impl SceneModels {
             overlay: Vec::new(),
             hidden: None,
             moved_before: MovingSet::default(),
+            living: crate::living_view::LivingView::default(),
+            plants: crate::plants_view::PlantsView::default(),
         }
     }
 
@@ -671,6 +696,10 @@ pub struct Scene3d {
     pub billboards: Vec<BillboardItem>,
     /// Ciel et météo (phase 22), si la scène a un `Environment`.
     pub sky: Option<Sky>,
+    /// Ciel vivant (phase 159) de la même entité, et l'environnement où il évolue.
+    pub(crate) living: Option<(se_ecs::LivingSky, se_ecs::Environment)>,
+    /// Nuages vus par la caméra, tirés de `living` (voir [`Self::look_up`]).
+    pub clouds: Option<se_render::CloudScene>,
     /// Étendues d'eau.
     pub water: Vec<WaterSurface>,
     /// Cuves de liquide (phase 153).
@@ -824,11 +853,20 @@ pub fn sky_from_environment(env: &se_ecs::Environment, time: f32) -> Sky {
         snowing: weather == Weather::Snow,
         snow_cover: env.snow,
         wind: glam::Vec2::from(env.wind),
-        foliage_tint: Vec3::from(env.season.foliage_tint()),
+        foliage_tint: Vec3::from(env.foliage_tint()),
         time,
         lightning: weather == Weather::Storm,
+        living: false,
+        glow: 0.0,
     }
 }
+
+/// Personnages dont les cheveux et vêtements souples bougent au vent : les plus proches.
+const FLOWING_CHARACTERS: usize = 12;
+/// Distance (m) au-delà de laquelle ils ne bougent plus.
+const FLOWING_DISTANCE: f32 = 30.0;
+/// Air (m/s) qui commence à soulever des cheveux.
+const FLOWING_WIND: f32 = 1.0;
 
 impl Scene3d {
     /// Résout les noms de clips des `Animator` et pose les instances.
@@ -911,7 +949,7 @@ impl Scene3d {
         renderer: &mut Renderer3d,
         capture: bool,
     ) {
-        self.simulate_garments(world, gpu, renderer);
+        self.simulate_garments(world, gpu, renderer, capture);
         let known = world.remove_non_send::<crate::flag_view::FlagSystem>();
         if known.is_none() && self.flags.is_empty() {
             return;
@@ -933,20 +971,32 @@ impl Scene3d {
 
     /// Vêtements simulés (phase 32) : si le monde a une ressource non-`Send`
     /// [`crate::cloth_view::ClothSystem`], avance le tissu des personnages qui ont un `Cloth`
-    /// (temps réel écoulé depuis l'appel précédent, borné à 1/30 s).
+    /// (temps réel écoulé depuis l'appel précédent, borné à 1/30 s), et des pièces souples que
+    /// le vent soulève.
     fn simulate_garments(
         &mut self,
         world: &mut World,
         gpu: &se_render::GpuContext,
         renderer: &mut Renderer3d,
+        capture: bool,
     ) {
-        if self.characters.iter().all(|c| c.cloth.is_none()) {
+        if self.characters.is_empty() {
             return;
         }
         let Some(mut system) = world.remove_non_send::<crate::cloth_view::ClothSystem>() else {
             return;
         };
-        let dt = system.tick();
+        self.let_flow(&system, renderer);
+        if (self.characters.iter()).all(|c| c.cloth.is_none() && c.flowing.is_empty()) {
+            world.insert_non_send(system);
+            return;
+        }
+        let windy = self.wind.as_ref().is_some_and(|w| !w.is_calm());
+        let dt = if capture && windy {
+            system.catch_up(self.instant)
+        } else {
+            system.tick()
+        };
         system.simulate(
             gpu,
             renderer,
@@ -956,6 +1006,45 @@ impl Scene3d {
             (dt, self.wind.as_ref().map(|wind| (wind, self.instant))),
         );
         world.insert_non_send(system);
+    }
+
+    /// Choisit les pièces souples à simuler : celles des personnages proches dès que l'air
+    /// bouge, jusqu'à ce qu'ils s'éloignent.
+    fn let_flow(&mut self, system: &crate::cloth_view::ClothSystem, renderer: &Renderer3d) {
+        let Some(wind) = &self.wind else {
+            return;
+        };
+        let eye = self.camera.as_ref().map(|c| c.position);
+        let mut near: Vec<(f32, usize)> = (self.characters.iter().enumerate())
+            .filter(|(_, c)| c.entity.is_some() && c.parts.iter().any(|p| p.soft.is_some()))
+            .filter_map(|(k, c)| {
+                let at = self.instances.get(c.first)?.transform.w_axis.truncate();
+                let away = eye.map_or(0.0, |eye| eye.distance(at));
+                (away < FLOWING_DISTANCE).then_some((away, k))
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (_, k) in near.into_iter().take(FLOWING_CHARACTERS) {
+            let Some(at) = (self.instances.get(self.characters[k].first))
+                .map(|i| i.transform.transform_point3(Vec3::Y * 1.4))
+            else {
+                continue;
+            };
+            let blown = wind.at(at).length() > FLOWING_WIND;
+            let slot = &mut self.characters[k];
+            let Some(entity) = slot.entity else {
+                continue;
+            };
+            for part in &slot.parts {
+                // Un « Cloth » posé à la main garde le dernier mot, même éteint.
+                let chosen = slot.cloth.as_ref().is_some_and(|c| c.garment == part.slot);
+                if let Some(soft) = part.soft.as_ref().filter(|_| !chosen)
+                    && (blown || system.is_flowing(renderer, entity, &part.slot))
+                {
+                    (slot.flowing).push(se_character::Cloth::soft(&part.slot, soft));
+                }
+            }
+        }
     }
 
     /// Caméra de la scène, ou caméra qui cadre toutes les instances.
@@ -1071,6 +1160,27 @@ impl Scene3d {
         (self.obstacles, self.grounds) = crate::smoke_fire::gather_solids(self, world, three);
     }
 
+    /// Phase 159 : nuages et temps qu'il fait là où est la caméra. `ahead` : temps écoulé depuis
+    /// le tick (s) ; `continuous` : l'image suit la précédente.
+    pub(crate) fn look_up(
+        &mut self,
+        models: &mut SceneModels,
+        camera: &Camera3d,
+        (ahead, continuous): (f32, bool),
+    ) {
+        let (Some((living, env)), Some(sky)) = (&mut self.living, &mut self.sky) else {
+            return;
+        };
+        if ahead > 0.0 {
+            living.advance(ahead, env);
+        }
+        let eye = camera.position;
+        let clouds = models.living.scene(living, env, eye, continuous);
+        crate::living_view::weather_at(sky, (living, env), &clouds, eye);
+        self.light = sky.light();
+        self.clouds = Some(clouds);
+    }
+
     fn view_list(&self, camera: Camera3d) -> Vec<(se_render::ViewRect, Camera3d)> {
         if self.views.is_empty() {
             vec![(se_render::ViewRect::FULL, camera)]
@@ -1112,6 +1222,7 @@ impl Scene3d {
                     joint_palette: &self.joint_palette,
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
+                    clouds: self.clouds.as_ref(),
                     wind_map: self.wind_map.as_ref(),
                     water: &self.water,
                     tanks: &self.tanks,
@@ -1153,7 +1264,10 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::Water>,
             bevy_ecs::query::With<se_ecs::LiquidTank>,
             bevy_ecs::query::With<se_ecs::WindCloth>,
-            bevy_ecs::query::With<se_ecs::GrassField>,
+            bevy_ecs::query::Or<(
+                bevy_ecs::query::With<se_ecs::GrassField>,
+                bevy_ecs::query::With<se_ecs::Planting>,
+            )>,
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
             bevy_ecs::query::With<se_ecs::SmokeFire>,
             bevy_ecs::query::With<se_ecs::Decal3d>,
@@ -1197,6 +1311,8 @@ where
         joint_palette: Vec::new(),
         morph_weights: Vec::new(),
         sky: None,
+        living: None,
+        clouds: None,
         water: Vec::new(),
         tanks: Vec::new(),
         grass: Vec::new(),
@@ -1332,7 +1448,13 @@ where
     for (_, row) in order {
         let (entity, id, transform, tint, extra) = rows[row as usize];
         let mut extra = extras.get_mut(extra as usize).map(std::mem::take);
-        let matrix = transform.matrix();
+        let mut matrix = transform.matrix();
+        if extra.as_ref().is_some_and(|e| e.animator.is_some())
+            && !advanced.contains(&entity)
+            && let Some(lean) = se_anim::gale::wind_lean(world, entity, &matrix)
+        {
+            matrix = lean * matrix;
+        }
         let joints = if advanced.contains(&entity) {
             poses
                 .next()
@@ -1428,7 +1550,12 @@ where
                 &mut scene.instances,
                 &catalog,
                 character,
-                transform.matrix(),
+                (scene.wind.as_ref())
+                    .and_then(|w| {
+                        se_anim::gale::character_lean(w, &entity_ref, &transform.matrix())
+                    })
+                    .unwrap_or(glam::Mat4::IDENTITY)
+                    * transform.matrix(),
                 entity_ref.get::<se_character::LipSync>(),
                 &mut load_part,
             )?;
@@ -1515,9 +1642,15 @@ where
             && let Some(env) = entity_ref.get::<se_ecs::Environment>()
         {
             scene.sky = Some(sky_from_environment(env, time));
+            scene.living = entity_ref
+                .get::<se_ecs::LivingSky>()
+                .map(|sky| (sky.clone(), *env));
         }
         if let Some(water) = entity_ref.get::<se_ecs::Water>() {
-            waters.push((water.clone(), transform.translation));
+            let ice = entity_ref
+                .get::<se_ecs::IceCover>()
+                .map_or(0.0, |i| i.thickness);
+            waters.push((water.clone(), transform.translation, ice));
         }
         if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
             tanks.push((tank.clone(), transform.translation));
@@ -2041,6 +2174,7 @@ pub fn extract_window(
     dt: f32,
 ) -> Result<WindowFrame> {
     sync_fields(world, models, renderer)?;
+    sync_plants(world, models, renderer, Some(dt))?;
     models.preload(world, |model| renderer.load_model(model));
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
@@ -2084,6 +2218,7 @@ pub fn extract_window(
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
     scene.gather_solids(world, renderer.renderer_3d()?);
+    scene.look_up(models, &camera, (settings.ahead, true));
     let views = scene.view_list(camera);
     let movers = scene.movers();
     // Les images intermédiaires (phase 122) déplacent ces listes ; [`WindowFrame::recycle`]
@@ -2320,6 +2455,7 @@ fn offscreen_frame<T>(
 ) -> Result<T> {
     let alpha = engine.alpha();
     sync_fields(&mut engine.world, models, renderer)?;
+    sync_plants(&mut engine.world, models, renderer, None)?;
     models.preload(&mut engine.world, |model| renderer.load_model(model));
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
@@ -2393,6 +2529,7 @@ fn offscreen_frame<T>(
             }),
     };
     scene.gather_solids(&mut engine.world, renderer.renderer_3d()?);
+    scene.look_up(models, &camera, (0.0, false));
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
     let movers = scene.movers();

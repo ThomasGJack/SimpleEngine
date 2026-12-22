@@ -482,6 +482,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["set_wind", "wind_source", "wind_state"]),
     },
     EditorAction {
+        label: "Passer au ciel vivant",
+        place: "Inspecteur (Ciel et météo)",
+        mcp: tools(&["set_sky"]),
+    },
+    EditorAction {
+        label: "Suivre la météo générale",
+        place: "Inspecteur (Ciel et météo)",
+        mcp: tools(&["set_sky"]),
+    },
+    EditorAction {
+        label: "Ciel simple",
+        place: "Inspecteur (Ciel et météo)",
+        mcp: tools(&["set_sky"]),
+    },
+    EditorAction {
+        label: "Averse, Orage et Front orageux",
+        place: "Inspecteur (Ciel et météo)",
+        mcp: tools(&["add_weather", "remove_weather"]),
+    },
+    EditorAction {
         label: "Vider",
         place: "Inspecteur (Liquide réel)",
         mcp: tools(&["liquid_tank"]),
@@ -1174,6 +1194,21 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(liste) parler à un PNJ",
         place: "Instinct",
         mcp: tools(&["talk_set_persona", "talk_test"]),
+    },
+    EditorAction {
+        label: "Faire vivre les saisons",
+        place: "Inspecteur (saisons)",
+        mcp: tools(&["season_set"]),
+    },
+    EditorAction {
+        label: "Figer la saison",
+        place: "Inspecteur (saisons)",
+        mcp: tools(&["season_stop"]),
+    },
+    EditorAction {
+        label: "(choix) saison, durée d'une année, climat",
+        place: "Inspecteur (saisons)",
+        mcp: tools(&["season_skip", "season_set"]),
     },
 ];
 

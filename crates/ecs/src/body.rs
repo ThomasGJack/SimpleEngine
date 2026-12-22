@@ -95,6 +95,9 @@ pub struct LookAt {
     pub point: Option<Vec3>,
     /// Force du regard, 0 (animation seule) à 1.
     pub weight: f32,
+    /// Posé par le moteur (ce que le PNJ voit ou entend) : le moteur le retire ensuite.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
 }
 
 impl Default for LookAt {
@@ -103,6 +106,7 @@ impl Default for LookAt {
             target: None,
             point: None,
             weight: 1.0,
+            auto: false,
         }
     }
 }

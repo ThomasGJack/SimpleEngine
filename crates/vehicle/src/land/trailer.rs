@@ -558,9 +558,9 @@ pub fn sway(tower: &Tower, t: &Trailer, speed: f32) -> (f64, f64) {
     };
     let det = m[0][0] * minor(0, 0) + m[0][1] * minor(0, 1) + m[0][2] * minor(0, 2);
     let mut s = [[0.0f64; 4]; 4];
-    for i in 0..3 {
-        for j in 0..4 {
-            s[i][j] = (0..3).map(|k| minor(k, i) / det * q[k][j]).sum();
+    for (i, row) in s.iter_mut().take(3).enumerate() {
+        for (j, cell) in row.iter_mut().enumerate() {
+            *cell = (0..3).map(|k| minor(k, i) / det * q[k][j]).sum();
         }
     }
     s[0][1] -= u;

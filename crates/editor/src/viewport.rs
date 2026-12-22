@@ -36,6 +36,10 @@ impl se_ui::TextureLoader for HudLoader<'_> {
     fn load_texture(&mut self, image: &ImageData) -> Result<TextureId, RenderError> {
         self.sprites.load_texture(self.gpu, image)
     }
+
+    fn replace_texture(&mut self, id: TextureId, image: &ImageData) -> Result<(), RenderError> {
+        self.sprites.replace_texture(self.gpu, id, image)
+    }
 }
 
 /// Cible de rendu du viewport + caméra de l'éditeur.

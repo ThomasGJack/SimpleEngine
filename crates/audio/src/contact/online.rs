@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::play::reach;
-use super::{BodySpec, WorldRub, WorldSound, WorldSoundKind, WorldSounds};
+use super::{BodySpec, Burst, WorldRub, WorldSound, WorldSoundKind, WorldSounds};
 
 /// Sorte des messages « sons du monde ».
 pub const WORLD_SOUND_KIND: &str = "world_sound";
@@ -35,6 +35,8 @@ struct Packet {
     b: Vec<BodySpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     s: Vec<SmallSound>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    k: Vec<SmallBreak>,
     /// Frottements en cours ; absent si rien n'a changé.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     r: Option<Vec<SmallRub>>,
@@ -43,6 +45,11 @@ struct Packet {
 /// Son : pas ou choc, position (cm), objets, vitesse (cm/s), volume (%), niveau (dB), tirage.
 #[derive(Debug, Serialize, Deserialize)]
 struct SmallSound(bool, [i32; 3], [u8; 2], u32, u16, u8, u8);
+
+/// Casse : position (cm), éclat et objet entier, nombre d'éclats, énergie (mJ), volume (%),
+/// niveau (dB), tirage.
+#[derive(Debug, Serialize, Deserialize)]
+struct SmallBreak([i32; 3], [u8; 2], u16, u32, u16, u8, u8);
 
 /// Frottement : numéro, position (cm), objets, roulement, vitesse (cm/s), appui (N),
 /// volume (%), niveau (dB).
@@ -148,6 +155,24 @@ impl WorldSoundSender {
                 break;
             };
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            if let Some(burst) = s.burst {
+                packet.k.push(SmallBreak(
+                    cm(s.position),
+                    bodies,
+                    burst.pieces.min(u32::from(u16::MAX)) as u16,
+                    (burst.energy * 1000.0).round() as u32,
+                    hundredths(s.volume) as u16,
+                    s.level.round() as u8,
+                    (s.seed % 251) as u8,
+                ));
+                if packet.size() > state.bytes {
+                    packet.k.pop();
+                    packet.b.truncate(known);
+                    break;
+                }
+                continue;
+            }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             packet.s.push(SmallSound(
                 s.kind == WorldSoundKind::Step,
                 cm(s.position),
@@ -191,7 +216,7 @@ impl WorldSoundSender {
                 packet.r = Some(rubs);
             }
         }
-        if packet.s.is_empty() && packet.r.is_none() {
+        if packet.s.is_empty() && packet.k.is_empty() && packet.r.is_none() {
             return None;
         }
         state.bytes -= packet.size();
@@ -246,6 +271,28 @@ impl WorldSoundFeed {
                     level: f32::from(*level),
                     seed: u32::from(*seed),
                     source: None,
+                    burst: None,
+                },
+            ));
+        }
+        for SmallBreak(position, bodies, pieces, energy, volume, level, seed) in &packet.k {
+            #[allow(clippy::cast_precision_loss)]
+            let energy = *energy as f32 / 1000.0;
+            self.waiting.push_back((
+                packet.t,
+                WorldSound {
+                    kind: WorldSoundKind::Break,
+                    position: meters(*position),
+                    bodies: packet.bodies(*bodies).ok_or_else(|| missing(*bodies))?,
+                    speed: 0.0,
+                    volume: part(u32::from(*volume)),
+                    level: f32::from(*level),
+                    seed: u32::from(*seed),
+                    source: None,
+                    burst: Some(Burst {
+                        pieces: u32::from(*pieces),
+                        energy,
+                    }),
                 },
             ));
         }
@@ -324,6 +371,7 @@ mod tests {
             level,
             seed: 7,
             source: None,
+            burst: None,
         }
     }
 
@@ -364,6 +412,29 @@ mod tests {
         // Serveur muet : le frottement s'arrête de lui-même.
         feed.release(&mut world, Some(120.0), 1.0);
         assert!(world.resource::<WorldSounds>().rubs().is_empty());
+    }
+
+    #[test]
+    fn a_breaking_window_travels_too() {
+        let mut server = WorldSounds::default();
+        let pane = WorldSound {
+            kind: WorldSoundKind::Break,
+            speed: 0.0,
+            burst: Some(Burst {
+                pieces: 40,
+                energy: 6.5,
+            }),
+            ..crash(Vec3::X, 101.0)
+        };
+        server.push(pane.clone());
+        let message = WorldSoundSender::default()
+            .pack(1, Vec3::ZERO, 3, &server, 0.05)
+            .unwrap();
+        let mut feed = WorldSoundFeed::default();
+        feed.receive(message).unwrap();
+        let mut world = World::new();
+        feed.release(&mut world, None, 0.016);
+        assert_eq!(world.resource_mut::<WorldSounds>().take(), [pane]);
     }
 
     #[test]

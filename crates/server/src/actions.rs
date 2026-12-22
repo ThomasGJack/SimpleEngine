@@ -13,7 +13,7 @@ use se_action::{
 };
 use se_combat::{Health, Weapon};
 use se_command::EntityId;
-use se_ecs::{Model3d, Transform3d};
+use se_ecs::{HerdMember, Model3d, Planting, Transform3d, Water};
 use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
 use se_nav::NavDoor;
 use se_net::{NetId, Replicated};
@@ -32,11 +32,18 @@ const PROBE_ROOM: f32 = 7.0;
 
 type Out = Result<(Vec<ToolContent>, String), String>;
 
-/// Une porte ou un objet posé pendant la partie (MCP, script) part vers les joueurs, comme
-/// ceux de la scène.
+/// Une porte, un objet, une plantation, un lac ou un animal apparu pendant la partie part vers
+/// les joueurs, comme ceux de la scène.
 pub fn mark_replicated(world: &mut World) {
     let mut query = world.query_filtered::<Entity, (
-        Or<(With<NavDoor>, With<Pickup>, With<Grabbable>)>,
+        Or<(
+            With<NavDoor>,
+            With<Pickup>,
+            With<Grabbable>,
+            With<Planting>,
+            With<Water>,
+            With<HerdMember>,
+        )>,
         With<Transform3d>,
         Without<Replicated>,
     )>();
@@ -280,6 +287,18 @@ pub(crate) fn start_probe(game: &mut GameServer, request: McpRequest) -> Option<
     }
 }
 
+/// Adresse par laquelle un joueur témoin rejoint ce serveur, sur la même machine.
+pub(crate) fn probe_address(game: &GameServer) -> Result<std::net::SocketAddr, String> {
+    let mut server = game
+        .net
+        .local_addr()
+        .ok_or("le serveur n'écoute sur aucune adresse")?;
+    if server.ip().is_unspecified() {
+        server.set_ip([127, 0, 0, 1].into());
+    }
+    Ok(server)
+}
+
 fn probe_settings(game: &GameServer, args: &Map<String, Value>) -> Result<ProbeSettings, String> {
     if game.probe.is_some() {
         return Err("un essai est déjà en cours : attendre son résultat (environ 8 s)".to_owned());
@@ -302,13 +321,7 @@ fn probe_settings(game: &GameServer, args: &Map<String, Value>) -> Result<ProbeS
         let n = args.get(key).and_then(Value::as_u64).unwrap_or(default);
         u32::try_from(n.min(max)).unwrap_or_default()
     };
-    let mut server = game
-        .net
-        .local_addr()
-        .ok_or("le serveur n'écoute sur aucune adresse")?;
-    if server.ip().is_unspecified() {
-        server.set_ip([127, 0, 0, 1].into());
-    }
+    let server = probe_address(game)?;
     let connect_token = if game.net.is_secure() {
         // Un vrai joueur tire son identifiant au hasard ; celui du témoin est réservé.
         let token = game.net.issue_connect_token(u64::MAX - 141);

@@ -124,6 +124,9 @@ fn override_extra(index: u32, row: u32) -> vec4<f32> {
 // Phase 70 : Lueur (cache de radiance, champ de la scène, cache monde), liaisons 13 à 19.
 //#lueur
 
+// Phase 159 : ombre des nuages (`cloud_shadow`), liaisons 24 à 26.
+//#clouds
+
 // Phase 71 : Myriade (grappes de lumières, ombres par lancer de rayons), liaisons 20 et 21.
 struct MyriadeParams {
     // x, y, z : grille ; w : drapeaux (1 actif, 2 tirage au sort, 4 champ de rayons,
@@ -1255,9 +1258,12 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     s = surface(s);
 
     let metallic = clamp(s.metallic, 0.0, 1.0);
-    let roughness = clamp(s.roughness, 0.04, 1.0);
     n = normalize(s.normal);
-    base = s.base_color;
+    // Phase 159 : la pluie assombrit et fait briller, puis laisse des flaques qui sèchent.
+    let soaked = wet_surface(in.world_pos, n, s.base_color.rgb, clamp(s.roughness, 0.04, 1.0), metallic);
+    let roughness = soaked.roughness;
+    n = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), soaked.puddle));
+    base = vec4<f32>(soaked.base, s.base_color.a);
     // Phase 71 : Myriade, calculé avant tout retour anticipé (les dérivées fines qui
     // partagent les rayons entre pixels voisins demandent un flot de contrôle uniforme).
     let myriade_on = myriade_active();
@@ -1300,7 +1306,8 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     if toon {
         specular = vec3<f32>(step(0.5, max(specular.r, max(specular.g, specular.b)) / max(n_dot_l_raw, 1e-4))) * 0.6 * n_dot_l;
     }
-    let shadow = sun_shadow(in.world_pos, n, max(n_dot_l_raw, 0.0), in.clip.xy);
+    let shadow = sun_shadow(in.world_pos, n, max(n_dot_l_raw, 0.0), in.clip.xy)
+        * cloud_shadow(in.world_pos);
     var diffuse = sun_parts.diffuse * shadow;
     if toon {
         diffuse = kd * base.rgb / PI * n_dot_l * shadow;

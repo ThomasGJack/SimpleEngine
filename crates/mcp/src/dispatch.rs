@@ -1072,6 +1072,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_materials(client, other, args) => out,
             other if let Some(out) = self.call_matter(client, other, args) => out,
             other if let Some(out) = self.call_fire(client, other, args) => out,
+            other if let Some(out) = self.call_living_sky(client, other, args) => out,
             other if let Some(out) = self.call_liquid(client, other, args) => out,
             other if let Some(out) = self.call_destruction(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,

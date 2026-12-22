@@ -39,7 +39,9 @@ mod hierarchy;
 mod id;
 mod layers;
 mod lights;
+mod links;
 mod liquid;
+mod living_sky;
 mod maille;
 mod material;
 mod material_text;
@@ -48,6 +50,7 @@ mod real_material;
 mod registry;
 mod render_settings;
 mod scatter;
+mod seasons;
 mod smoke_fire;
 mod smoke_fire_text;
 mod ui_label;
@@ -66,7 +69,7 @@ pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
     CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
 };
-pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
+pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather, YearClock};
 pub use error::EcsError;
 pub use hierarchy::{
     AttachedTo, Attachments, KeepWhenParentRemoved, LocalTransform, PARENT, Parent, attach,
@@ -79,7 +82,12 @@ pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
 pub use lights::{PointLight, ReflectionProbe};
+pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_ids};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
+pub use living_sky::{
+    CloudCover, DRIFT_ALTITUDES, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
+    wind_aloft,
+};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,
@@ -90,7 +98,7 @@ pub use material::{
 pub use material_text::{Parsed, effect_from_text, material_from_text};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
-pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
+pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
@@ -100,6 +108,10 @@ pub use render_settings::{
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
+pub use seasons::{
+    Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone, Planting,
+    Snowpack, Soil, Sown,
+};
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
 };

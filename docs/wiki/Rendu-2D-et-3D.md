@@ -20,6 +20,25 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 - Shaders **WGSL** validés hors GPU par `naga` : l'IA peut écrire un shader et vérifier qu'il compile.
 - Upscaling pour les petites cartes graphiques : **temporel** (TAAU maison, le plus fidèle) ou FSR 1.
 
+### Nuages et météo vivants
+
+Le ciel vivant remplace la météo unique par de vrais nuages et des averses qui se déplacent. Dites à l'IA « fais passer un orage de la ville vers le port » ou « des petits nuages de beau temps », ou ouvrez **Ciel et météo** dans l'inspecteur de l'environnement.
+
+- On voit l'averse arriver de loin ; elle arrose un endroit puis un autre, au même moment pour tous les joueurs.
+- L'éclair illumine le nuage, le tonnerre suit : 3 secondes par kilomètre.
+- La pluie assombrit le sol et laisse des flaques, puis tout sèche.
+- Halo autour du soleil sous un voile de glace, arc-en-ciel quand le soleil est dans le dos et l'averse devant.
+
+| Outil | Rôle |
+|---|---|
+| `add_weather` | averse (`shower`), orage (`storm`) ou front (`front`) : départ, arrivée, vitesse, pluie, éclairs |
+| `set_sky` | part de chaque sorte de nuages, température, humidité, vitesse du ciel (`speed` 60 = une heure en une minute) |
+| `get_sky` | nuages et phénomènes en cours, et temps qu'il fait en un lieu |
+| `sky_forecast` | quand il pleuvra à chaque lieu, combien, et les prochains éclairs, sans lancer le jeu |
+| `remove_weather` | retirer un phénomène |
+
+Une scène d'avant garde son ciel simple jusqu'au premier `set_sky` ou `add_weather`. Scène d'exemple : `scenes/orage.sescene`.
+
 ### Fumée, feu et explosions
 
 Un feu se décrit par sa puissance, une explosion par sa masse de combustible ; le moteur simule le gaz chaud, l'oxygène, la suie et la lumière. Dites à l'IA « ajoute un feu de camp devant la maison » ou « une explosion avec des étincelles toutes les 8 secondes », ou utilisez les boutons de l'onglet **Particules**.

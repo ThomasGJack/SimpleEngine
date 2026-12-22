@@ -35,8 +35,10 @@ pub mod gpu_recovery;
 pub mod hud;
 pub mod keys;
 mod liquid_view;
+pub mod living_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+pub mod plants_view;
 pub mod rubble_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
@@ -45,6 +47,7 @@ pub mod mcp_runtime;
 pub mod mod_browser;
 mod model_cache;
 pub mod net_game;
+pub mod net_graph;
 pub mod pacing;
 pub mod pick;
 pub mod player_data;
