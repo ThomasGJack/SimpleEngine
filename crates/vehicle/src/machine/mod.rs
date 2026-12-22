@@ -5,9 +5,11 @@
 
 mod aero;
 pub mod bench;
+pub mod hull;
 mod land_bench;
 mod pilot;
 mod sim;
+mod water;
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -24,6 +26,7 @@ use crate::workshop::{Design, MassReport, PartKind};
 pub use crate::flight::Wing;
 pub use aero::FLAPS_DOWN;
 pub use sim::{Flow, Loads, step};
+pub use water::{Hull, Hydro, Waves, breach_area, breach_of, friction, planing, wave_factor};
 
 /// Masse volumique de l'eau (kg/m³).
 pub const WATER_DENSITY: f32 = 1000.0;
@@ -126,6 +129,8 @@ pub struct Machine {
     pub endurance: f32,
     /// Pièces actives : position, numéro de la pièce, effet.
     pub elements: Vec<(Vec3, u8, Element)>,
+    /// Flottaison en eau calme, pour ce qui a une coque et ne coule pas.
+    pub hydro: Option<Hydro>,
 }
 
 /// Effet d'une pièce.
@@ -153,7 +158,11 @@ pub enum Element {
         volume: f32,
         /// Durée de remplissage (s).
         fill_time: f32,
+        /// Bouteilles d'air comprimé : fois où il peut se vider en surface, 0 sans limite.
+        air: f32,
     },
+    /// Voile.
+    Sail(Sail),
     /// Propulseur.
     Thruster(Thruster),
     /// Roue.
@@ -184,6 +193,19 @@ pub struct Balloon {
     pub area: Vec3,
 }
 
+/// Voile : elle tourne autour de son mât pour prendre le vent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sail {
+    /// Surface (m²).
+    pub area: f32,
+    /// Allongement.
+    pub aspect: f32,
+    /// Creux : portance sans incidence.
+    pub camber: f32,
+    /// Décrochage (rad).
+    pub stall: f32,
+}
+
 /// Hélice.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Propeller {
@@ -206,7 +228,21 @@ impl Propeller {
     /// volumique `rho` : théorie du disque actif, `P·η = T·(v + vᵢ)`.
     #[must_use]
     pub fn thrust(&self, power: f32, rho: f32, speed: f32) -> f32 {
-        disc_thrust(power * self.efficiency, rho, self.radius, speed.max(0.0))
+        let thrust = disc_thrust(power * self.efficiency, rho, self.radius, speed.max(0.0));
+        if rho < 0.5 * WATER_DENSITY {
+            return thrust;
+        }
+        thrust.min(CAVITATION * std::f32::consts::PI * self.radius * self.radius)
+    }
+
+    /// Traînée de l'embase qui porte et oriente une hélice marine (Cx × S, m²).
+    #[must_use]
+    pub fn leg_area(&self) -> f32 {
+        if self.steer > 0.0 {
+            0.025 * std::f32::consts::PI * self.radius * self.radius
+        } else {
+            0.0
+        }
     }
 
     /// Traînée de l'hélice arrêtée (Cx × S, m²) : ses pales, en travers.
@@ -215,6 +251,13 @@ impl Propeller {
         0.03 * std::f32::consts::PI * self.radius * self.radius
     }
 }
+
+/// Coefficient de traînée d'une coque dans l'air.
+pub(super) const HULL_AIR_DRAG: f32 = 0.5;
+
+/// Poussée la plus forte d'une hélice marine, par surface de disque (Pa) : au-delà, l'eau bout sur
+/// ses pales (cavitation) et la puissance se perd en bulles.
+const CAVITATION: f32 = 60_000.0;
 
 /// Poussée d'un disque de rayon `radius` qui donne la puissance utile `power` au fluide :
 /// `T = 2ρA(v + w)w` et `P = T(v + w)`, `w` étant la vitesse induite.
@@ -256,19 +299,6 @@ pub struct Rotor {
 
 /// Vitesse du bout des pales d'un rotor porteur (m/s), courante sur les hélicoptères.
 pub const BLADE_TIP_SPEED: f32 = 200.0;
-
-/// Coque étanche.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Hull {
-    /// Dimensions de la boîte (m).
-    pub size: Vec3,
-    /// Part remplie.
-    pub fullness: f32,
-    /// Traînée vers l'avant.
-    pub drag: f32,
-    /// Traînée de côté.
-    pub drag_side: f32,
-}
 
 /// Propulseur.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -372,15 +402,10 @@ impl Built {
         if !matches!(self.family, VehicleKind::Boat | VehicleKind::Submarine) {
             return None;
         }
-        let bottom = m
-            .elements
-            .iter()
-            .filter_map(|(at, _, e)| match e {
-                Element::Hull(h) => Some(at.y - 0.5 * h.size.y),
-                _ => None,
-            })
-            .fold(f32::MAX, f32::min);
-        m.draft().map(|d| -(bottom + m.cg.y) - d)
+        m.hulls().next()?;
+        // Une coque trop chargée se pose au ras de l'eau, puis coule.
+        let level = m.hydro.as_ref().map_or(m.high.y, |h| h.level);
+        Some(-(level + m.cg.y))
     }
 
     /// Une pièce s'use : 1 % de moins chaque fois qu'elle a servi un centième de sa durée de
@@ -435,6 +460,9 @@ impl Built {
             state.machine.health = [100; crate::MAX_PARTS];
             state.machine.used = 0.0;
             state.machine.run = 0.0;
+            state.machine.water = Default::default();
+            state.machine.breach = Default::default();
+            state.machine.air = 0.0;
             // Pneus, freins, tôle et plein d'une voiture ; la route, elle, reste mouillée.
             state.car = crate::CarState {
                 wet: state.car.wet,
@@ -465,6 +493,11 @@ impl Built {
                     }
                 }
             }
+            PartKind::Hull => {
+                // Trous bouchés ; l'eau déjà entrée reste à pomper.
+                state.machine.breach = Default::default();
+            }
+            PartKind::Ballast => state.machine.air = 0.0,
             PartKind::Tank => {
                 state.machine.used = 0.0;
                 state.car.fuel_used = 0.0;
@@ -547,6 +580,17 @@ impl Built {
             let near = 0.5 + 0.5 * ((part.at - middle).dot(from) / reach.max(0.1));
             let loss = amount * near.clamp(0.0, 1.0).powi(3);
             *state = (f32::from(*state) - loss).clamp(0.0, 100.0).round() as u8;
+        }
+    }
+
+    /// Choc reçu : les pièces s'abîment ([`Self::strike`]) et une coque peut s'ouvrir.
+    pub fn crash(&self, state: &mut crate::MachineState, change: Vec3) {
+        self.strike(&mut state.health, change);
+        let hit = change.length();
+        if let Core::Machine(m) = &self.core
+            && hit > 0.0
+        {
+            m.pierce(state, -change / hit, hit);
         }
     }
 
@@ -654,6 +698,14 @@ impl Machine {
         self.hover_thrust() / (self.mass * GRAVITY) - 1.0
     }
 
+    /// Coins bas et haut de l'ensemble des coques, par rapport au centre de gravité.
+    #[must_use]
+    pub fn hull_bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.hulls()
+            .map(|(at, _, h)| (at + h.form.low, at + h.form.high))
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+
     /// Hélice ou propulseur le pousse ; sinon, c'est un planeur.
     #[must_use]
     pub fn pushed(&self) -> bool {
@@ -682,16 +734,6 @@ impl Machine {
             .any(|(_, _, e)| matches!(e, Element::Thruster(t) if t.breathes))
     }
 
-    fn displacement(&self) -> f32 {
-        self.elements
-            .iter()
-            .map(|(_, _, e)| match e {
-                Element::Hull(h) => h.size.x * h.size.y * h.size.z * h.fullness,
-                _ => 0.0,
-            })
-            .sum()
-    }
-
     fn ballast(&self) -> f32 {
         self.elements
             .iter()
@@ -702,18 +744,11 @@ impl Machine {
             .sum()
     }
 
-    /// Tirant d'eau (m) d'après Archimède : volume immergé = masse / masse volumique.
+    /// Tirant d'eau (m) : la profondeur où le volume immergé pèse autant que le véhicule.
+    /// `None` sans coque, ou s'il coule.
     #[must_use]
     pub fn draft(&self) -> Option<f32> {
-        let area: f32 = self
-            .elements
-            .iter()
-            .map(|(_, _, e)| match e {
-                Element::Hull(h) => h.size.x * h.size.z * h.fullness,
-                _ => 0.0,
-            })
-            .sum();
-        (area > 0.0).then(|| self.mass / (WATER_DENSITY * area))
+        self.hydro.as_ref().map(|h| h.draft)
     }
 
     /// Traînée totale vers l'avant (Cx × S, m²) dans l'air.
@@ -724,17 +759,55 @@ impl Machine {
             .map(|(_, _, e)| match e {
                 Element::Drag { area, .. } => area.z,
                 Element::Wing(w) => crate::flight::wing::WING_DRAG * w.area,
-                Element::Hull(h) => h.drag * h.size.x * h.size.y,
+                Element::Hull(h) => HULL_AIR_DRAG * h.form.side().z,
                 _ => 0.0,
             })
             .sum::<f32>()
             .max(1e-3)
     }
 
+    /// Traînée des embases (Cx × S, m²).
+    fn leg_area(&self) -> f32 {
+        self.elements
+            .iter()
+            .map(|(_, _, e)| match e {
+                Element::Propeller(p) => p.leg_area(),
+                _ => 0.0,
+            })
+            .sum()
+    }
+
+    /// Longueur de la plus longue coque (m), et traînée de forme moyenne.
+    pub(super) fn hull_shape(&self) -> (f32, f32) {
+        let (mut drag, mut length, mut n) = (0.0f32, 0.1f32, 0.0f32);
+        for (_, _, h) in self.hulls() {
+            drag += h.drag;
+            length = length.max(h.form.high.z - h.form.low.z);
+            n += 1.0;
+        }
+        (length, drag / n.max(1.0))
+    }
+
+    /// Il porte une voile.
+    #[must_use]
+    pub fn has_sails(&self) -> bool {
+        self.elements
+            .iter()
+            .any(|(_, _, e)| matches!(e, Element::Sail(_)))
+    }
+
     /// Vitesse de pointe (m/s) : poussée = traînée.
     #[must_use]
     pub fn top_speed(&self) -> f32 {
-        let floats = self.draft().filter(|_| self.displacement() > 0.0);
+        if self.power <= 0.0 && self.has_sails() {
+            // Un voilier bute sur sa vague dès qu'elle a sa longueur : c² = g L / 2π.
+            let length = self
+                .hulls()
+                .map(|(_, _, h)| h.form.high.z - h.form.low.z)
+                .fold(1.0, f32::max);
+            return (GRAVITY * length / std::f32::consts::TAU).sqrt();
+        }
+        let floats = self.hydro.as_ref();
         let push = |v: f32| -> f32 {
             self.elements
                 .iter()
@@ -756,19 +829,11 @@ impl Machine {
                 })
                 .sum()
         };
+        let shape = self.hull_shape();
         let hold = |v: f32| -> f32 {
             let air = 0.5 * AIR_DENSITY * self.drag_area() * v * v;
-            let water: f32 = floats.map_or(0.0, |draft| {
-                self.elements
-                    .iter()
-                    .map(|(_, _, e)| match e {
-                        Element::Hull(h) => {
-                            0.5 * WATER_DENSITY * h.drag * h.size.x * h.size.y.min(draft) * v * v
-                        }
-                        _ => 0.0,
-                    })
-                    .sum()
-            });
+            let leg = 0.5 * WATER_DENSITY * v * v * floats.map_or(0.0, |_| self.leg_area());
+            let water = leg + floats.map_or(0.0, |f| f.drag(v, shape, self.mass));
             // Portance = poids : traînée induite des ailes.
             let induced: f32 = self.stall_speed().map_or(0.0, |_| {
                 let (area, aspect) = self.wings().fold((0.0, 0.1f32), |(s, a), (_, w)| {
@@ -838,6 +903,37 @@ impl Machine {
                     "ballasts pleins, il flotte encore : il manque {:.2} m³ de ballast",
                     (carried - self.mass) / WATER_DENSITY - self.ballast()
                 ));
+            }
+            if family == VehicleKind::Submarine
+                && let Some(angle) = self.dive_trim()
+                && angle.abs() > 3.0
+            {
+                out.push(format!(
+                    "sous l'eau, il penche de {:.0}° vers l'{} : déplacer le lest vers l'{}, jusqu'à mettre le centre de gravité sous le centre de la coque",
+                    angle.abs(),
+                    if angle < 0.0 { "avant" } else { "arrière" },
+                    if angle < 0.0 { "arrière" } else { "avant" }
+                ));
+            }
+            if let Some(h) = self.hydro.as_ref() {
+                let need = 0.03 * self.hull_bounds().map_or(0.0, |(l, h)| h.x - l.x);
+                if h.metacentre <= 0.0 {
+                    out.push(format!(
+                        "il chavire tout seul : hauteur métacentrique de {:.2} m ; baisser les charges, élargir la coque ou ajouter du lest",
+                        h.metacentre
+                    ));
+                } else if h.metacentre < need && family == VehicleKind::Boat {
+                    out.push(format!(
+                        "à peine stable : hauteur métacentrique de {:.2} m, {need:.2} m conseillés ; baisser les charges ou élargir la coque",
+                        h.metacentre
+                    ));
+                }
+                if h.freeboard < 0.05 && self.hulls().any(|(_, _, h)| h.open) {
+                    out.push(format!(
+                        "le bord n'est qu'à {:.0} cm de l'eau : elle embarquera à la première vague ; alléger, rehausser la coque ou la ponter (`deck` à 1)",
+                        100.0 * h.freeboard
+                    ));
+                }
             }
         }
         out

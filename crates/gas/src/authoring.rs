@@ -5,7 +5,7 @@
 //! litres par minute. Les composants gardent des pascals absolus, des kelvins et des kg.
 
 use bevy_ecs::world::World;
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use se_command::{Command, EntityId, IdAllocator, MatterLibrary, entity_by_id};
 use se_ecs::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
@@ -64,7 +64,7 @@ pub struct VolumeRequest {
     /// Modèle de départ : `room`, `tank`, `balloon` ou `cabin`.
     pub kind: Option<String>,
     /// Centre (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Taille intérieure X, Y, Z (m).
     pub size: Option<[f32; 3]>,
     /// `box`, `cylinder` ou `sphere`.
@@ -118,7 +118,7 @@ pub struct LinkRequest {
     /// Volume d'arrivée ; absent : l'air autour.
     pub to: Option<EntityId>,
     /// Place de l'ouverture (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Diamètre (m).
     pub diameter: Option<f32>,
     /// Longueur (m).
@@ -140,7 +140,7 @@ pub struct PistonRequest {
     /// Nom affiché dans la hiérarchie.
     pub name: Option<String>,
     /// Bas du corps du vérin (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Sens où sort la tige.
     pub direction: Option<[f32; 3]>,
     /// Diamètre du piston (m).
@@ -174,7 +174,7 @@ pub struct BlastRequest {
     /// Nom affiché dans la hiérarchie.
     pub name: Option<String>,
     /// Centre (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Masse de TNT de même énergie (kg).
     pub tnt: Option<f32>,
 }
@@ -202,6 +202,16 @@ fn number(name: &str, value: f64, low: f64, high: f64) -> Result<f64, String> {
 
 fn number32(name: &str, value: f32, low: f64, high: f64) -> Result<f32, String> {
     number(name, f64::from(value), low, high).map(|_| value)
+}
+
+/// Position demandée, exacte même loin du centre du monde (phase 113).
+fn place_of(p: [f64; 3]) -> Result<DVec3, String> {
+    let p = DVec3::from(p);
+    if p.is_finite() {
+        Ok(p)
+    } else {
+        Err("« position » contient un nombre infini ou invalide".to_owned())
+    }
 }
 
 fn point(name: &str, p: [f32; 3]) -> Result<Vec3, String> {
@@ -506,7 +516,7 @@ pub fn volume_command(world: &mut World, request: VolumeRequest) -> Result<Plan,
 
     let mut t = known.as_ref().map(|k| k.2).unwrap_or_default();
     if let Some(p) = request.position {
-        t.translation = point("position", p)?;
+        t.set_position(place_of(p)?);
     }
     let outside = around(world, t.translation, request.id);
     if volume.burst && (request.pressure.is_some() || request.mass.is_some()) {
@@ -656,12 +666,17 @@ fn dress(
     Ok(())
 }
 
+/// Point à `along` mètres de `t`, vers son côté +X.
+fn side_of(t: &Transform3d, along: f32) -> DVec3 {
+    t.position() + (t.quat() * Vec3::X * along).as_dvec3()
+}
+
 /// Point de la paroi de `volume` le plus proche de `target`.
-fn on_wall(volume: &GasVolume, t: &Transform3d, target: Vec3) -> Vec3 {
+fn on_wall(volume: &GasVolume, t: &Transform3d, target: DVec3) -> DVec3 {
     let half = Vec3::from(volume.size) / 2.0;
-    let local = t.quat().inverse() * (target - t.translation);
+    let local = t.quat().inverse() * (target - t.position()).as_vec3();
     let share = (local.abs() / half).max_element().max(1e-6);
-    t.translation + t.quat() * (local / share)
+    t.position() + (t.quat() * (local / share)).as_dvec3()
 }
 
 /// Prépare la création ou la modification d'un trou, d'une porte, d'un tuyau ou d'une pompe.
@@ -734,27 +749,24 @@ pub fn link_command(world: &mut World, request: LinkRequest) -> Result<Plan, Str
     let to = link.to.map(|id| volume_of(world, id)).transpose()?;
     let moved = !known || request.position.is_some();
     if moved {
-        let center = |v: &Option<(GasVolume, Transform3d)>| v.as_ref().map(|v| v.1.translation);
+        let center = |v: &Option<(GasVolume, Transform3d)>| v.as_ref().map(|v| v.1.position());
         let (a, b) = (center(&from), center(&to));
-        t.translation = match (request.position, &from, a, b) {
-            (Some(p), ..) => point("position", p)?,
+        let place = match (request.position, &from, a, b) {
+            (Some(p), ..) => place_of(p)?,
             // Entre deux volumes : sur la paroi du premier, face au second.
             (None, Some((v, place)), Some(a), Some(b)) if a != b => on_wall(v, place, b),
             // Vers l'air : au milieu du côté +X.
-            (None, Some((v, place)), ..) => {
-                on_wall(v, place, place.translation + place.quat() * Vec3::X * 1e4)
-            }
+            (None, Some((v, place)), ..) => on_wall(v, place, side_of(place, 1e4)),
             _ => match &to {
-                Some((v, place)) => {
-                    on_wall(v, place, place.translation - place.quat() * Vec3::X * 1e4)
-                }
-                None => Vec3::ZERO,
+                Some((v, place)) => on_wall(v, place, side_of(place, -1e4)),
+                None => DVec3::ZERO,
             },
         };
+        t.set_position(place);
         let axis = match (&from, b) {
-            (Some((v, place)), None) => outward(v, place, t.translation),
-            (Some((_, place)), Some(b)) => b - place.translation,
-            (None, Some(b)) => b - t.translation,
+            (Some((v, place)), None) => outward(v, place, t.position()),
+            (Some((_, place)), Some(b)) => (b - place.position()).as_vec3(),
+            (None, Some(b)) => (b - t.position()).as_vec3(),
             (None, None) => Vec3::Z,
         };
         t.rotation = turn(Vec3::Z, axis.normalize_or(Vec3::Z));
@@ -808,9 +820,9 @@ fn is_body(world: &mut World, id: EntityId) -> bool {
 }
 
 /// Direction vers dehors de la paroi la plus proche de `p`.
-fn outward(volume: &GasVolume, t: &Transform3d, p: Vec3) -> Vec3 {
+fn outward(volume: &GasVolume, t: &Transform3d, p: DVec3) -> Vec3 {
     let half = Vec3::from(volume.size) / 2.0;
-    let local = t.quat().inverse() * (p - t.translation);
+    let local = t.quat().inverse() * (p - t.position()).as_vec3();
     let q = local / half;
     let side = match volume.shape {
         GasShape::Sphere => q,
@@ -903,7 +915,7 @@ pub fn piston_command(world: &mut World, request: PistonRequest) -> Result<Plan,
         }
         return Ok(batch(id, summary, commands));
     }
-    let base = point("position", request.position.unwrap_or_default())?;
+    let base = place_of(request.position.unwrap_or_default())?;
     let axis = direction("direction", request.direction.unwrap_or([0.0, 1.0, 0.0]))?;
     let rotation = turn(Vec3::Y, axis);
     let library = library(world)?;
@@ -915,10 +927,9 @@ pub fn piston_command(world: &mut World, request: PistonRequest) -> Result<Plan,
         &library,
         format!("{name} (corps)"),
         Transform3d {
-            translation: base + axis * length / 2.0,
             rotation,
             scale: Vec3::new(outer, length, outer),
-            ..Transform3d::IDENTITY
+            ..Transform3d::at(base + (axis * length / 2.0).as_dvec3())
         },
         "fixed",
     )?;
@@ -928,10 +939,9 @@ pub fn piston_command(world: &mut World, request: PistonRequest) -> Result<Plan,
         &library,
         name.to_owned(),
         Transform3d {
-            translation: base + axis * (length / 2.0 + lip),
             rotation,
             scale: Vec3::new(piston.rod, length, piston.rod),
-            ..Transform3d::IDENTITY
+            ..Transform3d::at(base + (axis * (length / 2.0 + lip)).as_dvec3())
         },
         "dynamic",
     )?;
@@ -1017,7 +1027,7 @@ fn why_not(mix: &GasMix) -> String {
 /// Masse ou position invalide.
 pub fn blast_command(world: &mut World, request: BlastRequest) -> Result<Plan, String> {
     let tnt = number32("tnt", request.tnt.unwrap_or(1.0), 1e-4, 1e6)?;
-    let at = point("position", request.position.unwrap_or_default())?;
+    let at = place_of(request.position.unwrap_or_default())?;
     let id = allocate(world);
     let mut body = Map::new();
     body.insert(

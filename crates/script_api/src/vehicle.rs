@@ -6,7 +6,9 @@ use glam::Vec2;
 use se_command::Command;
 use se_ecs::ComponentRegistry;
 use se_script::api;
+use se_vehicle::naval::{Damage, damage_command};
 use se_vehicle::seats::vehicle_of;
+use se_vehicle::sonar::{Mode, listen};
 use se_vehicle::workshop::{EXAMPLES, Place, Wish, edit};
 use serde_json::{Map, Value, json};
 
@@ -165,6 +167,45 @@ pub(crate) const FUNCTIONS: Functions = &[
         ),
         repair,
     ),
+    (
+        api(
+            "vehicle",
+            "naval",
+            &[("vehicle", "EntityId")],
+            "{draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}}",
+            "Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.",
+            "local sousmarin = vehicle.create({ example = \"sous-marin\", position = { 20, 0, 0 } })\nlog.info(\"cède à\", vehicle.naval(sousmarin).crush_depth_m, \"m\")",
+        ),
+        naval,
+    ),
+    (
+        api(
+            "vehicle",
+            "leak",
+            &[
+                ("vehicle", "EntityId"),
+                (
+                    "args",
+                    "{compartment: number?, hole_cm2: number?, water_percent: number?}",
+                ),
+            ],
+            "",
+            "Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.",
+            "local canot = vehicle.create({ example = \"bateau\", position = { 20, 0, 0 } })\nvehicle.leak(canot, { compartment = 0, hole_cm2 = 40 })\nvehicle.leak(canot, { hole_cm2 = 0, water_percent = 0 })",
+        ),
+        leak,
+    ),
+    (
+        api(
+            "vehicle",
+            "sonar",
+            &[("vehicle", "EntityId"), ("mode", "string?")],
+            "{mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}}",
+            "Sonar du véhicule : \"active\" (par défaut) émet et mesure la distance, mais se fait entendre ; \"passive\" n'écoute que les bruits et ne donne qu'une direction.",
+            "local sousmarin: EntityId?\n\nfunction on_start(self: EntityId)\n    entity.create({ Transform3d = { translation = { 500, 0, 0 } }, Water = { size = { 400, 400 }, depth = 60 } })\n    sousmarin = vehicle.create({ example = \"sous-marin\", position = { 500, 0, 0 } })\n    vehicle.create({ example = \"bateau\", position = { 560, 0, -90 } })\nend\n\nfunction on_tick(self: EntityId, dt: number)\n    if sousmarin then\n        for _, echo in vehicle.sonar(sousmarin, \"active\").contacts do\n            log.info(echo.name, \"à\", echo.range_m, \"m\")\n        end\n    end\nend",
+        ),
+        sonar,
+    ),
 ];
 
 fn run(world: &mut World, registry: &ComponentRegistry, command: Command) -> Result<(), String> {
@@ -264,6 +305,28 @@ fn remove_part(
     a: &Args<'_>,
 ) -> Result<Value, String> {
     change(world, registry, a, &Value::Null)
+}
+
+fn naval(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    json(se_vehicle::naval::status_of(world, a.id("vehicle")?)?)
+}
+
+fn leak(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let empty = Map::new();
+    let args = a
+        .value("args")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty)
+        .clone();
+    let damage: Damage = serde_json::from_value(Value::Object(args)).map_err(|e| e.to_string())?;
+    let (command, _, _) = damage_command(world, a.id("vehicle")?, damage)?;
+    run(world, registry, command)?;
+    Ok(Value::Null)
+}
+
+fn sonar(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let mode = Mode::parse(a.text("mode"))?;
+    json(listen(world, a.id("vehicle")?, mode)?)
 }
 
 fn repair(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {

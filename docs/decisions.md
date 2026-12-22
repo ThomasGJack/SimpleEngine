@@ -1598,6 +1598,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Physique 3D | Rapier en double précision (`rapier3d-f64`, même famille que `rapier3d`), conversions réunies dans `se_physics::convert` ; la 2D reste en simple précision | Une seule physique pour tous les joueurs, où qu'ils soient : décaler l'origine n'aide pas un serveur dont les joueurs sont à 200 km les uns des autres |
 | Prix de la double précision | Rapier tel quel : 39 % de temps en plus sur la scène de la phase 117 (un cœur, conteneur) | Un vecteur du processeur porte deux fois moins de nombres en 64 bits qu'en 32 |
 | Changements vus entre deux pas de physique | Corrigé dans notre copie de Rapier (`PhysicsWorld::detect_collisions`), pas chez chaque appelant | Casse, monde miroir, outils et montée de marches passent tous par là ; le pas de simulation ne change pas |
+| Repère d'un circuit | `Track::origin` : le centre du monde s'il est proche, sinon un point rond près du premier point ; les points de la route (`Node`) sont en 64 bits dans le monde | Un modèle de route écrit en coordonnées du monde perd ses millimètres loin du centre ; près du centre, les fichiers produits ne changent pas |
+| Force des aimants | Au plus 7 g pour le plus léger des deux corps (`MOST_PULL`) | Un vrai aimant tire un clou à plus de 100 g, plus que ce qu'un contact souple retient : il traversait l'aimant. À 7 g il s'enfonce de moins de 2 mm. Limite connue : une petite pièce de fer ne porte pas, par une articulation, plus de six fois son poids |
+| Place dans un véhicule | Gardée dans la sauvegarde du joueur (`@seat`), rendue à moins de 500 m du véhicule | Une mise à jour du serveur ne fait plus tomber un pilote ; une voiture partie avec un autre conducteur ne téléporte pas l'ancien |
 | Une seule physique, en 64 bits | Sur le PC fixe, scène de la phase 117 à 16 fils : 9,37 ms en simple précision, 10,75 ms après la fusion, 9,56 ms ensuite (médiane de trois passages, tous sous 10 ms ; 46,7 ms sur un fil). Contrôle de la version entrée dans le lot 7, PC un peu plus occupé : 9,34, 9,87 et 9,94 ms, contre 10,04 à 10,76 pour la version précédente relancée au même moment ; la marge est mince, on ne compare que des passages de la même session. On garde le 64 bits partout, et le temps manquant s'est gagné sur ce que Rapier faisait encore sur un seul cœur (enregistrement des paires, couleurs de peu de contacts, statistiques, tampons), sans changer le résultat au bit près | Deux physiques, une près du centre et une au loin, doubleraient les essais et feraient changer un objet de règles en route |
 | Compilation de la physique | `rapier3d-f64`, `parry3d-f64` et `se_physics` en une seule unité de code, en `release` comme en `dist` | Sur le PC fixe, 5 % de temps en moins par tick ; seules ces trois compilations s'allongent |
 | Fils gardés éveillés entre deux boucles | Essayé et écarté : aucun gain mesuré sur le PC fixe | Des cœurs occupés à attendre pour rien |
@@ -1643,6 +1646,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Sous-bois | Les buissons brûlent, et les conifères laissent un tapis d'aiguilles (300 g/m² par an) | Une futaie propre ne porte qu'un feu bas ; c'est le sous-bois qui mène le feu aux cimes |
 | Cimes | Seuil de Van Wagner (1977), puis 3,34 fois la vitesse au sol (Rothermel, 1991) | Un feu de conifères change de nature quand les arbres prennent |
 | Arbres | Hauteur roussie (Van Wagner, 1973) et mort selon l'écorce (Ryan et Reinhardt, 1988) ; chacun est tiré avec la graine | Certains survivent, toujours les mêmes d'une partie à l'autre |
+| Arbres brûlés | Ils restent debout, noircis, tant que leur génération existe | Une forêt qui disparaît d'un coup ne ressemble à rien |
 | Humidité | Celle de l'air et de la température du moment pour ce qui est mort ; l'herbe sèche sur pied quand le sol a perdu plus de la moitié de son eau | La saison et la sécheresse décident du danger, sans réglage |
 | Lien avec les objets | Un foyer de végétation est un feu comme un autre pour `se_heat`, et une flamme allume l'herbe à sa portée | Une toile brûle au passage du front, une voiture en feu allume le talus |
 | Réseau | Le serveur calcule ; les joueurs reçoivent des foyers de 12 m (`WildfireView`), renvoyés seulement quand ils changent vraiment | Un front de plusieurs centaines de mètres tient dans un paquet, au lieu de milliers de cases |
@@ -1875,6 +1879,26 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Filtre spatial | 25 voisins aux deux premiers passages, 9 aux trois suivants ; un pixel au grain sous 2 % n'est plus lissé | Presque deux fois moins de lectures, écart à la référence inchangé |
 | Réemploi des tirages (`path_reuse`) | Écrit (réservoirs, Bitterli 2020, Ouyang 2021), mais coupé par défaut | La moyenne reste juste, mais des pixels voisins qui partagent le même point ont le même grain : le débruitage ne sait plus l'effacer. Sur RTX, écart identique et coût de −12 % à +13 % |
 | Réglages | `path_skip_covered`, `path_stratified`, `path_adaptive`, `path_cache`, `path_guided` et `path_reuse` dans `ray_tracing`, tous actifs par défaut sauf le dernier | Chaque technique se coupe seule pour mesurer son gain |
+
+## Bateaux et sous-marins (phase 168) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Flottaison | La coque est un maillage fermé ; la pression de l'eau est sommée sur chaque triangle mouillé, coupé par la surface | Tirant d'eau, stabilité et chavirement en sortent sans réglage |
+| Résistance | Frottement (ligne ITTC 1957) et vagues selon la vitesse rapportée à la longueur | Une coque courte bute sur sa propre vague, comme en vrai |
+| Compartiments | Six au plus pour tout le véhicule ; l'eau entre par la loi de Torricelli et court du côté bas | Tient dans l'état envoyé au conducteur ; l'eau libre fait chavirer |
+| Moteur noyé | Il s'arrête quand l'eau embarquée dépasse 60 % du volume de la coque | Pas de circuit d'admission à décrire |
+| Air comprimé | Chasser l'eau en coûte plus en profondeur (Boyle et Mariotte) ; les petites corrections passent par la pompe | Un sous-marin qui plonge et remonte sans cesse finit à court d'air |
+| Rupture de coque | Pression de flambage d'un tube raidi, d'après l'épaisseur, la matière et l'écart des couples | La profondeur limite est connue avant de plonger |
+| Sillage | Ondes stationnaires de Kelvin, calculées une fois dans une table de huit tailles, puis posées derrière chaque bateau et courbées avec sa route | Le bon angle sans simuler la mer ; le serveur et l'image lisent la même hauteur |
+| Coque rapide | Au-delà d'un nombre de Froude de 0,5, l'eau porte le fond de la coque (pente de portance tirée des essais de Savitsky) : elle se soulève, se mouille moins et va plus vite | Un hors-bord de 150 ch atteint 96 km/h, comme en vrai ; sans portance, un bateau puissant se retournait |
+| Hélice marine | Poussée limitée à 60 kPa par surface de disque (cavitation) ; une vitesse demandée trop haute agrandit d'abord l'hélice | La puissance seule ne donne pas n'importe quelle vitesse |
+| Aide à la barre | Elle lève le pied quand le nez monte trop, et limite un virage à 0,8 g | Un débutant ne se retourne pas en eau calme ; à 200 km/h dans le clapot, un virage serré reste dangereux |
+| Coût d'une coque | Faces calculées par paquets de huit, voiles réglées une fois par pas, coques sautées quand on n'essaie que les commandes. 100 véhicules dans la houle, par tick, dans un conteneur : 5,4 ms pour des bateaux, 9,4 pour des voiliers, 12,4 pour des sous-marins (19 à 38 avant ce travail) | Après 10 000 ticks, la hauteur sur l'eau est la même à 0,03 mm près |
+| Limite du sillage | Huit dessinés par étendue d'eau, les plus proches de la caméra ; eau profonde seulement | Coût borné ; près du bord, l'angle réel s'ouvre davantage |
+| Eau qui coule (161) | Un sillage n'y est pas dessiné | Cette eau fait déjà ses propres vagues autour des corps |
+| Sonar | Équation du sonar, à la demande, sans composant répliqué ; le relief du fond cache, pas les autres coques | Rien ne coûte tant que personne n'écoute |
+| Sonar hors de l'eau | Réponse vide avec `under_water: false`, et non une erreur | Un script qui écoute à chaque tick ne remplit pas la console |
 
 ## Demandes de débutant pour les courses et les véhicules (chasse aux bugs) — 2026-12-22
 

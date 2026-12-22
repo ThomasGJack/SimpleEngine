@@ -87,7 +87,9 @@ pub use crowd::{
 pub use electric::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Fault, Magnet, Plug, Pole, Power, Shock,
 };
-pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather, YearClock};
+pub use environment::{
+    Environment, GrassField, Season, Wake, Water, WaterKind, Weather, YearClock,
+};
 pub use error::EcsError;
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,

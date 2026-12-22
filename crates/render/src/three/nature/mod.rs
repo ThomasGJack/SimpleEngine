@@ -14,7 +14,9 @@ use glam::{DVec3, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 pub use atmosphere::{sky_radiance_cpu, sun_transmittance};
-pub use liquid::{LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface};
+pub use liquid::{
+    LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
+};
 pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
 
 use crate::three::clouds::shade_source;
@@ -220,6 +222,8 @@ pub struct WaterSurface {
     pub ice: f32,
     /// Aspect du liquide.
     pub look: LiquidLook,
+    /// Sillages des bateaux.
+    pub wakes: Option<WakeField>,
     /// Phase 161 : liquide qui coule, dessiné par ces maillages au lieu d'un rectangle.
     pub flowing: Option<FlowingSurface>,
 }

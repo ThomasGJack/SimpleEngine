@@ -68,6 +68,7 @@ pub struct Viewport {
     lit_bounds: Option<(Vec2, Vec2)>,
     /// Caméra d'édition, gardée pendant que la vue suit celle du jeu.
     before_play: Option<Camera2d>,
+    /// À part en mémoire : des dizaines de Ko.
     three: Option<Box<View3d>>,
     /// La dernière image était en 3D.
     pub is_3d: bool,
