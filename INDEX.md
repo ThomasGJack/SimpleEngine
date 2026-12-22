@@ -851,6 +851,7 @@ Tests : unitaires + `crates/tilemap/tests/data/village.tmx` / `.tsx`.
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/anim/src/lib.rs` | ré-exports ci-dessous | Animation avancée CPU (client, serveur, éditeur, MCP) |
+| `glb` | `crates/anim/src/glb.rs` | `open_glb` | Ouverture sûre d'un `.glb` (tailles, types, nœuds contrôlés avant le crate `gltf`, qui panique sinon) ; tout lecteur de modèle passe par là |
 | `skeleton` | `crates/anim/src/skeleton.rs` | `Skeleton` (`joint_count`, `clip_index`, `clip_names`, `node_index`, `node_names`, `sample_pose`), `AnimationClip`, `AnimChannel`, `AnimProperty`, `Interpolation`, `NodeData`, `SkinData`, `clip_time`, `load_skeleton_glb`, `skeleton_from_glb_bytes`, `read_skeleton` | Squelettes et clips glTF (déplacés de `se_render`, ré-exportés là-bas) |
 | `pose` | `crates/anim/src/pose.rs` | `Trs`, `LocalPose` (`rest`, `sample`, `apply_clip`, `blend`, `blend_masked`, `globals`), `BoneMask` (`all`, `from_roots`), `palette` | Poses locales, mélanges, couches masquées, palette d'os |
 | `blend_tree` | `crates/anim/src/blend_tree.rs` | `weights_1d`, `weights_2d` | Poids 1D (seuils) et 2D (« gradient band »), somme = 1 |

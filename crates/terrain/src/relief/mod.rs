@@ -33,6 +33,12 @@ pub use shape::{SculptMode, SculptOp, Shape, smooth_min};
 pub const RELIEF_VERSION: u32 = 1;
 /// Extension des fichiers de relief.
 pub const RELIEF_EXTENSION: &str = "serelief";
+/// Distance maximale à l'origine (m).
+const MAX_COORDINATE: f32 = 100_000.0;
+/// Voxels de haut en bas de la région, au plus.
+const MAX_VERTICAL_VOXELS: f32 = 20_000.0;
+/// Morceaux d'un relief, au plus.
+const MAX_CHUNKS: u64 = 1 << 24;
 
 /// Sol de départ, avant sculpture.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -199,6 +205,7 @@ impl Relief {
                 self.chunk_voxels
             )));
         }
+        self.validate_extent(min, max)?;
         if let ReliefBase::Flat { height } = self.base
             && !height.is_finite()
         {
@@ -209,6 +216,30 @@ impl Relief {
         for (i, op) in self.ops.iter().enumerate() {
             op.validate()
                 .map_err(|e| TerrainError::Invalid(format!("sculpture n° {i} : {e}")))?;
+        }
+        Ok(())
+    }
+
+    /// Refuse une région trop loin de l'origine (la précision des positions s'y perd et la
+    /// recherche du sol n'avance plus) ou trop découpée pour être parcourue.
+    fn validate_extent(&self, min: Vec3, max: Vec3) -> Result<(), TerrainError> {
+        if min.abs().max(max.abs()).max_element() > MAX_COORDINATE {
+            return Err(TerrainError::Invalid(format!(
+                "région de relief trop grande : min {:?}, max {:?} (attendu : à moins de {MAX_COORDINATE} m de l'origine)",
+                self.min, self.max
+            )));
+        }
+        let floors = (max.y - min.y) / self.voxel;
+        if floors > MAX_VERTICAL_VOXELS {
+            return Err(TerrainError::Invalid(format!(
+                "relief trop fin pour sa hauteur : {floors:.0} voxels de haut ({MAX_VERTICAL_VOXELS} au plus), agrandir `voxel`"
+            )));
+        }
+        let chunks: u64 = self.chunk_grid().iter().map(|n| u64::from(*n)).product();
+        if chunks > MAX_CHUNKS {
+            return Err(TerrainError::Invalid(format!(
+                "relief de {chunks} morceaux ({MAX_CHUNKS} au plus) : agrandir `voxel` ou `chunk_voxels`"
+            )));
         }
         Ok(())
     }
@@ -611,6 +642,10 @@ mod tests {
         let bad = json.replace("\"voxel\": 1.0", "\"voxel\": 0.0");
         let err = Relief::from_json(&bad, "mem").expect_err("voxel nul");
         assert!(err.to_string().contains("voxel"), "{err}");
+        for (from, to, voxel) in [(-1.0, 1e20, 1.0), (0.0, 90_000.0, 0.05)] {
+            Relief::flat("x", Vec3::splat(from), Vec3::splat(to), voxel, 32, 0.0)
+                .expect_err("région démesurée");
+        }
         let flat = Relief::flat("x", Vec3::ZERO, Vec3::ONE, 1.0, 2, 0.0).expect_err("chunk");
         assert!(flat.to_string().contains("chunk_voxels"));
     }

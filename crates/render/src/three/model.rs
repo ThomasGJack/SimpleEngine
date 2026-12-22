@@ -131,7 +131,7 @@ impl ModelData {
             origin: origin.to_owned(),
             message,
         };
-        let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| {
+        let gltf = se_anim::glb::open_glb(bytes).map_err(|e| {
             fail(format!(
                 "{e}. Seul le format glTF binaire (.glb) est accepté : dans Blender, \
                  Fichier > Exporter > glTF 2.0, format « glTF Binary (.glb) »"

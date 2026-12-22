@@ -49,3 +49,8 @@ anyhow.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+se_populate.workspace = true
+se_trail.workspace = true
+se_assetpipe.workspace = true
