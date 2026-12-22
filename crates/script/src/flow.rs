@@ -100,6 +100,7 @@ impl ScriptFlow {
     /// # Errors
     /// Message lisible : JSON invalide ou version inconnue.
     pub fn from_json(text: &str, file: &str) -> Result<Self, String> {
+        let text = text.trim_start_matches('\u{feff}');
         let flow: Self =
             serde_json::from_str(text).map_err(|e| format!("« {file} » invalide : {e}"))?;
         if flow.version != FLOW_VERSION {

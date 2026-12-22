@@ -3,6 +3,7 @@
   "name": "pause",
   "focus": "pause.resume",
   "overlay": true,
+  "pause": true,
   "root": {
     "type": "panel",
     "align": "center",

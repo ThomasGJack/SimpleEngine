@@ -289,3 +289,90 @@ fn ten_udp_clients_hot_restart_without_disconnect() {
     assert_eq!(server.net.player_count(), CLIENTS);
     assert_eq!(server.manager.state("demo"), Some(ResourceState::Started));
 }
+
+/// Un script client ouvre un écran du projet, reçoit le clic du joueur, et ne peut pas changer
+/// la scène que tous partagent.
+#[test]
+fn a_client_script_opens_a_screen_and_hears_its_buttons() {
+    let base = std::env::temp_dir().join(format!("se_menu_net_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let res = base.join("resources/demo");
+    for dir in [
+        res.join("server"),
+        res.join("client"),
+        base.join("assets/ui"),
+    ] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(res.join("demo.seres"), MANIFEST).unwrap();
+    std::fs::write(res.join("server/pnj.luau"), pnj(1)).unwrap();
+    std::fs::write(
+        res.join("client/hud.luau"),
+        r#"--!strict
+function on_start()
+    ui.open("boutique")
+end
+function on_ui_action(action: string, screen: string)
+    local ok, why = pcall(scene.load, "niveau2")
+    entity.create({ Name = action .. " " .. screen .. " " .. tostring(ok) .. " " .. tostring(why) })
+end
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        base.join("assets/ui/boutique.seui"),
+        r#"{ "version": 1, "name": "boutique", "pause": true, "root": { "type": "panel",
+            "children": [{ "type": "button", "id": "a", "text": "Acheter", "action": "acheter" }] } }"#,
+    )
+    .unwrap();
+    let mut server = Server::new(&base.join("resources"));
+    let addr = server.net.local_addr().unwrap().to_string();
+    let args = [
+        "--connect",
+        &addr,
+        "--headless",
+        "--assets",
+        base.join("assets").to_str().unwrap(),
+        "--resource-cache",
+        base.join("cache").to_str().unwrap(),
+    ]
+    .map(str::to_owned);
+    let mut clients = [NetSession::new(NetOptions::parse(args).unwrap()).unwrap()];
+    let mut last = Instant::now();
+    let current = |c: &NetSession| {
+        let flow = c.engine.world.get_non_send::<se_ui::UiFlow>().unwrap();
+        flow.current().map(str::to_owned)
+    };
+    run(&mut server, &mut clients, &mut last, |_, cs| {
+        current(&cs[0]).as_deref() == Some("boutique")
+    });
+    let mut flow = clients[0]
+        .engine
+        .world
+        .get_non_send_mut::<se_ui::UiFlow>()
+        .unwrap();
+    flow.click("a").unwrap();
+    let names = |c: &mut NetSession| -> Vec<String> {
+        let mut q = c.engine.world.query::<&Name>();
+        q.iter(&c.engine.world)
+            .map(|n| n.0.clone())
+            .filter(|n| n.starts_with("acheter"))
+            .collect()
+    };
+    run(&mut server, &mut clients, &mut last, |_, cs| {
+        !names(&mut cs[0]).is_empty()
+    });
+    // Un menu n'arrête jamais une partie en ligne.
+    let x = server.pnj_x();
+    run(&mut server, &mut clients, &mut last, |s, _| {
+        s.pnj_x() > x + 0.5
+    });
+    let heard = names(&mut clients[0]);
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert!(
+        heard[0].starts_with("acheter boutique false")
+            && heard[0].contains("partagent la scène du serveur"),
+        "{heard:?}"
+    );
+    let _ = std::fs::remove_dir_all(base);
+}

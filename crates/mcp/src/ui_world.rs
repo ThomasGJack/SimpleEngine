@@ -211,6 +211,8 @@ fn empty_screen(name: &str) -> ScreenDoc {
         focus: None,
         back: None,
         overlay: false,
+        hud: false,
+        pause: false,
         transition: None,
         presets: BTreeMap::default(),
         root: Node::default(),

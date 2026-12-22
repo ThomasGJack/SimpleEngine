@@ -3,6 +3,9 @@ contact_links:
   - name: Faille de sécurité
     url: https://github.com/ThomasGJack/SimpleEngine/security/advisories/new
     about: Ne publie pas une faille dans une issue publique, signale-la en privé ici.
-  - name: Question ou discussion
-    url: https://github.com/ThomasGJack/SimpleEngine/discussions
-    about: Pour une question d'utilisation ou une idée encore floue.
+  - name: Discuter sur Discord
+    url: https://discord.gg/WWAdCtxHwz
+    about: Pour une question rapide, une idée encore floue ou montrer son jeu.
+  - name: Je veux aider, par où commencer ?
+    url: https://github.com/ThomasGJack/SimpleEngine/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22
+    about: Des tâches faciles et bien expliquées, avec ou sans code.

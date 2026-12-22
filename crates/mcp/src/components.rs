@@ -32,7 +32,7 @@ const USUAL: &[(&str, &str)] = &[
     ),
     (
         "Model3d",
-        "Modèle 3D : un .glb des assets ou une forme fournie (@cube, @sphere, @plane…).",
+        "Modèle 3D : un .glb des assets ou une forme fournie (@cube, @sphere, @cylindre, @plan, @arbre…).",
     ),
     ("Material3d", "Couleur et matière d'un Model3d."),
     ("Camera3d", "Vue 3D ; target = point regardé."),
@@ -43,7 +43,10 @@ const USUAL: &[(&str, &str)] = &[
         "RigidBody3d",
         "Corps physique 3D ; il lui faut un Collider3d.",
     ),
-    ("Collider3d", "Forme solide 3D."),
+    (
+        "Collider3d",
+        "Forme solide 3D : {\"box\": {\"half_extents\": [x, y, z]}}, {\"sphere\": {\"radius\": 0.5}}, {\"capsule\" ou \"cylinder\": {\"half_height\": 0.5, \"radius\": 0.5}}.",
+    ),
     (
         "CharacterController",
         "Fait marcher et sauter un personnage.",
@@ -172,6 +175,21 @@ pub fn starting_value(name: &str) -> Value {
         "Wallet" => json!({"coins": 100}),
         "Water" => json!({"size": [20, 20]}),
         _ => json!({}),
+    }
+}
+
+/// « composant « Collider3d » invalide : … » : l'erreur ne dit pas quoi écrire, une valeur
+/// valide si.
+pub(crate) fn with_example(message: String) -> String {
+    let name = message
+        .split_once("composant « ")
+        .and_then(|(_, rest)| rest.split_once(" » invalide"))
+        .map(|(name, _)| starting_value(name).to_string());
+    match name {
+        Some(example) if example != "{}" => {
+            format!("{message}. Exemple valide : {example} (détail : describe_component)")
+        }
+        _ => message,
     }
 }
 

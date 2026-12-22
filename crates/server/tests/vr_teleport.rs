@@ -85,7 +85,8 @@ fn a_vr_teleport_respects_walls_ground_and_anticheat() {
     play.teleport(1, start + Vec3::new(9.0, 50.0, 0.0));
     let landed = play.position();
     assert!((landed.x - start.x - 9.0).abs() < 0.05, "{landed}");
-    assert!(landed.y.abs() < 0.01, "{landed}");
+    // Les pieds restent à 1 cm du sol, la marge de la capsule.
+    assert!(landed.y.abs() < 0.011, "{landed}");
 
     // Aussitôt après, le budget manque ; avec le temps, il revient. Le mur arrête le trajet.
     play.teleport(2, landed + Vec3::new(0.0, 0.0, -11.5));

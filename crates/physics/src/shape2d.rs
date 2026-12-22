@@ -5,7 +5,7 @@ use rapier2d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
 use crate::points::Shared;
-use crate::shape3d::{MAX_CONVEX_POINTS, MAX_SHAPE_SIZE, size};
+use crate::shape3d::{MAX_CONVEX_POINTS, MAX_SHAPE_SIZE, scaled_size, size};
 
 /// Forme d'un collider, en mètres, avant l'échelle du `Transform`.
 ///
@@ -220,6 +220,23 @@ impl ColliderShape {
                 .map(|p| rp::Vector::new(p.x * scale.x, p.y * scale.y))
                 .collect::<Vec<_>>()
         };
+        let farthest = |points: &[Vec2]| {
+            let reach = |p: &Vec2| (*p * scale).abs().max_element();
+            points.iter().map(reach).fold(0.0, f32::max)
+        };
+        scaled_size(match self {
+            Self::Box { half_extents } => (*half_extents * scale).max_element(),
+            Self::Circle { radius } => radius * scale.max_element(),
+            Self::Capsule {
+                half_height,
+                radius,
+            } => (half_height * scale.y).max(radius * scale.x),
+            Self::Convex { points } | Self::Line { points } => farthest(points),
+            Self::Compound { parts } => {
+                let reach = |p: &ShapePart| (p.offset * scale).abs().max_element();
+                parts.iter().map(reach).fold(0.0, f32::max)
+            }
+        })?;
         Ok(match self {
             Self::Box { half_extents: h } => rp::SharedShape::cuboid(h.x * scale.x, h.y * scale.y),
             Self::Circle { radius } => rp::SharedShape::ball(radius * scale.max_element()),

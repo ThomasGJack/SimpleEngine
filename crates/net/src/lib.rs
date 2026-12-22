@@ -43,7 +43,9 @@ pub mod replication;
 pub mod server;
 #[cfg(feature = "native")]
 pub mod snapshot;
+pub mod tilt;
 pub mod walk;
+pub mod world_ids;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
 pub use bandwidth::{
@@ -63,7 +65,7 @@ pub use config::{
     SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
 };
 pub use error::NetError;
-pub use interest::{InterestLayer, NetAudible, ViewPoint};
+pub use interest::{AutoReach, InterestLayer, NetAudible, NetReach, ViewPoint, reach_cells};
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
 #[cfg(feature = "native")]
 pub use lag::{LagSettings, LaggySocket, LinkSwitch};
@@ -97,3 +99,4 @@ pub use walk::{
     BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
     WalkState,
 };
+pub use world_ids::{WorldIds, give_back_id, remember_id};

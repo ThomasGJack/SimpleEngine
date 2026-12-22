@@ -710,6 +710,7 @@ impl Physics {
         if !(t.translation.is_finite() && t.rotation.is_finite() && t.scale.is_finite()) {
             return Err("Transform contient une valeur non finie (NaN ou infini)".to_owned());
         }
+        crate::shape3d::within_world(&t.translation.to_array())?;
         let scale = t.scale.abs();
         if scale.x <= 0.0 || scale.y <= 0.0 {
             return Err(format!(
