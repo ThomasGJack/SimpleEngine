@@ -142,15 +142,15 @@ fn a_jet_follows_its_parabola_and_nothing_is_lost() {
     };
     let tap = engine.world.spawn((at(-2.0, 1.25, 0.0), jet)).id();
     run(&mut engine, 10.0);
-    // Chute de 1,25 m : 0,505 s, donc 1,51 m plus loin.
+    // Chute de h : √(2h/g), à 3 m/s vers l'avant. L'air la raccourcit à peine.
     let d = drops(&engine, tap);
     let low: Vec<f32> = (d.drops.iter())
         .filter(|d| d.at.y < 0.15 && d.velocity.y < -3.0)
-        .map(|d| d.at.x + 2.0)
+        .map(|d| d.at.x + 2.0 - 3.0 * (2.0 * (1.25 - d.at.y) / 9.81).sqrt())
         .collect();
-    println!("{} gouttes, au sol à {low:.3?}", d.drops.len());
+    println!("{} gouttes, écart à la parabole {low:.3?}", d.drops.len());
     assert!(!low.is_empty());
-    assert!(low.iter().all(|x| (x - 1.48).abs() < 0.08));
+    assert!(low.iter().all(|x| x.abs() < 0.04));
     let water = engine
         .world
         .get::<FlowField>(field)
