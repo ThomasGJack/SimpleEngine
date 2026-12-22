@@ -332,10 +332,7 @@ fn an_object_in_someone_s_arms_cannot_be_pocketed_by_another() {
         count: 1,
         reach: 10.0,
     };
-    let grab = Grabbable {
-        reach: 10.0,
-        ..Grabbable::default()
-    };
+    let grab = Grabbable { reach: 10.0 };
     let (crate_, id) = s.place((model(between), bread, grab));
     s.players[0].perform(Action::Grab { target: id });
     s.run(1.0, MoveInput::default());
@@ -381,10 +378,7 @@ fn a_heavy_object_falls_gently_and_leaves_dead_hands() {
         RigidBody3d::new(se_physics::BodyKind::Fixed),
         slab,
     ));
-    let grab = Grabbable {
-        reach: 10.0,
-        ..Grabbable::default()
-    };
+    let grab = Grabbable { reach: 10.0 };
     let front = s.stand(0) + Vec3::new(0.0, 0.5, -1.0);
     let body = RigidBody3d::new(se_physics::BodyKind::Dynamic);
     let (crate_, id) = s.place((model(front), grab, body, collider));
