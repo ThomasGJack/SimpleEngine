@@ -404,6 +404,7 @@ impl NetServer {
                 position,
                 color_index: arrival.color_index,
                 connected: true,
+                left_at: 0,
             },
         );
         if let Some(mut player) = world.get_mut::<Player>(arrival.entity) {

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::infer::Talker;
 use super::model::{TalkConfig, TalkModel};
-use super::tokenizer::Tokenizer;
+use super::tokenizer::{BYTE_BASE, Tokenizer};
 use super::world::{Persona, TalkWorld};
 use crate::file::sha256_hex;
 use crate::{BrainError, BrainResult, Precision};
@@ -157,26 +157,27 @@ pub fn talk_from_bytes(bytes: &[u8], config: TalkConfig, name: &str) -> BrainRes
     if r.take(8) != Some(SETALK_MAGIC.as_slice()) {
         return Err(bad("signature SETALK1 absente"));
     }
+    config.check().map_err(|m| invalid(name, m))?;
     let n = r.u32().ok_or_else(|| bad("tronqué (fusions)"))? as usize;
-    let mut merges = Vec::with_capacity(n.min(1 << 20));
-    for _ in 0..n {
-        let (a, b) = (r.u32(), r.u32());
-        merges.push((
-            a.ok_or_else(|| bad("tronqué"))?,
-            b.ok_or_else(|| bad("tronqué"))?,
-        ));
-    }
-    let tokenizer = Tokenizer::from_merges(merges);
-    if tokenizer.vocab_size() != config.vocab {
+    let vocab = n.saturating_add(BYTE_BASE as usize + 256);
+    if vocab != config.vocab {
         return Err(invalid(
             name,
             format!(
-                "le tokeniseur a {} jetons mais l'architecture en annonce {}",
-                tokenizer.vocab_size(),
+                "le tokeniseur a {vocab} jetons mais l'architecture en annonce {}",
                 config.vocab
             ),
         ));
     }
+    let mut merges = Vec::with_capacity(n);
+    for i in 0..n {
+        let (a, b) = r.u32().zip(r.u32()).ok_or_else(|| bad("tronqué"))?;
+        if a.max(b) as usize >= BYTE_BASE as usize + 256 + i {
+            return Err(bad("une fusion désigne un jeton qui n'existe pas encore"));
+        }
+        merges.push((a, b));
+    }
+    let tokenizer = Tokenizer::from_merges(merges);
     let count = r.u64().ok_or_else(|| bad("tronqué (taille)"))? as usize;
     let want = config.param_count();
     if count != want {
@@ -184,6 +185,10 @@ pub fn talk_from_bytes(bytes: &[u8], config: TalkConfig, name: &str) -> BrainRes
             name,
             format!("{count} paramètres dans le binaire, {want} attendus par l'architecture"),
         ));
+    }
+    // Un octet par paramètre au moins : pas de réservation plus grande que le fichier.
+    if count > bytes.len() {
+        return Err(bad("tronqué (poids)"));
     }
     let kind = r.take(1).ok_or_else(|| bad("tronqué (précision)"))?[0];
     let mut params = Vec::with_capacity(count);
@@ -352,6 +357,24 @@ mod tests {
             .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
         // Demi-pas d'un bloc dont le plus grand poids vaut 1 (gains) : 1 / 254.
         assert!(err <= 1.0 / 254.0 + 1e-6, "erreur de quantification {err}");
+        // Des jetons qui doublent à chaque fusion ne remplissent pas la mémoire.
+        let mut bomb = SETALK_MAGIC.to_vec();
+        bomb.extend(60_u32.to_le_bytes());
+        for i in 0..60 {
+            let last = if i == 0 {
+                BYTE_BASE
+            } else {
+                BYTE_BASE + 255 + i
+            };
+            bomb.extend([last.to_le_bytes(), last.to_le_bytes()].concat());
+        }
+        let vocab = BYTE_BASE as usize + 256 + 60;
+        assert!(talk_from_bytes(&bomb, TalkConfig { vocab, ..cfg }, "bombe").is_err());
+        let huge = TalkConfig {
+            dim: usize::MAX / 2,
+            ..cfg
+        };
+        assert!(talk_from_bytes(&bomb, huge, "démesuré").is_err());
         // Binaire modifié → refusé.
         let w = dir.join("talk/test.setalk.bin");
         let mut bytes = std::fs::read(&w).unwrap_or_default();

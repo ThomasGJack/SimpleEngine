@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
+use serde_json::json;
 
 /// Un fichier abîmé plus long à lire fige la fenêtre.
 const TOO_SLOW: Duration = Duration::from_secs(3);
@@ -159,6 +160,9 @@ type Reader = Box<dyn Fn(&[u8]) -> Result<(), String>>;
 const PREFAB: &str = r#"{"version": 2, "entities": [{"name": "caisse", "components": {
     "Sprite": {"image": "caisse.png", "size": [2.0, 1.0]},
     "Transform": {"translation": [0.0, 0.5], "rotation": 0.0, "scale": [1.0, 1.0]}}}]}"#;
+
+const SCENE: &str = r#"{"version": 2, "entities": [{"id": 1, "components": {"Name": "a",
+    "Transform": {"translation": [1.0, 2.0]}}}]}"#;
 
 struct Format {
     name: &'static str,
@@ -445,10 +449,262 @@ fn formats(assets: &Path, scratch: &Path) -> Vec<Format> {
     list
 }
 
+/// Fichiers de jeu, de personnages, de mods et de réglages.
+fn game_formats(assets: &Path, scratch: &Path) -> Vec<Format> {
+    let file = |rel: &str| std::fs::read(assets.join(rel)).unwrap();
+    let json = |value: serde_json::Value| vec![value.to_string().into_bytes()];
+    let mut list: Vec<Format> = Vec::new();
+    let mut add = |name, samples: Vec<Vec<u8>>, read: Reader| {
+        list.push(Format {
+            name,
+            samples,
+            read,
+        });
+    };
+    let tmx = assets.join("../crates/tilemap/tests/data");
+    add(
+        "tmx",
+        vec![std::fs::read(tmx.join("village.tmx")).unwrap()],
+        Box::new(move |b| {
+            let options = se_tilemap::TmxOptions::default();
+            let map =
+                se_tilemap::import_tmx_str(text(b)?, &tmx, &options).map_err(|e| e.to_string())?;
+            for (_, layer) in &map.layers {
+                let _ = se_tilemap::tile_quads(layer, (64, 64));
+                let _ = se_tilemap::map_bounds(layer);
+                let _ = se_tilemap::occluder_rects(layer);
+            }
+            Ok(())
+        }),
+    );
+    add(
+        "sepalette",
+        vec![se_pixel::Palette::simple16().to_json().into_bytes()],
+        Box::new(|b| {
+            se_pixel::Palette::from_json(text(b)?, "essai.sepalette")
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    add(
+        "semodpack",
+        vec![se_mods::ModPack::new("pack", "jeu").to_toml().into_bytes()],
+        Box::new(|b| {
+            se_mods::ModPack::from_toml(text(b)?, "essai.semodpack")
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    add(
+        "mod.toml",
+        vec![
+            se_mods::ModManifest::new("fr.essai", "Essai", "jeu")
+                .to_toml()
+                .into_bytes(),
+        ],
+        Box::new(|b| {
+            let manifest =
+                se_mods::ModManifest::from_toml(text(b)?, "mod.toml").map_err(|e| e.to_string())?;
+            se_mods::load_order(&[&manifest])
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    add(
+        "seres",
+        vec![
+            se_resources::ResourceManifest::new("essai")
+                .to_toml()
+                .into_bytes(),
+        ],
+        Box::new(|b| {
+            se_resources::ResourceManifest::from_toml(text(b)?, "essai.seres")
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    add(
+        "seserver",
+        vec![file("server.seserver"), file("ville_rp.seserver")],
+        Box::new(|b| {
+            se_net::ServerConfig::from_toml(text(b)?, "essai.seserver")
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    add(
+        "input.toml",
+        vec![file("pong/input.toml")],
+        Box::new(|b| {
+            se_input::InputMap::from_toml_str(text(b)?, Path::new("input.toml"))
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    let music = scratch.join("music.toml");
+    add(
+        "music.toml",
+        vec![file("audio/music.toml")],
+        Box::new(move |b| {
+            std::fs::write(&music, b).unwrap();
+            let config = se_audio::MusicConfig::load(&music).map_err(|e| e.to_string())?;
+            let states: Vec<String> = config.states.iter().map(|s| s.name.clone()).collect();
+            let mut director = se_audio::MusicDirector::new(config);
+            for state in states {
+                let _ = director.trigger(&state);
+                let _ = director.request(&state, None);
+                director.update(0.05);
+                director.release(&state);
+                director.update(1e9);
+            }
+            Ok(())
+        }),
+    );
+    add(
+        "catalog.json",
+        vec![file("characters/catalog.json")],
+        Box::new(|b| {
+            let catalog = se_character::Catalog::from_json(text(b)?, "catalog.json")
+                .map_err(|e| e.to_string())?;
+            let character = se_character::Character::random(&catalog, 3);
+            let _ = character.draw_parts(&catalog);
+            let _ = character.validate(&catalog);
+            Ok(())
+        }),
+    );
+    let catalog = Arc::new(se_character::Catalog::load(assets).unwrap());
+    let figures = [1, 2, 3]
+        .map(|seed| serde_json::to_vec(&se_character::Figure::random(&catalog, seed)).unwrap());
+    let dressed = Arc::clone(&catalog);
+    add(
+        "sefigure",
+        figures.to_vec(),
+        Box::new(move |b| {
+            let figure: se_character::Figure =
+                serde_json::from_slice(b).map_err(|e| e.to_string())?;
+            figure.validate(&dressed).map_err(|e| e.to_string())?;
+            let character = figure.to_character(&dressed);
+            let _ = character.draw_parts(&dressed);
+            Ok(())
+        }),
+    );
+    let voice: Vec<f32> = (0..8_000).map(|i| (i as f32 * 0.2).sin() * 0.5).collect();
+    let face = se_character::analyze_voice(&voice, 16_000);
+    let path = scratch.join("essai.seface");
+    add(
+        "seface",
+        vec![face.to_pretty_json().into_bytes()],
+        Box::new(move |b| {
+            std::fs::write(&path, b).unwrap();
+            let clip = se_character::FaceClip::from_file(&path).map_err(|e| e.to_string())?;
+            let mut character = se_character::Character::random(&catalog, 1);
+            for t in [-1.0, 0.0, 0.1, clip.duration(), 1e30, f32::NAN] {
+                let _ = clip.mouth_at(t);
+                clip.apply_to(&mut character, &catalog, t);
+            }
+            Ok(())
+        }),
+    );
+    add(
+        "seflow",
+        json(
+            json!({"version": 1, "script": "essai.luau", "summary": "s", "steps": [
+            {"id": "a", "title": "Début", "lines": [1, 2], "next": ["b"]},
+            {"id": "b", "title": "Fin", "lines": [3, 4]}]}),
+        ),
+        Box::new(|b| {
+            let flow = se_script::ScriptFlow::from_json(text(b)?, "essai.seflow")?;
+            flow.validate(10)
+        }),
+    );
+    let materials = std::fs::read_dir(assets.join("../crates/matter/data/materials"))
+        .unwrap()
+        .flatten()
+        .map(|e| std::fs::read(e.path()).unwrap())
+        .collect();
+    add(
+        "semat",
+        materials,
+        Box::new(|b| {
+            let mut library = se_matter::Library::builtin()
+                .map_err(|e| e.to_string())?
+                .clone();
+            library
+                .add_text("essai.semat", text(b)?)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    let mut engine = se_core::Engine::new(20.0).unwrap();
+    let scene = scratch.join("essai.sescene");
+    std::fs::write(&scene, SCENE).unwrap();
+    engine.load_scene(&scene).unwrap();
+    engine.start_recording(20, 7).unwrap();
+    for _ in 0..5 {
+        engine.tick();
+    }
+    let session = engine.stop_recording().unwrap().to_json().unwrap();
+    let engine = std::cell::RefCell::new(engine);
+    add(
+        "sesession",
+        vec![session.into_bytes()],
+        Box::new(move |b| {
+            let session = se_core::Session::from_json(text(b)?, "essai.sesession")
+                .map_err(|e| e.to_string())?;
+            let mut engine = engine.borrow_mut();
+            engine
+                .replay_session(&session, se_core::ReplayOptions::default())
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    let talk = scratch.join("talk");
+    std::fs::create_dir_all(&talk).unwrap();
+    let spec = String::from_utf8(file("talk/micro.setalk")).unwrap();
+    let weights = file("talk/micro.setalk.bin");
+    std::fs::write(talk.join("micro.setalk.bin"), &weights).unwrap();
+    let dir = talk.clone();
+    add(
+        "setalk",
+        vec![spec.clone().into_bytes()],
+        Box::new(move |b| {
+            std::fs::write(dir.join("essai.setalk"), b).unwrap();
+            se_brain::talk::file::load_talk(&dir, "essai.setalk")
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    let intact = se_brain::sha256_hex(&weights);
+    add(
+        "setalk.bin",
+        vec![weights],
+        Box::new(move |b| {
+            std::fs::write(talk.join("abime.bin"), b).unwrap();
+            let spec = spec
+                .replace(&intact, &se_brain::sha256_hex(b))
+                .replace("micro.setalk.bin", "abime.bin");
+            std::fs::write(talk.join("abime.setalk"), spec).unwrap();
+            se_brain::talk::file::load_talk(&talk, "abime.setalk")
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    list
+}
+
 #[test]
 fn damaged_files_are_never_fatal() {
+    check("contenu", formats);
+}
+
+#[test]
+fn damaged_game_files_are_never_fatal() {
+    check("jeu", game_formats);
+}
+
+fn check(group: &str, formats: impl Fn(&Path, &Path) -> Vec<Format>) {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let scratch = std::env::temp_dir().join(format!("se_abimes_{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("se_abimes_{group}_{}", std::process::id()));
     std::fs::create_dir_all(&scratch).unwrap();
     let only = std::env::var("SE_FORMAT").ok();
     let number = |name: &str| std::env::var(name).ok().map(|s| s.parse::<u64>().unwrap());

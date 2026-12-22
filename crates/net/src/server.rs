@@ -90,6 +90,8 @@ fn clean_name(name: &str) -> String {
     visible.trim().chars().take(32).collect()
 }
 
+/// Sessions gardées en mémoire (joueurs présents et partis).
+const MAX_SESSIONS: usize = 50_000;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 /// Délai entre un refus et la coupure (le message de refus doit arriver).
 const REJECT_GRACE: Duration = Duration::from_millis(500);
@@ -393,6 +395,27 @@ struct Session {
     position: Vec2,
     color_index: u64,
     connected: bool,
+    /// Tick du départ (0 tant que le joueur est là) : les plus anciennes sont oubliées.
+    left_at: u32,
+}
+
+/// Oublie les plus anciennes sessions des joueurs partis dès qu'il y en a plus de `max` : des
+/// entrées et sorties en boucle rempliraient sinon la mémoire. Un joueur oublié est retrouvé
+/// par la base de données s'il y en a une, et repart du point d'arrivée sinon.
+fn prune_sessions(sessions: &mut HashMap<SessionToken, Session>, max: usize) {
+    if sessions.len() <= max {
+        return;
+    }
+    let mut left: Vec<(u32, SessionToken)> = sessions
+        .iter()
+        .filter(|(_, s)| !s.connected)
+        .map(|(token, s)| (s.left_at, token.clone()))
+        .collect();
+    left.sort_unstable();
+    // Un dixième de plus, pour ne pas trier à chaque départ.
+    for (_, token) in left.iter().take(sessions.len() - max + max / 10) {
+        sessions.remove(token);
+    }
 }
 
 #[derive(Debug)]
@@ -1252,6 +1275,7 @@ impl NetServer {
                     session.position = t.translation;
                 }
                 session.connected = false;
+                session.left_at = self.tick;
                 name = Some(session.name.clone());
                 self.departed.push(PlayerSession {
                     token: token.clone(),
@@ -1261,6 +1285,7 @@ impl NetServer {
                 });
             }
             world.despawn(viewer.entity);
+            prune_sessions(&mut self.sessions, MAX_SESSIONS);
         }
         self.events.push(ServerEvent::Disconnected {
             client_id,
@@ -1716,6 +1741,7 @@ impl NetServer {
                     position: stored.position,
                     color_index: stored.color_index,
                     connected: false,
+                    left_at: 0,
                 },
             );
         }
@@ -1737,6 +1763,7 @@ impl NetServer {
                 position: spawn_point(spawn, index),
                 color_index: index,
                 connected: false,
+                left_at: 0,
             }
         });
         session.connected = true;
@@ -3310,7 +3337,29 @@ fn local_interface_addrs(port: u16) -> std::io::Result<Vec<SocketAddr>> {
 
 #[cfg(test)]
 mod tests {
-    use super::clean_name;
+    use super::{Session, clean_name, prune_sessions};
+    use std::collections::HashMap;
+
+    #[test]
+    fn the_oldest_sessions_are_forgotten_first() {
+        let session = |left_at: u32, connected| Session {
+            name: String::new(),
+            position: glam::Vec2::ZERO,
+            color_index: 0,
+            connected,
+            left_at,
+        };
+        let mut sessions: HashMap<_, _> = (0..21)
+            .map(|i| (format!("j{i}"), session(i, false)))
+            .collect();
+        sessions.insert("présent".into(), session(0, true));
+        prune_sessions(&mut sessions, 22);
+        assert_eq!(sessions.len(), 22, "sous la limite, rien ne change");
+        prune_sessions(&mut sessions, 20);
+        assert_eq!(sessions.len(), 18);
+        assert!(sessions.contains_key("présent") && sessions.contains_key("j20"));
+        assert!(!sessions.contains_key("j0") && !sessions.contains_key("j3"));
+    }
 
     #[test]
     fn names_are_cleaned() {
