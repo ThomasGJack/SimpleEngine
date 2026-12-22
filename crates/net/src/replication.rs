@@ -212,6 +212,12 @@ impl ReplicationRegistry {
         }
     }
 
+    /// `true` si le composant `name` cite des objets : chez un client, ce sont leurs [`NetId`].
+    #[must_use]
+    pub fn cites_net_ids(name: &str) -> bool {
+        LINKED.contains(&name)
+    }
+
     /// Ajoute un composant à répliquer.
     ///
     /// # Errors
