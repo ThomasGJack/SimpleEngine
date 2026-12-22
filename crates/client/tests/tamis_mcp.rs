@@ -141,7 +141,7 @@ fn render_profile_and_culling_are_driven_by_mcp() {
         json!({"effect": "culling", "settings": {"enabled": false}}),
     ));
     // Phase 105 : la réponse décrit cet effet, et rien d'autre.
-    let summary = reply["summary"].as_str().unwrap();
+    let summary = reply["result"]["summary"].as_str().unwrap();
     assert!(summary.starts_with("effet culling"), "{reply}");
     assert!(!summary.contains("créée"), "{reply}");
     let all = s.screenshot("tamis_mcp_coupe").unwrap();
