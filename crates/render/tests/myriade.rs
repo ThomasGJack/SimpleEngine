@@ -121,6 +121,7 @@ fn sixty_four_lights_all_light_the_floor() {
             intensity: 3.0,
             range: 2.5,
             shadows: false,
+            ..PointLight::default()
         })
         .collect();
     let camera = top_camera(36.0);
@@ -196,6 +197,7 @@ fn wall_scene(
             intensity: 12.0,
             range: 9.0,
             shadows: true,
+            ..PointLight::default()
         },
         PointLight {
             position: Vec3::new(-0.3, 2.3, 0.8),
@@ -203,6 +205,7 @@ fn wall_scene(
             intensity: 6.0,
             range: 9.0,
             shadows: true,
+            ..PointLight::default()
         },
     ];
     // Caméra assez basse : le champ de Lueur (qui porte les rayons) suit la caméra.
@@ -334,6 +337,7 @@ fn night_city_with_thousand_shadowed_lights() {
                 intensity: 5.0,
                 range: 5.0,
                 shadows: true,
+                ..PointLight::default()
             }
         })
         .collect();

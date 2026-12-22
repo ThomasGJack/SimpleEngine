@@ -1503,6 +1503,22 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Camions | Deux essieux ; remorques et essieux multiples en phase 166 | Suffit au critère, et l'attelage est un sujet à part |
 | Rallye et piste | Sans ABS ni correcteur de trajectoire | Comme les vraies ; un réglage les remet |
 
+## Lumières réalistes (phase 121) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Types de lampes | Un seul composant `PointLight` avec `kind` (point, projecteur, panneau, tube), au lieu d'un composant par type | Les scènes, scripts et outils existants marchent sans changement ; changer de type garde les réglages |
+| Unités | `lumens` pour les lampes, `lux` pour le soleil, en option. 1 unité d'intensité = 100 candelas ; soleil d'intensité 3,4 = 100 000 lux | Les valeurs lues sur un emballage ou une fiche marchent. Deux échelles, car l'exposition est fixe : avec une seule, une ampoule serait invisible en plein jour et le soleil éblouirait |
+| Panneaux et tubes | Cosinus transformés linéairement (Heitz et al., 2016), table calculée par nos soins à partir de notre propre matériau | Reflet juste pour toute rugosité, sans grain ; aucune donnée reprise |
+| Profils IES | Tableau de 16 × 64 valeurs par profil, 32 profils au plus par image | Couvre les luminaires courants pour 4 Ko chacun |
+| Émission | Un objet lumineux éclaire vraiment son entourage (Lueur, reflets, ultra) ; la surface d'une lampe est vue mais ne compte pas deux fois | Un néon ou une fenêtre éclaire sans réglage |
+| Ultra | Lumière de chaque pixel calculée par les mêmes rayons que la référence, un chemin par pixel et par image, puis débruitée | Même calcul des deux côtés : l'écart restant ne vient que du débruitage |
+| Haute | Reflets par rayons avec le vrai matériau, Lueur pour l'indirect, occlusion sur la lumière indirecte seulement | L'occlusion assombrissait aussi la lumière directe |
+| Verre | Chaque face laisse (1 − reflet) × (1 − opacité) × √couleur, partout : ombres par rayons, carte de teinte du soleil sans ray tracing, fond vu à travers | Même calcul que la référence ; la carte de teinte et la passe de filtre n'existent que si la scène montre du verre |
+| Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
+| Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
+| Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
+
 ## Atelier de véhicules (phase 166) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |

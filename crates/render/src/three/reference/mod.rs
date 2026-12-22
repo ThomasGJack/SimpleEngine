@@ -10,21 +10,24 @@
 //! personnalisés, peau, tissu et cheveux rendus avec le matériau standard ; lumière d'une
 //! source ponctuelle à travers un verre en ligne droite (pas de caustique).
 
+mod sky;
+
 use std::collections::HashMap;
 
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::brdf;
+use super::ies::LightProfile;
+use super::lamp::{LAMP_WGSL, RayLamps};
 use super::light::DirectionalLight;
 use super::lighting::PointLight;
 use super::material::OverrideGpu;
 use super::post::{AntiAliasing, PostSettings};
 use super::raytrace::SceneTlas;
 use crate::GpuContext;
+pub(crate) use sky::{SKY_LOOKUP_WGSL, SkyTable};
 
-/// Côtés de la table du ciel (voir `sky.wgsl`).
-const SKY_SIZE: (u32, u32) = (1024, 512);
 /// Mots d'un sommet ([`super::Vertex3d`]).
 const VERTEX_WORDS: u64 = 8;
 /// Lampes ponctuelles envoyées au plus.
@@ -114,6 +117,11 @@ pub(crate) struct SceneInstance<'a> {
     /// Matériau d'instance et shader de surface transparent.
     pub material: Option<OverrideGpu>,
     pub transparent: bool,
+    /// Matériau que la référence remplace par le modèle standard : « ultra » garde le rendu
+    /// ordinaire de cet objet.
+    pub approximate: bool,
+    /// Surface d'une lampe : ne brille que du côté de ses normales.
+    pub lamp: bool,
     /// Rayon de la boîte de l'objet dans le monde (choix des sources).
     pub radius: f32,
 }
@@ -132,9 +140,9 @@ pub(crate) struct SceneLight<'a> {
     /// Diamètre apparent du soleil, en degrés.
     pub sun_degrees: f32,
     pub points: &'a [PointLight],
+    pub profiles: &'a [LightProfile],
     pub background: Background<'a>,
     pub snow: f32,
-    pub time: f32,
 }
 
 /// Point de vue et tirages d'un calcul.
@@ -211,6 +219,7 @@ struct Pool {
 struct Scene {
     instances: wgpu::Buffer,
     lights: wgpu::Buffer,
+    sky: wgpu::Buffer,
     params: ParamsRaw,
     key: u64,
 }
@@ -219,12 +228,11 @@ struct Scene {
 pub(crate) struct ReferenceTracer {
     layout: wgpu::BindGroupLayout,
     trace: wgpu::ComputePipeline,
+    /// Phase 121 : même calcul, séparé en diffus et reflet (préréglage « ultra »).
+    light_layout: wgpu::BindGroupLayout,
+    light: wgpu::ComputePipeline,
     texel_layout: wgpu::BindGroupLayout,
     texel_copy: wgpu::ComputePipeline,
-    sky_layout: wgpu::BindGroupLayout,
-    sky_bake: wgpu::ComputePipeline,
-    sky_table: wgpu::Buffer,
-    sky_key: Option<u64>,
     params: wgpu::Buffer,
     pool: Option<Pool>,
     scene: Option<Scene>,
@@ -236,15 +244,10 @@ fn trace_source() -> String {
     se_shader::compose(include_str!("trace.wgsl"), None)
         .replacen("//#override", brdf::OVERRIDE_WGSL, 1)
         .replacen("//#brdf", brdf::BRDF_WGSL, 1)
+        .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
+        .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#pattern", brdf::PATTERN_WGSL, 1)
-}
-
-fn sky_source() -> String {
-    format!(
-        "{}\n{}",
-        include_str!("../nature/common.wgsl"),
-        include_str!("sky.wgsl")
-    )
+        .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
 }
 
 /// Empreinte FNV-1a de mots de 32 bits.
@@ -338,51 +341,64 @@ impl ReferenceTracer {
         let device = &gpu.device;
         let read = buffer_type(Storage { read_only: true });
         let write = buffer_type(Storage { read_only: false });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("se_render.reference_layout"),
-            entries: &[
-                layout_entry(0, buffer_type(Uniform)),
-                layout_entry(
-                    1,
-                    wgpu::BindingType::AccelerationStructure {
-                        vertex_return: false,
-                    },
-                ),
-                layout_entry(
-                    9,
-                    wgpu::BindingType::AccelerationStructure {
-                        vertex_return: false,
-                    },
-                ),
-                layout_entry(2, read),
-                layout_entry(3, read),
-                layout_entry(4, read),
-                layout_entry(5, read),
-                layout_entry(6, read),
+        let scene = [
+            layout_entry(0, buffer_type(Uniform)),
+            layout_entry(
+                1,
+                wgpu::BindingType::AccelerationStructure {
+                    vertex_return: false,
+                },
+            ),
+            layout_entry(
+                13,
+                wgpu::BindingType::AccelerationStructure {
+                    vertex_return: false,
+                },
+            ),
+            layout_entry(2, read),
+            layout_entry(3, read),
+            layout_entry(4, read),
+            layout_entry(5, read),
+            layout_entry(6, read),
+        ];
+        let storage = |binding, format| {
+            layout_entry(
+                binding,
+                wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::WriteOnly,
+                    format,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                },
+            )
+        };
+        let with_scene = |label: &str, outputs: &[wgpu::BindGroupLayoutEntry]| {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(label),
+                entries: &[&scene, outputs].concat(),
+            })
+        };
+        let layout = with_scene(
+            "se_render.reference_layout",
+            &[
                 layout_entry(7, texture_type()),
-                layout_entry(
-                    8,
-                    wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: wgpu::TextureFormat::Rgba32Float,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                ),
+                storage(8, wgpu::TextureFormat::Rgba32Float),
             ],
-        });
+        );
+        let light_layout = with_scene(
+            "se_render.reference_light_layout",
+            &[
+                storage(9, wgpu::TextureFormat::Rgba16Float),
+                storage(10, wgpu::TextureFormat::Rgba16Float),
+                storage(11, wgpu::TextureFormat::Rgba32Float),
+                storage(12, wgpu::TextureFormat::Rgba32Uint),
+            ],
+        );
         let texel_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.reference_texels_layout"),
             entries: &[
                 layout_entry(0, buffer_type(Uniform)),
                 layout_entry(1, texture_type()),
                 layout_entry(2, write),
-            ],
-        });
-        let sky_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("se_render.reference_sky_layout"),
-            entries: &[
-                layout_entry(0, buffer_type(Uniform)),
-                layout_entry(1, write),
             ],
         });
         Self {
@@ -393,6 +409,14 @@ impl ReferenceTracer {
                 trace_source(),
                 "cs_trace",
             ),
+            light: pipeline(
+                device,
+                "se_render.reference_light",
+                &light_layout,
+                trace_source(),
+                "cs_light",
+            ),
+            light_layout,
             texel_copy: pipeline(
                 device,
                 "se_render.reference_texels",
@@ -400,23 +424,8 @@ impl ReferenceTracer {
                 include_str!("texels.wgsl").to_owned(),
                 "cs_texels",
             ),
-            sky_bake: pipeline(
-                device,
-                "se_render.reference_sky",
-                &sky_layout,
-                sky_source(),
-                "cs_sky",
-            ),
             layout,
             texel_layout,
-            sky_layout,
-            sky_table: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("se_render.reference_sky_table"),
-                size: u64::from(SKY_SIZE.0 * SKY_SIZE.1) * 16,
-                usage: wgpu::BufferUsages::STORAGE,
-                mapped_at_creation: false,
-            }),
-            sky_key: None,
             params: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.reference_params"),
                 size: std::mem::size_of::<ParamsRaw>() as u64,
@@ -443,9 +452,9 @@ impl ReferenceTracer {
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        instances: &[SceneInstance<'_>],
+        (instances, revision): (&[SceneInstance<'_>], u64),
         light: &SceneLight<'_>,
-        revision: u64,
+        sky: &mut SkyTable,
     ) -> Result<(), String> {
         self.update_pool(gpu, encoder, instances, revision)?;
         let Some(pool) = self.pool.as_ref() else {
@@ -460,16 +469,19 @@ impl ReferenceTracer {
             .collect();
         let total: f32 = power.iter().sum();
         let mut lights: Vec<[f32; 4]> = Vec::new();
-        let points = light
-            .points
-            .iter()
-            .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
-            .take(MAX_LIGHTS);
-        for p in points {
-            lights.push(p.position.extend(p.range).to_array());
-            lights.push((p.color * p.intensity).extend(0.0).to_array());
-        }
-        let point_count = (lights.len() / 2) as u32;
+        let lamps = RayLamps::new(
+            light
+                .points
+                .iter()
+                .filter(|p| {
+                    p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite() && !p.modelled
+                })
+                .take(MAX_LIGHTS),
+            light.profiles,
+        );
+        let shapes_at = lamps.shapes_at as usize;
+        lights.extend(&lamps.rows[..shapes_at]);
+        let point_count = lamps.count;
         let mut emitters = 0;
         if total > 0.0 {
             let mut sum = 0.0;
@@ -480,6 +492,8 @@ impl ReferenceTracer {
                 emitters += 1;
             }
         }
+        let shapes_row = lights.len();
+        lights.extend(&lamps.rows[shapes_at..]);
         if lights.is_empty() {
             lights.push([0.0; 4]);
         }
@@ -492,10 +506,7 @@ impl ReferenceTracer {
         let (background, sky_key) = match light.background {
             Background::Color([r, g, b]) => ([r, g, b, 0.0], 0),
             Background::Sky(buffer, key) => {
-                if self.sky_key != Some(key) {
-                    self.bake_sky(gpu, encoder, buffer);
-                    self.sky_key = Some(key);
-                }
+                sky.update(gpu, encoder, (buffer, key), 0);
                 ([0.0, 0.0, 0.0, 1.0], key)
             }
         };
@@ -516,7 +527,7 @@ impl ReferenceTracer {
                 emitters,
                 u32::from(instances.iter().any(|i| i.transparent)),
             ],
-            misc: [light.snow, light.time, SKY_SIZE.0 as f32, SKY_SIZE.1 as f32],
+            misc: [light.snow, 0.0, 0.0, shapes_row as f32],
             brdf_table: brdf::table_rows(),
         };
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
@@ -543,6 +554,7 @@ impl ReferenceTracer {
         self.scene = Some(Scene {
             instances: storage("se_render.reference_instances", bytemuck::cast_slice(&raw)),
             lights: storage("se_render.reference_lights", bytemuck::cast_slice(&lights)),
+            sky: sky.buffer.clone(),
             params,
             key,
         });
@@ -558,6 +570,43 @@ impl ReferenceTracer {
         request: &TraceRequest,
         (accum_in, accum_out): (&wgpu::TextureView, &wgpu::TextureView),
     ) {
+        let outputs = [bind_view(7, accum_in), bind_view(8, accum_out)];
+        let pass = (&self.layout, &self.trace);
+        self.trace_scene(gpu, encoder, tlas, request, false, pass, &outputs);
+    }
+
+    /// Phase 121 : lumière de chaque pixel, séparée pour le débruitage. `outputs` : diffus,
+    /// reflet, lumière de la surface, repère (voir `raytrace/light.wgsl`). `spread` : les
+    /// échantillons couvrent tout le pixel au lieu de viser son centre.
+    pub(crate) fn dispatch_light(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        tlas: SceneTlas<'_>,
+        request: &TraceRequest,
+        spread: bool,
+        outputs: [&wgpu::TextureView; 4],
+    ) {
+        let mut binding = 8;
+        let outputs = outputs.map(|view| {
+            binding += 1;
+            bind_view(binding, view)
+        });
+        let pass = (&self.light_layout, &self.light);
+        self.trace_scene(gpu, encoder, tlas, request, spread, pass, &outputs);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn trace_scene(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        tlas: SceneTlas<'_>,
+        request: &TraceRequest,
+        spread: bool,
+        (layout, pipeline): (&wgpu::BindGroupLayout, &wgpu::ComputePipeline),
+        outputs: &[wgpu::BindGroupEntry<'_>],
+    ) {
         let (Some(scene), Some(pool)) = (self.scene.as_ref(), self.pool.as_ref()) else {
             return;
         };
@@ -571,57 +620,37 @@ impl ReferenceTracer {
             request.samples,
         ];
         params.scene[0] = request.bounces;
+        params.misc[2] = f32::from(u8::from(spread));
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+        let inputs = [
+            bind(0, &self.params),
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::AccelerationStructure(tlas.still),
+            },
+            wgpu::BindGroupEntry {
+                binding: 13,
+                resource: wgpu::BindingResource::AccelerationStructure(tlas.moving),
+            },
+            bind(2, &scene.instances),
+            bind(3, &pool.geometry),
+            bind(4, &pool.texels),
+            bind(5, &scene.lights),
+            bind(6, &scene.sky),
+        ];
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.reference_group"),
-            layout: &self.layout,
-            entries: &[
-                bind(0, &self.params),
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::AccelerationStructure(tlas.still),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: wgpu::BindingResource::AccelerationStructure(tlas.moving),
-                },
-                bind(2, &scene.instances),
-                bind(3, &pool.geometry),
-                bind(4, &pool.texels),
-                bind(5, &scene.lights),
-                bind(6, &self.sky_table),
-                bind_view(7, accum_in),
-                bind_view(8, accum_out),
-            ],
+            layout,
+            entries: &[&inputs, outputs].concat(),
         });
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("se_render.reference_trace"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.trace);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.dispatch_workgroups(request.size.0.div_ceil(8), request.size.1.div_ceil(8), 1);
-    }
-
-    fn bake_sky(
-        &self,
-        gpu: &GpuContext,
-        encoder: &mut wgpu::CommandEncoder,
-        nature: &wgpu::Buffer,
-    ) {
-        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("se_render.reference_sky_group"),
-            layout: &self.sky_layout,
-            entries: &[bind(0, nature), bind(1, &self.sky_table)],
-        });
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("se_render.reference_sky"),
-            timestamp_writes: None,
-        });
-        pass.set_pipeline(&self.sky_bake);
-        pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(SKY_SIZE.0.div_ceil(8), SKY_SIZE.1.div_ceil(8), 1);
     }
 
     /// Rassemble maillages et textures dans deux tampons, si la liste a changé.
@@ -780,7 +809,10 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
             vertices,
             indices,
             triangles,
-            u32::from(i.transparent) | (u32::from(i.material.is_some()) << 1),
+            u32::from(i.transparent)
+                | (u32::from(i.material.is_some()) << 1)
+                | (u32::from(i.approximate) << 2)
+                | (u32::from(i.lamp) << 3),
         ],
         texture: [texel, width, height, 0],
         material: i.material.unwrap_or_else(OverrideGpu::none),
@@ -832,8 +864,9 @@ mod tests {
     #[test]
     fn shaders_are_valid_wgsl() {
         validate(&trace_source());
-        validate(&sky_source());
+        validate(&sky::sky_source());
         validate(include_str!("texels.wgsl"));
+        validate(include_str!("../raytrace/light.wgsl"));
     }
 
     #[test]
@@ -844,8 +877,9 @@ mod tests {
 
     #[test]
     fn sky_table_size_matches_the_shader() {
-        let src = sky_source();
-        assert!(src.contains(&format!("SKY_WIDTH: u32 = {}u", SKY_SIZE.0)));
-        assert!(src.contains(&format!("SKY_HEIGHT: u32 = {}u", SKY_SIZE.1)));
+        let (src, (w, h)) = (sky::sky_source(), sky::SKY_SIZE);
+        assert!(src.contains(&format!("SKY_WIDTH: u32 = {w}u")));
+        assert!(src.contains(&format!("SKY_HEIGHT: u32 = {h}u")));
+        assert!(SKY_LOOKUP_WGSL.contains(&format!("vec2<f32>({w}.0, {h}.0)")));
     }
 }

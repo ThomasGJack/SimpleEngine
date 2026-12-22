@@ -35,6 +35,7 @@ pub mod game_ui;
 pub mod gpu_recovery;
 pub mod hud;
 pub mod keys;
+pub mod lamp_view;
 mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;

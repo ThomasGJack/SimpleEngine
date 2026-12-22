@@ -48,6 +48,12 @@ impl ShaderHost for Host<'_> {
     fn set_material_shader(&mut self, name: &str, source: &str) -> Result<ShaderId, RenderError> {
         self.three.set_material_shader(self.gpu, name, source)
     }
+
+    fn gpu_and_3d(
+        &mut self,
+    ) -> Result<(&se_render::GpuContext, &mut se_render::Renderer3d), RenderError> {
+        Ok((self.gpu, self.three))
+    }
 }
 
 /// Boîte d'un modèle affiché, pour la sélection à la souris.
