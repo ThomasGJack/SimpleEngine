@@ -105,6 +105,20 @@ fn a_broadleaf_forest_goes_through_the_four_seasons_without_a_jump() {
     );
 }
 
+/// Tapis d'aiguilles d'une pinède : 300 à 1500 g/m² mesurés, stables d'une année à l'autre.
+#[test]
+fn a_pine_forest_keeps_its_carpet_of_needles() {
+    for climate in ["temperate", "mediterranean", "boreal"] {
+        let climate = Climate::preset(climate).unwrap();
+        let mut run = Run::new(&planting("pine"), climate, 365);
+        for year in 1..8 {
+            run.until(365 + 365 * year);
+            println!("année {year} : {:.0} g/m²", run.zone.litter);
+            assert!((200.0..1800.0).contains(&run.zone.litter));
+        }
+    }
+}
+
 #[test]
 fn a_dry_field_dies_and_a_watered_one_gives_a_real_harvest() {
     // Tonnes par hectare en champ irrigué bien mené (FAO-66) : blé 6 à 9, maïs 9 à 13 ;

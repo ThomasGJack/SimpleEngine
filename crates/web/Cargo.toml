@@ -65,6 +65,7 @@ web-sys = { version = "0.3", features = [
 
 [dev-dependencies]
 se_net.workspace = true
+se_sky.workspace = true
 
 [lints]
 workspace = true

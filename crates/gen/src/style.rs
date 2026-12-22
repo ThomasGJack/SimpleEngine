@@ -199,8 +199,15 @@ impl StyleGuide {
     /// # Errors
     /// [`GenError`] si l'écriture échoue.
     pub fn save(&self, path: &Path) -> Result<(), GenError> {
-        let text = toml::to_string_pretty(self).map_err(|e| GenError::format(path, e))?;
-        std::fs::write(path, text).map_err(|e| GenError::io(path, &e))
+        std::fs::write(path, self.to_toml(path)?).map_err(|e| GenError::io(path, &e))
+    }
+
+    /// Texte du `style.toml` ; `path` ne sert qu'au message d'erreur.
+    ///
+    /// # Errors
+    /// [`GenError`] si le guide ne peut pas s'écrire en TOML.
+    pub fn to_toml(&self, path: &Path) -> Result<String, GenError> {
+        toml::to_string_pretty(self).map_err(|e| GenError::format(path, e))
     }
 
     /// Couleur sRGB du rôle `role` (gris neutre si absent).

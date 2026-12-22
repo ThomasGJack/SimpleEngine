@@ -138,6 +138,7 @@ impl BatchSaver {
                     Worker {
                         store,
                         pending: BTreeMap::new(),
+                        refused: BTreeMap::new(),
                         stats: thread_stats,
                         journal: thread_journal,
                         retry_at: None,
@@ -325,6 +326,10 @@ struct Worker<S> {
     store: S,
     /// Dernier état de chaque joueur et son numéro au journal.
     pending: BTreeMap<String, (PlayerRecord, u64)>,
+    /// Joueurs que la base a refusés seuls alors qu'elle répondait : gardés à part pour ne pas
+    /// bloquer les autres, relus à leur retour et retentés. Le refus peut n'être que passager
+    /// (base qui redémarre, connexion coupée entre deux requêtes).
+    refused: BTreeMap<String, (PlayerRecord, u64)>,
     stats: Arc<Mutex<SaverStats>>,
     journal: SharedJournal,
     /// Base coupée : rien n'est tenté avant cet instant.
@@ -340,11 +345,13 @@ impl<S: PlayerStore> Worker<S> {
             let message = rx.recv_timeout(wake.saturating_duration_since(Instant::now()));
             match message {
                 Ok(Msg::Queue(record, seq)) => {
+                    self.refused.remove(&record.token);
                     self.pending.insert(record.token.clone(), (record, seq));
                     self.update_pending();
                 }
                 Ok(Msg::SaveNow(record, seq)) => {
                     let token = record.token.clone();
+                    self.refused.remove(&token);
                     self.pending.insert(token.clone(), (record, seq));
                     self.update_pending();
                     if !self.is_down() {
@@ -355,7 +362,8 @@ impl<S: PlayerStore> Worker<S> {
                     let _ = reply.send(self.load(&token));
                 }
                 Ok(Msg::Delete(token, reply)) => {
-                    let pending = self.pending.remove(&token).is_some();
+                    let pending = self.pending.remove(&token).is_some()
+                        | self.refused.remove(&token).is_some();
                     let result = self.store.delete(&token).map(|found| found || pending);
                     let _ = reply.send(result);
                 }
@@ -396,7 +404,7 @@ impl<S: PlayerStore> Worker<S> {
     }
 
     fn load(&mut self, token: &str) -> Result<Option<PlayerRecord>, PersistError> {
-        if let Some((record, _)) = self.pending.get(token) {
+        if let Some((record, _)) = self.pending.get(token).or_else(|| self.refused.get(token)) {
             return Ok(Some(record.clone()));
         }
         if self.is_down()
@@ -432,7 +440,23 @@ impl<S: PlayerStore> Worker<S> {
 
     fn write_pending(&mut self) -> Result<(), PersistError> {
         let tokens: Vec<String> = self.pending.keys().cloned().collect();
-        self.write(tokens)
+        let result = self.write(tokens);
+        if result.is_ok() {
+            self.retry_refused();
+        }
+        result
+    }
+
+    /// Retente les joueurs refusés, un par un ; un nouvel échec les laisse de côté.
+    fn retry_refused(&mut self) {
+        for (token, (record, seq)) in std::mem::take(&mut self.refused) {
+            if self.store.save_batch(std::slice::from_ref(&record)).is_ok() {
+                self.pending.insert(token, (record.clone(), seq));
+                self.confirm(&[record]);
+            } else {
+                self.refused.insert(token, (record, seq));
+            }
+        }
     }
 
     /// Écrit ces joueurs en un lot. Un enregistrement que la base refuse est écarté : il
@@ -460,7 +484,13 @@ impl<S: PlayerStore> Worker<S> {
             for record in batch {
                 match self.store.save_batch(std::slice::from_ref(&record)) {
                     Ok(()) => written.push(record),
-                    Err(e) if self.store.count().is_ok() => self.reject(&record.token, &e),
+                    Err(e) if self.store.count().is_ok() => {
+                        let kept = self.pending.get(&record.token).cloned();
+                        self.reject(&record.token, &e);
+                        if let Some(kept) = kept {
+                            self.refused.insert(record.token, kept);
+                        }
+                    }
                     Err(e) => {
                         result = Err(e);
                         break;
@@ -726,6 +756,53 @@ mod tests {
         assert_eq!(tokens, ["a", "d"]);
         let stats = saver.stats();
         assert_eq!((stats.rejected, stats.pending), (2, 0), "{stats:?}");
+    }
+
+    /// Base qui répond mais refuse d'écrire un moment : redémarrage, connexion coupée entre
+    /// deux requêtes.
+    #[derive(Clone, Default)]
+    struct Hiccup {
+        inner: MemoryStore,
+        refuses: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl PlayerStore for Hiccup {
+        fn load(&mut self, token: &str) -> Result<Option<PlayerRecord>, PersistError> {
+            self.inner.load(token)
+        }
+
+        fn save_batch(&mut self, records: &[PlayerRecord]) -> Result<(), PersistError> {
+            if self.refuses.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(PersistError::Query {
+                    query: "sauver les joueurs".to_owned(),
+                    reason: "connexion fermée".to_owned(),
+                });
+            }
+            self.inner.save_batch(records)
+        }
+
+        fn count(&mut self) -> Result<u64, PersistError> {
+            self.inner.count()
+        }
+    }
+
+    #[test]
+    fn a_passing_refusal_loses_nobody() {
+        use std::sync::atomic::Ordering;
+        let store = Hiccup::default();
+        let saver = BatchSaver::new(store.clone(), Duration::from_secs(3600)).unwrap();
+        for x in [1.0, 2.0] {
+            saver.queue(PlayerRecord::new("a", "Ana", Vec2::new(x, 0.0)));
+            saver.queue(PlayerRecord::new("b", "Bob", Vec2::new(x, 0.0)));
+            store.refuses.store(x > 1.5, Ordering::Relaxed);
+            saver.flush().unwrap();
+        }
+        // Le joueur revient pendant le refus : sa dernière position, pas celle de la base.
+        assert_eq!(saver.load("a").unwrap().unwrap().position.x, 2.0);
+        store.refuses.store(false, Ordering::Relaxed);
+        saver.flush().unwrap();
+        let saved = store.inner.snapshot();
+        assert!(saved.iter().all(|r| r.position.x == 2.0), "{saved:?}");
     }
 
     #[test]

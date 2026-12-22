@@ -234,8 +234,12 @@ impl Part {
     pub fn grid(&self) -> [usize; 3] {
         let size = self.block.half * 2.0;
         let thin = size.min_element();
+        let long = size.max_element();
         [0, 1, 2].map(|k| {
-            if size[k] < 2.5 * thin {
+            // Un tube plat (lisse de glissière) garde une section entière : coupé dans sa
+            // hauteur, il compterait comme de l'acier plein.
+            let tube = self.shell.is_some() && size[k] * 2.5 <= long;
+            if tube || size[k] < 2.5 * thin {
                 return 1;
             }
             // Un nombre pair : un joint tombe au milieu, là où une poutre casse.
@@ -360,6 +364,27 @@ impl Part {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_flat_tube_is_not_solid_steel() {
+        let law = Law::of(se_matter::Library::builtin().unwrap(), "steel").unwrap();
+        let rail = Part {
+            block: block([0.0; 3], [1.55, 0.15, 0.04]),
+            law: Arc::new(law),
+            shell: Some(0.003),
+            rebar: 0.0,
+            tie: 0.0,
+            joint: None,
+            resting: false,
+            strength: 1.0,
+            load: 0.0,
+            share: Vec::new(),
+        };
+        let section = rail.section(rail.long_axis());
+        // Périmètre moyen × épaisseur : 2 × (0,297 + 0,077) × 0,003.
+        assert!((section.area() - 0.002_244).abs() < 1e-5, "{section:?}");
+        assert!((section.area() * 3.1 - rail.volume()).abs() < 1e-5);
+    }
 
     fn block(c: [f64; 3], h: [f64; 3]) -> Block3 {
         Block3 {

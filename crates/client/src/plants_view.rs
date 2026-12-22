@@ -35,6 +35,8 @@ struct Layer {
     field: FieldId,
     /// Zone → générations affichées (numéro, plantes) et leurs aspects.
     zones: BTreeMap<u32, Vec<(u16, u32, usize)>>,
+    /// Aspect des arbres brûlés de chaque génération : zone et numéro.
+    burnt: BTreeMap<(u32, u16), usize>,
     shown: Vec<FieldLook>,
     wanted: Vec<FieldLook>,
     free: Vec<usize>,
@@ -233,7 +235,7 @@ fn look_of(kind: &Species, c: &CohortView) -> FieldLook {
         fruit: c.fruit,
         // Feuilles tendres : le temps qu'elles sortent toutes.
         fresh: (1.0 - leaves) * (1.0 - c.turn * 6.0).max(0.0),
-        spare: 0.0,
+        charred: 0.0,
     }
 }
 
@@ -298,6 +300,7 @@ impl Drawn {
             anyhow::Ok(Layer {
                 field,
                 zones: BTreeMap::new(),
+                burnt: BTreeMap::new(),
                 shown: Vec::with_capacity(looks),
                 wanted: Vec::with_capacity(looks),
                 free: Vec::new(),
@@ -437,8 +440,39 @@ impl Drawn {
                         layer.free.push(old.2);
                     }
                 }
+                let old = std::mem::take(&mut layer.burnt);
+                for (key, slot) in old {
+                    if key.0 == *zone && !state.charred.iter().any(|b| b.0 == key.1) {
+                        layer.free.push(slot);
+                    } else {
+                        layer.burnt.insert(key, slot);
+                    }
+                }
                 let mut plants = Vec::new();
                 for &(id, count, slot) in &next {
+                    let charred: BTreeSet<u32> = (state.charred.iter())
+                        .filter(|b| b.0 == id)
+                        .map(|b| b.1)
+                        .collect();
+                    let trunks = if charred.is_empty() {
+                        None
+                    } else if let Some(slot) = layer.burnt.get(&(*zone, id)) {
+                        Some(*slot)
+                    } else {
+                        // Un tronc nu et noir, à la taille de l'arbre le jour du feu.
+                        let look = FieldLook {
+                            present: 1.0,
+                            leaves: 0.0,
+                            fresh: 0.0,
+                            bloom: 0.0,
+                            fruit: 0.0,
+                            charred: 1.0,
+                            ..layer.wanted[slot]
+                        };
+                        let slot = layer.slot(look);
+                        layer.burnt.extend(slot.map(|s| ((*zone, id), s)));
+                        slot
+                    };
                     let places = Places::new(planting, *zone as usize, rank as u8, id, count);
                     let gone: BTreeSet<u32> = state
                         .removed
@@ -446,13 +480,19 @@ impl Drawn {
                         .filter(|r| r.0 == id)
                         .map(|r| r.1)
                         .collect();
-                    let standing = places.iter().filter(|p| !gone.contains(&p.index));
-                    plants.extend(standing.filter_map(|p| {
+                    plants.extend(places.iter().filter_map(|p| {
+                        let look = if charred.contains(&p.index) {
+                            trunks?
+                        } else if gone.contains(&p.index) {
+                            return None;
+                        } else {
+                            slot
+                        };
                         Some(ScatterInstance {
                             position: ground.at(p.at)?,
                             yaw: p.yaw,
                             scale: p.size,
-                            look: slot as u32,
+                            look: look as u32,
                             rank: p.rank,
                         })
                     }));

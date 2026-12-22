@@ -172,6 +172,9 @@ params_struct!(
         width: 1.8,
         /// Profondeur d'eau (m) au-delà de laquelle le moteur est noyé.
         max_wade_depth: 0.6,
+        /// Souplesse de la caisse à l'écran : 1 = berline, 0 = ne penche pas, 2 = très souple.
+        /// Ne change pas la conduite.
+        body_lean: 1.0,
     }
 );
 
@@ -551,6 +554,7 @@ impl VehicleParams {
                 || matches!(
                     name,
                     "handbrake_grip"
+                        | "body_lean"
                         | "rolling"
                         | "reverse_speed"
                         | "reverse_ratio"

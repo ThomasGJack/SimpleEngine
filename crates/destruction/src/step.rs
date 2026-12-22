@@ -1095,8 +1095,15 @@ fn predict(
                 cast(physics, s, 1.0, &|_, _| true)
             } else {
                 cast(physics, s, 1.0, &target).filter(|(t, hit)| {
+                    // Deux planches à la même distance ne se cachent pas l'une l'autre, et un
+                    // piéton poussé par une voiture ne protège pas le mur.
+                    let person = CollisionMask::ALL
+                        .groups(CollisionLayer::Character)
+                        .memberships;
                     let blocks = |e: Entity, c: &rp::Collider| {
                         e != hit.entity
+                            && !target(e, c)
+                            && c.collision_groups().memberships != person
                             && c.parent().is_none_or(|b| {
                                 physics
                                     .rapier()
@@ -1256,7 +1263,8 @@ fn collide(
             } else if s.heavy {
                 // Une voiture est menée par son propre calcul : elle reçoit l'élan perdu.
                 let lost = approach * (1.0 - left.clamp(0.0, 1.0).sqrt());
-                physics.give_reaction(s.entity, hit.normal * (lost * s.mass));
+                let impulse = hit.normal * (lost * s.mass);
+                physics.give_reaction(s.entity, impulse, hit.point.as_dvec3());
             }
         }
     }
@@ -1549,6 +1557,8 @@ pub(crate) fn break_up(
     let look = look_of(world, ruins, entity);
     let mut e = world.entity_mut(entity);
     e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d)>();
+    // Sinon l'objet entier cache encore ce qu'il y a derrière lui jusqu'au prochain pas.
+    physics.withdraw(entity);
     // Un mur en morceaux n'étouffe plus les sons, et ce n'est plus une pièce de construction.
     forget(
         &ruins.registry,
