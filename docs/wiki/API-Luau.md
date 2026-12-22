@@ -875,7 +875,7 @@ end
 
 `destruction.soft(args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}): EntityId`
 
-Crée un objet mou (box, ball, capsule) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
+Crée un objet mou (box, ball, capsule, cylinder) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
 
 ```lua
 local gelee = destruction.soft({ shape = "box", size = { 0.6, 0.6, 0.6 }, position = { 0, 2, 0 }, young = 0.03 })

@@ -160,7 +160,7 @@ declare destruction: {
     object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}) -> EntityId,
     -- Frappe un objet cassable au prochain tick ; renvoie vrai s'il va céder.
     hit: (args: {id: EntityId, point: {number}?, direction: {number}?, speed: number?, mass: number?, radius: number?, material: string?, by: EntityId?}) -> boolean,
-    -- Crée un objet mou (box, ball, capsule) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
+    -- Crée un objet mou (box, ball, capsule, cylinder) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
     soft: (args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}) -> EntityId,
     -- Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
     state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any},

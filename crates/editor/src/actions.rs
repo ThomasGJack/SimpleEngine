@@ -365,12 +365,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["matter_list", "liquid_tank", "liquid_surface"]),
     },
     EditorAction {
-        label: "Rendre cassable, Réparer, résistance et nombre de morceaux",
+        label: "Rendre cassable",
         place: "Inspecteur (Casse et corps mous)",
         mcp: tools(&["destruction_object", "destruction_state"]),
     },
     EditorAction {
-        label: "Rendre mou, rigidité et Dessous fixé",
+        label: "Réparer",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Résistance et nombre de morceaux",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Rendre mou",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["soft_body"]),
+    },
+    EditorAction {
+        label: "Rigidité et Dessous fixé",
         place: "Inspecteur (Casse et corps mous)",
         mcp: tools(&["soft_body"]),
     },

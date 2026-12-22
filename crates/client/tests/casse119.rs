@@ -137,7 +137,7 @@ impl Session {
 
 /// Part des pixels qui changent nettement entre deux images.
 fn change(a: &ImageData, b: &ImageData) -> f32 {
-    let far = |(p, q): (&[u8], &[u8])| (0..3).any(|k| p[k].abs_diff(q[k]) > 24);
+    let far = |(p, q): (&[u8; 4], &[u8; 4])| (0..3).any(|k| p[k].abs_diff(q[k]) > 24);
     let (a, b) = (a.rgba().as_chunks::<4>().0, b.rgba().as_chunks::<4>().0);
     let pairs = a.iter().zip(b);
     let n = pairs.len();
