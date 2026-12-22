@@ -1056,3 +1056,14 @@ donne les mêmes fichiers.
 | Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
+
+## Rendu sur son propre fil (phase 122) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Qui change de fil | Le rendu ; le monde ECS et les scripts restent sur le fil principal | L'hôte Luau et la fenêtre sont liés à leur fil, et le rendu n'a besoin que d'un état extrait |
+| Quand | Le moteur de rendu est prêté à un second fil le temps du tick ; il ne dessine que si l'image suivante est due avant la fin | Un tick court ne coûte rien et n'ajoute aucune latence ; un tick long et imprévu est couvert aussi |
+| Images intermédiaires | Mélange de la dernière image montrée et de l'état du tick déjà calculé (positions, rotations, os, foule, lumières, caméras, sprites) | Pas de copie du monde ; seuls les objets qui bougent sont recalculés |
+| Retard d'affichage | Égal à la durée des ticks quand ils dépassent 4 ms, un tick au plus ; nul sinon | Le mouvement reste régulier au lieu de s'arrêter à chaque tick ; aucune extrapolation, donc aucun objet qui revient en arrière |
+| Navigateur | Un seul fil, tout à la suite | Pas de fil avec accès au GPU dans WebAssembly sans réglages particuliers du site |
+| Jeu en réseau et casque VR | Inchangés | La logique lourde y est sur le serveur ; le casque a sa propre reprojection |
