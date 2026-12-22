@@ -161,6 +161,11 @@ pub fn register_senses_components(registry: &mut ComponentRegistry) -> Result<()
     }
     if !registry.contains("Perception") {
         registry.register::<Perception>("Perception")?;
+        registry.link_entities("Perception", |v, map| {
+            for p in se_ecs::each(v.get_mut("percepts")) {
+                se_ecs::link_id(p.get_mut("entity"), map);
+            }
+        });
     }
     if !registry.contains("NoiseMaker") {
         registry.register::<NoiseMaker>("NoiseMaker")?;
