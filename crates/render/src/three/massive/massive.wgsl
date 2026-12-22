@@ -19,7 +19,7 @@ struct Instance {
     z: f32,
     // 16 bits de poids fort : échelle × 4096 ; 16 bits de poids faible : rotation (0..TAU).
     packed: u32,
-    // 16 bits de poids fort : aspect ; 16 bits de poids faible : fragilité (phase 162).
+    // 20 bits de poids fort : aspect ; 12 bits de poids faible : fragilité (phase 162).
     look: u32,
 };
 

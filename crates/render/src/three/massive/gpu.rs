@@ -1121,7 +1121,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<CullUniform>(), 160);
         assert_eq!(std::mem::size_of::<SceneUniform>(), 160);
         assert_eq!(std::mem::size_of::<FieldUniform>(), 48);
-        assert_eq!(std::mem::size_of::<GpuInstance>(), 16);
+        assert_eq!(std::mem::size_of::<GpuInstance>(), 20);
         assert_eq!(std::mem::size_of::<LodVertex>(), 28);
     }
 

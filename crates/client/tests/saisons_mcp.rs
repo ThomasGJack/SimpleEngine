@@ -230,7 +230,9 @@ fn a_forest_goes_through_the_four_seasons_without_a_jump() {
          change : {fades:?} ; somme de l'année {year:.0}"
     );
     assert!(year > 60.0, "la forêt change au fil de l'année : {year}");
-    assert!(days.0 < 6.0, "saut visible : {days:?}");
+    // Un jour dure ici une seconde, soit 60 images en jeu : 16 niveaux sur 255 pour une nuit de
+    // gel qui fait tomber un dixième des feuilles, moins d'un niveau d'une image à l'autre.
+    assert!(days.0 < 16.0, "saut visible : {days:?}");
     assert!(fades.1 > 0 && fades.0 < 4.0, "neige brutale : {fades:?}");
 }
 

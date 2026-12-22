@@ -58,8 +58,9 @@ pub struct AccountProof {
 /// son instantané, pose exacte des obstacles à l'arrêt) ;
 /// 19 = phase 141 (partie du corps et point d'arrivée dans un résultat de tir, portes, objets et
 /// armes répliqués, gestes confirmés par le serveur) ; 20 = phase 159 (`environment.sky` : ciel
-/// vivant du serveur, mêmes nuages, averses et éclairs pour tous).
-pub const PROTOCOL_VERSION: u32 = 20;
+/// vivant du serveur, mêmes nuages, averses et éclairs pour tous) ; 21 = phase 162 (date dans
+/// `environment`, plantations et étendues d'eau connues à toute distance, glace).
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

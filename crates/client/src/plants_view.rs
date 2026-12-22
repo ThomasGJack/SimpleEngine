@@ -20,6 +20,8 @@ use crate::view3d::FieldHost;
 
 /// Part du vert renvoyée par une feuille au plus.
 const LEAF_GREEN: f32 = 0.2;
+/// Écorce de chêne ou de hêtre.
+const BARK: [f32; 4] = [0.165, 0.125, 0.09, 1.0];
 
 /// Temps (s) pour parcourir les deux tiers du chemin vers le nouvel aspect.
 const BLEND: f32 = 0.35;
@@ -246,11 +248,16 @@ impl Drawn {
             ((std::f32::consts::PI * reach * reach / (size[0] * size[1])) as usize).clamp(1, zones)
         };
         let mut add = |model: &str, height: f32, distance: f32, pages: usize, looks: usize| {
+            let oak = model == "@feuillu";
             let mut model = ModelData::builtin(model)
                 .with_context(|| format!("modèle intégré « {model} » introuvable"))?;
-            // Une vraie feuille renvoie rarement plus de 20 % du vert ; les vieux modèles sont
-            // bien plus clairs, ce qui délave une forêt entière.
+            // Une vraie feuille renvoie rarement plus de 20 % du vert, et une écorce est
+            // presque grise ; les vieux modèles sont bien plus vifs, ce qui se voit sur une
+            // forêt entière.
             for m in &mut model.materials {
+                if oak && m.name == "écorce" {
+                    m.base_color = BARK;
+                }
                 let green = m.base_color[1];
                 if m.name.starts_with("feuill") && green > LEAF_GREEN {
                     for c in &mut m.base_color[..3] {
@@ -446,7 +453,8 @@ impl Drawn {
                 l.moving = true;
                 l.wanted.get_mut(*zone as usize)
             }) {
-                look.present = (state.litter * 1.6).min(1.0);
+                // La neige recouvre les feuilles tombées.
+                look.present = (state.litter * 1.6).min(1.0) * (1.0 - state.snow);
             }
             self.seen.insert(*zone, text.clone());
         }
