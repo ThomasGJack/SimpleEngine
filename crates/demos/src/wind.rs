@@ -175,10 +175,11 @@ impl Storm {
         let storm = self.speed > 24.0;
         for mut env in world.query::<&mut Environment>().iter_mut(world) {
             env.wind = [self.speed, 0.0];
-            env.weather = match self.speed {
-                s if s > 24.0 => Weather::Storm,
-                s if s > 13.0 => Weather::Cloudy,
-                _ => Weather::Clear,
+            // Sans pluie : elle cacherait les objets qui s'envolent.
+            env.weather = if self.speed > 13.0 {
+                Weather::Cloudy
+            } else {
+                Weather::Clear
             };
         }
         if let Some(mut leaves) = world.get_mut::<ParticleEmitter>(self.leaves) {
