@@ -2,7 +2,6 @@
 //! d'après les réglages du serveur, puis l'écran, la caméra et les moteurs suivent la partie.
 //! Le serveur décide de tout : départ, tours, places, résultats.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
@@ -10,18 +9,19 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Vec2, Vec3};
-use se_audio::AudioEmitter;
+use glam::{DVec3, Vec2};
 use se_core::Engine;
 use se_ecs::{Camera3d, Model3d, SerializedComponents, Transform3d};
 use se_net::{MoveInput, NetClient, Player};
 use se_race::driver::{Driver, drive};
 use se_race::net::{COURSE_KIND, Course, RESPAWN_KIND, STATE_KIND, StateMessage, course_entity};
 use se_race::state::{Phase, RaceCamera, RaceState};
-use se_race::systems::{RaceWorld, adopt_world, camera_pose, prepared_world, race_world, revs};
+use se_race::systems::{
+    RaceWorld, adopt_world, camera_pose, grid_throttle, prepared_world, race_world,
+};
 use se_script::{AudioRequest, ScriptAudio};
 use se_ui::{FlowEvent, UiFlow};
-use se_vehicle::{Vehicle, VehicleClient, controls};
+use se_vehicle::{EngineHint, Vehicle, VehicleClient, controls};
 
 /// Course en cours de construction sur un autre fil : l'image du joueur ne s'arrête pas.
 struct Preparing {
@@ -68,8 +68,9 @@ pub struct RaceView {
     state: Option<StateMessage>,
     rig: RaceCamera,
     settled: bool,
-    /// Voitures affichées : position à l'image d'avant et vitesse lissée.
-    speeds: HashMap<Entity, (Vec3, f32)>,
+    /// Accélérateur du joueur (0 à 1) et temps passé dans le compte à rebours, pour les moteurs.
+    pedal: f32,
+    waiting: f32,
     /// Mémoire du pilote automatique et temps depuis sa dernière décision.
     debt: f32,
     waited: f32,
@@ -89,7 +90,8 @@ impl RaceView {
             state: None,
             rig: RaceCamera::default(),
             settled: false,
-            speeds: HashMap::new(),
+            pedal: 0.0,
+            waiting: 0.0,
             debt: 0.0,
             waited: 0.0,
             decided: MoveInput::default(),
@@ -117,7 +119,8 @@ impl RaceView {
 
     /// Entrées à envoyer : rien avant le départ, et on ne descend pas de voiture.
     #[must_use]
-    pub fn input(&self, input: MoveInput) -> MoveInput {
+    pub fn input(&mut self, input: MoveInput) -> MoveInput {
+        self.pedal = f32::from(input.y.max(0));
         if !self.active() && self.preparing.is_none() {
             return input;
         }
@@ -374,7 +377,7 @@ impl RaceView {
         for avatar in avatars {
             world.entity_mut(avatar).remove::<Model3d>();
         }
-        self.engines(world, dt);
+        self.engines(world, dt, player.map(|p| p.position()));
         let ground = race_world(world)?;
         let car = player?;
         let wanted = car.rotation.y;
@@ -400,29 +403,35 @@ impl RaceView {
         ))
     }
 
-    /// Bruit de chaque moteur, d'après la vitesse affichée.
-    fn engines(&mut self, world: &mut World, dt: f32) {
-        let cars: Vec<(Entity, Vec3, f32)> = world
-            .query::<(Entity, &Vehicle, &Transform3d)>()
+    /// Moteurs au ralenti dans le menu et coups d'accélérateur sur la grille ; en course, le
+    /// bruit suit la voiture. `player` : pose de la voiture conduite.
+    fn engines(&mut self, world: &mut World, dt: f32, player: Option<DVec3>) {
+        let held = !self.moving();
+        let countdown = self
+            .state
+            .as_ref()
+            .is_some_and(|s| s.phase == Phase::Countdown);
+        self.waiting = if countdown { self.waiting + dt } else { 0.0 };
+        let cars: Vec<(Entity, DVec3)> = world
+            .query_filtered::<(Entity, &Transform3d), bevy_ecs::query::With<Vehicle>>()
             .iter(world)
-            .map(|(e, v, t)| (e, t.translation, v.params.top_speed()))
+            .map(|(e, t)| (e, t.position()))
             .collect();
-        self.speeds.retain(|e, _| cars.iter().any(|c| c.0 == *e));
-        for (entity, position, top) in cars {
-            let (last, speed) = self.speeds.entry(entity).or_insert((position, 0.0));
-            let now = position.distance(*last) / dt;
-            *last = position;
-            // Replacée sur la route : ce n'est pas une accélération.
-            if now < top * 2.0 {
-                *speed += (now - *speed) * (1.0 - (-dt * 8.0).exp());
+        for (entity, position) in cars {
+            let own = player.is_some_and(|p| p.distance(position) < 1.5);
+            let throttle = match (countdown, own) {
+                (true, true) => Some(self.pedal),
+                (true, false) => Some(grid_throttle(entity.index_u32(), self.waiting)),
+                _ => held.then_some(0.0),
+            };
+            let hint = EngineHint {
+                running: Some(true),
+                throttle,
+                held,
+            };
+            if world.get::<EngineHint>(entity) != Some(&hint) {
+                world.entity_mut(entity).insert(hint);
             }
-            world.entity_mut(entity).insert(AudioEmitter {
-                volume: 0.45,
-                min_distance: 5.0,
-                max_distance: 110.0,
-                pitch: revs(*speed, top),
-                ..AudioEmitter::new("audio/race/moteur.wav")
-            });
         }
     }
 }

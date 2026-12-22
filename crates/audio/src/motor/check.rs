@@ -39,8 +39,8 @@ pub struct EngineSoundCheck {
     pub level_db: f32,
     /// Hauteur moyenne du son (Hz) : plus elle est haute, plus il est clair.
     pub brightness_hz: f32,
-    /// Coût du calcul : part d'un cœur pour une voiture.
-    pub core_share: f32,
+    /// Coût du calcul pour une voiture (% d'un cœur).
+    pub core_percent: f32,
 }
 
 /// Puissance de chaque fréquence (fenêtre de Hann).
@@ -123,7 +123,7 @@ pub fn check_engine_sound(design: &EngineSound, rpm: f32, load: f32) -> EngineSo
     let mut samples = vec![0.0; POINTS];
     let start = std::time::Instant::now();
     synth.render(&mut samples);
-    let core_share = start.elapsed().as_secs_f32() / (POINTS as f32 / RATE as f32);
+    let core_percent = 100.0 * start.elapsed().as_secs_f32() / (POINTS as f32 / RATE as f32);
 
     let firing = design.firing_hz(rpm);
     let power = spectrum(&samples);
@@ -161,7 +161,7 @@ pub fn check_engine_sound(design: &EngineSound, rpm: f32, load: f32) -> EngineSo
         unevenness_db: db(odd) - db(even),
         level_db: db(level),
         brightness_hz: weighted / total.max(1e-20),
-        core_share,
+        core_percent,
     }
 }
 

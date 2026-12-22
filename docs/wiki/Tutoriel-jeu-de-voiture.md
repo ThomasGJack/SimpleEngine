@@ -53,7 +53,7 @@ Dans le jeu compilé (**Build**), le menu propose **Jouer en ligne**. L'adresse 
 | `race_create` | Une phrase → un jeu complet |
 | `race_track`, `race_track_point` | Tracé, longueur, relief, largeur, virages relevés, barrières |
 | `race_rules` | Titre, mode, tours, difficulté, circulation, musique |
-| `race_cars` | Nombre, style, couleur, conduite, vitesse, modèle |
+| `race_cars` | Nombre, style, couleur, conduite, vitesse, modèle, bruit du moteur (`engine`) |
 | `race_scenery` | Paysage, décor, heure, météo |
 | `race_test_drive` | L'IA conduit et dit où ça coince |
 | `race_control`, `race_status` | Lancer, mettre en pause, finir la course ; état et classement |

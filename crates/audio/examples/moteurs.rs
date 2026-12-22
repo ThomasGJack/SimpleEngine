@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 c.level_db,
                 c.unevenness_db,
                 c.brightness_hz,
-                c.core_share * 100.0
+                c.core_percent
             );
         }
         for inside in [false, true] {

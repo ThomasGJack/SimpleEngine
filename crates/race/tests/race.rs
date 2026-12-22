@@ -316,3 +316,59 @@ fn the_race_is_the_same_a_hundred_kilometres_away() {
         assert!((a.1 - b.1).abs() < 1.0, "{end:?} / {far_end:?}");
     }
 }
+
+/// Chaque voiture a son moteur : au ralenti dans le menu, coups d'accélérateur sur la grille,
+/// rapports qui montent en course, silence pendant la pause.
+#[test]
+fn every_car_has_its_own_engine() {
+    use se_audio::EngineDrive;
+    use se_vehicle::update_vehicle_sounds;
+
+    let mut e = engine("course de 6 voitures", |_| {});
+    let drives = |e: &mut Engine| -> Vec<EngineDrive> {
+        update_vehicle_sounds(&mut e.world, 0.05, None);
+        e.world
+            .query::<(&se_race::RaceCar, &EngineDrive)>()
+            .iter(&e.world)
+            .filter(|(c, _)| !c.traffic)
+            .map(|(_, d)| d.clone())
+            .collect()
+    };
+    e.run_ticks(5);
+    let menu = drives(&mut e);
+    assert_eq!(menu.len(), 6);
+    assert!(menu.iter().all(|d| d.running && d.load < 0.01), "{menu:?}");
+    assert!(
+        menu.iter().any(|d| d.design != menu[0].design),
+        "toutes les voitures ont le même moteur"
+    );
+
+    autopilot(&mut e);
+    start_race(&mut e.world).unwrap();
+    let mut revved = [false; 6];
+    while state(&mut e).phase != Phase::Racing {
+        e.run_ticks(1);
+        for (r, d) in revved.iter_mut().zip(drives(&mut e)) {
+            *r |= d.rpm > 1.6 * d.design.idle_rpm;
+        }
+    }
+    assert_eq!(revved, [true; 6], "coups d'accélérateur sur la grille");
+
+    let mut gears = [0; 6];
+    for _ in 0..160 {
+        e.run_ticks(1);
+        for (g, d) in gears.iter_mut().zip(drives(&mut e)) {
+            *g = d.gear.max(*g);
+            assert!(d.rpm <= d.design.redline_rpm * 1.02, "{d:?}");
+        }
+    }
+    assert!(gears.iter().all(|g| *g >= 3), "{gears:?}");
+    for mut s in e.world.query::<&mut RaceState>().iter_mut(&mut e.world) {
+        s.paused = true;
+    }
+    e.run_ticks(1);
+    assert!(
+        drives(&mut e).is_empty(),
+        "moteurs en marche pendant la pause"
+    );
+}

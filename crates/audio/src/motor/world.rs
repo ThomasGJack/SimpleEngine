@@ -17,6 +17,10 @@ use crate::acoustics::Source;
 /// Portée d'un moteur (m), et distance où il est à plein volume.
 const FARTHEST: f32 = 260.0;
 const NEAR: f32 = 4.5;
+/// Distance (m) jusqu'où un moteur est calculé à pleine fréquence.
+const FINE: f32 = 35.0;
+/// Moteurs calculés à la fois : les suivants, plus loin, se perdent dans le bruit des premiers.
+const MOST: usize = 24;
 /// Caractères différents gardés prêts.
 const KEPT: usize = 48;
 
@@ -26,6 +30,7 @@ pub(crate) struct EngineVoice {
     pub shared: Arc<LiveShared>,
     design: Arc<EngineSound>,
     pub distance: f32,
+    coarse: bool,
 }
 
 /// Voix des moteurs.
@@ -53,13 +58,32 @@ impl EngineVoices {
         made
     }
 
+    /// Moteurs à jouer : les plus proches, avec un avantage à ceux qu'on entend déjà.
+    pub(crate) fn nearest(&self, distances: &[(Entity, f32)]) -> Vec<Entity> {
+        let mut order: Vec<(f32, Entity)> = distances
+            .iter()
+            .map(|(e, d)| {
+                let playing = self.voices.contains_key(e);
+                (if playing { 0.8 * d } else { *d }, *e)
+            })
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        order.truncate(MOST);
+        order.into_iter().map(|(_, e)| e).collect()
+    }
+
+    /// `true` si un moteur à `distance` m se calcule à demi-fréquence.
+    pub(crate) fn coarse(distance: f32) -> bool {
+        distance > FINE
+    }
+
     pub(crate) fn add(
         &mut self,
         entity: Entity,
         id: VoiceId,
         shared: Arc<LiveShared>,
         drive: &EngineDrive,
-        distance: f32,
+        (distance, coarse): (f32, bool),
     ) {
         self.voices.insert(
             entity,
@@ -68,15 +92,19 @@ impl EngineVoices {
                 shared,
                 design: drive.design.clone(),
                 distance,
+                coarse,
             },
         );
     }
 }
 
 impl EngineVoice {
-    /// La voix joue bien ce caractère.
-    pub(crate) fn plays(&self, design: &Arc<EngineSound>) -> bool {
-        Arc::ptr_eq(&self.design, design) || self.design == *design
+    /// La voix joue bien ce caractère, avec la finesse que demande `distance`.
+    pub(crate) fn plays(&self, design: &Arc<EngineSound>, distance: f32) -> bool {
+        // Marge de 20 % : une voiture qui reste à la limite ne change pas sans cesse.
+        let limit = FINE * if self.coarse { 0.8 } else { 1.2 };
+        (Arc::ptr_eq(&self.design, design) || self.design == *design)
+            && self.coarse == (distance > limit)
     }
 }
 

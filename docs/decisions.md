@@ -1974,3 +1974,12 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Images d'un jeu en ligne | Ni planche ni KTX2 : noms et formats du projet gardés, comme pour un jeu moddable | Le serveur désigne les images par leur nom d'origine ; le paquet est un peu plus gros, mais rien ne manque |
 | Assets cités par le serveur seul | Embarqués dans le jeu ; ses scripts et réglages restent chez lui | Une pièce créée par un script du serveur doit s'afficher, sans révéler les règles |
 | Passage du solo à la partie en ligne | Même taille, même place, même plein écran | Le joueur ne doit pas voir une autre application s'ouvrir |
+
+## Bruit des moteurs — 2026-12-22
+
+- **Calculé, pas enregistré.** Aucun son tiers et aucun fichier : chaque cylindre envoie sa détente dans l'échappement, à l'angle que donnent le nombre de cylindres et leur disposition. Le caractère vient de là, pas d'un filtre posé sur une boucle.
+- **Un caractère par défaut pour tout véhicule**, déduit de sa puissance, de son régime et de son poids, ou de son nom de type (« muscle », « sportive »…). Le composant `EngineSound` le remplace.
+- **Le son se décide chez celui qui écoute.** Rien ne passe sur le réseau, sauf un `EngineSound` choisi à la main. La voiture conduite suit sa physique prédite ; pour celles des autres, régime et rapport sont déduits de la vitesse affichée. Le rapport entendu peut donc différer d'un cran de celui du conducteur, et hors d'une course la voiture arrêtée d'un autre joueur se tait après six secondes, même s'il est resté au volant.
+- **La physique d'une voiture réaliste commande** : régime, rapport, temps de passage et glissement des roues viennent de `CarState`. La conduite facile n'a pas de boîte ; `EarGearbox` en donne une au son seulement.
+- **24 moteurs calculés au plus**, les plus proches : les suivants se perdent dans le bruit des premiers. À plus de 35 m, un échantillon calculé sur deux, l'air ayant déjà mangé les aigus.
+- **Sans son pour l'instant** : rotors, réacteurs, propulseurs de vaisseau et sabots.

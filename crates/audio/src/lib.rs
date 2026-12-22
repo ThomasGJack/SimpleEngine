@@ -77,7 +77,7 @@ pub use mixer::{
 };
 pub use motor::{
     ENGINE_SOUND_PRESETS, EarGearbox, EngineDrive, EngineLayout, EngineSound, EngineSoundCheck,
-    TyreGround, check_engine_sound,
+    TyreGround, check_engine_sound, demo_drive,
 };
 pub use music::{
     MUSIC_CONFIG_FILE, MUSIC_CONFIG_VERSION, MusicChange, MusicConfig, MusicDirector, MusicState,

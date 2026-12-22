@@ -488,12 +488,18 @@ impl SpatialAudio {
     fn sync_engines(
         &mut self,
         engine: &mut AudioEngine,
-        running: BTreeMap<Entity, (EngineDrive, MotorState, Hearing)>,
+        mut running: BTreeMap<Entity, (EngineDrive, MotorState, Hearing)>,
         dt: f32,
         warnings: &mut Vec<String>,
     ) {
+        let distances: Vec<(Entity, f32)> =
+            running.iter().map(|(e, r)| (*e, r.2.distance)).collect();
+        let nearest = self.engines.nearest(&distances);
+        running.retain(|e, _| nearest.contains(e));
         self.engines.voices.retain(|e, v| {
-            let keep = running.get(e).is_some_and(|(d, _, _)| v.plays(&d.design));
+            let keep = running
+                .get(e)
+                .is_some_and(|(d, _, h)| v.plays(&d.design, h.distance));
             if !keep {
                 engine.stop_voice(v.id);
             }
@@ -508,10 +514,11 @@ impl SpatialAudio {
                 continue;
             }
             let synth = self.engines.synth(&drive.design);
-            match engine.place_motor(Bus::Effects, synth, state, &hearing) {
+            let coarse = EngineVoices::coarse(hearing.distance);
+            match engine.place_motor(Bus::Effects, synth, (state, coarse), &hearing) {
                 Ok((id, shared)) => {
                     self.engines
-                        .add(entity, id, shared, &drive, hearing.distance);
+                        .add(entity, id, shared, &drive, (hearing.distance, coarse));
                 }
                 Err(err) => warnings.push(format!("moteur {entity:?} : {err}")),
             }

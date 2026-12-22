@@ -57,6 +57,27 @@ Après dix freinages de suite, les disques dépassent 500 °C et la même voitur
 - Un choc à l'avant affaiblit le moteur et freine la voiture dans l'air ; un choc sur le côté la fait tirer d'un côté, et un choc violent près d'une roue crève son pneu. `vehicle_status` montre les dégâts, `vehicle_set_params` avec `repair: true` répare.
 - Un pneu trop chaud ou trop usé éclate.
 
+## Le bruit du moteur
+
+Le moteur est calculé pendant le jeu, cylindre par cylindre : il n'y a aucun fichier son à fournir. Chaque voiture en a déjà un, qui suit sa puissance, son régime et son poids. Pour le changer, demande-le :
+
+- « Donne à ma voiture le bruit d'un gros V8 américain. »
+- « Un échappement libre, avec des pétarades quand je lève le pied. »
+- « Fais-moi écouter la voiture du joueur. »
+
+| Caractère | Ce qu'on entend |
+|---|---|
+| `berline`, `citadine` | quatre ou trois cylindres, discrets |
+| `sportive`, `gt`, `piste` | six cylindres à plat, V8 aigu, V10 de course |
+| `muscle`, `police` | V8 américain qui gronde |
+| `rallye` | quatre cylindres turbo, pétarades |
+| `tout_terrain`, `camion` | diesels |
+| `moto`, `electrique` | bicylindre, sifflement électrique |
+
+L'outil MCP est `vehicle_sound` : `preset` choisit le caractère, `settings` règle le détail (cylindres, silencieux, turbo, pétarades…), `preview` enregistre un essai complet en `.wav`. Dans une course, `race_cars` a le même réglage sous le nom `engine`. En Luau : `entity.set(id, "EngineSound", { cylinders = 8, layout = "v", cross_plane = true })`.
+
+Les pneus, le vent et l'eau sur la route s'entendent aussi. Vu de l'habitacle, tout est plus sourd.
+
 ## À savoir
 
 Les camions ont deux essieux. Remorques, engins, motos et bateaux réalistes viendront avec les phases 167 et 168 ; les avions sont dans l'[atelier](Atelier-de-vehicules).

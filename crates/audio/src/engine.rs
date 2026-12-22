@@ -187,7 +187,8 @@ impl RealVoice {
 enum VoiceSound {
     Static(Box<StaticSoundData>),
     /// Moteur calculé en direct.
-    Live(Box<Synth>, Arc<LiveShared>),
+    /// Moteur calculé ; `true` : à demi-fréquence, de loin.
+    Live(Box<Synth>, Arc<LiveShared>, bool),
 }
 
 /// Une voix spatiale. Phase 102 : au-delà de [`AudioEngine::max_real_voices`], les voix les
@@ -1079,11 +1080,11 @@ impl AudioEngine {
         &mut self,
         bus: Bus,
         synth: Synth,
-        state: MotorState,
+        (state, coarse): (MotorState, bool),
         hearing: &Hearing,
     ) -> Result<(VoiceId, Arc<LiveShared>), AudioError> {
         let shared = LiveShared::new(state);
-        let sound = VoiceSound::Live(Box::new(synth), shared.clone());
+        let sound = VoiceSound::Live(Box::new(synth), shared.clone(), coarse);
         Ok((self.place_sound(bus, sound, true, hearing)?, shared))
     }
 
@@ -1152,12 +1153,13 @@ impl AudioEngine {
                 }
                 Playing::Static(track.play(data).map_err(|e| too_many(&e))?)
             }
-            VoiceSound::Live(synth, shared) => {
+            VoiceSound::Live(synth, shared, coarse) => {
                 let closing = Arc::new(AtomicBool::new(false));
                 let data = LiveData {
                     shared: shared.clone(),
                     closing: closing.clone(),
                     synth: (**synth).clone(),
+                    coarse: *coarse,
                 };
                 track.play(data).map_err(|e| too_many(&e))?;
                 Playing::Live(closing)

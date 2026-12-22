@@ -18,8 +18,8 @@ use se_ecs::{Camera3d, EcsError, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
 use se_vehicle::{
-    Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits, VehicleParams,
-    VehicleState,
+    EngineHint, Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits,
+    VehicleHush, VehicleParams, VehicleState,
 };
 
 use crate::driver::{Driver, Traffic, drive};
@@ -905,58 +905,60 @@ pub fn camera_pose(
     (place + eye.as_dvec3(), se_ecs::look_rotation(look - eye))
 }
 
-/// Régime (1 = ralenti) et rapport d'une voiture à `speed` : cinq vitesses qui se chevauchent.
+/// Coups d'accélérateur du pilote `slot` sur la grille, `clock` secondes après le début du
+/// compte à rebours : chacun à son rythme.
 #[must_use]
-pub fn revs(speed: f32, top: f32) -> f32 {
-    let x = (speed.abs() / top.max(1.0)).clamp(0.0, 1.0) * 5.0;
-    let gear = x.floor().min(4.0);
-    let in_gear = x - gear;
-    let low = if gear == 0.0 { 0.0 } else { 0.42 };
-    0.85 + 1.75 * (low + (1.0 - low) * in_gear)
+pub fn grid_throttle(slot: u32, clock: f32) -> f32 {
+    let nth = slot as f32;
+    let beat = (clock * (0.8 + 0.35 * (nth * 0.618).fract()) + nth * 0.382).fract();
+    if beat < 0.32 {
+        0.45 + 0.5 * (nth * 0.277).fract()
+    } else {
+        0.0
+    }
 }
 
-/// Bruit des moteurs (hauteur selon le régime) et crissement des pneus du joueur.
+/// Ce que le bruit des voitures ne peut pas deviner : moteurs tournant au ralenti dans le menu,
+/// coups d'accélérateur sur la grille, silence en pause.
 fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
-    let on = !state.paused;
+    world.insert_resource(VehicleHush(state.paused));
+    let held = !matches!(state.phase, Phase::Racing | Phase::Finished);
+    let pedal = player_controls(world).map(|c| f32::from(c.throttle.max(0)));
     for view in list {
-        let load = world
-            .get::<VehicleControls>(view.entity)
-            .is_some_and(|c| c.throttle > 0);
-        let wanted = AudioEmitter {
-            volume: if load { 0.55 } else { 0.36 },
-            min_distance: 5.0,
-            max_distance: 110.0,
-            playing: on,
-            pitch: revs(view.state.speed, view.params.top_speed()),
-            // Son propre moteur s'entend sans cesse : l'écrire à l'écran cacherait les autres sons.
-            caption: (!view.car.traffic && view.car.slot == 0).then(String::new),
-            ..AudioEmitter::new("audio/race/moteur.wav")
+        let throttle = (state.phase == Phase::Countdown && !view.car.traffic).then(|| {
+            pedal
+                .filter(|_| view.car.slot == 0 && !state.autopilot)
+                .unwrap_or_else(|| grid_throttle(view.car.slot, state.clock))
+        });
+        let hint = EngineHint {
+            running: Some(true),
+            throttle: throttle.or(held.then_some(0.0)),
+            held,
         };
-        if world.get::<AudioEmitter>(view.entity) != Some(&wanted) {
-            world.entity_mut(view.entity).insert(wanted);
+        let mut car = world.entity_mut(view.entity);
+        if car.get::<EngineHint>() != Some(&hint) {
+            car.insert(hint);
         }
+        forget_loop(&mut car);
     }
-    let Some(player) = list.iter().find(|v| !v.car.traffic && v.car.slot == 0) else {
-        return;
-    };
-    let s = &player.state;
-    let right = Vec3::new(s.yaw.cos(), 0.0, -s.yaw.sin());
-    let slip = s.velocity.dot(right).abs();
-    let wanted = AudioEmitter {
-        volume: ((slip - 1.6) * 0.13).clamp(0.0, 0.5),
-        min_distance: 10.0,
-        playing: on,
-        caption: Some(String::new()),
-        ..AudioEmitter::new("audio/race/crissement.wav")
-    };
     let camera = world
         .query_filtered::<Entity, With<RaceCamera>>()
         .iter(world)
         .next();
-    if let Some(camera) = camera
-        && world.get::<AudioEmitter>(camera) != Some(&wanted)
+    if let Some(camera) = camera {
+        forget_loop(&mut world.entity_mut(camera));
+    }
+}
+
+/// Retire le bruit en boucle qu'une ancienne partie enregistrée garde sur ses
+/// voitures : le moteur est maintenant calculé.
+fn forget_loop(entity: &mut bevy_ecs::world::EntityWorldMut<'_>) {
+    let old = ["audio/race/moteur.wav", "audio/race/crissement.wav"];
+    if entity
+        .get::<AudioEmitter>()
+        .is_some_and(|a| old.contains(&a.sound.as_str()))
     {
-        world.entity_mut(camera).insert(wanted);
+        entity.remove::<AudioEmitter>();
     }
 }
 

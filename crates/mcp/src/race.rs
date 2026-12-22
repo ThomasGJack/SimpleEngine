@@ -129,14 +129,15 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_cars",
-            description: "Change les voitures : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Annulable.",
+            description: "Change les voitures : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir), `engine` (bruit du moteur : berline, citadine, sportive, gt, muscle, rallye, police, piste, tout_terrain, camion, moto, electrique, ou un objet `{\"preset\": \"muscle\", \"crackle\": 0.8}` ; détail des réglages dans vehicle_sound). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Annulable.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_CARS },
                     "car": { "description": "Numéro, nom du pilote, \"all\" ou \"opponents\"" },
                     "name": { "type": "string" }, "style": style,
                     "color": { "type": "string" }, "handling": handling,
-                    "max_speed": number, "model": { "type": "string" }
+                    "max_speed": number, "model": { "type": "string" },
+                    "engine": { "description": "Bruit du moteur : un nom, \"auto\" (celui du style) ou un objet de réglages" }
                 }),
                 &[],
             ),
@@ -259,6 +260,7 @@ struct CarsArgs {
     handling: Option<Handling>,
     max_speed: Option<f32>,
     model: Option<String>,
+    engine: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -988,7 +990,7 @@ impl ToolContext<'_> {
         self.race_apply((client, "race_rules"), &open, game, &nodes, what, extra)
     }
 
-    fn race_cars(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+    pub(crate) fn race_cars(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let a: CarsArgs = parse(args)?;
         let open = self.race_open()?;
         let mut game = open.game.clone();
@@ -1051,6 +1053,21 @@ impl ToolContext<'_> {
             if let Some(model) = &a.model {
                 car.model = (!model.is_empty()).then(|| model.clone());
             }
+            if let Some(engine) = &a.engine {
+                car.engine_sound = match engine {
+                    Value::String(name) if name == "auto" => None,
+                    _ => {
+                        let base = car
+                            .engine_sound
+                            .clone()
+                            .or_else(|| se_audio::EngineSound::preset(car.style.name()).ok());
+                        Some(crate::engine_sound::wanted_sound(
+                            engine,
+                            &base.unwrap_or_default(),
+                        )?)
+                    }
+                };
+            }
         }
         // La voiture qui avait déjà cette couleur prend l'ancienne : deux voitures ne se
         // confondent pas.
@@ -1066,7 +1083,7 @@ impl ToolContext<'_> {
         }
         if game.cars == open.game.cars {
             return Err(
-                "rien à changer : donner count, name, style, color, handling, max_speed ou model"
+                "rien à changer : donner count, name, style, color, handling, max_speed, model ou engine"
                     .to_owned(),
             );
         }
