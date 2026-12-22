@@ -63,6 +63,38 @@ pub struct Stop {
     pub brakes: f32,
 }
 
+/// Un freinage ou un virage mesuré, face à la loi du mouvement.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Compared {
+    /// Mesure du banc.
+    pub measured: f32,
+    /// Ce que donne la formule.
+    pub law: f32,
+}
+
+/// Résultat complet du banc d'essai.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BenchReport {
+    /// Vitesse d'essai (km/h).
+    pub speed_kmh: f32,
+    /// Adhérence des pneus sur cette route.
+    pub grip: f32,
+    /// Vitesse maximale (km/h).
+    pub top_speed_kmh: f32,
+    /// De 0 à la vitesse d'essai (s), `None` si elle n'est pas atteinte.
+    pub acceleration_s: Option<f32>,
+    /// Distance d'arrêt (m) ; loi : `v² / (2 µ g)`.
+    pub stop_m: Compared,
+    /// Accélération latérale du virage à fond (en g) ; loi : µ.
+    pub corner_g: Compared,
+    /// Rayon de ce virage (m) ; loi : `v² / (µ g)`.
+    pub corner_radius_m: Compared,
+    /// Freinages de suite.
+    pub repeated_stops: Vec<Stop>,
+    /// Courbe du freinage : temps (s), distance (m), vitesse (km/h).
+    pub brake_curve: Vec<Sample>,
+}
+
 /// Banc d'une voiture.
 #[derive(Debug, Clone)]
 pub struct Bench {
@@ -232,6 +264,35 @@ impl Bench {
             }
         }
         out
+    }
+
+    /// Tous les essais, à `kmh`, avec `stops` freinages de suite.
+    #[must_use]
+    pub fn report(&self, kmh: f32, stops: usize) -> BenchReport {
+        let brake = self.brake(kmh);
+        let corner = self.corner(kmh);
+        let grip = self.grip();
+        let v = corner.speed_kmh / 3.6;
+        BenchReport {
+            speed_kmh: kmh,
+            grip,
+            top_speed_kmh: self.params.top_speed() * 3.6,
+            acceleration_s: self.accelerate(kmh).seconds,
+            stop_m: Compared {
+                measured: brake.metres,
+                law: self.ideal_stop(kmh),
+            },
+            corner_g: Compared {
+                measured: corner.lateral_g,
+                law: grip,
+            },
+            corner_radius_m: Compared {
+                measured: corner.radius,
+                law: v * v / (grip * GRAVITY),
+            },
+            repeated_stops: self.repeated_stops(kmh, stops),
+            brake_curve: brake.curve,
+        }
     }
 
     /// Distance d'arrêt (m) que donne la loi du mouvement : `v² / (2 µ g)`, avec

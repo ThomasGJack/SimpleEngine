@@ -51,7 +51,7 @@ pub use params::{
     BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleKind, VehicleParams,
 };
 pub use physics::{GRAVITY, initial_state, resting_height, step};
-pub use real::{CarState, RealCarParams};
+pub use real::{CarState, PRESETS, RealCarParams};
 pub use seats::{
     ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, ensure_id, enter_vehicle, entity_of,
     exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
