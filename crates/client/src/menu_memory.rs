@@ -28,7 +28,8 @@ const KEPT_ELSEWHERE: [&str; 2] = ["options.accessibility.", "options.assist."];
 #[derive(Debug, Serialize, Deserialize)]
 struct Saved {
     version: u32,
-    values: BTreeMap<String, UiValue>,
+    /// Lues une à une : `UiValue` ne reconnaît pas les nombres à précision libre de `serde_json`.
+    values: BTreeMap<String, serde_json::Value>,
 }
 
 /// Choix gardés et leur fichier.
@@ -52,7 +53,17 @@ fn read(path: &Path) -> Result<BTreeMap<String, UiValue>> {
     if saved.version != 1 {
         bail!("version {} inconnue (attendu : 1)", saved.version);
     }
-    Ok(saved.values)
+    let value = |v: serde_json::Value| match v {
+        serde_json::Value::Bool(b) => Some(UiValue::Bool(b)),
+        serde_json::Value::Number(n) => n.as_f64().map(UiValue::Number),
+        serde_json::Value::String(s) => Some(UiValue::Text(s)),
+        _ => None,
+    };
+    Ok(saved
+        .values
+        .into_iter()
+        .filter_map(|(key, v)| Some((key, value(v)?)))
+        .collect())
 }
 
 /// Relit les choix de la partie précédente et les donne aux écrans, comme si le joueur venait de
@@ -115,10 +126,12 @@ fn write(memory: &MenuMemory) -> Result<()> {
     if let Some(dir) = memory.path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let text = serde_json::to_string_pretty(&Saved {
-        version: 1,
-        values: memory.values.clone(),
-    })?;
+    let values = memory
+        .values
+        .iter()
+        .map(|(key, value)| Ok((key.clone(), serde_json::to_value(value)?)))
+        .collect::<Result<_>>()?;
+    let text = serde_json::to_string_pretty(&Saved { version: 1, values })?;
     se_core::write_atomic(&memory.path, text)
         .with_context(|| format!("« {} »", memory.path.display()))
 }
