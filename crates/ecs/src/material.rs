@@ -51,6 +51,8 @@ macro_rules! named_enum {
     };
 }
 
+pub(crate) use named_enum;
+
 named_enum!(
     /// Modèle d'éclairage d'un matériau.
     Shading, "éclairage", {
@@ -99,8 +101,18 @@ named_enum!(
         /// Éclairage physique.
         #[default]
         Pbr = "pbr",
-        /// Éclairage en aplats (dessin animé).
+        /// Éclairage en aplats (dessin animé, cel-shading).
         Toon = "toon",
+        /// Phase 76 (Trait) : hachures au crayon, plus serrées dans l'ombre.
+        Hatching = "hatching",
+        /// Phase 76 : aquarelle (lavis clair, grain du papier, pigment sur les bords).
+        Watercolor = "watercolor",
+        /// Phase 76 : encre (noir et blanc tranché, traits sur les silhouettes).
+        Ink = "ink",
+        /// Phase 76 : rétro 32 bits par objet (couleurs réduites, tramage).
+        Ps1 = "ps1",
+        /// Phase 76 : peinture (touches de pinceau, couleurs regroupées).
+        Painted = "painted",
     }
 );
 
@@ -225,6 +237,20 @@ pub struct Material3d {
     /// Style du matériau.
     #[serde(default)]
     pub style: MaterialStyle,
+    /// Phase 76 : couleur de l'encre / des hachures (RGB linéaire).
+    #[serde(default = "Material3d::default_style_color")]
+    pub style_color: [f32; 3],
+    /// Phase 76 : finesse du style (densité des traits, grain), 0,1 à 10.
+    #[serde(default = "Material3d::default_style_scale")]
+    pub style_scale: f32,
+    /// Phase 76 : part du style mélangée au rendu PBR (0 = PBR, 1 = style pur).
+    #[serde(default = "Material3d::default_style_amount")]
+    pub style_amount: f32,
+    /// Phase 76 : garde la couleur, le métal et la rugosité du modèle (`.glb`) ; le
+    /// matériau n'ajoute alors que son style, ses couches et son contour (`base_color`
+    /// multiplie la couleur du modèle).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_model_color: bool,
     /// Épaisseur du contour en mètres (0 = aucun).
     #[serde(default)]
     pub outline: f32,
@@ -235,6 +261,10 @@ pub struct Material3d {
     /// `surface(s: Surface) -> Surface` modifie la surface avant l'éclairage. Rechargé à chaud.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shader: Option<String>,
+    /// Phase 74 (Alliage) : couches empilées par-dessus ce matériau (vernis, rouille,
+    /// poussière…), de bas en haut, au plus [`crate::MAX_MATERIAL_LAYERS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<crate::MaterialLayer>,
 }
 
 impl Default for Material3d {
@@ -254,9 +284,14 @@ impl Default for Material3d {
             pattern_scale: Self::default_pattern_scale(),
             pattern_amount: Self::default_pattern_amount(),
             style: MaterialStyle::Pbr,
+            style_color: Self::default_style_color(),
+            style_scale: Self::default_style_scale(),
+            style_amount: Self::default_style_amount(),
+            keep_model_color: false,
             outline: 0.0,
             outline_color: [0.0; 3],
             shader: None,
+            layers: Vec::new(),
         }
     }
 }
@@ -289,6 +324,15 @@ impl Material3d {
     fn default_pattern_amount() -> f32 {
         0.5
     }
+    fn default_style_color() -> [f32; 3] {
+        [0.03, 0.03, 0.05]
+    }
+    fn default_style_scale() -> f32 {
+        1.0
+    }
+    fn default_style_amount() -> f32 {
+        1.0
+    }
 
     /// Vérifie les valeurs.
     ///
@@ -302,6 +346,14 @@ impl Material3d {
         check_unit("subsurface", self.subsurface)?;
         check_unit("opacity", self.opacity)?;
         check_unit("pattern_amount", self.pattern_amount)?;
+        check_unit("style_amount", self.style_amount)?;
+        check_finite("style_color", &self.style_color)?;
+        if !(0.1..=10.0).contains(&self.style_scale) {
+            return Err(format!(
+                "« style_scale » doit être entre 0,1 et 10 (reçu {})",
+                self.style_scale
+            ));
+        }
         if !(1.0..=3.0).contains(&self.ior) {
             return Err(format!(
                 "« ior » doit être entre 1 et 3 (reçu {})",
@@ -327,6 +379,7 @@ impl Material3d {
                 "« shader » doit être un fichier .wgsl relatif aux assets (reçu « {shader} »)"
             ));
         }
+        crate::layers::validate_layers(&self.layers).map_err(|e| format!("« layers » : {e}"))?;
         Ok(())
     }
 }

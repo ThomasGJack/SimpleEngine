@@ -13,12 +13,12 @@ mod file_bytes;
 mod history;
 mod id;
 mod journal;
+mod matter;
 
 pub use command::{Command, CommandOutput, resolve_ids};
 pub use error::CommandError;
 pub use history::{CommandHistory, DEFAULT_HISTORY_LIMIT, HistoryStacks};
-pub use id::{
-    EntityId, EntityIndex, IdAllocator, assign_ids, entity_by_id, existing_ids, id_of,
-    world_snapshot,
-};
+pub use id::{assign_ids, entity_by_id, existing_ids, id_of, world_snapshot};
 pub use journal::{CommandSource, DEFAULT_JOURNAL_LIMIT, Journal, JournalAction, JournalEntry};
+pub use matter::{MatterLibrary, MatterRequest, matter_command};
+pub use se_ecs::{EntityId, EntityIndex, IdAllocator};

@@ -1,0 +1,171 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "rubber"
+temperature = 293.15
+
+[[material]]
+id = "rubber"
+name_fr = "Caoutchouc naturel"
+name_en = "Natural rubber"
+aliases = ["caoutchouc", "pneu", "tire", "gomme"]
+tags = ["rubber"]
+finish = "raw"
+color = { value = [0.023, 0.023, 0.023], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 920.0, unit = "kg/m3", source = "pnnl-15870", range = [910.0, 920.0], check = { value = 910.0, source = "en-12524" } }
+young_modulus = { value = 0.055, unit = "GPa", source = "wikipedia-young", range = [0.0014, 0.1], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+poisson_ratio = { value = 0.4999, unit = "1", source = "wikipedia-poisson" }
+yield_strength = { value = 22.5, unit = "MPa", source = "ashby-ranges", range = [20.0, 25.0] }
+tensile_strength = { value = 16.0, unit = "MPa", source = "wikipedia-strength", range = [16.0, 22.5], check = { value = 22.5, source = "ashby-ranges" } }
+fracture_toughness = { value = 0.085, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.07, 0.1] }
+specific_heat = { value = 1100.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.13, unit = "W/(m.K)", source = "en-12524", range = [0.11, 0.13], check = { value = 0.11, source = "ashby-ranges" } }
+thermal_expansion = { value = 300.0, unit = "1e-6/K", source = "ashby-ranges", range = [150.0, 450.0] }
+electrical_resistivity = { value = 3.162e7, unit = "ohm.m", source = "ashby-ranges", range = [1.0e7, 1.0e8] }
+ior = { value = 1.5, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "butyl_rubber"
+name_fr = "Caoutchouc butyle"
+name_en = "Butyl rubber"
+tags = ["rubber"]
+finish = "raw"
+color = { value = [0.0168, 0.0168, 0.0168], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 920.0, unit = "kg/m3", source = "pnnl-15870", range = [910.0, 920.0], check = { value = 910.0, source = "ashby-ranges" } }
+young_modulus = { value = 0.0015, unit = "GPa", source = "ashby-ranges", range = [0.001, 0.002] }
+yield_strength = { value = 2.5, unit = "MPa", source = "ashby-ranges", range = [2.0, 3.0] }
+tensile_strength = { value = 7.5, unit = "MPa", source = "ashby-ranges", range = [5.0, 10.0] }
+fracture_toughness = { value = 0.085, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.07, 0.1] }
+thermal_conductivity = { value = 0.09, unit = "W/(m.K)", source = "ashby-ranges", range = [0.08, 0.1] }
+thermal_expansion = { value = 210.0, unit = "1e-6/K", source = "ashby-ranges", range = [120.0, 300.0] }
+electrical_resistivity = { value = 3.162e7, unit = "ohm.m", source = "ashby-ranges", range = [1.0e7, 1.0e8] }
+
+[[material]]
+id = "neoprene"
+name_fr = "Néoprène"
+name_en = "Neoprene"
+tags = ["rubber"]
+finish = "raw"
+color = { value = [0.0144, 0.0152, 0.0176], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1230.0, unit = "kg/m3", source = "pnnl-15870", range = [1230.0, 1240.0], check = { value = 1240.0, source = "en-12524" } }
+young_modulus = { value = 0.00135, unit = "GPa", source = "ashby-ranges", range = [7.0e-4, 0.002] }
+yield_strength = { value = 13.7, unit = "MPa", source = "ashby-ranges", range = [3.4, 24.0] }
+tensile_strength = { value = 13.7, unit = "MPa", source = "ashby-ranges", range = [3.4, 24.0] }
+fracture_toughness = { value = 0.2, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.1, 0.3] }
+specific_heat = { value = 2140.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.23, unit = "W/(m.K)", source = "en-12524", range = [0.08, 0.23], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+thermal_expansion = { value = 592.5, unit = "1e-6/K", source = "ashby-ranges", range = [575.0, 610.0] }
+electrical_resistivity = { value = 1.0e13, unit = "ohm.m", source = "ashby-ranges", range = [1.0e11, 1.0e15] }
+
+[[material]]
+id = "silicone_rubber"
+name_fr = "Silicone"
+name_en = "Silicone rubber"
+tags = ["silicone", "rubber"]
+finish = "raw"
+color = { value = [0.738, 0.761, 0.761], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1200.0, unit = "kg/m3", source = "en-12524", range = [1200.0, 1800.0], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+young_modulus = { value = 0.0125, unit = "GPa", source = "ashby-ranges", range = [0.005, 0.02] }
+yield_strength = { value = 3.95, unit = "MPa", source = "ashby-ranges", range = [2.4, 5.5] }
+tensile_strength = { value = 3.95, unit = "MPa", source = "ashby-ranges", range = [2.4, 5.5] }
+fracture_toughness = { value = 0.1225, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.03, 0.5] }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.35, unit = "W/(m.K)", source = "en-12524", range = [0.35, 0.65], check = { value = 0.65, source = "ashby-ranges" } }
+thermal_expansion = { value = 275.0, unit = "1e-6/K", source = "ashby-ranges", range = [250.0, 300.0] }
+electrical_resistivity = { value = 5.477e12, unit = "ohm.m", source = "ashby-ranges", range = [3.0e11, 1.0e14] }
+
+[[material]]
+id = "polyurethane_elastomer"
+name_fr = "Élastomère de polyuréthane"
+name_en = "Polyurethane elastomer"
+tags = ["rubber"]
+finish = "raw"
+color = { value = [0.672, 0.456, 0.141], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1135.0, unit = "kg/m3", source = "ashby-ranges", range = [1020.0, 1250.0] }
+young_modulus = { value = 0.007746, unit = "GPa", source = "ashby-ranges", range = [0.002, 0.03] }
+yield_strength = { value = 38.0, unit = "MPa", source = "ashby-ranges", range = [25.0, 51.0] }
+tensile_strength = { value = 38.0, unit = "MPa", source = "ashby-ranges", range = [25.0, 51.0] }
+fracture_toughness = { value = 0.3, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.2, 0.4] }
+thermal_conductivity = { value = 0.29, unit = "W/(m.K)", source = "ashby-ranges", range = [0.28, 0.3] }
+thermal_expansion = { value = 157.5, unit = "1e-6/K", source = "ashby-ranges", range = [150.0, 165.0] }
+electrical_resistivity = { value = 1.0e12, unit = "ohm.m", source = "ashby-ranges", range = [1.0e10, 1.0e14] }
+
+[[material]]
+id = "eva"
+name_fr = "EVA"
+name_en = "EVA"
+tags = ["rubber"]
+finish = "raw"
+color = { value = [0.799, 0.784, 0.745], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 950.0, unit = "kg/m3", source = "ashby-ranges", range = [945.0, 955.0] }
+young_modulus = { value = 0.025, unit = "GPa", source = "ashby-ranges", range = [0.01, 0.04] }
+yield_strength = { value = 15.0, unit = "MPa", source = "ashby-ranges", range = [12.0, 18.0] }
+tensile_strength = { value = 18.0, unit = "MPa", source = "ashby-ranges", range = [16.0, 20.0] }
+fracture_toughness = { value = 0.6, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.5, 0.7] }
+thermal_conductivity = { value = 0.35, unit = "W/(m.K)", source = "ashby-ranges", range = [0.3, 0.4] }
+thermal_expansion = { value = 175.0, unit = "1e-6/K", source = "ashby-ranges", range = [160.0, 190.0] }
+electrical_resistivity = { value = 6.6e13, unit = "ohm.m", source = "ashby-ranges", range = [3.2e13, 1.0e14] }
+
+[[material]]
+id = "epdm"
+name_fr = "EPDM"
+name_en = "EPDM"
+tags = ["rubber"]
+finish = "raw"
+color = { value = [0.0194, 0.0203, 0.0232], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1150.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.25, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "butadiene_rubber"
+name_fr = "Caoutchouc butadiène"
+name_en = "Butadiene rubber"
+tags = ["rubber"]
+finish = "raw"
+color = { value = [0.0242, 0.0232, 0.0222], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 980.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.25, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "ebonite"
+name_fr = "Ébonite"
+name_en = "Ebonite"
+tags = ["rubber"]
+finish = "polished"
+color = { value = [0.00605, 0.00605, 0.00651], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1200.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1400.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.17, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "foam_rubber"
+name_fr = "Mousse de caoutchouc"
+name_en = "Foam rubber"
+tags = ["foam", "rubber"]
+finish = "raw"
+color = { value = [0.651, 0.546, 0.323], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 70.0, unit = "kg/m3", source = "en-12524", check = { value = 70.0, source = "ashrae" } }
+specific_heat = { value = 1500.0, unit = "J/(kg.K)", source = "en-12524", range = [1500.0, 1670.0], check = { value = 1670.0, source = "ashrae" }, note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.06, unit = "W/(m.K)", source = "en-12524", range = [0.032, 0.06], note = "sources en désaccord, marge élargie (ashrae)" }
+
+[[material]]
+id = "viton"
+name_fr = "Viton (FKM)"
+name_en = "Viton"
+tags = ["rubber"]
+finish = "raw"
+color = { value = [0.0232, 0.0176, 0.016], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1800.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "rubber_floor"
+name_fr = "Sol en caoutchouc"
+name_en = "Rubber floor covering"
+tags = ["rubber"]
+finish = "raw"
+color = { value = [0.0331, 0.0356, 0.0423], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+sound_absorption = { value = [0.04, 0.04, 0.08, 0.12, 0.1, 0.1], unit = "1 (125 Hz à 4 kHz)", source = "vorlander", note = "5 mm rubber carpet on concrete" }
+density = { value = 1200.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1400.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.17, unit = "W/(m.K)", source = "en-12524" }

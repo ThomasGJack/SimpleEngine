@@ -1,0 +1,55 @@
+//! Phase 152 : matériaux réels et tableau périodique.
+//!
+//! Une seule bibliothèque pour la lumière, la physique, le son et la destruction :
+//! les 118 éléments et plus de 600 matériaux courants. Chaque [`Quantity`] porte son
+//! unité, sa température, sa source et, quand elle est publiée, sa marge. Une valeur
+//! jamais mesurée est absente, donc « inconnue » : elle n'est jamais inventée.
+//!
+//! ```
+//! let library = se_matter::Library::builtin()?;
+//! let oak = library.material("chêne")?;
+//! let physics = library.physics(oak, false);
+//! assert!(physics.density.value > 600.0);
+//! let on_steel = library.contact(oak, library.material("acier")?, se_matter::Surface::Dry);
+//! assert!(on_steel.static_friction.value > 0.0);
+//! # Ok::<(), se_matter::MatterError>(())
+//! ```
+//!
+//! ## Interface stable pour la physique
+//!
+//! - [`Library::physics`] : densité, frottement et rebond d'un seul matériau, pour un
+//!   collider qui n'a qu'un coefficient ;
+//! - [`Library::contact`] : frottement statique et dynamique, et rebond, d'une **paire** ;
+//! - [`impact_restitution`] : rebond de deux métaux calculé à partir de leur dureté.
+//!
+//! Chaque nombre est un [`Sourced`] : [`Origin`] dit s'il est mesuré, calculé ou choisi
+//! par défaut. Un jeu ajoute ses matériaux dans `assets/materials/*.semat`.
+
+mod appearance;
+mod authoring;
+mod contact;
+mod element;
+mod error;
+mod finish;
+mod library;
+mod material;
+mod objects;
+mod optics;
+mod parse;
+mod quantity;
+mod sound;
+
+pub use appearance::Appearance;
+pub use authoring::{CustomMaterial, describe_element, describe_material};
+pub use contact::{
+    Contact, FrictionPair, PhysicsProfile, ReboundPair, Surface, impact_restitution,
+};
+pub use element::{Element, State};
+pub use error::MatterError;
+pub use finish::Finish;
+pub use library::{Library, Source};
+pub use material::{BandAbsorption, Color, Material};
+pub use objects::{ObjectPlan, REAL_MATERIAL, plan_object};
+pub use optics::{Spectrum, attenuation, reflectance_color, wet_color};
+pub use quantity::{Check, Origin, Property, Quantity, Sourced};
+pub use sound::{transmission_absorption, transmission_loss_db};

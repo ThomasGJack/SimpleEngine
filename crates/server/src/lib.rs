@@ -159,6 +159,8 @@ impl GameServer {
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
         // Phase 35 : santé, armes et importance réseau dans les scènes et le MCP.
         se_combat::register_components(&mut engine.registry)?;
+        // Phase 84 : avant la scène, qui peut contenir des objets à prendre (`Grabbable`).
+        se_xr::register_xr_components(&mut engine.registry)?;
         engine
             .registry
             .register::<se_net::NetImportance>("NetImportance")?;
@@ -178,6 +180,10 @@ impl GameServer {
             se_gameplay::GameplayConfig::new(data_root.clone()),
         )? {
             println!("données de gameplay : {e}");
+        }
+        // Matériaux réels (phase 152) : `material.*` et les `.semat` du projet.
+        if let Err(e) = se_script::install_matter(&mut engine.world, &asset_root_of(config)) {
+            println!("matériaux du projet : {e}");
         }
         // Phase 69 : mini IA (cerveaux sur le navmesh, mini vies, dialogues, apprentissage
         // borné), avant les ressources pour que leurs scripts aient `living.*` et `talk.*`.
@@ -236,7 +242,6 @@ impl GameServer {
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
         // Phase 84 : joueurs VR (tête et mains) et objets tenus, décidés par le serveur.
-        se_xr::register_xr_components(&mut engine.registry)?;
         for name in se_xr::XR_REPLICATED {
             replication.add(name, &engine.registry)?;
         }
@@ -261,6 +266,7 @@ impl GameServer {
         se_vehicle::install_net_server(&mut net);
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
+        se_net::add_session_hooks(&mut engine.world);
         if let Some(p) = &persistence {
             net.set_session_loader(p.loader());
         }
@@ -294,6 +300,30 @@ impl GameServer {
         self.tick_replicate();
     }
 
+    /// Arrivée d'une téléportation VR (phase 84) : sur le sol du serveur, sans alerter
+    /// l'anti-triche.
+    fn land_teleport(&mut self, player: u32, from: glam::Vec3, to: glam::Vec3) {
+        let Some(viewer) = self
+            .net
+            .viewers_info()
+            .into_iter()
+            .find(|v| v.net_id == player)
+        else {
+            return;
+        };
+        let ground = se_vehicle::world_ground(&self.engine.world);
+        if let Some(mut transform) = self
+            .engine
+            .world
+            .get_mut::<se_ecs::Transform3d>(viewer.entity)
+        {
+            transform.translation.y = ground.0.height(to.x, to.z);
+        }
+        self.admin
+            .guard
+            .displace(&viewer.name, (to.x - from.x, from.z - to.z));
+    }
+
     /// Première moitié du tick : entrées, logique, puis (phase 34) transferts aux
     /// frontières et fantômes envoyés aux shards voisins.
     pub fn tick_simulate(&mut self) {
@@ -311,8 +341,14 @@ impl GameServer {
             self.net.apply_inputs(&mut self.engine.world, step);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
-                if let se_xr::XrEvent::Rejected { player, reason } = event {
-                    eprintln!("VR : joueur {player} : {reason}");
+                match event {
+                    se_xr::XrEvent::Teleported { player, from, to } => {
+                        self.land_teleport(player, from, to);
+                    }
+                    se_xr::XrEvent::Rejected { player, reason } => {
+                        eprintln!("VR : joueur {player} : {reason}");
+                    }
+                    _ => {}
                 }
             }
             equip_3d_avatars(&mut self.engine.world);
@@ -321,6 +357,10 @@ impl GameServer {
             let _s = profiler.scope("logique");
             self.building.act(&mut self.engine);
             self.engine.tick();
+            for fault in self.engine.take_new_faults() {
+                eprintln!("{fault}");
+                se_debug::crash::note(fault.to_string());
+            }
         }
         building::mark_replicated(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);

@@ -634,7 +634,24 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Réseau | Nouveau message générique `ClientMessage::Extension { kind, payload }` (protocole 13, 4 Ko au plus), lu par le module concerné | Les poses VR et le « use » passent sans que `se_net` connaisse la VR ; le serveur valide tout (autorité) |
 | Poses | Envoyées relatives à l'avatar, refusées au-delà de 2,5 m ou si non finies ; `XrRig` répliqué | Pas de téléportation par la tête ; les autres voient la tête et les mains |
 | Saisie | Sur le front montant de la poignée, objet le plus proche à portée ; « use » PC = prendre, ou donner à une main VR serrée à moins d'1 m | Échange naturel entre joueurs VR et PC, décidé au serveur |
-| OpenXR | Pas encore branché (partie 2) | Demande l'interop Vulkan avec wgpu (`unsafe` local, autorisé pour le FFI par la règle des lints) et un vrai casque pour valider |
+| OpenXR | Branché en partie 2, ci-dessous | |
+
+## Phase 84 — Immersion (VR), partie 2 : OpenXR
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Crate | `se_openxr`, à part de `se_xr` ; Windows et Linux, refus clair ailleurs | `se_xr` reste testable sans GPU, et tout le code lié à Vulkan tient dans un seul crate |
+| API | OpenXR 1.0 avec `XR_KHR_vulkan_enable2` | Standard commun à SteamVR (Steam Frame, Index, Vive), Meta Quest Link, WMR et Monado ; aucun SDK de fabricant |
+| Dépendances | `openxr` 0.22 (liaisons Rust de l'API de Khronos, MIT / Apache 2.0) et `ash` 0.38 (déjà tiré par wgpu) ; `libloading` (déjà là) | Il n'existe pas d'équivalent maison raisonnable à une API standard ; rien de plus dans les binaires que ces liaisons |
+| GPU | Le runtime crée l'instance et le périphérique Vulkan avec les extensions que wgpu demande, puis wgpu les adopte (`wgpu-hal`) | On garde wgpu et tout le moteur 3D ; il dessine directement dans les images du casque, sans copie |
+| `unsafe` | Limité aux modules `vulkan` et `runtime` de `se_openxr`, chaque bloc justifié | Interop avec une API C, permise par la règle des lints ; rien dans le reste du moteur |
+| Chargement | Chargeur de Khronos s'il est présent, sinon négociation directe avec le runtime actif (registre Windows, fichiers XDG, `XR_RUNTIME_JSON`) | Le joueur n'a rien à installer et le jeu n'embarque pas de DLL |
+| Rendu | Deux passages du même moteur 3D ; ombres et Lueur calculées pour une caméra commune, au milieu des yeux ; effets temporels, reflets d'écran et effets d'objectif coupés, MSAA à la place (`PostSettings::for_vr`) | Une image différente d'un œil à l'autre fatigue ; un historique partagé mélangerait les deux yeux. Le rendu en une passe (multiview) reste une optimisation à mesurer sur matériel |
+| Manettes | Profils simple, Touch, Index, Vive, WMR | Le Steam Frame se présente par défaut comme des manettes Touch (documentation Steamworks) ; son profil propre attendra un essai sur matériel |
+| Mode du client | Même boucle pour une scène locale et une partie en réseau (`vr::VrHost`) ; `vr = true` dans le `.seproj` démarre dans le casque, à l'écran si aucun ne répond | Un jeu VR reste jouable sans casque ; `--vr` seul exige le casque et dit quoi brancher |
+| Mains des autres joueurs | Dessinées en plus de la scène, sans entité (`SceneModels::overlay`) | Rien à sauvegarder ni à répliquer de plus |
+| Téléportation en ligne | Traitée par le serveur comme une marche rapide : arrêt aux murs (`NetServer::walk_towards`), arrivée sur le sol, 12 m au plus, rechargée à deux fois la vitesse de marche ; l'anti-triche en est prévenue (`CheatGuard::displace`) | Confort en VR sans offrir de vitesse ni de passe-muraille à un client modifié |
+| Tests | Monado, runtime libre avec casque simulé, lancé par le test s'il est installé | Un vrai runtime OpenXR sans matériel ; la qualité ressentie, elle, demande un casque |
 
 ## Greffe 3 : mods en multijoueur (phase 88)
 
@@ -736,3 +753,39 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
 | Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
 | Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
+
+## Objets attachés (phase 110)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Position | `Transform` et `Transform3d` restent la position dans le monde ; la place locale est dans `Parent.local` | Rendu, physique, réseau et scripts existants marchent sans changement |
+| Écriture d'un enfant | Écrire sa position monde recalcule sa place locale par rapport au parent | Un passager marche sur un bateau qui avance sans code particulier |
+| Échelle | Position, rotation et échelle se combinent séparément, sans cisaillement | Un transform reste toujours lisible et inversible ; même choix que la plupart des moteurs |
+| Suppression | Supprimer un parent supprime ses enfants, sauf les joueurs, détachés sur place ; `keep_children` les garde tous | Pas de roue orpheline, et un joueur ne disparaît jamais avec sa voiture |
+| Réseau | La zone d'intérêt d'une famille est celle de son ancêtre ; un enfant ne reçoit aucun instantané tant que le client connaît son parent | Apparition d'un bloc, aucune pièce en retard, moins de débit |
+| Physique | Un corps dynamique attaché est piloté par son parent (cinématique) ; les formes composées restent à la phase 114 | Un objet porté ne doit pas tomber des mains de son porteur |
+
+## Cœur increvable (phase 111)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Panique d'un système | Attrapée, signalée, système désactivé jusqu'à `system_enable` ; pas de nouvel essai automatique | Un système cassé qui repanique à chaque tick coûterait plus cher que son absence |
+| Désactivation | Par la ressource `Stepping` de `bevy_ecs` (feature `bevy_debug_stepping`), posée seulement s'il y a un système à arrêter | Aucun coût quand tout va bien, aucun fork de `bevy_ecs` |
+| Profil de compilation | `panic = "unwind"` reste obligatoire (défaut de Rust) | Avec `abort`, une panique arrêterait le programme sans rien isoler |
+| Anciens fichiers | Convertis en mémoire à l'ouverture, écrits dans la nouvelle version à l'enregistrement ; `upgrade_files` pour tout un projet | Ouvrir un fichier ne le modifie jamais |
+| Partie rejouable | État de départ, entrées, modifications venues de l'extérieur du tick et empreinte par tick, en JSON (`.sesession`) | Un bug se partage par un fichier lisible, et l'écart est daté et nommé |
+| Relecture | Refusée tant que des joueurs sont connectés | Elle remplace le monde |
+| Démarrage de l'enregistrement | Le monde est reposé à neuf, sauf si des joueurs sont connectés | Les caches (physique, scripts) repartent du même point qu'à la relecture |
+
+## Matériaux réels (phase 152) — 2026-12-21
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Emplacement | Un crate pur `se_matter`, sans dépendance au moteur ; données TOML embarquées, complétées par les `.semat` du projet | Lumière, physique, son et destruction lisent la même source |
+| Valeur inconnue | Absente du fichier et listée comme inconnue ; si un système a besoin d'un nombre, il prend une valeur marquée `estimated` ou `engine_default`, et la commande le dit | Ne jamais faire passer une hypothèse pour une mesure |
+| Valeurs théoriques | Densités calculées d'éléments jamais pesés écartées | Ce ne sont pas des mesures |
+| Seconde source | Une confirmation doit être indépendante : les lignes d'une base qui recopient la première source ne comptent pas. En cas de désaccord, la marge couvre les deux et une note le dit | Une copie ne confirme rien |
+| Frottement et rebond d'un objet seul | Frottement du matériau contre lui-même, rebond contre du béton ; `Library::contact` donne la valeur du couple | Rapier n'a qu'un coefficient par collider ; le couple réel arrive avec les phases 116 et 150 |
+| Couleur des métaux | Calculée depuis l'indice optique complexe et l'œil standard CIE 1931, jamais réglée à la main | Critère de la phase |
+| Couleur des autres matériaux | Mesurée quand elle existe, sinon estimée et signalée | Peu de matériaux courants ont un indice publié |
+| Sources | Données libres, avec licence notée par source ; MatWeb et compilations du NIST exclus | Redistribution interdite |

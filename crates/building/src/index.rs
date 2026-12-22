@@ -13,7 +13,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Changed, Or};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Query, SystemState};
-use bevy_ecs::world::World;
+use bevy_ecs::world::{Mut, World};
 
 use crate::components::{
     BuildPiece, Door, Furniture, GroundEdit, Key, Ledger, PieceKind, Plant, Property, Tree,
@@ -456,9 +456,10 @@ impl ChangeTracker {
 /// objets créés ou modifiés depuis le dernier appel. Appelé à chaque tick et après chaque
 /// modification par un outil. Sans effet si le monde modifiable n'est pas installé.
 pub fn sync(world: &mut World) {
-    let Some(mut idx) = world.remove_resource::<WorldObjects>() else {
-        return;
-    };
+    world.try_resource_scope(|world, mut idx: Mut<'_, WorldObjects>| sync_with(world, &mut idx));
+}
+
+fn sync_with(world: &mut World, idx: &mut WorldObjects) {
     let gone: Vec<u64> = idx
         .by_uid
         .iter()
@@ -468,18 +469,15 @@ pub fn sync(world: &mut World) {
     for uid in gone {
         idx.forget(uid);
     }
-    sync_changes_with(world, &mut idx);
-    world.insert_resource(idx);
+    sync_changes_with(world, idx);
 }
 
 /// Comme [`sync`] sans la recherche des disparitions (après une action dont on connaît les
 /// suppressions).
 pub(crate) fn sync_changes(world: &mut World) {
-    let Some(mut idx) = world.remove_resource::<WorldObjects>() else {
-        return;
-    };
-    sync_changes_with(world, &mut idx);
-    world.insert_resource(idx);
+    world.try_resource_scope(|world, mut idx: Mut<'_, WorldObjects>| {
+        sync_changes_with(world, &mut idx);
+    });
 }
 
 fn sync_changes_with(world: &mut World, idx: &mut WorldObjects) {

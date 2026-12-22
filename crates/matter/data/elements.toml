@@ -1,0 +1,2314 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+# Les 118 éléments. Une propriété absente n'a jamais été mesurée (ou n'est pas dans nos sources) : « inconnue ».
+version = 1
+temperature = 298.15
+
+[[element]]
+number = 1
+symbol = "H"
+id = "hydrogen"
+name_fr = "Hydrogène"
+name_en = "Hydrogen"
+period = 1
+group = 1
+state = "gas"
+radioactive = false
+atomic_mass = { value = 1.008, unit = "u", source = "mendeleev", range = [1.00794, 1.008], check = { value = 1.00794, source = "pymatgen" } }
+density = { value = 0.082, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 14300.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.1815, unit = "W/(m.K)", source = "mendeleev", range = [0.1805, 0.1815], check = { value = 0.1805, source = "pymatgen" } }
+melting_point = { value = 13.99, unit = "K", source = "mendeleev", range = [13.99, 14.01], check = { value = 14.01, source = "pymatgen" } }
+boiling_point = { value = 20.271, unit = "K", source = "mendeleev", range = [20.271, 20.28], check = { value = 20.28, source = "pymatgen" } }
+
+[[element]]
+number = 2
+symbol = "He"
+id = "helium"
+name_fr = "Hélium"
+name_en = "Helium"
+period = 1
+group = 18
+state = "gas"
+radioactive = false
+atomic_mass = { value = 4.0026, unit = "u", source = "mendeleev", check = { value = 4.0026, source = "pymatgen" } }
+density = { value = 0.164, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 5193.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.152, unit = "W/(m.K)", source = "mendeleev", range = [0.1513, 0.152], check = { value = 0.1513, source = "pymatgen" } }
+melting_point = { value = 0.95, unit = "K", source = "pymatgen" }
+boiling_point = { value = 4.222, unit = "K", source = "mendeleev", range = [4.22, 4.222], check = { value = 4.22, source = "pymatgen" } }
+
+[[element]]
+number = 3
+symbol = "Li"
+id = "lithium"
+name_fr = "Lithium"
+name_en = "Lithium"
+period = 2
+group = 1
+state = "solid"
+radioactive = false
+spectrum = "lithium"
+atomic_mass = { value = 6.94, unit = "u", source = "mendeleev", range = [6.94, 6.941], check = { value = 6.941, source = "pymatgen" } }
+density = { value = 534.0, unit = "kg/m3", source = "mendeleev", range = [534.0, 535.0], check = { value = 535.0, source = "pymatgen" } }
+young_modulus = { value = 4.9, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 0.6, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 3582.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 84.8, unit = "W/(m.K)", source = "mendeleev", range = [84.8, 85.0], check = { value = 85.0, source = "pymatgen" } }
+thermal_expansion = { value = 46.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 453.65, unit = "K", source = "mendeleev", range = [453.65, 453.69], check = { value = 453.69, source = "pymatgen" } }
+boiling_point = { value = 1615.15, unit = "K", source = "mendeleev", range = [1615.0, 1615.15], check = { value = 1615.0, source = "pymatgen" } }
+electrical_resistivity = { value = 9.28e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 4
+symbol = "Be"
+id = "beryllium"
+name_fr = "Béryllium"
+name_en = "Beryllium"
+period = 2
+group = 2
+state = "solid"
+radioactive = false
+spectrum = "beryllium"
+atomic_mass = { value = 9.01218, unit = "u", source = "mendeleev", range = [9.01218, 9.01218], check = { value = 9.01218, source = "pymatgen" } }
+density = { value = 1850.0, unit = "kg/m3", source = "mendeleev", range = [1848.0, 1850.0], check = { value = 1848.0, source = "pymatgen" } }
+young_modulus = { value = 287.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.032, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 5.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1670.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 600.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 1825.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 201.0, unit = "W/(m.K)", source = "mendeleev", range = [190.0, 201.0], check = { value = 190.0, source = "pymatgen" } }
+thermal_expansion = { value = 11.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1560.15, unit = "K", source = "mendeleev", range = [1560.0, 1560.15], check = { value = 1560.0, source = "pymatgen" } }
+boiling_point = { value = 2741.15, unit = "K", source = "mendeleev", range = [2741.15, 2742.0], check = { value = 2742.0, source = "pymatgen" } }
+electrical_resistivity = { value = 3.56e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 5
+symbol = "B"
+id = "boron"
+name_fr = "Bore"
+name_en = "Boron"
+period = 2
+group = 13
+state = "solid"
+radioactive = false
+spectrum = "boron"
+atomic_mass = { value = 10.81, unit = "u", source = "mendeleev", range = [10.81, 10.811], check = { value = 10.811, source = "pymatgen" } }
+density = { value = 2340.0, unit = "kg/m3", source = "mendeleev", range = [2340.0, 2460.0], check = { value = 2460.0, source = "pymatgen" } }
+hardness_mohs = { value = 9.3, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 49000.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 1026.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 27.4, unit = "W/(m.K)", source = "mendeleev", range = [27.0, 27.4], check = { value = 27.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2350.15, unit = "K", source = "mendeleev", range = [2349.0, 2350.15], check = { value = 2349.0, source = "pymatgen" } }
+boiling_point = { value = 4273.15, unit = "K", source = "mendeleev", range = [4200.0, 4273.15], check = { value = 4200.0, source = "pymatgen" } }
+electrical_resistivity = { value = 15000.0, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 6
+symbol = "C"
+id = "carbon"
+name_fr = "Carbone"
+name_en = "Carbon"
+period = 2
+group = 14
+state = "solid"
+radioactive = false
+spectrum = "graphite"
+atomic_mass = { value = 12.011, unit = "u", source = "mendeleev", range = [12.0107, 12.011], check = { value = 12.0107, source = "pymatgen" } }
+density = { value = 2200.0, unit = "kg/m3", source = "mendeleev", range = [2200.0, 2267.0], check = { value = 2267.0, source = "pymatgen" } }
+hardness_mohs = { value = 0.5, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 709.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 140.0, unit = "W/(m.K)", source = "pymatgen", note = "graphite" }
+thermal_expansion = { value = 7.1, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 3800.0, unit = "K", source = "pymatgen" }
+boiling_point = { value = 4098.15, unit = "K", source = "mendeleev", note = "point de sublimation à pression normale" }
+electrical_resistivity = { value = 1.0e-5, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 7
+symbol = "N"
+id = "nitrogen"
+name_fr = "Azote"
+name_en = "Nitrogen"
+period = 2
+group = 15
+state = "gas"
+radioactive = false
+atomic_mass = { value = 14.007, unit = "u", source = "mendeleev", range = [14.0067, 14.007], check = { value = 14.0067, source = "pymatgen" } }
+density = { value = 1.145, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 1040.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.026, unit = "W/(m.K)", source = "mendeleev", range = [0.02583, 0.026], check = { value = 0.02583, source = "pymatgen" } }
+melting_point = { value = 63.15, unit = "K", source = "mendeleev", range = [63.05, 63.15], check = { value = 63.05, source = "pymatgen" } }
+boiling_point = { value = 77.355, unit = "K", source = "mendeleev", range = [77.355, 77.36], check = { value = 77.36, source = "pymatgen" } }
+
+[[element]]
+number = 8
+symbol = "O"
+id = "oxygen"
+name_fr = "Oxygène"
+name_en = "Oxygen"
+period = 2
+group = 16
+state = "gas"
+radioactive = false
+atomic_mass = { value = 15.999, unit = "u", source = "mendeleev", range = [15.999, 15.9994], check = { value = 15.9994, source = "pymatgen" } }
+density = { value = 1.308, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 918.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.027, unit = "W/(m.K)", source = "mendeleev", range = [0.02658, 0.027], check = { value = 0.02658, source = "pymatgen" } }
+melting_point = { value = 54.36, unit = "K", source = "mendeleev", range = [54.36, 54.8], check = { value = 54.8, source = "pymatgen" } }
+boiling_point = { value = 90.188, unit = "K", source = "mendeleev", range = [90.188, 90.2], check = { value = 90.2, source = "pymatgen" } }
+
+[[element]]
+number = 9
+symbol = "F"
+id = "fluorine"
+name_fr = "Fluor"
+name_en = "Fluorine"
+period = 2
+group = 17
+state = "gas"
+radioactive = false
+atomic_mass = { value = 18.9984, unit = "u", source = "mendeleev", range = [18.9984, 18.9984], check = { value = 18.9984, source = "pymatgen" } }
+density = { value = 1.553, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 824.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.028, unit = "W/(m.K)", source = "mendeleev", range = [0.0277, 0.028], check = { value = 0.0277, source = "pymatgen" } }
+melting_point = { value = 53.48, unit = "K", source = "mendeleev", range = [53.48, 53.53], check = { value = 53.53, source = "pymatgen" } }
+boiling_point = { value = 85.04, unit = "K", source = "mendeleev", range = [85.03, 85.04], check = { value = 85.03, source = "pymatgen" } }
+
+[[element]]
+number = 10
+symbol = "Ne"
+id = "neon"
+name_fr = "Néon"
+name_en = "Neon"
+period = 2
+group = 18
+state = "gas"
+radioactive = false
+atomic_mass = { value = 20.1797, unit = "u", source = "mendeleev", check = { value = 20.1797, source = "pymatgen" } }
+density = { value = 0.825, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 1030.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.0491, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 24.56, unit = "K", source = "mendeleev", range = [24.56, 24.56], check = { value = 24.56, source = "pymatgen" } }
+boiling_point = { value = 27.104, unit = "K", source = "mendeleev", range = [27.07, 27.104], check = { value = 27.07, source = "pymatgen" } }
+
+[[element]]
+number = 11
+symbol = "Na"
+id = "sodium"
+name_fr = "Sodium"
+name_en = "Sodium"
+period = 3
+group = 1
+state = "solid"
+radioactive = false
+spectrum = "sodium"
+atomic_mass = { value = 22.9898, unit = "u", source = "mendeleev", check = { value = 22.9898, source = "pymatgen" } }
+density = { value = 970.0, unit = "kg/m3", source = "mendeleev", range = [968.0, 970.0], check = { value = 968.0, source = "pymatgen" } }
+young_modulus = { value = 10.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 0.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 0.69, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 1228.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 142.0, unit = "W/(m.K)", source = "mendeleev", range = [140.0, 142.0], check = { value = 140.0, source = "pymatgen" } }
+thermal_expansion = { value = 71.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 370.944, unit = "K", source = "mendeleev", range = [370.87, 370.944], check = { value = 370.87, source = "pymatgen" } }
+boiling_point = { value = 1156.09, unit = "K", source = "mendeleev", range = [1156.0, 1156.09], check = { value = 1156.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.77e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 12
+symbol = "Mg"
+id = "magnesium"
+name_fr = "Magnésium"
+name_en = "Magnesium"
+period = 3
+group = 2
+state = "solid"
+radioactive = false
+spectrum = "magnesium"
+atomic_mass = { value = 24.305, unit = "u", source = "mendeleev", check = { value = 24.305, source = "pymatgen" } }
+density = { value = 1740.0, unit = "kg/m3", source = "mendeleev", range = [1738.0, 1740.0], check = { value = 1738.0, source = "pymatgen" } }
+young_modulus = { value = 45.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.29, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 260.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 1023.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 156.0, unit = "W/(m.K)", source = "mendeleev", range = [156.0, 160.0], check = { value = 160.0, source = "pymatgen" } }
+thermal_expansion = { value = 8.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 923.15, unit = "K", source = "mendeleev", range = [923.0, 923.15], check = { value = 923.0, source = "pymatgen" } }
+boiling_point = { value = 1363.15, unit = "K", source = "mendeleev", range = [1363.0, 1363.15], check = { value = 1363.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.39e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 13
+symbol = "Al"
+id = "aluminium"
+name_fr = "Aluminium"
+name_en = "Aluminium"
+period = 3
+group = 13
+state = "solid"
+radioactive = false
+spectrum = "aluminium"
+atomic_mass = { value = 26.9815, unit = "u", source = "mendeleev", range = [26.9815, 26.9815], check = { value = 26.9815, source = "pymatgen" } }
+density = { value = 2700.0, unit = "kg/m3", source = "mendeleev", check = { value = 2700.0, source = "pymatgen" } }
+young_modulus = { value = 70.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.35, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.75, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 167.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 245.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 897.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 237.0, unit = "W/(m.K)", source = "mendeleev", range = [235.0, 237.0], check = { value = 235.0, source = "pymatgen" } }
+thermal_expansion = { value = 23.1, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 933.473, unit = "K", source = "mendeleev", range = [933.47, 933.473], check = { value = 933.47, source = "pymatgen" } }
+boiling_point = { value = 2792.15, unit = "K", source = "mendeleev", range = [2792.0, 2792.15], check = { value = 2792.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.65e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 14
+symbol = "Si"
+id = "silicon"
+name_fr = "Silicium"
+name_en = "Silicon"
+period = 3
+group = 14
+state = "solid"
+radioactive = false
+spectrum = "silicon"
+atomic_mass = { value = 28.085, unit = "u", source = "mendeleev", range = [28.085, 28.0855], check = { value = 28.0855, source = "pymatgen" } }
+density = { value = 2329.6, unit = "kg/m3", source = "mendeleev", range = [2329.6, 2330.0], check = { value = 2330.0, source = "pymatgen" } }
+young_modulus = { value = 47.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 6.5, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 712.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 149.0, unit = "W/(m.K)", source = "mendeleev", range = [149.0, 150.0], check = { value = 150.0, source = "pymatgen" } }
+thermal_expansion = { value = 2.6, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1687.15, unit = "K", source = "mendeleev", range = [1687.0, 1687.15], check = { value = 1687.0, source = "pymatgen" } }
+boiling_point = { value = 3538.15, unit = "K", source = "mendeleev", range = [3173.0, 3538.15], note = "sources en désaccord, marge élargie (pymatgen)" }
+electrical_resistivity = { value = 0.001, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 15
+symbol = "P"
+id = "phosphorus"
+name_fr = "Phosphore"
+name_en = "Phosphorus"
+period = 3
+group = 15
+state = "solid"
+radioactive = false
+atomic_mass = { value = 30.9738, unit = "u", source = "mendeleev", range = [30.9738, 30.9738], check = { value = 30.9738, source = "pymatgen" } }
+density = { value = 1823.0, unit = "kg/m3", source = "mendeleev", check = { value = 1823.0, source = "pymatgen" } }
+specific_heat = { value = 769.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.236, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 317.3, unit = "K", source = "mendeleev", range = [317.3, 317.3], check = { value = 317.3, source = "pymatgen" } }
+boiling_point = { value = 553.65, unit = "K", source = "mendeleev", range = [550.0, 553.65], check = { value = 550.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.0e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 16
+symbol = "S"
+id = "sulfur"
+name_fr = "Soufre"
+name_en = "Sulfur"
+period = 3
+group = 16
+state = "solid"
+radioactive = false
+atomic_mass = { value = 32.06, unit = "u", source = "mendeleev", range = [32.06, 32.065], check = { value = 32.065, source = "pymatgen" } }
+density = { value = 2070.0, unit = "kg/m3", source = "mendeleev", range = [1960.0, 2070.0], check = { value = 1960.0, source = "pymatgen" } }
+hardness_mohs = { value = 2.0, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 708.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.27, unit = "W/(m.K)", source = "mendeleev", range = [0.205, 0.27], check = { value = 0.205, source = "pymatgen" } }
+melting_point = { value = 388.36, unit = "K", source = "pymatgen", range = [368.35, 388.36], note = "sources en désaccord, marge élargie (mendeleev)" }
+boiling_point = { value = 717.76, unit = "K", source = "mendeleev", range = [717.76, 717.87], check = { value = 717.87, source = "pymatgen" } }
+electrical_resistivity = { value = 2.0e15, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 17
+symbol = "Cl"
+id = "chlorine"
+name_fr = "Chlore"
+name_en = "Chlorine"
+period = 3
+group = 17
+state = "gas"
+radioactive = false
+atomic_mass = { value = 35.45, unit = "u", source = "mendeleev", range = [35.45, 35.453], check = { value = 35.453, source = "pymatgen" } }
+density = { value = 2.898, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 479.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.009, unit = "W/(m.K)", source = "mendeleev", range = [0.0089, 0.009], check = { value = 0.0089, source = "pymatgen" } }
+melting_point = { value = 171.65, unit = "K", source = "mendeleev", range = [171.6, 171.65], check = { value = 171.6, source = "pymatgen" } }
+boiling_point = { value = 239.11, unit = "K", source = "mendeleev", range = [239.11, 239.11], check = { value = 239.11, source = "pymatgen" } }
+electrical_resistivity = { value = 10.0, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 18
+symbol = "Ar"
+id = "argon"
+name_fr = "Argon"
+name_en = "Argon"
+period = 3
+group = 18
+state = "gas"
+radioactive = false
+atomic_mass = { value = 39.948, unit = "u", source = "mendeleev", check = { value = 39.948, source = "pymatgen" } }
+density = { value = 1.633, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 520.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.0177, unit = "W/(m.K)", source = "mendeleev", range = [0.0177, 0.01772], check = { value = 0.01772, source = "pymatgen" } }
+melting_point = { value = 83.81, unit = "K", source = "mendeleev", range = [83.8, 83.81], check = { value = 83.8, source = "pymatgen" } }
+boiling_point = { value = 87.302, unit = "K", source = "mendeleev", range = [87.3, 87.302], check = { value = 87.3, source = "pymatgen" } }
+
+[[element]]
+number = 19
+symbol = "K"
+id = "potassium"
+name_fr = "Potassium"
+name_en = "Potassium"
+period = 4
+group = 1
+state = "solid"
+radioactive = false
+spectrum = "potassium"
+atomic_mass = { value = 39.0983, unit = "u", source = "mendeleev", check = { value = 39.0983, source = "pymatgen" } }
+density = { value = 890.0, unit = "kg/m3", source = "mendeleev", range = [856.0, 890.0], check = { value = 856.0, source = "pymatgen" } }
+hardness_mohs = { value = 0.4, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 0.363, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 757.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 79.0, unit = "W/(m.K)", source = "mendeleev", range = [79.0, 100.0], check = { value = 100.0, source = "pymatgen" } }
+melting_point = { value = 336.65, unit = "K", source = "mendeleev", range = [336.53, 336.65], check = { value = 336.53, source = "pymatgen" } }
+boiling_point = { value = 1032.15, unit = "K", source = "mendeleev", range = [1032.0, 1032.15], check = { value = 1032.0, source = "pymatgen" } }
+electrical_resistivity = { value = 7.2e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 20
+symbol = "Ca"
+id = "calcium"
+name_fr = "Calcium"
+name_en = "Calcium"
+period = 4
+group = 2
+state = "solid"
+radioactive = false
+spectrum = "calcium"
+atomic_mass = { value = 40.078, unit = "u", source = "mendeleev", check = { value = 40.078, source = "pymatgen" } }
+density = { value = 1540.0, unit = "kg/m3", source = "mendeleev", range = [1540.0, 1550.0], check = { value = 1550.0, source = "pymatgen" } }
+young_modulus = { value = 20.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.31, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 1.75, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 167.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 647.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 200.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 22.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1115.15, unit = "K", source = "mendeleev", range = [1115.0, 1115.15], check = { value = 1115.0, source = "pymatgen" } }
+boiling_point = { value = 1757.15, unit = "K", source = "mendeleev", range = [1757.0, 1757.15], check = { value = 1757.0, source = "pymatgen" } }
+electrical_resistivity = { value = 3.36e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 21
+symbol = "Sc"
+id = "scandium"
+name_fr = "Scandium"
+name_en = "Scandium"
+period = 4
+group = 3
+state = "solid"
+radioactive = false
+atomic_mass = { value = 44.9559, unit = "u", source = "mendeleev", range = [44.9559, 44.9559], check = { value = 44.9559, source = "pymatgen" } }
+density = { value = 2990.0, unit = "kg/m3", source = "mendeleev", range = [2985.0, 2990.0], check = { value = 2985.0, source = "pymatgen" } }
+young_modulus = { value = 74.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_brinell = { value = 750.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 568.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 15.8, unit = "W/(m.K)", source = "mendeleev", range = [15.8, 16.0], check = { value = 16.0, source = "pymatgen" } }
+thermal_expansion = { value = 10.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1814.15, unit = "K", source = "mendeleev", range = [1814.0, 1814.15], check = { value = 1814.0, source = "pymatgen" } }
+boiling_point = { value = 3109.15, unit = "K", source = "mendeleev", range = [3103.0, 3109.15], check = { value = 3103.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.62e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 22
+symbol = "Ti"
+id = "titanium"
+name_fr = "Titane"
+name_en = "Titanium"
+period = 4
+group = 4
+state = "solid"
+radioactive = false
+spectrum = "titanium"
+atomic_mass = { value = 47.867, unit = "u", source = "mendeleev", check = { value = 47.867, source = "pymatgen" } }
+density = { value = 4506.0, unit = "kg/m3", source = "mendeleev", range = [4506.0, 4507.0], check = { value = 4507.0, source = "pymatgen" } }
+young_modulus = { value = 116.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.32, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 970.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 716.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 523.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 21.9, unit = "W/(m.K)", source = "mendeleev", range = [21.9, 22.0], check = { value = 22.0, source = "pymatgen" } }
+thermal_expansion = { value = 8.6, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1943.15, unit = "K", source = "mendeleev", range = [1941.0, 1943.15], check = { value = 1941.0, source = "pymatgen" } }
+boiling_point = { value = 3560.15, unit = "K", source = "mendeleev", range = [3560.0, 3560.15], check = { value = 3560.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.2e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 23
+symbol = "V"
+id = "vanadium"
+name_fr = "Vanadium"
+name_en = "Vanadium"
+period = 4
+group = 5
+state = "solid"
+radioactive = false
+spectrum = "vanadium"
+atomic_mass = { value = 50.9415, unit = "u", source = "mendeleev", check = { value = 50.9415, source = "pymatgen" } }
+density = { value = 6000.0, unit = "kg/m3", source = "mendeleev", range = [6000.0, 6110.0], check = { value = 6110.0, source = "pymatgen" } }
+young_modulus = { value = 128.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.37, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 7.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 628.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 628.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 489.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 30.7, unit = "W/(m.K)", source = "mendeleev", range = [30.7, 31.0], check = { value = 31.0, source = "pymatgen" } }
+thermal_expansion = { value = 8.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2183.15, unit = "K", source = "mendeleev", range = [2183.0, 2183.15], check = { value = 2183.0, source = "pymatgen" } }
+boiling_point = { value = 3680.15, unit = "K", source = "mendeleev", range = [3680.0, 3680.15], check = { value = 3680.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.97e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 24
+symbol = "Cr"
+id = "chromium"
+name_fr = "Chrome"
+name_en = "Chromium"
+period = 4
+group = 6
+state = "solid"
+radioactive = false
+spectrum = "chromium"
+atomic_mass = { value = 51.9961, unit = "u", source = "mendeleev", check = { value = 51.9961, source = "pymatgen" } }
+density = { value = 7150.0, unit = "kg/m3", source = "mendeleev", range = [7140.0, 7150.0], check = { value = 7140.0, source = "pymatgen" } }
+young_modulus = { value = 279.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.21, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 8.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1060.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1120.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 449.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 93.9, unit = "W/(m.K)", source = "mendeleev", range = [93.9, 94.0], check = { value = 94.0, source = "pymatgen" } }
+thermal_expansion = { value = 4.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2180.15, unit = "K", source = "mendeleev", range = [2180.0, 2180.15], check = { value = 2180.0, source = "pymatgen" } }
+boiling_point = { value = 2944.15, unit = "K", source = "mendeleev", range = [2944.0, 2944.15], check = { value = 2944.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.25e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 25
+symbol = "Mn"
+id = "manganese"
+name_fr = "Manganèse"
+name_en = "Manganese"
+period = 4
+group = 7
+state = "solid"
+radioactive = false
+spectrum = "manganese"
+atomic_mass = { value = 54.938, unit = "u", source = "mendeleev", range = [54.938, 54.938], check = { value = 54.938, source = "pymatgen" } }
+density = { value = 7300.0, unit = "kg/m3", source = "mendeleev", range = [7300.0, 7470.0], check = { value = 7470.0, source = "pymatgen" } }
+young_modulus = { value = 198.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 196.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 479.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 7.8, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 21.7, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1519.15, unit = "K", source = "mendeleev", range = [1519.0, 1519.15], check = { value = 1519.0, source = "pymatgen" } }
+boiling_point = { value = 2334.15, unit = "K", source = "mendeleev", range = [2334.0, 2334.15], check = { value = 2334.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.44e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 26
+symbol = "Fe"
+id = "iron"
+name_fr = "Fer"
+name_en = "Iron"
+period = 4
+group = 8
+state = "solid"
+radioactive = false
+spectrum = "iron"
+atomic_mass = { value = 55.845, unit = "u", source = "mendeleev", check = { value = 55.845, source = "pymatgen" } }
+density = { value = 7870.0, unit = "kg/m3", source = "mendeleev", range = [7870.0, 7874.0], check = { value = 7874.0, source = "pymatgen" } }
+young_modulus = { value = 211.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.29, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 4.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 608.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 490.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 449.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 80.4, unit = "W/(m.K)", source = "mendeleev", range = [80.0, 80.4], check = { value = 80.0, source = "pymatgen" } }
+thermal_expansion = { value = 11.8, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1811.15, unit = "K", source = "mendeleev", range = [1811.0, 1811.15], check = { value = 1811.0, source = "pymatgen" } }
+boiling_point = { value = 3134.15, unit = "K", source = "mendeleev", range = [3134.0, 3134.15], check = { value = 3134.0, source = "pymatgen" } }
+electrical_resistivity = { value = 9.61e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 27
+symbol = "Co"
+id = "cobalt"
+name_fr = "Cobalt"
+name_en = "Cobalt"
+period = 4
+group = 9
+state = "solid"
+radioactive = false
+spectrum = "cobalt"
+atomic_mass = { value = 58.9332, unit = "u", source = "mendeleev", range = [58.9332, 58.9332], check = { value = 58.9332, source = "pymatgen" } }
+density = { value = 8860.0, unit = "kg/m3", source = "mendeleev", range = [8860.0, 8900.0], check = { value = 8900.0, source = "pymatgen" } }
+young_modulus = { value = 209.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.31, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 5.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1043.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 700.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 421.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 100.0, unit = "W/(m.K)", source = "mendeleev", check = { value = 100.0, source = "pymatgen" } }
+thermal_expansion = { value = 13.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1768.15, unit = "K", source = "mendeleev", range = [1768.0, 1768.15], check = { value = 1768.0, source = "pymatgen" } }
+boiling_point = { value = 3200.15, unit = "K", source = "mendeleev", range = [3200.0, 3200.15], check = { value = 3200.0, source = "pymatgen" } }
+electrical_resistivity = { value = 6.24e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 28
+symbol = "Ni"
+id = "nickel"
+name_fr = "Nickel"
+name_en = "Nickel"
+period = 4
+group = 10
+state = "solid"
+radioactive = false
+spectrum = "nickel"
+atomic_mass = { value = 58.6934, unit = "u", source = "mendeleev", check = { value = 58.6934, source = "pymatgen" } }
+density = { value = 8900.0, unit = "kg/m3", source = "mendeleev", range = [8900.0, 8908.0], check = { value = 8908.0, source = "pymatgen" } }
+young_modulus = { value = 200.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.31, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 4.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 638.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 700.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 444.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 90.9, unit = "W/(m.K)", source = "mendeleev", range = [90.9, 91.0], check = { value = 91.0, source = "pymatgen" } }
+thermal_expansion = { value = 13.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1728.15, unit = "K", source = "mendeleev", range = [1728.0, 1728.15], check = { value = 1728.0, source = "pymatgen" } }
+boiling_point = { value = 3186.15, unit = "K", source = "mendeleev", range = [3186.0, 3186.15], check = { value = 3186.0, source = "pymatgen" } }
+electrical_resistivity = { value = 6.93e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 29
+symbol = "Cu"
+id = "copper"
+name_fr = "Cuivre"
+name_en = "Copper"
+period = 4
+group = 11
+state = "solid"
+radioactive = false
+spectrum = "copper"
+atomic_mass = { value = 63.546, unit = "u", source = "mendeleev", check = { value = 63.546, source = "pymatgen" } }
+density = { value = 8960.0, unit = "kg/m3", source = "mendeleev", range = [8920.0, 8960.0], check = { value = 8920.0, source = "pymatgen" } }
+young_modulus = { value = 130.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.34, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 3.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 369.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 874.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 385.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 401.0, unit = "W/(m.K)", source = "mendeleev", range = [400.0, 401.0], check = { value = 400.0, source = "pymatgen" } }
+thermal_expansion = { value = 16.5, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1357.77, unit = "K", source = "mendeleev", check = { value = 1357.77, source = "pymatgen" } }
+boiling_point = { value = 2833.15, unit = "K", source = "mendeleev", range = [2833.15, 3200.0], note = "sources en désaccord, marge élargie (pymatgen)" }
+electrical_resistivity = { value = 1.678e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 30
+symbol = "Zn"
+id = "zinc"
+name_fr = "Zinc"
+name_en = "Zinc"
+period = 4
+group = 12
+state = "solid"
+radioactive = false
+spectrum = "zinc"
+atomic_mass = { value = 65.38, unit = "u", source = "mendeleev", range = [65.38, 65.409], check = { value = 65.409, source = "pymatgen" } }
+density = { value = 7134.0, unit = "kg/m3", source = "mendeleev", range = [7134.0, 7140.0], check = { value = 7140.0, source = "pymatgen" } }
+young_modulus = { value = 108.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.25, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 412.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 388.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 116.0, unit = "W/(m.K)", source = "mendeleev", range = [116.0, 120.0], check = { value = 120.0, source = "pymatgen" } }
+thermal_expansion = { value = 30.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 692.677, unit = "K", source = "mendeleev", range = [692.677, 692.68], check = { value = 692.68, source = "pymatgen" } }
+boiling_point = { value = 1180.15, unit = "K", source = "mendeleev", range = [1180.0, 1180.15], check = { value = 1180.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.9e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 31
+symbol = "Ga"
+id = "gallium"
+name_fr = "Gallium"
+name_en = "Gallium"
+period = 4
+group = 13
+state = "solid"
+radioactive = false
+atomic_mass = { value = 69.723, unit = "u", source = "mendeleev", check = { value = 69.723, source = "pymatgen" } }
+density = { value = 5910.0, unit = "kg/m3", source = "mendeleev", range = [5904.0, 5910.0], check = { value = 5904.0, source = "pymatgen" } }
+hardness_mohs = { value = 1.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 60.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 373.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 28.1, unit = "W/(m.K)", source = "mendeleev", range = [28.1, 29.0], check = { value = 29.0, source = "pymatgen" } }
+thermal_expansion = { value = 120.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 302.915, unit = "K", source = "mendeleev", range = [302.91, 302.915], check = { value = 302.91, source = "pymatgen" } }
+boiling_point = { value = 2502.15, unit = "K", source = "mendeleev", range = [2477.0, 2502.15], check = { value = 2477.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.4e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 32
+symbol = "Ge"
+id = "germanium"
+name_fr = "Germanium"
+name_en = "Germanium"
+period = 4
+group = 14
+state = "solid"
+radioactive = false
+spectrum = "germanium"
+atomic_mass = { value = 72.63, unit = "u", source = "mendeleev", range = [72.63, 72.64], check = { value = 72.64, source = "pymatgen" } }
+density = { value = 5323.4, unit = "kg/m3", source = "mendeleev", range = [5323.0, 5323.4], check = { value = 5323.0, source = "pymatgen" } }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 320.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 60.2, unit = "W/(m.K)", source = "mendeleev", range = [60.0, 60.2], check = { value = 60.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1211.4, unit = "K", source = "mendeleev", check = { value = 1211.4, source = "pymatgen" } }
+boiling_point = { value = 3106.15, unit = "K", source = "mendeleev", range = [3093.0, 3106.15], check = { value = 3093.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.0e-4, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 33
+symbol = "As"
+id = "arsenic"
+name_fr = "Arsenic"
+name_en = "Arsenic"
+period = 4
+group = 15
+state = "solid"
+radioactive = false
+atomic_mass = { value = 74.9216, unit = "u", source = "mendeleev", range = [74.9216, 74.9216], check = { value = 74.9216, source = "pymatgen" } }
+density = { value = 5750.0, unit = "kg/m3", source = "mendeleev", range = [5727.0, 5750.0], check = { value = 5727.0, source = "pymatgen" } }
+young_modulus = { value = 8.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 3.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 1440.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 329.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 50.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 1090.15, unit = "K", source = "mendeleev", range = [1090.0, 1090.15], check = { value = 1090.0, source = "pymatgen" } }
+boiling_point = { value = 889.15, unit = "K", source = "mendeleev", note = "point de sublimation à pression normale" }
+electrical_resistivity = { value = 3.33e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 34
+symbol = "Se"
+id = "selenium"
+name_fr = "Sélénium"
+name_en = "Selenium"
+period = 4
+group = 16
+state = "solid"
+radioactive = false
+spectrum = "selenium"
+atomic_mass = { value = 78.971, unit = "u", source = "mendeleev", range = [78.96, 78.971], check = { value = 78.96, source = "pymatgen" } }
+density = { value = 4809.0, unit = "kg/m3", source = "mendeleev", range = [4809.0, 4819.0], check = { value = 4819.0, source = "pymatgen" } }
+young_modulus = { value = 10.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.33, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.0, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 736.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 321.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.52, unit = "W/(m.K)", source = "mendeleev", check = { value = 0.52, source = "pymatgen" } }
+melting_point = { value = 493.95, unit = "K", source = "mendeleev", range = [493.95, 494.0], check = { value = 494.0, source = "pymatgen" } }
+boiling_point = { value = 958.15, unit = "K", source = "mendeleev", range = [958.0, 958.15], check = { value = 958.0, source = "pymatgen" } }
+
+[[element]]
+number = 35
+symbol = "Br"
+id = "bromine"
+name_fr = "Brome"
+name_en = "Bromine"
+period = 4
+group = 17
+state = "liquid"
+radioactive = false
+atomic_mass = { value = 79.904, unit = "u", source = "mendeleev", check = { value = 79.904, source = "pymatgen" } }
+density = { value = 3102.8, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 474.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.12, unit = "W/(m.K)", source = "pymatgen", range = [0.005, 0.12], note = "sources en désaccord, marge élargie (mendeleev)" }
+melting_point = { value = 265.95, unit = "K", source = "mendeleev", range = [265.8, 265.95], check = { value = 265.8, source = "pymatgen" } }
+boiling_point = { value = 331.95, unit = "K", source = "mendeleev", range = [331.95, 332.0], check = { value = 332.0, source = "pymatgen" } }
+electrical_resistivity = { value = 7.8e10, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 36
+symbol = "Kr"
+id = "krypton"
+name_fr = "Krypton"
+name_en = "Krypton"
+period = 4
+group = 18
+state = "gas"
+radioactive = false
+atomic_mass = { value = 83.798, unit = "u", source = "mendeleev", check = { value = 83.798, source = "pymatgen" } }
+density = { value = 3.425, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 248.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.0095, unit = "W/(m.K)", source = "mendeleev", range = [0.00943, 0.0095], check = { value = 0.00943, source = "pymatgen" } }
+melting_point = { value = 115.78, unit = "K", source = "mendeleev", range = [115.78, 115.79], check = { value = 115.79, source = "pymatgen" } }
+boiling_point = { value = 119.735, unit = "K", source = "mendeleev", range = [119.735, 119.93], check = { value = 119.93, source = "pymatgen" } }
+
+[[element]]
+number = 37
+symbol = "Rb"
+id = "rubidium"
+name_fr = "Rubidium"
+name_en = "Rubidium"
+period = 5
+group = 1
+state = "solid"
+radioactive = false
+spectrum = "rubidium"
+atomic_mass = { value = 85.4678, unit = "u", source = "mendeleev", check = { value = 85.4678, source = "pymatgen" } }
+density = { value = 1530.0, unit = "kg/m3", source = "mendeleev", range = [1530.0, 1532.0], check = { value = 1532.0, source = "pymatgen" } }
+young_modulus = { value = 2.4, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 0.3, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 0.216, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 363.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 58.2, unit = "W/(m.K)", source = "mendeleev", range = [58.0, 58.2], check = { value = 58.0, source = "pymatgen" } }
+melting_point = { value = 312.45, unit = "K", source = "mendeleev", range = [312.45, 312.46], check = { value = 312.46, source = "pymatgen" } }
+boiling_point = { value = 961.15, unit = "K", source = "mendeleev", range = [961.0, 961.15], check = { value = 961.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.28e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 38
+symbol = "Sr"
+id = "strontium"
+name_fr = "Strontium"
+name_en = "Strontium"
+period = 5
+group = 2
+state = "solid"
+radioactive = false
+atomic_mass = { value = 87.62, unit = "u", source = "mendeleev", check = { value = 87.62, source = "pymatgen" } }
+density = { value = 2640.0, unit = "kg/m3", source = "mendeleev", range = [2630.0, 2640.0], check = { value = 2630.0, source = "pymatgen" } }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 1.5, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 306.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 35.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 22.5, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1050.15, unit = "K", source = "mendeleev", range = [1050.0, 1050.15], check = { value = 1050.0, source = "pymatgen" } }
+boiling_point = { value = 1650.15, unit = "K", source = "mendeleev", range = [1650.15, 1655.0], check = { value = 1655.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.32e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 39
+symbol = "Y"
+id = "yttrium"
+name_fr = "Yttrium"
+name_en = "Yttrium"
+period = 5
+group = 3
+state = "solid"
+radioactive = false
+atomic_mass = { value = 88.9058, unit = "u", source = "mendeleev", range = [88.9058, 88.9059], check = { value = 88.9059, source = "pymatgen" } }
+density = { value = 4470.0, unit = "kg/m3", source = "mendeleev", range = [4470.0, 4472.0], check = { value = 4472.0, source = "pymatgen" } }
+young_modulus = { value = 64.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.24, unit = "1", source = "pymatgen" }
+hardness_brinell = { value = 589.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 298.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 17.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 10.6, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1795.15, unit = "K", source = "mendeleev", range = [1795.15, 1799.0], check = { value = 1799.0, source = "pymatgen" } }
+boiling_point = { value = 3618.15, unit = "K", source = "mendeleev", range = [3609.0, 3618.15], check = { value = 3609.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.96e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 40
+symbol = "Zr"
+id = "zirconium"
+name_fr = "Zirconium"
+name_en = "Zirconium"
+period = 5
+group = 4
+state = "solid"
+radioactive = false
+spectrum = "zirconium"
+atomic_mass = { value = 91.224, unit = "u", source = "mendeleev", check = { value = 91.224, source = "pymatgen" } }
+density = { value = 6520.0, unit = "kg/m3", source = "mendeleev", range = [6511.0, 6520.0], check = { value = 6511.0, source = "pymatgen" } }
+young_modulus = { value = 68.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.34, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 5.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 903.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 650.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 278.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 22.7, unit = "W/(m.K)", source = "mendeleev", range = [22.7, 23.0], check = { value = 23.0, source = "pymatgen" } }
+thermal_expansion = { value = 5.7, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2127.15, unit = "K", source = "mendeleev", range = [2127.15, 2128.0], check = { value = 2128.0, source = "pymatgen" } }
+boiling_point = { value = 4679.15, unit = "K", source = "mendeleev", range = [4679.15, 4682.0], check = { value = 4682.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.21e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 41
+symbol = "Nb"
+id = "niobium"
+name_fr = "Niobium"
+name_en = "Niobium"
+period = 5
+group = 5
+state = "solid"
+radioactive = false
+spectrum = "niobium"
+atomic_mass = { value = 92.9064, unit = "u", source = "mendeleev", range = [92.9064, 92.9064], check = { value = 92.9064, source = "pymatgen" } }
+density = { value = 8570.0, unit = "kg/m3", source = "mendeleev", check = { value = 8570.0, source = "pymatgen" } }
+young_modulus = { value = 105.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.4, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1320.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 736.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 265.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 53.7, unit = "W/(m.K)", source = "mendeleev", range = [53.7, 54.0], check = { value = 54.0, source = "pymatgen" } }
+thermal_expansion = { value = 7.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2750.15, unit = "K", source = "mendeleev", range = [2750.0, 2750.15], check = { value = 2750.0, source = "pymatgen" } }
+boiling_point = { value = 5014.15, unit = "K", source = "mendeleev", range = [5014.15, 5017.0], check = { value = 5017.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.52e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 42
+symbol = "Mo"
+id = "molybdenum"
+name_fr = "Molybdène"
+name_en = "Molybdenum"
+period = 5
+group = 6
+state = "solid"
+radioactive = false
+spectrum = "molybdenum"
+atomic_mass = { value = 95.95, unit = "u", source = "mendeleev", range = [95.94, 95.95], check = { value = 95.94, source = "pymatgen" } }
+density = { value = 10200.0, unit = "kg/m3", source = "mendeleev", range = [10200.0, 10280.0], check = { value = 10280.0, source = "pymatgen" } }
+young_modulus = { value = 329.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.31, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 5.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1530.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1500.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 251.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 139.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 4.8, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2895.15, unit = "K", source = "mendeleev", range = [2895.15, 2896.0], check = { value = 2896.0, source = "pymatgen" } }
+boiling_point = { value = 4912.15, unit = "K", source = "mendeleev", range = [4912.0, 4912.15], check = { value = 4912.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.34e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 43
+symbol = "Tc"
+id = "technetium"
+name_fr = "Technétium"
+name_en = "Technetium"
+period = 5
+group = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 97.9072, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 11000.0, unit = "kg/m3", source = "mendeleev", range = [11000.0, 11500.0], check = { value = 11500.0, source = "pymatgen" } }
+thermal_conductivity = { value = 50.6, unit = "W/(m.K)", source = "mendeleev", range = [50.6, 51.0], check = { value = 51.0, source = "pymatgen" } }
+melting_point = { value = 2430.15, unit = "K", source = "mendeleev", range = [2430.0, 2430.15], check = { value = 2430.0, source = "pymatgen" } }
+boiling_point = { value = 4535.15, unit = "K", source = "mendeleev", range = [4535.15, 4538.0], check = { value = 4538.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.0e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 44
+symbol = "Ru"
+id = "ruthenium"
+name_fr = "Ruthénium"
+name_en = "Ruthenium"
+period = 5
+group = 8
+state = "solid"
+radioactive = false
+atomic_mass = { value = 101.07, unit = "u", source = "mendeleev", check = { value = 101.07, source = "pymatgen" } }
+density = { value = 12100.0, unit = "kg/m3", source = "mendeleev", range = [12100.0, 12370.0], check = { value = 12370.0, source = "pymatgen" } }
+young_modulus = { value = 447.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.3, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 2160.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 238.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 117.0, unit = "W/(m.K)", source = "mendeleev", range = [117.0, 120.0], check = { value = 120.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2606.15, unit = "K", source = "mendeleev", range = [2606.15, 2607.0], check = { value = 2607.0, source = "pymatgen" } }
+boiling_point = { value = 4420.15, unit = "K", source = "mendeleev", range = [4420.15, 4423.0], check = { value = 4423.0, source = "pymatgen" } }
+electrical_resistivity = { value = 7.1e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 45
+symbol = "Rh"
+id = "rhodium"
+name_fr = "Rhodium"
+name_en = "Rhodium"
+period = 5
+group = 9
+state = "solid"
+radioactive = false
+spectrum = "rhodium"
+atomic_mass = { value = 102.906, unit = "u", source = "mendeleev", check = { value = 102.906, source = "pymatgen" } }
+density = { value = 12400.0, unit = "kg/m3", source = "mendeleev", range = [12400.0, 12450.0], check = { value = 12450.0, source = "pymatgen" } }
+young_modulus = { value = 275.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.26, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1246.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1100.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 243.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 150.0, unit = "W/(m.K)", source = "mendeleev", check = { value = 150.0, source = "pymatgen" } }
+thermal_expansion = { value = 8.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2236.15, unit = "K", source = "mendeleev", range = [2236.15, 2237.0], check = { value = 2237.0, source = "pymatgen" } }
+boiling_point = { value = 3968.15, unit = "K", source = "mendeleev", range = [3968.0, 3968.15], check = { value = 3968.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.33e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 46
+symbol = "Pd"
+id = "palladium"
+name_fr = "Palladium"
+name_en = "Palladium"
+period = 5
+group = 10
+state = "solid"
+radioactive = false
+spectrum = "palladium"
+atomic_mass = { value = 106.42, unit = "u", source = "mendeleev", check = { value = 106.42, source = "pymatgen" } }
+density = { value = 12000.0, unit = "kg/m3", source = "mendeleev", range = [12000.0, 12023.0], check = { value = 12023.0, source = "pymatgen" } }
+young_modulus = { value = 121.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.39, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 4.75, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 461.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 246.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 71.8, unit = "W/(m.K)", source = "mendeleev", range = [71.8, 72.0], check = { value = 72.0, source = "pymatgen" } }
+thermal_expansion = { value = 11.8, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1827.95, unit = "K", source = "mendeleev", range = [1827.95, 1828.05], check = { value = 1828.05, source = "pymatgen" } }
+boiling_point = { value = 3236.15, unit = "K", source = "mendeleev", range = [3236.0, 3236.15], check = { value = 3236.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.054e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 47
+symbol = "Ag"
+id = "silver"
+name_fr = "Argent"
+name_en = "Silver"
+period = 5
+group = 11
+state = "solid"
+radioactive = false
+spectrum = "silver"
+atomic_mass = { value = 107.868, unit = "u", source = "mendeleev", check = { value = 107.868, source = "pymatgen" } }
+density = { value = 10500.0, unit = "kg/m3", source = "mendeleev", range = [10490.0, 10500.0], check = { value = 10490.0, source = "pymatgen" } }
+young_modulus = { value = 83.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.37, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 251.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 235.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 429.0, unit = "W/(m.K)", source = "mendeleev", range = [429.0, 430.0], check = { value = 430.0, source = "pymatgen" } }
+thermal_expansion = { value = 18.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1234.93, unit = "K", source = "mendeleev", range = [1234.93, 1234.93], check = { value = 1234.93, source = "pymatgen" } }
+boiling_point = { value = 2435.15, unit = "K", source = "mendeleev", range = [2435.0, 2435.15], check = { value = 2435.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.587e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 48
+symbol = "Cd"
+id = "cadmium"
+name_fr = "Cadmium"
+name_en = "Cadmium"
+period = 5
+group = 12
+state = "solid"
+radioactive = false
+atomic_mass = { value = 112.414, unit = "u", source = "mendeleev", range = [112.411, 112.414], check = { value = 112.411, source = "pymatgen" } }
+density = { value = 8690.0, unit = "kg/m3", source = "mendeleev", range = [8650.0, 8690.0], check = { value = 8650.0, source = "pymatgen" } }
+young_modulus = { value = 50.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.3, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.0, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 203.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 232.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 96.9, unit = "W/(m.K)", source = "mendeleev", range = [96.9, 97.0], check = { value = 97.0, source = "pymatgen" } }
+thermal_expansion = { value = 30.8, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 594.219, unit = "K", source = "mendeleev", range = [594.219, 594.22], check = { value = 594.22, source = "pymatgen" } }
+boiling_point = { value = 1040.15, unit = "K", source = "mendeleev", range = [1040.0, 1040.15], check = { value = 1040.0, source = "pymatgen" } }
+electrical_resistivity = { value = 7.27e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 49
+symbol = "In"
+id = "indium"
+name_fr = "Indium"
+name_en = "Indium"
+period = 5
+group = 13
+state = "solid"
+radioactive = false
+spectrum = "indium"
+atomic_mass = { value = 114.818, unit = "u", source = "mendeleev", check = { value = 114.818, source = "pymatgen" } }
+density = { value = 7310.0, unit = "kg/m3", source = "mendeleev", check = { value = 7310.0, source = "pymatgen" } }
+young_modulus = { value = 11.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 1.2, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 8.83, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 233.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 81.8, unit = "W/(m.K)", source = "mendeleev", range = [81.8, 82.0], check = { value = 82.0, source = "pymatgen" } }
+thermal_expansion = { value = 32.1, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 429.748, unit = "K", source = "mendeleev", range = [429.748, 429.75], check = { value = 429.75, source = "pymatgen" } }
+boiling_point = { value = 2300.15, unit = "K", source = "mendeleev", range = [2300.15, 2345.0], check = { value = 2345.0, source = "pymatgen" } }
+electrical_resistivity = { value = 8.37e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 50
+symbol = "Sn"
+id = "tin"
+name_fr = "Étain"
+name_en = "Tin"
+period = 5
+group = 14
+state = "solid"
+radioactive = false
+atomic_mass = { value = 118.71, unit = "u", source = "mendeleev", check = { value = 118.71, source = "pymatgen" } }
+density = { value = 7287.0, unit = "kg/m3", source = "mendeleev", range = [7287.0, 7310.0], check = { value = 7310.0, source = "pymatgen" } }
+young_modulus = { value = 50.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.36, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 1.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 51.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 227.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 66.8, unit = "W/(m.K)", source = "mendeleev", range = [66.8, 67.0], check = { value = 67.0, source = "pymatgen" } }
+thermal_expansion = { value = 22.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 505.078, unit = "K", source = "mendeleev", range = [505.078, 505.08], check = { value = 505.08, source = "pymatgen" } }
+boiling_point = { value = 2859.15, unit = "K", source = "mendeleev", range = [2859.15, 2875.0], check = { value = 2875.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.1e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 51
+symbol = "Sb"
+id = "antimony"
+name_fr = "Antimoine"
+name_en = "Antimony"
+period = 5
+group = 15
+state = "solid"
+radioactive = false
+atomic_mass = { value = 121.76, unit = "u", source = "mendeleev", check = { value = 121.76, source = "pymatgen" } }
+density = { value = 6680.0, unit = "kg/m3", source = "mendeleev", range = [6680.0, 6697.0], check = { value = 6697.0, source = "pymatgen" } }
+young_modulus = { value = 55.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 3.0, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 294.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 207.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 24.43, unit = "W/(m.K)", source = "mendeleev", range = [24.0, 24.43], check = { value = 24.0, source = "pymatgen" } }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 903.778, unit = "K", source = "mendeleev", range = [903.778, 903.78], check = { value = 903.78, source = "pymatgen" } }
+boiling_point = { value = 1860.15, unit = "K", source = "mendeleev", range = [1860.0, 1860.15], check = { value = 1860.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.17e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 52
+symbol = "Te"
+id = "tellurium"
+name_fr = "Tellure"
+name_en = "Tellurium"
+period = 5
+group = 16
+state = "solid"
+radioactive = false
+spectrum = "tellurium"
+atomic_mass = { value = 127.6, unit = "u", source = "mendeleev", check = { value = 127.6, source = "pymatgen" } }
+density = { value = 6232.0, unit = "kg/m3", source = "mendeleev", range = [6232.0, 6240.0], check = { value = 6240.0, source = "pymatgen" } }
+young_modulus = { value = 43.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 2.25, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 180.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 202.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 3.0, unit = "W/(m.K)", source = "pymatgen", range = [3.0, 14.3], note = "sources en désaccord, marge élargie (mendeleev)" }
+melting_point = { value = 722.66, unit = "K", source = "mendeleev", check = { value = 722.66, source = "pymatgen" } }
+boiling_point = { value = 1261.15, unit = "K", source = "mendeleev", range = [1261.0, 1261.15], check = { value = 1261.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.0e-4, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 53
+symbol = "I"
+id = "iodine"
+name_fr = "Iode"
+name_en = "Iodine"
+period = 5
+group = 17
+state = "solid"
+radioactive = false
+atomic_mass = { value = 126.904, unit = "u", source = "mendeleev", check = { value = 126.904, source = "pymatgen" } }
+density = { value = 4933.0, unit = "kg/m3", source = "mendeleev", range = [4933.0, 4940.0], check = { value = 4940.0, source = "pymatgen" } }
+specific_heat = { value = 214.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.449, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 386.85, unit = "K", source = "mendeleev", range = [386.85, 386.85], check = { value = 386.85, source = "pymatgen" } }
+boiling_point = { value = 457.55, unit = "K", source = "mendeleev", range = [457.4, 457.55], check = { value = 457.4, source = "pymatgen" } }
+electrical_resistivity = { value = 1.3e7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 54
+symbol = "Xe"
+id = "xenon"
+name_fr = "Xénon"
+name_en = "Xenon"
+period = 5
+group = 18
+state = "gas"
+radioactive = false
+atomic_mass = { value = 131.293, unit = "u", source = "mendeleev", check = { value = 131.293, source = "pymatgen" } }
+density = { value = 5.366, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 158.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.0057, unit = "W/(m.K)", source = "mendeleev", range = [0.00565, 0.0057], check = { value = 0.00565, source = "pymatgen" } }
+melting_point = { value = 161.4, unit = "K", source = "mendeleev", range = [161.4, 161.4], check = { value = 161.4, source = "pymatgen" } }
+boiling_point = { value = 165.051, unit = "K", source = "mendeleev", range = [165.051, 165.1], check = { value = 165.1, source = "pymatgen" } }
+
+[[element]]
+number = 55
+symbol = "Cs"
+id = "caesium"
+name_fr = "Césium"
+name_en = "Caesium"
+period = 6
+group = 1
+state = "solid"
+radioactive = false
+spectrum = "caesium"
+atomic_mass = { value = 132.905, unit = "u", source = "mendeleev", range = [132.905, 132.905], check = { value = 132.905, source = "pymatgen" } }
+density = { value = 1873.0, unit = "kg/m3", source = "mendeleev", range = [1873.0, 1879.0], check = { value = 1879.0, source = "pymatgen" } }
+young_modulus = { value = 1.7, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 0.2, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 0.14, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 242.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 35.9, unit = "W/(m.K)", source = "mendeleev", range = [35.9, 36.0], check = { value = 36.0, source = "pymatgen" } }
+melting_point = { value = 301.65, unit = "K", source = "mendeleev", range = [301.59, 301.65], check = { value = 301.59, source = "pymatgen" } }
+boiling_point = { value = 944.15, unit = "K", source = "mendeleev", range = [944.0, 944.15], check = { value = 944.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.05e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 56
+symbol = "Ba"
+id = "barium"
+name_fr = "Baryum"
+name_en = "Barium"
+period = 6
+group = 2
+state = "solid"
+radioactive = false
+atomic_mass = { value = 137.327, unit = "u", source = "mendeleev", check = { value = 137.327, source = "pymatgen" } }
+density = { value = 3620.0, unit = "kg/m3", source = "mendeleev", range = [3510.0, 3620.0], check = { value = 3510.0, source = "pymatgen" } }
+young_modulus = { value = 13.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 1.25, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 204.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 18.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 20.6, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1000.15, unit = "K", source = "mendeleev", range = [1000.0, 1000.15], check = { value = 1000.0, source = "pymatgen" } }
+boiling_point = { value = 2118.15, unit = "K", source = "mendeleev", range = [2118.15, 2143.0], check = { value = 2143.0, source = "pymatgen" } }
+electrical_resistivity = { value = 3.32e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 57
+symbol = "La"
+id = "lanthanum"
+name_fr = "Lanthane"
+name_en = "Lanthanum"
+period = 6
+group = 3
+state = "solid"
+radioactive = false
+atomic_mass = { value = 138.905, unit = "u", source = "mendeleev", check = { value = 138.905, source = "pymatgen" } }
+density = { value = 6150.0, unit = "kg/m3", source = "mendeleev", range = [6146.0, 6150.0], check = { value = 6146.0, source = "pymatgen" } }
+young_modulus = { value = 37.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 491.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 363.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 195.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 13.4, unit = "W/(m.K)", source = "mendeleev", range = [13.0, 13.4], check = { value = 13.0, source = "pymatgen" } }
+thermal_expansion = { value = 12.1, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1193.15, unit = "K", source = "mendeleev", range = [1193.0, 1193.15], check = { value = 1193.0, source = "pymatgen" } }
+boiling_point = { value = 3737.15, unit = "K", source = "mendeleev", range = [3737.15, 3743.0], check = { value = 3743.0, source = "pymatgen" } }
+electrical_resistivity = { value = 6.15e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 58
+symbol = "Ce"
+id = "cerium"
+name_fr = "Cérium"
+name_en = "Cerium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 140.116, unit = "u", source = "mendeleev", check = { value = 140.116, source = "pymatgen" } }
+density = { value = 6770.0, unit = "kg/m3", source = "mendeleev", range = [6689.0, 6770.0], check = { value = 6689.0, source = "pymatgen" } }
+young_modulus = { value = 34.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.24, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 270.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 412.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 192.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 11.3, unit = "W/(m.K)", source = "mendeleev", range = [11.0, 11.3], check = { value = 11.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1072.15, unit = "K", source = "mendeleev", range = [1068.0, 1072.15], check = { value = 1068.0, source = "pymatgen" } }
+boiling_point = { value = 3716.15, unit = "K", source = "mendeleev", range = [3633.0, 3716.15], check = { value = 3633.0, source = "pymatgen" } }
+electrical_resistivity = { value = 7.44e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 59
+symbol = "Pr"
+id = "praseodymium"
+name_fr = "Praséodyme"
+name_en = "Praseodymium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 140.908, unit = "u", source = "mendeleev", range = [140.908, 140.908], check = { value = 140.908, source = "pymatgen" } }
+density = { value = 6773.0, unit = "kg/m3", source = "mendeleev", range = [6640.0, 6773.0], check = { value = 6640.0, source = "pymatgen" } }
+young_modulus = { value = 37.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 400.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 481.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 193.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 12.5, unit = "W/(m.K)", source = "mendeleev", range = [12.5, 13.0], check = { value = 13.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.7, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1204.15, unit = "K", source = "mendeleev", range = [1204.15, 1208.0], check = { value = 1208.0, source = "pymatgen" } }
+boiling_point = { value = 3793.15, unit = "K", source = "mendeleev", range = [3563.0, 3793.15], note = "sources en désaccord, marge élargie (pymatgen)" }
+electrical_resistivity = { value = 7.0e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 60
+symbol = "Nd"
+id = "neodymium"
+name_fr = "Néodyme"
+name_en = "Neodymium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 144.242, unit = "u", source = "mendeleev", check = { value = 144.242, source = "pymatgen" } }
+density = { value = 7010.0, unit = "kg/m3", source = "mendeleev", range = [6800.0, 7010.0], check = { value = 6800.0, source = "pymatgen" } }
+young_modulus = { value = 41.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 343.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 265.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 190.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 17.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 9.6, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1289.15, unit = "K", source = "mendeleev", range = [1289.15, 1297.0], check = { value = 1297.0, source = "pymatgen" } }
+boiling_point = { value = 3347.15, unit = "K", source = "mendeleev", range = [3347.15, 3373.0], check = { value = 3373.0, source = "pymatgen" } }
+electrical_resistivity = { value = 6.43e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 61
+symbol = "Pm"
+id = "promethium"
+name_fr = "Prométhium"
+name_en = "Promethium"
+period = 6
+state = "solid"
+radioactive = true
+atomic_mass = { value = 144.913, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 7260.0, unit = "kg/m3", source = "mendeleev", range = [7260.0, 7264.0], check = { value = 7264.0, source = "pymatgen" } }
+young_modulus = { value = 46.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+thermal_conductivity = { value = 17.9, unit = "W/(m.K)", source = "mendeleev", range = [15.0, 17.9], check = { value = 15.0, source = "pymatgen" } }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1315.15, unit = "K", source = "mendeleev", range = [1315.15, 1373.0], note = "sources en désaccord, marge élargie (pymatgen)" }
+boiling_point = { value = 3273.0, unit = "K", source = "pymatgen" }
+electrical_resistivity = { value = 7.5e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 62
+symbol = "Sm"
+id = "samarium"
+name_fr = "Samarium"
+name_en = "Samarium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 150.36, unit = "u", source = "mendeleev", check = { value = 150.36, source = "pymatgen" } }
+density = { value = 7520.0, unit = "kg/m3", source = "mendeleev", range = [7353.0, 7520.0], check = { value = 7353.0, source = "pymatgen" } }
+young_modulus = { value = 50.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.27, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 412.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 441.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 197.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 13.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 12.7, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1345.15, unit = "K", source = "mendeleev", range = [1345.0, 1345.15], check = { value = 1345.0, source = "pymatgen" } }
+boiling_point = { value = 2067.15, unit = "K", source = "mendeleev", range = [2067.15, 2076.0], check = { value = 2076.0, source = "pymatgen" } }
+electrical_resistivity = { value = 9.4e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 63
+symbol = "Eu"
+id = "europium"
+name_fr = "Europium"
+name_en = "Europium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 151.964, unit = "u", source = "mendeleev", check = { value = 151.964, source = "pymatgen" } }
+density = { value = 5240.0, unit = "kg/m3", source = "mendeleev", range = [5240.0, 5244.0], check = { value = 5244.0, source = "pymatgen" } }
+young_modulus = { value = 18.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.15, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 167.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 182.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 13.9, unit = "W/(m.K)", source = "mendeleev", range = [13.9, 14.0], check = { value = 14.0, source = "pymatgen" } }
+thermal_expansion = { value = 35.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1095.15, unit = "K", source = "mendeleev", range = [1095.15, 1099.0], check = { value = 1099.0, source = "pymatgen" } }
+boiling_point = { value = 1802.15, unit = "K", source = "mendeleev", range = [1800.0, 1802.15], check = { value = 1800.0, source = "pymatgen" } }
+electrical_resistivity = { value = 9.0e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 64
+symbol = "Gd"
+id = "gadolinium"
+name_fr = "Gadolinium"
+name_en = "Gadolinium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 157.25, unit = "u", source = "mendeleev", check = { value = 157.25, source = "pymatgen" } }
+density = { value = 7900.0, unit = "kg/m3", source = "mendeleev", range = [7900.0, 7901.0], check = { value = 7901.0, source = "pymatgen" } }
+young_modulus = { value = 55.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.26, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 570.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 236.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 11.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 9.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1586.15, unit = "K", source = "mendeleev", range = [1585.0, 1586.15], check = { value = 1585.0, source = "pymatgen" } }
+boiling_point = { value = 3546.15, unit = "K", source = "mendeleev", range = [3523.0, 3546.15], check = { value = 3523.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.31e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 65
+symbol = "Tb"
+id = "terbium"
+name_fr = "Terbium"
+name_en = "Terbium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 158.925, unit = "u", source = "mendeleev", check = { value = 158.925, source = "pymatgen" } }
+density = { value = 8230.0, unit = "kg/m3", source = "mendeleev", range = [8219.0, 8230.0], check = { value = 8219.0, source = "pymatgen" } }
+young_modulus = { value = 56.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.26, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 863.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 677.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 182.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 11.1, unit = "W/(m.K)", source = "mendeleev", range = [11.0, 11.1], check = { value = 11.0, source = "pymatgen" } }
+thermal_expansion = { value = 10.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1632.15, unit = "K", source = "mendeleev", range = [1629.0, 1632.15], check = { value = 1629.0, source = "pymatgen" } }
+boiling_point = { value = 3503.15, unit = "K", source = "mendeleev", range = [3503.0, 3503.15], check = { value = 3503.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.15e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 66
+symbol = "Dy"
+id = "dysprosium"
+name_fr = "Dysprosium"
+name_en = "Dysprosium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 162.5, unit = "u", source = "mendeleev", check = { value = 162.5, source = "pymatgen" } }
+density = { value = 8550.0, unit = "kg/m3", source = "mendeleev", range = [8550.0, 8551.0], check = { value = 8551.0, source = "pymatgen" } }
+young_modulus = { value = 61.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.25, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 540.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 500.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 173.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 10.7, unit = "W/(m.K)", source = "mendeleev", range = [10.7, 11.0], check = { value = 11.0, source = "pymatgen" } }
+thermal_expansion = { value = 9.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1685.15, unit = "K", source = "mendeleev", range = [1680.0, 1685.15], check = { value = 1680.0, source = "pymatgen" } }
+boiling_point = { value = 2840.15, unit = "K", source = "mendeleev", range = [2840.0, 2840.15], check = { value = 2840.0, source = "pymatgen" } }
+electrical_resistivity = { value = 9.26e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 67
+symbol = "Ho"
+id = "holmium"
+name_fr = "Holmium"
+name_en = "Holmium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 164.93, unit = "u", source = "mendeleev", range = [164.93, 164.93], check = { value = 164.93, source = "pymatgen" } }
+density = { value = 8800.0, unit = "kg/m3", source = "mendeleev", range = [8795.0, 8800.0], check = { value = 8795.0, source = "pymatgen" } }
+young_modulus = { value = 65.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.23, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 481.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 746.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 165.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 16.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 11.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1745.15, unit = "K", source = "mendeleev", range = [1734.0, 1745.15], check = { value = 1734.0, source = "pymatgen" } }
+boiling_point = { value = 2973.15, unit = "K", source = "mendeleev", range = [2973.15, 2993.0], check = { value = 2993.0, source = "pymatgen" } }
+electrical_resistivity = { value = 8.14e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 68
+symbol = "Er"
+id = "erbium"
+name_fr = "Erbium"
+name_en = "Erbium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 167.259, unit = "u", source = "mendeleev", check = { value = 167.259, source = "pymatgen" } }
+density = { value = 9070.0, unit = "kg/m3", source = "mendeleev", range = [9066.0, 9070.0], check = { value = 9066.0, source = "pymatgen" } }
+young_modulus = { value = 70.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.24, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 589.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 814.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 168.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 15.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 12.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1802.15, unit = "K", source = "mendeleev", range = [1802.0, 1802.15], check = { value = 1802.0, source = "pymatgen" } }
+boiling_point = { value = 3141.15, unit = "K", source = "mendeleev", range = [3141.0, 3141.15], check = { value = 3141.0, source = "pymatgen" } }
+electrical_resistivity = { value = 8.6e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 69
+symbol = "Tm"
+id = "thulium"
+name_fr = "Thulium"
+name_en = "Thulium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 168.934, unit = "u", source = "mendeleev", range = [168.934, 168.934], check = { value = 168.934, source = "pymatgen" } }
+density = { value = 9321.0, unit = "kg/m3", source = "mendeleev", check = { value = 9321.0, source = "pymatgen" } }
+young_modulus = { value = 74.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.21, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 520.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 471.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 160.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 17.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 13.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1818.15, unit = "K", source = "mendeleev", range = [1818.0, 1818.15], check = { value = 1818.0, source = "pymatgen" } }
+boiling_point = { value = 2223.15, unit = "K", source = "mendeleev", range = [2223.0, 2223.15], check = { value = 2223.0, source = "pymatgen" } }
+electrical_resistivity = { value = 6.76e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 70
+symbol = "Yb"
+id = "ytterbium"
+name_fr = "Ytterbium"
+name_en = "Ytterbium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 173.045, unit = "u", source = "mendeleev", range = [173.04, 173.045], check = { value = 173.04, source = "pymatgen" } }
+density = { value = 6900.0, unit = "kg/m3", source = "mendeleev", range = [6570.0, 6900.0], check = { value = 6570.0, source = "pymatgen" } }
+young_modulus = { value = 24.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.21, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 206.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 343.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 155.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 39.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 26.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1097.15, unit = "K", source = "mendeleev", range = [1097.0, 1097.15], check = { value = 1097.0, source = "pymatgen" } }
+boiling_point = { value = 1469.15, unit = "K", source = "mendeleev", range = [1469.0, 1469.15], check = { value = 1469.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.5e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 71
+symbol = "Lu"
+id = "lutetium"
+name_fr = "Lutécium"
+name_en = "Lutetium"
+period = 6
+state = "solid"
+radioactive = false
+atomic_mass = { value = 174.967, unit = "u", source = "mendeleev", range = [174.967, 174.967], check = { value = 174.967, source = "pymatgen" } }
+density = { value = 9840.0, unit = "kg/m3", source = "mendeleev", range = [9840.0, 9841.0], check = { value = 9841.0, source = "pymatgen" } }
+young_modulus = { value = 69.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.26, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 1160.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 893.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 154.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 16.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 9.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1936.15, unit = "K", source = "mendeleev", range = [1925.0, 1936.15], check = { value = 1925.0, source = "pymatgen" } }
+boiling_point = { value = 3675.15, unit = "K", source = "mendeleev", range = [3675.0, 3675.15], check = { value = 3675.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.82e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 72
+symbol = "Hf"
+id = "hafnium"
+name_fr = "Hafnium"
+name_en = "Hafnium"
+period = 6
+group = 4
+state = "solid"
+radioactive = false
+atomic_mass = { value = 178.49, unit = "u", source = "mendeleev", check = { value = 178.49, source = "pymatgen" } }
+density = { value = 13300.0, unit = "kg/m3", source = "mendeleev", range = [13300.0, 13310.0], check = { value = 13310.0, source = "pymatgen" } }
+young_modulus = { value = 78.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.37, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 5.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1760.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1700.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 144.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 23.0, unit = "W/(m.K)", source = "mendeleev", check = { value = 23.0, source = "pymatgen" } }
+thermal_expansion = { value = 5.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2506.15, unit = "K", source = "mendeleev", range = [2506.0, 2506.15], check = { value = 2506.0, source = "pymatgen" } }
+boiling_point = { value = 4873.15, unit = "K", source = "mendeleev", range = [4873.15, 4876.0], check = { value = 4876.0, source = "pymatgen" } }
+electrical_resistivity = { value = 3.31e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 73
+symbol = "Ta"
+id = "tantalum"
+name_fr = "Tantale"
+name_en = "Tantalum"
+period = 6
+group = 5
+state = "solid"
+radioactive = false
+spectrum = "tantalum"
+atomic_mass = { value = 180.948, unit = "u", source = "mendeleev", check = { value = 180.948, source = "pymatgen" } }
+density = { value = 16400.0, unit = "kg/m3", source = "mendeleev", range = [16400.0, 16650.0], check = { value = 16650.0, source = "pymatgen" } }
+young_modulus = { value = 186.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.34, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 873.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 800.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 140.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 57.5, unit = "W/(m.K)", source = "mendeleev", range = [57.0, 57.5], check = { value = 57.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 3290.15, unit = "K", source = "mendeleev", range = [3290.0, 3290.15], check = { value = 3290.0, source = "pymatgen" } }
+boiling_point = { value = 5728.15, unit = "K", source = "mendeleev", range = [5728.15, 5731.0], check = { value = 5731.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.31e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 74
+symbol = "W"
+id = "tungsten"
+name_fr = "Tungstène"
+name_en = "Tungsten"
+period = 6
+group = 6
+state = "solid"
+radioactive = false
+spectrum = "tungsten"
+atomic_mass = { value = 183.84, unit = "u", source = "mendeleev", check = { value = 183.84, source = "pymatgen" } }
+density = { value = 19300.0, unit = "kg/m3", source = "mendeleev", range = [19250.0, 19300.0], check = { value = 19250.0, source = "pymatgen" } }
+young_modulus = { value = 411.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 7.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 3430.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 2570.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 132.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 173.0, unit = "W/(m.K)", source = "mendeleev", range = [170.0, 173.0], check = { value = 170.0, source = "pymatgen" } }
+thermal_expansion = { value = 4.5, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 3687.15, unit = "K", source = "mendeleev", range = [3687.15, 3695.0], check = { value = 3695.0, source = "pymatgen" } }
+boiling_point = { value = 5828.15, unit = "K", source = "mendeleev", range = [5828.0, 5828.15], check = { value = 5828.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.28e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 75
+symbol = "Re"
+id = "rhenium"
+name_fr = "Rhénium"
+name_en = "Rhenium"
+period = 6
+group = 7
+state = "solid"
+radioactive = false
+atomic_mass = { value = 186.207, unit = "u", source = "mendeleev", check = { value = 186.207, source = "pymatgen" } }
+density = { value = 20800.0, unit = "kg/m3", source = "mendeleev", range = [20800.0, 21020.0], check = { value = 21020.0, source = "pymatgen" } }
+young_modulus = { value = 463.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.3, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 7.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 2450.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1320.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 137.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 48.0, unit = "W/(m.K)", source = "mendeleev", check = { value = 48.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 3458.15, unit = "K", source = "mendeleev", range = [3458.15, 3459.0], check = { value = 3459.0, source = "pymatgen" } }
+boiling_point = { value = 5863.15, unit = "K", source = "mendeleev", range = [5863.15, 5869.0], check = { value = 5869.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.93e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 76
+symbol = "Os"
+id = "osmium"
+name_fr = "Osmium"
+name_en = "Osmium"
+period = 6
+group = 8
+state = "solid"
+radioactive = false
+spectrum = "osmium"
+atomic_mass = { value = 190.23, unit = "u", source = "mendeleev", check = { value = 190.23, source = "pymatgen" } }
+density = { value = 22587.2, unit = "kg/m3", source = "mendeleev", range = [22587.2, 22610.0], check = { value = 22610.0, source = "pymatgen" } }
+poisson_ratio = { value = 0.25, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 7.0, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 3920.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 130.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 88.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 5.1, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 3306.15, unit = "K", source = "mendeleev", range = [3306.0, 3306.15], check = { value = 3306.0, source = "pymatgen" } }
+boiling_point = { value = 5281.15, unit = "K", source = "mendeleev", range = [5281.15, 5285.0], check = { value = 5285.0, source = "pymatgen" } }
+electrical_resistivity = { value = 8.12e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 77
+symbol = "Ir"
+id = "iridium"
+name_fr = "Iridium"
+name_en = "Iridium"
+period = 6
+group = 9
+state = "solid"
+radioactive = false
+spectrum = "iridium"
+atomic_mass = { value = 192.217, unit = "u", source = "mendeleev", check = { value = 192.217, source = "pymatgen" } }
+density = { value = 22562.2, unit = "kg/m3", source = "mendeleev", range = [22562.2, 22650.0], check = { value = 22650.0, source = "pymatgen" } }
+young_modulus = { value = 528.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.26, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1760.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1670.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 131.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 147.0, unit = "W/(m.K)", source = "mendeleev", range = [147.0, 150.0], check = { value = 150.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2719.15, unit = "K", source = "mendeleev", range = [2719.15, 2739.0], check = { value = 2739.0, source = "pymatgen" } }
+boiling_point = { value = 4701.15, unit = "K", source = "mendeleev", range = [4701.0, 4701.15], check = { value = 4701.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.71e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 78
+symbol = "Pt"
+id = "platinum"
+name_fr = "Platine"
+name_en = "Platinum"
+period = 6
+group = 10
+state = "solid"
+radioactive = false
+spectrum = "platinum"
+atomic_mass = { value = 195.084, unit = "u", source = "mendeleev", check = { value = 195.084, source = "pymatgen" } }
+density = { value = 21500.0, unit = "kg/m3", source = "mendeleev", range = [21090.0, 21500.0], check = { value = 21090.0, source = "pymatgen" } }
+young_modulus = { value = 168.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.38, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 3.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 549.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 392.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 133.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 71.6, unit = "W/(m.K)", source = "mendeleev", range = [71.6, 72.0], check = { value = 72.0, source = "pymatgen" } }
+thermal_expansion = { value = 8.8, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2041.35, unit = "K", source = "mendeleev", range = [2041.35, 2041.4], check = { value = 2041.4, source = "pymatgen" } }
+boiling_point = { value = 4098.15, unit = "K", source = "mendeleev", range = [4098.0, 4098.15], check = { value = 4098.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.05e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 79
+symbol = "Au"
+id = "gold"
+name_fr = "Or"
+name_en = "Gold"
+period = 6
+group = 11
+state = "solid"
+radioactive = false
+spectrum = "gold"
+atomic_mass = { value = 196.967, unit = "u", source = "mendeleev", check = { value = 196.967, source = "pymatgen" } }
+density = { value = 19300.0, unit = "kg/m3", source = "mendeleev", check = { value = 19300.0, source = "pymatgen" } }
+young_modulus = { value = 78.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.44, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 216.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 129.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 318.0, unit = "W/(m.K)", source = "mendeleev", range = [318.0, 320.0], check = { value = 320.0, source = "pymatgen" } }
+thermal_expansion = { value = 14.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1337.33, unit = "K", source = "mendeleev", check = { value = 1337.33, source = "pymatgen" } }
+boiling_point = { value = 3109.15, unit = "K", source = "mendeleev", range = [3109.15, 3129.0], check = { value = 3129.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.214e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 80
+symbol = "Hg"
+id = "mercury"
+name_fr = "Mercure"
+name_en = "Mercury"
+period = 6
+group = 12
+state = "liquid"
+radioactive = false
+spectrum = "mercury"
+atomic_mass = { value = 200.592, unit = "u", source = "mendeleev", range = [200.59, 200.592], check = { value = 200.59, source = "pymatgen" } }
+density = { value = 13533.6, unit = "kg/m3", source = "mendeleev" }
+hardness_mohs = { value = 1.5, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 140.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 8.3, unit = "W/(m.K)", source = "mendeleev", check = { value = 8.3, source = "pymatgen" } }
+melting_point = { value = 234.321, unit = "K", source = "mendeleev", range = [234.32, 234.321], check = { value = 234.32, source = "pymatgen" } }
+boiling_point = { value = 629.769, unit = "K", source = "mendeleev", range = [629.769, 629.88], check = { value = 629.88, source = "pymatgen" } }
+electrical_resistivity = { value = 9.61e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 81
+symbol = "Tl"
+id = "thallium"
+name_fr = "Thallium"
+name_en = "Thallium"
+period = 6
+group = 13
+state = "solid"
+radioactive = false
+atomic_mass = { value = 204.38, unit = "u", source = "mendeleev", range = [204.38, 204.383], check = { value = 204.383, source = "pymatgen" } }
+density = { value = 11800.0, unit = "kg/m3", source = "mendeleev", range = [11800.0, 11850.0], check = { value = 11850.0, source = "pymatgen" } }
+young_modulus = { value = 8.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.45, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 1.2, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 26.4, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 129.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 46.1, unit = "W/(m.K)", source = "mendeleev", range = [46.0, 46.1], check = { value = 46.0, source = "pymatgen" } }
+thermal_expansion = { value = 29.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 577.15, unit = "K", source = "mendeleev", range = [577.0, 577.15], check = { value = 577.0, source = "pymatgen" } }
+boiling_point = { value = 1746.15, unit = "K", source = "mendeleev", range = [1746.0, 1746.15], check = { value = 1746.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.8e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 82
+symbol = "Pb"
+id = "lead"
+name_fr = "Plomb"
+name_en = "Lead"
+period = 6
+group = 14
+state = "solid"
+radioactive = false
+spectrum = "lead"
+atomic_mass = { value = 207.2, unit = "u", source = "mendeleev", check = { value = 207.2, source = "pymatgen" } }
+density = { value = 11300.0, unit = "kg/m3", source = "mendeleev", range = [11300.0, 11340.0], check = { value = 11340.0, source = "pymatgen" } }
+young_modulus = { value = 16.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.44, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 1.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 38.3, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 130.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 35.3, unit = "W/(m.K)", source = "mendeleev", range = [35.0, 35.3], check = { value = 35.0, source = "pymatgen" } }
+thermal_expansion = { value = 28.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 600.612, unit = "K", source = "mendeleev", range = [600.61, 600.612], check = { value = 600.61, source = "pymatgen" } }
+boiling_point = { value = 2022.15, unit = "K", source = "mendeleev", range = [2022.0, 2022.15], check = { value = 2022.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.08e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 83
+symbol = "Bi"
+id = "bismuth"
+name_fr = "Bismuth"
+name_en = "Bismuth"
+period = 6
+group = 15
+state = "solid"
+radioactive = false
+spectrum = "bismuth"
+atomic_mass = { value = 208.98, unit = "u", source = "mendeleev", check = { value = 208.98, source = "pymatgen" } }
+density = { value = 9790.0, unit = "kg/m3", source = "mendeleev", range = [9780.0, 9790.0], check = { value = 9780.0, source = "pymatgen" } }
+young_modulus = { value = 32.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.33, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.25, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 94.2, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 122.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 7.9, unit = "W/(m.K)", source = "mendeleev", range = [7.9, 8.0], check = { value = 8.0, source = "pymatgen" } }
+thermal_expansion = { value = 13.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 544.552, unit = "K", source = "mendeleev", range = [544.4, 544.552], check = { value = 544.4, source = "pymatgen" } }
+boiling_point = { value = 1837.15, unit = "K", source = "mendeleev", range = [1837.0, 1837.15], check = { value = 1837.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.29e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 84
+symbol = "Po"
+id = "polonium"
+name_fr = "Polonium"
+name_en = "Polonium"
+period = 6
+group = 16
+state = "solid"
+radioactive = true
+atomic_mass = { value = 209.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 9200.0, unit = "kg/m3", source = "mendeleev", range = [9196.0, 9200.0], check = { value = 9196.0, source = "pymatgen" } }
+thermal_conductivity = { value = 20.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 527.15, unit = "K", source = "mendeleev", range = [527.0, 527.15], check = { value = 527.0, source = "pymatgen" } }
+boiling_point = { value = 1235.15, unit = "K", source = "mendeleev", range = [1235.0, 1235.15], check = { value = 1235.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.0e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 85
+symbol = "At"
+id = "astatine"
+name_fr = "Astate"
+name_en = "Astatine"
+period = 6
+group = 17
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 210.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+thermal_conductivity = { value = 2.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 575.15, unit = "K", source = "mendeleev", range = [575.0, 575.15], check = { value = 575.0, source = "pymatgen" } }
+
+[[element]]
+number = 86
+symbol = "Rn"
+id = "radon"
+name_fr = "Radon"
+name_en = "Radon"
+period = 6
+group = 18
+state = "gas"
+radioactive = true
+atomic_mass = { value = 222.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 9.074, unit = "kg/m3", source = "mendeleev" }
+specific_heat = { value = 94.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 0.0036, unit = "W/(m.K)", source = "mendeleev", range = [0.0036, 0.00361], check = { value = 0.00361, source = "pymatgen" } }
+melting_point = { value = 202.15, unit = "K", source = "mendeleev", range = [202.0, 202.15], check = { value = 202.0, source = "pymatgen" } }
+boiling_point = { value = 211.45, unit = "K", source = "mendeleev", range = [211.3, 211.45], check = { value = 211.3, source = "pymatgen" } }
+
+[[element]]
+number = 87
+symbol = "Fr"
+id = "francium"
+name_fr = "Francium"
+name_en = "Francium"
+period = 7
+group = 1
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 223.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+melting_point = { value = 294.15, unit = "K", source = "mendeleev", range = [294.15, 300.0], check = { value = 300.0, source = "pymatgen" } }
+
+[[element]]
+number = 88
+symbol = "Ra"
+id = "radium"
+name_fr = "Radium"
+name_en = "Radium"
+period = 7
+group = 2
+state = "solid"
+radioactive = true
+atomic_mass = { value = 226.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 5000.0, unit = "kg/m3", source = "mendeleev", check = { value = 5000.0, source = "pymatgen" } }
+thermal_conductivity = { value = 19.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 969.15, unit = "K", source = "mendeleev", range = [969.15, 973.0], check = { value = 973.0, source = "pymatgen" } }
+boiling_point = { value = 2010.0, unit = "K", source = "pymatgen" }
+electrical_resistivity = { value = 1.0e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 89
+symbol = "Ac"
+id = "actinium"
+name_fr = "Actinium"
+name_en = "Actinium"
+period = 7
+group = 3
+state = "solid"
+radioactive = true
+atomic_mass = { value = 227.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 10000.0, unit = "kg/m3", source = "mendeleev", range = [10000.0, 10070.0], check = { value = 10070.0, source = "pymatgen" } }
+specific_heat = { value = 120.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 12.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 1323.15, unit = "K", source = "mendeleev", range = [1323.0, 1323.15], check = { value = 1323.0, source = "pymatgen" } }
+boiling_point = { value = 3473.15, unit = "K", source = "mendeleev", range = [3473.15, 3573.0], check = { value = 3573.0, source = "pymatgen" } }
+
+[[element]]
+number = 90
+symbol = "Th"
+id = "thorium"
+name_fr = "Thorium"
+name_en = "Thorium"
+period = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 232.038, unit = "u", source = "mendeleev", range = [232.038, 232.038], check = { value = 232.038, source = "pymatgen" } }
+density = { value = 11700.0, unit = "kg/m3", source = "mendeleev", range = [11700.0, 11724.0], check = { value = 11724.0, source = "pymatgen" } }
+young_modulus = { value = 79.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.27, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 3.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 350.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 400.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 118.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 54.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2023.15, unit = "K", source = "mendeleev", range = [2023.15, 2115.0], note = "sources en désaccord, marge élargie (pymatgen)" }
+boiling_point = { value = 5058.15, unit = "K", source = "mendeleev", range = [5058.15, 5093.0], check = { value = 5093.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.54e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 91
+symbol = "Pa"
+id = "protactinium"
+name_fr = "Protactinium"
+name_en = "Protactinium"
+period = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 231.036, unit = "u", source = "mendeleev", check = { value = 231.036, source = "pymatgen" } }
+density = { value = 15400.0, unit = "kg/m3", source = "mendeleev", range = [15370.0, 15400.0], check = { value = 15370.0, source = "pymatgen" } }
+thermal_conductivity = { value = 47.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 1845.15, unit = "K", source = "mendeleev", range = [1841.0, 1845.15], check = { value = 1841.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.91e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 92
+symbol = "U"
+id = "uranium"
+name_fr = "Uranium"
+name_en = "Uranium"
+period = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 238.029, unit = "u", source = "mendeleev", check = { value = 238.029, source = "pymatgen" } }
+density = { value = 19100.0, unit = "kg/m3", source = "mendeleev", range = [19050.0, 19100.0], check = { value = 19050.0, source = "pymatgen" } }
+young_modulus = { value = 208.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.23, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1960.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 2400.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 116.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 27.5, unit = "W/(m.K)", source = "mendeleev", range = [27.0, 27.5], check = { value = 27.0, source = "pymatgen" } }
+thermal_expansion = { value = 13.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1408.15, unit = "K", source = "mendeleev", range = [1405.3, 1408.15], check = { value = 1405.3, source = "pymatgen" } }
+boiling_point = { value = 4404.15, unit = "K", source = "mendeleev", range = [4200.0, 4404.15], check = { value = 4200.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.8e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 93
+symbol = "Np"
+id = "neptunium"
+name_fr = "Neptunium"
+name_en = "Neptunium"
+period = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 237.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 20200.0, unit = "kg/m3", source = "mendeleev", range = [20200.0, 20450.0], check = { value = 20450.0, source = "pymatgen" } }
+thermal_conductivity = { value = 6.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 917.15, unit = "K", source = "mendeleev", range = [910.0, 917.15], check = { value = 910.0, source = "pymatgen" } }
+boiling_point = { value = 4273.0, unit = "K", source = "pymatgen" }
+electrical_resistivity = { value = 1.22e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 94
+symbol = "Pu"
+id = "plutonium"
+name_fr = "Plutonium"
+name_en = "Plutonium"
+period = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 244.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 19700.0, unit = "kg/m3", source = "mendeleev", range = [19700.0, 19816.0], check = { value = 19816.0, source = "pymatgen" } }
+young_modulus = { value = 96.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.21, unit = "1", source = "pymatgen" }
+thermal_conductivity = { value = 6.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 913.15, unit = "K", source = "mendeleev", range = [912.5, 913.15], check = { value = 912.5, source = "pymatgen" } }
+boiling_point = { value = 3501.15, unit = "K", source = "mendeleev", range = [3501.15, 3503.0], check = { value = 3503.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.5e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 95
+symbol = "Am"
+id = "americium"
+name_fr = "Américium"
+name_en = "Americium"
+period = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 243.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 12000.0, unit = "kg/m3", source = "mendeleev" }
+thermal_conductivity = { value = 10.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 1449.15, unit = "K", source = "mendeleev", range = [1449.0, 1449.15], check = { value = 1449.0, source = "pymatgen" } }
+boiling_point = { value = 2880.0, unit = "K", source = "pymatgen" }
+electrical_resistivity = { value = 6.89e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 96
+symbol = "Cm"
+id = "curium"
+name_fr = "Curium"
+name_en = "Curium"
+period = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 247.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 13510.0, unit = "kg/m3", source = "mendeleev", check = { value = 13510.0, source = "pymatgen" } }
+thermal_conductivity = { value = 8.8, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 1618.15, unit = "K", source = "mendeleev", range = [1613.0, 1618.15], check = { value = 1613.0, source = "pymatgen" } }
+boiling_point = { value = 3383.0, unit = "K", source = "pymatgen" }
+electrical_resistivity = { value = 1.25e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[element]]
+number = 97
+symbol = "Bk"
+id = "berkelium"
+name_fr = "Berkélium"
+name_en = "Berkelium"
+period = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 247.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 14780.0, unit = "kg/m3", source = "mendeleev", check = { value = 14780.0, source = "pymatgen" } }
+thermal_conductivity = { value = 10.0, unit = "W/(m.K)", source = "pymatgen" }
+melting_point = { value = 1259.15, unit = "K", source = "mendeleev", range = [1259.0, 1259.15], check = { value = 1259.0, source = "pymatgen" } }
+
+[[element]]
+number = 98
+symbol = "Cf"
+id = "californium"
+name_fr = "Californium"
+name_en = "Californium"
+period = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 251.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+density = { value = 15100.0, unit = "kg/m3", source = "mendeleev", check = { value = 15100.0, source = "pymatgen" } }
+melting_point = { value = 1173.15, unit = "K", source = "mendeleev", range = [1173.0, 1173.15], check = { value = 1173.0, source = "pymatgen" } }
+
+[[element]]
+number = 99
+symbol = "Es"
+id = "einsteinium"
+name_fr = "Einsteinium"
+name_en = "Einsteinium"
+period = 7
+state = "solid"
+radioactive = true
+atomic_mass = { value = 252.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+melting_point = { value = 1133.15, unit = "K", source = "mendeleev", range = [1133.0, 1133.15], check = { value = 1133.0, source = "pymatgen" } }
+
+[[element]]
+number = 100
+symbol = "Fm"
+id = "fermium"
+name_fr = "Fermium"
+name_en = "Fermium"
+period = 7
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 257.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 101
+symbol = "Md"
+id = "mendelevium"
+name_fr = "Mendélévium"
+name_en = "Mendelevium"
+period = 7
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 258.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 102
+symbol = "No"
+id = "nobelium"
+name_fr = "Nobélium"
+name_en = "Nobelium"
+period = 7
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 259.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 103
+symbol = "Lr"
+id = "lawrencium"
+name_fr = "Lawrencium"
+name_en = "Lawrencium"
+period = 7
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 262.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 104
+symbol = "Rf"
+id = "rutherfordium"
+name_fr = "Rutherfordium"
+name_en = "Rutherfordium"
+period = 7
+group = 4
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 267.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 105
+symbol = "Db"
+id = "dubnium"
+name_fr = "Dubnium"
+name_en = "Dubnium"
+period = 7
+group = 5
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 268.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 106
+symbol = "Sg"
+id = "seaborgium"
+name_fr = "Seaborgium"
+name_en = "Seaborgium"
+period = 7
+group = 6
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 271.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 107
+symbol = "Bh"
+id = "bohrium"
+name_fr = "Bohrium"
+name_en = "Bohrium"
+period = 7
+group = 7
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 274.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 108
+symbol = "Hs"
+id = "hassium"
+name_fr = "Hassium"
+name_en = "Hassium"
+period = 7
+group = 8
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 269.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 109
+symbol = "Mt"
+id = "meitnerium"
+name_fr = "Meitnerium"
+name_en = "Meitnerium"
+period = 7
+group = 9
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 276.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 110
+symbol = "Ds"
+id = "darmstadtium"
+name_fr = "Darmstadtium"
+name_en = "Darmstadtium"
+period = 7
+group = 10
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 281.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 111
+symbol = "Rg"
+id = "roentgenium"
+name_fr = "Roentgenium"
+name_en = "Roentgenium"
+period = 7
+group = 11
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 281.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 112
+symbol = "Cn"
+id = "copernicium"
+name_fr = "Copernicium"
+name_en = "Copernicium"
+period = 7
+group = 12
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 285.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 113
+symbol = "Nh"
+id = "nihonium"
+name_fr = "Nihonium"
+name_en = "Nihonium"
+period = 7
+group = 13
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 286.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 114
+symbol = "Fl"
+id = "flerovium"
+name_fr = "Flérovium"
+name_en = "Flerovium"
+period = 7
+group = 14
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 289.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 115
+symbol = "Mc"
+id = "moscovium"
+name_fr = "Moscovium"
+name_en = "Moscovium"
+period = 7
+group = 15
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 288.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 116
+symbol = "Lv"
+id = "livermorium"
+name_fr = "Livermorium"
+name_en = "Livermorium"
+period = 7
+group = 16
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 293.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 117
+symbol = "Ts"
+id = "tennessine"
+name_fr = "Tennesse"
+name_en = "Tennessine"
+period = 7
+group = 17
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 294.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
+
+[[element]]
+number = 118
+symbol = "Og"
+id = "oganesson"
+name_fr = "Oganesson"
+name_en = "Oganesson"
+period = 7
+group = 18
+state = "unknown"
+radioactive = true
+atomic_mass = { value = 294.0, unit = "u", source = "mendeleev", note = "isotope le plus stable" }
