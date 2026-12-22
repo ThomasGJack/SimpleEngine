@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::color_text::readings;
 use crate::{
     Animator, Billboard, Camera3d, DirectionalLight, EcsError, Light2d, Lighting2d, Model3d,
     MoveLock, Name, Occluder2d, ParallaxLayer, PixelStyle, PointLight, ReflectionProbe,
@@ -450,9 +451,17 @@ impl ComponentRegistry {
     /// [`EcsError::InvalidComponent`] si le JSON ne correspond pas au type.
     pub fn decode(&self, name: &str, raw: &str) -> Result<DecodedComponent, EcsError> {
         let entry = self.entry(name)?;
-        (entry.decode)(raw).map_err(|e| EcsError::InvalidComponent {
-            name: name.to_owned(),
-            message: e.to_string(),
+        (entry.decode)(raw).or_else(|e| {
+            // Fichier écrit à la main, couleurs en toutes lettres.
+            serde_json::from_str(raw)
+                .map(|value| readings(name, &value))
+                .unwrap_or_default()
+                .into_iter()
+                .find_map(|value| (entry.decode)(&value.to_string()).ok())
+                .ok_or_else(|| EcsError::InvalidComponent {
+                    name: name.to_owned(),
+                    message: e.to_string(),
+                })
         })
     }
 
@@ -530,9 +539,15 @@ impl ComponentRegistry {
         value: Value,
     ) -> Result<(), EcsError> {
         let entry = self.entry(name)?;
-        (entry.insert)(entity, value).map_err(|e| EcsError::InvalidComponent {
-            name: name.to_owned(),
-            message: e.to_string(),
+        let readings = readings(name, &value);
+        (entry.insert)(entity, value).or_else(|e| {
+            readings
+                .into_iter()
+                .find_map(|value| (entry.insert)(entity, value).ok())
+                .ok_or_else(|| EcsError::InvalidComponent {
+                    name: name.to_owned(),
+                    message: e.to_string(),
+                })
         })
     }
 }

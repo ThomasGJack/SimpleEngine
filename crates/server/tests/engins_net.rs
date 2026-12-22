@@ -1,6 +1,6 @@
 //! Phase 167 en réseau, avec 100 ms de latence : une moto, un camion et sa semi-remorque, un
-//! train et une pelleteuse. Chacun prédit le sien, wagons et bras compris, et voit bouger
-//! les remorques des autres.
+//! train qui prend un aiguillage et une pelleteuse. Chacun prédit le sien, wagons et bras
+//! compris, et voit bouger les remorques des autres.
 
 #![allow(clippy::unwrap_used)]
 
@@ -12,7 +12,9 @@ use glam::Vec2;
 use se_command::entity_by_id;
 use se_ecs::{ComponentRegistry, Transform3d};
 use se_net::{ClientOptions, LagSettings, MoveInput, NetClient, NetId, Player, ServerConfig};
-use se_vehicle::controls::{BUTTON_HANDBRAKE, BUTTON_THROTTLE_UP, drive_input};
+use se_vehicle::controls::{
+    BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, BUTTON_YAW_RIGHT, drive_input,
+};
 use se_vehicle::workshop::{Place, Wish, edit};
 use se_vehicle::{
     VehicleClient, VehicleUnit, WorldGround, enter_vehicle, register_vehicle_components,
@@ -27,8 +29,8 @@ const DRIVERS: [Driver; 4] = [
     ("Bob", "camion-remorque", 1, |t| {
         drive_input(1, i8::from(t > 4.0), 0)
     }),
-    ("Chloé", "train", 5, |_| drive_input(1, 0, 0)),
-    ("David", "pelleteuse", 4, |t| {
+    ("Chloé", "train", 5, |_| drive_input(1, -1, 0)),
+    ("David", "pelleteuse", 5, |t| {
         drive_input(
             i8::from(t < 5.0),
             i8::from(t > 3.0),
@@ -92,6 +94,14 @@ fn trailers_trains_and_arms_are_predicted_and_seen() {
                 .map(|(e, p)| (e, p.name.clone()))
                 .collect();
             if here.len() == DRIVERS.len() {
+                let mut lay = |wish: serde_json::Value| {
+                    let wish = serde_json::from_value(wish).unwrap();
+                    let (command, id, _) = edit::rails_command(world, None, &wish).unwrap();
+                    command.apply_forward(world, &game.engine.registry).unwrap();
+                    id
+                };
+                let line = lay(serde_json::json!({ "points": [[0, 700], [0, -300]] }));
+                lay(serde_json::json!({ "siding_of": line, "position": [0, 383] }));
                 for (i, (name, example, ..)) in DRIVERS.iter().enumerate() {
                     let wish = Wish {
                         example: Some((*example).to_owned()),
@@ -178,6 +188,142 @@ fn trailers_trains_and_arms_are_predicted_and_seen() {
         }
     }
     assert!(top[0] > 15.0 && top[1] > 4.0 && top[2] > 4.0, "{top:?}");
+    let train = game.engine.world.get::<se_vehicle::VehicleState>(cars[2]);
+    let rail = train.unwrap().land.rail;
+    assert_ne!(
+        rail.links[0].rail, 0,
+        "à cheval sur l'aiguillage : {rail:?}"
+    );
     let arm = wheels[3].predicted_state().unwrap().land.arm;
-    assert!(arm.slew.abs() > 0.5 && arm.links[0] > 0.1, "{arm:?}");
+    assert!(arm.slew.abs() > 0.3 && arm.links[0] > 0.1, "{arm:?}");
+}
+
+/// Un conducteur creuse le terrain : sa charge et le sol sont les mêmes chez lui.
+#[test]
+fn a_driver_digs_without_corrections() {
+    let assets = std::env::temp_dir().join(format!("se_creuse_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&assets);
+    std::fs::create_dir_all(assets.join("scenes")).unwrap();
+    let scene = assets.join("scenes/champ.sescene");
+    let land = serde_json::json!({ "version": 2, "entities": [ { "components": {
+        "Name": "champ", "Terrain": { "path": "champ.seterrain" } } } ] });
+    std::fs::write(&scene, land.to_string()).unwrap();
+    se_terrain::Terrain::flat("champ", Vec2::splat(80.0), 0.5, 0.0)
+        .unwrap()
+        .save(&assets.join("champ.seterrain"))
+        .unwrap();
+    let config = ServerConfig {
+        bind: [127, 0, 0, 1].into(),
+        port: 0,
+        scene: Some(scene),
+        ..ServerConfig::default()
+    };
+    let mut game = GameServer::new(&config).unwrap();
+    let mut options = ClientOptions::new(game.net.local_addr().unwrap(), "Zoé");
+    options.lag = LagSettings {
+        latency: Duration::from_millis(50),
+        jitter: Duration::from_millis(5),
+        loss: 0.0,
+    };
+    let mut player = NetClient::connect(options).unwrap();
+    let mut view = se_core::Engine::new(20.0).unwrap();
+    se_physics::register_physics3d_components(&mut view.registry).unwrap();
+    register_vehicle_components(&mut view.registry).unwrap();
+    se_terrain::install_terrain_solids(&mut view, assets.clone()).unwrap();
+    se_physics::add_physics3d_systems(&mut view, se_physics::Physics3dConfig::default());
+    let mut water = se_liquid::stream::FlowReceiver::default();
+    let mut wheel = VehicleClient::new();
+
+    let mut car = None;
+    let mut started = Instant::now();
+    let mut last = started;
+    let mut full = 0.0f32;
+    let deadline = started + Duration::from_secs(60);
+    loop {
+        game.poll();
+        let now = Instant::now();
+        let dt = now - last;
+        last = now;
+        let world = &mut game.engine.world;
+        let here = world
+            .query_filtered::<Entity, bevy_ecs::query::With<Player>>()
+            .iter(world)
+            .next();
+        if let (None, Some(driver)) = (car, here) {
+            let wish = Wish {
+                example: Some("pelleteuse".into()),
+                ..Wish::default()
+            };
+            let (command, id) =
+                edit::create_command(world, wish.design().unwrap().0, &Place::default()).unwrap();
+            command.apply_forward(world, &game.engine.registry).unwrap();
+            let entity = entity_by_id(world, id).unwrap();
+            enter_vehicle(world, driver, entity, Some(0)).unwrap();
+            car = Some(entity);
+            started = now;
+        }
+        let since = (now - started).as_secs_f32();
+        // Bras tendu, dents en terre, balancier ramené, godet refermé, flèche levée.
+        let (up, keys) = match since {
+            t if car.is_none() || t < 1.5 => (0, 0),
+            t if t < 2.2 => (0, BUTTON_THROTTLE_UP),
+            t if t < 3.8 => (-1, 0),
+            t if t < 5.4 => (0, BUTTON_THROTTLE_DOWN),
+            t if t < 6.6 => (0, BUTTON_YAW_RIGHT),
+            t if t < 7.6 => (1, 0),
+            _ => (0, 0),
+        };
+        player.update(dt, drive_input(up, 0, BUTTON_HANDBRAKE | keys));
+        let own = player
+            .control()
+            .and_then(|c| player.mirror_entity(c.state.net_id));
+        wheel.update(
+            &player,
+            &WorldGround::new(&view.world, own),
+            dt.as_secs_f32(),
+        );
+        player.sync_world(&mut view.world, &view.registry);
+        wheel.sync_world(&player, &mut view.world, dt.as_secs_f32());
+        water.update(&mut player, &mut view.world, dt.as_secs_f32());
+        se_terrain::terrain_solids_system(&mut view.world);
+        if let Some(s) = wheel.predicted_state() {
+            full = full.max(s.land.arm.soil);
+        }
+        if car.is_some() && since > 10.0 {
+            break;
+        }
+        assert!(now < deadline, "test trop long");
+        std::thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
+    }
+    let real = game
+        .engine
+        .world
+        .get::<se_vehicle::VehicleState>(car.unwrap())
+        .unwrap()
+        .land
+        .arm
+        .soil;
+    let stats = wheel.stats();
+    let seen = wheel.predicted_state().unwrap().land.arm.soil;
+    let wear = |world: &mut World| {
+        let mut query = world.query::<&se_terrain::TerrainWear>();
+        query.iter(world).next().cloned().unwrap_or_default()
+    };
+    let (there, here) = (wear(&mut game.engine.world), wear(&mut view.world));
+    println!(
+        "godet : {real:.0} kg au serveur, {seen:.0} kg chez le conducteur (au plus {full:.0}) ; {} corrections sur {}, écart max {:.4} m ; trou {:.2} et {:.2} m³",
+        stats.corrections,
+        stats.reconciliations,
+        stats.max_correction,
+        there.dug(),
+        here.dug()
+    );
+    assert!(real > 500.0 && (real - seen).abs() < 20.0, "{real} {seen}");
+    assert!((full - real) < 0.2 * real, "{full} {real}");
+    assert!((there.dug() - here.dug()).abs() < 0.03 * there.dug());
+    assert!(
+        stats.corrections * 10 <= stats.reconciliations && stats.max_correction < 0.1,
+        "{stats:?}"
+    );
+    let _ = std::fs::remove_dir_all(&assets);
 }

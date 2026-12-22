@@ -70,7 +70,7 @@ pub(crate) fn apply(ctx: &ApiContext<'_>, command: Command) -> mlua::Result<Opti
         .map_err(runtime)
 }
 
-fn display(value: &LuaValue) -> String {
+pub(crate) fn display(value: &LuaValue) -> String {
     match value {
         LuaValue::Nil => "nil".to_owned(),
         LuaValue::Boolean(b) => b.to_string(),
@@ -850,12 +850,12 @@ pub(crate) fn with_api<R>(
         ] {
             log.set(
                 name,
-                scope.create_function(move |_, args: Variadic<LuaValue>| {
+                scope.create_function(move |lua, args: Variadic<LuaValue>| {
                     let text: Vec<String> = args.iter().map(display).collect();
                     let file = ctx.current.borrow().clone();
-                    ctx.logs
-                        .borrow_mut()
-                        .push(level, &file, None, text.join(" "));
+                    let mut logs = ctx.logs.borrow_mut();
+                    crate::print::collect(lua, &mut logs);
+                    logs.push(level, &file, None, text.join(" "));
                     Ok(())
                 })?,
             )?;

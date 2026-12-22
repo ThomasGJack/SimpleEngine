@@ -462,7 +462,7 @@ fn a_weak_hull_implodes() {
     let registry = engine.registry.clone();
     plan.command.apply(&mut engine.world, &registry).unwrap();
     let hull = |y: f32, mm: f32| VolumeRequest {
-        position: Some([0.0, y, 0.0]),
+        position: Some([0.0, f64::from(y), 0.0]),
         size: Some([2.0; 3]),
         shape: Some(se_ecs::GasShape::Sphere),
         mass: Some(5.0),
@@ -654,6 +654,56 @@ fn a_blast_breaks_windows_far_away_and_walls_close_by() {
     assert_eq!(blast(50.0)[..2], [10, 12]);
 }
 
+/// La même charge pousse un mur porteur dans son équilibre (phase 160) : il tombe sous 20 kg de
+/// TNT à 5 m, pas sous 50 g.
+#[test]
+fn a_blast_topples_a_bearing_wall() {
+    for (tnt, falls) in [(0.05, false), (20.0, true)] {
+        let mut engine = Engine::new(20.0).unwrap();
+        se_physics::register_physics3d_components(&mut engine.registry).unwrap();
+        se_destruction::register_destruction_components(&mut engine.registry).unwrap();
+        se_liquid::install_liquids(&mut engine);
+        install_gas(&mut engine);
+        se_destruction::install_physics_with_destruction(&mut engine, Physics3dConfig::default());
+        engine.world.init_resource::<Signals>();
+        engine.world.spawn(Environment::default());
+        engine.world.spawn((
+            EntityId(900),
+            Transform3d::from_xyz(0.0, -0.5, 0.0),
+            se_physics::Collider3d::new(se_physics::ColliderShape3d::Box {
+                half_extents: Vec3::new(30.0, 0.5, 30.0),
+            }),
+        ));
+        let wall = se_destruction::structure::build::StructureRequest {
+            kind: Some(se_destruction::structure::build::StructureKind::Wall),
+            ..Default::default()
+        };
+        let registry = engine.registry.clone();
+        let made = se_destruction::structure::build::structure_command(
+            &mut engine.world,
+            &registry,
+            &wall,
+        )
+        .unwrap();
+        made.plan
+            .command
+            .apply(&mut engine.world, &registry)
+            .unwrap();
+        engine.run_ticks(5);
+        let request = BlastRequest {
+            position: Some([0.0, 1.0, 5.0]),
+            tnt: Some(tnt),
+            ..BlastRequest::default()
+        };
+        let plan = blast_command(&mut engine.world, request);
+        run(&mut engine, plan);
+        engine.run_ticks(20);
+        let wall = se_command::entity_by_id(&mut engine.world, made.plan.id).unwrap();
+        let stands = se_destruction::structure::bearing(&engine.world, wall);
+        assert_eq!(!stands, falls, "{tnt} kg de TNT");
+    }
+}
+
 /// Un fût d'acier de 200 L tient plusieurs bars à l'intérieur, mais s'écrase quand on y fait le
 /// vide ; une bouteille épaisse, non.
 #[test]
@@ -680,7 +730,7 @@ fn a_thin_drum_collapses_under_vacuum() {
 fn a_propane_bottle_in_a_fire_heats_up_then_bursts() {
     let mut engine = scene();
     let bottle = |x: f32| VolumeRequest {
-        position: Some([x, 1.0, 0.0]),
+        position: Some([f64::from(x), 1.0, 0.0]),
         gas: Some("propane".into()),
         mass: Some(5.0),
         shell: Some(ShellRequest {

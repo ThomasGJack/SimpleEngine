@@ -15,7 +15,8 @@ use crate::controls::{
 };
 use crate::flight::{Air, WingAir};
 use crate::ground::Ground;
-use crate::land::arm::MAX_LINKS;
+use crate::land::arm::{Arm, MAX_LINKS, Resistance};
+use crate::land::dig::{self, Earth, ToolShape};
 use crate::land::tracks::{ROLLERS, Track, belt_step, belts, contact, shear};
 use crate::land::trailer::{Convoy, Pull};
 use crate::params::VehicleKind;
@@ -537,12 +538,32 @@ struct Spot {
     grip: f32,
 }
 
+/// Bras pendant un pas, dans le repère du centre de gravité.
+struct Hung<'a> {
+    arm: &'a Arm,
+    /// Poids mobiles, voir [`Arm::weights`].
+    weights: Vec<(Vec3, Vec3, f32)>,
+    tip: Vec3,
+    /// Charge au bout (kg).
+    payload: f32,
+    /// Milieu du godet.
+    bucket: Vec3,
+    /// Terre soulevée (kg).
+    soil: f32,
+    /// Sens où l'outil se remplit (monde).
+    bite: Vec3,
+}
+
 struct Road {
     normal: Vec3,
     /// Sol sous les galets de chaque chenille.
     tracks: Vec<[Spot; ROLLERS]>,
     /// Sol sous le bout du bras (m).
     tip: f32,
+    /// Profondeur du bout du bras sous ce sol (m), négative au-dessus.
+    deep: f32,
+    /// Ce sol, s'il se creuse.
+    earth: Option<&'static Earth>,
     wheels: Vec<Spot>,
     floor: Spot,
     /// Hauteur du sol sous le véhicule, même en vol.
@@ -777,7 +798,14 @@ pub fn step(
             n.throttle = 0.0;
         }
     }
-    let lowest = body.at.y - m.rest() - m.cg.y - road.below;
+    let mut lowest = body.at.y - m.rest() - m.cg.y - road.below;
+    // Posé dans la scène en partie sous le sol : remis dessus, au lieu d'être catapulté par ses
+    // ressorts. Un véhicule qui a déjà roulé touche le sol ou bouge.
+    let placed = !s.has(FLAG_GROUNDED) && body.velocity == Vec3::ZERO && body.spin == Vec3::ZERO;
+    if placed && lowest < -0.1 && matches!(built.family, VehicleKind::Car | VehicleKind::Moto) {
+        body.at.y -= lowest;
+        lowest = 0.0;
+    }
     let view = View {
         rotation: body.rotation,
         velocity: body.velocity,
@@ -828,8 +856,15 @@ pub fn step(
             o.brake = 1.0;
         }
         let down = body.rotation.inverse() * Vec3::NEG_Y;
+        let held = match (arm.digger, road.earth) {
+            (Some(tool), Some(soil)) if road.deep > 0.0 => Resistance {
+                cut: tool.cut_force(soil, road.deep),
+                sink: tool.bearing(soil, road.deep),
+            },
+            _ => Resistance::default(),
+        };
         if power > 0.0 {
-            n.land.arm = arm.step(&s.land.arm, &ask, down, dt);
+            n.land.arm = arm.step(&s.land.arm, &ask, down, held, dt);
         }
     }
     let track = m.elements.iter().find_map(|(at, _, e)| match e {
@@ -956,12 +991,23 @@ pub fn step(
     let hung = built.land.arm.as_ref().map(|arm| {
         let now = &n.land.arm;
         let tip = arm.tip(now).unwrap_or_default() - m.cg;
-        (arm.weights(now), tip, now.payload)
+        let weights = arm.weights(now);
+        let bucket = weights.last().map_or(tip, |w| w.1 - m.cg);
+        Hung {
+            arm,
+            weights,
+            tip,
+            payload: now.payload,
+            bucket,
+            soil: arm.lifted(now),
+            bite: body.rotation * arm.bite(now),
+        }
     });
     let carried = m.balloon().map_or(0.0, |(_, b)| {
         b.hot.carried_air(m.balloon_heat(b, &flight), &air)
     });
-    let whole = mass + water_mass + flooded + carried + hung.as_ref().map_or(0.0, |h| h.2);
+    let whole =
+        mass + water_mass + flooded + carried + hung.as_ref().map_or(0.0, |h| h.payload + h.soil);
     let scale = whole / m.mass;
 
     // Braquage : la vitesse de virage que les pneus tiennent, corrigée par l'écart mesuré.
@@ -1035,7 +1081,16 @@ pub fn step(
         if flooded > 0.0 {
             m.bilge(&state.water, down, &mut loads);
         }
-        if let Some((weights, tip, payload)) = &hung {
+        if let Some(Hung {
+            arm,
+            weights,
+            tip,
+            payload,
+            bucket,
+            soil,
+            bite,
+        }) = &hung
+        {
             // La masse comprend déjà le bras au repos : seul son déplacement compte.
             for (rest, now, weight) in weights {
                 let pull = down * (weight * GRAVITY);
@@ -1043,14 +1098,41 @@ pub fn step(
                 loads.push(*rest - m.cg, -pull);
             }
             loads.push(*tip, down * (payload * GRAVITY));
+            loads.push(*bucket, down * (soil * GRAVITY));
             // Le bout du bras posé au sol porte une partie de l'engin.
             let place = body.at + body.rotation * *tip;
             let deep = road.tip - place.y;
-            if deep > 0.0 {
-                let v = body.velocity + body.rotation * body.spin.cross(*tip);
-                let press = m.mass * (120.0 * deep - 6.0 * v.y).clamp(0.0, 0.8 * GRAVITY);
-                let flat = Vec3::new(v.x, 0.0, v.z);
-                let rub = flat * (-0.5 * press / flat.length().max(0.2));
+            let v = body.velocity + body.rotation * body.spin.cross(*tip);
+            let flat = Vec3::new(v.x, 0.0, v.z);
+            let bearing = |deep: f32| m.mass * (120.0 * deep - 6.0 * v.y).clamp(0.0, 0.8 * GRAVITY);
+            let bites = flat.dot(*bite) > 0.0;
+            // Tas poussé par une lame, posé sur le sol.
+            let heap = match arm.digger {
+                Some(t) if t.shape == ToolShape::Blade && bites && deep > -0.5 => {
+                    0.6 * n.land.arm.soil * GRAVITY
+                }
+                _ => 0.0,
+            };
+            if deep > 0.0 || heap > 0.0 {
+                let (press, hold) = match (arm.digger, road.earth) {
+                    _ if deep <= 0.0 => (0.0, 0.0),
+                    (Some(tool), Some(soil)) => {
+                        // Les dents entrent dans la terre ; le dos de l'outil, non.
+                        let whole = bearing(deep - 0.9 * tool.height);
+                        // En avançant, le tranchant s'enfonce bien plus facilement.
+                        let slice = 1.0 - 0.7 * (flat.dot(*bite) / 0.3).clamp(0.0, 1.0);
+                        let hard = slice * tool.bearing(soil, deep);
+                        let press = bearing(deep).min(hard).max(whole);
+                        let cut = if bites {
+                            tool.cut_force(soil, deep)
+                        } else {
+                            0.0
+                        };
+                        (press, cut.max(0.5 * press))
+                    }
+                    _ => (bearing(deep), 0.5 * bearing(deep)),
+                };
+                let rub = flat * (-(hold + heap) / flat.length().max(0.2));
                 loads.push(*tip, body.rotation.inverse() * (Vec3::Y * press + rub));
             }
         }
@@ -1166,6 +1248,19 @@ pub fn step(
     let origin = body.rotation * m.cg;
     n.position = body.at - origin;
     n.velocity = body.velocity - (body.rotation * body.spin).cross(origin);
+    if let Some(arm) = built.land.arm.as_ref().filter(|a| a.digger.is_some()) {
+        let from = dig::Pose {
+            at: s.position,
+            rotation,
+            arm: &s.land.arm,
+        };
+        let to = dig::Pose {
+            at: n.position,
+            rotation: body.rotation,
+            arm: &n.land.arm,
+        };
+        n.land.arm.soil = arm.haul(from, to, road.tip, road.earth, dt);
+    }
     n.yaw_rate = (body.rotation * body.spin).y;
     n.speed = -(body.rotation.inverse() * n.velocity).z;
     n.sink = -n.velocity.y;
@@ -1240,6 +1335,8 @@ fn survey(
             normal: Vec3::Y,
             tracks: Vec::new(),
             tip: f32::MIN,
+            deep: f32::MIN,
+            earth: None,
             wheels: Vec::new(),
             floor: Spot {
                 height: f32::MIN / 2.0,
@@ -1247,6 +1344,15 @@ fn survey(
             },
             below: floor.height,
         };
+    }
+    let place = tip.map(|tip| body.at + body.rotation * tip);
+    let mut under = place.map_or(f32::MIN, |p| ground.height(p.x, p.z));
+    let mut earth = None;
+    if let Some((soil, top)) = place
+        .filter(|p| under - p.y > -1.0)
+        .and_then(|p| ground.earth(p.with_y(under)))
+    {
+        (under, earth) = (top, Some(soil));
     }
     Road {
         normal: ground.normal(body.at.x, body.at.z),
@@ -1272,10 +1378,9 @@ fn survey(
                 _ => None,
             })
             .collect(),
-        tip: tip.map_or(f32::MIN, |tip| {
-            let place = body.at + body.rotation * tip;
-            ground.height(place.x, place.z)
-        }),
+        tip: under,
+        deep: place.map_or(f32::MIN, |p| under - p.y),
+        earth,
         wheels: m
             .elements
             .iter()

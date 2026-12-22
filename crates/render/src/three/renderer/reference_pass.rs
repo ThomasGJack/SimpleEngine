@@ -54,6 +54,7 @@ impl Renderer3d {
                     approximate: true,
                     lamp: false,
                     radius: 0.0,
+                    center: Vec3::ZERO,
                 });
                 continue;
             }
@@ -69,7 +70,9 @@ impl Renderer3d {
                     placed.mesh, placed.model
                 ));
             };
+            let middle = (model.bounds.0 + model.bounds.1) * 0.5;
             list.push(SceneInstance {
+                center: placed.transform.transform_point3(middle),
                 mesh: SceneMesh {
                     key: (placed.model, placed.mesh),
                     vertices: &mesh.vertices,

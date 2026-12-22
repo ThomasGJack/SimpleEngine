@@ -7,16 +7,20 @@
 use std::path::Path;
 
 use bevy_ecs::world::World;
-use se_core::{Tick, scene_entities, scene_of_entities};
+use se_core::{Tick, scene_entities, scene_with_ids};
 use se_ecs::ComponentRegistry;
+use se_ecs::{EntityId, IdAllocator};
 
-use crate::{NetError, Player, Replicated};
+use crate::{NetError, Player, Replicated, WorldIds};
 
 /// Nom du fichier de l'instantané dans le dossier de sauvegarde.
 pub const WORLD_SAVE_FILE: &str = "world.sescene";
 /// Tick du monde au moment de l'instantané (nombre seul). À part de la scène : un moteur plus
 /// ancien relit la même sauvegarde, et une sauvegarde plus ancienne se relit sans lui.
 const TICK_FILE: &str = "world.tick";
+/// Identifiants d'entité déjà donnés, voir [`crate::world_ids`]. Une sauvegarde sans ce fichier
+/// se relit avec des identifiants neufs.
+const IDS_FILE: &str = "world.ids";
 
 fn io(path: &Path, e: &impl std::fmt::Display) -> NetError {
     NetError::Config {
@@ -38,10 +42,15 @@ pub fn save_world_snapshot(
 ) -> Result<usize, NetError> {
     std::fs::create_dir_all(dir).map_err(|e| io(dir, &e))?;
     let path = dir.join(WORLD_SAVE_FILE);
+    // Chaque entité garde son identifiant, et ce qui appartient à un joueur reste à lui.
+    se_ecs::assign_ids(world, registry);
+    let ids_path = dir.join(IDS_FILE);
+    let ids = WorldIds::save(world);
+    se_core::write_atomic(&ids_path, ids).map_err(|e| io(&ids_path, &e))?;
     let mut entities = scene_entities(world, registry);
     entities.retain(|e| world.get::<Player>(*e).is_none());
     let count = entities.len();
-    let scene = scene_of_entities(world, registry, &entities).map_err(|e| io(&path, &e))?;
+    let scene = scene_with_ids(world, registry, &entities).map_err(|e| io(&path, &e))?;
     let text = serde_json::to_string_pretty(&scene).map_err(|e| io(&path, &e))?;
     // Des composants (animations, souvenirs) et des scripts notent un numéro de tick : le monde
     // relu doit reprendre au même.
@@ -72,7 +81,20 @@ pub fn load_world_snapshot(
     }
     let before: std::collections::HashSet<_> =
         scene_entities(world, registry).into_iter().collect();
-    let count = se_core::load_scene(world, registry, &path).map_err(|e| io(&path, &e))?;
+    let next = std::fs::read_to_string(dir.join(IDS_FILE))
+        .ok()
+        .and_then(|text| WorldIds::resume(world, &text));
+    let count = match next {
+        Some(next) => {
+            let count = se_core::load_scene_with_ids(world, registry, &path, next);
+            world
+                .get_resource_or_insert_with(IdAllocator::default)
+                .reserve(EntityId(next.saturating_sub(1)));
+            count
+        }
+        None => se_core::load_scene(world, registry, &path),
+    }
+    .map_err(|e| io(&path, &e))?;
     for entity in scene_entities(world, registry) {
         if !before.contains(&entity) {
             world.entity_mut(entity).insert(Replicated);

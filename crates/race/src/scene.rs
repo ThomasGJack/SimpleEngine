@@ -6,7 +6,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec2};
+use glam::{DVec3, Quat, Vec2, Vec3};
 use se_command::{Command, EntityId};
 use se_ecs::{SerializedComponents, Transform3d};
 use se_gen::write_glb;
@@ -20,7 +20,7 @@ use crate::props::{LAMP_BULB, LAMP_LIT, place_props, prop_model};
 use crate::settings::{CarSpec, CarStyle, Handling, RaceGame, TrackPoint};
 use crate::sim::{grid_place, lap_length, start_line, state_at};
 use crate::state::{PieceKind, RaceCar, RacePiece};
-use crate::track::{Node, Track};
+use crate::track::{Node, Track, origin_of};
 
 /// Dossier des modèles produits, dans les assets.
 pub const MODEL_DIR: &str = "models/race";
@@ -60,7 +60,7 @@ pub fn track_points(world: &mut World) -> Vec<(Option<EntityId>, TrackPoint, Tra
 #[must_use]
 pub fn node_of(game: &RaceGame, point: &TrackPoint, transform: &Transform3d) -> Node {
     Node {
-        position: transform.translation,
+        position: transform.position(),
         width: point.width.unwrap_or(game.width),
         bank: point.bank.map(f32::to_radians),
     }
@@ -87,13 +87,17 @@ pub fn read_track(world: &mut World) -> Option<SceneTrack> {
         .map(|(_, p, t)| node_of(&game, p, t))
         .collect();
     let nodes = course_nodes(&game, &nodes);
+    let origin = origin_of(&nodes);
     let mut obstacles: Vec<Obstacle> = world
         .query::<(&RacePiece, &Transform3d)>()
         .iter(world)
         .filter(|(p, _)| p.solid > 0.0)
-        .map(|(p, t)| Obstacle {
-            center: Vec2::new(t.translation.x, t.translation.z),
-            radius: p.solid,
+        .map(|(p, t)| {
+            let at = t.seen_from(origin).translation;
+            Obstacle {
+                center: Vec2::new(at.x, at.z),
+                radius: p.solid,
+            }
         })
         .collect();
     let key = |o: &Obstacle| (o.center.x.to_bits(), o.center.y.to_bits());
@@ -113,14 +117,16 @@ pub fn read_track(world: &mut World) -> Option<SceneTrack> {
 
 /// Tout ce qui change la route, le relief ou le décor.
 fn road_digest_value(game: &RaceGame, nodes: &[Node]) -> u64 {
-    let nodes: Vec<[f32; 5]> = course_nodes(game, nodes)
+    let nodes = course_nodes(game, nodes);
+    let origin = origin_of(&nodes);
+    let nodes: Vec<[f32; 5]> = nodes
         .iter()
         .map(|n| {
-            let p = n.position;
+            let p = (n.position - origin).as_vec3();
             [p.x, p.y, p.z, n.width, n.bank.unwrap_or(-9.0)]
         })
         .collect();
-    let text = json!([
+    let mut text = json!([
         6, // à augmenter quand les modèles changent
         game.closed,
         game.on_water(),
@@ -135,6 +141,10 @@ fn road_digest_value(game: &RaceGame, nodes: &[Node]) -> u64 {
         nodes,
     ])
     .to_string();
+    if origin != DVec3::ZERO {
+        // La même route ailleurs dans le monde est une autre route.
+        text.push_str(&format!("{} {}", origin.x, origin.z));
+    }
     hash(text.as_bytes())
 }
 
@@ -188,11 +198,13 @@ pub fn ground_on(track: Track, game: &RaceGame) -> RaceGround {
 #[must_use]
 pub fn build_road(game: &RaceGame, nodes: &[Node], ground: &RaceGround) -> Built {
     let digest = road_digest(game, nodes);
+    // Les modèles et le décor se mesurent depuis l'origine de la route.
+    let origin = ground.track.origin;
     let mut out = Built::default();
     let mut piece = |name: &str, kind: PieceKind, model: String, digest: String| {
         out.entities.push(components(json!({
             "Name": name,
-            "Transform3d": { "translation": [0.0, 0.0, 0.0] },
+            "Transform3d": { "translation": origin.to_array() },
             "Model3d": { "model": model },
             "RacePiece": RacePiece { kind, solid: 0.0, digest },
         })));
@@ -218,7 +230,7 @@ pub fn build_road(game: &RaceGame, nodes: &[Node], ground: &RaceGround) -> Built
         let waves = if ground.water { 0.15 } else { 0.35 };
         out.entities.push(components(json!({
             "Name": if sea.is_some() { "Mer" } else { "Lac" },
-            "Transform3d": { "translation": [center.x, level, center.y] },
+            "Transform3d": { "translation": (origin + Vec3::new(center.x, level, center.y).as_dvec3()).to_array() },
             "Water": { "kind": "ocean", "size": size, "wave_height": waves, "color": [0.01, 0.11, 0.15] },
             "RacePiece": RacePiece { kind: PieceKind::Mer, ..RacePiece::default() },
         })));
@@ -234,13 +246,14 @@ pub fn build_road(game: &RaceGame, nodes: &[Node], ground: &RaceGround) -> Built
         }
     }
     let round = |v: f32| (v * 1000.0).round() / 1000.0;
+    let place = |p: Vec3| (origin + Vec3::from(p.to_array().map(round)).as_dvec3()).to_array();
     for p in props {
         if p.model == LAMP_LIT {
             // Sous l'ampoule, au bout du bras (vers +X du modèle).
             let bulb = p.position + Quat::from_rotation_y(p.yaw) * LAMP_BULB;
             out.entities.push(components(json!({
                 "Name": "Lumière",
-                "Transform3d": { "translation": bulb.to_array().map(round) },
+                "Transform3d": { "translation": place(bulb) },
                 "PointLight": { "color": [1.0, 0.8, 0.55], "intensity": 60.0, "range": 34.0, "shadows": false },
                 "RacePiece": RacePiece { kind: PieceKind::Decor, solid: 0.0, digest: String::new() },
             })));
@@ -248,7 +261,7 @@ pub fn build_road(game: &RaceGame, nodes: &[Node], ground: &RaceGround) -> Built
         out.entities.push(components(json!({
             "Name": p.model,
             "Transform3d": {
-                "translation": p.position.to_array().map(round),
+                "translation": place(p.position),
                 "rotation": [0.0, round(p.yaw.to_degrees()), 0.0],
                 "scale": p.scale.to_array().map(round),
             },

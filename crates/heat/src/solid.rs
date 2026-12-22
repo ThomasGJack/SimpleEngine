@@ -113,6 +113,7 @@ pub fn start(grid: &Grid, thermal: &Thermal, kelvin: f64, soaked: bool) -> HeatS
     let n = grid.len();
     let water = thermal.moisture + if soaked { 5.0 * thermal.moisture } else { 0.0 };
     HeatState {
+        material: thermal.id.clone(),
         cells: grid.cells.map(|c| c as u16),
         enthalpy: vec![thermal.enthalpy(kelvin); n],
         skin: vec![0.0; grid.sides().count()],

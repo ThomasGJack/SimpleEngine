@@ -12,7 +12,7 @@
 //! facultative après `@` (`accent@0.16`). Dimensions : nombre (unités virtuelles, écran de 1280 × 720)
 //! ou pourcentage (`"50%"`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -54,6 +54,13 @@ pub struct ScreenDoc {
     /// Écran dessiné par-dessus le précédent (pause sur le HUD) au lieu de le remplacer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overlay: bool,
+    /// Affichage de jeu (score, vie, boutons à toucher) : ses boutons se cliquent, mais le
+    /// clavier et la manette restent au jeu.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hud: bool,
+    /// Le jeu solo s'arrête tant que cet écran est ouvert (menu de pause).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pause: bool,
     /// Apparition et disparition : `fade` (défaut), `none`, `slide_up`, `slide_down`,
     /// `slide_left`, `slide_right`, `zoom`, ou `{ "kind": …, "seconds": … }`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -155,6 +162,7 @@ pub struct Node {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
     /// Liaison ECS d'une barre ou d'un texte : `<Nom de l'entité>.<Composant>.<champ>` (ex. `Joueur.Data.health`).
+    /// Dans un texte, la valeur remplace `{}` (« Vies : {} »), ou tout le texte s'il n'en a pas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bind: Option<String>,
     /// Maximum lié (barre), même syntaxe que `bind`.
@@ -287,6 +295,7 @@ impl ScreenDoc {
     /// # Errors
     /// [`UiError::Screen`].
     pub fn parse(text: &str, origin: &str) -> Result<Self, UiError> {
+        let text = text.trim_start_matches('\u{feff}');
         let doc: Self = serde_json::from_str(text).map_err(|e| UiError::Screen {
             path: origin.to_owned(),
             reason: format!(
@@ -636,6 +645,8 @@ impl Node {
 pub struct Bindings {
     /// (widget, valeur liée, maximum lié).
     pub entries: Vec<(WidgetId, String, Option<String>)>,
+    /// Textes à trous : la valeur liée remplace `{}` (« Pains : {} »).
+    pub templates: HashMap<WidgetId, String>,
     /// Cartes à remplir avec le monde.
     pub maps: Vec<(WidgetId, MapSource)>,
 }
@@ -684,7 +695,8 @@ pub fn build_screen(
         .as_deref()
         .and_then(|k| b.ui.find(k))
         .or_else(|| b.ui.focusables().first().copied());
-    b.ui.set_focus(focus);
+    // Un affichage de jeu n'a pas de bouton choisi d'avance : le clavier reste au jeu.
+    b.ui.set_focus(focus.filter(|_| !doc.hud));
     Ok(b.bindings)
 }
 
@@ -730,6 +742,11 @@ impl Builder<'_> {
             self.bindings
                 .entries
                 .push((w, bind.clone(), node.bind_max.clone()));
+            if let Some(text) = self.translated(node.text.as_ref())
+                && text.contains("{}")
+            {
+                self.bindings.templates.insert(w, text);
+            }
         }
     }
 
@@ -794,7 +811,10 @@ impl Builder<'_> {
                     style.text_size = size;
                     style.padding.1 = (size * 0.8).max(6.0);
                 }
-                if node.justify.as_deref() == Some("center") {
+                if [&node.justify, &node.align]
+                    .iter()
+                    .any(|v| v.as_deref() == Some("center"))
+                {
                     style.align_left = false;
                 }
                 let b = self.ui.button(parent, text, style);

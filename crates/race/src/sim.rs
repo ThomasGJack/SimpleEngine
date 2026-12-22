@@ -238,7 +238,7 @@ pub fn test_drive(ground: &RaceGround, params: &VehicleParams, skill: f32, laps:
     let driver = Driver::new(skill);
     let (s, lateral) = grid_place(track, 0);
     let mut state = state_at(ground, params, s, lateral);
-    let mut last = track.project(Vec2::new(state.position.x, state.position.z));
+    let mut last = track.locate(state.exact());
     let mut travelled = track.advance(start_line(track), last.s);
     let start = travelled;
     let lap = lap_length(track);
@@ -251,7 +251,7 @@ pub fn test_drive(ground: &RaceGround, params: &VehicleParams, skill: f32, laps:
     for tick in 1..=limit {
         let input = drive(track, &last, &car, &state, &driver, &[], &mut debt, DT);
         state = step(params, &state, input, ground, DT);
-        let now = track.project(Vec2::new(state.position.x, state.position.z));
+        let now = track.locate(state.exact());
         travelled += track.advance(last.s, now.s);
         last = now;
         time = tick as f32 * DT;

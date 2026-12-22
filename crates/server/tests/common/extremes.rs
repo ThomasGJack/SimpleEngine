@@ -362,7 +362,12 @@ fn load(engine: &mut Engine, components: &Components) -> Result<(), String> {
 /// Essaie toutes les valeurs dans tous les nombres. `SE_EXTREMES_COMPOSANT=<nom>` limite à un
 /// composant, `SE_EXTREMES_TICKS=40` joue chaque cas plus longtemps, `SE_EXTREMES_VERBEUX=1`
 /// écrit chaque cas avant de l'essayer.
-pub fn check(mut target: impl Target) {
+pub fn check(target: impl Target) {
+    check_part(target, 0, 1);
+}
+
+/// Un champ sur `parts`, à partir du `part`-ième : les parties se jouent en même temps.
+pub fn check_part(mut target: impl Target, part: usize, parts: usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let only = std::env::var("SE_EXTREMES_COMPOSANT").ok();
     let ticks = std::env::var("SE_EXTREMES_TICKS")
@@ -388,6 +393,9 @@ pub fn check(mut target: impl Target) {
             for path in paths {
                 // Un même champ n'est essayé que dans la première entité qui le porte.
                 if !tried.insert(format!("{component}{kind}{path}")) {
+                    continue;
+                }
+                if tried.len() % parts != part {
                     continue;
                 }
                 let whole = value
@@ -444,7 +452,7 @@ pub fn check(mut target: impl Target) {
     }
     eprintln!("{cases} cas, dont {accepted} scènes acceptées");
     assert!(
-        only.is_some() || accepted > 1000,
+        only.is_some() || accepted > 1000 / parts as u32,
         "{accepted} scènes acceptées seulement"
     );
     assert!(

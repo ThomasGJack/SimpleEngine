@@ -40,6 +40,7 @@ pub mod paint;
 pub mod params;
 pub mod physics;
 pub mod real;
+pub mod road;
 pub mod seats;
 pub mod solid;
 pub mod sonar;
@@ -73,6 +74,7 @@ pub use params::{
 };
 pub use physics::{GRAVITY, initial_state, resting_height, step};
 pub use real::{CarState, PRESETS, RealCarParams};
+pub use road::road_weather;
 pub use seats::{
     ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, ensure_id, enter_vehicle, entity_of,
     exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
@@ -85,6 +87,6 @@ pub use state::{
 pub use surface::{Surface, SurfaceGrip};
 pub use systems::{
     REPLICATED_COMPONENTS, add_replication, apply_step, install, install_server, place_passengers,
-    replicate_vehicles, road_weather, vehicle_step_system,
+    replicate_vehicles, vehicle_step_system,
 };
 pub use workshop::{Design, PartKind};

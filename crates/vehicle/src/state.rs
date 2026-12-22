@@ -155,8 +155,8 @@ impl Default for MachineState {
 const HAS_CAR: u32 = 1;
 const HAS_MACHINE: u32 = 2;
 const HAS_FLIGHT: u32 = 4;
-const HAS_LAND: u32 = 8;
-const HAS_FINE: u32 = 16;
+const HAS_FINE: u32 = 8;
+const HAS_LAND: u32 = 16;
 
 impl MachineState {
     fn is_new(&self) -> bool {
@@ -460,8 +460,8 @@ impl VehicleState {
         let follows = u32::from(car) * HAS_CAR
             + u32::from(machine) * HAS_MACHINE
             + u32::from(flight) * HAS_FLIGHT
-            + u32::from(land) * HAS_LAND
-            + u32::from(far) * HAS_FINE;
+            + u32::from(far) * HAS_FINE
+            + u32::from(land) * HAS_LAND;
         for f in floats {
             out.extend_from_slice(&f.to_le_bytes());
         }
@@ -536,7 +536,7 @@ impl VehicleState {
         } else {
             LandState::default()
         };
-        if !rest.is_empty() || follows > HAS_CAR + HAS_MACHINE + HAS_FLIGHT + HAS_LAND + HAS_FINE {
+        if !rest.is_empty() || follows > HAS_CAR + HAS_MACHINE + HAS_FLIGHT + HAS_FINE + HAS_LAND {
             return None;
         }
         let f = |i: usize| read(bytes, i);

@@ -4,8 +4,12 @@
 //! le nom figure ici sont envoyés. `Transform` voyage dans les instantanés binaires (chaque
 //! tick), les autres en JSON fiable à l'apparition puis à chaque modification.
 
+#[cfg(feature = "native")]
+use bevy_ecs::change_detection::Tick;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
+#[cfg(feature = "native")]
+use se_ecs::ComponentWatch;
 use se_ecs::{ComponentRegistry, PARENT, SerializedComponents};
 
 use crate::{NetError, NetId};
@@ -30,6 +34,10 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("AnimGraph", "blending"),
     ("AnimGraph", "state"),
     ("Emote", "time"),
+    ("SpriteAnimation", "time"),
+    // Pieds posés sur le sol : chaque machine les calcule pour l'image qu'elle montre.
+    ("FootIk", "feet"),
+    ("FootIk", "pelvis_offset"),
     ("Interaction", "time"),
     ("Ragdoll", "points"),
     ("Ragdoll", "previous"),
@@ -52,6 +60,57 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
 #[must_use]
 pub fn is_snapshot_component(name: &str) -> bool {
     name == TRANSFORM || name == TRANSFORM3D
+}
+
+/// Composants qui citent une autre entité : leur JSON peut changer sans qu'ils soient écrits,
+/// quand l'entité citée reçoit ou perd son identifiant réseau.
+const LINKED: [&str; 3] = [se_ecs::REACH, se_ecs::LOOK_AT, "LiquidTank"];
+
+/// Surveillance des composants répliqués pendant un tick ([`ReplicationRegistry::watch`]).
+#[cfg(feature = "native")]
+#[derive(Debug)]
+pub(crate) struct Watched<'a> {
+    list: Vec<(&'a str, ComponentWatch)>,
+    poses: Vec<ComponentWatch>,
+    now: Tick,
+}
+
+#[cfg(feature = "native")]
+impl Watched<'_> {
+    /// `true` si relire les composants de `entity` redonnerait `sent` : les mêmes composants,
+    /// aucun écrit depuis `since`, aucun qui cite une autre entité. Les poses sont à part
+    /// ([`Self::pose_untouched`]).
+    pub(crate) fn untouched(
+        &self,
+        world: &World,
+        entity: Entity,
+        sent: &SerializedComponents,
+        since: Tick,
+    ) -> bool {
+        let Ok(found) = world.get_entity(entity) else {
+            return false;
+        };
+        let player = found.contains::<crate::Player>();
+        self.list.iter().all(|(name, watch)| {
+            let has = watch.has(&found) && !(player && *name == "Collider3d");
+            if has != sent.contains_key(*name) {
+                return false;
+            }
+            !has || !(*name == PARENT
+                || LINKED.contains(name)
+                || watch.changed(&found, since, self.now))
+        })
+    }
+
+    /// `true` si ni `Transform` ni `Transform3d` n'ont été écrits depuis `since`.
+    pub(crate) fn pose_untouched(&self, world: &World, entity: Entity, since: Tick) -> bool {
+        world.get_entity(entity).is_ok_and(|found| {
+            !self
+                .poses
+                .iter()
+                .any(|watch| watch.changed(&found, since, self.now))
+        })
+    }
 }
 
 /// Liste des composants répliqués, validée contre le [`ComponentRegistry`].
@@ -132,6 +191,22 @@ impl ReplicationRegistry {
         self.names.iter().any(|n| n == name)
     }
 
+    /// Prépare la surveillance des composants répliqués ; `now` : tick de changement du monde.
+    #[cfg(feature = "native")]
+    pub(crate) fn watch(&self, registry: &ComponentRegistry, now: Tick) -> Watched<'_> {
+        let watched = |poses: bool| {
+            self.names
+                .iter()
+                .filter(move |name| is_snapshot_component(name) == poses)
+                .filter_map(|name| Some((name.as_str(), registry.watch(name)?)))
+        };
+        Watched {
+            list: watched(false).collect(),
+            poses: watched(true).map(|(_, watch)| watch).collect(),
+            now,
+        }
+    }
+
     /// Composants répliqués de `entity` en JSON (`with_transform` : inclure `Transform` et
     /// `Transform3d`), sans les champs locaux.
     ///
@@ -157,8 +232,10 @@ impl ReplicationRegistry {
             if let Ok(Some(mut value)) = registry.get(world, entity, name) {
                 Self::strip_local(name, &mut value);
                 // Phase 127 : entité touchée ou regardée, citée par son identifiant réseau.
-                if name == se_ecs::REACH || name == se_ecs::LOOK_AT {
-                    se_ecs::map_body_targets(name, &mut value, |id| {
+                if LINKED.contains(&name.as_str())
+                    && let Some(links) = registry.entity_links(name)
+                {
+                    links(&mut value, &mut |id| {
                         let target = se_ecs::peek_entity(world, se_ecs::EntityId(id))?;
                         world.get::<NetId>(target).map(|id| u64::from(id.0))
                     });

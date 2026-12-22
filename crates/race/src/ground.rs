@@ -4,7 +4,7 @@
 //! route quand on s'en approche. La même grille sert à la physique et au maillage affiché :
 //! une voiture roule toujours sur ce que l'on voit.
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_gen::{fbm, value_noise};
 use se_vehicle::{Ground, Surface};
 
@@ -325,6 +325,10 @@ fn key(v: f32) -> i32 {
 }
 
 impl Ground for RaceGround {
+    fn origin(&self) -> DVec3 {
+        self.track.origin
+    }
+
     fn height(&self, x: f32, z: f32) -> f32 {
         let grid = self.terrain.height(x, z);
         if self.water {

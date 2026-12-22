@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_combat::Health;
 use se_command::{EntityId, Signal, Signals};
 use se_ecs::{
@@ -13,7 +13,7 @@ use se_ecs::{
 use se_heat::Block;
 use se_liquid::Basins;
 use se_matter::{Library, electrode};
-use se_physics::{BodyKind, Collider3d, RigidBody3d};
+use se_physics::{BodyKind, Collider3d, Physics3d, RigidBody3d};
 
 use crate::circuit::Circuit;
 use crate::laws::OPEN;
@@ -89,6 +89,8 @@ fn nearest(block: &Block, p: Vec3) -> Vec3 {
 
 /// Distance (m) entre deux boîtes.
 fn apart(a: &Block, b: &Block) -> f32 {
+    // Mesuré près d'eux : loin du centre du monde, un `f32` saute de 8 mm (phase 113).
+    let (a, b) = (&a.seen_from(a.place), &b.seen_from(a.place));
     let mut p = nearest(a, b.center);
     let mut q = nearest(b, p);
     // Projections alternées : elles convergent vers les deux points les plus proches.
@@ -520,10 +522,16 @@ pub(crate) fn flame(
     true
 }
 
+/// Accélération (m/s²) qu'un aimant donne au plus à un corps mobile. Un gros aimant tire un clou à
+/// plus de 100 g : plaqué plus fort que ce qu'un contact retient, il traversait l'aimant et partait
+/// de l'autre côté. À 7 g, il s'enfonce de moins de 2 mm et porte encore six fois son poids.
+const MOST_PULL: f32 = 70.0;
+
 /// Aimant prêt à tirer.
 struct Pull {
     entity: Entity,
-    at: Vec3,
+    /// Position exacte : la force dépend de l'écart au millimètre.
+    at: DVec3,
     /// Au-delà (m), sa force ne compte plus.
     reach: f32,
     kind: PullKind,
@@ -546,7 +554,7 @@ pub(crate) fn magnetism(
         .filter(|(_, m, t)| m.size.iter().all(|s| *s > 0.0) && t.translation.is_finite())
         .map(|(entity, m, t)| Pull {
             entity,
-            at: t.translation,
+            at: t.position(),
             reach: 8.0 * m.size[0].max(m.size[1]) + 0.1,
             kind: PullKind::Permanent {
                 magnet: *m,
@@ -562,7 +570,7 @@ pub(crate) fn magnetism(
             let pole = f64::from(pole.max(0.01)) * 1e-4;
             pulls.push(Pull {
                 entity: unit.entity,
-                at: t.translation,
+                at: t.position(),
                 reach: 20.0 * pole.sqrt() as f32 + 0.1,
                 kind: PullKind::Coil {
                     turns: f64::from(turns),
@@ -599,14 +607,34 @@ pub(crate) fn magnetism(
         .collect();
     iron.sort_by_key(|(b, _)| b.entity);
     let mut forces: BTreeMap<Entity, Vec3> = BTreeMap::new();
+    let physics = world.get_resource::<Physics3d>();
+    // Force que supporte le plus léger des deux ; un objet immobile n'a pas de limite.
+    let bearable = |a: Entity, b: Entity| {
+        let mass = |e: Entity| {
+            let body = world.get::<RigidBody3d>(e);
+            if body.is_none_or(|b| b.kind != BodyKind::Dynamic) {
+                return f32::MAX;
+            }
+            // Au premier pas, il n'est pas encore dans la physique : masse tirée de sa boîte.
+            physics.and_then(|p| p.mass_of(e)).unwrap_or_else(|| {
+                let (t, c) = (world.get::<Transform3d>(e), world.get::<Collider3d>(e));
+                t.zip(c).map_or(0.0, |(t, c)| {
+                    8.0 * Block::new(e, t, Some(c)).half.element_product() * c.density
+                })
+            })
+        };
+        mass(a).min(mass(b)) * MOST_PULL
+    };
     for pull in &pulls {
         // Le pôle est à la surface de l'objet qui porte l'aimant.
-        let own = world
-            .get::<Transform3d>(pull.entity)
-            .map(|t| Block::new(pull.entity, t, world.get::<Collider3d>(pull.entity)));
+        let own = world.get::<Transform3d>(pull.entity).map(|t| {
+            Block::new(pull.entity, t, world.get::<Collider3d>(pull.entity)).seen_from(pull.at)
+        });
         for (block, moves) in iron.iter().filter(|(b, _)| b.entity != pull.entity) {
-            let face = nearest(block, pull.at);
-            let from = own.as_ref().map_or(pull.at, |b| nearest(b, face));
+            // Tout est mesuré depuis l'aimant.
+            let block = block.seen_from(pull.at);
+            let face = nearest(&block, Vec3::ZERO);
+            let from = own.as_ref().map_or(Vec3::ZERO, |b| nearest(b, face));
             let gap = from.distance(face);
             if gap > pull.reach {
                 continue;
@@ -620,9 +648,8 @@ pub(crate) fn magnetism(
                     magnet::coil_pull(*turns, *amps, *pole, f64::from(gap), area)
                 }
             };
-            let toward =
-                (pull.at - face).normalize_or((pull.at - block.center).normalize_or_zero());
-            let force = toward * force as f32;
+            let toward = (-face).normalize_or((-block.center).normalize_or_zero());
+            let force = toward * (force as f32).min(bearable(block.entity, pull.entity));
             if *moves {
                 *forces.entry(block.entity).or_default() += force;
             }
@@ -638,11 +665,12 @@ pub(crate) fn magnetism(
             else {
                 continue;
             };
-            let between = b.at - a.at;
+            let between = (b.at - a.at).as_vec3();
             if between.length() > a.reach + b.reach {
                 continue;
             }
-            let push = magnet::magnets_push(ma, *ua, mb, *ub, between);
+            let push = magnet::magnets_push(ma, *ua, mb, *ub, between)
+                .clamp_length_max(bearable(a.entity, b.entity));
             *forces.entry(b.entity).or_default() += push;
             *forces.entry(a.entity).or_default() -= push;
         }

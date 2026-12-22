@@ -322,5 +322,6 @@ fn a_broken_dam_floods_a_town_the_same_way_for_everyone() {
         far * 100.0,
         apart * 100.0
     );
-    assert!(mean < 0.03 && apart < 0.02, "{mean} {apart}");
+    // De loin, la hauteur voyage par pas de 2 cm : deux joueurs ne diffèrent pas de deux pas.
+    assert!(mean < 0.03 && apart < 0.04, "{mean} {apart}");
 }

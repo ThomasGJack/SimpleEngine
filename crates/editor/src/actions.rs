@@ -153,6 +153,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     // Partie à plusieurs (phase 108)
     EditorAction {
+        label: "Rendre jouable à plusieurs",
+        place: "Fichier",
+        mcp: tools(&["make_multiplayer"]),
+    },
+    EditorAction {
         label: "Jouer à plusieurs",
         place: "barre d'outils",
         mcp: tools(&["play_multiplayer", "read_console"]),
@@ -530,6 +535,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Frapper",
         place: "Inspecteur (Casse et corps mous)",
         mcp: tools(&["destruction_hit"]),
+    },
+    EditorAction {
+        label: "Rendre porteur",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Kilos posés dessus, Armatures et Posé sans scellement",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Remettre en place",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Tout remettre en place",
+        place: "Hiérarchie",
+        mcp: tools(&["structure_object"]),
+    },
+    EditorAction {
+        label: "Déblayer les débris",
+        place: "Hiérarchie",
+        mcp: tools(&["debris_clear"]),
     },
     EditorAction {
         label: "Force, Vient de…, Sol…, Rafales et En marche",
@@ -1140,6 +1170,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Poser une voie ferrée",
         place: "Atelier",
         mcp: tools(&["vehicle_rails"]),
+    },
+    EditorAction {
+        label: "Poser une voie d'évitement",
+        place: "Atelier",
+        mcp: tools(&["vehicle_rails"]),
+    },
+    EditorAction {
+        label: "Changer l'aiguillage",
+        place: "Atelier",
+        mcp: tools(&["vehicle_switch"]),
     },
     EditorAction {
         label: "Retirer la pièce",

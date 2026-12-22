@@ -12,6 +12,8 @@ use glam::Vec3;
 use se_audio::contact::{Explosion, WorldRub, WorldSounds, jet_noise};
 use se_command::{MatterLibrary, Noise, Noises, Signal, Signals};
 use se_core::{Engine, FixedStep, SceneLoads, SessionHooks};
+use se_destruction::structure::bearing;
+use se_destruction::structure::step::Structures;
 use se_destruction::{Blow, Breakable, Ruins};
 use se_ecs::{
     AttachedTo, EntityId, GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasVolume, RoomAir,
@@ -842,7 +844,7 @@ fn blow(
             && is_dynamic(world, from.entity)
         {
             let force = -axis * flow.jet.thrust as f32;
-            let arm = link.t.translation - from.t.translation;
+            let arm = (link.t.position() - from.t.position()).as_vec3();
             add_force(world, from.entity, force, arm.cross(force), true);
         }
         if target.liquid {
@@ -1117,6 +1119,10 @@ fn start_wave(
         hits: Vec::new(),
     });
     if kind != "implosion" {
+        // Un bâtiment (phase 160) reçoit l'onde sur chacun de ses éléments, dans son équilibre.
+        if let Some(mut buildings) = world.get_resource_mut::<Structures>() {
+            buildings.explode(center, energy / TNT);
+        }
         cache.waves.push(Wave {
             id,
             center,
@@ -1144,7 +1150,7 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
         .iter(world)
         .filter(|(_, _, _, c, t)| !c.sensor && t.translation.is_finite())
         .map(|(id, e, b, c, t)| {
-            let center = t.translation + t.quat() * (c.offset * t.scale);
+            let center = t.position() + (t.quat() * (c.offset * t.scale)).as_dvec3();
             let foil = Airfoil::new(&c.shape, t.scale);
             (
                 *id,
@@ -1165,7 +1171,7 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
         let before = if wave.front == 0.0 { -1.0 } else { wave.front };
         wave.front += FRONT_SPEED as f32 * dt;
         for (id, entity, dynamic, (foil, turn), center) in &bodies {
-            let away = *center - wave.center;
+            let away = (*center - wave.center.as_dvec3()).as_vec3();
             // Dans le volume éclaté, la distance n'est jamais nulle.
             let distance = away.length();
             if distance <= before || distance > wave.front || *id == wave.id {
@@ -1198,12 +1204,14 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
                 let push = away.normalize_or(Vec3::Y) * speed * mass;
                 physics.apply_impulse(*entity, push, *center);
             }
-            if let Some(ruins) = &mut ruins {
+            if let Some(ruins) = &mut ruins
+                && !bearing(world, *entity)
+            {
                 ruins.blow(
                     *entity,
                     None,
                     Blow {
-                        point: *center,
+                        point: center.as_vec3(),
                         direction: away.normalize_or(Vec3::Y),
                         pressure: hit.pressure as f32,
                         reflected: hit.reflected() as f32,

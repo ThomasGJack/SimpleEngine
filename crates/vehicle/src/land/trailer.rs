@@ -28,6 +28,16 @@ const SLIP_SPEED: f32 = 1.0;
 pub(crate) const PEAK_ANGLE: f32 = 0.12;
 /// Part de l'écart d'un attelage rattrapée à chaque petit pas.
 const CLOSE: f32 = 0.2;
+/// Rayon (m) des disques posés aux coins d'une remorque.
+const CORNER: f32 = 0.3;
+/// Disques au plus le long d'une remorque pour chercher les murs.
+const MAX_DISCS: usize = 12;
+/// Passes entre murs et attelages, seulement quand une remorque touche un mur.
+const WALL_PASSES: usize = 8;
+/// Frottement d'une carrosserie contre un mur.
+const WALL_FRICTION: f32 = 0.4;
+/// Vitesse (m/s) la plus forte à laquelle une remorque enfoncée ressort d'un mur.
+const WALL_EXIT: f32 = 1.5;
 
 /// Remorque prête pour la physique. Les points sont dans le repère de son plan.
 #[derive(Debug, Clone, PartialEq)]
@@ -161,8 +171,84 @@ pub(crate) struct Convoy<'a> {
     bodies: Vec<Body>,
     spots: Vec<Vec<Spot>>,
     normals: Vec<Vec3>,
-    /// Poussée des murs sur chaque remorque : point (repère monde, depuis le centre) et écart.
-    walls: Vec<Vec<(Vec3, Vec3)>>,
+    /// Murs à portée de chaque remorque.
+    walls: Vec<Vec<Wall>>,
+}
+
+/// Un disque de la carrosserie face à un mur, vu comme un plan pendant le pas.
+struct Wall {
+    /// Centre du disque depuis le centre de gravité, dans le repère de la remorque.
+    arm: Vec3,
+    /// Normale horizontale, du mur vers la remorque.
+    normal: Vec3,
+    /// Position du centre du disque (projetée sur la normale) quand il touche.
+    touch: f32,
+    /// Impulsions du petit pas : normale et frottement.
+    push: f32,
+    rub: f32,
+}
+
+/// Disques qui couvrent la carrosserie : une rangée de la largeur entière, et un petit à
+/// chaque coin, que les grands arrondiraient.
+fn discs(t: &Trailer) -> Vec<(Vec3, f32)> {
+    let half = (0.5 * (t.high.x - t.low.x)).max(0.2);
+    let middle = 0.5 * (t.high.x + t.low.x);
+    let at = |x: f32, z: f32| Vec3::new(middle + x, t.cg.y, z);
+    let (first, last) = (t.low.z + half, t.high.z - half);
+    let mut out = Vec::new();
+    if last > first {
+        let count = (((last - first) / half).ceil() as usize + 1).clamp(2, MAX_DISCS);
+        out.extend((0..count).map(|k| {
+            let z = first + (last - first) * k as f32 / (count - 1) as f32;
+            (at(0.0, z), half)
+        }));
+    } else {
+        out.push((at(0.0, 0.5 * (t.low.z + t.high.z)), half));
+    }
+    let small = CORNER.min(half);
+    let side = half - small;
+    for x in [-side, side] {
+        out.extend([t.low.z + small, t.high.z - small].map(|z| (at(x, z), small)));
+    }
+    out
+}
+
+/// Murs que la carrosserie touche, ou qu'elle atteindrait pendant le pas.
+fn walls_around(t: &Trailer, b: &Body, level: f32, ground: &dyn Ground, dt: f32) -> Vec<Wall> {
+    let mut out = Vec::new();
+    for (center, radius) in discs(t) {
+        let arm = center - t.cg;
+        let reach = b.q * arm;
+        let at = b.com + reach;
+        let spot = Vec2::new(at.x, at.z);
+        let mut wall = |normal: Vec3, touch: f32| {
+            out.push(Wall {
+                arm,
+                normal,
+                touch,
+                push: 0.0,
+                rub: 0.0,
+            });
+        };
+        let d = ground.push_out(spot, radius) - spot;
+        if d != Vec2::ZERO && d.is_finite() {
+            let normal = Vec3::new(d.x, 0.0, d.y).normalize_or_zero();
+            wall(normal, at.dot(normal) + d.length());
+            continue;
+        }
+        // Rapide, il passerait au travers d'un mur mince entre deux pas.
+        let mut travel = (b.velocity + b.omega.cross(reach)) * dt;
+        travel.y = 0.0;
+        if travel.length_squared() < 1e-6 {
+            continue;
+        }
+        let from = Vec3::new(at.x, level, at.z);
+        if let Some((fraction, n)) = ground.sweep(from, travel, radius) {
+            let normal = Vec3::new(n.x, 0.0, n.z).normalize_or_zero();
+            wall(normal, (at + travel * fraction).dot(normal));
+        }
+    }
+    out
 }
 
 fn skew(v: Vec3) -> Mat3 {
@@ -235,36 +321,22 @@ impl<'a> Convoy<'a> {
                     .collect(),
             );
             out.normals.push(ground.normal(com.x, com.z));
-            let radius = (0.5 * (t.high.x - t.low.x)).max(0.2);
-            let walls = [
-                t.low.z + radius,
-                0.5 * (t.low.z + t.high.z),
-                t.high.z - radius,
-            ];
-            out.walls.push(
-                walls
-                    .into_iter()
-                    .filter_map(|z| {
-                        let arm = q * (Vec3::new(0.0, t.cg.y, z) - t.cg);
-                        let spot = Vec2::new(com.x + arm.x, com.z + arm.z);
-                        let d = ground.push_out(spot, radius) - spot;
-                        (d != Vec2::ZERO).then_some((arm, Vec3::new(d.x, 0.0, d.y)))
-                    })
-                    .collect(),
-            );
-            out.bodies.push(Body {
+            let body = Body {
                 com,
                 q,
                 velocity: v,
                 omega: w,
                 inverse_mass: 1.0 / t.mass,
                 inverse_inertia: Mat3::IDENTITY,
-            });
+            };
+            let level = ground.height(com.x, com.z);
+            out.walls.push(walls_around(t, &body, level, ground, dt));
+            out.bodies.push(body);
         }
         out
     }
 
-    /// Forces du poids, de l'air, du sol et des murs sur la remorque `i` (monde).
+    /// Forces du poids, de l'air et du sol sur la remorque `i` (monde).
     fn loads(&self, i: usize, brake: f32, time: f32) -> (Vec3, Vec3) {
         let (t, b, normal) = (&self.trailers[i], &self.bodies[i], self.normals[i]);
         let mut force = Vec3::NEG_Y * (t.mass * GRAVITY);
@@ -337,13 +409,6 @@ impl<'a> Convoy<'a> {
                 moment += arm.cross(push);
             }
         }
-        for (arm, out) in &self.walls[i] {
-            let v = (b.velocity + b.omega.cross(*arm)).dot(out.normalize_or_zero());
-            let push = out.normalize_or_zero()
-                * (t.mass * (200.0 * out.length() - 15.0 * v)).clamp(0.0, 40.0 * t.mass);
-            force += push;
-            moment += arm.cross(push);
-        }
         (force, moment)
     }
 
@@ -405,7 +470,56 @@ impl<'a> Convoy<'a> {
         };
         front.omega += front.inverse_inertia * (pull.moment + extra) * h;
         let hook = pull.rotation * pull.hook;
+        // Un mur et un attelage se répondent : on les résout tour à tour. Sans mur, une passe
+        // suffit, les attelages étant résolus exactement.
+        let touching = self.walls.iter().any(|w| !w.is_empty());
+        for w in self.walls.iter_mut().flatten() {
+            (w.push, w.rub) = (0.0, 0.0);
+        }
+        let mut total = Vec3::ZERO;
+        for _ in 0..if touching { WALL_PASSES } else { 1 } {
+            self.press_walls(h);
+            total += self.couple(h, &mut front, hook);
+        }
+        for b in &mut self.bodies {
+            b.com += b.velocity * h;
+            b.q = (Quat::from_scaled_axis(b.omega * h) * b.q).normalize();
+        }
+        let force = total / h;
+        (force, hook.cross(force) + extra)
+    }
 
+    /// Chocs et frottements contre les murs (impulsions cumulées, jamais attirantes).
+    fn press_walls(&mut self, h: f32) {
+        for (b, walls) in self.bodies.iter_mut().zip(&mut self.walls) {
+            for w in walls {
+                let arm = b.q * w.arm;
+                let gap = (b.com + arm).dot(w.normal) - w.touch;
+                let least = if gap > 0.0 {
+                    -gap / h
+                } else {
+                    (-gap * CLOSE / h).min(WALL_EXIT)
+                };
+                let along = Vec3::Y.cross(w.normal);
+                let mut push = |axis: Vec3, wanted: f32, sum: &mut f32, low: f32, high: f32| {
+                    let rate = (b.velocity + b.omega.cross(arm)).dot(axis);
+                    let ease = axis.dot(mobility(b, arm, arm) * axis).max(1e-9);
+                    let next = (*sum + (wanted - rate) / ease).clamp(low, high);
+                    let p = axis * (next - *sum);
+                    *sum = next;
+                    b.velocity += p * b.inverse_mass;
+                    b.omega += b.inverse_inertia * arm.cross(p);
+                };
+                push(w.normal, least, &mut w.push, 0.0, f32::MAX);
+                let most = WALL_FRICTION * w.push;
+                push(along, 0.0, &mut w.rub, -most, most);
+            }
+        }
+    }
+
+    /// Résout les attelages ensemble et renvoie l'impulsion reçue par le véhicule qui tire.
+    fn couple(&mut self, h: f32, front: &mut Body, hook: Vec3) -> Vec3 {
+        let n = self.bodies.len();
         // Chaîne d'attelages : élimination de Gauss par blocs.
         let arms: Vec<(Vec3, Vec3)> = (0..n)
             .map(|i| {
@@ -423,7 +537,7 @@ impl<'a> Convoy<'a> {
         let mut right = Vec::with_capacity(n);
         for i in 0..n {
             let (a, b) = arms[i];
-            let ahead = if i == 0 { &front } else { &self.bodies[i - 1] };
+            let ahead = if i == 0 { &*front } else { &self.bodies[i - 1] };
             let behind = &self.bodies[i];
             let gap = ahead.com + a - behind.com - b;
             let rate =
@@ -459,11 +573,10 @@ impl<'a> Convoy<'a> {
             if i + 1 < n {
                 push(arms[i + 1].0, impulse[i + 1]);
             }
-            b.com += b.velocity * h;
-            b.q = (Quat::from_scaled_axis(b.omega * h) * b.q).normalize();
         }
-        let force = impulse[0] / h;
-        (force, hook.cross(force) + extra)
+        front.velocity += impulse[0] * front.inverse_mass;
+        front.omega += front.inverse_inertia * hook.cross(impulse[0]);
+        impulse[0]
     }
 
     /// État des remorques à la fin du pas, le véhicule étant orienté `rotation`.

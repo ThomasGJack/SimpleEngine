@@ -5,7 +5,10 @@
 use se_combat::Health;
 use se_command::{Command, EntityId, Signal, Signals};
 use se_core::Engine;
-use se_ecs::{Cable, Electric, Fault, Heat, Power, Transform3d, find_entity};
+use se_ecs::{
+    Bolt, Cable, Electric, Environment, Fault, Heat, LivingSky, Power, Transform3d, WeatherSystem,
+    WeatherSystemKind, find_entity,
+};
 use se_electric::{
     CableRequest, DeviceRequest, MagnetRequest, StrikeRequest, cable_command, describe_circuit,
     device_command, magnet_command, strike_command,
@@ -538,7 +541,7 @@ fn lightning_strikes_the_tallest_and_burns_what_is_plugged_in() {
     let (close, far) = (s.person([12.0, 0.0, 0.0]), s.person([60.0, 0.0, 0.0]));
     let strike = |s: &mut Scene, at: [f32; 3]| {
         let request = StrikeRequest {
-            position: Some(at),
+            position: Some(at.map(f64::from)),
             kiloamps: None,
         };
         let plan = strike_command(&mut s.0.world, &request).unwrap();
@@ -689,4 +692,148 @@ fn ten_thousand_devices_take_less_than_two_milliseconds() {
     let cuts = begin.elapsed().as_secs_f64() * 1e3 / 200.0;
     println!("un quartier coupé ou rallumé toutes les 0,5 s : {cuts:.3} ms par pas");
     assert!(running < 2.0 && quiet < 2.0 && cuts < 2.0);
+}
+
+/// Phase 113 : à 100 km du centre, un `f32` saute de 8 mm, plus que l'écart entre un clou et
+/// son aimant ou entre deux tôles qui se touchent.
+#[test]
+fn magnets_and_live_metal_work_the_same_far_from_the_centre() {
+    let play = |origin: glam::DVec3| {
+        let mut s = Scene::new();
+        let at = |x: f64, y: f64, z: f64| (origin + glam::DVec3::new(x, y, z)).to_array();
+        let cube = json!({ "density": 7850,
+            "shape": { "box": { "half_extents": [0.01, 0.01, 0.01] } } });
+        let mut nails = Vec::new();
+        for i in 0..8u32 {
+            let x = f64::from(i) * 2.0037;
+            s.entity(json!({ "Transform3d": { "translation": at(x, 3.0, 5.0) },
+                "Magnet": {}, "Collider3d": cube }));
+            // Plus ou moins près : les plus loin tombent, les autres montent se coller.
+            nails.push(s.entity(json!({
+                "Transform3d": { "translation": at(x, 2.975 - 0.008 * f64::from(i), 5.0) },
+                "RealMaterial": { "material": "steel" }, "Collider3d": cube,
+                "RigidBody3d": {} })));
+        }
+        s.seconds(1.0);
+        nails
+            .iter()
+            .map(|n| (s.get::<Transform3d>(*n).unwrap().position() - origin).y)
+            .collect::<Vec<f64>>()
+    };
+    let here = play(glam::DVec3::ZERO);
+    let there = play(glam::DVec3::new(100_003.3, 0.0, -100_001.7));
+    println!("{here:.4?}\n{there:.4?}");
+    // Le plus proche reste collé sous l'aimant, sans le traverser ; personne ne s'envole.
+    assert!((here[0] - 2.98).abs() < 0.003, "{here:.4?}");
+    assert!(here.iter().all(|y| *y < 2.983), "{here:.4?}");
+    for (a, b) in here.iter().zip(&there) {
+        assert!((a - b).abs() < 1e-3, "{here:.4?}\n{there:.4?}");
+    }
+}
+
+/// Un orage déjà formé, de `radius` mètres et de `lightning` éclairs par minute.
+fn storm(radius: f32, lightning: f32, rain: f32) -> LivingSky {
+    let mut sky = LivingSky::default();
+    sky.add(WeatherSystem {
+        radius,
+        lightning,
+        rain,
+        life: 0.0,
+        velocity: Some([0.0, 0.0]),
+        ..WeatherSystem::of_kind(WeatherSystemKind::Storm, [0.0, 0.0])
+    });
+    sky.clock += 1200.0;
+    sky
+}
+
+/// Points frappés pendant `ticks` pas, dans l'ordre, et le plus d'éclairs tombés en un pas.
+fn struck(scene: &mut Scene, ticks: usize) -> (Vec<[f32; 3]>, usize) {
+    let mut seen = std::collections::BTreeSet::new();
+    let (mut points, mut most) = (Vec::new(), 0);
+    for _ in 0..ticks {
+        scene.0.tick();
+        let world = &mut scene.0.world;
+        let mut query = world.query::<(&EntityId, &Bolt)>();
+        let mut fresh: Vec<_> = query
+            .iter(world)
+            .filter(|(id, _)| seen.insert(id.0))
+            .map(|(id, b)| (id.0, b.to.unwrap()))
+            .collect();
+        fresh.sort_by_key(|f| f.0);
+        most = most.max(fresh.len());
+        points.extend(fresh.into_iter().map(|f| f.1));
+    }
+    (points, most)
+}
+
+#[test]
+fn a_storm_really_strikes_what_stands_out() {
+    let run = |speed: f32| {
+        let mut scene = Scene::new();
+        scene.block("concrete", [0.0, 299.5, 0.0], [2000.0, 1.0, 2000.0], false);
+        // Sur un plateau à 300 m d'altitude : l'éclair cherche le vrai sol.
+        let mast = scene.block("steel", [0.0, 330.0, 0.0], [0.5, 60.0, 0.5], false);
+        let mut sky = storm(300.0, 60.0, 0.0);
+        sky.speed = speed;
+        scene.0.world.spawn((Environment::default(), sky));
+        let (points, most) = struck(&mut scene, 1200);
+        let last = scene.0.world.resource::<se_electric::ElectricReport>();
+        assert!(last.strike.is_some());
+        (points, most, mast)
+    };
+    let (points, _, _) = run(1.0);
+    // Une minute : environ 60 éclairs, dont trois sur dix touchent le sol.
+    assert!((8..=30).contains(&points.len()), "{}", points.len());
+    let mast = points.iter().filter(|p| (p[1] - 360.0).abs() < 0.1).count();
+    assert!(mast > 0, "le mât n'est jamais frappé : {points:?}");
+    assert!(
+        points.iter().all(|p| (299.0..=360.1).contains(&p[1])),
+        "{points:?}"
+    );
+    // Rejoué, l'orage frappe aux mêmes endroits.
+    assert_eq!(run(1.0).0, points);
+    // Accéléré 600 fois, il ne noie pas la partie.
+    let (many, most, _) = run(600.0);
+    assert!(most <= 2 && many.len() > 100, "{most} {}", many.len());
+}
+
+#[test]
+fn a_jump_in_time_does_not_strike_for_the_missed_storm() {
+    let mut scene = Scene::new();
+    scene.block("concrete", [0.0, -0.5, 0.0], [2000.0, 1.0, 2000.0], false);
+    scene
+        .0
+        .world
+        .spawn((Environment::default(), storm(300.0, 120.0, 0.0)));
+    let before = struck(&mut scene, 1).0.len();
+    let mut query = scene.0.world.query::<&mut LivingSky>();
+    for mut sky in query.iter_mut(&mut scene.0.world) {
+        sky.clock += 3600.0;
+    }
+    let after = struck(&mut scene, 1).0.len();
+    assert!(before <= 1 && after <= 1, "{before} {after}");
+    // Un ciel arrêté ne frappe pas.
+    for mut sky in query.iter_mut(&mut scene.0.world) {
+        sky.speed = 0.0;
+    }
+    struck(&mut scene, 1);
+    assert!(struck(&mut scene, 400).0.is_empty());
+}
+
+/// Coût d'un ciel d'orage quand rien ne tombe. `cargo test --release -- --ignored --nocapture`.
+#[test]
+#[ignore = "mesure de vitesse"]
+fn a_storm_costs_little() {
+    let mut scene = Scene::new();
+    scene
+        .0
+        .world
+        .spawn((Environment::default(), storm(3000.0, 4.0, 50.0)));
+    let mut query = scene.0.world.query();
+    let start = std::time::Instant::now();
+    for _ in 0..2000 {
+        se_electric::fall_from_the_sky(&mut scene.0.world, &mut query);
+    }
+    let each = start.elapsed().as_secs_f64() * 1e6 / 2000.0;
+    println!("ciel d'orage : {each:.1} µs par pas");
 }

@@ -173,26 +173,24 @@ pub fn step_bike(
 }
 
 /// Voie du train, posé si besoin : `None` loin de tout rail.
-fn rail_of<'a>(
+fn rail_of(
     train: &Train,
     s: &VehicleState,
-    rails: &'a [std::sync::Arc<Rail>],
-) -> Option<(&'a Rail, super::train::RailState)> {
+    rails: &[std::sync::Arc<Rail>],
+) -> Option<super::train::RailState> {
     let known = rails.iter().find(|r| r.id == s.land.rail.rail);
-    if let Some(rail) = known {
-        let seen = train.poses(rail, &s.land.rail);
+    if known.is_some() {
+        let seen = train.poses(rails, &s.land.rail);
         // Déplacé à la main : il se repose là où il est.
         if s.land.rail.tipped != 0.0
             || seen
                 .first()
                 .is_some_and(|(at, _)| at.distance(s.position) < 1.0)
         {
-            return Some((rail, s.land.rail));
+            return Some(s.land.rail);
         }
     }
-    let state = train.place(rails, s.position, s.rotation())?;
-    let rail = rails.iter().find(|r| r.id == state.rail)?;
-    Some((rail, state))
+    train.place(rails, s.position, s.rotation())
 }
 
 /// Avance un train sur sa voie. Avant accélère, arrière freine puis recule, le frein à main
@@ -208,7 +206,8 @@ pub fn step_train(
     dt: f32,
 ) -> VehicleState {
     let mut n = *s;
-    let Some((rail, state)) = rail_of(train, s, ground.rails()) else {
+    let rails = ground.rails();
+    let Some(state) = rail_of(train, s, rails) else {
         n.velocity = Vec3::ZERO;
         n.speed = 0.0;
         n.yaw_rate = 0.0;
@@ -238,13 +237,16 @@ pub fn step_train(
         ask = TrainInput {
             gas: 0.0,
             brake: 1.0,
+            ..ask
         };
     }
+    // À gauche ou à droite au prochain aiguillage ; sinon, comme il est posé.
+    ask.hand = -input.x.signum();
     ask.gas *= if dry { 0.0 } else { engine };
-    let (next, speed, _) = train.step(rail, &state, s.speed, &ask, dt);
+    let (next, speed, _) = train.step(rails, &state, s.speed, &ask, dt);
     let work = next.gas.abs();
     n.land.rail = next;
-    if let Some((at, q)) = train.poses(rail, &next).first() {
+    if let Some((at, q)) = train.poses(rails, &next).first() {
         n.position = *at;
         let yaw = s.yaw;
         (n.yaw, n.pitch, n.roll) = q.to_euler(EulerRot::YXZ);
@@ -276,7 +278,6 @@ pub fn set_on_rail(
     rotation: Quat,
 ) -> Option<(super::train::RailState, Vec3, Quat)> {
     let state = train.place(rails, position, rotation)?;
-    let rail = rails.iter().find(|r| r.id == state.rail)?;
-    let (at, q) = *train.poses(rail, &state).first()?;
+    let (at, q) = *train.poses(rails, &state).first()?;
     Some((state, at, q))
 }

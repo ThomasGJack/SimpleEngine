@@ -384,7 +384,7 @@ pub struct TrafficSim {
     pub cars: Vec<Car>,
     /// Avions.
     pub flights: Vec<Flight>,
-    /// Temps écoulé (s).
+    /// Instant dans le cycle des feux (s, 0 à [`LIGHT_CYCLE`]).
     pub time: f32,
     /// Réglages.
     pub params: TrafficParams,
@@ -611,7 +611,8 @@ impl TrafficSim {
         if dt <= 0.0 {
             return;
         }
-        self.time += dt;
+        // Ramené au premier cycle des feux : après des jours, `+ dt` ne changerait plus rien.
+        self.time = (self.time + dt) % LIGHT_CYCLE;
         // Voitures regroupées par voie, triées dans le sens de la marche : chacune ne voit
         // que celle qui la précède.
         let mut order: Vec<usize> = (0..self.cars.len()).collect();
@@ -1222,5 +1223,18 @@ mod tests {
         .map(|e| e.to_string())
         .unwrap_or_default();
         assert!(err.contains("au plus"), "{err}");
+    }
+
+    /// Un serveur allumé depuis deux semaines : les feux changent toujours.
+    #[test]
+    fn lights_still_change_after_two_weeks() {
+        let mut s = sim(1);
+        s.time = 14.0 * 86_400.0;
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..20 * 32 {
+            s.step(0.05);
+            seen.insert(s.network.light(0, 0, Axis::NorthSouth, s.time) as u8);
+        }
+        assert_eq!(seen.len(), 3, "{seen:?}");
     }
 }

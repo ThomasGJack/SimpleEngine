@@ -195,6 +195,7 @@ pub fn upgrade_text(
     text: &str,
     origin: &str,
 ) -> Result<Option<(String, Upgrade)>, CoreError> {
+    let text = text.trim_start_matches('\u{feff}');
     let mut value: Value =
         serde_json::from_str(text).map_err(|e| kind.error(origin, e.to_string()))?;
     let done = upgrade(kind, &mut value, origin)?;

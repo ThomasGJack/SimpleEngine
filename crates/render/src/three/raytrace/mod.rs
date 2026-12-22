@@ -126,6 +126,8 @@ struct Structure {
 pub(crate) struct SceneTlas<'a> {
     pub still: &'a wgpu::Tlas,
     pub moving: &'a wgpu::Tlas,
+    /// Faux si la deuxième est vide : un rayon n'a pas à l'interroger.
+    pub any_moving: bool,
 }
 
 /// Images sans mouvement avant qu'un objet rejoigne le décor.
@@ -568,6 +570,7 @@ impl RayTracer {
         Some(SceneTlas {
             still: &self.still.tlas.as_ref()?.0,
             moving: &self.moving.tlas.as_ref()?.0,
+            any_moving: self.moving.count > 0,
         })
     }
 

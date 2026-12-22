@@ -6,20 +6,23 @@ use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
-use se_ecs::{ComponentRegistry, EcsError, Environment, Transform3d, Weather};
+use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use se_net::{Bot, Everywhere, MoveInput, Player, Replicated};
 use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
 
-use crate::bots::ai_input;
+use crate::bots::{ai_input, look_after};
 use crate::collide::vehicle_collisions;
 use crate::components::{
-    ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
+    DriverLink, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
+    register_vehicle_components,
 };
 use crate::ground::GroundResource;
+use crate::land::dig;
 use crate::land::rail::RailTrack;
 use crate::land::{Rigging, refresh, refresh_rails};
 use crate::params::VehicleParams;
 use crate::physics::step;
+use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
 use crate::solid::{WorldGround, ensure_vehicle_bodies, recoil};
 use crate::state::VehicleState;
@@ -33,18 +36,28 @@ fn is_network_driver(world: &World, driver: Option<Entity>) -> bool {
     driver.is_some_and(|d| world.get::<Player>(d).is_some() && world.get::<Bot>(d).is_none())
 }
 
-/// Eau et neige sur la route (0 à 1 chacune), d'après la météo de la scène.
-#[must_use]
-pub fn road_weather(world: &World) -> (f32, f32) {
-    let Some(sky) = crate::solid::only::<Environment>(world) else {
-        return (0.0, 0.0);
+/// Ticks sans commande d'un conducteur en ligne avant que son véhicule continue seul (0,5 s).
+const SILENT_TICKS: u32 = 10;
+
+/// Suit la connexion du conducteur en ligne de `vehicle`. `true` si elle s'est tue : le véhicule
+/// avance alors sans commande, comme avec un pilote qui a tout lâché.
+fn driver_went_silent(world: &mut World, vehicle: Entity) -> bool {
+    let mut link = world
+        .get::<DriverLink>(vehicle)
+        .copied()
+        .unwrap_or_default();
+    link.silent = if link.stepped {
+        0
+    } else {
+        link.silent.saturating_add(1)
     };
-    let wet = match sky.weather {
-        Weather::Rain => 0.6,
-        Weather::Storm => 1.0,
-        _ => 0.0,
-    };
-    (wet, sky.snow.clamp(0.0, 1.0))
+    link.stepped = false;
+    let alone = link.silent > SILENT_TICKS;
+    if alone {
+        link.owed = link.owed.saturating_add(1);
+    }
+    world.entity_mut(vehicle).insert(link);
+    alone
 }
 
 /// Véhicule prêt pour son pas : sa sorte et son état, une fois compté le choc rendu par les
@@ -68,7 +81,10 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
         VehicleParams::RealCar(_) | VehicleParams::Built(_)
     ) {
         // Dans l'état, donc envoyée au conducteur : il prédit avec la même route mouillée.
-        (state.car.wet, state.car.snow) = road_weather(world);
+        let at = world
+            .get::<Transform3d>(entity)
+            .map_or(Vec3::ZERO, |t| t.translation);
+        (state.car.wet, state.car.snow) = road_weather(world, at, state.car.wet);
         if let VehicleParams::Built(b) = &vehicle.params
             && b.land.bike.is_some()
         {
@@ -80,6 +96,21 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
 
 /// Écrit l'état d'un véhicule après son pas : `VehicleState` et `Transform3d`.
 fn settle(world: &mut World, entity: Entity, state: VehicleState) {
+    let arm = world.get::<Vehicle>(entity).and_then(|v| match &v.params {
+        VehicleParams::Built(b) if b.land.arm.is_some() => Some(b.clone()),
+        _ => None,
+    });
+    if let Some(arm) = arm.as_ref().and_then(|b| b.land.arm.as_ref()) {
+        let was = world
+            .get::<VehicleState>(entity)
+            .map_or(state.land.arm.soil, |s| s.land.arm.soil);
+        let now = dig::Pose {
+            at: state.position,
+            rotation: state.rotation(),
+            arm: &state.land.arm,
+        };
+        dig::note(world, arm, was, now);
+    }
     let mut e = world.entity_mut(entity);
     let base = e.get::<Transform3d>().copied().unwrap_or_default();
     e.insert((state, state.transform(&base)));
@@ -110,6 +141,7 @@ impl Job {
     fn run(&mut self, world: &World) {
         if let Some(ai) = &mut self.ai {
             let ground = WorldGround::new(world, Some(self.entity));
+            look_after(ai, &self.vehicle.params, &mut self.state, &ground);
             self.input = ai_input(ai, &self.vehicle.params, &self.state, &ground);
         }
         for _ in 0..self.substeps {
@@ -176,8 +208,16 @@ pub fn vehicle_step_system(world: &mut World) {
         if seats != before || world.get::<Seats>(entity).is_none() {
             world.entity_mut(entity).insert(seats);
         }
-        if is_network_driver(world, driver) || world.get::<ScriptedMotion>(entity).is_some() {
+        if world.get::<ScriptedMotion>(entity).is_some() {
             continue;
+        }
+        let online = is_network_driver(world, driver);
+        if online {
+            if !driver_went_silent(world, entity) {
+                continue;
+            }
+        } else if world.get::<DriverLink>(entity).is_some() {
+            world.entity_mut(entity).remove::<DriverLink>();
         }
         // LOD de simulation (phase 99) : un véhicule lointain avance moins souvent, du temps
         // écoulé, en sous-pas d'au plus 4 ticks (stabilité de la physique simplifiée).
@@ -193,9 +233,10 @@ pub fn vehicle_step_system(world: &mut World) {
             entity,
             vehicle,
             state,
-            ai: world.get::<VehicleAi>(entity).copied(),
+            ai: world.get::<VehicleAi>(entity).filter(|_| !online).copied(),
             input: world
                 .get::<VehicleControls>(entity)
+                .filter(|_| !online)
                 .map_or_else(MoveInput::default, |c| c.input()),
             substeps,
             dt: dt * ticks as f32 / substeps as f32,
@@ -211,6 +252,7 @@ pub fn vehicle_step_system(world: &mut World) {
             world.entity_mut(job.entity).insert(ai);
         }
     }
+    dig::settle(world);
     vehicle_collisions(world, dt);
     place_passengers(world);
     refresh(world);

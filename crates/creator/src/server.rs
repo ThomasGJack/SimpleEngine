@@ -37,6 +37,8 @@ pub const KEEP_DAYS: u64 = 395;
 pub const CODE_SECONDS: u64 = 600;
 /// Emplacements par compte.
 const MAX_SLOTS: usize = 32;
+/// Parties effacées retenues par compte, les plus récentes.
+const MAX_DELETED: usize = 128;
 /// Octets par compte.
 const MAX_ACCOUNT_BYTES: u64 = 128 * 1024 * 1024;
 /// Parties gardées par jeu.
@@ -57,6 +59,10 @@ struct Account {
     saves: BTreeMap<String, Remote>,
     /// Taille de chaque partie.
     sizes: BTreeMap<String, u64>,
+    /// Parties effacées par le joueur, avec le numéro de l'effacement : ses autres PC les
+    /// effacent aussi, au lieu de les renvoyer.
+    #[serde(default)]
+    deleted: BTreeMap<String, u64>,
     /// Dernier numéro donné : une partie effacée puis recréée ne reprend pas un ancien numéro.
     revision: u64,
 }
@@ -615,7 +621,11 @@ async fn list_saves(
     reply(with(&s, |st| {
         let g = st.game(&game)?;
         let account = g.account(&headers)?;
-        Ok(json!({ "saves": g.accounts.get(&account).map(|a| &a.saves) }))
+        let account = g.accounts.get(&account);
+        Ok(json!({
+            "saves": account.map(|a| &a.saves),
+            "deleted": account.map(|a| &a.deleted),
+        }))
     }))
 }
 
@@ -704,6 +714,7 @@ async fn write_save(
                 meta: save.meta,
             },
         );
+        a.deleted.remove(&slot);
         a.sizes.insert(slot, size);
         g.save_accounts()?;
         Ok(json!({ "revision": revision }))
@@ -714,15 +725,40 @@ async fn delete_save(
     State(s): State<Shared>,
     headers: HeaderMap,
     UrlPath((game, slot)): UrlPath<(String, String)>,
+    RawQuery(raw): RawQuery,
 ) -> Response {
     reply(with(&s, |st| {
         let g = st.game(&game)?;
         let account = g.account(&headers)?;
         check_slot(&slot).map_err(|e| bad(e.to_string()))?;
+        // Le joueur efface la version qu'il voit, pas celle qu'un autre PC vient d'envoyer. Un
+        // ancien jeu ne dit pas laquelle.
+        let current = g.accounts.get(&account).and_then(|a| a.saves.get(&slot));
+        if let (Some(base), Some(current)) = (number(raw.as_deref(), "base"), current)
+            && current.revision != base
+        {
+            return Err((
+                StatusCode::CONFLICT,
+                format!(
+                    "une autre version est en ligne ({}, attendue : {base})",
+                    current.revision
+                ),
+            ));
+        }
         let _ = std::fs::remove_file(g.save_dir(&account).join(format!("{slot}.sesave")));
         if let Some(a) = g.accounts.get_mut(&account) {
-            a.saves.remove(&slot);
             a.sizes.remove(&slot);
+            if a.saves.remove(&slot).is_some() {
+                a.revision += 1;
+                a.deleted.insert(slot, a.revision);
+            }
+            while a.deleted.len() > MAX_DELETED {
+                let oldest = a.deleted.iter().min_by_key(|(_, revision)| **revision);
+                let Some(oldest) = oldest.map(|(slot, _)| slot.clone()) else {
+                    break;
+                };
+                a.deleted.remove(&oldest);
+            }
         }
         g.save_accounts()?;
         Ok(json!({}))
