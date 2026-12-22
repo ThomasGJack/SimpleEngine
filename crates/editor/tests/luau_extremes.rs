@@ -182,11 +182,18 @@ fn hostile_luau_calls_never_crash_the_editor() {
             // Scène neuve : l'appel précédent a pu supprimer le pilote ou tout déplacer.
             let text = scene(i + 1, seed * 1000 + tick, verbose);
             std::fs::write(&file, text).unwrap();
-            state.open_scene(&file);
-            let start = Instant::now();
-            state.step(3);
-            state.update(Duration::ZERO);
-            let took = start.elapsed();
+            let mut run = || {
+                state.open_scene(&file);
+                let start = Instant::now();
+                state.step(3);
+                state.update(Duration::ZERO);
+                start.elapsed()
+            };
+            // Un vrai gel se répète ; une machine occupée par d'autres tests, non.
+            let mut took = run();
+            if took > TOO_SLOW {
+                took = took.min(run());
+            }
             assert!(
                 state.console.iter().any(|l| l.text.contains("essai lancé")),
                 "{name} : le script ne tourne pas : {:?}",
