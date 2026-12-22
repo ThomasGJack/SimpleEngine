@@ -730,7 +730,7 @@ impl Bench {
             "gpu": engine
                 .world
                 .get_resource::<RenderInfo>()
-                .map(|i| json!({ "gpu_ms": i.profile["gpu_ms"], "passes": i.profile["passes"] })),
+                .map(|i| i.profile.clone()),
             "crowd": crowd,
             "traffic": traffic,
         });
@@ -782,6 +782,7 @@ fn run_offscreen(
     if let Some(png) = &o.png {
         // Une image par vue : ville.png → ville_survol.png, ville_voiture.png…
         for view in View::ALL {
+            place_camera(&mut engine, cam, view, 4.0, o.city);
             let (eye, target) = camera_for(&engine, view, 4.0, o.city);
             let image = view3d::render_offscreen(
                 &mut renderer,

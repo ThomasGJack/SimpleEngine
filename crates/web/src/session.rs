@@ -23,8 +23,8 @@ use se_net::ClientWalker;
 use se_net::attach::{self, Follow, parent_link};
 use se_net::protocol::FIELDS_ALL;
 use se_net::protocol::{
-    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, KIND_MODULE_DOWN, KIND_VOICE_DOWN, decode_json,
-    encode_json,
+    CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, KIND_MODULE_DOWN, KIND_VOICE_DOWN, SCRIPT_MESSAGE_KIND,
+    decode_json, encode_json,
 };
 use se_net::tilt::{self, Tilt, TiltBuffer};
 use se_net::{
@@ -344,6 +344,8 @@ pub struct Note {
     topic: Option<&'static str>,
 }
 
+/// Ordres d'écrans gardés entre deux images.
+const MAX_ORDERS: usize = 64;
 /// Messages montrés en même temps.
 const MAX_NOTES: usize = 6;
 
@@ -404,6 +406,8 @@ pub struct WebSession {
     far_poses: Vec<(u32, f64)>,
     /// Terrains de la carte, dans le monde des obstacles.
     terrains: BTreeMap<u32, Entity>,
+    /// Écrans commandés par les scripts du serveur, pas encore pris.
+    screen_orders: Vec<serde_json::Value>,
 }
 
 impl WebSession {
@@ -417,6 +421,7 @@ impl WebSession {
             .insert_resource(TerrainSolids::delivered());
         Self {
             terrains: BTreeMap::new(),
+            screen_orders: Vec::new(),
             far_poses: Vec::new(),
             environment: None,
             living_sky: None,
@@ -493,6 +498,48 @@ impl WebSession {
     /// Temps du jeu (s) au dernier tick reçu.
     fn game_time(&self) -> f32 {
         self.last_tick as f32 * self.step()
+    }
+
+    /// Écrans que les scripts du serveur ouvrent, remplissent ou ferment, dans l'ordre reçu.
+    pub fn take_screen_orders(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.screen_orders)
+    }
+
+    /// Envoie un message aux scripts du serveur (`net.on`).
+    pub fn tell_scripts(&mut self, payload: serde_json::Value) {
+        let kind = SCRIPT_MESSAGE_KIND.to_owned();
+        self.send(&ClientMessage::Extension { kind, payload });
+    }
+
+    /// Envoie une ligne de chat ou une commande (`/aide`).
+    pub fn send_chat(&mut self, text: &str) {
+        let text = text.trim().to_owned();
+        if !text.is_empty() {
+            self.send(&ClientMessage::Chat { text });
+        }
+    }
+
+    fn send(&mut self, message: &ClientMessage) {
+        if self.state == SessionState::Connected {
+            self.client
+                .send_message(CHANNEL_RELIABLE, encode_json(message));
+        }
+    }
+
+    /// Valeur répliquée `Entité.Composant.champ` pour les écrans ; `@joueur` désigne le joueur de
+    /// ce navigateur.
+    #[must_use]
+    pub fn resolve(&self, path: &str) -> Option<serde_json::Value> {
+        let mut parts = path.split('.');
+        let (name, component) = (parts.next()?, parts.next()?);
+        let entity = if name == se_ui::orders::PLAYER {
+            self.entities.get(&self.player()?)?
+        } else {
+            self.entities
+                .values()
+                .find(|e| e.name.as_deref() == Some(name))?
+        };
+        se_ui::field_at(entity.components.get(component)?, parts).cloned()
     }
 
     /// État actuel.
@@ -966,6 +1013,13 @@ impl WebSession {
                 if kind == se_living_city::CITY_MESSAGE_KIND =>
             {
                 self.new_city = Some(payload);
+            }
+            ServerMessage::Extension { kind, payload }
+                if kind == SCRIPT_MESSAGE_KIND
+                    && se_ui::orders::is_order(&payload)
+                    && self.screen_orders.len() < MAX_ORDERS =>
+            {
+                self.screen_orders.push(payload);
             }
             ServerMessage::Notice { kind, message } => {
                 if matches!(kind, NoticeKind::Kick | NoticeKind::Ban) {

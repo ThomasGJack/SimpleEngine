@@ -1816,19 +1816,22 @@ log.info(table.concat(scene.list(), ", "))
 
 ### ui.open
 
-`ui.open(screen: string, replace: boolean?)`
+`ui.open(screen: string, replace: boolean?, player: EntityId?)`
 
-Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.
+Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant. Depuis le serveur, donner le joueur : l'écran s'ouvre chez lui, et net.on("ui.action", …) dit quels boutons il presse.
 
 ```lua
 ui.open("pause")
+for _, joueur in net.players() do
+    ui.open("shop", false, joueur.entity)
+end
 ```
 
 ### ui.close
 
-`ui.close(): boolean`
+`ui.close(player: EntityId?): boolean`
 
-Ferme l'écran du dessus ; faux s'il n'y en avait pas.
+Ferme l'écran du dessus ; faux s'il n'y en avait pas. Depuis le serveur, donner le joueur.
 
 ```lua
 ui.open("pause")
@@ -1869,9 +1872,9 @@ log.info("volume", ui.get("options.audio.master"))
 
 ### ui.set
 
-`ui.set(key: string, value: UiValue)`
+`ui.set(key: string, value: UiValue, player: EntityId?)`
 
-Change la valeur d'un élément de l'écran du dessus.
+Change la valeur d'un élément de l'écran du dessus. Depuis le serveur, donner le joueur.
 
 ```lua
 ui.open("options.audio")

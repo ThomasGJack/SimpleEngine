@@ -61,8 +61,10 @@ mod workshop;
 pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
 pub use workshop::WorkshopPanel;
+mod learn;
 mod mods;
 pub use mods::ModsPanel;
+mod ai_link;
 mod assets;
 mod compat;
 mod scene2d;
@@ -275,6 +277,8 @@ pub struct EditorUi {
     pub dock: DockState<Tab>,
     /// Fenêtre Paramètres ouverte.
     pub show_settings: bool,
+    learn: learn::LearnPanel,
+    ai_link: ai_link::AiLinkWindow,
     hierarchy_filter: String,
     /// Recherche de la section « Matière réelle » de l'inspecteur.
     matter: matter::MatterPicker,
@@ -431,6 +435,8 @@ impl Default for EditorUi {
             current_window: None,
             dock: default_layout(),
             show_settings: false,
+            learn: learn::LearnPanel::default(),
+            ai_link: ai_link::AiLinkWindow::default(),
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
@@ -531,6 +537,7 @@ impl EditorUi {
         }
         if self.welcome.open {
             self.welcome_ui(ui, state);
+            self.ai_link_window(ui.ctx(), state);
             self.unsaved_windows(ui.ctx(), state, viewport);
             return;
         }
@@ -557,6 +564,7 @@ impl EditorUi {
             )
             .show(ui, |ui| self.statusbar(ui, state));
         self.tutorial_panel(ui, state);
+        self.learn_panel(ui, state);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color::APP_BG))
             .show(ui, |ui| {
@@ -587,6 +595,7 @@ impl EditorUi {
         if self.show_settings {
             self.settings_window(ui.ctx(), state);
         }
+        self.ai_link_window(ui.ctx(), state);
         self.deploy.show(ui.ctx(), state);
         self.players.show(ui.ctx(), state);
         self.collab.show(ui.ctx(), state);
@@ -773,6 +782,10 @@ impl EditorUi {
             PaletteAction::Collisions => {
                 se_physics::CollisionView::toggle(&mut state.engine.world);
             }
+            PaletteAction::Learn => self.open_learn(),
+            PaletteAction::Help(id) => self.open_help(id),
+            PaletteAction::Guide(id) => self.open_guide(id, state),
+            PaletteAction::AiAssistant => self.open_ai_assistant(),
             PaletteAction::Shortcuts => self.show_shortcuts = !self.show_shortcuts,
             PaletteAction::Tool(tool) => self.tool = tool,
             PaletteAction::Select(id) => {
@@ -1165,8 +1178,17 @@ impl EditorUi {
                     }
                 });
             });
-            ui.menu_button("Aide", |ui| {
+            let help = ui.menu_button("Aide", |ui| {
                 let parent = state.projects_dir.clone();
+                if ui.button("Brancher une IA…").clicked() {
+                    self.open_ai_assistant();
+                    ui.close();
+                }
+                if ui.button("Apprendre et chercher de l'aide").clicked() {
+                    self.open_learn();
+                    ui.close();
+                }
+                ui.separator();
                 if state.tutorial.is_none()
                     && state.tutorial_resumable()
                     && ui.button("Reprendre le tutoriel").clicked()
@@ -1191,6 +1213,7 @@ impl EditorUi {
                     ui.close();
                 }
             });
+            tutorial::spotlight(ui.ctx(), state, Target::Help, &help.response);
             ui.menu_button("Paramètres", |ui| {
                 if ui.button("IA (MCP)…").clicked() {
                     self.show_settings = true;
@@ -1198,21 +1221,7 @@ impl EditorUi {
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let (text, dot) = match (&state.mcp, &state.mcp_error) {
-                    (Some(_), _) => (
-                        format!("MCP actif · port {}", state.mcp_config.port),
-                        color::OK,
-                    ),
-                    (None, Some(_)) => ("MCP en erreur".to_owned(), color::ERROR),
-                    (None, None) => ("MCP arrêté".to_owned(), color::MUTED),
-                };
-                if theme::pill(ui, &text, dot)
-                    .interact(Sense::click())
-                    .on_hover_text("Paramètres > IA")
-                    .clicked()
-                {
-                    self.show_settings = true;
-                }
+                self.ai_pill(ui, state);
             });
         });
         let _ = viewport;
@@ -1225,11 +1234,11 @@ impl EditorUi {
                 .next_undo_source()
                 .map(|s| format!("Annuler ({s})"))
                 .unwrap_or_else(|| "Rien à annuler".into());
-            if ui
+            let undo = ui
                 .add_enabled(state.history.undo_len() > 0, egui::Button::new("Annuler"))
-                .on_hover_text(undo_hint)
-                .clicked()
-            {
+                .on_hover_text(undo_hint);
+            tutorial::spotlight(ui.ctx(), state, Target::Undo, &undo);
+            if undo.clicked() {
                 state.undo();
             }
             if ui
@@ -1295,23 +1304,22 @@ impl EditorUi {
                 .as_ref()
                 .is_some_and(|p| p.settings.multiplayer.is_some());
             if state.multiplayer_running() {
-                if ui
+                let stop = ui
                     .button("Arrêter la partie")
-                    .on_hover_text("Ferme les fenêtres de jeu et le serveur local")
-                    .clicked()
-                {
+                    .on_hover_text("Ferme les fenêtres de jeu et le serveur local");
+                tutorial::spotlight(ui.ctx(), state, Target::Together, &stop);
+                if stop.clicked() {
                     state.stop_multiplayer();
                 }
-            } else if online
-                && ui
-                    .button("Jouer à plusieurs")
-                    .on_hover_text(
-                        "Enregistre la scène, lance le serveur sur cet ordinateur et ouvre \
-                         deux fenêtres de jeu",
-                    )
-                    .clicked()
-            {
-                self.play_multiplayer(state);
+            } else if online {
+                let together = ui.button("Jouer à plusieurs").on_hover_text(
+                    "Enregistre la scène, lance le serveur sur cet ordinateur et ouvre deux \
+                     fenêtres de jeu",
+                );
+                tutorial::spotlight(ui.ctx(), state, Target::Together, &together);
+                if together.clicked() {
+                    self.play_multiplayer(state);
+                }
             }
             ui.separator();
             let building = state.build_running();
@@ -1654,9 +1662,13 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
-        if *tab == Tab::Code {
-            tutorial::spotlight(&response.ctx, self.state, Target::Code, response);
-        }
+        let target = match tab {
+            Tab::Code => Target::Code,
+            Tab::Hierarchy => Target::Hierarchy,
+            Tab::Inspector => Target::Inspector,
+            _ => return,
+        };
+        tutorial::spotlight(&response.ctx, self.state, target, response);
     }
 
     fn is_closeable(&self, _tab: &Tab) -> bool {
@@ -1850,7 +1862,7 @@ impl Viewer<'_> {
                     ObjectKind::Square
                 });
             }
-            ui.menu_button("Autre", |ui| {
+            let other = ui.menu_button("Autre", |ui| {
                 // Une scène est 2D ou 3D : seuls ses objets sont proposés, les deux si elle
                 // est vide.
                 if (empty || !is_3d) && ui.button("Carré 2D").clicked() {
@@ -1875,6 +1887,7 @@ impl Viewer<'_> {
                     ui.close();
                 }
             });
+            tutorial::spotlight(ui.ctx(), self.state, Target::Other, &other.response);
             if let Some(kind) = create {
                 self.state.create_object(kind, at);
             }
@@ -2147,6 +2160,9 @@ impl Viewer<'_> {
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         theme::section(ui, name);
+                        if let Some(article) = crate::guides::help::for_component(name) {
+                            self.ui_state.help_bubble(ui, article);
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
                                 .small_button("×")

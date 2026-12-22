@@ -314,6 +314,19 @@ impl ComponentRegistry {
         registry.link_entities("LiquidTank", |v, map| {
             crate::link_id(v.pointer_mut("/outlet/into"), map);
         });
+        // Un tuyau dont le volume n'existe plus reste bouché : sans volume, il donnerait sur
+        // l'air libre.
+        registry.link_entities("GasLink", |v, map| {
+            crate::link_id_or_zero(v.get_mut("from"), map);
+            crate::link_id_or_zero(v.get_mut("to"), map);
+        });
+        registry.link_entities("GasPiston", |v, map| {
+            crate::link_id_or_zero(v.get_mut("chamber"), map);
+        });
+        registry.link_entities("LiquidSource", |v, map| {
+            crate::link_id(v.get_mut("into"), map);
+            crate::link_id(v.get_mut("from"), map);
+        });
         registry
     }
 

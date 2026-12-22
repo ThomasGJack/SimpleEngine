@@ -16,6 +16,7 @@ use client::net_game::{NetOptions, NetSession};
 use glam::Vec3;
 use se_ecs::{Model3d, Transform3d};
 use se_net::{MoveInput, NetId, Player, ServerConfig};
+use se_vehicle::cabin::Cabin;
 use se_vehicle::controls::drive_input;
 use se_vehicle::damage::parts::usual_place;
 use se_vehicle::damage::step::body_box;
@@ -169,6 +170,11 @@ impl Table {
         };
         let vehicle = Vehicle {
             params: berline(),
+            // Le conducteur reste à bord : ces essais suivent sa prédiction.
+            cabin: Cabin {
+                eject_speed: Some(200.0),
+                ..Cabin::default()
+            },
             ..Vehicle::new(VehicleKind::Car)
         };
         let world = &mut self.game.engine.world;

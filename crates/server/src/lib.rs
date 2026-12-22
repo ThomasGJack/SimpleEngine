@@ -260,6 +260,8 @@ impl GameServer {
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);
+        } else {
+            resources::start_scene_scripts(&mut engine, &asset_root_of(config))?;
         }
         let resources = resources.is_some();
         // Animation avancée (phase 31) : interactions à deux décidées ici, graphes, émotes.
@@ -299,6 +301,7 @@ impl GameServer {
         if !engine.registry.contains("Data") {
             se_script::register_script_component(&mut engine.registry)?;
         }
+        se_script::share_registry(&mut engine.world, &engine.registry);
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
@@ -526,7 +529,8 @@ impl GameServer {
                 p.ground_below(to + glam::Vec3::Y * 0.5, 4000.0, &filter)
             })
             .map(|hit| hit.point.y);
-        let height = below.unwrap_or_else(|| se_vehicle::world_ground(world).0.height(to.x, to.z));
+        let height =
+            below.unwrap_or_else(|| se_vehicle::world_ground(world).ground.height(to.x, to.z));
         if let Some(mut transform) = self
             .engine
             .world
