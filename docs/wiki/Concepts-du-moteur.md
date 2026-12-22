@@ -29,6 +29,14 @@ En multijoueur, le **serveur est autoritaire** : lui seul décide des dégâts, 
 
 Scènes, prefabs, ressources, configurations, sprites, interfaces : tout est en **JSON ou TOML** lisible, avec un champ `"version"`. Git peut comparer deux versions d'une scène, et une IA peut lire et écrire tes fichiers directement. Voir [Formats de fichiers](Formats-de-fichiers).
 
+## 6. Des mécanismes qui marchent vraiment
+
+Une porte, un treuil ou un pont ne sont pas des animations : ce sont des objets solides reliés entre eux, et la physique fait le reste. Demande « pose une porte », « fais un pont de corde entre ces deux falaises » ou « installe une grue » : l'IA crée le mécanisme, puis le commande (ouvrir à 90°, lever de deux mètres, tourner).
+
+On peut aussi relier soi-même deux objets : charnière, glissière, rotule, ressort, corde ou soudure, avec des butées, un moteur et une force de rupture. Dans un script : `physics.join`, `physics.motor`, `physics.unjoin` (voir [API Luau](API-Luau#physics)).
+
+Quand beaucoup d'objets bougent, le calcul se répartit sur les cœurs du processeur, avec toujours le même résultat. Demande « combien d'objets ma machine peut-elle simuler ? » (outil `physics_load`), et règle la limite d'une scène avec le composant `PhysicsBudget`.
+
 ## Et aussi
 
 - **Headless** : le moteur tourne sans fenêtre (`--headless`) pour le serveur, les tests et l'IA.

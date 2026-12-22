@@ -14,6 +14,8 @@ pub(super) struct DrawGroup {
     pub(super) outline: bool,
     /// Surface d'une lampe : absente des ombres et des captures (sa lumière est calculée).
     pub(super) lamp: bool,
+    /// Couches ou style de matériau (phases 74 et 76) : pipelines complets.
+    pub(super) layers_and_style: bool,
     /// Niveau de détail (0 = modèle complet, phase 92).
     pub(super) lod: u8,
     pub(super) range: std::ops::Range<u32>,
@@ -129,14 +131,16 @@ pub(super) enum ViewKind {
     Capture,
 }
 
-/// Transparent, shader, contour, modèle, lampe.
-type DrawKey = (bool, Option<ShaderId>, bool, ModelId, bool);
+/// Clé de tri des instances (voir [`draw_key`]).
+pub(super) type DrawKey = (bool, bool, Option<ShaderId>, bool, ModelId, bool);
 
-/// Clé de tri des instances : opaques puis transparentes, par shader, contour, modèle.
+/// Clé de tri des instances : opaques puis transparentes, par variante des pipelines (couches
+/// ou style), shader, contour, modèle, lampe.
 pub(super) fn draw_key(i: &ModelInstance) -> DrawKey {
     let m = i.material.as_ref();
     (
         m.is_some_and(MaterialOverride::is_transparent),
+        m.is_some_and(MaterialOverride::has_layers_or_style),
         m.and_then(|m| m.shader),
         m.is_some_and(|m| m.outline > 0.0),
         i.model,
@@ -152,16 +156,69 @@ pub(super) type Prepared = (u128, Sphere, Option<(Vec3, Vec3)>);
 
 /// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127, le modèle par son rang ;
 /// les 32 bits bas reçoivent l'indice de l'instance).
-pub(super) fn pack_key((transparent, shader, outline, _, lamp): DrawKey, rank: u32) -> u128 {
-    (u128::from(lamp) << 99)
-        | (u128::from(transparent) << 98)
+pub(super) fn pack_key(
+    (transparent, layers_and_style, shader, outline, _, lamp): DrawKey,
+    rank: u32,
+) -> u128 {
+    (u128::from(lamp) << 100)
+        | (u128::from(transparent) << 99)
+        | (u128::from(layers_and_style) << 98)
         | (shader.map_or(0, |s| u128::from(s.0) + 1) << 65)
         | (u128::from(outline) << 64)
         | (u128::from(rank) << 32)
 }
 
+/// Phase 105 : range les éléments `0..n` par clé croissante, dans leur ordre d'origine à clé
+/// égale : `sorted` reçoit leurs indices, `keys` leurs clés sans les 32 bits bas. Une scène a
+/// peu de clés différentes (une par modèle) : les compter évite de comparer chaque objet.
+pub(super) fn group_by_key(
+    n: usize,
+    key: impl Fn(usize) -> u128,
+    sorted: &mut Vec<u32>,
+    keys: &mut Vec<u128>,
+) {
+    // Clés rencontrées et nombre d'éléments ; `recent` évite presque toujours la table.
+    let mut groups: Vec<(u128, u32)> = Vec::new();
+    let mut known: HashMap<u128, u32> = HashMap::new();
+    let mut recent = [u32::MAX; 256];
+    let mut group_of: Vec<u32> = Vec::with_capacity(n);
+    for i in 0..n {
+        let k = key(i);
+        let mixed = ((k >> 32) as u64 ^ (k >> 64) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let slot = &mut recent[(mixed >> 56) as usize];
+        if groups.get(*slot as usize).is_none_or(|g| g.0 != k) {
+            *slot = *known.entry(k).or_insert_with(|| {
+                groups.push((k, 0));
+                groups.len() as u32 - 1
+            });
+        }
+        groups[*slot as usize].1 += 1;
+        group_of.push(*slot);
+    }
+    let mut by_key: Vec<u32> = (0..groups.len() as u32).collect();
+    by_key.sort_unstable_by_key(|&g| groups[g as usize].0);
+    keys.clear();
+    let mut next = vec![0u32; groups.len()];
+    for g in by_key {
+        let (k, count) = groups[g as usize];
+        next[g as usize] = keys.len() as u32;
+        keys.resize(keys.len() + count as usize, k >> 32);
+    }
+    sorted.resize(n, 0);
+    for (i, &g) in group_of.iter().enumerate() {
+        let place = &mut next[g as usize];
+        sorted[*place as usize] = i as u32;
+        *place += 1;
+    }
+}
+
 /// Phase 91 : la clé compacte (sans indice) désigne-t-elle un objet transparent ?
 pub(super) fn key_transparent(key: u128) -> bool {
+    (key >> 67) & 1 == 1
+}
+
+/// La clé compacte (sans indice) désigne-t-elle un objet à couches ou à style ?
+pub(super) fn key_layers_and_style(key: u128) -> bool {
     (key >> 66) & 1 == 1
 }
 
@@ -214,13 +271,15 @@ pub(super) fn groups_of(
                 g.range.end = index + 1;
             }
             _ => {
-                let (transparent, shader, outline, model, lamp) = draw_key(order[i as usize]);
+                let (transparent, layers_and_style, shader, outline, model, lamp) =
+                    draw_key(order[i as usize]);
                 groups.push(DrawGroup {
                     model,
                     shader,
                     transparent,
                     outline,
                     lamp,
+                    layers_and_style,
                     lod,
                     range: index..index + 1,
                 });
@@ -371,4 +430,28 @@ pub(super) fn view_lods(
         start = end;
     }
     lods
+}
+
+#[cfg(test)]
+mod tests {
+    use super::group_by_key;
+
+    #[test]
+    fn grouping_matches_a_stable_sort() {
+        // Clés comme celles du rendu : transparence, shader, contour et rang du modèle.
+        let key = |i: usize| {
+            let r = (i as u128).wrapping_mul(0x9E37_79B9) >> 7;
+            ((r % 2) << 98) | ((r % 5) << 65) | ((r % 700) << 32)
+        };
+        for n in [0, 1, 40, 20_000] {
+            let mut expected: Vec<u32> = (0..n as u32).collect();
+            expected.sort_by_key(|&i| key(i as usize));
+            // Restes d'une image précédente plus grande.
+            let (mut sorted, mut keys) = (vec![7; 30_000], vec![9; 30_000]);
+            group_by_key(n, key, &mut sorted, &mut keys);
+            assert_eq!(sorted, expected);
+            let wanted: Vec<u128> = expected.iter().map(|&i| key(i as usize) >> 32).collect();
+            assert_eq!(keys, wanted);
+        }
+    }
 }

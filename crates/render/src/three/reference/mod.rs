@@ -24,6 +24,7 @@ use super::light::DirectionalLight;
 use super::lighting::PointLight;
 use super::material::OverrideGpu;
 use super::post::{AntiAliasing, PostSettings};
+use super::raytrace::SceneTlas;
 use crate::GpuContext;
 pub(crate) use sky::{SKY_LOOKUP_WGSL, SkyTable};
 
@@ -348,6 +349,12 @@ impl ReferenceTracer {
                     vertex_return: false,
                 },
             ),
+            layout_entry(
+                13,
+                wgpu::BindingType::AccelerationStructure {
+                    vertex_return: false,
+                },
+            ),
             layout_entry(2, read),
             layout_entry(3, read),
             layout_entry(4, read),
@@ -559,7 +566,7 @@ impl ReferenceTracer {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        tlas: &wgpu::Tlas,
+        tlas: SceneTlas<'_>,
         request: &TraceRequest,
         (accum_in, accum_out): (&wgpu::TextureView, &wgpu::TextureView),
     ) {
@@ -575,7 +582,7 @@ impl ReferenceTracer {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        tlas: &wgpu::Tlas,
+        tlas: SceneTlas<'_>,
         request: &TraceRequest,
         spread: bool,
         outputs: [&wgpu::TextureView; 4],
@@ -594,7 +601,7 @@ impl ReferenceTracer {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        tlas: &wgpu::Tlas,
+        tlas: SceneTlas<'_>,
         request: &TraceRequest,
         spread: bool,
         (layout, pipeline): (&wgpu::BindGroupLayout, &wgpu::ComputePipeline),
@@ -620,7 +627,11 @@ impl ReferenceTracer {
             bind(0, &self.params),
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::AccelerationStructure(tlas),
+                resource: wgpu::BindingResource::AccelerationStructure(tlas.still),
+            },
+            wgpu::BindGroupEntry {
+                binding: 13,
+                resource: wgpu::BindingResource::AccelerationStructure(tlas.moving),
             },
             bind(2, &scene.instances),
             bind(3, &pool.geometry),

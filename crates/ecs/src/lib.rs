@@ -28,6 +28,7 @@
 //!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
+mod body;
 mod components;
 mod components2d;
 mod components3d;
@@ -47,9 +48,12 @@ mod real_material;
 mod registry;
 mod render_settings;
 mod scatter;
+mod smoke_fire;
+mod smoke_fire_text;
 mod ui_label;
 
 pub use bevy_ecs;
+pub use body::{BoneSocket, HandTarget, LOOK_AT, LookAt, REACH, Reach, map_body_targets};
 pub use components::{Name, Sprite, SpriteFilter, Transform};
 pub use components2d::{
     AutoTileRule, Billboard, BillboardMode, Light2d, Light2dKind, Lighting2d, Occluder2d,
@@ -69,7 +73,7 @@ pub use hierarchy::{
     propagate_attachments, refresh_attachments, refresh_children, root_of, set_parent_id,
     world_transform,
 };
-pub use id::{EntityId, EntityIndex, IdAllocator, ensure_id, find_entity};
+pub use id::{EntityId, EntityIndex, IdAllocator, ensure_id, find_entity, peek_entity};
 pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
@@ -95,4 +99,8 @@ pub use render_settings::{
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
+pub use smoke_fire::{
+    EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
+};
+pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
 pub use ui_label::{LabelAnchor, UiLabel};

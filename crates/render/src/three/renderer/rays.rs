@@ -34,7 +34,7 @@ pub(super) struct RtState {
         wgpu::PipelineLayout,
         wgpu::PipelineLayout,
     ),
-    pub(super) pipelines: Vec<(u32, PbrSet)>,
+    pub(super) pipelines: PbrSets,
     /// Phase 149 : path tracer de référence, créé à la première demande.
     pub(super) reference: Option<ReferenceTracer>,
     /// Ciel vu par les rayons (référence et reflets).
@@ -123,13 +123,14 @@ impl Renderer3d {
         instances: &[&ModelInstance],
         spheres: &[Sphere],
         reach: Option<(Vec3, Vec3)>,
-        defer_pending: bool,
+        path_tracing: bool,
     ) -> Option<()> {
         let rt = self.rt.as_mut()?;
         let models = &self.models;
         // Phase 105 : pendant la fusion du décor lointain, les objets en attente entrent
-        // dans la TLAS avec leur carré fusionné, pas un par un.
-        let pending = (defer_pending
+        // dans la TLAS avec leur carré fusionné, pas un par un. Le path tracing dessine la scène
+        // avec ces rayons : rien n'y manque.
+        let pending = (!path_tracing
             && instances.len() > hlod::DEFER_RAYS_ABOVE
             && !self.hlod.pending.is_empty())
         .then_some(&self.hlod.pending);
@@ -137,6 +138,11 @@ impl Renderer3d {
         // Phase 105 : un bloc par fil sur les grosses scènes, dans l'ordre.
         let mut list = par_chunks(instances, |part, start| {
             let mut list = Vec::new();
+            // Les instances se suivent par modèle : ses maillages (numéro, couleur, version de
+            // la BLAS) ne sont cherchés qu'une fois par suite.
+            let mut current = None;
+            let mut merged = false;
+            let mut meshes: Vec<(usize, [f32; 4], MeshSurface, u64)> = Vec::new();
             for (k, instance) in part.iter().enumerate() {
                 let k = start + k;
                 if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
@@ -150,43 +156,55 @@ impl Renderer3d {
                 {
                     continue;
                 }
-                let Some(model) = models.get(instance.model.0 as usize) else {
-                    continue;
-                };
-                for (index, mesh) in model.meshes.iter().enumerate() {
-                    if !tracer.has_mesh((instance.model.0, index)) {
-                        continue;
+                if current != Some(instance.model) {
+                    current = Some(instance.model);
+                    meshes.clear();
+                    merged = false;
+                    if let Some(model) = models.get(instance.model.0 as usize) {
+                        merged = model.merged;
+                        meshes.extend(model.meshes.iter().enumerate().filter_map(|(index, m)| {
+                            let version = tracer.mesh_version((instance.model.0, index))?;
+                            Some((index, m.base_color, m.surface, version))
+                        }));
                     }
+                }
+                if !instance.transform.is_finite() {
+                    continue;
+                }
+                for &(mesh, base_color, surface, version) in &meshes {
                     let t = instance.tint;
                     let over = instance.material.as_ref();
                     let own = over.filter(|m| !m.keep_model_color);
-                    let base = own.map_or(mesh.base_color, |m| m.base_color);
+                    let base = own.map_or(base_color, |m| m.base_color);
                     let (metallic, roughness) = own
-                        .map_or((mesh.surface.metallic, mesh.surface.roughness), |m| {
+                        .map_or((surface.metallic, surface.roughness), |m| {
                             (m.metallic, m.roughness)
                         });
                     let lamp = over.is_some_and(|m| m.lamp);
-                    let mut emission = over
-                        .and_then(|m| m.emitted(t))
-                        .unwrap_or(mesh.surface.emissive);
+                    let mut emission = over.and_then(|m| m.emitted(t)).unwrap_or(surface.emissive);
                     if lamp {
                         // Signe lu par `hybrid.wgsl` : surface d'une lampe.
                         emission = emission.map(|e| -e.max(1e-6));
                     }
-                    list.push(TraceInstance {
-                        model: instance.model.0,
-                        mesh: index,
-                        transform: instance.transform,
-                        material: HitMaterial {
-                            color: std::array::from_fn(|c| base[c] * t[c]),
-                            metallic,
-                            emission,
-                            roughness,
-                        },
-                        through: over.and_then(|m| m.let_through(t)),
-                        lamp,
-                        source: k as u32,
-                    });
+                    list.push(
+                        TraceInstance {
+                            model: instance.model.0,
+                            mesh,
+                            transform: instance.transform,
+                            material: HitMaterial {
+                                color: std::array::from_fn(|c| base[c] * t[c]),
+                                metallic,
+                                emission,
+                                roughness,
+                            },
+                            through: over.and_then(|m| m.let_through(t)),
+                            lamp,
+                            source: k as u32,
+                            merged,
+                            hash: 0,
+                        }
+                        .hashed(version),
+                    );
                 }
             }
             list
@@ -197,20 +215,32 @@ impl Renderer3d {
             let Some(rays) = self.maille_proxies.get(&near.model) else {
                 continue;
             };
-            list.push(TraceInstance {
-                model: MAILLE_RAY_KEY | near.model,
-                mesh: 0,
-                transform: near.transform,
-                material: HitMaterial {
-                    color: rays.color,
-                    metallic: 0.0,
-                    emission: [0.0; 3],
-                    roughness: 1.0,
-                },
-                through: None,
-                lamp: false,
-                source: NO_SOURCE,
-            });
+            let model = MAILLE_RAY_KEY | near.model;
+            let Some(version) = tracer
+                .mesh_version((model, 0))
+                .filter(|_| near.transform.is_finite())
+            else {
+                continue;
+            };
+            list.push(
+                TraceInstance {
+                    model,
+                    mesh: 0,
+                    transform: near.transform,
+                    material: HitMaterial {
+                        color: rays.color,
+                        metallic: 0.0,
+                        emission: [0.0; 3],
+                        roughness: 1.0,
+                    },
+                    through: None,
+                    lamp: false,
+                    merged: false,
+                    source: NO_SOURCE,
+                    hash: 0,
+                }
+                .hashed(version),
+            );
         }
         let proxies = &self.maille_proxies;
         rt.tracer.build(
@@ -227,6 +257,7 @@ impl Renderer3d {
                 Some((&mesh.vertices, &mesh.indices))
             },
             std::mem::size_of::<Vertex3d>() as u64,
+            path_tracing,
         );
         Some(())
     }
@@ -239,7 +270,11 @@ impl Renderer3d {
         let mut entries = scene_group_entries(&inputs, inputs.env);
         entries.push(wgpu::BindGroupEntry {
             binding: RT_TLAS_BINDING,
-            resource: wgpu::BindingResource::AccelerationStructure(tlas),
+            resource: wgpu::BindingResource::AccelerationStructure(tlas.still),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: RT_TLAS_MOVING_BINDING,
+            resource: wgpu::BindingResource::AccelerationStructure(tlas.moving),
         });
         entries.push(wgpu::BindGroupEntry {
             binding: RT_SHADOW_PARAMS_BINDING,
@@ -422,10 +457,11 @@ impl Renderer3d {
             }
             "ray tracing matériel actif".to_owned()
         };
-        let (instances, path_samples, vertex_return) =
-            self.rt.as_ref().map_or((0, 0, false), |rt| {
+        let (instances, rebuilds, path_samples, vertex_return) =
+            self.rt.as_ref().map_or((0, [0; 2], 0, false), |rt| {
                 (
                     rt.tracer.instance_count,
+                    rt.tracer.rebuilds(),
                     rt.hybrid.path_samples(),
                     rt.hybrid.vertex_return(),
                 )
@@ -455,6 +491,7 @@ impl Renderer3d {
                 _ => [0, 0],
             },
             instances,
+            rebuilds,
             path_samples: if path { path_samples } else { 0 },
             fallbacks,
         }

@@ -51,6 +51,8 @@ struct Instance {
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var tlas: acceleration_structure;
+// Objets qui bougent : chaque rayon interroge les deux structures.
+@group(0) @binding(13) var tlas_moving: acceleration_structure;
 @group(0) @binding(2) var<storage, read> instances: array<Instance>;
 // Sommets (8 mots : position, normale, uv) puis indices de chaque maillage.
 @group(0) @binding(3) var<storage, read> geometry: array<u32>;
@@ -129,12 +131,8 @@ struct RayHit {
     t: f32,
 };
 
-fn trace_ray(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> RayHit {
+fn read_hit(h: RayIntersection) -> RayHit {
     var out: RayHit;
-    var rq: ray_query;
-    rayQueryInitialize(&rq, tlas, RayDesc(1u, mask, 0.0, t_max, origin, dir));
-    rayQueryProceed(&rq);
-    let h = rayQueryGetCommittedIntersection(&rq);
     if h.kind == RAY_QUERY_INTERSECTION_NONE {
         return out;
     }
@@ -146,12 +144,34 @@ fn trace_ray(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> RayHit
     return out;
 }
 
+fn trace_ray(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> RayHit {
+    var rq: ray_query;
+    rayQueryInitialize(&rq, tlas, RayDesc(1u, mask, 0.0, t_max, origin, dir));
+    rayQueryProceed(&rq);
+    let still = read_hit(rayQueryGetCommittedIntersection(&rq));
+    var rq_moving: ray_query;
+    let reach = select(t_max, still.t, still.found);
+    rayQueryInitialize(&rq_moving, tlas_moving, RayDesc(1u, mask, 0.0, reach, origin, dir));
+    rayQueryProceed(&rq_moving);
+    let moving = read_hit(rayQueryGetCommittedIntersection(&rq_moving));
+    if moving.found && (!still.found || moving.t < still.t) {
+        return moving;
+    }
+    return still;
+}
+
 fn blocked(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> bool {
     var rq: ray_query;
     // 1 opaque | 4 arrêt au premier obstacle.
     rayQueryInitialize(&rq, tlas, RayDesc(5u, mask, 0.0, t_max, origin, dir));
     rayQueryProceed(&rq);
-    return rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE;
+    if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
+        return true;
+    }
+    var rq_moving: ray_query;
+    rayQueryInitialize(&rq_moving, tlas_moving, RayDesc(5u, mask, 0.0, t_max, origin, dir));
+    rayQueryProceed(&rq_moving);
+    return rayQueryGetCommittedIntersection(&rq_moving).kind != RAY_QUERY_INTERSECTION_NONE;
 }
 
 // --- Surfaces -----------------------------------------------------------------------------

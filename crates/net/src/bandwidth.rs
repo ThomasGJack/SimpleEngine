@@ -6,6 +6,10 @@
 //! est remboursée en envoyant moins d'entités aux ticks suivants. Sur une seconde, un
 //! client ne reçoit donc jamais plus que son budget (+ la petite avance).
 //!
+//! Les apparitions ont leur propre compte ([`SpawnBudget`]) : elles prennent une part de
+//! chaque tick, jamais celle des positions. Sans cela, cent véhicules qui apparaissent
+//! endettaient le client de dix secondes, pendant lesquelles plus rien ne bougeait.
+//!
 //! [`BandwidthStats`] garde, sur la dernière seconde, les octets avant/après compression et
 //! le nombre d'entités envoyées : outil MCP `bandwidth_report`.
 
@@ -20,6 +24,15 @@ pub const MIN_CLIENT_BUDGET: u32 = 2000;
 pub const MAX_CLIENT_BUDGET: u32 = 1_000_000;
 /// Avance maximale du seau (en ticks de budget).
 pub const BURST_TICKS: f64 = 2.0;
+/// Dette maximale du seau (en secondes de budget).
+const MAX_DEBT_SECS: f64 = 1.0;
+/// Part d'un tick toujours laissée aux positions, même en dette.
+const MOVES_FLOOR: f64 = 0.25;
+/// Taille visée d'un lot d'apparitions (octets compressés) : un paquet réseau. Des entités
+/// semblables groupées se compressent bien mieux qu'une par une.
+const SPAWN_BATCH_BYTES: f64 = 1200.0;
+/// Plafond d'apparitions par lot.
+const MAX_SPAWNS_PER_BATCH: usize = 64;
 
 /// Seau à jetons d'un client.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,9 +72,68 @@ impl BandwidthBudget {
         self.tokens.max(0.0) as usize
     }
 
-    /// Dépense `bytes` (peut mettre le seau en dette).
+    /// Dépense `bytes` (peut mettre le seau en dette, d'une seconde au plus).
     pub fn spend(&mut self, bytes: usize) {
-        self.tokens -= bytes as f64;
+        self.tokens = (self.tokens - bytes as f64).max(-self.max_debt());
+    }
+
+    fn max_debt(&self) -> f64 {
+        f64::from(self.bytes_per_sec) * MAX_DEBT_SECS
+    }
+
+    /// Octets gardés pour les positions à chaque tick, même en dette : un joueur qui reçoit
+    /// trop de mises à jour voit quand même le monde bouger.
+    #[must_use]
+    pub fn moves_floor(&self, tick_rate: f64) -> usize {
+        (f64::from(self.bytes_per_sec) * MOVES_FLOOR / tick_rate.max(1.0)) as usize
+    }
+}
+
+/// Compte des apparitions d'un client. Un lot part dès que le précédent est remboursé par la
+/// part de chaque tick qui leur revient.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpawnBudget {
+    credit: f64,
+    /// Taille compressée moyenne d'une apparition, mesurée.
+    cost: f64,
+}
+
+impl Default for SpawnBudget {
+    fn default() -> Self {
+        Self {
+            credit: 0.0,
+            cost: 100.0,
+        }
+    }
+}
+
+impl SpawnBudget {
+    /// Prélève sur `budget` la part `share` (0 à 1) des octets libres du tick (`free`, hors
+    /// en-têtes) s'il reste un lot à rembourser ou des apparitions en attente.
+    pub fn refill(&mut self, budget: &mut BandwidthBudget, free: f64, share: f64, waiting: bool) {
+        if !waiting && self.credit >= 0.0 {
+            return;
+        }
+        let part = (free * share).max(1.0);
+        self.credit = (self.credit + part).min(0.0);
+        budget.tokens = (budget.tokens - part).max(-budget.max_debt());
+    }
+
+    /// Nombre d'apparitions qui peuvent partir ce tick.
+    #[must_use]
+    pub fn allowed(&self) -> usize {
+        if self.credit < 0.0 {
+            return 0;
+        }
+        ((SPAWN_BATCH_BYTES / self.cost.max(1.0)) as usize).clamp(1, MAX_SPAWNS_PER_BATCH)
+    }
+
+    /// Un lot de `count` apparitions vient de partir en `bytes` octets.
+    pub fn spend(&mut self, count: usize, bytes: usize) {
+        if count > 0 {
+            self.credit -= bytes as f64;
+            self.cost = 0.5 * self.cost + 0.5 * bytes as f64 / count as f64;
+        }
     }
 }
 
@@ -305,6 +377,42 @@ mod tests {
         assert_eq!(d.snapshot_bytes_per_sec, 200);
         assert_eq!(d.layer_updates_per_sec, [1, 2, 3, 4]);
         assert_eq!(d.field_delta_saved_bytes_per_sec, 10);
+    }
+
+    #[test]
+    fn a_hundred_arrivals_never_starve_the_moves() {
+        // Cent véhicules à 600 octets l'un, à 8 Ko/s et 20 Hz, 169 octets d'en-têtes par tick.
+        let (mut budget, mut spawns) = (BandwidthBudget::new(8000), SpawnBudget::default());
+        let (mut waiting, mut spawned_at, mut total) = (100usize, None, 0usize);
+        for tick in 0..20 * 60 {
+            budget.refill(20.0);
+            spawns.refill(&mut budget, 400.0 - 169.0, 0.25, waiting > 0);
+            let count = spawns.allowed().min(waiting);
+            waiting -= count;
+            spawns.spend(count, count * 600);
+            let moves = budget.available().saturating_sub(169);
+            assert!(
+                moves >= 150,
+                "tick {tick} : {moves} octets pour les positions"
+            );
+            budget.spend(169 + moves);
+            total += count * 600 + 169 + moves;
+            if waiting == 0 {
+                spawned_at.get_or_insert(tick);
+            }
+        }
+        assert!(spawned_at.is_some(), "encore {waiting} en attente");
+        assert!(total <= 8000 * 60 + 2000, "{total} octets en une minute");
+    }
+
+    #[test]
+    fn debt_is_repaid_within_a_second() {
+        let mut b = BandwidthBudget::new(8000);
+        b.refill(20.0);
+        b.spend(100_000);
+        assert!(b.moves_floor(20.0) >= 100);
+        let ticks = (0..).take_while(|_| b.refill(20.0) == 0).count();
+        assert!(ticks <= 20, "{ticks} ticks sans budget");
     }
 
     #[test]

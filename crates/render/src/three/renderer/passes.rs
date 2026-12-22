@@ -501,14 +501,15 @@ impl Renderer3d {
     }
 
     /// Phase 75 : range les objets transparents dans les listes de Vitrail, devant la
-    /// profondeur actuelle.
-    pub(super) fn accumulate_glass(
+    /// profondeur actuelle. Phase 123 : avec `smoke`, la fumée et les particules aussi, pour
+    /// un ordre juste au pixel près.
+    pub(super) fn accumulate_transparent(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         settings: &PostSettings,
         culled: &CulledViews,
-        (size, msaa): ((u32, u32), u32),
+        (size, msaa, smoke): ((u32, u32), u32, bool),
         rt_group: &Option<wgpu::BindGroup>,
     ) {
         let transparent = culled.main.iter().filter(|g| g.transparent).count() as u32;
@@ -524,8 +525,15 @@ impl Renderer3d {
         }
         if let Some((mut pass, group)) = self.vitrail.begin_accumulate(encoder) {
             pass.set_bind_group(2, group, &[]);
-            let groups = (culled.main.as_slice(), None);
-            self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+            if transparent > 0 {
+                let groups = (culled.main.as_slice(), None);
+                self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+            }
+            if smoke {
+                pass.set_bind_group(2, group, &[]);
+                self.volumes.draw_oit(&mut pass);
+                self.effects.draw_particles_oit(&mut pass);
+            }
         }
     }
 
@@ -603,7 +611,9 @@ impl Renderer3d {
         if part == LatePart::Rest {
             self.vitrail.composite(&mut pass, msaa);
         }
-        if part != LatePart::Decals {
+        // Après Vitrail, fumée et particules sont déjà dans l'image.
+        if part == LatePart::All {
+            self.volumes.draw(&mut pass, msaa);
             self.effects.draw_particles(&mut pass, msaa);
         }
     }
@@ -620,10 +630,7 @@ impl Renderer3d {
         rt_group: Option<&wgpu::BindGroup>,
         msaa: u32,
     ) {
-        let (Some(base), Some([outline, outline_skinned])) = (
-            for_samples(&self.base, msaa),
-            for_samples(&self.outlines, msaa),
-        ) else {
+        let Some([outline, outline_skinned]) = for_samples(&self.outlines, msaa) else {
             return;
         };
         pass.set_vertex_buffer(1, self.instances.slice(..));
@@ -687,19 +694,26 @@ impl Renderer3d {
                     None => pass.draw_indexed(0..index_count, 0, g.range.clone()),
                 }
             };
+            let variant = PbrVariant {
+                samples: msaa,
+                layers_and_style: g.layers_and_style,
+            };
             let rt = match (rt_group, &self.rt, g.shader) {
                 (Some(group), Some(rt), None) => {
-                    for_samples(&rt.pipelines, msaa).map(|set| (group, set))
+                    for_variant(&rt.pipelines, variant).map(|set| (group, set))
                 }
                 _ => None,
             };
             let set = match rt {
-                Some((_, set)) => set,
+                Some((_, set)) => Some(set),
                 None => g
                     .shader
                     .and_then(|id| self.custom.get(&id))
-                    .and_then(|c| for_samples(&c.pipelines, msaa))
-                    .unwrap_or(base),
+                    .and_then(|c| for_variant(&c.pipelines, variant))
+                    .or_else(|| for_variant(&self.base, variant)),
+            };
+            let Some(set) = set else {
+                continue;
             };
             for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
                 let skinned = mesh.skin.is_some();

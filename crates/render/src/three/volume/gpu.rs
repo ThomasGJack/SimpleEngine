@@ -1,0 +1,916 @@
+//! Ressources GPU d'un volume et enregistrement de ses pas de simulation.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use glam::Vec3;
+
+use super::super::effects::{ObstacleSet, obstacle_buffer};
+use super::super::lighting::PointLight;
+use super::super::lueur::half_to_f32;
+use super::pipelines::{Pipelines, SLOT};
+use super::{
+    BURST_LIFE, GasState, VOLUME_STEP, VolumeGrid, VolumeParams, VolumeReport, VolumeScene,
+    VolumeSystem, gas,
+};
+use crate::GpuContext;
+
+/// Paquets de cellules (`CLUSTERS` de `sim.wgsl`).
+const CLUSTERS: [u32; 3] = [4, 6, 4];
+const CLUSTER_COUNT: usize = (CLUSTERS[0] * CLUSTERS[1] * CLUSTERS[2]) as usize;
+const CLUSTER_BYTES: u64 = 80;
+/// Pas enregistrés par lot de commandes.
+const BATCH: u32 = 32;
+/// Itérations de pression (rouge + noir) par pas ; la solution du pas précédent sert de départ.
+const PRESSURE_ITERATIONS: u32 = 24;
+/// Itérations au départ et pendant une explosion.
+const PRESSURE_ITERATIONS_START: u32 = 80;
+/// Sur-relaxation de la pression.
+const RELAXATION: f32 = 1.7;
+/// Part de combustible dans la boule d'une explosion au départ.
+const BURST_FRACTION: f32 = 0.09;
+/// Force des tourbillons pour une turbulence de 1.
+const SWIRL: f32 = 3.2;
+/// Vitesse des tourbillons que laisse la détonation (m/s).
+const BURST_SPEED: f32 = 36.0;
+/// Éclairement (unités du moteur) auquel la lumière des flammes s'éteint.
+const LIGHT_CUTOFF: f32 = 0.004;
+
+/// `VolumeParams` de `common.wgsl`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct StepUniform {
+    origin_h: [f32; 4],
+    dims: [u32; 4],
+    time: [f32; 4],
+    source: [f32; 4],
+    feed: [f32; 4],
+    fuel: [f32; 4],
+    misc: [f32; 4],
+    wind: [f32; 4],
+    look: [f32; 4],
+    light: [f32; 4],
+    units: [f32; 4],
+    glow: [f32; 4],
+}
+
+/// `Cluster` de `sim.wgsl`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Cluster {
+    center: [f32; 4],
+    emission: [f32; 4],
+    escaped: [f32; 4],
+    power: [f32; 4],
+    peak: [f32; 4],
+}
+
+/// Ce qui change d'une image à l'autre.
+pub(super) struct StepParams {
+    pub(super) params: VolumeParams,
+    /// Position de la source (monde).
+    pub(super) source: Vec3,
+    pub(super) obstacles: ObstacleSet,
+    /// Lumière que ce volume a donnée à la scène (à ne pas compter deux fois).
+    pub(super) light: Vec3,
+}
+
+const FREE: u8 = 0;
+const MAPPING: u8 = 1;
+const MAPPED: u8 = 2;
+
+pub(super) struct GpuVolume {
+    pub(super) grid: VolumeGrid,
+    pub(super) cycle: u32,
+    /// Âge de l'effet au premier pas (s).
+    pub(super) first_age: f32,
+    /// Pas simulés.
+    pub(super) steps: u32,
+    /// Du temps a été sauté (fenêtre en retard) : état non reproductible.
+    pub(super) skipped: bool,
+    /// Temps écoulé depuis le dernier pas (s), pour l'affichage.
+    pub(super) fraction: f32,
+    params: VolumeParams,
+    /// Position de la source (monde).
+    source: Vec3,
+    source_cells: u32,
+    source_height: f32,
+    obstacles: Option<ObstacleSet>,
+    uniforms: wgpu::Buffer,
+    draw_uniform: wgpu::Buffer,
+    obstacle_buffer: wgpu::Buffer,
+    clusters: wgpu::Buffer,
+    data: wgpu::BindGroup,
+    start: wgpu::BindGroup,
+    force: wgpu::BindGroup,
+    project: wgpu::BindGroup,
+    advect: wgpu::BindGroup,
+    correct: wgpu::BindGroup,
+    result: wgpu::BindGroup,
+    draw: wgpu::BindGroup,
+    /// Vitesse et scalaires de l'état affiché.
+    fields: [wgpu::TextureView; 2],
+    /// Vitesse d'où part le prochain pas.
+    velocity: wgpu::TextureView,
+    /// État repris d'une grille décalée (la source a bougé), et décalage en cellules.
+    inherited: Option<([wgpu::TextureView; 3], [i32; 3])>,
+    light_view: wgpu::TextureView,
+    readback: wgpu::Buffer,
+    state: Arc<AtomicU8>,
+    /// Instant (âge) des mesures en cours de relecture, puis relues.
+    pending_age: f32,
+    report: Option<VolumeReport>,
+}
+
+/// Unités des sommes entières de `sim.wgsl` : la plus grande masse attendue tient largement
+/// dans 32 bits.
+fn units(p: &VolumeParams) -> [f32; 4] {
+    // Combustible brûlé en 30 s, bien plus que ce que la grille garde.
+    let fuel = p.burst_kg.max(0.0) * 2.0 + p.heat_kw.max(0.0) * 1000.0 / gas::FUEL_HEAT * 30.0;
+    let smoke = p.smoke_rate.max(0.0) * 0.001 * 120.0;
+    let warm = gas::enthalpy((p.smoke_temperature + 273.15 - gas::AIR_TEMPERATURE).max(0.0));
+    [
+        // Une fumée tiède chauffe l'air qu'elle traverse, sans créer plus que son enthalpie.
+        fuel * gas::FUEL_HEAT / gas::AIR_HEAT_CAPACITY + smoke * 1000.0 * warm.max(1.0),
+        fuel * p.soot_yield.clamp(0.0, 0.5) + smoke,
+        fuel,
+        fuel,
+    ]
+    .map(|most| 1.0e9 / most.max(1e-6))
+}
+
+fn groups(cells: u32) -> u32 {
+    cells.div_ceil(4)
+}
+
+impl GpuVolume {
+    #[allow(clippy::too_many_lines)]
+    pub(super) fn new(
+        gpu: &GpuContext,
+        pipelines: &Pipelines,
+        grid: VolumeGrid,
+        system: &VolumeSystem,
+        (first_age, cycle): (f32, u32),
+    ) -> Self {
+        let params = system.params;
+        let device = &gpu.device;
+        let texture = |label: &str, dims: [u32; 3]| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: dims[0],
+                        height: dims[1],
+                        depth_or_array_layers: dims[2],
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D3,
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::STORAGE_BINDING
+                        | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let velocity: [_; 3] =
+            std::array::from_fn(|_| texture("se_render.volume_velocity", grid.dims));
+        let scalars: [_; 3] =
+            std::array::from_fn(|_| texture("se_render.volume_scalars", grid.dims));
+        let light_view = texture("se_render.volume_light", grid.dims.map(|d| d / 2));
+        let unused = texture("se_render.volume_unused", [1; 3]);
+        let unused_out: [_; 2] =
+            std::array::from_fn(|_| texture("se_render.volume_unused", [1; 3]));
+        let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            })
+        };
+        let cells = u64::from(grid.cells());
+        let storage = wgpu::BufferUsages::STORAGE;
+        let uniforms = buffer(
+            "se_render.volume_steps",
+            u64::from(BATCH) * SLOT,
+            wgpu::BufferUsages::UNIFORM,
+        );
+        let draw_uniform = buffer("se_render.volume_params", SLOT, wgpu::BufferUsages::UNIFORM);
+        let coef = buffer("se_render.volume_coefficients", cells * 16, storage);
+        let pressure = buffer("se_render.volume_pressure", cells * 4, storage);
+        let state_cells = buffer("se_render.volume_cells", cells * 16, storage);
+        let clusters = buffer(
+            "se_render.volume_clusters",
+            CLUSTER_COUNT as u64 * CLUSTER_BYTES,
+            storage | wgpu::BufferUsages::COPY_SRC,
+        );
+        let totals = buffer("se_render.volume_totals", 48, storage);
+        let obstacle_buffer = obstacle_buffer(device);
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let data = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.volume_data"),
+            layout: &pipelines.data_layout,
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &uniforms,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(SLOT),
+                    }),
+                ),
+                entry(1, wgpu::BindingResource::Sampler(&pipelines.linear)),
+                entry(2, coef.as_entire_binding()),
+                entry(3, pressure.as_entire_binding()),
+                entry(4, state_cells.as_entire_binding()),
+                entry(5, obstacle_buffer.as_entire_binding()),
+                entry(6, clusters.as_entire_binding()),
+                entry(7, pipelines.planck.as_entire_binding()),
+                entry(8, totals.as_entire_binding()),
+            ],
+        });
+        let group = |views: [&wgpu::TextureView; 6]| {
+            let entries: Vec<_> = views
+                .iter()
+                .enumerate()
+                .map(|(i, v)| wgpu::BindGroupEntry {
+                    binding: i as u32,
+                    resource: wgpu::BindingResource::TextureView(v),
+                })
+                .collect();
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("se_render.volume_grid"),
+                layout: &pipelines.grid_layout,
+                entries: &entries,
+            })
+        };
+        let [v0, v1, v2] = &velocity;
+        let [s0, s1, s2] = &scalars;
+        let [o0, o1] = &unused_out;
+        let draw = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.volume_draw"),
+            layout: &pipelines.draw_layout,
+            entries: &[
+                entry(0, draw_uniform.as_entire_binding()),
+                entry(1, pipelines.view.as_entire_binding()),
+                entry(2, pipelines.planck.as_entire_binding()),
+                entry(3, wgpu::BindingResource::Sampler(&pipelines.linear)),
+                entry(4, wgpu::BindingResource::TextureView(v0)),
+                entry(5, wgpu::BindingResource::TextureView(s0)),
+                entry(6, wgpu::BindingResource::TextureView(&light_view)),
+                entry(7, clusters.as_entire_binding()),
+            ],
+        });
+        let source_height = (1.2 * grid.cell).max(0.15 * params.radius);
+        let mut volume = Self {
+            grid,
+            cycle,
+            first_age,
+            steps: 0,
+            skipped: false,
+            fraction: 0.0,
+            params,
+            source: system.position,
+            source_cells: 0,
+            source_height,
+            obstacles: None,
+            start: group([v2, s1, &unused, v1, s0, &unused]),
+            force: group([v1, s0, &unused, v2, s1, &unused]),
+            project: group([v2, s1, &unused, v0, o1, &unused]),
+            advect: group([v0, s1, &unused, v2, s2, &unused]),
+            correct: group([v0, s1, s2, v1, s0, v2]),
+            result: group([v0, s0, &unused, o0, o1, &unused]),
+            uniforms,
+            draw_uniform,
+            obstacle_buffer,
+            clusters,
+            data,
+            draw,
+            fields: [v0.clone(), s0.clone()],
+            velocity: v1.clone(),
+            inherited: None,
+            light_view,
+            readback: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("se_render.volume_readback"),
+                size: CLUSTER_COUNT as u64 * CLUSTER_BYTES,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            state: Arc::new(AtomicU8::new(FREE)),
+            pending_age: 0.0,
+            report: None,
+        };
+        volume.source_cells = volume.count_source_cells();
+        volume
+    }
+
+    /// Même volume dans une grille décalée de `shift` cellules, où le gaz garde sa place dans
+    /// le monde : la source a bougé (torche tenue en main, voiture en feu).
+    pub(super) fn shifted(
+        &self,
+        gpu: &GpuContext,
+        pipelines: &Pipelines,
+        system: &VolumeSystem,
+        shift: [i32; 3],
+    ) -> Self {
+        let grid = VolumeGrid {
+            origin: self.grid.origin + Vec3::from(shift.map(|s| s as f32)) * self.grid.cell,
+            ..self.grid
+        };
+        let mut next = Self::new(gpu, pipelines, grid, system, (self.first_age, self.cycle));
+        next.steps = self.steps;
+        next.skipped = true;
+        next.report = self.report;
+        let [shown, scalars] = self.fields.clone();
+        next.inherited = Some(([shown, self.velocity.clone(), scalars], shift));
+        next
+    }
+
+    /// Prépare la grille (obstacles, air au repos), puis y recopie l'état hérité.
+    fn start_from_inherited(
+        &mut self,
+        gpu: &GpuContext,
+        pipelines: &Pipelines,
+        step: &StepParams,
+        groups: [u32; 3],
+    ) {
+        let uniform = self.uniform(step, self.steps);
+        gpu.queue
+            .write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniform));
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.volume_shift"),
+            });
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("se_render.volume_shift"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&pipelines.sim.init);
+            pass.set_bind_group(0, &self.data, &[0]);
+            pass.set_bind_group(1, &self.start, &[]);
+            pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
+        }
+        self.inherit(&mut encoder);
+        gpu.queue.submit(std::iter::once(encoder.finish()));
+    }
+
+    /// Recopie l'état hérité dans la partie commune des deux grilles.
+    fn inherit(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        let Some((from, shift)) = self.inherited.take() else {
+            return;
+        };
+        let dims = self.grid.dims.map(|d| d as i32);
+        let size: [i32; 3] = std::array::from_fn(|a| dims[a] - shift[a].abs());
+        if size.iter().any(|s| *s <= 0) {
+            return;
+        }
+        let corner = |sign: i32| {
+            let [x, y, z] = shift.map(|s| (s * sign).max(0) as u32);
+            wgpu::Origin3d { x, y, z }
+        };
+        let to = [&self.fields[0], &self.velocity, &self.fields[1]];
+        for (from, to) in from.iter().zip(to) {
+            let part = |texture, origin| wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin,
+                aspect: wgpu::TextureAspect::All,
+            };
+            encoder.copy_texture_to_texture(
+                part(from.texture(), corner(1)),
+                part(to.texture(), corner(-1)),
+                wgpu::Extent3d {
+                    width: size[0] as u32,
+                    height: size[1] as u32,
+                    depth_or_array_layers: size[2] as u32,
+                },
+            );
+        }
+    }
+
+    /// La source est-elle la même (hors réglages lus à chaque pas) ?
+    pub(super) fn same_source(&self, p: &VolumeParams) -> bool {
+        let a = &self.params;
+        a.radius == p.radius
+            && a.burst_kg == p.burst_kg
+            && a.ground == p.ground
+            && a.start == p.start
+            && a.prewarm == p.prewarm
+            && a.repeat == p.repeat
+            && a.seed == p.seed
+            && (p.burst_kg <= 0.0 || a.soot_yield == p.soot_yield)
+    }
+
+    /// Âge de l'état calculé (s).
+    pub(super) fn age(&self) -> f32 {
+        self.first_age + self.steps as f32 * VOLUME_STEP
+    }
+
+    /// Saute `steps` pas (fenêtre restée longtemps en arrière-plan).
+    pub(super) fn skip(&mut self, steps: u32) {
+        self.first_age += steps as f32 * VOLUME_STEP;
+        self.skipped = true;
+    }
+
+    /// Source finie et grille vidée : plus rien à calculer ni à dessiner.
+    pub(super) fn asleep(&self, p: &VolumeParams, age: f32) -> bool {
+        !super::feeding(p, age)
+            && self.report.is_some_and(|r| {
+                r.time > 1.0 && r.time < BURST_LIFE && r.smoke < 1e-6 && r.enthalpy < 100.0
+            })
+    }
+
+    pub(super) fn draw_group(&self) -> &wgpu::BindGroup {
+        &self.draw
+    }
+
+    pub(super) fn report(&self) -> Option<VolumeReport> {
+        self.report
+    }
+
+    /// Centre de la source dans le repère de la grille.
+    fn source(&self) -> Vec3 {
+        let at = self.source - self.grid.origin;
+        // Posée au sol : le bas de la grille.
+        let y = if self.params.ground { 0.0 } else { at.y };
+        Vec3::new(at.x, y, at.z)
+    }
+
+    /// Cellules dans le foyer : la puissance s'y répartit sans perte (même test que `cs_force`).
+    fn count_source_cells(&self) -> u32 {
+        let (h, source) = (self.grid.cell, self.source());
+        let [nx, ny, nz] = self.grid.dims;
+        let radius = self.source_radius();
+        let mut count = 0;
+        for y in 0..ny {
+            let up = (y as f32 + 0.5) * h - source.y;
+            if !(0.0..=self.source_height).contains(&up) {
+                continue;
+            }
+            for z in 0..nz {
+                for x in 0..nx {
+                    let dx = (x as f32 + 0.5) * h - source.x;
+                    let dz = (z as f32 + 0.5) * h - source.z;
+                    count += u32::from((dx * dx + dz * dz).sqrt() <= radius);
+                }
+            }
+        }
+        count.max(1)
+    }
+
+    fn source_radius(&self) -> f32 {
+        // Au moins les quatre cellules du centre.
+        self.params.radius.max(self.grid.cell)
+    }
+
+    fn uniform(&self, step: &StepParams, index: u32) -> StepUniform {
+        let p = &step.params;
+        let age = self.first_age + index as f32 * VOLUME_STEP;
+        let on = super::feeding(p, age);
+        let share = |rate: f32| {
+            if on {
+                rate.max(0.0) * VOLUME_STEP / self.source_cells as f32
+            } else {
+                0.0
+            }
+        };
+        // Explosion : tout le combustible au premier pas, dans une boule riche.
+        let burst = p.burst_kg > 0.0 && index == 0 && self.first_age < VOLUME_STEP;
+        let ball = (3.0 * p.burst_kg.max(0.0)
+            / (BURST_FRACTION * gas::AIR_DENSITY * 4.0 * std::f32::consts::PI))
+            .cbrt()
+            .max(1.5 * self.grid.cell);
+        let ball_cells = 4.0 / 3.0 * std::f32::consts::PI * ball.powi(3) / self.grid.cell.powi(3);
+        let mut source = self.source();
+        if p.burst_kg > 0.0 && p.ground {
+            source.y = 0.0;
+        }
+        // Au sol, seule la moitié haute de la boule est dans la grille.
+        let halves = if p.ground { 2.0 } else { 1.0 };
+        StepUniform {
+            origin_h: self.grid.origin.extend(self.grid.cell).to_array(),
+            dims: [
+                self.grid.dims[0],
+                self.grid.dims[1],
+                self.grid.dims[2],
+                step.obstacles.count,
+            ],
+            time: [VOLUME_STEP, age, RELAXATION, (p.seed % 997) as f32 * 3.17],
+            source: source.extend(self.source_radius()).to_array(),
+            feed: [
+                share(p.heat_kw * 1000.0 / gas::FUEL_HEAT),
+                share(p.smoke_rate * 0.001),
+                if burst {
+                    p.burst_kg * halves / ball_cells
+                } else {
+                    0.0
+                },
+                ball,
+            ],
+            fuel: [
+                gas::FUEL_HEAT / gas::AIR_HEAT_CAPACITY,
+                gas::FUEL_OXYGEN,
+                p.soot_yield.clamp(0.0, 0.5),
+                // Mélange du combustible et de l'air sous la taille d'une cellule : temps que met
+                // la poussée d'Archimède à la traverser (FDS).
+                (2.0 * self.grid.cell / 9.81).sqrt(),
+            ],
+            misc: [
+                gas::enthalpy((p.smoke_temperature + 273.15 - gas::AIR_TEMPERATURE).max(0.0)),
+                if burst {
+                    BURST_SPEED
+                } else {
+                    // Calé sur les panaches de McCaffrey (tests/fumee.rs).
+                    SWIRL * p.turbulence.clamp(0.0, 1.0)
+                },
+                self.source_height,
+                if p.ground { 1.0 } else { 0.0 },
+            ],
+            wind: p
+                .wind
+                .extend(if p.burst_kg > 0.0 {
+                    ball
+                } else {
+                    self.source_radius()
+                })
+                .to_array(),
+            look: p
+                .albedo
+                .clamp(Vec3::ZERO, Vec3::ONE)
+                .extend(p.brightness.max(0.0))
+                .to_array(),
+            units: units(p),
+            glow: [
+                gas::soot_temperature(p.soot_yield, p.burst_kg > 0.0),
+                0.0,
+                0.0,
+                0.0,
+            ],
+            light: step
+                .light
+                .min(Vec3::splat(1e9))
+                .extend(self.fraction)
+                .to_array(),
+        }
+    }
+
+    /// Simule `steps` pas, puis mesure le volume. `wait` : attend les mesures.
+    pub(super) fn simulate(
+        &mut self,
+        gpu: &GpuContext,
+        pipelines: &Pipelines,
+        step: &StepParams,
+        steps: u32,
+        wait: bool,
+    ) {
+        self.params = step.params;
+        if self.source != step.source {
+            self.source = step.source;
+            self.source_cells = self.count_source_cells();
+        }
+        let mut moved = self.obstacles.as_ref() != Some(&step.obstacles);
+        if moved {
+            gpu.queue.write_buffer(
+                &self.obstacle_buffer,
+                0,
+                bytemuck::cast_slice(&step.obstacles.data),
+            );
+        }
+        let mut first = self.obstacles.is_none();
+        if moved {
+            self.obstacles = Some(step.obstacles.clone());
+        }
+        let [x, y, z] = self.grid.dims.map(groups);
+        if self.inherited.is_some() {
+            self.start_from_inherited(gpu, pipelines, step, [x, y, z]);
+            (first, moved) = (false, false);
+        }
+        let half = self.grid.dims[0].div_ceil(2).div_ceil(4);
+        let mut left = steps;
+        let mut start = true;
+        while left > 0 || (start && first) {
+            let batch = left.min(BATCH);
+            for i in 0..batch.max(1) {
+                let uniform = self.uniform(step, self.steps + i);
+                gpu.queue.write_buffer(
+                    &self.uniforms,
+                    u64::from(i) * SLOT,
+                    bytemuck::bytes_of(&uniform),
+                );
+            }
+            let mut encoder = gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("se_render.volume"),
+                });
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("se_render.volume_sim"),
+                    timestamp_writes: None,
+                });
+                let sim = &pipelines.sim;
+                let mut run = |slot: u32,
+                               pipeline: &wgpu::ComputePipeline,
+                               group: &wgpu::BindGroup,
+                               size: [u32; 3]| {
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, &self.data, &[slot * SLOT as u32]);
+                    pass.set_bind_group(1, group, &[]);
+                    pass.dispatch_workgroups(size[0], size[1], size[2]);
+                };
+                let all = [x, y, z];
+                if start && first {
+                    run(0, &sim.init, &self.start, all);
+                } else if start && moved {
+                    run(0, &sim.obstacles, &self.start, all);
+                }
+                for i in 0..batch {
+                    run(i, &sim.force, &self.force, all);
+                    run(i, &sim.divergence, &self.project, all);
+                    let burst = self.params.burst_kg > 0.0 && self.steps + i < 15;
+                    let iterations = if self.steps + i < 3 || burst {
+                        PRESSURE_ITERATIONS_START
+                    } else {
+                        PRESSURE_ITERATIONS
+                    };
+                    for _ in 0..iterations {
+                        run(i, &sim.red, &self.project, [half, y, z]);
+                        run(i, &sim.black, &self.project, [half, y, z]);
+                    }
+                    run(i, &sim.project, &self.project, all);
+                    run(i, &sim.total_before, &self.advect, all);
+                    run(i, &sim.advect, &self.advect, all);
+                    run(i, &sim.correct, &self.correct, all);
+                    run(i, &sim.total_after, &self.force, all);
+                    run(i, &sim.total_ratio, &self.force, [1; 3]);
+                }
+                start = false;
+                left -= batch;
+                if left == 0 && batch > 0 {
+                    run(batch - 1, &sim.reduce, &self.result, CLUSTERS);
+                }
+            }
+            self.steps += batch;
+            let measure = left == 0 && batch > 0 && self.state.load(Ordering::Acquire) == FREE;
+            if measure {
+                encoder.copy_buffer_to_buffer(
+                    &self.clusters,
+                    0,
+                    &self.readback,
+                    0,
+                    CLUSTER_COUNT as u64 * CLUSTER_BYTES,
+                );
+            }
+            gpu.queue.submit(std::iter::once(encoder.finish()));
+            if measure {
+                self.pending_age = self.age();
+                self.state.store(MAPPING, Ordering::Release);
+                let state = Arc::clone(&self.state);
+                self.readback
+                    .slice(..)
+                    .map_async(wgpu::MapMode::Read, move |r| {
+                        state.store(if r.is_ok() { MAPPED } else { FREE }, Ordering::Release);
+                    });
+            }
+            if batch == 0 {
+                break;
+            }
+        }
+        if wait && self.state.load(Ordering::Acquire) == MAPPING {
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            self.read();
+        }
+        // État lu par l'éclairage et l'affichage de l'image.
+        let shown = self.uniform(step, self.steps.max(1));
+        // Sa propre lampe, telle qu'elle vient d'être mesurée : le nuage ne s'en éclaire pas,
+        // il compte déjà ses flammes une à une.
+        let lamp = self.lamp().map_or(step.light, |(place, _)| place);
+        let shown = StepUniform {
+            feed: [0.0; 4],
+            light: lamp.min(Vec3::splat(1e9)).extend(self.fraction).to_array(),
+            ..shown
+        };
+        gpu.queue
+            .write_buffer(&self.draw_uniform, 0, bytemuck::bytes_of(&shown));
+    }
+
+    /// Relit les mesures arrivées, sans attendre.
+    pub(super) fn poll(&mut self, gpu: &GpuContext) {
+        if self.state.load(Ordering::Acquire) == MAPPING {
+            let _ = gpu.device.poll(wgpu::PollType::Poll);
+        }
+        self.read();
+    }
+
+    fn read(&mut self) {
+        if self.state.load(Ordering::Acquire) != MAPPED {
+            return;
+        }
+        if let Ok(data) = self.readback.slice(..).get_mapped_range() {
+            let clusters: &[Cluster] = bytemuck::cast_slice(&data);
+            let mut r = VolumeReport {
+                time: self.pending_age,
+                cells: self.grid.cells(),
+                ..VolumeReport::default()
+            };
+            let (mut place, mut weight) = (Vec3::ZERO, 0.0);
+            for c in clusters {
+                r.heat_release += c.power[0];
+                r.radiated += c.power[1];
+                r.divergence = r.divergence.max(c.power[2]);
+                r.flame_volume += c.power[3];
+                r.flame_tip = r.flame_tip.max(c.peak[0]);
+                r.rise_speed = r.rise_speed.max(c.peak[1]);
+                r.hottest = r.hottest.max(c.peak[2]);
+                r.smoke += c.emission[3];
+                r.enthalpy += c.escaped[3];
+                let light = Vec3::new(c.escaped[0], c.escaped[1], c.escaped[2]);
+                r.light += light;
+                let w = light.element_sum();
+                place += Vec3::new(c.center[0], c.center[1], c.center[2]) * w;
+                weight += w;
+            }
+            r.flame_height = self.flame_height(clusters);
+            if weight > 0.0 {
+                r.light_position = self.grid.origin + place / weight;
+            }
+            self.report = Some(r);
+        }
+        self.readback.unmap();
+        self.state.store(FREE, Ordering::Release);
+    }
+
+    /// Hauteur (m, au-dessus de la source) sous laquelle 90 % de la chaleur est dégagée.
+    fn flame_height(&self, clusters: &[Cluster]) -> f32 {
+        let [nx, ny, _] = CLUSTERS.map(|c| c as usize);
+        let mut layers = [0.0f32; CLUSTERS[1] as usize];
+        for (i, c) in clusters.iter().enumerate() {
+            layers[(i / nx) % ny] += c.power[0].max(0.0);
+        }
+        let wanted = 0.9 * layers.iter().sum::<f32>();
+        if wanted <= 0.0 {
+            return 0.0;
+        }
+        let slab = self.grid.size().y / ny as f32;
+        let mut below = 0.0;
+        let mut top = self.grid.size().y;
+        for (i, heat) in layers.iter().enumerate() {
+            if below + heat >= wanted {
+                top = (i as f32 + (wanted - below) / heat) * slab;
+                break;
+            }
+            below += heat;
+        }
+        (top - self.source().y).max(0.0)
+    }
+
+    /// Position et intensité de la lampe tirée des flammes, s'il y en a.
+    fn lamp(&self) -> Option<(Vec3, Vec3)> {
+        let r = self.report?;
+        let intensity = r.light.max_element();
+        (intensity > 1e-3 && r.light_position.is_finite() && intensity.is_finite())
+            .then_some((r.light_position, r.light))
+    }
+
+    /// Lumière des flammes pour la scène.
+    pub(super) fn light(&self, system: &VolumeSystem) -> Option<PointLight> {
+        let (position, light) = self.lamp()?;
+        let intensity = light.max_element();
+        Some(PointLight {
+            position,
+            color: light / intensity,
+            intensity,
+            range: (intensity / LIGHT_CUTOFF).sqrt().clamp(2.0, 120.0),
+            shadows: system.params.light_shadows,
+            ..Default::default()
+        })
+    }
+
+    /// État du gaz aux points `points` (monde), relu du GPU ; `None` hors de la grille.
+    pub(super) fn probe(&self, gpu: &GpuContext, points: &[Vec3]) -> Vec<Option<GasState>> {
+        let [w, h, d] = self.grid.dims;
+        let row = (w * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let slice = u64::from(row * h);
+        let size = slice * u64::from(d);
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.volume_probe"),
+            size: size * 2,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        for (i, view) in self.fields.iter().enumerate() {
+            encoder.copy_texture_to_buffer(
+                view.texture().as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: size * i as u64,
+                        bytes_per_row: Some(row),
+                        rows_per_image: Some(h),
+                    },
+                },
+                view.texture().size(),
+            );
+        }
+        gpu.queue.submit(std::iter::once(encoder.finish()));
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let Ok(data) = buffer.slice(..).get_mapped_range() else {
+            return vec![None; points.len()];
+        };
+        let texel = |field: u64, c: [u32; 3]| -> [f32; 4] {
+            let at = field * size
+                + slice * u64::from(c[2])
+                + u64::from(row * c[1])
+                + u64::from(c[0] * 8);
+            let at = at as usize;
+            std::array::from_fn(|k| {
+                half_to_f32(u16::from_le_bytes([data[at + 2 * k], data[at + 2 * k + 1]]))
+            })
+        };
+        points
+            .iter()
+            .map(|p| {
+                let q = (*p - self.grid.origin) / self.grid.cell;
+                if q.min_element() < 0.0 || !q.is_finite() {
+                    return None;
+                }
+                let c = q.to_array().map(|v| v as u32);
+                if c[0] >= w || c[1] >= h || c[2] >= d {
+                    return None;
+                }
+                let next = |axis: usize| {
+                    let mut n = c;
+                    n[axis] = (n[axis] + 1).min(self.grid.dims[axis] - 1);
+                    n
+                };
+                let (own, s) = (texel(0, c), texel(1, c));
+                let temperature = gas::AIR_TEMPERATURE + gas::temperature_excess(s[0]);
+                Some(GasState {
+                    temperature,
+                    // Chaque composante est sur la face basse de la cellule.
+                    velocity: Vec3::from(std::array::from_fn(|a| {
+                        0.5 * (own[a] + texel(0, next(a))[a])
+                    })),
+                    smoke: s[1] * gas::AIR_DENSITY * gas::AIR_TEMPERATURE / temperature,
+                })
+            })
+            .collect()
+    }
+
+    pub(super) fn light_pass(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        pipelines: &Pipelines,
+        scene: &VolumeScene<'_>,
+    ) {
+        if self.steps == 0 {
+            return;
+        }
+        // Le premier emplacement du lot garde les réglages d'un pas : ceux de l'affichage le
+        // remplacent (copie ordonnée après la simulation, déjà soumise).
+        encoder.copy_buffer_to_buffer(&self.draw_uniform, 0, &self.uniforms, 0, SLOT);
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.volume_light"),
+            layout: &pipelines.light_layout,
+            entries: &[
+                entry(0, scene.lights.as_entire_binding()),
+                entry(1, wgpu::BindingResource::TextureView(scene.sun_shadows)),
+                entry(2, wgpu::BindingResource::TextureView(scene.point_shadows)),
+                entry(3, wgpu::BindingResource::Sampler(&pipelines.shadow)),
+                entry(4, wgpu::BindingResource::TextureView(&self.light_view)),
+            ],
+        });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("se_render.volume_light"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&pipelines.sim.light);
+        pass.set_bind_group(0, &self.data, &[0]);
+        pass.set_bind_group(1, &self.result, &[]);
+        pass.set_bind_group(2, &group, &[]);
+        let [x, y, z] = self.grid.dims.map(|d| (d / 2).div_ceil(4));
+        pass.dispatch_workgroups(x, y, z);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gpu_struct_sizes() {
+        assert_eq!(std::mem::size_of::<StepUniform>(), 192);
+        assert_eq!(std::mem::size_of::<Cluster>() as u64, CLUSTER_BYTES);
+    }
+}

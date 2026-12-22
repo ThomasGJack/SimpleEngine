@@ -32,8 +32,11 @@ pub use field::{FIELD_MAX_RES, MeshField};
 use super::lamp::{LAMP_WGSL, LampRows};
 use super::maille::NearInstance;
 use super::post::{Lueur, LueurMode};
+use super::raytrace::SceneTlas;
 use super::renderer::ModelInstance;
 use crate::GpuContext;
+use crate::three::renderer::parallel::par_chunks;
+use crate::three::shadow_cache::Signature;
 
 /// Voxels d'un volume de la scène (x, y, z).
 pub const LUEUR_FIELD_DIMS: [u32; 3] = [64, 32, 64];
@@ -656,6 +659,7 @@ enum Slot {
     HitMaterials,
     EmissionOut,
     Emission,
+    TlasMoving,
 }
 
 impl Slot {
@@ -682,6 +686,7 @@ impl Slot {
             Slot::HitMaterials => 21,
             Slot::EmissionOut => 19,
             Slot::Emission => 20,
+            Slot::TlasMoving => 22,
         }
     }
 
@@ -727,7 +732,7 @@ impl Slot {
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
-            Slot::Tlas => wgpu::BindGroupLayoutEntry {
+            Slot::Tlas | Slot::TlasMoving => wgpu::BindGroupLayoutEntry {
                 binding: b,
                 visibility: c,
                 ty: wgpu::BindingType::AccelerationStructure {
@@ -780,7 +785,7 @@ const BLEND_SLOTS: &[Slot] = &[
 
 fn with_tlas(slots: &[Slot]) -> Vec<Slot> {
     let mut v = slots.to_vec();
-    v.extend([Slot::Tlas, Slot::HitMaterials]);
+    v.extend([Slot::Tlas, Slot::TlasMoving, Slot::HitMaterials]);
     v
 }
 
@@ -1191,8 +1196,8 @@ impl LueurRenderer {
         // Phase 73 : occurrences Maille proches et version de l'ensemble.
         (maille, maille_version): (&[NearInstance], u64),
         timing: (f32, bool, bool),
-        // TLAS et matériaux de ses objets.
-        rays: Option<(&wgpu::Tlas, &wgpu::Buffer)>,
+        // TLAS et matériaux de leurs objets.
+        rays: Option<(SceneTlas<'_>, &wgpu::Buffer)>,
     ) -> bool {
         // Phase 97 : `spread` répartit les cascades lointaines sur plusieurs images.
         let (dt, continuous, spread) = timing;
@@ -1226,69 +1231,72 @@ impl LueurRenderer {
             let near = center.clamp(reach.0, reach.1);
             near.distance_squared(center) <= radius * radius
         };
-        for (k, instance) in instances.iter().enumerate() {
-            // Phase 91 : test rapide sur la sphère déjà calculée par le tri des vues.
-            if let Some(s) = spheres.get(k)
-                && s.radius >= 0.0
-                && s.center.clamp(reach.0, reach.1).distance_squared(s.center) > s.radius * s.radius
-            {
-                continue;
+        // Phase 105 : un bloc par fil ; l'empreinte ne dépend que des objets gardés, dans l'ordre.
+        let fields = &self.fields;
+        let near = par_chunks(instances, |part, start| {
+            let mut near: Vec<(u64, Included<'_>)> = Vec::new();
+            for (k, instance) in part.iter().enumerate() {
+                // Phase 91 : test rapide sur la sphère déjà calculée par le tri des vues.
+                if let Some(s) = spheres.get(start + k)
+                    && s.radius >= 0.0
+                    && s.center.clamp(reach.0, reach.1).distance_squared(s.center)
+                        > s.radius * s.radius
+                {
+                    continue;
+                }
+                if instance
+                    .material
+                    .as_ref()
+                    .is_some_and(super::material::MaterialOverride::is_transparent)
+                {
+                    continue;
+                }
+                let Some(slot) = fields
+                    .get(instance.model.0 as usize)
+                    .and_then(Option::as_ref)
+                else {
+                    continue;
+                };
+                // Phase 121 : la lumière d'une lampe est calculée à part, sa surface ne cache rien.
+                let over = instance.material.as_ref();
+                if !instance.transform.is_finite() || over.is_some_and(|m| m.lamp) {
+                    continue;
+                }
+                if !in_reach(&slot.field, &instance.transform) {
+                    continue;
+                }
+                let t = instance.tint;
+                let color = over.map_or([1.0; 4], |m| m.base_color);
+                let emission = over.and_then(|m| m.emitted(t));
+                // Un matériau posé sur l'objet remplace la couleur du modèle (et garde sa texture).
+                let replaced = over.is_some_and(|m| !m.keep_model_color);
+                let mut tint = [t[0] * color[0], t[1] * color[1], t[2] * color[2]];
+                if let (true, Some(under)) = (replaced, slot.under_texture) {
+                    tint = std::array::from_fn(|k| tint[k] / under[k].max(0.01));
+                }
+                let mut sig = Signature::default();
+                sig.add(instance.model.0);
+                sig.add_matrix(&instance.transform.to_cols_array_2d());
+                sig.add(u32::from(replaced) | (u32::from(emission.is_some()) << 1));
+                for v in t.iter().chain(&color).chain(emission.iter().flatten()) {
+                    sig.add(v.to_bits());
+                }
+                near.push((
+                    sig.finish(),
+                    Included {
+                        transform: &instance.transform,
+                        slot,
+                        tint,
+                        own_color: replaced && slot.under_texture.is_none(),
+                        emission,
+                    },
+                ));
             }
-            if instance
-                .material
-                .as_ref()
-                .is_some_and(super::material::MaterialOverride::is_transparent)
-            {
-                continue;
-            }
-            let Some(slot) = self
-                .fields
-                .get(instance.model.0 as usize)
-                .and_then(Option::as_ref)
-            else {
-                continue;
-            };
-            // Phase 121 : la lumière d'une lampe est calculée à part, sa surface ne cache rien.
-            if !instance.transform.is_finite() || instance.material.as_ref().is_some_and(|m| m.lamp)
-            {
-                continue;
-            }
-            if !in_reach(&slot.field, &instance.transform) {
-                continue;
-            }
-            instance.model.0.hash(&mut hasher);
-            for v in instance.transform.to_cols_array() {
-                v.to_bits().hash(&mut hasher);
-            }
-            let tint = instance
-                .material
-                .as_ref()
-                .map_or([1.0; 4], |m| m.base_color);
-            for v in instance.tint.iter().chain(tint.iter()) {
-                v.to_bits().hash(&mut hasher);
-            }
-            let t = instance.tint;
-            let emission = instance.material.as_ref().and_then(|m| m.emitted(t));
-            for v in emission.iter().flatten() {
-                v.to_bits().hash(&mut hasher);
-            }
-            // Un matériau posé sur l'objet remplace la couleur du modèle (et garde sa texture).
-            let replaced = instance
-                .material
-                .as_ref()
-                .is_some_and(|m| !m.keep_model_color);
-            replaced.hash(&mut hasher);
-            let mut tint = [t[0] * tint[0], t[1] * tint[1], t[2] * tint[2]];
-            if let (true, Some(under)) = (replaced, slot.under_texture) {
-                tint = std::array::from_fn(|k| tint[k] / under[k].max(0.01));
-            }
-            included.push(Included {
-                transform: &instance.transform,
-                slot,
-                tint,
-                own_color: replaced && slot.under_texture.is_none(),
-                emission,
-            });
+            near
+        });
+        for (hash, instance) in near.into_iter().flatten() {
+            hash.hash(&mut hasher);
+            included.push(instance);
         }
         // Phase 73 : modèles Maille. La version suffit à l'empreinte : la liste proche suit la
         // caméra, mais ce que contient chaque volume ne dépend que de sa position.
@@ -1584,7 +1592,10 @@ impl LueurRenderer {
                         Slot::RaysRw | Slot::RaysRo => res.rays.as_entire_binding(),
                         Slot::IrrOut => wgpu::BindingResource::TextureView(&res.irr_b_view),
                         Slot::VisOut => wgpu::BindingResource::TextureView(&res.vis_b_view),
-                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(rays?.0),
+                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(rays?.0.still),
+                        Slot::TlasMoving => {
+                            wgpu::BindingResource::AccelerationStructure(rays?.0.moving)
+                        }
                         Slot::HitMaterials => rays?.1.as_entire_binding(),
                     };
                     Some(wgpu::BindGroupEntry {
@@ -1905,7 +1916,7 @@ impl LueurRenderer {
 }
 
 /// Demi-flottant IEEE → f32 (diagnostic).
-fn half_to_f32(h: u16) -> f32 {
+pub(crate) fn half_to_f32(h: u16) -> f32 {
     let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
     let exp = i32::from((h >> 10) & 0x1F);
     let mant = f32::from(h & 0x3FF);

@@ -20,6 +20,7 @@
 //! Phase 22 : ciel physique, nuages volumétriques, brouillard, pluie / neige, eau, herbe dense,
 //! vent, neige accumulée, saisons : [`Frame3d::sky`], [`Frame3d::water`], [`Frame3d::grass`].
 
+pub mod blocks;
 mod cadence;
 mod camera;
 mod clock;
@@ -56,7 +57,7 @@ pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRO
 pub use gpu_timer::GpuTimer;
 pub use hdr::{HdrChoice, HdrRequest, HdrStatus};
 pub use mirror::MirrorWindow;
-pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport};
+pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport, read_texture};
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,
@@ -72,13 +73,19 @@ pub use se_color::{
 };
 pub use split::{MAX_SPLIT_VIEWS, SPLIT_GAP, SplitDraw, SplitView, ViewRect};
 pub use sprite::{Sprite, SpriteRenderer};
-pub use texture::{ImageData, TextureId};
+pub use texture::{ImageData, TextureId, Upload, decode_hdr_file};
+pub use three::{
+    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GasState, GroundPatch,
+    MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, ParticleReport, VOLUME_STEP,
+    VolumeGrid, VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance,
+    fireball, flame_height, plume_velocity,
+};
 pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
     Camera3d, ColorGrading, ContactShadows, DecalInstance, DecalKind, DepthOfField,
-    DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings,
-    FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LiquidLook, LodChain, LodMesh,
-    LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS,
+    DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId,
+    FieldSettings, FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, KTX2_MIME, LiquidLook,
+    LodChain, LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS,
     MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS, MassiveRenderer, MassiveStats,
     MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance, MorphTarget,
     MotionBlur, Mover, NatureRenderer, NodeData, NprStyle, ParticleParams, ParticleSystem,

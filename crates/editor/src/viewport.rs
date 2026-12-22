@@ -4,7 +4,7 @@
 use client::hud::{Hud, visible_labels};
 use client::view::{SceneTextures, collect_sprites, load_image};
 use client::view3d::{SceneModels, has_3d};
-use client::view3d_texture::{ModelBox, TextureTarget, render_texture};
+use client::view3d_texture::{Boxes, ModelBox, TextureTarget, render_texture};
 use egui::{Pos2, Rect, Vec2 as EVec2};
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
@@ -67,6 +67,8 @@ pub struct Viewport {
     pub camera3d: Camera3d,
     /// Modèles de la dernière image 3D (sélection à la souris).
     pub last_models: Vec<(EntityId, ModelBox)>,
+    /// Révision des modèles de `last_models`.
+    models_revision: Option<u64>,
 }
 
 impl Viewport {
@@ -93,6 +95,7 @@ impl Viewport {
             orbit: None,
             camera3d: Camera3d::default(),
             last_models: Vec::new(),
+            models_revision: None,
         }
     }
 
@@ -126,6 +129,12 @@ impl Viewport {
         self.egui_view.as_ref()
     }
 
+    /// Mesures du moteur 3D pour la dernière image, si la scène est en 3D.
+    #[must_use]
+    pub fn render_profile(&self) -> Option<&se_render::RenderProfile> {
+        self.three.as_ref().map(|three| three.renderer.profile())
+    }
+
     /// Temps GPU (ms) du rendu de la scène, si l'adaptateur sait horodater.
     #[must_use]
     pub fn gpu_frame_ms(&self) -> Option<f64> {
@@ -141,6 +150,7 @@ impl Viewport {
         engine: &mut Engine,
         size: (u32, u32),
         game_camera: bool,
+        game_ui: Option<&mut client::game_ui::GameUi>,
     ) -> Result<(), String> {
         let size = (size.0.clamp(1, 8192), size.1.clamp(1, 8192));
         if self.target.as_ref().is_none_or(|(_, _, s)| *s != size) {
@@ -187,9 +197,10 @@ impl Viewport {
         }
         self.is_3d = has_3d(&mut engine.world);
         if self.is_3d {
-            return self.render_3d(gpu, engine, game_camera);
+            return self.render_3d(gpu, engine, game_camera, game_ui);
         }
         self.last_models.clear();
+        self.models_revision = None;
         // Rechargement à chaud des images modifiées (spritesheets du pixel art, PNG externes).
         if self
             .last_reload_check
@@ -216,14 +227,8 @@ impl Viewport {
             self.sprites.load_texture(gpu, &img).map(|id| (id, size))
         };
         let alpha = engine.alpha();
-        let mut sprites = collect_sprites(
-            &mut engine.world,
-            &engine.registry,
-            alpha,
-            &mut self.textures,
-            &mut load,
-        )
-        .map_err(|e| format!("{e:#}"))?;
+        let mut sprites = collect_sprites(&mut engine.world, alpha, &mut self.textures, &mut load)
+            .map_err(|e| format!("{e:#}"))?;
         // Associe chaque sprite à son entité (même ordre que `collect_sprites`).
         let ids = sprite_ids(engine);
         self.last_sprites = ids.into_iter().zip(sprites.iter().copied()).collect();
@@ -265,6 +270,7 @@ impl Viewport {
         gpu: &GpuContext,
         engine: &mut Engine,
         game_camera: bool,
+        game_ui: Option<&mut client::game_ui::GameUi>,
     ) -> Result<(), String> {
         self.last_sprites.clear();
         let Some((_, view, size)) = &self.target else {
@@ -298,6 +304,7 @@ impl Viewport {
                 encoder: &mut encoder,
                 view,
                 size: *size,
+                known: self.models_revision,
             },
             &mut engine.world,
             &engine.registry,
@@ -305,8 +312,8 @@ impl Viewport {
             &mut three.models,
             dt,
             |scene| {
-                let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene));
-                if game_camera { scene } else { free.camera() }
+                let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene()));
+                if game_camera { scene() } else { free.camera() }
             },
         )
         .map_err(|e| format!("{e:#}"))?;
@@ -316,10 +323,17 @@ impl Viewport {
             sprites: &mut self.sprites,
             gpu,
         };
-        let hud = self
+        let mut hud = self
             .hud
             .sprites(&labels, &mut loader, &camera, *size)
             .map_err(|e| format!("textes à l'écran : {e:#}"))?;
+        // Phase 171 : écrans du jeu pendant la lecture.
+        if let Some(ui) = game_ui {
+            hud.extend(
+                ui.sprites(&engine.world, &mut loader, &camera, *size)
+                    .map_err(|e| format!("écrans du jeu : {e}"))?,
+            );
+        }
         if !hud.is_empty() {
             self.sprites
                 .draw_over(gpu, &mut encoder, view, *size, &camera, &hud)
@@ -333,11 +347,30 @@ impl Viewport {
             timer.after_submit();
         }
         self.camera3d = drawn.camera;
-        self.last_models = drawn
-            .boxes
-            .into_iter()
-            .filter_map(|b| Some((*engine.world.get::<EntityId>(b.entity)?, b)))
-            .collect();
+        self.models_revision = drawn.revision;
+        match drawn.boxes {
+            Boxes::Same => {}
+            Boxes::Moved(moved) => {
+                for (place, transform) in moved {
+                    if let Some((_, model)) = self.last_models.get_mut(place as usize) {
+                        model.transform = transform;
+                    }
+                }
+            }
+            Boxes::All(boxes) => {
+                let count = boxes.len();
+                self.last_models.clear();
+                self.last_models.extend(
+                    boxes
+                        .into_iter()
+                        .filter_map(|b| Some((*engine.world.get::<EntityId>(b.entity)?, b))),
+                );
+                // Les places ne valent que pour une liste complète.
+                if self.last_models.len() != count {
+                    self.models_revision = None;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -359,24 +392,13 @@ impl Viewport {
         Some(rect.center() + EVec2::new(p.x * rect.width(), -p.y * rect.height()) * 0.5)
     }
 
-    /// Modèle 3D le plus proche sous `pos`, avec le point touché.
-    #[must_use]
-    pub fn pick_3d(&self, rect: Rect, pos: Pos2) -> Option<(EntityId, Vec3)> {
-        let (origin, direction) = self.ray(rect, pos);
-        self.last_models
-            .iter()
-            .filter_map(|(id, b)| b.hit(origin, direction).map(|t| (*id, t)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(id, t)| (id, origin + direction * t))
-    }
-
-    /// Cadre la vue 3D sur `id`, ou sur toute la scène.
-    pub fn frame_3d(&mut self, id: Option<EntityId>) {
+    /// Cadre la vue 3D sur les objets que `wanted` choisit.
+    pub fn frame_3d(&mut self, wanted: impl Fn(EntityId) -> bool) {
         let mut bounds: Option<(Vec3, Vec3)> = None;
         for corner in self
             .last_models
             .iter()
-            .filter(|(i, _)| id.is_none_or(|id| *i == id))
+            .filter(|(id, _)| wanted(*id))
             .flat_map(|(_, b)| b.corners())
         {
             let (min, max) = bounds.unwrap_or((corner, corner));
@@ -413,20 +435,15 @@ impl Viewport {
             .map(|(id, _)| *id)
     }
 
-    /// Entité à déplacer depuis `world` : la sélection si elle est dessous, même cachée par un
+    /// Entité à déplacer depuis `world` : un objet sélectionné s'il est dessous, même cachée par un
     /// autre objet, sinon la plus en avant.
     #[must_use]
-    pub fn pick_drag(
-        &self,
-        world: Vec2,
-        selected: Option<se_command::EntityId>,
-    ) -> Option<se_command::EntityId> {
-        selected
-            .filter(|id| {
-                self.last_sprites
-                    .iter()
-                    .any(|(i, s)| i == id && covers(s, world))
-            })
+    pub fn pick_drag(&self, world: Vec2, selected: impl Fn(EntityId) -> bool) -> Option<EntityId> {
+        self.last_sprites
+            .iter()
+            .rev()
+            .find(|(id, s)| selected(*id) && covers(s, world))
+            .map(|(id, _)| *id)
             .or_else(|| self.pick(world))
     }
 
@@ -461,18 +478,11 @@ fn rotate(v: Vec2, angle: f32) -> Vec2 {
     Vec2::new(v.x * c - v.y * s, v.x * s + v.y * c)
 }
 
-fn sprite_ids(engine: &mut Engine) -> Vec<se_command::EntityId> {
-    let entities = se_core::scene_entities(&mut engine.world, &engine.registry);
-    entities
+fn sprite_ids(engine: &mut Engine) -> Vec<EntityId> {
+    let world = &mut engine.world;
+    se_core::scene_entities_with::<se_ecs::Sprite>(world)
         .into_iter()
-        .filter(|e| engine.world.get::<se_ecs::Sprite>(*e).is_some())
-        .map(|e| {
-            engine
-                .world
-                .get::<se_command::EntityId>(e)
-                .copied()
-                .unwrap_or(se_command::EntityId(0))
-        })
+        .map(|e| world.get::<EntityId>(e).copied().unwrap_or(EntityId(0)))
         .collect()
 }
 

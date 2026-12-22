@@ -504,6 +504,12 @@ fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32, range: f32, texel: f3
     return pcf(uv, depth - penumbra * slope, layer, penumbra, angle);
 }
 
+// Part (0..1) de la lumière directe du soleil dans la couleur d'un pixel.
+fn sun_share(sunlight: vec3<f32>, color: vec3<f32>) -> f32 {
+    let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
+    return clamp(dot(sunlight, weights) / max(dot(color, weights), 1e-5), 0.0, 1.0);
+}
+
 // Ombre du soleil : cascade choisie selon la distance à la caméra principale.
 fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> f32 {
     if lights.sun_dir.w < 0.5 {
@@ -649,7 +655,8 @@ fn brdf_table(i: u32) -> u32 {
 
 struct FragmentOut {
     @location(0) color: vec4<f32>,
-    // xyz : normale monde, w : rugosité.
+    // xyz : normale monde, w : rugosité. Longueur de la normale moins 1 : part du soleil
+    // dans la couleur (voir `sun_share`), seule lumière qu'une ombre de contact retire.
     @location(1) normal: vec4<f32>,
     // rgb : lumière indirecte diffuse comprise dans la couleur, ou part diffuse de la surface
     // quand les rayons de l'écran apportent cette lumière ; a : luminance du reflet compris
@@ -876,7 +883,7 @@ fn glass_is_traced() -> bool {
 
 // Lumière indirecte d'une surface : ce qui entre dans la couleur, et ce que les passes de
 // l'écran doivent en savoir (occlusion ambiante, reflets). `under` : part visible sous un vernis.
-fn scene_out_lit(direct: vec3<f32>, alpha: f32, n: vec3<f32>, m: BrdfView, light: Indirect, under: f32) -> FragmentOut {
+fn scene_out_lit(direct: vec3<f32>, sunlight: vec3<f32>, alpha: f32, n: vec3<f32>, m: BrdfView, light: Indirect, under: f32) -> FragmentOut {
     let kept = reflection_kept(m.roughness);
     let diffuse = light.diffuse * under;
     let specular = m.specular_albedo * under;
@@ -884,6 +891,7 @@ fn scene_out_lit(direct: vec3<f32>, alpha: f32, n: vec3<f32>, m: BrdfView, light
     let luminance = dot(light.env, vec3<f32>(0.2126, 0.7152, 0.0722));
     out.indirect = vec4<f32>(diffuse, luminance * kept);
     out.specular = vec4<f32>(specular, 1.0);
+    out.normal = vec4<f32>(n * (1.0 + sun_share(sunlight, out.color.rgb)), m.roughness);
     return out;
 }
 
@@ -1273,10 +1281,17 @@ fn fs_oit(in: VertexOut, @builtin(front_facing) front: bool) -> OitOut {
     return out;
 }
 
+/// Couches et styles de matériau (phases 74 et 76). À `false`, ce code disparaît du shader :
+/// les objets ordinaires ne paient rien (le rendu choisit la variante par objet).
+override LAYERS_AND_STYLE: bool = true;
+
 fn shade(in: VertexOut, front: bool) -> FragmentOut {
     // Courbure à l'écran (masque « arêtes » des couches, phase 74) : calculée avant toute
     // branche (les dérivées exigent un flot uniforme).
-    let curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
+    var curv = 0.0;
+    if LAYERS_AND_STYLE {
+        curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
+    }
     // Échantillonné hors de toute branche : WebGPU (Tint) exige un flot de contrôle
     // uniforme pour `textureSample`, et la branche des surcharges dépend de l'instance.
     let base_tex = textureSample(base_texture, base_sampler, in.uv);
@@ -1309,7 +1324,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     if in.material_index > 0u {
         let o = load_override(in.material_index);
         let extras = u32(o.outline.w + 0.5);
-        styled = extras >= 8u;
+        styled = LAYERS_AND_STYLE && extras >= 8u;
         var color = o.base_color * in.tint;
         if material.params.z > 0.5 {
             color = color * base_tex;
@@ -1318,7 +1333,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         s.emissive = o.emissive.rgb;
         s.metallic = o.params.x;
         s.roughness = o.params.y;
-        if styled && override_extra(in.material_index, 10u).z > 0.5 {
+        if LAYERS_AND_STYLE && styled && override_extra(in.material_index, 10u).z > 0.5 {
             // Phase 76 : couleur, métal et rugosité du modèle gardés (style seul).
             s.base_color = color * material.base_color;
             s.emissive = material.emissive.rgb;
@@ -1331,7 +1346,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         sss = o.sss;
         toon = o.info.z > 0.5;
         apply_pattern(&s, o, in.local_pos);
-        if extras % 8u > 1u {
+        if LAYERS_AND_STYLE && extras % 8u > 1u {
             coat = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv);
         }
     }
@@ -1459,7 +1474,7 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     if styled {
         color += ambient_diffuse + ambient_specular;
     }
-    if coat > 0.0 {
+    if LAYERS_AND_STYLE && coat > 0.0 {
         // Vernis (phase 74) : second reflet très net par-dessus, de Fresnel diélectrique ;
         // il retire à la couche du dessous la lumière qu'il réfléchit.
         let varnish = brdf_view(vec3<f32>(0.0), 0.0, 0.06, n_dot_v);
@@ -1472,9 +1487,10 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         color = color * under + coat_env * fc
             + brdf_eval(varnish, n, v, l).specular * coat * shadow * scene.light_color.rgb;
     }
-    if styled {
+    if LAYERS_AND_STYLE && styled {
         color = trait_style(color, base.rgb, in.material_index, in.clip.xy, in.local_pos, n_dot_v);
         return scene_out(color, base.a, n, roughness);
     }
-    return scene_out_lit(color, base.a, n, m, indirect, under);
+    let sunlight = (diffuse + specular * shadow) * scene.light_color.rgb * under;
+    return scene_out_lit(color, sunlight, base.a, n, m, indirect, under);
 }

@@ -5,13 +5,8 @@ use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 
 impl Renderer3d {
-    /// Enregistre dans `encoder` le dessin de `frame` vers `final_target` (taille
-    /// `target_size`) : ombre, scène HDR, puis toute la chaîne de post-traitement de
-    /// `frame.post`, et enfin le style de l'image (phase 23) s'il est actif.
-    ///
-    /// # Errors
-    /// [`RenderError::UnknownModel`] si une instance référence un modèle non chargé.
-    pub fn draw(
+    /// Dessine `frame`, volumes de fumée déjà simulés (voir [`Self::draw`]).
+    pub(super) fn draw_frame(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
@@ -166,23 +161,29 @@ impl Renderer3d {
         cpu.mark("cibles et réglages");
         // Instances triées : opaques puis transparentes, par shader, contour, modèle.
         // Phase 91 : une seule passe (en parallèle sur les grosses scènes) calcule la clé
-        // compacte, la sphère et la boîte de chaque instance ; puis tri instable avec
-        // l'indice : même ordre qu'un tri stable, bien plus rapide.
+        // compacte, la sphère et la boîte de chaque instance ; puis elles sont rangées par clé,
+        // dans l'ordre de la scène à clé égale.
         // Phase 92 : les objets immobiles des carrés lointains cèdent la place à leur HLOD.
         let focal = out_size.1 as f32 * 0.5 / (frame.camera.fov_y * 0.5).tan().max(1e-4);
         let (kept, hlod_instances) = self.hlod_pass(gpu, frame, &settings, focal)?;
         let all: Vec<&ModelInstance> = match &kept {
-            Some(kept) => kept
-                .iter()
-                .map(|&i| &frame.instances[i as usize])
-                .chain(hlod_instances.iter())
-                .collect(),
-            None => frame.instances.iter().collect(),
+            Some(kept) => par_map(kept.len() + hlod_instances.len(), |k| match kept.get(k) {
+                Some(&i) => &frame.instances[i as usize],
+                None => &hlod_instances[k - kept.len()],
+            }),
+            None => par_map(frame.instances.len(), |k| &frame.instances[k]),
         };
         cpu.mark("HLOD");
         self.rank_models();
+        // Phase 105 : ces listes gardent leur mémoire d'une image à l'autre.
+        let SortScratch {
+            mut prepared,
+            mut sorted,
+            mut keys,
+            mut spheres,
+        } = std::mem::take(&mut self.sort_scratch);
         let models = &self.models;
-        let prepared: Vec<Prepared> = par_map(all.len(), |index| {
+        par_fill(&mut prepared, all.len(), |index| {
             let i = all[index];
             let model = models.get(i.model.0 as usize);
             let key = pack_key(draw_key(i), model.map_or(u32::MAX, |m| m.rank));
@@ -194,21 +195,21 @@ impl Renderer3d {
                 None => (key, Sphere::unknown(), None),
             }
         });
-        let mut keyed: Vec<(u128, u32)> = prepared
-            .iter()
-            .enumerate()
-            .map(|(index, p)| (p.0 | index as u128, index as u32))
-            .collect();
-        par_sort_by_key(&mut keyed, |k| k.0);
-        let order: Vec<&ModelInstance> = keyed
-            .iter()
-            .map(|&(_, index)| all[index as usize])
-            .collect();
-        let keys: Vec<u128> = keyed.iter().map(|k| k.0 >> 32).collect();
-        let spheres: Vec<Sphere> = keyed
-            .iter()
-            .map(|&(_, index)| prepared[index as usize].1)
-            .collect();
+        group_by_key(prepared.len(), |i| prepared[i].0, &mut sorted, &mut keys);
+        let order: Vec<&ModelInstance> = par_map(sorted.len(), |k| all[sorted[k] as usize]);
+        par_fill(&mut spheres, sorted.len(), |k| {
+            prepared[sorted[k] as usize].1
+        });
+        // Pipelines complets créés à la première image qui montre des couches ou un style.
+        if keys.iter().any(|&k| key_layers_and_style(k)) {
+            self.ensure_pbr(
+                &gpu.device,
+                PbrVariant {
+                    samples: msaa,
+                    layers_and_style: true,
+                },
+            );
+        }
         // Phase 93 : en pause, l'occlusion reste active pour les captures isolées.
         if frame.continuous {
             self.occlusion_pause = self.occlusion_pause.saturating_sub(1);
@@ -217,13 +218,15 @@ impl Renderer3d {
             && settings.culling.occlusion
             && self.occlusion.is_some()
             && (self.occlusion_pause == 0 || !frame.continuous);
-        let mut bounds: Option<(Vec3, Vec3)> = None;
-        for (_, _, aabb) in &prepared {
-            if let Some((a, b)) = *aabb {
-                bounds = Some(bounds.map_or((a, b), |(lo, hi)| (lo.min(a), hi.max(b))));
-            }
-        }
-        drop(prepared);
+        let merge = |a: Option<(Vec3, Vec3)>, b: Option<(Vec3, Vec3)>| match (a, b) {
+            (Some((lo, hi)), Some((a, b))) => Some((lo.min(a), hi.max(b))),
+            (a, b) => a.or(b),
+        };
+        let mut bounds = par_chunks(&prepared, |part, _| {
+            part.iter().fold(None, |sum, p| merge(sum, p.2))
+        })
+        .into_iter()
+        .fold(None, merge);
         cpu.mark("tri des instances et bornes");
 
         let aspect = out_size.0 as f32 / out_size.1 as f32;
@@ -343,8 +346,8 @@ impl Renderer3d {
                     &order,
                     &spheres,
                     reach,
-                    // Le path tracing dessine la scène avec ces rayons : rien n'y manque.
-                    !rt_path,
+                    // L'image vient de ces rayons : rien n'y manque.
+                    rt_path || rt_light,
                 )
                 .is_some();
         if tlas_built && rt_hybrid && rts.reflections {
@@ -398,12 +401,10 @@ impl Renderer3d {
                     ),
                     |s| s.diffuse_light() / 0.883,
                 ),
-                points: frame
-                    .point_lights
-                    .iter()
-                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+                points: important_lights(frame.point_lights, frame.shared_camera().position)
+                    .into_iter()
                     .take(MAX_POINT_LIGHTS)
-                    .map(|p| LueurLamp {
+                    .map(|(_, p)| LueurLamp {
                         position: p.position,
                         range: p.range,
                         color: p.color * p.intensity,
@@ -571,6 +572,10 @@ impl Renderer3d {
         self.timer.mark(encoder, "sondes GI");
         self.env_passes(gpu, encoder, frame, &culled, &plan);
         self.timer.mark(encoder, "sonde de reflets");
+        if self.volumes.count() > 0 {
+            self.light_volumes(gpu, encoder);
+            self.timer.mark(encoder, "lumière dans la fumée");
+        }
         cpu.mark("ombres et sondes (enregistrement)");
 
         let rt_group = if rt_shadows && tlas_built {
@@ -611,10 +616,17 @@ impl Renderer3d {
         self.effects.prepare(
             gpu,
             encoder,
-            (&frame.camera, aspect, size),
-            frame.time,
-            frame.particles,
-            frame.decals,
+            &EffectsInput {
+                camera: &frame.camera,
+                view_proj: main_view_proj,
+                size,
+                time: frame.time,
+                continuous: frame.continuous,
+                particles: frame.particles,
+                decals: frame.decals,
+                obstacles: frame.obstacles,
+                grounds: frame.grounds,
+            },
         );
 
         if fsr {
@@ -662,7 +674,14 @@ impl Renderer3d {
                 bytemuck::bytes_of(&1.0_f32),
             );
         }
-        let late = self.effects.has_late_work() || has_glass;
+        let volumes = self.volumes.count();
+        let late = self.effects.has_late_work() || has_glass || volumes > 0;
+        // Phase 123 : dès que deux sortes de transparents se mélangent (verre, fumée,
+        // particules), tout passe par Vitrail : l'ordre est juste au pixel près.
+        let ordered = has_glass
+            || volumes > 1
+            || (volumes > 0 && self.effects.has_particles())
+            || self.effects.interleaved();
         self.draw_scene(
             encoder,
             frame,
@@ -703,7 +722,8 @@ impl Renderer3d {
             if has_glass {
                 self.vitrail.ensure_samples(&gpu.device, 1);
                 self.post.copy_depth(&gpu.device, encoder);
-                self.accumulate_glass(gpu, encoder, &settings, &culled, (size, msaa), &rt_group);
+                let view = (size, msaa, false);
+                self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
             }
             self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass));
             self.timer.mark(encoder, "liquides");
@@ -716,16 +736,38 @@ impl Renderer3d {
         }
         // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
         // les particules.
+        if self.effects.has_particles() {
+            self.bind_particles(gpu);
+        }
+        if volumes > 0
+            && let Some(depth) = self.post.scene_views().map(|(d, _)| d)
+        {
+            let sun = &plan.uniform;
+            self.volumes.prepare_draw(
+                gpu,
+                main_view_proj,
+                frame.camera.position,
+                (
+                    Vec3::from_slice(&sun.sun_dir[..3]),
+                    Vec3::from_slice(&sun.sun_color[..3]),
+                ),
+                size,
+                settings.quality,
+                depth,
+                self.post.frame_index(),
+            );
+        }
         if late {
-            if has_glass {
+            if ordered {
                 self.draw_late(gpu, encoder, LatePart::Decals, msaa);
-                self.accumulate_glass(gpu, encoder, &settings, &culled, (size, msaa), &rt_group);
+                let view = (size, msaa, true);
+                self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);
             } else {
                 self.draw_late(gpu, encoder, LatePart::All, msaa);
             }
             self.timer
-                .mark(encoder, "passe tardive (verre, décals, particules)");
+                .mark(encoder, "passe tardive (verre, décals, fumée, particules)");
         }
         if has_liquid {
             // La surface est dans la profondeur : ce qui est vu à travers ne doit pas être
@@ -788,7 +830,10 @@ impl Renderer3d {
             reset: !frame.continuous,
             jitter_uv: [jitter_px[0] / size.0 as f32, jitter_px[1] / size.1 as f32],
             light_dir: light.direction,
+            // Avec les ombres par rayons, un objet posé touche déjà son ombre : l'écran ne
+            // complète que les objets animés, que les rayons ne voient pas.
             contact_shadows: (settings.contact_shadows.enabled
+                && (!rt_shadows || !self.rt_used || plan.uniform.sun_dir[3] > 1.5)
                 && light.intensity > 0.0
                 && light.direction.y < 0.0)
                 .then_some((
@@ -867,6 +912,12 @@ impl Renderer3d {
         self.profile.early_submit = self.early_submitted;
         self.profile.lueur_cascades_updated = self.lueur.stats().cascades_updated;
         self.profile.far_particles_skipped = self.effects.far_skipped();
+        self.sort_scratch = SortScratch {
+            prepared,
+            sorted,
+            keys,
+            spheres,
+        };
         Ok(())
     }
 }

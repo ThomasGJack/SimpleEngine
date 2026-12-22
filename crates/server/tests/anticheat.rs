@@ -417,3 +417,75 @@ fn secure_server_refuses_clients_without_connect_token() {
         "sans jeton, pas d'entrée"
     );
 }
+
+/// Porté par un train à 15 m/s ou bousculé par un engin à 9 m/s, un joueur n'y est pour rien :
+/// trois fausses alertes le banniraient.
+#[test]
+fn a_player_moved_by_the_world_is_not_a_cheater() {
+    use glam::Vec3;
+    use se_ecs::Transform3d;
+    use se_physics::{BodyKind, Collider3d, ColliderShape3d, RigidBody3d};
+
+    const TRAIN: f32 = 15.0;
+    const PLOUGH: f32 = 9.0;
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut config = ServerConfig::load(assets.join("server3d.seserver")).unwrap();
+    config.bind = [127, 0, 0, 1].into();
+    config.port = 0;
+    config.scene = None;
+    let mut game = GameServer::new(&config).unwrap();
+    let ids = game.net.spawn_bots(&mut game.engine.world, 2);
+    let avatars: Vec<_> = ids
+        .iter()
+        .map(|id| game.net.viewer_info(*id).unwrap().entity)
+        .collect();
+    let mut block = |at: Vec3, size: Vec3, kind: BodyKind| {
+        let body = (
+            Transform3d::from_xyz(at.x, at.y, at.z),
+            RigidBody3d::new(kind),
+            Collider3d::new(ColliderShape3d::Box {
+                half_extents: size * 0.5,
+            }),
+        );
+        game.engine.world.spawn(body).id()
+    };
+    block(
+        Vec3::new(0.0, -0.5, 100.0),
+        Vec3::new(300.0, 1.0, 30.0),
+        BodyKind::Fixed,
+    );
+    let train = block(
+        Vec3::new(0.0, 49.5, 0.0),
+        Vec3::new(60.0, 1.0, 60.0),
+        BodyKind::Kinematic,
+    );
+    let plough = block(
+        Vec3::new(-3.0, 1.5, 100.0),
+        Vec3::new(1.0, 3.0, 30.0),
+        BodyKind::Kinematic,
+    );
+    let starts = [Vec3::new(0.0, 50.0, 0.0), Vec3::new(0.0, 0.0, 100.0)];
+    for (avatar, at) in avatars.iter().zip(starts) {
+        let mut t = game.engine.world.get_mut::<Transform3d>(*avatar).unwrap();
+        t.translation = at;
+    }
+    let tick = config.tick_rate as f32;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(4) {
+        thread::sleep(game.until_next_tick());
+        for (entity, speed) in [(train, TRAIN), (plough, PLOUGH)] {
+            let mut t = game.engine.world.get_mut::<Transform3d>(entity).unwrap();
+            t.translation.x += speed / tick;
+        }
+        game.poll();
+    }
+    let gone = avatars.iter().zip(starts).map(|(avatar, at)| {
+        let t = game.engine.world.get::<Transform3d>(*avatar).unwrap();
+        t.translation.x - at.x
+    });
+    let gone: Vec<f32> = gone.collect();
+    println!("trajets : {gone:?} m");
+    assert!(gone[0] > 35.0 && gone[1] > 20.0, "pas emmenés : {gone:?}");
+    let report = ai(&mut game, "anticheat_reports", json!({}));
+    assert_eq!(report["total"], 0, "accusés à tort : {report:#}");
+}

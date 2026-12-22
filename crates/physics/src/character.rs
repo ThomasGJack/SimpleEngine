@@ -243,6 +243,9 @@ pub struct CharacterStep {
     pub state: CharacterState,
     /// Objets dynamiques poussés.
     pub pushes: Vec<CharacterPush>,
+    /// Part du trajet que le personnage n'a pas marchée : porté par le sol, bousculé par un
+    /// véhicule, en chute. Le reste ne dépasse jamais la vitesse demandée.
+    pub carried: Vec3,
 }
 
 /// Contact trouvé par un balayage.
@@ -501,12 +504,14 @@ pub(crate) fn step<S: Space>(
         };
         p += out.clamp_length_max(config.radius);
     }
+    let set_down = p;
     if top_down {
         let moved = mover.slide_flat(p, input.wish * dt);
         return CharacterStep {
             position: moved,
             state: CharacterState::default(),
             pushes: mover.pushes,
+            carried: set_down - position,
         };
     }
 
@@ -614,10 +619,12 @@ pub(crate) fn step<S: Space>(
             s.ground_velocity = Vec3::ZERO;
         }
     }
+    let walked = flat(p - set_down).clamp_length_max(wish.length() * dt);
     CharacterStep {
         position: p,
         state: s,
         pushes: mover.pushes,
+        carried: p - position - walked,
     }
 }
 

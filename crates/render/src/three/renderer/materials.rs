@@ -28,8 +28,24 @@ impl PbrSet {
 pub(super) struct CustomShader {
     pub(super) name: String,
     pub(super) module: wgpu::ShaderModule,
-    /// Pipelines par nombre d'échantillons MSAA.
-    pub(super) pipelines: Vec<(u32, PbrSet)>,
+    pub(super) pipelines: PbrSets,
+}
+
+/// Pipelines PBR d'un shader, par nombre d'échantillons MSAA et par variante.
+pub(super) type PbrSets = Vec<(PbrVariant, PbrSet)>;
+
+/// Variante des pipelines PBR : la version complète porte le code des couches et des styles
+/// (phases 74 et 76) ; les objets ordinaires s'en passent, car ce code coûte du temps GPU
+/// même quand aucun pixel ne l'exécute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PbrVariant {
+    pub(super) samples: u32,
+    pub(super) layers_and_style: bool,
+}
+
+/// Pipelines PBR d'une variante dans une liste.
+pub(super) fn for_variant(list: &[(PbrVariant, PbrSet)], variant: PbrVariant) -> Option<&PbrSet> {
+    list.iter().find(|(v, _)| *v == variant).map(|(_, p)| p)
 }
 
 /// Pipelines d'un nombre d'échantillons dans une liste `(échantillons, pipelines)`.
@@ -174,7 +190,7 @@ pub(super) fn pbr_module(
 }
 
 /// Les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes) d'un shader,
-/// pour `samples` échantillons MSAA, vers les cibles HDR + normales.
+/// pour une variante, vers les cibles HDR + normales.
 pub(super) fn pbr_set(
     device: &wgpu::Device,
     (layout, morph_layout, glass_layout): (
@@ -183,8 +199,12 @@ pub(super) fn pbr_set(
         &wgpu::PipelineLayout,
     ),
     shader: &wgpu::ShaderModule,
-    samples: u32,
+    PbrVariant {
+        samples,
+        layers_and_style,
+    }: PbrVariant,
 ) -> PbrSet {
+    let constants = [("LAYERS_AND_STYLE", f64::from(u8::from(layers_and_style)))];
     let opaque_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
     // Phase 75 (Vitrail) : les transparents vont dans les cibles de la transparence sans
     // tri (un seul échantillon, profondeur opaque relue par le shader).
@@ -200,7 +220,10 @@ pub(super) fn pbr_set(
         let fragment = Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some(if transparent { "fs_oit" } else { "fs_main" }),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &constants,
+                ..Default::default()
+            },
             targets: if transparent {
                 &glass_targets
             } else {
@@ -292,11 +315,11 @@ impl Renderer3d {
             &format!("se_render.material:{name}"),
             Some(source),
         );
-        // Un jeu de pipelines pour chaque nombre d'échantillons déjà utilisé.
+        // Un jeu de pipelines pour chaque variante déjà utilisée.
         let pipelines = self
             .base
             .iter()
-            .map(|(samples, _)| {
+            .map(|(variant, _)| {
                 let set = pbr_set(
                     &gpu.device,
                     (
@@ -305,9 +328,9 @@ impl Renderer3d {
                         &self.pbr_glass_layout,
                     ),
                     &module,
-                    *samples,
+                    *variant,
                 );
-                (*samples, set)
+                (*variant, set)
             })
             .collect();
         let id = self
@@ -336,10 +359,17 @@ impl Renderer3d {
     }
 
     pub(super) fn check_shaders(&self, instances: &[ModelInstance]) -> Result<(), RenderError> {
-        for instance in instances {
-            if let Some(id) = instance.material.and_then(|m| m.shader)
-                && !self.custom.contains_key(&id)
-            {
+        let used = par_chunks(instances, |part, _| {
+            let mut ids: Vec<ShaderId> = part
+                .iter()
+                .filter_map(|i| i.material.as_ref()?.shader)
+                .collect();
+            ids.sort_unstable();
+            ids.dedup();
+            ids
+        });
+        for id in used.into_iter().flatten() {
+            if !self.custom.contains_key(&id) {
                 let mut names: Vec<&str> = self.custom.values().map(|c| c.name.as_str()).collect();
                 names.sort_unstable();
                 return Err(RenderError::Shader {

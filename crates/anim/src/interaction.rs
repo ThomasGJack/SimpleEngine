@@ -16,9 +16,9 @@ use se_command::EntityId;
 use se_ecs::Transform3d;
 use serde::{Deserialize, Serialize};
 
+use crate::body::arm_chain;
 use crate::ik::two_bone_ik;
 use crate::pose::LocalPose;
-use crate::retarget::standard_name;
 use crate::skeleton::Skeleton;
 
 /// Type et clip par défaut : poignée de main.
@@ -233,36 +233,14 @@ pub fn sync_interaction_clock(world: &mut World, server_tick: f64) {
     }
 }
 
-/// Chaîne du bras droit (bras, avant-bras, main) : celui du côté +X (le modèle regarde −Z).
-pub(crate) fn right_arm(skeleton: &Skeleton) -> Option<[usize; 3]> {
-    let find = |standard: &str| {
-        skeleton.node_index(standard).or_else(|| {
-            skeleton
-                .nodes
-                .iter()
-                .position(|n| standard_name(&n.name) == Some(standard))
-        })
-    };
-    let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
-    ["G", "D"]
-        .iter()
-        .filter_map(|side| {
-            Some([
-                find(&format!("bras.{side}"))?,
-                find(&format!("avant-bras.{side}"))?,
-                find(&format!("main.{side}"))?,
-            ])
-        })
-        .find(|chain| rest.get(chain[2]).is_some_and(|m| m.w_axis.x > 0.0))
-}
-
 /// Écart entre les deux mains au point de prise (m) : chaque poignet vise le point de prise
 /// décalé de ce demi-écart vers lui.
 pub const GRIP_GAP: f32 = 0.06;
 
 /// Amène la main droite au point de prise (léger mouvement de haut en bas à 2 Hz).
 pub fn apply_hand_ik(inter: &Interaction, skeleton: &Skeleton, pose: &mut LocalPose, root: Mat4) {
-    let (Some(grip), Some(chain)) = (inter.grip, right_arm(skeleton)) else {
+    let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
+    let (Some(grip), Some(chain)) = (inter.grip, arm_chain(skeleton, &rest, true)) else {
         return;
     };
     let weight = inter.hand_weight();
@@ -279,6 +257,7 @@ pub fn apply_hand_ik(inter: &Interaction, skeleton: &Skeleton, pose: &mut LocalP
     let globals = pose.globals(skeleton, root);
     let elbow = globals.get(chain[1]).map_or(me, |m| m.w_axis.truncate());
     let right = root.transform_vector3(Vec3::X).normalize_or_zero();
+    let wrist = pose.nodes[chain[2]].rotation;
     two_bone_ik(
         skeleton,
         pose,
@@ -288,6 +267,8 @@ pub fn apply_hand_ik(inter: &Interaction, skeleton: &Skeleton, pose: &mut LocalP
         elbow + Vec3::NEG_Y * 0.5 + right * 0.3,
         weight,
     );
+    // Les doigts prolongent l'avant-bras vers l'autre main.
+    pose.nodes[chain[2]].rotation = wrist;
 }
 
 #[cfg(test)]

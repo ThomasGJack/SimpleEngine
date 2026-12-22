@@ -1,8 +1,10 @@
-// Phase 24 : ombre du soleil par requête de rayon (TLAS de la scène, groupe 0, liaison 12).
+// Phase 24 : ombre du soleil par requête de rayon (TLAS de la scène, groupe 0 :
+// liaison 12 pour le décor immobile, 31 pour ce qui bouge).
 // Phase 104 : ombres douces — rayons tirés dans le cône du disque solaire (liaison 30 :
 // x = tangente du demi-angle, y = rayons par pixel, z = numéro d'image, w = 1 : des objets animés manquent aux rayons), le TAA et le
 // temps lissent la pénombre.
 @group(0) @binding(12) var tlas: acceleration_structure;
+@group(0) @binding(31) var tlas_moving: acceleration_structure;
 @group(0) @binding(30) var<uniform> rt_shadow_params: vec4<f32>;
 
 // Un rayon d'ombre : 1 si la lumière passe (fonction à part : la requête de rayon reste
@@ -12,7 +14,13 @@ fn mask_blocked(origin: vec3<f32>, d: vec3<f32>, t_max: f32, mask: u32) -> bool 
     // 4 = s'arrêter au premier obstacle trouvé.
     rayQueryInitialize(&rq, tlas, RayDesc(4u, mask, 0.001, t_max, origin, d));
     rayQueryProceed(&rq);
-    return rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE;
+    if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
+        return true;
+    }
+    var moving: ray_query;
+    rayQueryInitialize(&moving, tlas_moving, RayDesc(4u, mask, 0.001, t_max, origin, d));
+    rayQueryProceed(&moving);
+    return rayQueryGetCommittedIntersection(&moving).kind != RAY_QUERY_INTERSECTION_NONE;
 }
 
 //#transmission

@@ -1,0 +1,11 @@
+# Commandes du jeu de voiture. Touches physiques : KeyW = touche Z en AZERTY.
+version = 1
+
+[actions]
+race_throttle = ["Key:ArrowUp", "Key:KeyW", "Pad:RightTrigger2", "Pad:South"]
+race_brake = ["Key:ArrowDown", "Key:KeyS", "Pad:LeftTrigger2", "Pad:West"]
+race_left = ["Key:ArrowLeft", "Key:KeyA", "Pad:DPadLeft", "PadAxis:LeftStickX-"]
+race_right = ["Key:ArrowRight", "Key:KeyD", "Pad:DPadRight", "PadAxis:LeftStickX+"]
+race_handbrake = ["Key:Space", "Pad:East"]
+race_respawn = ["Key:KeyR", "Pad:North"]
+race_camera = ["Key:KeyC", "Pad:RightTrigger"]

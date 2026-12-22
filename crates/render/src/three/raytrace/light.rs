@@ -390,7 +390,7 @@ impl PathLight {
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (tlas, reference): (&wgpu::Tlas, &ReferenceTracer),
+        (tlas, reference): (super::SceneTlas<'_>, &ReferenceTracer),
         (depth, size): (&wgpu::TextureView, (u32, u32)),
         velocity: Option<&wgpu::TextureView>,
         f: &RtFrame,

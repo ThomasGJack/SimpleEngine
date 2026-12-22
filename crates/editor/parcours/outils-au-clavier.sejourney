@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "Déplacer, tourner et redimensionner au clavier, chaque geste annulable.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"click": {"entity": "plateforme 4"}},
+    {"key": "W"},
+    {"key": "Droite"},
+    {"expect": {"entity": "plateforme 4", "component": "Transform", "path": "/translation/0", "value": 9.6, "within": 0.02}},
+    {"key": "Maj+Haut"},
+    {"expect": {"entity": "plateforme 4", "component": "Transform", "path": "/translation/1", "value": 0.1, "within": 0.02}},
+    {"key": "E"},
+    {"key": "Haut"},
+    {"expect": {"entity": "plateforme 4", "component": "Transform", "path": "/rotation", "value": 0.2618, "within": 0.01}},
+    {"key": "R"},
+    {"key": "Haut"},
+    {"expect": {"entity": "plateforme 4", "component": "Transform", "path": "/scale/0", "value": 1.1, "within": 0.01}},
+    {"key": "Ctrl+Z"},
+    {"key": "Ctrl+Z"},
+    {"key": "Ctrl+Z"},
+    {"key": "Ctrl+Z"},
+    {"expect": {"entity": "plateforme 4", "component": "Transform", "path": "/translation/0", "value": 9.5, "within": 0.02}},
+    {"expect": {"unsaved": false}},
+    {"key": "Q"}
+  ]
+}
