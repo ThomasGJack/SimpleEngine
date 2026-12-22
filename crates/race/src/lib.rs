@@ -16,6 +16,7 @@ pub mod mesh;
 pub mod net;
 pub mod project;
 pub mod props;
+pub mod rides;
 pub mod scene;
 pub mod settings;
 pub mod sim;

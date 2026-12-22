@@ -214,6 +214,12 @@ impl GameServer {
             ..se_wind::WindConfig::default()
         });
         se_wind::install_wind(&mut engine);
+        // Phase 170 : vaisseaux, connus de tous même en orbite.
+        engine.world.insert_resource(se_space::SpaceRules {
+            solo: true,
+            share: Some(share_ship),
+        });
+        se_space::install_space(&mut engine)?;
         se_heat::install_heat(&mut engine);
         se_electric::install_electricity(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;
@@ -252,8 +258,10 @@ impl GameServer {
         let resources = resources.is_some();
         // Animation avancée (phase 31) : interactions à deux décidées ici, graphes, émotes.
         se_anim::install_anim(&mut engine, asset_root_of(config), true)?;
-        // Phase 141 : les tirs sont jugés sur la pose animée du modèle.
+        // Phase 141 : les tirs sont jugés sur la pose animée du modèle. Une forme intégrée
+        // (`@cube`…) n'a ni fichier ni os : le corps droit est le bon.
         if let Some(model) = &config.player_model
+            && !model.starts_with('@')
             && let Err(e) = engine
                 .world
                 .resource::<se_anim::AnimAssets>()
@@ -340,6 +348,9 @@ impl GameServer {
             replication.add(name, &engine.registry)?;
         }
         // Phase 158 : de quoi refaire le même vent chez chaque client.
+        for name in se_space::REPLICATED {
+            replication.add(name, &engine.registry)?;
+        }
         for name in ["WindBlocker", "WindCloth", "WindSource"] {
             replication.add(name, &engine.registry)?;
         }
@@ -457,6 +468,26 @@ impl GameServer {
         self.tick_replicate();
     }
 
+    /// Phase 170 : un passager voit aussi ce qui entoure son vaisseau.
+    fn look_out_of_ships(&mut self) {
+        let world = &mut self.engine.world;
+        for viewer in self.net.viewers_info() {
+            let outside = se_space::ship_of(world, viewer.entity)
+                .and_then(|(ship, _)| Some(world.get::<se_ecs::Transform3d>(ship)?.position()));
+            let Ok(mut player) = world.get_entity_mut(viewer.entity) else {
+                continue;
+            };
+            match outside {
+                Some(at) => {
+                    player.insert(se_net::AlsoSees(at));
+                }
+                None => {
+                    player.remove::<se_net::AlsoSees>();
+                }
+            }
+        }
+    }
+
     /// Arrivée d'une téléportation VR (phase 84) : sur le sol du serveur, sans alerter
     /// l'anti-triche.
     fn land_teleport(&mut self, player: u32, from: glam::Vec3, to: glam::Vec3) {
@@ -543,6 +574,12 @@ impl GameServer {
             let _s = profiler.scope("logique");
             self.net.begin_logic(&self.engine.world);
             self.building.act(&mut self.engine);
+            // Phase 170 : le temps ne s'accélère que pour un joueur seul.
+            let alone = self.net.viewers_info().len() <= 1;
+            if let Some(mut rules) = self.engine.world.get_resource_mut::<se_space::SpaceRules>() {
+                rules.solo = alone;
+            }
+            self.look_out_of_ships();
             self.engine.tick();
             self.net.end_logic(&self.engine.world);
             for fault in self.engine.take_new_faults() {
@@ -888,4 +925,17 @@ pub fn load_replicated_scene(engine: &mut Engine, scene: &Path) -> Result<usize>
         engine.world.entity_mut(entity).insert(Replicated);
     }
     Ok(count)
+}
+
+/// Phase 170 : une pièce de vaisseau part vers les clients, le vaisseau lui-même même de loin.
+fn share_ship(world: &mut World, entity: Entity, far: bool) {
+    let Ok(mut entity) = world.get_entity_mut(entity) else {
+        return;
+    };
+    if !entity.contains::<se_net::Replicated>() {
+        entity.insert(se_net::Replicated);
+    }
+    if far && !entity.contains::<se_net::Everywhere>() {
+        entity.insert(se_net::Everywhere);
+    }
 }

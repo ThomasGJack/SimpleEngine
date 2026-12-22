@@ -168,6 +168,8 @@ pub(super) struct LightingPlan {
     /// (emplacement, matrice) des passes d'ombre.
     pub(super) shadow_views: Vec<(u32, [[f32; 4]; 4])>,
     pub(super) cascade_count: u32,
+    /// Carte de l'abri de la pluie, s'il en faut une.
+    pub(super) cover: Option<CoverView>,
     /// Matrice de la dernière cascade (ombre simple des foules).
     pub(super) last_cascade: Mat4,
     /// (couche de la carte des lumières ponctuelles, emplacement de la matrice).
@@ -493,6 +495,16 @@ impl Renderer3d {
             }
         }
 
+        // Abri de la pluie : une vue de dessus.
+        let cover = CoverView::of(frame, self.origin);
+        if self.cover.prepare(gpu, cover) {
+            self.groups_dirty = true;
+            self.shadow_cache.clear();
+        }
+        if let Some(cover) = cover {
+            shadow_views.push((COVER_SLOT, cover.view_proj().to_cols_array_2d()));
+        }
+
         // GI par sondes : grille ajustée à la scène, mise à jour progressive.
         let gi_on = settings.gi.enabled && !empty;
         let mut gi_probes = Vec::new();
@@ -651,6 +663,7 @@ impl Renderer3d {
             uniform,
             shadow_views,
             cascade_count: cascades.len() as u32,
+            cover,
             last_cascade: cascades.last().map_or(Mat4::IDENTITY, |c| c.view_proj),
             point_passes,
             cascade_info: cascades.iter().map(|c| (c.center, c.radius)).collect(),
@@ -727,6 +740,12 @@ impl Renderer3d {
                         index: slot as usize,
                         center,
                         radius,
+                    }
+                } else if slot == COVER_SLOT {
+                    ShadowKind::Cascade {
+                        index: usize::MAX,
+                        center: plan.cover?.center,
+                        radius: CoverView::HALF,
                     }
                 } else {
                     let layer = plan.point_passes.iter().find(|(_, s)| *s == slot)?.0;

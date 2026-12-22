@@ -14,7 +14,7 @@ use client::capture::Capturer;
 use client::net_game::{NetOptions, NetSession};
 use glam::{DVec3, Vec2, Vec3};
 use se_command::CommandHistory;
-use se_ecs::{EntityId, Name, Transform3d};
+use se_ecs::{Name, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_net::{ClientState, MoveInput, ServerConfig};
 use se_persist::{BatchSaver, MemoryStore};
@@ -325,8 +325,6 @@ fn party(origin: DVec3) -> (Report, Option<ImageData>) {
     );
     p.call("season_set", json!({ "climate": "temperate", "month": 6 }));
     p.play(1.0, &still);
-    let ana = p.avatar(0);
-    let ana = p.game.engine.world.get::<EntityId>(ana).unwrap().0;
     p.call("vehicle_enter", json!({ "id": car, "passenger": "Ana" }));
     p.play(1.0, &still);
 

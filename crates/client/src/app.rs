@@ -57,12 +57,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "mcp")]
 use crate::capture::Capturer;
 use crate::console::Console;
 use crate::demo::spin_scene;
 use crate::frame_blend::{Picture, Shown, View2dState};
 use crate::frame_gap::FrameGap;
-#[cfg(feature = "mcp")]
 use crate::game::{GameSource, PlayerSettings, SETTINGS_FILE};
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::mcp_runtime::McpRuntime;
@@ -782,6 +782,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_liquid::install_liquids(&mut engine);
     se_gas::install_gas(&mut engine);
     se_wind::install_wind(&mut engine);
+    se_space::install_space(&mut engine)?;
     se_heat::install_heat(&mut engine);
     se_electric::install_electricity(&mut engine);
     se_destruction::register_destruction_components(&mut engine.registry)?;

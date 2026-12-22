@@ -253,6 +253,9 @@ impl Blend {
     }
 }
 
+/// Vitesse (m par tick) et rotation (radians par tick).
+pub(crate) type Speed = (glam::Vec3, f32);
+
 /// Positions reçues d'une entité, indexées par tick serveur.
 #[derive(Debug, Clone)]
 pub struct InterpolationBuffer {
@@ -471,7 +474,7 @@ impl InterpolationBuffer {
 
     /// Vitesse (m et radians par tick) au dernier échantillon, si l'entité avait un mouvement
     /// établi : un départ, un arrêt ou un objet déplacé d'un coup ne se prolongent pas.
-    fn velocity(&self) -> Option<(glam::Vec3, f32)> {
+    fn velocity(&self) -> Option<Speed> {
         let mut recent = self.samples.iter().rev();
         let (&(t2, c), &(t1, b), &(t0, a)) = (recent.next()?, recent.next()?, recent.next()?);
         if t2 - t1 > MAX_MOVING_GAP || t1 - t0 > MAX_MOVING_GAP {
@@ -501,7 +504,8 @@ impl InterpolationBuffer {
 
     /// Dernier échantillon et vitesse (m et radians par tick) depuis le précédent. Contrairement
     /// à [`Self::velocity`], un départ compte tout de suite : une voiture vient d'être heurtée.
-    pub(crate) fn latest_motion(&self) -> Option<(f64, NetPose, Option<(glam::Vec3, f32)>)> {
+    #[cfg(feature = "native")]
+    pub(crate) fn latest_motion(&self) -> Option<(f64, NetPose, Option<Speed>)> {
         let mut recent = self.samples.iter().rev();
         let &(tick, pose) = recent.next()?;
         let motion = recent.next().and_then(|&(before, old)| {

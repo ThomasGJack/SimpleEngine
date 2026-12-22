@@ -392,6 +392,41 @@ fn a_lit_room(quality: &str) {
     assert!(mean(&cut) < 1.2 * mean(&off), "{quality}");
 }
 
+/// Une boule lumineuse qui porte sa lumière, comme un débutant la fait : éclairée ou éteinte, la
+/// pièce doit changer autant dans chaque qualité.
+#[test]
+fn a_glowing_ball_lights_the_room_around_it() {
+    for quality in ["low", "medium", "high"] {
+        let mut s = Session::new(&format!("ball-{quality}"));
+        s.json("set_render_quality", json!({ "quality": quality }));
+        s.create(json!({ "Environment": { "time_of_day": 0.0 } }));
+        s.object("concrete", [0.0, -0.05, 0.0], [12.0, 0.1, 12.0]);
+        s.object("concrete", [0.0, 1.5, -3.0], [12.0, 3.0, 0.1]);
+        if !s.gpu() {
+            return;
+        }
+        let shot = |s: &mut Session, name: &str| {
+            let name = format!("{name}_{quality}");
+            s.shot(
+                &name,
+                json!([1.5, 1.7, 3.5]),
+                json!([-0.5, 1.1, -2.0]),
+                [480, 270],
+            )
+        };
+        let off = shot(&mut s, "sans_boule");
+        s.create(json!({
+            "Transform3d": { "translation": [0.5, 1.2, -1.0], "scale": [0.4, 0.4, 0.4] },
+            "Model3d": { "model": "@sphere" },
+            "Material3d": { "base_color": [1, 1, 1, 1], "emissive": [6, 5, 4] },
+            "PointLight": { "intensity": 8 }
+        }));
+        let on = shot(&mut s, "boule");
+        println!("{quality} : sans {:.1}, avec {:.1}", mean(&off), mean(&on));
+        assert!(mean(&on) > 2.0 * mean(&off), "{quality}");
+    }
+}
+
 #[test]
 fn lightning_lights_the_scene() {
     let mut s = Session::new("bolt");

@@ -27,6 +27,7 @@ use se_ecs::{
 use serde::Deserialize as _;
 
 use crate::NetError;
+use crate::attach::{self, Follow, parent_link};
 use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
 use crate::lag::{LagSettings, LaggySocket, LinkSwitch};
@@ -237,58 +238,16 @@ impl RemoteEntity {
         self.rest = pose_of(&self.components);
     }
 
-    /// Trop loin pour les instantanés (objectif sur la carte), l'entité avance avec les poses
-    /// exactes de ses composants, reçues environ une fois par seconde. `since` : tick où cette
-    /// pose est arrivée. `false` : trop tôt pour savoir si les instantanés se sont tus.
+    /// Voir [`attach::follow_far_pose`].
     fn follow_far_pose(&mut self, since: f64, latest: f64, shown: Option<f64>) -> bool {
-        /// Silence (ticks) des instantanés au-delà duquel la pose exacte prend le relais.
-        const SILENCE: f64 = 15.0;
-        /// Un instantané parti avant la pose peut arriver après elle, de peu.
-        const LATE: f64 = 4.0;
-        let (Some(pose), last) = (self.rest, self.buffer.latest_tick()) else {
-            return true;
-        };
-        if last.is_some_and(|last| last > since + LATE) {
-            return true;
-        }
-        if last.is_some_and(|last| latest - last <= SILENCE) {
-            return false;
-        }
-        self.buffer.push_pose_after(latest, pose, None, shown);
-        true
+        self.rest.is_none_or(|pose| {
+            attach::follow_far_pose(&mut self.buffer, pose, since, latest, shown)
+        })
     }
-}
-
-/// Entité attachée : passage progressif d'un placement local au suivant.
-#[derive(Debug, Clone, Copy)]
-struct Follow {
-    from: LocalTransform,
-    to: LocalTransform,
-    since: f64,
-    /// Dernière position affichée dans le monde : point de départ si l'entité est détachée.
-    shown: Option<NetPose>,
 }
 
 /// Images entre deux comparaisons complètes d'une entité avec son miroir.
 const COMPARE_FRAMES: u32 = 16;
-
-/// Durée du passage vers un nouveau placement local (ticks) : le serveur compare les
-/// composants tous les 4 ticks, le mouvement d'une roue reste continu entre deux envois.
-const FOLLOW_TICKS: f64 = 4.0;
-
-impl Follow {
-    fn at(&self, tick: f64) -> LocalTransform {
-        let alpha = ((tick - self.since) / FOLLOW_TICKS).clamp(0.0, 1.0);
-        self.from.lerp(&self.to, alpha as f32)
-    }
-}
-
-/// Parent (identifiant réseau) et placement local reçus du serveur.
-fn parent_link(components: &SerializedComponents) -> Option<(u32, LocalTransform)> {
-    let id = se_core::parent_id(components)?;
-    let local = components.get(PARENT)?.get("local")?.clone();
-    Some((u32::try_from(id).ok()?, serde_json::from_value(local).ok()?))
-}
 
 #[derive(Debug, Clone)]
 struct Welcome {
@@ -2079,17 +2038,8 @@ impl NetClient {
             ) else {
                 continue;
             };
-            let follow = remote.follow.get_or_insert(Follow {
-                from: *local,
-                to: *local,
-                since: tick,
-                shown: None,
-            });
-            if follow.to != *local {
-                follow.from = follow.at(tick);
-                follow.to = *local;
-                follow.since = tick;
-            }
+            let follow = remote.follow.get_or_insert(Follow::new(*local, tick));
+            follow.aim(*local, tick);
             let shown = follow.at(tick);
             let Some(id) = se_ecs::ensure_id(world, *parent) else {
                 continue;

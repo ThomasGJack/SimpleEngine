@@ -52,6 +52,7 @@ mod luatype;
 mod matter;
 mod names;
 mod print;
+mod space;
 mod spec;
 mod spec_std;
 mod state;
