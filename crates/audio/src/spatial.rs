@@ -311,6 +311,7 @@ impl SpatialAudio {
                 let jump = moved > 2.0 + 300.0 * dt;
                 v.distance = hearing.distance;
                 engine.move_voice(v.id, &hearing, dt, jump);
+                engine.set_voice_pitch(v.id, emitter.pitch);
                 continue;
             }
             if !emitter.looping
@@ -328,6 +329,7 @@ impl SpatialAudio {
                 &hearing,
             ) {
                 Ok(id) => {
+                    engine.set_voice_pitch(id, emitter.pitch);
                     self.voices.insert(
                         entity,
                         ActiveVoice {

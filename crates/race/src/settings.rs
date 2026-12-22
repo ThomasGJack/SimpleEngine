@@ -1,0 +1,468 @@
+//! Réglages d'un jeu de voiture : composants [`RaceGame`] et [`TrackPoint`] de la scène.
+//!
+//! La scène est la source de vérité : l'éditeur, le MCP et un éditeur de texte modifient les
+//! mêmes valeurs, et tout le reste (route, relief, comportement) en est recalculé.
+
+use bevy_ecs::component::Component;
+use se_vehicle::{CarParams, VehicleParams};
+use serde::{Deserialize, Serialize};
+
+use crate::RaceError;
+
+/// Nombre de voitures au plus sur la grille.
+pub const MAX_CARS: usize = 24;
+/// Nombre de points au plus sur un tracé.
+pub const MAX_POINTS: usize = 64;
+
+/// Déclare une énumération de réglage avec ses noms de fichier.
+macro_rules! choices {
+    ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident = $text:literal),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+        pub enum $name {
+            $($(#[$vmeta])* #[serde(rename = $text)] $variant,)*
+        }
+
+        impl $name {
+            /// Toutes les valeurs.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),*];
+
+            /// Nom dans les fichiers et le MCP.
+            #[must_use]
+            pub fn name(self) -> &'static str {
+                match self { $(Self::$variant => $text),* }
+            }
+
+            /// Valeur d'après son nom.
+            ///
+            /// # Errors
+            /// Message qui liste les noms connus.
+            pub fn parse(text: &str) -> Result<Self, String> {
+                Self::ALL.iter().copied().find(|v| v.name() == text).ok_or_else(|| {
+                    format!(
+                        "valeur « {text} » inconnue ; valeurs : {}",
+                        Self::ALL.iter().map(|v| v.name()).collect::<Vec<_>>().join(", ")
+                    )
+                })
+            }
+        }
+    };
+}
+
+choices!(
+    /// Règle du jeu.
+    RaceMode {
+        /// Course en tours contre des adversaires.
+        #[default]
+        Race = "course",
+        /// Seul contre le chronomètre.
+        TimeTrial = "contre_la_montre",
+        /// Points pour les glissades sur la piste.
+        Drift = "derapage",
+        /// Semer des poursuivants jusqu'à la fin du temps.
+        Pursuit = "poursuite",
+        /// Conduite libre, sans arrivée.
+        FreeRoam = "monde_ouvert",
+    }
+);
+
+choices!(
+    /// Paysage autour de la route.
+    Landscape {
+        /// Île : plage, palmiers et mer autour.
+        #[default]
+        Island = "ile",
+        /// Forêt vallonnée.
+        Forest = "foret",
+        /// Désert : dunes, rochers, cactus.
+        Desert = "desert",
+        /// Montagne : grands reliefs et neige en hauteur.
+        Mountain = "montagne",
+        /// Ville : immeubles le long de la route.
+        City = "ville",
+    }
+);
+
+choices!(
+    /// Force des adversaires.
+    Difficulty {
+        /// Un débutant gagne en quelques essais.
+        Easy = "facile",
+        /// Course disputée.
+        #[default]
+        Normal = "normale",
+        /// Il faut bien conduire pour gagner.
+        Hard = "difficile",
+    }
+);
+
+choices!(
+    /// Allure d'une voiture : carrosserie et moteur.
+    CarStyle {
+        /// Petite sportive.
+        #[default]
+        Sport = "sportive",
+        /// Grand tourisme, basse et rapide.
+        Gt = "gt",
+        /// Rallye : tient bien la route, plus haute.
+        Rally = "rallye",
+        /// Citadine : lente et maniable.
+        City = "citadine",
+        /// Grosse américaine : puissante et glissante.
+        Muscle = "muscle",
+        /// Voiture de police.
+        Police = "police",
+    }
+);
+
+choices!(
+    /// Conduite.
+    Handling {
+        /// Facile : beaucoup d'adhérence, direction douce.
+        #[default]
+        Easy = "facile",
+        /// Équilibrée.
+        Normal = "normale",
+        /// Glissante : pour les dérapages.
+        Slippery = "glissante",
+    }
+);
+
+/// Une voiture de la grille.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CarSpec {
+    /// Nom affiché au classement.
+    pub name: String,
+    /// Carrosserie et moteur.
+    pub style: CarStyle,
+    /// Couleur (`#rrggbb`).
+    pub color: String,
+    /// Conduite.
+    pub handling: Handling,
+    /// Vitesse maximale (km/h) ; absente : celle du style.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_speed_kmh: Option<f32>,
+    /// Modèle `.glb` du projet, à la place de la carrosserie du moteur.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+impl Default for CarSpec {
+    fn default() -> Self {
+        Self {
+            name: "Pilote".to_owned(),
+            style: CarStyle::default(),
+            color: "#c8161d".to_owned(),
+            handling: Handling::default(),
+            max_speed_kmh: None,
+            model: None,
+        }
+    }
+}
+
+impl CarSpec {
+    /// Paramètres de conduite de cette voiture.
+    #[must_use]
+    pub fn params(&self) -> VehicleParams {
+        // (km/h, accélération, frein, adhérence latérale, longueur, largeur, hauteur du centre)
+        let (kmh, acceleration, brake, lateral, length, width, ride_height) = match self.style {
+            CarStyle::Sport => (190.0, 7.5, 13.0, 11.0, 4.1, 1.8, 0.5),
+            CarStyle::Gt => (230.0, 8.5, 14.0, 12.0, 4.5, 1.95, 0.46),
+            CarStyle::Rally => (180.0, 8.0, 13.0, 11.5, 4.2, 1.85, 0.56),
+            CarStyle::City => (140.0, 5.5, 11.0, 9.0, 3.7, 1.7, 0.52),
+            CarStyle::Muscle => (210.0, 9.0, 12.0, 9.5, 4.8, 1.95, 0.52),
+            CarStyle::Police => (205.0, 8.0, 13.5, 11.0, 4.7, 1.9, 0.52),
+        };
+        let base = CarParams {
+            max_speed: self.max_speed_kmh.unwrap_or(kmh) / 3.6,
+            acceleration,
+            brake,
+            max_lateral_accel: lateral,
+            wheelbase: length * 0.6,
+            track: width - 0.25,
+            length,
+            width,
+            ride_height,
+            ..CarParams::default()
+        };
+        VehicleParams::Car(match self.handling {
+            Handling::Easy => CarParams {
+                grip: 8.0,
+                handbrake_grip: 1.6,
+                max_lateral_accel: lateral * 1.15,
+                steer_rate: 2.2,
+                steer_falloff_speed: 18.0,
+                ..base
+            },
+            Handling::Normal => CarParams {
+                grip: 5.0,
+                handbrake_grip: 0.9,
+                steer_falloff_speed: 21.0,
+                ..base
+            },
+            Handling::Slippery => CarParams {
+                grip: 1.7,
+                handbrake_grip: 0.35,
+                max_lateral_accel: lateral * 1.2,
+                steer_rate: 3.2,
+                ..base
+            },
+        })
+    }
+
+    /// Couleur en valeurs sRGB.
+    ///
+    /// # Errors
+    /// Couleur qui n'est pas de la forme `#rrggbb`.
+    pub fn rgb(&self) -> Result<[u8; 3], RaceError> {
+        parse_color(&self.color).ok_or_else(|| {
+            RaceError::Settings(format!(
+                "couleur « {} » de la voiture « {} » illisible (attendu : #rrggbb)",
+                self.color, self.name
+            ))
+        })
+    }
+}
+
+fn parse_color(text: &str) -> Option<[u8; 3]> {
+    let hex = text.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.is_ascii() {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+/// Réglages du jeu de voiture. Une scène en contient un, sur l'entité nommée [`crate::HUD_NAME`].
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RaceGame {
+    /// Titre affiché au menu.
+    pub title: String,
+    /// Règle du jeu.
+    pub mode: RaceMode,
+    /// Tours à parcourir (circuit fermé).
+    pub laps: u32,
+    /// Durée (s) d'une poursuite.
+    pub duration: f32,
+    /// Compte à rebours du départ (s).
+    pub countdown: f32,
+    /// Force des adversaires.
+    pub difficulty: Difficulty,
+    /// Force exacte (0,5 à 1), réglée par l'essai de l'IA ; absente : celle de `difficulty`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill: Option<f32>,
+    /// Voitures, dans l'ordre de la grille ; la première est celle du joueur.
+    pub cars: Vec<CarSpec>,
+    /// Voitures de la circulation, qui roulent tranquillement.
+    pub traffic: u32,
+    /// Route qui revient à son départ.
+    pub closed: bool,
+    /// Largeur de la route (m).
+    pub width: f32,
+    /// Inclinaison maximale des virages (degrés).
+    pub banking: f32,
+    /// Glissières le long de la route.
+    pub barriers: bool,
+    /// Paysage.
+    pub landscape: Landscape,
+    /// Quantité de décor (0 : aucun, 1 : normal).
+    pub decor: f32,
+    /// Éclairage de nuit : lampadaires allumés le long de la route, fenêtres éclairées.
+    pub lit: bool,
+    /// Graine du paysage et du décor.
+    pub seed: u64,
+    /// Musique (`.ogg` ou `.wav` du projet), vide : aucune.
+    pub music: String,
+}
+
+impl Default for RaceGame {
+    fn default() -> Self {
+        Self {
+            title: "Course".to_owned(),
+            mode: RaceMode::default(),
+            laps: 3,
+            duration: 120.0,
+            countdown: 3.0,
+            difficulty: Difficulty::default(),
+            skill: None,
+            cars: default_cars(8),
+            traffic: 0,
+            closed: true,
+            width: 12.0,
+            banking: 8.0,
+            barriers: true,
+            landscape: Landscape::default(),
+            decor: 1.0,
+            lit: false,
+            seed: 1,
+            music: String::new(),
+        }
+    }
+}
+
+/// Il fait nuit à cette heure (0 à 24) : la route a besoin d'éclairage.
+#[must_use]
+pub fn is_night(time_of_day: f32) -> bool {
+    !(6.5..17.8).contains(&time_of_day)
+}
+
+/// Noms et couleurs des pilotes de la grille.
+const DRIVERS: [(&str, &str); 12] = [
+    ("Joueur", "#c8161d"),
+    ("Léa", "#1f5fd0"),
+    ("Malik", "#f2b01e"),
+    ("Inès", "#1c9b57"),
+    ("Hugo", "#f4f4f2"),
+    ("Nora", "#7a35c4"),
+    ("Sacha", "#ef6c12"),
+    ("Yuki", "#17191d"),
+    ("Tom", "#14a7b8"),
+    ("Élise", "#e0559a"),
+    ("Omar", "#8a939c"),
+    ("Zoé", "#9ccc2e"),
+];
+
+/// `count` voitures différentes, prêtes à courir.
+#[must_use]
+pub fn default_cars(count: usize) -> Vec<CarSpec> {
+    let styles = [
+        CarStyle::Sport,
+        CarStyle::Gt,
+        CarStyle::Rally,
+        CarStyle::Muscle,
+    ];
+    (0..count.clamp(1, MAX_CARS))
+        .map(|i| {
+            let (name, color) = DRIVERS[i % DRIVERS.len()];
+            CarSpec {
+                name: if i < DRIVERS.len() {
+                    name.to_owned()
+                } else {
+                    format!("{name} {}", i / DRIVERS.len() + 1)
+                },
+                style: styles[i % styles.len()],
+                color: color.to_owned(),
+                // Même moteur pour tous au départ : c'est la conduite qui décide.
+                max_speed_kmh: Some(190.0),
+                ..CarSpec::default()
+            }
+        })
+        .collect()
+}
+
+impl RaceGame {
+    /// Les voitures sont classées entre elles (places et liste affichées).
+    #[must_use]
+    pub fn ranked(&self) -> bool {
+        self.cars.len() > 1
+            && matches!(
+                self.mode,
+                RaceMode::Race | RaceMode::Drift | RaceMode::TimeTrial
+            )
+    }
+
+    /// Force des adversaires (0,5 à 1).
+    #[must_use]
+    pub fn opponent_skill(&self) -> f32 {
+        self.skill.unwrap_or(match self.difficulty {
+            Difficulty::Easy => 0.5,
+            Difficulty::Normal => 0.72,
+            Difficulty::Hard => 0.92,
+        })
+    }
+
+    /// Tours comptés pour l'arrivée (une route ouverte se parcourt une fois).
+    #[must_use]
+    pub fn lap_count(&self) -> u32 {
+        if self.closed { self.laps } else { 1 }
+    }
+
+    /// Vérifie les limites.
+    ///
+    /// # Errors
+    /// Message qui dit le champ, sa valeur et ce qui est accepté.
+    pub fn validate(&self) -> Result<(), RaceError> {
+        let bad = |text: String| Err(RaceError::Settings(text));
+        let range = |name: &str, v: f32, min: f32, max: f32| {
+            if v.is_finite() && (min..=max).contains(&v) {
+                Ok(())
+            } else {
+                Err(RaceError::Settings(format!(
+                    "{name} = {v} hors limites ({min} à {max})"
+                )))
+            }
+        };
+        if self.cars.is_empty() || self.cars.len() > MAX_CARS {
+            return bad(format!(
+                "{} voitures : il en faut de 1 à {MAX_CARS}",
+                self.cars.len()
+            ));
+        }
+        if !(1..=99).contains(&self.laps) {
+            return bad(format!("laps = {} hors limites (1 à 99)", self.laps));
+        }
+        if self.traffic > 40 {
+            return bad(format!("traffic = {} hors limites (0 à 40)", self.traffic));
+        }
+        range("width", self.width, 6.0, 30.0)?;
+        range("banking", self.banking, 0.0, 25.0)?;
+        range("duration", self.duration, 10.0, 3600.0)?;
+        range("countdown", self.countdown, 0.0, 30.0)?;
+        range("decor", self.decor, 0.0, 3.0)?;
+        range("skill", self.opponent_skill(), 0.4, 1.0)?;
+        for car in &self.cars {
+            car.rgb()?;
+            if let Some(v) = car.max_speed_kmh {
+                range("max_speed_kmh", v, 40.0, 400.0)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Point du tracé : une entité de la scène, déplaçable à la souris dans l'éditeur. La route
+/// passe par les points dans l'ordre de `index` ; le départ est au premier.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TrackPoint {
+    /// Place dans le tracé (0 : départ).
+    pub index: u32,
+    /// Largeur de la route ici (m) ; absente : celle du jeu.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<f32>,
+    /// Inclinaison ici (degrés, positive : le bord droit est plus haut) ; absente :
+    /// calculée d'après le virage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bank: Option<f32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid_and_round_trip() {
+        let game = RaceGame::default();
+        game.validate().unwrap();
+        let text = serde_json::to_string(&game).unwrap();
+        assert_eq!(serde_json::from_str::<RaceGame>(&text).unwrap(), game);
+        assert_eq!(game.cars.len(), 8);
+    }
+
+    #[test]
+    fn errors_name_the_field_and_the_limits() {
+        let mut game = RaceGame {
+            width: 2.0,
+            ..RaceGame::default()
+        };
+        assert!(game.validate().unwrap_err().to_string().contains("6 à 30"));
+        game.width = 12.0;
+        game.cars[1].color = "rouge".to_owned();
+        let err = game.validate().unwrap_err().to_string();
+        assert!(err.contains("Léa") && err.contains("#rrggbb"), "{err}");
+        let err = RaceMode::parse("rallye").unwrap_err();
+        assert!(err.contains("contre_la_montre"), "{err}");
+    }
+}

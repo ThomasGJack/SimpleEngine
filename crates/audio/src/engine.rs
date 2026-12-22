@@ -8,7 +8,7 @@ use kira::sound::PlaybackState;
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
 use kira::sound::streaming::{StreamingSoundData, StreamingSoundHandle};
 use kira::track::{MainTrackBuilder, SendTrackBuilder, SendTrackHandle, TrackBuilder, TrackHandle};
-use kira::{AudioManager, AudioManagerSettings, Capacities, Decibels, Tween};
+use kira::{AudioManager, AudioManagerSettings, Capacities, Decibels, PlaybackRate, Tween};
 
 use crate::acoustics::{Ambience, Hearing, ReverbParams, reverb_preset};
 use crate::limiter::{LimiterBuilder, LimiterMeter, LimiterShared, db_to_gain, gain_to_db};
@@ -176,6 +176,8 @@ struct Voice {
     /// Secondes depuis que le son est entièrement parti de la source : il peut être encore en
     /// route.
     in_flight: f32,
+    /// Vitesse de lecture (1 = normale).
+    pitch: f32,
 }
 
 impl Voice {
@@ -987,6 +989,7 @@ impl AudioEngine {
                 position: 0.0,
                 finished: false,
                 in_flight: 0.0,
+                pitch: 1.0,
             },
         );
         self.rebalance(0.0);
@@ -998,7 +1001,11 @@ impl AudioEngine {
         let Some(voice) = self.voices.get(&id) else {
             return Ok(());
         };
-        let mut data = voice.data.clone().start_position(voice.position);
+        let mut data = voice
+            .data
+            .clone()
+            .start_position(voice.position)
+            .playback_rate(PlaybackRate(f64::from(voice.pitch)));
         if voice.position > 0.0 {
             // Reprise en cours de son : sans claquement.
             data = data.fade_in_tween(smooth());
@@ -1052,7 +1059,7 @@ impl AudioEngine {
             if v.real.is_some() || v.finished {
                 continue;
             }
-            v.position += dt;
+            v.position += dt * f64::from(v.pitch);
             let duration = v.data.duration().as_secs_f64();
             if v.looping {
                 if duration > 0.0 {
@@ -1186,6 +1193,33 @@ impl AudioEngine {
             }
         }
         true
+    }
+
+    /// Vitesse de lecture d'une voix (0,1 à 8 ; 1 = normale) : régime d'un moteur, ralenti.
+    /// Renvoie `false` si la voix n'existe plus.
+    pub fn set_voice_pitch(&mut self, id: VoiceId, pitch: f32) -> bool {
+        let Some(voice) = self.voices.get_mut(&id) else {
+            return false;
+        };
+        let pitch = if pitch.is_finite() {
+            pitch.clamp(0.1, 8.0)
+        } else {
+            1.0
+        };
+        if voice.pitch != pitch {
+            voice.pitch = pitch;
+            if let Some(real) = &mut voice.real {
+                real.sound
+                    .set_playback_rate(PlaybackRate(f64::from(pitch)), smooth());
+            }
+        }
+        true
+    }
+
+    /// Vitesse de lecture d'une voix.
+    #[must_use]
+    pub fn voice_pitch(&self, id: VoiceId) -> Option<f32> {
+        self.voices.get(&id).map(|v| v.pitch)
     }
 
     /// Arrête une voix (fondu court) et libère son sous-bus.

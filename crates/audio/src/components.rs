@@ -76,6 +76,9 @@ pub struct AudioEmitter {
     /// `false` coupe la source sans la supprimer.
     #[serde(default = "yes")]
     pub playing: bool,
+    /// Vitesse de lecture : 1 = normale, 2 = une octave plus haut (régime d'un moteur).
+    #[serde(default = "one")]
+    pub pitch: f32,
 }
 
 impl AudioEmitter {
@@ -90,6 +93,7 @@ impl AudioEmitter {
             min_distance: 1.0,
             max_distance: default_max_distance(),
             playing: true,
+            pitch: 1.0,
         }
     }
 }
@@ -198,6 +202,9 @@ pub struct MusicTrigger {
 /// # Errors
 /// [`EcsError::DuplicateName`] si l'un d'eux est déjà enregistré.
 pub fn register_audio_components(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
+    if registry.contains("AudioListener") {
+        return Ok(());
+    }
     registry.register::<AudioListener>("AudioListener")?;
     registry.register::<AudioEmitter>("AudioEmitter")?;
     registry.register::<ReverbZone>("ReverbZone")?;
