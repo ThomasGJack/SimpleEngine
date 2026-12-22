@@ -12,7 +12,7 @@ Lance ensuite ton jeu buildé ou le client. Il demande l'accord au premier lance
 
 Au premier lancement, un écran propose deux cases, décochées : **Envoyer les plantages** et **Envoyer les statistiques de jeu**. « Ne rien envoyer » a la même taille que l'autre bouton. Un refus n'ouvre aucune connexion et n'enregistre rien.
 
-Un bouton dont l'action est `privacy` rouvre cet écran : le joueur change d'avis, ou efface ce qui a déjà été envoyé. Le menu de pause fourni avec le moteur a ce bouton. **Garde-le dans tes propres menus.**
+Un bouton dont l'action est `privacy` rouvre cet écran : le joueur change d'avis, ou efface ce qui a déjà été envoyé. Le menu de pause fourni avec le moteur a ce bouton. **Garde-le dans tes propres menus.** En ligne, la même question est posée avant la partie, et `/vieprivee` dans le chat rouvre l'écran.
 
 | Envoyé | Jamais envoyé |
 |---|---|

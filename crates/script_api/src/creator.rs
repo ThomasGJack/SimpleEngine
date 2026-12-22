@@ -52,6 +52,11 @@ impl PlayerData {
         self.dir = Some(dir);
     }
 
+    /// Partie en ligne : le serveur du jeu garde les personnages, `save.*` répond une erreur.
+    pub fn without_saves(&mut self) {
+        self.dir = None;
+    }
+
     /// Parties de ce PC.
     ///
     /// # Errors
